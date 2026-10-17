@@ -1,0 +1,31 @@
+# DarkFinmo Render Blueprint.
+# These names intentionally match existing Render services; review service matching
+# in Render before the first Blueprint sync to avoid creating duplicate services.
+# Existing environment variables/secrets are intentionally not declared here.
+
+services:
+  - type: web
+    name: darkfinmo-preview
+    runtime: node
+    plan: free
+    region: singapore
+    repo: https://gitlab.com/darkfinmo/darkfinmo
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: npm test
+    startCommand: npm start
+    numInstances: 1
+    healthCheckPath: /api/health
+
+  - type: web
+    name: darkfinmo-isolated-validation
+    runtime: node
+    plan: free
+    region: singapore
+    repo: https://gitlab.com/darkfinmo/darkfinmo
+    branch: main
+    autoDeployTrigger: commit
+    buildCommand: npm test
+    startCommand: npm start
+    numInstances: 1
+    healthCheckPath: /api/health

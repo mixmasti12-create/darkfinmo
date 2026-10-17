@@ -1,0 +1,10 @@
+{
+  "name": "darkfinmo-web",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test server.test.mjs series-analysis.test.mjs csv-series.test.mjs csv-chart.test.mjs market-data.test.mjs market-record.test.mjs equity-data.test.mjs web-search.test.mjs scripts/verify-source-backup.test.mjs && node smoke-test.mjs"
+  }
+}

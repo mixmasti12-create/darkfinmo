@@ -1,0 +1,311 @@
+import { createServer as nodeCreateServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { basename, dirname, join } from 'node:path';
+import { analyzeCloseSeries } from './series-analysis.mjs';
+import { createMarketDataService } from './market-data.mjs';
+import { createEquityDataService } from './equity-data.mjs';
+import { createFreeWebSearchService } from './web-search.mjs';
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const MAX_BODY_BYTES = 16 * 1024;
+const INSTRUMENTS = Object.freeze([
+  { symbol: 'NIFTY 50', name: 'NIFTY 50', market: 'India', exchange: 'NSE', currency: 'INR', type: 'index' },
+  { symbol: 'RELIANCE', name: 'Reliance Industries', market: 'India', exchange: 'NSE', currency: 'INR', type: 'equity' },
+  { symbol: 'TCS', name: 'Tata Consultancy Services', market: 'India', exchange: 'NSE', currency: 'INR', type: 'equity' },
+  { symbol: 'INFY', name: 'Infosys', market: 'India', exchange: 'NSE', currency: 'INR', type: 'equity' },
+  { symbol: 'AAPL', name: 'Apple Inc.', market: 'Global', exchange: 'NASDAQ', currency: 'USD', type: 'equity' },
+  { symbol: 'MSFT', name: 'Microsoft', market: 'Global', exchange: 'NASDAQ', currency: 'USD', type: 'equity' },
+  { symbol: 'SPY', name: 'S&P 500 ETF', market: 'Global', exchange: 'NYSE Arca', currency: 'USD', type: 'etf' },
+  { symbol: 'BTC-USD', name: 'Bitcoin', market: 'Crypto', exchange: 'Crypto', currency: 'USD', type: 'crypto' },
+  { symbol: 'ETH-USD', name: 'Ethereum', market: 'Crypto', exchange: 'Crypto', currency: 'USD', type: 'crypto' }
+]);
+const SECURITY_HEADERS = Object.freeze({
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Cache-Control': 'no-store'
+});
+function sendJson(res, status, body) {
+  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
+async function readJson(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY_BYTES) {
+      const err = new Error('Request body exceeds the allowed size.');
+      err.statusCode = 413;
+      throw err;
+    }
+    chunks.push(chunk);
+  }
+  if (size === 0) return {};
+  let body;
+  try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch {
+    const err = new Error('Request body must be valid JSON.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    const err = new Error('Request body must be a JSON object.');
+    err.statusCode = 400;
+    throw err;
+  }
+  return body;
+}
+function unavailable(res, capability, message) {
+  sendJson(res, 503, { error: 'capability_not_configured', capability, message, generated: false, liveDataConnected: false });
+}
+export function createDarkFinmoServer(options = {}) {
+  const htmlPath = options.htmlPath || join(HERE, 'index.html');
+  const marketData = options.marketData || createMarketDataService(options.marketDataOptions);
+  const equityData = options.equityData || createEquityDataService(options.equityDataOptions);
+  const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
+  const sourceBackupToken = options.sourceBackupToken ?? (process.env.DARKFINMO_SOURCE_BACKUP_TOKEN || '');
+  return nodeCreateServer(async (req, res) => {
+    const requestUrl = new URL(req.url || '/', 'http://localhost');
+    const path = requestUrl.pathname;
+    try {
+      if (req.method === 'GET' && path === '/') {
+        const html = (await readFile(htmlPath)).toString('utf8');
+        const moduleTag = '<script type="module" src="/mobile-nav.mjs"></script>';
+        const enhancedHtml = /<\/body>/i.test(html)
+          ? html.replace(/<\/body>/i, moduleTag + '\n</body>')
+          : html + moduleTag;
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+        });
+        res.end(enhancedHtml);
+        return;
+      }
+      if (req.method === 'GET' && ['/csv-import.mjs', '/csv-series.mjs', '/csv-chart.mjs', '/market-record.mjs', '/mobile-nav.mjs'].includes(path)) {
+        const assetName = path.slice(1);
+        const script = await readFile(join(HERE, assetName));
+        res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': 'text/javascript; charset=utf-8',
+          'Content-Security-Policy': "default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'" });
+        res.end(script);
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/health') {
+        const marketRegistry = marketData.getMarketDataSources();
+        const cryptoDisplayEnabled = marketRegistry?.displayEnabled === true;
+        const equityStatus = equityData.getStatus();
+        const equityDisplayEnabled = equityStatus?.displayEnabled === true;
+        sendJson(res, 200, {
+          service: 'darkfinmo-web', status: 'ok', mode: 'demo',
+          marketData: cryptoDisplayEnabled ? 'partial_public_crypto' : 'blocked_pending_provider_permission',
+          equitiesMarketData: !equityStatus.configured ? 'api_key_required' : !equityDisplayEnabled ? 'blocked_pending_provider_permission' : 'historical_daily_configured',
+          equitiesProvider: 'Alpha Vantage',
+          realtimeEquities: false,
+          supportedCryptoPairs: cryptoDisplayEnabled ? ['BTC-USD', 'ETH-USD'] : [], forecastEngine: 'not_configured',
+          persistence: 'not_configured', authentication: 'not_configured',
+          liveTrading: false,
+          release: { branch: process.env.RENDER_GIT_BRANCH || null, commit: process.env.RENDER_GIT_COMMIT || null },
+          checkedAt: new Date().toISOString()
+        });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/instruments') {
+        const q = (requestUrl.searchParams.get('q') || '').trim().toLowerCase();
+        const market = (requestUrl.searchParams.get('market') || '').trim().toLowerCase();
+        const items = INSTRUMENTS.filter((instrument) => {
+          const searchable = [instrument.symbol, instrument.name, instrument.market, instrument.exchange, instrument.type];
+          const matchesQuery = !q || searchable.some((value) => value.toLowerCase().includes(q));
+          return matchesQuery && (!market || instrument.market.toLowerCase() === market);
+        });
+        sendJson(res, 200, { items, count: items.length, source: 'static_instrument_catalog', pricesIncluded: false, marketDataConnected: false });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/market/sources') {
+        const registry = marketData.getMarketDataSources();
+        const equitySources = equityData.getSources();
+        const equityStatus = equityData.getStatus();
+        const configured = equityStatus.configured;
+        const equityDisplayEnabled = equityStatus.displayEnabled === true;
+        sendJson(res, 200, {
+          ...registry,
+          coverage: { ...(registry.coverage || {}), equities: !configured ? 'historical_daily_api_key_required' : !equityDisplayEnabled ? 'historical_daily_blocked_pending_permission' : 'historical_daily_configured' },
+          sources: [...(Array.isArray(registry.sources) ? registry.sources : []), equitySources.provider],
+          limitations: [...(Array.isArray(registry.limitations) ? registry.limitations : []), equityDisplayEnabled ? 'Equity data is end-of-day only; realtime quotes and forecasts remain disabled.' : 'Equity public display is blocked until the Alpha Vantage application-use rights are confirmed and explicitly configured.'],
+          equityHistory: equitySources
+        });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/recovery/source.tar.gz') {
+        if (!sourceBackupToken || sourceBackupToken.length < 32) {
+          sendJson(res, 503, { error: 'source_backup_not_configured', message: 'Source recovery download is not configured.' });
+          return;
+        }
+        const authorization = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+        const supplied = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+        const expectedBuffer = Buffer.from(sourceBackupToken, 'utf8');
+        const suppliedBuffer = Buffer.from(supplied, 'utf8');
+        const authorized = suppliedBuffer.length === expectedBuffer.length && timingSafeEqual(suppliedBuffer, expectedBuffer);
+        if (!authorized) {
+          sendJson(res, 401, { error: 'source_backup_unauthorized', message: 'A valid source recovery token is required.' });
+          return;
+        }
+        // The legacy mixed repo stores the app under darkfinmo-web/; the isolated repo stores it at root.
+        // Archive only application source files; omit Git metadata, dependencies, and environment files.
+        const legacyAppLayout = basename(HERE) === 'darkfinmo-web';
+        const archive = spawn('tar', [
+          '--exclude=.git', '--exclude=node_modules', '--exclude=.env', '--exclude=.env.*',
+          '-czf', '-', '-C', legacyAppLayout ? dirname(HERE) : HERE,
+          legacyAppLayout ? 'darkfinmo-web' : '.'
+        ], { stdio: ['ignore', 'pipe', 'ignore'] });
+        archive.once('error', () => {
+          if (!res.headersSent) sendJson(res, 500, { error: 'source_backup_failed', message: 'Could not create the source archive.' });
+          else res.destroy();
+        });
+        archive.once('close', (code) => {
+          if (code !== 0 && !res.destroyed) {
+            if (!res.headersSent) sendJson(res, 500, { error: 'source_backup_failed', message: 'Could not create the source archive.' });
+            else res.destroy();
+          }
+        });
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'application/gzip',
+          'Content-Disposition': 'attachment; filename="darkfinmo-source-backup.tar.gz"',
+          'X-Content-Type-Options': 'nosniff'
+        });
+        archive.stdout.pipe(res);
+        req.once('aborted', () => archive.kill('SIGTERM'));
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/search/status') {
+        sendJson(res, 200, webSearch.status());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/search') {
+        const query = requestUrl.searchParams.get('q') || '';
+        const timeRange = requestUrl.searchParams.get('time_range') || '';
+        try {
+          sendJson(res, 200, await webSearch.search(query, { timeRange }));
+        } catch (error) {
+          const known = new Set(['invalid_query', 'invalid_time_range', 'search_rate_limited', 'search_unavailable', 'search_node_unavailable', 'search_node_no_results']);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 503, {
+              error: error.code,
+              message: String(error.message || 'Free web search is unavailable.').slice(0, 220),
+              apiKeyRequired: false,
+              fallbackAvailable: true
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/equities/sources') {
+        sendJson(res, 200, equityData.getSources());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/equities/daily') {
+        const symbol = requestUrl.searchParams.get('symbol') || '';
+        try {
+          const result = await equityData.getDailySeries(symbol);
+          sendJson(res, 200, result);
+        } catch (error) {
+          const known = new Set(['invalid_symbol', 'api_key_required', 'market_data_rights_unverified', 'daily_request_limit', 'rate_limited', 'invalid_upstream_payload', 'invalid_upstream_timestamp', 'invalid_upstream_json', 'provider_message', 'invalid_upstream_price', 'timeout', 'network_error', 'upstream_http_error', 'future_daily_bar']);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 502, {
+              error: error.code,
+              message: String(error.message || 'Equity daily history unavailable.').slice(0, 220),
+              provider: 'Alpha Vantage',
+              forecastGenerated: false
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/market/quote') {
+        const symbol = requestUrl.searchParams.get('symbol') || '';
+        try {
+          const quote = await marketData.getCryptoQuote(symbol);
+          sendJson(res, quote.status === 'unavailable' ? 503 : 200, quote);
+        } catch (error) {
+          if (error && error.statusCode === 400) {
+            sendJson(res, 400, { error: error.code || 'invalid_symbol', message: error.message });
+            return;
+          }
+          if (error && error.statusCode === 503 && error.code === 'market_data_rights_unverified') {
+            sendJson(res, 503, { error: error.code, message: error.message, displayEnabled: false, forecastGenerated: false });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/analysis/series') {
+        const body = await readJson(req);
+        try {
+          sendJson(res, 200, analyzeCloseSeries(body));
+        } catch (error) {
+          if (error && error.statusCode === 400) {
+            sendJson(res, 400, { error: error.code || 'invalid_series', message: error.message });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/analysis') {
+        const body = await readJson(req);
+        if (typeof body.symbol !== 'string' || body.symbol.trim().length < 1 || body.symbol.trim().length > 32) {
+          sendJson(res, 400, { error: 'invalid_symbol', message: 'Provide an instrument symbol between 1 and 32 characters.' });
+          return;
+        }
+        if (body.horizon !== undefined && (
+          typeof body.horizon !== 'string' ||
+          !['Intraday', '5 trading days', '1 month', '3 months'].includes(body.horizon)
+        )) {
+          sendJson(res, 400, { error: 'invalid_horizon', message: 'Select a supported forecast horizon.' });
+          return;
+        }
+        unavailable(res, 'financial_analysis', 'Market-data and forecast adapters are not configured. No price or forecast was generated.');
+        return;
+      }
+      if ((req.method === 'GET' || req.method === 'POST') && path.startsWith('/api/v1/forecasts')) {
+        unavailable(res, 'forecast_journal', 'A durable, user-scoped database and authentication are required before forecasts can be stored or read.');
+        return;
+      }
+      if (path.startsWith('/api/')) {
+        sendJson(res, 404, { error: 'not_found', message: 'Unknown API route.' });
+        return;
+      }
+      sendJson(res, 404, { error: 'not_found', message: 'Route not found.' });
+    } catch (error) {
+      if (res.headersSent) { res.destroy(); return; }
+      const status = Number(error && error.statusCode) || 500;
+      sendJson(res, status, {
+        error: status === 413 ? 'payload_too_large' : status === 400 ? 'invalid_request' : 'internal_error',
+        message: status < 500 ? error.message : 'The request could not be completed.'
+      });
+    }
+  });
+}
+const invokedPath = process.argv[1] ? fileURLToPath(import.meta.url) === process.argv[1] : false;
+if (invokedPath) {
+  const port = Number(process.env.PORT || 3000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    process.stderr.write('PORT must be an integer between 1 and 65535.\n');
+    process.exitCode = 1;
+  } else {
+    const server = createDarkFinmoServer();
+    server.listen(port, '0.0.0.0', () => {
+      process.stdout.write('DarkFinmo demo web/API listening on port ' + port + '; live capabilities remain disabled.\n');
+    });
+  }
+}

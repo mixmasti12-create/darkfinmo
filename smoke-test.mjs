@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { Script } from "node:vm";
+
+const html = await readFile(new URL("./index.html", import.meta.url), "utf8");
+const match = html.match(/<script>([\s\S]*?)<\/script>/i);
+assert.ok(match, "Inline application script exists");
+new Script(match[1], { filename: "darkfinmo-inline.js" });
+
+const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+assert.equal(new Set(ids).size, ids.length, "HTML IDs are unique");
+const idSet = new Set(ids);
+const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
+for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element referenced by selector: #" + id);
+
+const requiredPages = ["overview", "analysis", "markets", "council", "paper", "learning", "portfolio", "research", "risk", "settings"];
+for (const page of requiredPages) {
+  assert.ok(html.includes('id="page-' + page + '"'), "Missing page: " + page);
+  assert.ok(html.includes('data-page="' + page + '"'), "Missing navigation item: " + page);
+}
+for (const phrase of ["DEMO DATA", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
+  assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
+}
+assert.ok(html.includes('value="DARKFINMO-DEMO"'), "INR demo instrument is present");
+assert.ok(!html.includes('value="AAPL">AAPL · NASDAQ (demo)'), "USD assets cannot be ordered from the INR-only paper account");
+assert.ok(html.includes("Math.pow(f.p-(f.direction===f.outcome?1:0),2)"), "Selected-class outcome score is used");
+assert.ok([...html.matchAll(/<script\s+type="module"\s+src="([^"]+)"/gi)].every((m) => m[1].startsWith("/") && !m[1].startsWith("//")), "Module scripts must be same-origin");
+assert.ok(html.includes('id="csvImportForm"'), "CSV import form exists");
+assert.ok(html.includes('id="previewCsv"') && html.includes('id="analyzeCsv"'), "CSV preview and analyze actions exist");
+assert.ok(html.includes('accept=".csv,text/csv"'), "CSV chooser allows CSV data only");
+assert.ok(html.includes("timestamp,close"), "CSV schema is documented");
+assert.ok(html.includes('src="/csv-import.mjs"'), "CSV UI module is wired");
+
+assert.ok(match[1].includes('known:false'), "Unknown input is explicitly marked unresolved");
+assert.ok(match[1].includes('No verified instrument mapping'), "Unknown input is not assigned an invented instrument name");
+assert.ok(match[1].includes('price:null,move:null'), "Unknown input has no fabricated price or percentage move");
+assert.ok(match[1].includes("No quote, percentage move, price path, or forecast has been generated."), "Analysis abstains for an unresolved instrument");
+assert.ok(match[1].includes('No price') && match[1].includes('Needs mapping'), "Unknown watchlist symbols do not display invented quotes");
+assert.ok(html.includes('grid-template-areas:"ticker price" "ticker change" "actions actions"'), "Watchlist actions reflow into a dedicated row on narrow screens");
+assert.ok(html.includes(".watchlist-row .watch-actions{grid-area:actions;justify-content:flex-end}"), "Mobile watchlist actions remain reachable and right-aligned");
+assert.ok(html.includes('data-research-watch="'), "Unmapped watchlist rows provide a Research action");
+assert.ok(match[1].includes('event.target.closest("[data-research-watch]")'), "Research action is delegated from both watchlist views");
+assert.ok(match[1].includes('$("#researchQuery").value=symbol'), "Research action pre-fills the selected symbol");
+assert.ok(match[1].includes('navigate("research")'), "Research action opens Research Desk");
+assert.ok(html.includes('data-remove-watch="'), "Watchlist rows provide a remove action");
+assert.ok(match[1].includes('state.watchlist.some(item=>String(item||"").trim().toUpperCase()===s)'), "Adding a symbol prevents case-insensitive duplicates in saved watchlists");
+assert.ok(match[1].includes('is already in your watchlist.'), "Duplicate entries receive a clear user message");
+assert.ok(match[1].includes("function removeWatchlistItem"), "Removing a watchlist item is handled by application logic");
+assert.ok(match[1].includes('String(item||"").trim().toUpperCase()!==symbol'), "Removing a watchlist item handles older mixed-case stored symbols");
+assert.ok(match[1].includes("remainingButtons.find(button=>button.dataset.removeWatch===String(nextSymbol).trim().toUpperCase())"), "Removing an item selects the next available action for keyboard focus");
+assert.ok(match[1].includes('(nextButton||$("#watchSymbol"))?.focus()'), "Removing an item restores keyboard focus to a remaining action or add-symbol input");
+assert.ok(match[1].includes('state.watchlist=state.watchlist.filter(item=>String(item||"").trim().toUpperCase()!==symbol)'), "Removing a watchlist item updates the stored list case-insensitively");
+assert.ok(match[1].includes('["#watchlist","#portfolioList"]'), "Remove action works from the dashboard and Portfolio Studio");
+const serverSource = await readFile(new URL("./server.mjs", import.meta.url), "utf8");
+const mobileNavSource = await readFile(new URL("./mobile-nav.mjs", import.meta.url), "utf8");
+new Script(mobileNavSource, { filename: "darkfinmo-mobile-nav.mjs" });
+assert.ok(serverSource.includes("/mobile-nav.mjs"), "Mobile navigation module is served and injected by the application server");
+assert.ok(mobileNavSource.includes("aria-expanded"), "Mobile navigation communicates expanded state to assistive technology");
+assert.ok(mobileNavSource.includes("aria-controls"), "Mobile navigation button identifies its controlled drawer");
+assert.ok(mobileNavSource.includes('event.key === "Escape"'), "Escape closes the mobile navigation drawer");
+assert.ok(mobileNavSource.includes("mobile-nav-backdrop"), "Mobile navigation provides a click-outside backdrop");
+assert.ok(mobileNavSource.includes("focus()"), "Mobile navigation explicitly manages keyboard focus");
+assert.ok(mobileNavSource.includes("sidebar.inert"), "Closed mobile drawer is removed from keyboard interaction");
+assert.ok(mobileNavSource.includes("workspace.inert = drawerOpen"), "Background page is inert while the mobile drawer is open");
+assert.ok(mobileNavSource.includes('sidebar.setAttribute("aria-hidden"'), "Closed mobile drawer is hidden from assistive technology");
+assert.ok(serverSource.includes("'/csv-chart.mjs'"), "Server allowlists the chart module on the same origin");
+const marketDataSource = await readFile(new URL("./market-data.mjs", import.meta.url), "utf8");
+assert.ok(marketDataSource.includes("DARKFINMO_COINBASE_PUBLIC_DISPLAY_APPROVED"), "Coinbase public display approval gate is explicit");
+assert.ok(marketDataSource.includes("DARKFINMO_KRAKEN_PUBLIC_DISPLAY_APPROVED"), "Kraken public display approval gate is explicit");
+assert.ok(marketDataSource.includes("market_data_rights_unverified"), "Unapproved public market-data requests fail closed");
+const equityDataSourceForRights = await readFile(new URL("./equity-data.mjs", import.meta.url), "utf8");
+assert.ok(equityDataSourceForRights.includes("DARKFINMO_ALPHA_VANTAGE_PUBLIC_DISPLAY_APPROVED"), "Alpha Vantage public display approval gate is explicit");
+assert.ok(serverSource.includes("/api/v1/market/quote"), "Live public quote route exists");
+assert.ok(serverSource.includes("/api/v1/market/sources"), "Market source registry route exists");
+assert.ok(marketDataSource.includes("api.exchange.coinbase.com"), "Coinbase public source is registered");
+assert.ok(marketDataSource.includes("api.kraken.com/0/public/Trades"), "Kraken public source is registered");
+assert.ok(marketDataSource.includes("MAX_TRADE_AGE_MS"), "Market quote freshness validation exists");
+assert.ok(marketDataSource.includes("sources_disagree"), "Conflicting sources are rejected");
+assert.ok(marketDataSource.includes('equities: "not_configured"'), "Unconfigured equity coverage is disclosed");
+assert.ok(html.includes('id="liveCryptoCard"') && html.includes('id="refreshCryptoQuote"'), "Public crypto source-check UI exists");
+assert.ok(html.includes('id="sourceStatusCard"') && html.includes('id="refreshSourceStatus"'), "Source Health & Freshness panel is present");
+assert.ok(html.includes("Permission-gated crypto data"), "Public crypto UI discloses permission gating");
+assert.ok(html.includes('id="sourceStatusOutput"') && html.includes('id="sourceStatusBadge"'), "Source status results and badge are present");
+assert.ok(match[1].includes("async function refreshSourceStatus()"), "Source panel has a live API-check handler");
+assert.ok(match[1].includes("/api/v1/market/quote?symbol=BTC-USD"), "Source panel checks a real supported market quote");
+assert.ok(match[1].includes("received by DarkFinmo (UTC)") && match[1].includes("not retrieved"), "Source panel distinguishes actual retrieval timestamps from failed retrievals");
+assert.ok(html.includes("cryptoQuoteStatus"), "Crypto provider status is visible");
+const equityDataSource = await readFile(new URL("./equity-data.mjs", import.meta.url), "utf8");
+assert.ok(serverSource.includes("/api/v1/equities/daily"), "Equity daily history API route exists");
+assert.ok(serverSource.includes("/api/v1/equities/sources"), "Equity source registry route exists");
+assert.ok(equityDataSource.includes("api_key_required"), "Equities remain disabled without a key");
+assert.ok(equityDataSource.includes("dailyRequestLimit"), "Equity provider requests are capped");
+assert.ok(equityDataSource.includes("forecastGenerated: false"), "Equity history does not create a forecast");
+assert.ok(html.includes('id="equityDailyForm"') && html.includes('id="equityDailySymbol"'), "Equity daily history UI exists");
+const csvImport = await readFile(new URL("./csv-import.mjs", import.meta.url), "utf8");
+const chartModule = await readFile(new URL("./csv-chart.mjs", import.meta.url), "utf8");
+const marketRecordModule = await readFile(new URL("./market-record.mjs", import.meta.url), "utf8");
+assert.ok(marketRecordModule.includes("MARKET_RECORD_SCHEMA_VERSION"), "Canonical market-record schema is present");
+assert.ok(csvImport.includes("renderCloseChart(parsed.points, data.symbol)"), "CSV analysis renders the supplied price series");
+assert.ok(csvImport.includes("document.createElementNS"), "CSV chart is built with SVG DOM elements");
+assert.ok(!csvImport.includes(".innerHTML"), "CSV UI renders user data through safe DOM APIs");
+assert.ok(chartModule.includes("buildCloseChartGeometry"), "Close-chart geometry module is present");
+assert.ok(html.includes(".csv-chart-figure"), "Responsive CSV chart styling is present");
+
+
+const googleDefaultHandler = match[1].split('$("#researchForm").addEventListener("submit"')[1]?.split('async function runOptionalMetasearch()')[0] || "";
+assert.ok(googleDefaultHandler.includes('window.open(googleSearchUrlValue,"_blank","noopener,noreferrer")'), "Default research action opens Google directly in the browser");
+assert.ok(!googleDefaultHandler.includes('fetch("/api/v1/research/search?'), "Default Google research does not call the metasearch endpoint");
+assert.ok(match[1].includes('$("#optionalMetasearch").addEventListener("click",runOptionalMetasearch)'), "Public community metasearch requires a separate opt-in click");
+assert.ok(match[1].includes('localStorage.setItem("darkfinmo-research-evidence"'), "Research notes stay in local browser storage");
+assert.ok(match[1].includes('verificationStatus:"user_supplied_not_independently_verified"'), "User-collected evidence is not represented as verified");
+
+const webSearchSource = await readFile(new URL("./web-search.mjs", import.meta.url), "utf8");
+assert.ok(serverSource.includes("/api/v1/research/search"), "Live free web research route exists");
+assert.ok(webSearchSource.includes("DEFAULT_INSTANCES"), "Multiple public metasearch nodes are configured");
+assert.ok(webSearchSource.includes("Promise.any"), "Search falls back across nodes when one is unavailable");
+assert.ok(webSearchSource.includes("MAX_QUERY_LENGTH"), "Search query size is bounded");
+assert.ok(webSearchSource.includes("time_range"), "Metasearch provider receives time-range filter");
+assert.ok(webSearchSource.includes("invalid_time_range"), "Unsupported time-range filters are rejected");
+assert.ok(serverSource.includes("requestUrl.searchParams.get('time_range')"), "HTTP route accepts time-range filtering");
+assert.ok(html.includes('id="researchTimeRange"'), "Research Desk exposes a result time window");
+
+assert.ok(webSearchSource.includes("publicationDateStatus"), "Search publication-date certainty is recorded");
+assert.ok(webSearchSource.includes("retrievedAt"), "Every web result has a server-side retrieval timestamp");
+assert.ok(marketDataSource.includes('const retrievedAt = new Date(now()).toISOString()'), "Public crypto adapters timestamp source-response receipt");
+assert.ok(marketDataSource.includes("retrievedAt: null"), "Failed providers never receive a fabricated retrieval timestamp");
+assert.ok(equityDataSource.includes("const retrievedAtMs = now()"), "Equity history timestamps provider-response receipt separately");
+assert.ok(html.includes("Received by DarkFinmo (UTC):"), "Crypto UI distinguishes source retrieval time from trade time");
+assert.ok(html.includes("received by DarkFinmo (UTC)"), "Equity UI displays its retrieval timestamp");
+
+assert.ok(html.includes("Search metadata received by DarkFinmo (UTC):"), "Research Desk displays result retrieval timestamps");
+assert.ok(html.includes("Cached response · cache age:"), "Cached research visibly reports cache age");
+assert.ok(html.includes("Fresh search response"), "Uncached research is labelled separately");
+
+assert.ok(html.includes("Publication date: not provided by search source"), "Missing publication dates are explicitly labelled");
+
+assert.ok(html.includes('id="researchEngineLinks"'), "Direct public search engine links are rendered");
+assert.ok(html.includes('id="optionalMetasearch"'), "Community metasearch is opt-in rather than the default");
+assert.ok(html.includes('id="researchEvidenceForm"') && html.includes('id="researchEvidenceList"'), "Local source-note capture and listing exist");
+assert.ok(html.includes('id="exportResearchEvidence"'), "Local research notes can be exported without a server API");
+assert.ok(html.includes("Google Finance quote data"), "Google Finance copying/storing caution is visible");
+for (const host of ["https://www.google.com/search", "https://www.bing.com/search", "https://duckduckgo.com/", "search.brave.com/search?q="]) {
+  assert.ok(html.includes(host), "Missing direct search-engine fallback: " + host);
+}
+assert.ok(html.includes("Search the public web") && html.includes("Google first · no API required"), "Research Desk defaults to Google-first browsing without an API dependency");
+
+assert.ok(serverSource.includes("/api/v1/recovery/source.tar.gz"), "Protected source backup endpoint exists");
+assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("RENDER_GIT_BRANCH"), "Health responses expose deployed revision metadata when running on Render");
+assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
+assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
+assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
+assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
+assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveName+"\\n"],{type:"text/plain;charset=utf-8"});'), "Checksum sidecar uses sha256sum-compatible digest, two-space filename separator, and trailing newline");
+assert.ok(match[1].includes('archiveName+".sha256"'), "Source recovery downloader exports a checksum sidecar");
+assert.ok(match[1].includes("A checksum match verifies file integrity, not a successful restore"), "Source recovery discloses what checksum verification does and does not prove");
+
+console.log("DarkFinmo smoke checks passed: UI, free web search, direct-engine fallbacks, data quality checks, and demo disclosures.");

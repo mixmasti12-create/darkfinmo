@@ -1,0 +1,271 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDarkFinmoServer } from './server.mjs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
+const HERE = dirname(fileURLToPath(import.meta.url));
+let server;
+let baseUrl;
+test.before(async () => {
+  server = createDarkFinmoServer({
+    sourceBackupToken: 'test-source-backup-token-abcdefghijklmnopqrstuvwxyz-1234567890',
+    htmlPath: join(HERE, 'test-fixtures', 'index.html'),
+    marketData: {
+      getCryptoQuote: async (symbol) => {
+        if (symbol === 'ETH-USD') {
+          const error = new Error('Written provider permission is not configured.');
+          error.statusCode = 503; error.code = 'market_data_rights_unverified'; throw error;
+        }
+        if (symbol !== 'BTC-USD') {
+          const error = new Error('Supported public crypto pairs are BTC-USD and ETH-USD.');
+          error.statusCode = 400; error.code = 'unsupported_symbol'; throw error;
+        }
+        return { symbol, currency: 'USD', status: 'corroborated', indicativePrice: 100.1, retrievedAt: '2026-10-16T12:00:00.000Z', checkedAt: '2026-10-16T12:00:00.000Z', dataMode: 'exchange_last_trade_snapshot', sources: [], decision: 'abstain', forecastGenerated: false };
+      },
+      getMarketDataSources: () => ({ displayEnabled: true, displayRightsVerified: true, accessStatus: 'enabled_after_explicit_provider_permission', coverage: { supportedSymbols: ['BTC-USD', 'ETH-USD'], equities: 'not_configured' }, sources: [], limitations: [] })
+    },
+    equityData: {
+      getStatus: () => ({ provider: 'Alpha Vantage', configured: true, displayEnabled: true, realtimeConfigured: false }),
+      getSources: () => ({
+        status: 'configured_but_not_yet_live_verified',
+        provider: { id: 'alpha-vantage-daily', name: 'Alpha Vantage', apiKeyRequired: true },
+        limitations: ['Daily only.']
+      }),
+      getDailySeries: async (rawSymbol) => {
+        const symbol = typeof rawSymbol === 'string' ? rawSymbol.trim().toUpperCase() : '';
+        if (symbol !== 'IBM') {
+          const error = new Error('The provider did not recognise this symbol.');
+          error.statusCode = 400; error.code = 'invalid_symbol'; throw error;
+        }
+        return {
+          provider: 'Alpha Vantage', symbol, status: 'available', dataMode: 'end_of_day_daily_bars',
+          retrievedAt: '2026-10-16T11:59:59.000Z', checkedAt: '2026-10-16T12:00:00.000Z', latestBarDate: '2026-10-15',
+          observations: [{date:'2026-10-15',open:101,high:105,low:100,close:104,volume:12345}],
+          observationCount: 1, decision: 'abstain', forecastGenerated: false
+        };
+      }
+    },
+    webSearch: {
+      search: async (query, options = {}) => {
+        if (options.timeRange && !['day', 'month', 'year'].includes(options.timeRange)) {
+          const e = new Error('Time range must be any date, past day, past month, or past year.');
+          e.statusCode = 400; e.code = 'invalid_time_range'; throw e;
+        }
+        const clean = String(query || '').trim();
+        if (clean.length < 2) { const e = new Error('Enter at least 2 characters to search.'); e.statusCode = 400; e.code = 'invalid_query'; throw e; }
+        if (clean === 'offline') { const e = new Error('Use direct links.'); e.statusCode = 503; e.code = 'search_unavailable'; throw e; }
+        return {
+          query: clean, status: 'ok', provider: 'SearXNG public metasearch', searchNode: 'test-node',
+          generatedAt: '2026-10-16T12:00:00.000Z', resultCount: 1, apiKeyRequired: false,
+          retrievedAt: '2026-10-16T12:00:00.000Z', timeRange: options.timeRange || null,
+          timeRangeFiltering: options.timeRange ? 'Requested from the metasearch node.' : 'No time-range filter requested.',
+          results: [{ title: 'Finance research result', url: 'https://example.com/research', snippet: 'Example source', engine: 'test engine', publishedDate: null, publicationDateStatus: 'not_provided', retrievedAt: '2026-10-16T12:00:00.000Z' }],
+          cache: { hit: false, ageSeconds: 0 }
+        };
+      },
+      status: () => ({ mode: 'free_public_web_metasearch', apiKeyRequired: false, metasearchNodesConfigured: 5, directFallbacks: [{name:'Google',url:'https://www.google.com/search?q='},{name:'DuckDuckGo',url:'https://html.duckduckgo.com/html/?q='}] })
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  baseUrl = 'http://127.0.0.1:' + server.address().port;
+});
+test.after(async () => {
+  if (server && server.listening) await new Promise((resolve, reject) => server.close((err) => err ? reject(err) : resolve()));
+});
+test('health explicitly marks live capabilities not configured', async () => {
+  const r = await fetch(baseUrl + '/api/health'); const b = await r.json();
+  assert.equal(r.status, 200); assert.equal(b.status, 'ok'); assert.equal(b.mode, 'demo');
+  assert.equal(b.marketData, 'partial_public_crypto'); assert.equal(b.equitiesMarketData, 'historical_daily_configured'); assert.equal(b.realtimeEquities, false); assert.deepEqual(b.supportedCryptoPairs, ['BTC-USD', 'ETH-USD']); assert.equal(b.forecastEngine, 'not_configured');
+  assert.equal(b.persistence, 'not_configured'); assert.equal(b.authentication, 'not_configured'); assert.equal(b.liveTrading, false);
+  assert.deepEqual(b.release, { branch: process.env.RENDER_GIT_BRANCH || null, commit: process.env.RENDER_GIT_COMMIT || null });
+  assert.ok(Number.isFinite(Date.parse(b.checkedAt)), 'health check timestamp is valid ISO date-time');
+});
+test('mobile navigation helper is injected on the main page', async () => {
+  const r = await fetch(baseUrl + '/'); const html = await r.text();
+  assert.equal(r.status, 200);
+  assert.ok(html.includes('<script type="module" src="/mobile-nav.mjs"></script>'));
+  assert.match(r.headers.get('content-security-policy') || '', /script-src 'self'/);
+});
+test('local CSV import modules are served from the same origin', async () => {
+  for (const asset of ['/csv-import.mjs', '/csv-series.mjs', '/csv-chart.mjs', '/market-record.mjs', '/mobile-nav.mjs']) {
+    const r = await fetch(baseUrl + asset); const b = await r.text();
+    assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /javascript/);
+    assert.match(r.headers.get('x-content-type-options'), /nosniff/); assert.ok(b.length > 100);
+  }
+});
+test('instrument catalogue returns metadata and no fake prices', async () => {
+  const r = await fetch(baseUrl + '/api/v1/instruments?q=nifty'); const b = await r.json();
+  assert.equal(r.status, 200); assert.equal(b.count, 1); assert.equal(b.items[0].symbol, 'NIFTY 50');
+  assert.equal(b.pricesIncluded, false); assert.equal(b.marketDataConnected, false); assert.equal('price' in b.items[0], false);
+});
+test('instrument catalogue filters by market', async () => {
+  const r = await fetch(baseUrl + '/api/v1/instruments?market=India'); const b = await r.json();
+  assert.equal(r.status, 200); assert.ok(b.count >= 3); assert.ok(b.items.every((item) => item.market === 'India'));
+});
+test('analysis abstains instead of inventing a forecast', async () => {
+  const r = await fetch(baseUrl + '/api/v1/analysis', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol: 'NIFTY 50', horizon: '5 trading days' }) });
+  const b = await r.json(); assert.equal(r.status, 503); assert.equal(b.error, 'capability_not_configured'); assert.equal(b.generated, false); assert.equal(b.liveDataConnected, false);
+});
+test('source recovery endpoint requires a bearer token', async () => {
+  const missing = await fetch(baseUrl + '/api/v1/recovery/source.tar.gz');
+  assert.equal(missing.status, 401);
+  assert.equal((await missing.json()).error, 'source_backup_unauthorized');
+  const wrong = await fetch(baseUrl + '/api/v1/recovery/source.tar.gz', { headers: { authorization: 'Bearer wrong-token' } });
+  assert.equal(wrong.status, 401);
+});
+test('source recovery endpoint streams a gzip archive only after authorization', async () => {
+  const r = await fetch(baseUrl + '/api/v1/recovery/source.tar.gz', {
+    headers: { authorization: 'Bearer test-source-backup-token-abcdefghijklmnopqrstuvwxyz-1234567890' }
+  });
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('content-type'), /application\/gzip/);
+  assert.match(r.headers.get('content-disposition'), /darkfinmo-source-backup\.tar\.gz/);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const body = Buffer.from(await r.arrayBuffer());
+  assert.ok(body.length > 1000);
+  assert.equal(body[0], 0x1f); assert.equal(body[1], 0x8b);
+
+  // Validate the actual archive entries, not only the gzip magic bytes.
+  const tar = gunzipSync(body);
+  const paths = [];
+  let offset = 0;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const field = (start, end) => header.subarray(start, end).toString('utf8').split('\0')[0];
+    const name = field(0, 100);
+    const prefix = field(345, 500);
+    const sizeText = field(124, 136).trim();
+    const size = sizeText ? Number.parseInt(sizeText, 8) : 0;
+    assert.ok(name.length > 0, 'each tar entry has a name');
+    assert.ok(Number.isSafeInteger(size) && size >= 0, 'each tar entry has a valid size');
+    paths.push((prefix ? prefix + '/' : '') + name);
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  const normalized = paths.map((path) => path.replace(/^\.\//, '').replace(/\/+$/, ''));
+  for (const required of ['server.mjs', 'server.test.mjs', 'index.html', 'README.md']) {
+    assert.ok(normalized.includes(required), 'source archive includes ' + required);
+  }
+  assert.ok(!normalized.some((path) => path.split('/').some((part) =>
+    part === '.git' || part === 'node_modules' || part === '.env' || part.startsWith('.env.')
+  )), 'source archive excludes Git internals, dependencies and environment files');
+});
+test('free web search route returns linked public search results without API keys', async () => {
+  const r = await fetch(baseUrl + '/api/v1/research/search?q=NSE%20risk');
+  const b = await r.json();
+  assert.equal(r.status, 200); assert.equal(b.apiKeyRequired, false);
+  assert.equal(b.provider, 'SearXNG public metasearch');
+  assert.equal(b.results[0].url, 'https://example.com/research');
+  assert.equal(b.retrievedAt, '2026-10-16T12:00:00.000Z');
+  assert.equal(b.results[0].retrievedAt, b.retrievedAt);
+  assert.equal(b.results[0].publicationDateStatus, 'not_provided');
+});
+test('free web search route passes through requested time range', async () => {
+  const r = await fetch(baseUrl + '/api/v1/research/search?q=NSE%20news&time_range=month');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.timeRange, 'month');
+  assert.equal(b.results[0].retrievedAt, b.retrievedAt);
+});
+test('free web search route rejects unsupported time range', async () => {
+  const r = await fetch(baseUrl + '/api/v1/research/search?q=NSE&time_range=week');
+  assert.equal(r.status, 400);
+  assert.equal((await r.json()).error, 'invalid_time_range');
+});
+test('free web search route rejects short queries and exposes direct fallbacks', async () => {
+  const bad = await fetch(baseUrl + '/api/v1/research/search?q=x');
+  assert.equal(bad.status, 400); assert.equal((await bad.json()).error, 'invalid_query');
+  const status = await fetch(baseUrl + '/api/v1/research/search/status');
+  const s = await status.json();
+  assert.equal(status.status, 200); assert.equal(s.apiKeyRequired, false);
+  assert.ok(s.directFallbacks.some((x) => x.name === 'Google'));
+});
+test('free web search route degrades safely when public nodes are unavailable', async () => {
+  const r = await fetch(baseUrl + '/api/v1/research/search?q=offline');
+  const b = await r.json();
+  assert.equal(r.status, 503); assert.equal(b.fallbackAvailable, true);
+});
+test('equity source registry clearly marks daily-only data mode', async () => {
+  const r = await fetch(baseUrl + '/api/v1/equities/sources');
+  const b = await r.json();
+  assert.equal(r.status, 200); assert.equal(b.provider.id, 'alpha-vantage-daily');
+  assert.equal(b.status, 'configured_but_not_yet_live_verified');
+});
+test('equity daily endpoint returns timestamped observations and explicitly abstains', async () => {
+  const r = await fetch(baseUrl + '/api/v1/equities/daily?symbol=ibm');
+  const b = await r.json();
+  assert.equal(r.status, 200); assert.equal(b.symbol, 'IBM');
+  assert.equal(b.latestBarDate, '2026-10-15'); assert.equal(b.observations[0].close, 104);
+  assert.equal(b.forecastGenerated, false); assert.equal(b.decision, 'abstain');
+  assert.equal(b.retrievedAt, '2026-10-16T11:59:59.000Z');
+});
+test('equity daily endpoint rejects an unsupported symbol with controlled status', async () => {
+  const r = await fetch(baseUrl + '/api/v1/equities/daily?symbol=NOPE');
+  assert.equal(r.status, 400); assert.equal((await r.json()).error, 'invalid_symbol');
+});
+test('public market quote route returns source status without creating a forecast', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/quote?symbol=BTC-USD');
+  const b = await r.json();
+  assert.equal(r.status, 200); assert.equal(b.status, 'corroborated'); assert.equal(b.indicativePrice, 100.1);
+  assert.equal(b.retrievedAt, '2026-10-16T12:00:00.000Z'); assert.equal(b.checkedAt, '2026-10-16T12:00:00.000Z');
+  assert.equal(b.forecastGenerated, false); assert.equal(b.decision, 'abstain');
+});
+test('public quote route returns a permission-pending 503 without leaking a price', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/quote?symbol=ETH-USD');
+  const b = await r.json();
+  assert.equal(r.status, 503);
+  assert.equal(b.error, 'market_data_rights_unverified');
+  assert.equal(b.displayEnabled, false);
+  assert.equal(b.forecastGenerated, false);
+});
+test('market quote route rejects unsupported symbols', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/quote?symbol=RELIANCE');
+  assert.equal(r.status, 400); assert.equal((await r.json()).error, 'unsupported_symbol');
+});
+test('market sources route reports supported coverage and limitations', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/sources'); const b = await r.json();
+  assert.equal(r.status, 200); assert.equal(b.coverage.equities, 'historical_daily_configured');
+  assert.deepEqual(b.coverage.supportedSymbols, ['BTC-USD', 'ETH-USD']);
+  assert.equal(b.equityHistory.provider.name, 'Alpha Vantage');
+});
+test('series endpoint calculates descriptive values from caller-supplied prices', async () => {
+  const points = Array.from({ length: 25 }, (_, i) => ({ timestamp: new Date(Date.UTC(2026, 0, 1 + i)).toISOString(), close: 100 + i }));
+  const r = await fetch(baseUrl + '/api/v1/analysis/series', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol: 'TEST', points }) });
+  const b = await r.json();
+  assert.equal(r.status, 200); assert.equal(b.source, 'user_supplied'); assert.equal(b.sourceVerified, false);
+  assert.equal(b.observations, 25); assert.ok(Math.abs(b.totalReturnPct - 24) < 1e-9);
+  assert.equal(b.forecast.status, 'not_generated'); assert.equal(b.decision, 'abstain');
+});
+test('series endpoint returns precise validation errors', async () => {
+  const r = await fetch(baseUrl + '/api/v1/analysis/series', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol: 'TEST', points: [{ timestamp: '2026-01-01T00:00:00Z', close: 1 }] }) });
+  assert.equal(r.status, 400); assert.equal((await r.json()).error, 'insufficient_observations');
+});
+test('analysis validates symbol', async () => {
+  const r = await fetch(baseUrl + '/api/v1/analysis', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol: '' }) });
+  assert.equal(r.status, 400); assert.equal((await r.json()).error, 'invalid_symbol');
+});
+test('analysis rejects unsupported horizons', async () => {
+  const r = await fetch(baseUrl + '/api/v1/analysis', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol: 'AAPL', horizon: '100 years' }) });
+  assert.equal(r.status, 400); assert.equal((await r.json()).error, 'invalid_horizon');
+});
+test('forecast storage fails closed without durable user-scoped storage', async () => {
+  const r = await fetch(baseUrl + '/api/v1/forecasts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol: 'NIFTY 50' }) });
+  const b = await r.json(); assert.equal(r.status, 503); assert.equal(b.capability, 'forecast_journal'); assert.equal(b.generated, false);
+});
+test('malformed JSON gets a controlled client error', async () => {
+  const r = await fetch(baseUrl + '/api/v1/analysis', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{bad json' });
+  assert.equal(r.status, 400); assert.equal((await r.json()).error, 'invalid_request');
+});
+test('unknown API routes return 404 with security headers', async () => {
+  const r = await fetch(baseUrl + '/api/private/debug'); const b = await r.json();
+  assert.equal(r.status, 404); assert.equal(b.error, 'not_found'); assert.equal(r.headers.get('x-content-type-options'), 'nosniff'); assert.equal(r.headers.get('x-frame-options'), 'DENY');
+});
+test('website root serves the app and CSP headers', async () => {
+  const r = await fetch(baseUrl + '/'); const b = await r.text();
+  assert.equal(r.status, 200); assert.match(b, /DarkFinmo/); assert.match(b, /DEMO DATA/);
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff'); assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+});
