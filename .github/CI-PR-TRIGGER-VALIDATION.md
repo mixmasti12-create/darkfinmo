@@ -1,0 +1,1 @@
+Temporary validation-only file used to verify that DarkFinmo's pull_request workflow trigger starts GitHub Actions. Do not merge this file into main; the branch and pull request are for CI trigger validation only.
