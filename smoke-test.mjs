@@ -30,6 +30,12 @@ assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation r
 const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
 assert.ok(html.includes('<form class="searchbox" id="globalSearch"></form>'), "Global search preserves its native form host and submit contract");
 assert.ok(searchSource.includes('id="symbolInput"'), "React global search renders the input referenced by the legacy analysis handler");
+const breadcrumbSource = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
+const breadcrumbIds = [...breadcrumbSource.matchAll(/\\bid="([^"]+)"/g)].map((m) => m[1]);
+assert.ok(mainSource.includes('import { BreadcrumbTitle } from "./breadcrumb-title";'), "Breadcrumb title is part of the React build");
+assert.ok(mainSource.includes('createRoot(breadcrumbHost)'), "React mounts into the existing breadcrumb title node");
+assert.ok(breadcrumbSource.includes('document.addEventListener("darkfinmo:page-changed", onPageChanged)'), "React breadcrumb listens to the existing route-change event");
+assert.ok(!match[1].includes('$("#crumbTitle").textContent'), "Legacy router does not write into React-managed breadcrumb DOM");
 assert.ok(mainSource.includes('import { GlobalSearchFields } from "./global-search";'), "Global search component is included in the React build");
 assert.ok(mainSource.includes('createRoot(searchHost)'), "React mounts into the existing global search form without replacing its submit listener");
 assert.ok(match[1].includes('$("#globalSearch").addEventListener("submit"'), "Legacy analysis handler remains wired to global search form submission");
