@@ -182,7 +182,7 @@ test("CSV history import validates, analyzes descriptively, and draws only suppl
   const csv = [
     "timestamp,close",
     ...Array.from({ length: 20 }, (_, i) => new Date(Date.UTC(2026, 0, i + 1)).toISOString() + "," + (100 + i))
-  ].join("\\n");
+  ].join("\n");
   await page.locator("#csvSymbol").fill("QA-HISTORY");
   await page.locator("#csvFile").setInputFiles({
     name: "qa-history.csv",
@@ -209,7 +209,7 @@ test("CSV import rejects fewer than 20 rows before enabling analysis", async ({ 
   const csv = [
     "timestamp,close",
     ...Array.from({ length: 19 }, (_, i) => new Date(Date.UTC(2026, 0, i + 1)).toISOString() + "," + (100 + i))
-  ].join("\\n");
+  ].join("\n");
   await page.locator("#csvFile").setInputFiles({
     name: "too-short.csv",
     mimeType: "text/csv",
