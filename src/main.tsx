@@ -7,3 +7,4 @@ if (!host) throw new Error("DarkFinmo navigation mount point #sidebar is missing
 
 const root = createRoot(host);
 flushSync(() => root.render(<Navigation />));
+document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
