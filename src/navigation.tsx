@@ -82,6 +82,7 @@ export function Navigation() {
         <div className="health">
           <div className="healthtop"><span className="dot" />Data connectors</div>
           <small id="apiHealthStatus">API status: checking…</small>
+          <small id="marketApiStatus">Catalog: checking…</small>
           <small>Live quotes and external agents are disabled.</small>
         </div>
         <div className="tiny muted" style={{ padding: "0 9px" }}>Build 0.2 · Separate DarkFinmo workspace</div>
