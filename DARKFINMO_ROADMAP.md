@@ -308,3 +308,14 @@ The next two small UI slices are complete on the feature branch and in the isola
 - The established `darkfinmo-preview` and pre-existing `darkfinmo-isolated-validation` Render services remain on `main`; only the separately named validation service runs the compiled React client. Draft PR #2 remains unmerged.
 
 **Next Phase 1 slice:** migrate the topbar theme toggle through an explicit custom-event contract. Preserve the settings-page toggle and `localStorage` persistence, test both entry points on desktop/mobile, then select the next workflow from the roadmap. Continue using the feature branch and isolated preview until parity tests pass.
+
+
+## Phase 1 update — React theme toggle (verified 2026-10-18)
+
+- React now owns the theme icon label within the existing `#themeBtn` host using `src/theme-toggle-label.tsx`. The existing click/settings handler still controls the body theme and writes `darkfinmo-theme` to localStorage, then emits `darkfinmo:theme-changed`; React updates the label from that event. There are no remaining legacy `#themeBtn` text writes.
+- GitHub source CI: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117949236 passed typecheck, all 98 tests and smoke checks, Vite production build, and built-server smoke checks.
+- Render deploy `dep-dba9kkbbc2fs73aj7lhg` is live at revision `198678e5c54889ffa45ef937d0e32698d80df41a`; the build passed 98 tests, 0 failed, and the compiled-server smoke test.
+- Deployed Playwright run: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39118005606 passed 29 tests, 0 failed, 1 intentional skip across desktop and mobile-sized Chromium. The theme test checks the topbar control, Settings control, label synchronization and persistence across reload.
+- The isolated validation service remains a test-only preview; the original `darkfinmo-preview` and pre-existing `darkfinmo-isolated-validation` continue to use `main`. Draft PR #2 remains unmerged.
+
+**Next Phase 1 slice:** migrate the mobile navigation trigger/controller through an explicit React-to-router contract and retain the existing focus, Escape-to-close, backdrop and page-change checks. Use the existing Playwright mobile interactions as acceptance tests; do not replace the legacy controller until parity is proven.
