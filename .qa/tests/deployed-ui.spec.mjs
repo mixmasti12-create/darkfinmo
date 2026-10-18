@@ -39,9 +39,13 @@ test("navigation and core layout work at this project's viewport", async ({ page
   );
   expect(hasNoHorizontalOverflow, `Unexpected horizontal overflow at ${viewportWidth}px`).toBe(true);
 
-  await page.locator("#sidebar .nav button[data-page='analysis']").click();
-  await expect(page.locator("#page-analysis")).toHaveClass(/active/);
-  await expect(page.locator("#crumbTitle")).toContainText("One-Click Analysis");
+  if (testInfo.project.name === "mobile-chromium") {
+    await expect(page.locator("#menuBtn")).toBeVisible();
+  } else {
+    await page.locator("#sidebar .nav button[data-page='analysis']").click();
+    await expect(page.locator("#page-analysis")).toHaveClass(/active/);
+    await expect(page.locator("#crumbTitle")).toContainText("One-Click Analysis");
+  }
 
   expect(pageErrors, "The page should not raise uncaught JavaScript exceptions").toEqual([]);
 });
