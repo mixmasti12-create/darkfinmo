@@ -293,3 +293,18 @@ Official sources:
 **Do not overstate this milestone.** The existing `darkfinmo-preview` and pre-existing `darkfinmo-isolated-validation` Render services are unchanged and continue to use `main` with `npm test`; the compiled React client has not been activated on them. The new `darkfinmo-react-validation` service is a separate validation route, not a production cutover. GitLab-native CI remains blocked by account identity verification (the pipeline is created with zero jobs); GitHub Actions plus the isolated Render build are the working gates. Real Android Chrome and iOS Safari hardware checks, direct provider/source-health click-through against public services, independently observing the public API JSON, durable auth/storage, live licensed data, and validated forecasts remain open.
 
 **Next Phase 1 slice:** use the passing validation service to migrate one small, high-value interaction at a time (starting with the global search header) into React while preserving the legacy analysis/data handlers through a tested event contract. Keep PR #2 draft and retain the legacy fallback until the migrated interactions have matching browser coverage. Do not merge or modify existing Render service settings as part of this checkpoint.
+
+
+## Phase 1 update — React global search and breadcrumb (verified 2026-10-18)
+
+The next two small UI slices are complete on the feature branch and in the isolated compiled preview:
+
+- **Global search fields:** React renders the input and Analyze button inside the original `#globalSearch` form node. The native form element and its submit handler remain in place; the existing analysis flow is preserved.
+- **Breadcrumb title:** React renders the active page label and listens for the established `darkfinmo:page-changed` event. The legacy router no longer writes into the React-managed breadcrumb.
+- **Source CI:** https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117342378 passed typecheck, 98 tests/smoke checks, Vite build, and built-server smoke checks.
+- **Render validation:** deployment `dep-dba9gjmq1p3s73ar9510` is live at source revision `c6445c2a48bc88e3cce7e436ab8691e7fa5364f6`. Render reported 98 tests passed, 0 failed, successful production build, and passing built-server smoke checks.
+- **Deployed browser acceptance:** https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117441752 passed with 29 passed, 0 failed, 1 intentional skip. This re-ran navigation, breadcrumb title, global search, CSV, paper-trading demo, watchlist, risk, research, settings, and five responsive widths on desktop and mobile-sized Chromium.
+- The React feature is still incremental: core page renderers, market/analysis logic and form workflows remain in the legacy inline script by design. This checkpoint is not full React migration or production readiness.
+- The established `darkfinmo-preview` and pre-existing `darkfinmo-isolated-validation` Render services remain on `main`; only the separately named validation service runs the compiled React client. Draft PR #2 remains unmerged.
+
+**Next Phase 1 slice:** migrate the topbar theme toggle through an explicit custom-event contract. Preserve the settings-page toggle and `localStorage` persistence, test both entry points on desktop/mobile, then select the next workflow from the roadmap. Continue using the feature branch and isolated preview until parity tests pass.
