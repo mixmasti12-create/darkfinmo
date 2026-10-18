@@ -28,6 +28,13 @@ for (const page of requiredPages) {
 assert.ok(navigationSource.includes('darkfinmo:navigate'), "React navigation delegates page transitions to the existing application");
 assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation retains the catalog status target used by the legacy health checker");
 const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
+const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
+assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");
+assert.ok(mainSource.includes('createRoot(themeHost)'), "React mounts the theme label into the existing theme button");
+assert.ok(themeSource.includes('document.addEventListener("darkfinmo:theme-changed", onThemeChanged)'), "React theme label responds to the theme change event");
+assert.ok(match[1].includes('document.dispatchEvent(new CustomEvent("darkfinmo:theme-changed",{detail:state.theme}))'), "Existing theme logic emits a React synchronization event");
+assert.ok(!match[1].includes('$("#themeBtn").textContent'), "Legacy code never mutates React-managed theme label text");
+
 assert.ok(html.includes('<form class="searchbox" id="globalSearch"></form>'), "Global search preserves its native form host and submit contract");
 assert.ok(searchSource.includes('id="symbolInput"'), "React global search renders the input referenced by the legacy analysis handler");
 const breadcrumbSource = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
