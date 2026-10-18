@@ -1,0 +1,160 @@
+import { test, expect } from "@playwright/test";
+
+async function openApp(page) {
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  const response = await page.goto("/", { waitUntil: "load", timeout: 45_000 });
+  expect(response, "The deployed homepage must return a document response").not.toBeNull();
+  expect(response.status()).toBe(200);
+  await expect(page.locator("#globalSearch")).toBeVisible();
+  await expect(page.locator("#page-overview")).toHaveClass(/active/);
+  await expect(page.locator("#sidebar .nav button[data-page='analysis']")).toBeVisible();
+  return pageErrors;
+}
+
+async function navigateTo(page, testInfo, pageId) {
+  const sidebar = page.locator("#sidebar");
+  const navButton = page.locator('#sidebar .nav button[data-page="' + pageId + '"]');
+
+  if (testInfo.project.name === "mobile-chromium") {
+    const isOpen = await sidebar.evaluate((element) => element.classList.contains("open"));
+    if (!isOpen) await page.locator("#menuBtn").click();
+    await navButton.click();
+    await expect(sidebar).not.toHaveClass(/open/);
+  } else {
+    await navButton.click();
+  }
+
+  await expect(page.locator("#page-" + pageId)).toHaveClass(/active/);
+}
+
+function expectNoPageErrors(pageErrors) {
+  expect(pageErrors, "This user journey should not raise uncaught JavaScript exceptions").toEqual([]);
+}
+
+test("Market Explorer filters a known demo instrument and opens its analysis", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "markets");
+
+  await page.locator("#marketFilter").fill("TCS");
+  const analyzeButton = page.locator('#marketRows button[data-analyze="TCS"]');
+  await expect(analyzeButton).toBeVisible();
+  await analyzeButton.click();
+
+  await expect(page.locator("#page-analysis")).toHaveClass(/active/);
+  await expect(page.locator("#analysisSymbol")).toHaveValue("TCS");
+  expectNoPageErrors(pageErrors);
+});
+
+test("One-Click Analysis abstains for an unresolved symbol", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "analysis");
+
+  await page.locator("#analysisSymbol").fill("QA-UNKNOWN-9876");
+  await page.locator("#analysisForm button[type='submit']").click();
+
+  await expect(page.locator("#analysisResult")).toContainText("No verified mapping");
+  await expect(page.locator("#analysisResult")).toContainText(
+    "No quote, percentage move, price path, or forecast has been generated."
+  );
+  expectNoPageErrors(pageErrors);
+});
+
+test("paper-trading demo records a simulated order locally without a trade API call", async ({ page }, testInfo) => {
+  const apiPosts = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (request.method() === "POST" && url.pathname.startsWith("/api/")) apiPosts.push(url.pathname);
+  });
+
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "paper");
+
+  await page.locator("#paperSymbol").selectOption("TCS");
+  await page.locator("#paperSide").selectOption("BUY");
+  await page.locator("#paperQty").fill("1");
+  await page.locator("#paperForm button[type='submit']").click();
+
+  await expect(page.locator("#paperOrderCount")).toHaveText("1");
+  await expect(page.locator("#orderRows")).toContainText("TCS");
+  await expect(page.locator("#orderRows")).toContainText("BUY");
+  await expect(page.locator("#orderRows")).toContainText("Simulated");
+  expect(apiPosts, "Paper trading must not send an order to a live API").toEqual([]);
+  expectNoPageErrors(pageErrors);
+});
+
+test("Portfolio Studio can add and remove a local watchlist item", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "portfolio");
+
+  await page.locator("#watchSymbol").fill("QA-WATCH-TEST");
+  await page.locator("#watchForm button[type='submit']").click();
+  await expect(page.locator("#portfolioList")).toContainText("QA-WATCH-TEST");
+
+  await page.locator('#portfolioList button[data-remove-watch="QA-WATCH-TEST"]').click();
+  await expect(page.locator("#portfolioList")).not.toContainText("QA-WATCH-TEST");
+  expectNoPageErrors(pageErrors);
+});
+
+test("Risk Center calculates position size from capital and stop distance", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "risk");
+
+  await page.locator("#riskCapital").fill("1000");
+  await page.locator("#riskPercent").fill("1");
+  await page.locator("#riskEntry").fill("100");
+  await page.locator("#riskStop").fill("95");
+  await page.locator("#riskForm button[type='submit']").click();
+
+  await expect(page.locator("#riskOutput")).toContainText("Risk budget: ₹10.00");
+  await expect(page.locator("#riskOutput")).toContainText("Indicative maximum: 2 whole units");
+  expectNoPageErrors(pageErrors);
+});
+
+test("Research Desk creates a Google-first search URL without scraping results", async ({ page }, testInfo) => {
+  await page.addInitScript(() => {
+    window.open = function (url) {
+      window.__darkfinmoTestOpenedResearchUrl = String(url || "");
+      return null;
+    };
+  });
+
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "research");
+
+  const query = "DarkFinmo validation research";
+  await page.locator("#researchQuery").fill(query);
+  await page.locator("#researchTimeRange").selectOption("month");
+  await page.locator("#researchForm button[type='submit']").click();
+
+  await expect(page.locator("#researchSearchStatus")).toContainText("Google Search opened");
+  const openedUrl = await page.evaluate(() => window.__darkfinmoTestOpenedResearchUrl);
+  expect(openedUrl).toContain("https://www.google.com/search");
+  const parsedUrl = new URL(openedUrl);
+  expect(parsedUrl.searchParams.get("q")).toBe(query);
+  await expect(page.locator("#researchEngineLinks")).toContainText("Bing");
+  expectNoPageErrors(pageErrors);
+});
+
+test("Agent Council and Learning Lab expose the demo boundary and record a frozen forecast", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "council");
+
+  await expect(page.locator("#page-council")).toContainText("CEO decision brief");
+  await expect(page.locator("#page-council")).toContainText("Judge review");
+
+  await navigateTo(page, testInfo, "learning");
+  await expect(page.locator("#page-learning")).toContainText("Self-learning is not active in this prototype");
+
+  await page.locator("#forecastSymbol").fill("TCS");
+  await page.locator("#forecastDirection").selectOption("up");
+  await page.locator("#forecastProbability").fill("61");
+  await page.locator("#forecastHorizon").selectOption({ label: "5 trading days" });
+  await page.locator("#forecastNote").fill("Invalidate if the demo price falls below the stated stop.");
+  await page.locator("#forecastForm button[type='submit']").click();
+
+  await expect(page.locator("#learningRecorded")).toHaveText("1");
+  await expect(page.locator("#forecastRows")).toContainText("TCS");
+  await expect(page.locator("#forecastRows")).toContainText("Pending");
+  expectNoPageErrors(pageErrors);
+});
