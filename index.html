@@ -766,7 +766,7 @@ async function checkAnalysisApi(symbol,horizon){
   }
 }
 
-document.body.classList.toggle("light",state.theme==="light");$("#themeBtn").textContent=state.theme==="dark"?"☼":"☾";renderWatchlist();renderMarkets();renderPaper();renderLearning();renderResearch();checkApiStatus();checkEquitySourceStatus();
+document.body.classList.toggle("light",state.theme==="light");$("#themeBtn").textContent=state.theme==="dark"?"☼":"☾";renderWatchlist();renderMarkets();renderPaper();renderLearning();renderResearch();document.addEventListener("darkfinmo:navigation-mounted",()=>checkApiStatus(),{once:true});checkEquitySourceStatus();
 })();
 </script><script type="module" src="/csv-import.mjs"></script><script type="module" src="/src/main.tsx"></script>
 </body></html>
