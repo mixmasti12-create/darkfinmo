@@ -1,10 +1,18 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { GlobalSearchFields } from "./global-search";
 import { Navigation } from "./navigation";
 
-const host = document.querySelector<HTMLElement>("#sidebar");
-if (!host) throw new Error("DarkFinmo navigation mount point #sidebar is missing.");
+const navigationHost = document.querySelector<HTMLElement>("#sidebar");
+if (!navigationHost) throw new Error("DarkFinmo navigation mount point #sidebar is missing.");
 
-const root = createRoot(host);
-flushSync(() => root.render(<Navigation />));
+const navigationRoot = createRoot(navigationHost);
+flushSync(() => navigationRoot.render(<Navigation />));
+
+const searchHost = document.querySelector<HTMLFormElement>("#globalSearch");
+if (!searchHost) throw new Error("DarkFinmo global search form #globalSearch is missing.");
+
+const searchRoot = createRoot(searchHost);
+flushSync(() => searchRoot.render(<GlobalSearchFields />));
+
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
