@@ -9,15 +9,22 @@ new Script(match[1], { filename: "darkfinmo-inline.js" });
 
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 assert.equal(new Set(ids).size, ids.length, "HTML IDs are unique");
-const idSet = new Set(ids);
+const navigationSource = await readFile(new URL("./src/navigation.tsx", import.meta.url), "utf8");
+const navigationIds = [...navigationSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+const idSet = new Set([...ids, ...navigationIds]);
 const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
 for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element referenced by selector: #" + id);
 
 const requiredPages = ["overview", "analysis", "markets", "council", "paper", "learning", "portfolio", "research", "risk", "settings"];
+assert.ok(html.includes('<aside class="side" id="sidebar"></aside>'), "React navigation has a stable mount point");
+assert.ok(html.includes('src="/src/main.tsx"'), "Vite entry point is wired");
+assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
 for (const page of requiredPages) {
   assert.ok(html.includes('id="page-' + page + '"'), "Missing page: " + page);
-  assert.ok(html.includes('data-page="' + page + '"'), "Missing navigation item: " + page);
+  assert.ok(navigationSource.includes('page: "' + page + '"'), "Missing React navigation item: " + page);
 }
+assert.ok(navigationSource.includes('darkfinmo:navigate'), "React navigation delegates page transitions to the existing application");
+assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 for (const phrase of ["DEMO DATA", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
