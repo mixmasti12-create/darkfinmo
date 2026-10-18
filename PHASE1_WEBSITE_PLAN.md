@@ -92,3 +92,12 @@ GitHub Actions passed the migration CI and the deployed Playwright suite: 30 cas
 A real Portfolio Studio defect found by this suite (`renderPortfolio is not defined`) was corrected to use the existing watchlist renderer and is guarded by a source regression test. A test order was corrected to use the fictional ₹100 demo instrument so a simulated order fits the default ₹1,000 browser-local balance; the application’s insufficient-cash rule remains intact.
 
 **Outstanding acceptance gates:** real-device Android Chrome/iOS Safari checks; direct public endpoint/provider observations; migrating the global search header (next workflow slice) with behavior parity tests; activating the compiled client on an existing Render service only after safe build-command change and verification; and completing broader feature, accessibility and security gates. The two existing Render services remain unchanged on `main`; PR #2 remains a draft and is not merged. This checkpoint does not complete Phase 1 or prove production readiness.
+
+
+## Follow-up verification — global search and breadcrumb (2026-10-18)
+
+Global search and breadcrumb are now mounted React islands inside stable existing DOM hosts. Search stays inside the original HTML `form`, so the previously tested form-submit handler still receives the React-rendered input. Breadcrumb labels are derived from page IDs and update from the router's existing `darkfinmo:page-changed` event; the inline router no longer mutates the React-owned title node.
+
+Source CI: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117342378. Deployed browser run against the isolated Render preview: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117441752 — 29 passed, 0 failed, 1 intentional skip across desktop and mobile-sized Chromium. The latest tested app revision is `c6445c2a48bc88e3cce7e436ab8691e7fa5364f6`.
+
+Next: migrate the topbar theme toggle while preserving its settings-page control and browser-local persistence. No change is authorized to either existing `main` Render service; PR #2 remains draft, and overall Phase 1 is still in progress.
