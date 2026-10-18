@@ -70,13 +70,15 @@ test("paper-trading demo records a simulated order locally without a trade API c
   const pageErrors = await openApp(page);
   await navigateTo(page, testInfo, "paper");
 
-  await page.locator("#paperSymbol").selectOption("TCS");
+  // The default demo account has ₹1,000, while one TCS share costs more in the fictional table.
+  // Use the ₹100 fictional demo asset so this test validates successful local order recording.
+  await page.locator("#paperSymbol").selectOption("DARKFINMO-DEMO");
   await page.locator("#paperSide").selectOption("BUY");
   await page.locator("#paperQty").fill("1");
   await page.locator("#paperForm button[type='submit']").click();
 
   await expect(page.locator("#paperOrderCount")).toHaveText("1");
-  await expect(page.locator("#orderRows")).toContainText("TCS");
+  await expect(page.locator("#orderRows")).toContainText("DARKFINMO-DEMO");
   await expect(page.locator("#orderRows")).toContainText("BUY");
   await expect(page.locator("#orderRows")).toContainText("Simulated");
   expect(apiPosts, "Paper trading must not send an order to a live API").toEqual([]);
