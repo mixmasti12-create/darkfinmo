@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: darkfinmo-deployed-browser-smoke
+  group: darkfinmo-deployed-browser-smoke-qa-20261018-r2
   cancel-in-progress: true
 
 jobs:
