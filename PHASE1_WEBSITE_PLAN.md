@@ -101,3 +101,10 @@ Global search and breadcrumb are now mounted React islands inside stable existin
 Source CI: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117342378. Deployed browser run against the isolated Render preview: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117441752 — 29 passed, 0 failed, 1 intentional skip across desktop and mobile-sized Chromium. The latest tested app revision is `c6445c2a48bc88e3cce7e436ab8691e7fa5364f6`.
 
 Next: migrate the topbar theme toggle while preserving its settings-page control and browser-local persistence. No change is authorized to either existing `main` Render service; PR #2 remains draft, and overall Phase 1 is still in progress.
+
+
+## Theme-toggle verification — 2026-10-18
+
+The theme icon is rendered by React and synchronized through `darkfinmo:theme-changed`, while the existing toggle handler still owns the light/dark body class and localStorage persistence. Source smoke assertions prevent direct legacy text mutation. Source CI passed: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117949236. Deployed browser check passed 29 tests, zero failures and one intentional skip, including topbar and Settings toggle behavior plus persistence after reload: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39118005606.
+
+The live test-only revision is `198678e5c54889ffa45ef937d0e32698d80df41a`; no existing Render service was switched. Next: incrementally migrate the mobile navigation trigger/controller, preserving open/close, focus restoration, backdrop dismissal, Escape key and responsive behavior. Overall Phase 1 remains incomplete and draft PR #2 remains unmerged.
