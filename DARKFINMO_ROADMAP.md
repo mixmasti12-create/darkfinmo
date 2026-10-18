@@ -1,6 +1,6 @@
 # DarkFinmo product roadmap
 
-Last updated: 2026-10-17
+Last updated: 2026-10-18
 Product: DarkFinmo — independent from FinPilot AI and DarkLight.
 Current preview: https://darkfinmo-preview.onrender.com
 Current Render service: `darkfinmo-preview`
@@ -16,6 +16,21 @@ This roadmap is the project execution source of truth. A phase is not complete b
 The user's current priority is to make DarkFinmo genuinely usable as a website before resuming Phase 0 backup/history work or advancing later backend/AI phases. Phase 0 remains open and paused. The detailed Phase 1 scope, research, acceptance criteria and implementation sequence are tracked in [PHASE1_WEBSITE_PLAN.md](PHASE1_WEBSITE_PLAN.md). This supersedes the prior ordering of work but does not erase the existing market-data workstream, now labelled Phase 1B.
 
 Current Phase 1 usability slices are live on both Render services: accessible mobile navigation (`900c9c60`), fail-closed unknown-symbol handling (`85183dde`), watchlist removal (`c7e70663`), Research Desk shortcut for unmapped watchlist symbols (`13ce5d8b`), and narrow-screen watchlist action reflow (latest mobile CSS commit recorded in history). Both Render builds pass 98 tests with 0 failures and smoke success. The latest watchlist follow-up also normalizes legacy mixed-case symbols on removal and restores keyboard focus after the row disappears. New additions now reject duplicates regardless of stored symbol casing. Manual browser/device verification, GitLab CI identity verification, and the React build-pipeline gate remain open.
+
+
+## Phase 1 React navigation migration — 2026-10-18
+
+A review-only migration slice is prepared on GitHub branch `feat/phase1-react-vite-nav-shell` and draft PR [#2](https://github.com/mixmasti12-create/darkfinmo/pull/2). It is not merged or deployed. The live Render services continue to use this repository's `main` branch and the current `npm test` / `npm start` commands.
+
+- React owns only the navigation shell in the existing `#sidebar` mount point. The prior page is preserved in `legacy-index.html`; the other page workflows and Node API routes remain unchanged.
+- The existing router and React navigation coordinate with `darkfinmo:navigate` and `darkfinmo:page-changed` events.
+- The Node server prefers `dist/index.html` when available, safely serves flat compiled assets from `dist/assets`, and falls back to the legacy page if no compiled output exists. The mobile drawer enhancer is injected only once in development or production.
+- The feature branch includes pinned React/TypeScript/Vite dependencies, a lockfile, TypeScript validation, production compilation, existing tests, and a smoke test against a server serving built assets.
+- GitHub Actions run `39113143036` passed dependency installation, typecheck, existing tests/smoke checks, production build, and built-server smoke checks for the navigation implementation. Documentation updates after that run are still subject to rerun validation.
+- Render build-command mutation is not available in the connected service tools. Do not activate the compiled client until an existing-service build command can be changed and verified on `darkfinmo-isolated-validation` first; never sync a new Blueprint blindly.
+- Open gates: copy this reviewed slice into a GitLab feature branch without altering GitLab `main`, inspect the latest PR checks, verify GitHub-to-GitLab source consistency, manually verify browser/device behavior, and later validate the Render build before deployment.
+
+This is a migration foundation only. It does not prove browser-device acceptance, licensed market-data availability, forecast validity, authentication, durable persistence, or live trading. Preserve all demo disclosures and fail-closed data behavior.
 
 ## Required phase execution protocol
 
