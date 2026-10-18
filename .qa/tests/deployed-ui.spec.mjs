@@ -6,7 +6,7 @@ async function openDashboard(page) {
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
-  const response = await page.goto("/", { waitUntil: "load", timeout: 120_000 });
+  const response = await page.goto("/", { waitUntil: "load", timeout: 45_000 });
   expect(response, "The deployed homepage must return a document response").not.toBeNull();
   expect(response.status()).toBe(200);
   await expect(page.locator("#globalSearch")).toBeVisible();
@@ -18,7 +18,7 @@ async function openDashboard(page) {
 }
 
 test("deployed health endpoint reports the expected demo revision", async ({ request }) => {
-  const response = await request.get("/api/health", { timeout: 120_000 });
+  const response = await request.get("/api/health", { timeout: 45_000 });
   expect(response.status()).toBe(200);
 
   const health = await response.json();
