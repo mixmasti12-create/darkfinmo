@@ -17,10 +17,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Node 22 tests and smoke checks
+  verify:
+    name: Typecheck, tests, build and built-server smoke checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -33,5 +33,41 @@ jobs:
         run: |
           node --version
           npm --version
-      - name: Run complete test suite and smoke checks
+      - name: Generate or verify dependency lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Install locked dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+      - name: Typecheck React and TypeScript
+        run: npm run typecheck
+      - name: Run existing tests and smoke checks
         run: npm test
+      - name: Build production client
+        run: npm run build
+      - name: Verify Node serves the built client and existing APIs
+        run: npm run test:built
+
+  persist-migration-lockfile:
+    name: Commit initial lockfile on migration branch
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/phase1-react-vite-nav-shell'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Generate exact lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+      - name: Commit lockfile to this feature branch only
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: node scripts/commit-lockfile.mjs
