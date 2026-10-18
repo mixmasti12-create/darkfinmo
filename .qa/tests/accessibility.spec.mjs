@@ -1,0 +1,66 @@
+import AxeBuilder from "@axe-core/playwright";
+import { test, expect } from "@playwright/test";
+
+const pageIds = [
+  "overview",
+  "markets",
+  "analysis",
+  "council",
+  "paper",
+  "learning",
+  "portfolio",
+  "research",
+  "risk",
+  "settings",
+];
+
+test("primary screens have no critical or serious WCAG A/AA accessibility violations", async ({ page }, testInfo) => {
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  const response = await page.goto("/", { waitUntil: "load", timeout: 45_000 });
+  expect(response, "The preview homepage must return a response").not.toBeNull();
+  expect(response.status()).toBe(200);
+  await expect(page.locator("#globalSearch")).toBeVisible();
+
+  const findings = [];
+  for (const pageId of pageIds) {
+    const navItem = page.locator('#sidebar .nav button[data-page="' + pageId + '"]');
+
+    if (testInfo.project.name === "mobile-chromium") {
+      const isOpen = await page.locator("#sidebar").evaluate((element) => element.classList.contains("open"));
+      if (!isOpen) await page.locator("#menuBtn").click();
+      await navItem.click();
+      await expect(page.locator("#sidebar")).not.toHaveClass(/open/);
+    } else {
+      await navItem.click();
+    }
+
+    await expect(page.locator("#page-" + pageId)).toHaveClass(/active/);
+    const result = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+      .analyze();
+
+    findings.push({
+      page: pageId,
+      violations: result.violations.map((violation) => ({
+        id: violation.id,
+        impact: violation.impact,
+        help: violation.help,
+        nodes: violation.nodes.map((node) => ({
+          target: node.target,
+          summary: node.failureSummary,
+        })),
+      })),
+    });
+  }
+
+  const all = findings.flatMap((entry) =>
+    entry.violations.map((violation) => ({ ...violation, page: entry.page }))
+  );
+  const severe = all.filter((item) => item.impact === "critical" || item.impact === "serious");
+
+  console.log("ACCESSIBILITY_AUDIT=" + JSON.stringify(findings));
+  expect(severe, "Critical/serious WCAG A/AA violations by screen").toEqual([]);
+  expect(pageErrors, "Accessibility traversal should not cause JavaScript exceptions").toEqual([]);
+});
