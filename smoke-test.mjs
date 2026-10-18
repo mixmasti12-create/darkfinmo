@@ -29,6 +29,8 @@ const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "u
 assert.ok(mainSource.includes('new CustomEvent("darkfinmo:navigation-mounted")'), "React navigation signals when sidebar status targets are mounted");
 assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mounted"'), "Sidebar health checks wait until React has mounted status targets");
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
+assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
+assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
 for (const phrase of ["DEMO DATA", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
