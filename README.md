@@ -1,7 +1,21 @@
 # DarkFinmo website foundation
 
 ## Run
-Requirements: Node.js 20+. From this folder, run `npm test`, then `npm start`. The server uses Node built-ins only.
+Requirements: Node.js 22.12 or newer. For the legacy app, run `npm test`, then `npm start`. The backend remains Node built-ins only; the React/Vite toolchain is used for the incremental frontend migration.
+
+## Incremental frontend migration
+
+The React + TypeScript + Vite work is isolated on the draft branch `feat/phase1-react-vite-nav-shell`; it is not merged or deployed. It migrates the navigation shell first and keeps the existing page workflows, APIs, permission gates, and demo/forecast abstention logic in place.
+
+On that branch, install the pinned dependencies with `npm ci`. Start the backend plus Vite dev server with `npm run dev`, then open `http://127.0.0.1:5173`. The dev server forwards same-origin `/api` requests to the Node backend on port 3000.
+
+Validation commands:
+- `npm run typecheck` — strict TypeScript check for the migrated source.
+- `npm test` — existing unit/integration checks plus app smoke checks.
+- `npm run build` — produce the versioned client in `dist/`.
+- `npm run test:built` — launch the Node server and verify it serves the compiled bundle, legacy modules, and health API.
+
+The Node server serves `dist/index.html` when a build exists and retains `legacy-index.html` as fallback if no compiled bundle is present. The production Render build command has **not** been changed; upgrade the isolated validation service first only after the exact service settings can be safely updated and verified.
 
 ## API
 
