@@ -81,3 +81,14 @@ The first React migration slice is implemented on GitHub branch `feat/phase1-rea
 - Source parity has now been checked byte-for-byte for all 18 changed files across GitHub and GitLab feature branches; the lockfile is present in both. GitHub PR #2 and GitLab MR !1 remain drafts, not merged. Still open: verify the next PR check after documentation sync, manual mobile/desktop browser and device checks, independently inspect live public JSON, and safely test the future build command on validation before touching preview.
 
 Do not mark Phase 1 complete from this slice. It proves only that a React navigation shell can be built beside the existing app and served by the Node backend under CI.
+
+
+## Verification checkpoint — 2026-10-18
+
+The isolated compiled preview is now browser-tested, not merely build-tested. Dedicated Render service `darkfinmo-react-validation` is live on feature branch `feat/phase1-react-vite-nav-shell`, revision `2440c3eb67c05482149c2fb21bb2eba5ad5be28a`, with autodeploy disabled. Its command performs locked install, typecheck, all tests, Vite build, and a built-server smoke test. The latest Render build reported 98 passed, 0 failed, smoke success, and compiled-server success.
+
+GitHub Actions passed the migration CI and the deployed Playwright suite: 30 cases; 29 passed, 0 failed, and one intentional skip for mobile-only drawer interaction in the desktop project. Coverage includes core navigation, global search, known and unknown symbols, Market Explorer, local paper order/no order API call, watchlist add/remove, risk sizing, direct search links, Agent Council/Learning Lab, valid and invalid CSV history flows, chart rendering, theme toggle, and horizontal overflow at 360/390/768/1280/1440 CSS-pixel widths. Links: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39116478289 and https://github.com/mixmasti12-create/darkfinmo/actions/runs/39116478219.
+
+A real Portfolio Studio defect found by this suite (`renderPortfolio is not defined`) was corrected to use the existing watchlist renderer and is guarded by a source regression test. A test order was corrected to use the fictional ₹100 demo instrument so a simulated order fits the default ₹1,000 browser-local balance; the application’s insufficient-cash rule remains intact.
+
+**Outstanding acceptance gates:** real-device Android Chrome/iOS Safari checks; direct public endpoint/provider observations; migrating the global search header (next workflow slice) with behavior parity tests; activating the compiled client on an existing Render service only after safe build-command change and verification; and completing broader feature, accessibility and security gates. The two existing Render services remain unchanged on `main`; PR #2 remains a draft and is not merged. This checkpoint does not complete Phase 1 or prove production readiness.
