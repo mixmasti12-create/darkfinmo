@@ -2,6 +2,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { BreadcrumbTitle } from "./breadcrumb-title";
 import { GlobalSearchFields } from "./global-search";
+import { ThemeToggleLabel } from "./theme-toggle-label";
 import { Navigation } from "./navigation";
 
 const navigationHost = document.querySelector<HTMLElement>("#sidebar");
@@ -21,5 +22,11 @@ if (!breadcrumbHost) throw new Error("DarkFinmo breadcrumb mount point #crumbTit
 
 const breadcrumbRoot = createRoot(breadcrumbHost);
 flushSync(() => breadcrumbRoot.render(<BreadcrumbTitle />));
+
+const themeHost = document.querySelector<HTMLButtonElement>("#themeBtn");
+if (!themeHost) throw new Error("DarkFinmo theme toggle mount point #themeBtn is missing.");
+
+const themeRoot = createRoot(themeHost);
+flushSync(() => themeRoot.render(<ThemeToggleLabel />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
