@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
@@ -73,10 +73,58 @@ export function createDarkFinmoServer(options = {}) {
     const requestUrl = new URL(req.url || '/', 'http://localhost');
     const path = requestUrl.pathname;
     try {
+      if (req.method === 'GET' && path.startsWith('/assets/')) {
+        const assetName = path.slice('/assets/'.length);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(assetName) || assetName.includes('..')) {
+          sendJson(res, 404, { error: 'not_found', message: 'Asset not found.' });
+          return;
+        }
+        let asset;
+        try {
+          asset = await readFile(join(HERE, 'dist', 'assets', assetName));
+        } catch (error) {
+          if (error && error.code === 'ENOENT') {
+            sendJson(res, 404, { error: 'not_found', message: 'Asset not found.' });
+            return;
+          }
+          throw error;
+        }
+        const contentType = ({
+          '.js': 'text/javascript; charset=utf-8',
+          '.mjs': 'text/javascript; charset=utf-8',
+          '.css': 'text/css; charset=utf-8',
+          '.svg': 'image/svg+xml',
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.webp': 'image/webp',
+          '.woff': 'font/woff',
+          '.woff2': 'font/woff2',
+          '.ttf': 'font/ttf',
+          '.otf': 'font/otf'
+        })[extname(assetName).toLowerCase()] || 'application/octet-stream';
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': contentType,
+          'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
+        });
+        res.end(asset);
+        return;
+      }
       if (req.method === 'GET' && path === '/') {
-        const html = (await readFile(htmlPath)).toString('utf8');
+        let html;
+        if (!options.htmlPath) {
+          try {
+            html = (await readFile(join(HERE, 'dist', 'index.html'))).toString('utf8');
+          } catch (error) {
+            if (!error || error.code !== 'ENOENT') throw error;
+            html = (await readFile(join(HERE, 'legacy-index.html'))).toString('utf8');
+          }
+        } else {
+          html = (await readFile(htmlPath)).toString('utf8');
+        }
         const moduleTag = '<script type="module" src="/mobile-nav.mjs"></script>';
-        const enhancedHtml = /<\/body>/i.test(html)
+        const enhancedHtml = html.includes(moduleTag) ? html : /<\/body>/i.test(html)
           ? html.replace(/<\/body>/i, moduleTag + '\n</body>')
           : html + moduleTag;
         res.writeHead(200, {
