@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { BreadcrumbTitle } from "./breadcrumb-title";
 import { GlobalSearchFields } from "./global-search";
 import { Navigation } from "./navigation";
 
@@ -14,5 +15,11 @@ if (!searchHost) throw new Error("DarkFinmo global search form #globalSearch is 
 
 const searchRoot = createRoot(searchHost);
 flushSync(() => searchRoot.render(<GlobalSearchFields />));
+
+const breadcrumbHost = document.querySelector<HTMLElement>("#crumbTitle");
+if (!breadcrumbHost) throw new Error("DarkFinmo breadcrumb mount point #crumbTitle is missing.");
+
+const breadcrumbRoot = createRoot(breadcrumbHost);
+flushSync(() => breadcrumbRoot.render(<BreadcrumbTitle />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
