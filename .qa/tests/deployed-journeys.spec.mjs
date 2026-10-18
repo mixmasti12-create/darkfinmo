@@ -222,15 +222,27 @@ test("CSV import rejects fewer than 20 rows before enabling analysis", async ({ 
   expectNoPageErrors(pageErrors);
 });
 
-test("settings theme toggle works without reloading or raising errors", async ({ page }, testInfo) => {
+test("React theme label follows the topbar and settings toggles and persists across reload", async ({ page }, testInfo) => {
   const pageErrors = await openApp(page);
-  await navigateTo(page, testInfo, "settings");
-
   const themeButton = page.locator("#themeBtn");
+
+  await expect(themeButton).toHaveText("☼");
   await themeButton.click();
   await expect(page.locator("body")).toHaveClass(/light/);
-  await themeButton.click();
+  await expect(themeButton).toHaveText("☾");
+
+  await page.reload({ waitUntil: "load", timeout: 45_000 });
+  await expect(page.locator("body")).toHaveClass(/light/);
+  await expect(themeButton).toHaveText("☾");
+
+  await navigateTo(page, testInfo, "settings");
+  await page.locator("#settingsTheme").click();
   await expect(page.locator("body")).not.toHaveClass(/light/);
+  await expect(themeButton).toHaveText("☼");
+
+  await page.reload({ waitUntil: "load", timeout: 45_000 });
+  await expect(page.locator("body")).not.toHaveClass(/light/);
+  await expect(themeButton).toHaveText("☼");
   expectNoPageErrors(pageErrors);
 });
 
