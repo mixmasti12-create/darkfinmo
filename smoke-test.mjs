@@ -169,6 +169,9 @@ assert.ok(html.includes("Fresh search response"), "Uncached research is labelled
 assert.ok(html.includes("Publication date: not provided by search source"), "Missing publication dates are explicitly labelled");
 
 assert.ok(html.includes('id="researchEngineLinks"'), "Direct public search engine links are rendered");
+assert.ok(html.includes('id="positionRows"') && html.includes('id="orderRows"') && html.includes('id="forecastRows"'), "Paper and learning history tables exist");
+assert.ok((html.match(/class="tablewrap" tabindex="0" role="region" aria-label=/g)||[]).length >= 3, "Scrollable paper and forecast tables have keyboard focus and accessible region names");
+assert.ok(html.includes('id="researchEngineLinks" role="navigation" aria-label="Direct search engine links"'), "Search-engine links expose a named navigation landmark");
 assert.ok(html.includes('id="optionalMetasearch"'), "Community metasearch is opt-in rather than the default");
 assert.ok(html.includes('id="researchEvidenceForm"') && html.includes('id="researchEvidenceList"'), "Local source-note capture and listing exist");
 assert.ok(html.includes('id="exportResearchEvidence"'), "Local research notes can be exported without a server API");
