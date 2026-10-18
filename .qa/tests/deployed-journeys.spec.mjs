@@ -160,3 +160,87 @@ test("Agent Council and Learning Lab expose the demo boundary and record a froze
   await expect(page.locator("#forecastRows")).toContainText("Pending");
   expectNoPageErrors(pageErrors);
 });
+
+
+test("global search hands a known demo symbol to One-Click Analysis", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await page.locator("#symbolInput").fill("TCS");
+  await page.locator("#globalSearch button[type='submit']").click();
+
+  await expect(page.locator("#page-analysis")).toHaveClass(/active/);
+  await expect(page.locator("#analysisSymbol")).toHaveValue("TCS");
+  await expect(page.locator("#analysisResult")).toContainText("Illustrative instrument report");
+  await expect(page.locator("#analysisResult")).toContainText("DEMO — NOT LIVE");
+  await expect(page.locator("#analysisChart")).toBeVisible();
+  expectNoPageErrors(pageErrors);
+});
+
+test("CSV history import validates, analyzes descriptively, and draws only supplied closes", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "analysis");
+
+  const csv = [
+    "timestamp,close",
+    ...Array.from({ length: 20 }, (_, i) => new Date(Date.UTC(2026, 0, i + 1)).toISOString() + "," + (100 + i))
+  ].join("\\n");
+  await page.locator("#csvSymbol").fill("QA-HISTORY");
+  await page.locator("#csvFile").setInputFiles({
+    name: "qa-history.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(csv, "utf8")
+  });
+  await page.locator("#previewCsv").click();
+  await expect(page.locator("#csvImportStatus")).toContainText("CSV validated");
+  await expect(page.locator("#csvPreview")).toContainText("20 observations");
+  await expect(page.locator("#analyzeCsv")).toBeEnabled();
+
+  await page.locator("#analyzeCsv").click();
+  await expect(page.locator("#csvResult")).toContainText("Historical descriptive statistics");
+  await expect(page.locator("#csvResult svg[role='img']")).toBeVisible();
+  await expect(page.locator("#csvResult")).toContainText("No forecast");
+  await expect(page.locator("#csvResult")).toContainText("source has not been independently verified");
+  expectNoPageErrors(pageErrors);
+});
+
+test("CSV import rejects fewer than 20 rows before enabling analysis", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "analysis");
+
+  const csv = [
+    "timestamp,close",
+    ...Array.from({ length: 19 }, (_, i) => new Date(Date.UTC(2026, 0, i + 1)).toISOString() + "," + (100 + i))
+  ].join("\\n");
+  await page.locator("#csvFile").setInputFiles({
+    name: "too-short.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(csv, "utf8")
+  });
+  await page.locator("#previewCsv").click();
+
+  await expect(page.locator("#csvImportStatus")).toContainText("At least 20");
+  await expect(page.locator("#analyzeCsv")).toBeDisabled();
+  expectNoPageErrors(pageErrors);
+});
+
+test("settings theme toggle works without reloading or raising errors", async ({ page }, testInfo) => {
+  const pageErrors = await openApp(page);
+  await navigateTo(page, testInfo, "settings");
+
+  const themeButton = page.locator("#themeBtn");
+  await themeButton.click();
+  await expect(page.locator("body")).toHaveClass(/light/);
+  await themeButton.click();
+  await expect(page.locator("body")).not.toHaveClass(/light/);
+  expectNoPageErrors(pageErrors);
+});
+
+test("responsive shell has no horizontal page overflow at target widths", async ({ page }) => {
+  const pageErrors = await openApp(page);
+  for (const width of [360, 390, 768, 1280, 1440]) {
+    await page.setViewportSize({ width, height: width < 500 ? 844 : 900 });
+    await expect(page.locator("#globalSearch")).toBeVisible();
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(scrollWidth, `Unexpected horizontal page overflow at ${width}px`).toBeLessThanOrEqual(width);
+  }
+  expectNoPageErrors(pageErrors);
+});
