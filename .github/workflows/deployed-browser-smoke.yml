@@ -1,0 +1,44 @@
+name: DarkFinmo deployed browser smoke
+
+on:
+  push:
+    branches:
+      - qa/browser-smoke-20261018
+    paths:
+      - ".qa/**"
+      - ".github/workflows/deployed-browser-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-deployed-browser-smoke
+  cancel-in-progress: true
+
+jobs:
+  browser-smoke:
+    name: Deployed desktop and mobile Chromium checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DARKFINMO_BASE_URL: https://darkfinmo-react-validation.onrender.com
+      DARKFINMO_EXPECTED_COMMIT: 62942dbec4c50ec1a78b31eb8794c7380fa6736a
+    steps:
+      - name: Checkout QA branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install pinned Playwright test runner
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.55.0
+
+      - name: Install Chromium and system dependencies
+        run: .qa/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Test the deployed site at desktop and mobile sizes
+        run: .qa/node_modules/.bin/playwright test --config=.qa/playwright.config.mjs
