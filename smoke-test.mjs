@@ -25,6 +25,9 @@ for (const page of requiredPages) {
 }
 assert.ok(navigationSource.includes('darkfinmo:navigate'), "React navigation delegates page transitions to the existing application");
 assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation retains the catalog status target used by the legacy health checker");
+const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
+assert.ok(mainSource.includes('new CustomEvent("darkfinmo:navigation-mounted")'), "React navigation signals when sidebar status targets are mounted");
+assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mounted"'), "Sidebar health checks wait until React has mounted status targets");
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 for (const phrase of ["DEMO DATA", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
