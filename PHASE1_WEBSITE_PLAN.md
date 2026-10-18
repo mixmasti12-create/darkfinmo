@@ -10,7 +10,7 @@ Phase 0 backup/history work is paused, not accepted; do not alter its count.
 - UI: 110 KB single index.html with inline CSS/JavaScript plus same-origin .mjs modules.
 - Backend: dependency-free Node.js ES modules in server.mjs.
 - Both Render services: free plan, same private GitLab main branch, build command npm test, start command npm start, /api/health configured.
-- No React/Vite/TypeScript toolchain, package lockfile, or compiled bundle is in the repo.
+- An incremental React + TypeScript + Vite foundation is now prepared on the isolated GitHub feature branch; exact dependencies and a lockfile are present there. The GitLab main branch and Render services have not been switched to that build.
 - Existing sidebar becomes a drawer below 820px. The hamburger currently only toggles a class; it lacks a backdrop, Escape handling, synchronized aria-expanded, and reliable focus return.
 - Existing market permission gates, demo labels, and forecast abstention are correct safety behaviors; preserve them.
 
@@ -66,3 +66,18 @@ Official references: https://render.com/docs/deploys and https://render.com/docs
 ## First implementation slice
 
 Mobile drawer source changes and automated release checks are live on both services. The next major task is React + TypeScript + Vite build preparation; it is not activated until a pinned dependency lockfile/build exists and the validation-service build command can be updated and verified. This initial slice is not evidence that all of Phase 1 is complete.
+
+
+## Implementation checkpoint — 2026-10-18
+
+The first React migration slice is implemented on GitHub branch `feat/phase1-react-vite-nav-shell` and kept in draft PR [#2](https://github.com/mixmasti12-create/darkfinmo/pull/2). This is review-only: it is not merged, does not auto-deploy from GitHub, and has not changed Render settings.
+
+- React renders the existing navigation shell (Workspace and Manage groups) inside the current `#sidebar` element. Page switching remains owned by the legacy application through `darkfinmo:navigate` and `darkfinmo:page-changed` events; no other page workflow has been ported yet.
+- The former page is retained as `legacy-index.html`. The Node server prefers `dist/index.html` when present, restricts compiled asset requests to safe flat filenames under `dist/assets`, provides explicit MIME types, and falls back to the legacy page when no build output exists.
+- Vite development injects the existing mobile drawer module only in development. Production gets that module from the Node server, avoiding duplicate initialization.
+- New gates: exact dependency versions + `package-lock.json`, strict TypeScript check, Vite build, existing tests, and a built-server smoke test that checks compiled assets, retained API modules, and `/api/health`.
+- GitHub Actions run **39113143036** completed successfully for the navigation-shell implementation: dependency install, TypeScript check, existing tests/smoke checks, Vite build, and built-server smoke checks all passed. This is CI evidence for the feature branch, not evidence of a running production deployment.
+- Production stays on GitLab `main` with Render's current `npm test` build command and `npm start` start command. The Render integration exposed no safe update action for existing service build commands, so do not activate the compiled client until the validation service can be changed and verified first.
+- Still open: mirror/copy the reviewed changes to a GitLab feature branch, verify the initial lockfile commit, inspect the latest PR run against the current head, manual mobile/desktop browser checks, independently inspect live public JSON, and safely test the future build command on validation before touching preview.
+
+Do not mark Phase 1 complete from this slice. It proves only that a React navigation shell can be built beside the existing app and served by the Node backend under CI.
