@@ -326,8 +326,8 @@ test("Neon Auth sign-up, sign-out, and profile reads stay isolated per account",
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.locator("#accountForm")).toBeVisible();
   await expect(page.locator("#accountProfile")).toHaveCount(0);
-
-  await page.locator(".accountModeSwitch .accountTextButton").click();
+  // Sign-out leaves the panel in sign-up mode, so the next account still has a name field.
+  await expect(page.locator("#accountName")).toBeVisible();
   await page.locator("#accountName").fill(secondName);
   await page.locator("#accountEmail").fill(secondEmail);
   await page.locator("#accountPassword").fill(password);
