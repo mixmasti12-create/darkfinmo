@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 
 async function openApp(page) {
   const pageErrors = [];
@@ -254,5 +255,49 @@ test("responsive shell has no horizontal page overflow at target widths", async 
     const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(scrollWidth, `Unexpected horizontal page overflow at ${width}px`).toBeLessThanOrEqual(width);
   }
+  expectNoPageErrors(pageErrors);
+});
+
+
+test("Neon Auth sign-up, sign-out, and profile reads stay isolated per account", async ({ page }) => {
+  const pageErrors = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  const response = await page.goto("/", { waitUntil: "load", timeout: 45_000 });
+  expect(response).not.toBeNull();
+  expect(response.status()).toBe(200);
+
+  const suffix = randomUUID();
+  const firstName = "QA Alpha " + suffix.slice(0, 8);
+  const secondName = "QA Beta " + suffix.slice(0, 8);
+  const firstEmail = "darkfinmo-qa-alpha-" + suffix + "@example.com";
+  const secondEmail = "darkfinmo-qa-beta-" + suffix + "@example.com";
+  const password = "DfmoQA-" + randomUUID() + "-9A!";
+
+  await page.locator("#accountButton").click();
+  await expect(page.locator("#accountPopover")).toBeVisible();
+  await expect(page.locator("#accountForm")).toBeVisible();
+  await page.locator(".accountModeSwitch .accountTextButton").click();
+  await expect(page.locator("#accountName")).toBeVisible();
+
+  await page.locator("#accountName").fill(firstName);
+  await page.locator("#accountEmail").fill(firstEmail);
+  await page.locator("#accountPassword").fill(password);
+  await page.locator("#accountForm button[type='submit']").click();
+
+  await expect(page.locator("#accountProfile")).toContainText("Private profile: " + firstName, { timeout: 30_000 });
+  await expect(page.locator(".accountStatus")).toContainText("Account created and private profile saved.");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.locator("#accountForm")).toBeVisible();
+  await expect(page.locator("#accountProfile")).toHaveCount(0);
+
+  await page.locator(".accountModeSwitch .accountTextButton").click();
+  await page.locator("#accountName").fill(secondName);
+  await page.locator("#accountEmail").fill(secondEmail);
+  await page.locator("#accountPassword").fill(password);
+  await page.locator("#accountForm button[type='submit']").click();
+
+  await expect(page.locator("#accountProfile")).toContainText("Private profile: " + secondName, { timeout: 30_000 });
+  await expect(page.locator("#accountProfile")).not.toContainText(firstName);
+  await expect(page.locator(".accountStatus")).toContainText("Account created and private profile saved.");
   expectNoPageErrors(pageErrors);
 });
