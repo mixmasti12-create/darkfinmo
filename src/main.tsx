@@ -4,6 +4,7 @@ import { BreadcrumbTitle } from "./breadcrumb-title";
 import { GlobalSearchFields } from "./global-search";
 import { ThemeToggleLabel } from "./theme-toggle-label";
 import { Navigation } from "./navigation";
+import { AccountPanel } from "./account-panel";
 
 const navigationHost = document.querySelector<HTMLElement>("#sidebar");
 if (!navigationHost) throw new Error("DarkFinmo navigation mount point #sidebar is missing.");
@@ -28,5 +29,10 @@ if (!themeHost) throw new Error("DarkFinmo theme toggle mount point #themeBtn is
 
 const themeRoot = createRoot(themeHost);
 flushSync(() => themeRoot.render(<ThemeToggleLabel />));
+
+const accountHost = document.querySelector<HTMLElement>("#accountMount");
+if (!accountHost) throw new Error("DarkFinmo account mount point #accountMount is missing.");
+const accountRoot = createRoot(accountHost);
+flushSync(() => accountRoot.render(<AccountPanel />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
