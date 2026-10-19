@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: darkfinmo-deployed-browser-smoke-qa-20261018-r2
+  group: darkfinmo-deployed-browser-smoke-auth-qa-20261019
   cancel-in-progress: true
 
 jobs:
@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 20
     env:
       DARKFINMO_BASE_URL: https://darkfinmo-react-validation.onrender.com
-      DARKFINMO_EXPECTED_COMMIT: 11daaa7583667b12d25696c8f05359cc0ab2cf63
+      DARKFINMO_EXPECTED_COMMIT: ba7c0b2ad8a9350ccc94c7b7f40216bbc7966188
     steps:
       - name: Checkout QA branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
