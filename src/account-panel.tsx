@@ -1,0 +1,197 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { authConfigured, neonClient } from "./auth-client";
+import "./account-panel.css";
+
+type AuthUser = { id: string; email: string; name?: string | null };
+type UserProfile = { user_id: string; display_name: string | null };
+
+export function AccountPanel() {
+  const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [displayName, setDisplayName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    async function restoreSession() {
+      if (!neonClient) return;
+      try {
+        const result = await neonClient.auth.getSession();
+        if (!active) return;
+        if (!result.error && result.data?.session && result.data?.user) {
+          const current = result.data.user as AuthUser;
+          setUser(current);
+          await loadProfile(current, current.name ?? "");
+        }
+      } catch {
+        if (active) setError("Unable to restore the account session. Please sign in again.");
+      }
+    }
+    void restoreSession();
+    return () => { active = false; };
+  }, []);
+
+  async function loadProfile(current: AuthUser, preferredName: string) {
+    const client = neonClient;
+    if (!client) return false;
+    const selected = await client.from("user_profiles").select("user_id,display_name").limit(1);
+    if (selected.error) {
+      setProfile(null);
+      setError("Signed in, but the private profile could not be loaded. Check the database policy configuration.");
+      return false;
+    }
+    const rows = (selected.data ?? []) as UserProfile[];
+    if (rows.length > 0) {
+      setProfile(rows[0]);
+      return true;
+    }
+    const inserted = await client.from("user_profiles")
+      .insert({ display_name: preferredName || current.name || current.email.split("@")[0] })
+      .select("user_id,display_name")
+      .limit(1);
+    if (inserted.error) {
+      setProfile(null);
+      setError("Signed in, but the private profile could not be saved. Please retry.");
+      return false;
+    }
+    const created = (inserted.data ?? []) as UserProfile[];
+    setProfile(created[0] ?? null);
+    return true;
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!neonClient || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = mode === "sign-up"
+        ? await neonClient.auth.signUp.email({
+            name: displayName.trim(),
+            email: email.trim(),
+            password,
+          })
+        : await neonClient.auth.signIn.email({
+            email: email.trim(),
+            password,
+          });
+      if (result.error) {
+        setError(result.error.message || "Account request failed. Please check your details and try again.");
+        return;
+      }
+      const sessionResult = await neonClient.auth.getSession();
+      if (sessionResult.error || !sessionResult.data?.session || !sessionResult.data?.user) {
+        setError("The account request completed, but no active session was returned. Please try signing in.");
+        return;
+      }
+      const current = sessionResult.data.user as AuthUser;
+      setUser(current);
+      const profileOk = await loadProfile(current, displayName.trim());
+      if (profileOk) setNotice(mode === "sign-up" ? "Account created and private profile saved." : "Signed in; private profile loaded.");
+      setPassword("");
+    } catch {
+      setError("The authentication service could not be reached. No demo account was assumed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    if (!neonClient || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await neonClient.auth.signOut();
+      if (result.error) {
+        setError(result.error.message || "Sign out failed. Please retry.");
+        return;
+      }
+      setUser(null);
+      setProfile(null);
+      setPassword("");
+      setNotice("Signed out. Account data remains stored privately in the database.");
+    } catch {
+      setError("Sign out could not be confirmed. Please retry before sharing this device.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="accountPanelHost">
+      <button
+        className="btn accountTrigger"
+        id="accountButton"
+        type="button"
+        aria-expanded={open}
+        aria-controls="accountPopover"
+        onClick={() => { setOpen((value) => !value); setError(""); }}
+      >
+        {user ? `Account · ${user.name || user.email.split("@")[0]}` : "Sign in"}
+      </button>
+      {open && (
+        <section className="accountPopover" id="accountPopover" role="dialog" aria-label="DarkFinmo account access" aria-modal="false">
+          <div className="accountPopoverHead">
+            <div>
+              <strong>{user ? "Your account" : mode === "sign-up" ? "Create your account" : "Sign in to DarkFinmo"}</strong>
+              <p>Secure identity · private profile storage</p>
+            </div>
+            <button type="button" className="iconbtn" aria-label="Close account panel" onClick={() => setOpen(false)}>×</button>
+          </div>
+          {!authConfigured || !neonClient ? (
+            <div className="accountNotice" role="status">
+              Account access is not configured on this deployment. No local demo login is provided.
+            </div>
+          ) : user ? (
+            <div className="accountSignedIn">
+              <p className="accountEmail">{user.email}</p>
+              <div className="accountProfile" id="accountProfile" aria-live="polite">
+                {profile ? `Private profile: ${profile.display_name || "Unnamed"}` : "Private profile not loaded"}
+              </div>
+              <p className="accountPrivacy">Only this authenticated account should be able to read or edit its profile.</p>
+              <button type="button" className="btn" onClick={() => void signOut()} disabled={busy}>
+                {busy ? "Signing out…" : "Sign out"}
+              </button>
+            </div>
+          ) : (
+            <form className="accountForm" id="accountForm" onSubmit={(event) => void submit(event)}>
+              {mode === "sign-up" && (
+                <label>
+                  Display name
+                  <input id="accountName" name="name" autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} minLength={1} maxLength={80} required />
+                </label>
+              )}
+              <label>
+                Email address
+                <input id="accountEmail" name="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} maxLength={254} required />
+              </label>
+              <label>
+                Password
+                <input id="accountPassword" name="password" type="password" autoComplete={mode === "sign-up" ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} maxLength={128} required />
+              </label>
+              <button className="btn primary" type="submit" disabled={busy}>
+                {busy ? "Please wait…" : mode === "sign-up" ? "Create account" : "Sign in"}
+              </button>
+              <p className="accountModeSwitch">
+                {mode === "sign-up" ? "Already registered?" : "New to DarkFinmo?"}{" "}
+                <button type="button" className="accountTextButton" onClick={() => { setMode(mode === "sign-up" ? "sign-in" : "sign-up"); setError(""); setNotice(""); }}>
+                  {mode === "sign-up" ? "Sign in" : "Create account"}
+                </button>
+              </p>
+              <p className="accountTerms">Authentication is handled by Neon Auth. Never reuse a financial-services password for testing.</p>
+            </form>
+          )}
+          {error && <p className="accountError" role="alert">{error}</p>}
+          {notice && <p className="accountStatus" role="status" aria-live="polite">{notice}</p>}
+        </section>
+      )}
+    </div>
+  );
+}
