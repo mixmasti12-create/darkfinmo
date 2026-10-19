@@ -76,6 +76,40 @@ CREATE TABLE IF NOT EXISTS public.research_evidence (
   verification_status text NOT NULL DEFAULT 'user_supplied_unverified' CHECK (verification_status = 'user_supplied_unverified')
 );
 
+DROP POLICY IF EXISTS user_profiles_owner_select ON public.user_profiles;
+
+DROP POLICY IF EXISTS user_profiles_owner_insert ON public.user_profiles;
+
+DROP POLICY IF EXISTS user_profiles_owner_update ON public.user_profiles;
+
+DROP POLICY IF EXISTS user_profiles_owner_delete ON public.user_profiles;
+
+DROP POLICY IF EXISTS watchlist_owner_all ON public.user_watchlist_items;
+
+DROP POLICY IF EXISTS forecasts_owner_all ON public.forecast_snapshots;
+
+DROP POLICY IF EXISTS forecast_snapshots_owner_select ON public.forecast_snapshots;
+
+DROP POLICY IF EXISTS forecast_snapshots_owner_insert ON public.forecast_snapshots;
+
+DROP POLICY IF EXISTS forecast_outcomes_owner_select ON public.forecast_outcomes;
+
+DROP POLICY IF EXISTS forecast_outcomes_owner_insert ON public.forecast_outcomes;
+
+DROP POLICY IF EXISTS paper_accounts_owner_all ON public.paper_accounts;
+
+DROP POLICY IF EXISTS paper_accounts_owner_select ON public.paper_accounts;
+
+DROP POLICY IF EXISTS paper_accounts_owner_insert ON public.paper_accounts;
+
+DROP POLICY IF EXISTS paper_orders_owner_all ON public.paper_orders;
+
+DROP POLICY IF EXISTS paper_orders_owner_select ON public.paper_orders;
+
+DROP POLICY IF EXISTS paper_orders_owner_insert ON public.paper_orders;
+
+DROP POLICY IF EXISTS research_evidence_owner_all ON public.research_evidence;
+
 -- Upgrade the first validation draft (originally used text owner IDs) to auth UUIDs.
 ALTER TABLE public.user_profiles ALTER COLUMN user_id DROP DEFAULT;
 
