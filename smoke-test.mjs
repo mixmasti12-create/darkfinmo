@@ -36,6 +36,20 @@ assert.ok(match[1].includes('document.dispatchEvent(new CustomEvent("darkfinmo:t
 assert.ok(!match[1].includes('$("#themeBtn").textContent'), "Legacy code never mutates React-managed theme label text");
 
 assert.ok(html.includes('<form class="searchbox" id="globalSearch"></form>'), "Global search preserves its native form host and submit contract");
+const accountSource = await readFile(new URL("./src/account-panel.tsx", import.meta.url), "utf8");
+const authClientSource = await readFile(new URL("./src/auth-client.ts", import.meta.url), "utf8");
+const packageJson = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
+assert.ok(html.includes('<div id="accountMount"></div>'), "Account panel has a stable topbar mount point");
+assert.ok(mainSource.includes('import { AccountPanel } from "./account-panel";') && mainSource.includes('createRoot(accountHost)'), "Account panel mounts through React");
+assert.equal(packageJson.dependencies["@neondatabase/neon-js"], "0.8.0-beta", "Neon Auth/Data API SDK version is pinned");
+assert.ok(authClientSource.includes("VITE_NEON_AUTH_URL") && authClientSource.includes("VITE_NEON_DATA_API_URL"), "Only public auth and Data API endpoints configure the browser client");
+assert.ok(!authClientSource.includes("DATABASE_URL") && !authClientSource.includes("NEON_API_KEY"), "Browser configuration contains no owner database URL or provider API key");
+for (const contract of ['signUp.email', 'signIn.email', 'auth.signOut()', 'getSession()', 'from("user_profiles")', 'user_profiles', 'Private profile not loaded']) {
+  assert.ok(accountSource.includes(contract), "Account panel is missing auth/profile contract: " + contract);
+}
+assert.ok(accountSource.includes('setError("Signed in, but the private profile could not be loaded.'), "Profile policy errors fail closed");
+assert.ok(accountSource.includes('No local demo login is provided.'), "Account panel never fakes a successful login");
+
 assert.ok(searchSource.includes('id="symbolInput"'), "React global search renders the input referenced by the legacy analysis handler");
 const breadcrumbSource = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
 const breadcrumbIds = [...breadcrumbSource.matchAll(/\\bid="([^"]+)"/g)].map((m) => m[1]);
