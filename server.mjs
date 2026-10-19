@@ -8,6 +8,7 @@ import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
+import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_BODY_BYTES = 16 * 1024;
@@ -130,7 +131,7 @@ export function createDarkFinmoServer(options = {}) {
         res.writeHead(200, {
           ...SECURITY_HEADERS,
           'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+          'Content-Security-Policy': buildContentSecurityPolicy()
         });
         res.end(enhancedHtml);
         return;
