@@ -1,0 +1,30 @@
+const NEON_ENDPOINT_ENV = Object.freeze(["VITE_NEON_AUTH_URL", "VITE_NEON_DATA_API_URL"]);
+
+function validatedHttpsOrigin(value) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const parsed = new URL(value.trim());
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password) return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+export function buildContentSecurityPolicy(env = process.env) {
+  const connectSources = new Set(["'self'"]);
+  for (const name of NEON_ENDPOINT_ENV) {
+    const origin = validatedHttpsOrigin(env?.[name]);
+    if (origin) connectSources.add(origin);
+  }
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src " + [...connectSources].join(" "),
+    "base-uri 'none'",
+    "frame-ancestors 'none'",
+    "form-action 'self'"
+  ].join("; ");
+}
