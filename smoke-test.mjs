@@ -101,6 +101,11 @@ assert.ok(match[1].includes('(nextButton||$("#watchSymbol"))?.focus()'), "Removi
 assert.ok(match[1].includes('state.watchlist=state.watchlist.filter(item=>String(item||"").trim().toUpperCase()!==symbol)'), "Removing a watchlist item updates the stored list case-insensitively");
 assert.ok(match[1].includes('["#watchlist","#portfolioList"]'), "Remove action works from the dashboard and Portfolio Studio");
 const serverSource = await readFile(new URL("./server.mjs", import.meta.url), "utf8");
+const cspSource = await readFile(new URL("./content-security-policy.mjs", import.meta.url), "utf8");
+assert.ok(serverSource.includes("buildContentSecurityPolicy()"), "The served HTML uses the validated dynamic CSP builder");
+assert.ok(cspSource.includes("VITE_NEON_AUTH_URL") && cspSource.includes("VITE_NEON_DATA_API_URL"), "CSP permits only the configured Neon endpoints");
+assert.ok(cspSource.includes("parsed.protocol !== \"https:\""), "CSP rejects insecure HTTP provider endpoints");
+
 const mobileNavSource = await readFile(new URL("./mobile-nav.mjs", import.meta.url), "utf8");
 new Script(mobileNavSource, { filename: "darkfinmo-mobile-nav.mjs" });
 assert.ok(serverSource.includes("/mobile-nav.mjs"), "Mobile navigation module is served and injected by the application server");
