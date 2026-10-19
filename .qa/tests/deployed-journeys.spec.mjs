@@ -261,7 +261,25 @@ test("responsive shell has no horizontal page overflow at target widths", async 
 
 test("Neon Auth sign-up, sign-out, and profile reads stay isolated per account", async ({ page }) => {
   const pageErrors = [];
+  const browserConsoleErrors = [];
+  const authResponses = [];
+  const authRequestFailures = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") browserConsoleErrors.push(message.text().slice(0, 400));
+  });
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.hostname.includes("neonauth.") || url.hostname.includes("apirest.")) {
+      authResponses.push({ host: url.hostname, path: url.pathname, status: response.status() });
+    }
+  });
+  page.on("requestfailed", (request) => {
+    const url = new URL(request.url());
+    if (url.hostname.includes("neonauth.") || url.hostname.includes("apirest.")) {
+      authRequestFailures.push({ host: url.hostname, path: url.pathname, failure: request.failure()?.errorText || "unknown" });
+    }
+  });
   const response = await page.goto("/", { waitUntil: "load", timeout: 45_000 });
   expect(response).not.toBeNull();
   expect(response.status()).toBe(200);
@@ -284,7 +302,18 @@ test("Neon Auth sign-up, sign-out, and profile reads stay isolated per account",
   await page.locator("#accountPassword").fill(password);
   await page.locator("#accountForm button[type='submit']").click();
 
-  await expect(page.locator("#accountProfile")).toContainText("Private profile: " + firstName, { timeout: 30_000 });
+  await page.waitForTimeout(1_500);
+  if (await page.locator("#accountProfile").count() === 0) {
+    console.log("NEON_AUTH_DIAGNOSTICS=" + JSON.stringify({
+      accountError: await page.locator(".accountError").textContent().catch(() => null),
+      accountStatus: await page.locator(".accountStatus").textContent().catch(() => null),
+      accountFormVisible: await page.locator("#accountForm").isVisible().catch(() => false),
+      browserConsoleErrors,
+      authResponses,
+      authRequestFailures
+    }));
+  }
+  await expect(page.locator("#accountProfile")).toContainText("Private profile: " + firstName, { timeout: 2_000 });
   await expect(page.locator(".accountStatus")).toContainText("Account created and private profile saved.");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.locator("#accountForm")).toBeVisible();
