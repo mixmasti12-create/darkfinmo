@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDarkFinmoServer } from './server.mjs';
+import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -264,6 +265,27 @@ test('unknown API routes return 404 with security headers', async () => {
   const r = await fetch(baseUrl + '/api/private/debug'); const b = await r.json();
   assert.equal(r.status, 404); assert.equal(b.error, 'not_found'); assert.equal(r.headers.get('x-content-type-options'), 'nosniff'); assert.equal(r.headers.get('x-frame-options'), 'DENY');
 });
+
+test('CSP allows only configured HTTPS Neon origins and defaults to same-origin', () => {
+  const lockedDown = buildContentSecurityPolicy({});
+  assert.match(lockedDown, /connect-src 'self'/);
+  assert.doesNotMatch(lockedDown, /neonauth|apirest|attacker/);
+
+  const configured = buildContentSecurityPolicy({
+    VITE_NEON_AUTH_URL: 'https://auth-validation.example.test/neondb/auth',
+    VITE_NEON_DATA_API_URL: 'https://data-validation.example.test/neondb/rest/v1'
+  });
+  assert.match(configured, /connect-src 'self' https:\/\/auth-validation\.example\.test https:\/\/data-validation\.example\.test/);
+  assert.doesNotMatch(configured, /attacker\.example/);
+
+  const rejectsUnsafe = buildContentSecurityPolicy({
+    VITE_NEON_AUTH_URL: 'http://insecure.example.test/auth',
+    VITE_NEON_DATA_API_URL: 'https://user:password@private.example.test/rest'
+  });
+  assert.match(rejectsUnsafe, /connect-src 'self'/);
+  assert.doesNotMatch(rejectsUnsafe, /insecure\.example|private\.example/);
+});
+
 test('website root serves the app and CSP headers', async () => {
   const r = await fetch(baseUrl + '/'); const b = await r.text();
   assert.equal(r.status, 200); assert.match(b, /DarkFinmo/); assert.match(b, /DEMO DATA/);
