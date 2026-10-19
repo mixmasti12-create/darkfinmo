@@ -77,15 +77,27 @@ CREATE TABLE IF NOT EXISTS public.research_evidence (
 );
 
 -- Upgrade the first validation draft (originally used text owner IDs) to auth UUIDs.
+ALTER TABLE public.user_profiles ALTER COLUMN user_id DROP DEFAULT;
+
 ALTER TABLE public.user_profiles ALTER COLUMN user_id TYPE uuid USING user_id::uuid;
+
+ALTER TABLE public.user_watchlist_items ALTER COLUMN user_id DROP DEFAULT;
 
 ALTER TABLE public.user_watchlist_items ALTER COLUMN user_id TYPE uuid USING user_id::uuid;
 
+ALTER TABLE public.forecast_snapshots ALTER COLUMN user_id DROP DEFAULT;
+
 ALTER TABLE public.forecast_snapshots ALTER COLUMN user_id TYPE uuid USING user_id::uuid;
+
+ALTER TABLE public.paper_accounts ALTER COLUMN user_id DROP DEFAULT;
 
 ALTER TABLE public.paper_accounts ALTER COLUMN user_id TYPE uuid USING user_id::uuid;
 
+ALTER TABLE public.paper_orders ALTER COLUMN user_id DROP DEFAULT;
+
 ALTER TABLE public.paper_orders ALTER COLUMN user_id TYPE uuid USING user_id::uuid;
+
+ALTER TABLE public.research_evidence ALTER COLUMN user_id DROP DEFAULT;
 
 ALTER TABLE public.research_evidence ALTER COLUMN user_id TYPE uuid USING user_id::uuid;
 
