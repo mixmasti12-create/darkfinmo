@@ -264,14 +264,19 @@ test("Neon Auth sign-up, sign-out, and profile reads stay isolated per account",
   const browserConsoleErrors = [];
   const authResponses = [];
   const authRequestFailures = [];
+  const dataApiErrorBodies = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") browserConsoleErrors.push(message.text().slice(0, 400));
   });
-  page.on("response", (response) => {
+  page.on("response", async (response) => {
     const url = new URL(response.url());
     if (url.hostname.includes("neonauth.") || url.hostname.includes("apirest.")) {
       authResponses.push({ host: url.hostname, path: url.pathname, status: response.status() });
+      if (url.hostname.includes("apirest.") && response.status() >= 400) {
+        try { dataApiErrorBodies.push({ path: url.pathname, status: response.status(), body: (await response.text()).slice(0, 1200) }); }
+        catch { dataApiErrorBodies.push({ path: url.pathname, status: response.status(), body: "response body unavailable" }); }
+      }
     }
   });
   page.on("requestfailed", (request) => {
@@ -303,14 +308,17 @@ test("Neon Auth sign-up, sign-out, and profile reads stay isolated per account",
   await page.locator("#accountForm button[type='submit']").click();
 
   await page.waitForTimeout(1_500);
-  if (await page.locator("#accountProfile").count() === 0) {
+  const firstProfileText = await page.locator("#accountProfile").textContent().catch(() => null);
+  if (firstProfileText !== "Private profile: " + firstName) {
     console.log("NEON_AUTH_DIAGNOSTICS=" + JSON.stringify({
       accountError: await page.locator(".accountError").textContent().catch(() => null),
       accountStatus: await page.locator(".accountStatus").textContent().catch(() => null),
+      accountProfile: firstProfileText,
       accountFormVisible: await page.locator("#accountForm").isVisible().catch(() => false),
       browserConsoleErrors,
       authResponses,
-      authRequestFailures
+      authRequestFailures,
+      dataApiErrorBodies
     }));
   }
   await expect(page.locator("#accountProfile")).toContainText("Private profile: " + firstName, { timeout: 2_000 });
