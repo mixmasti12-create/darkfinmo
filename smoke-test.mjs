@@ -49,6 +49,7 @@ for (const contract of ['signUp.email', 'signIn.email', 'auth.signOut()', 'getSe
   assert.ok(accountSource.includes(contract), "Account panel is missing auth/profile contract: " + contract);
 }
 assert.ok(accountSource.includes('setError("Signed in, but the private profile could not be loaded.'), "Profile policy errors fail closed");
+assert.ok(accountSource.includes('.insert({ display_name: preferredName || current.name || current.email.split("@")[0] })\n      .select("user_id,display_name");'), "Profile insert reads back its row without invalid write-query pagination");
 assert.ok(accountSource.includes('No local demo login is provided.'), "Account panel never fakes a successful login");
 
 assert.ok(searchSource.includes('id="symbolInput"'), "React global search renders the input referenced by the legacy analysis handler");
