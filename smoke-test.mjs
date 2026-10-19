@@ -40,6 +40,7 @@ const accountSource = await readFile(new URL("./src/account-panel.tsx", import.m
 const authClientSource = await readFile(new URL("./src/auth-client.ts", import.meta.url), "utf8");
 const packageJson = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 assert.ok(html.includes('<div id="accountMount"></div>'), "Account panel has a stable topbar mount point");
+assert.ok(html.includes("@media(max-width:380px){.topbar{gap:5px;padding:0 8px}"), "Topbar applies compact spacing at narrow phone widths");
 assert.ok(mainSource.includes('import { AccountPanel } from "./account-panel";') && mainSource.includes('createRoot(accountHost)'), "Account panel mounts through React");
 assert.equal(packageJson.dependencies["@neondatabase/neon-js"], "0.8.0-beta", "Neon Auth/Data API SDK version is pinned");
 assert.ok(authClientSource.includes("VITE_NEON_AUTH_URL") && authClientSource.includes("VITE_NEON_DATA_API_URL"), "Only public auth and Data API endpoints configure the browser client");
