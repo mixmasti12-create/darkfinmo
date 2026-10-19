@@ -1,0 +1,20 @@
+.accountPanelHost{position:relative;display:flex;align-items:center}
+.accountTrigger{min-height:36px;max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.accountPopover{position:absolute;right:0;top:calc(100% + 12px);z-index:60;width:min(360px,calc(100vw - 28px));max-height:min(80vh,680px);overflow:auto;padding:18px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:var(--shadow);color:var(--text)}
+.accountPopoverHead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
+.accountPopoverHead strong{font-size:16px}
+.accountPopoverHead p{margin:4px 0 0;color:var(--muted);font-size:12px}
+.accountForm{display:grid;gap:12px}
+.accountForm label{display:grid;gap:6px;color:var(--muted);font-size:12px;font-weight:650}
+.accountForm input{width:100%;min-height:40px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text)}
+.accountForm button[type=submit],.accountSignedIn>.btn{width:100%;justify-content:center}
+.accountModeSwitch{margin:0;font-size:12px;color:var(--muted);text-align:center}
+.accountTextButton{padding:0;border:0;background:none;color:var(--mint);text-decoration:underline;text-underline-offset:3px;font-weight:700}
+.accountTerms,.accountPrivacy{font-size:11px;line-height:1.5;color:var(--muted);margin:0}
+.accountSignedIn{display:grid;gap:12px}
+.accountEmail{font-weight:700;overflow-wrap:anywhere;margin:0}
+.accountProfile{padding:10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);overflow-wrap:anywhere;font-size:13px}
+.accountNotice,.accountStatus{padding:10px;border-radius:8px;background:var(--panel2);border:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
+.accountError{margin:12px 0 0;padding:10px;border-radius:8px;background:#662b302e;border:1px solid #8d5155;color:#ffb1b3;font-size:12px;overflow-wrap:anywhere}
+.accountStatus{margin:12px 0 0;color:var(--mint2)}
+@media(max-width:620px){.accountTrigger{max-width:104px;padding:7px 9px;font-size:11px}.accountPopover{right:-56px;top:calc(100% + 9px)}}
