@@ -51,10 +51,10 @@ export function AccountPanel() {
       setProfile(rows[0]);
       return true;
     }
+    // Neon Data API rejects limit/offset parameters on its write request.
     const inserted = await client.from("user_profiles")
       .insert({ display_name: preferredName || current.name || current.email.split("@")[0] })
-      .select("user_id,display_name")
-      .limit(1);
+      .select("user_id,display_name");
     if (inserted.error) {
       setProfile(null);
       setError("Signed in, but the private profile could not be saved. Please retry.");
