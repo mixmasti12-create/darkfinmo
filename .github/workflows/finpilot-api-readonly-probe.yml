@@ -91,5 +91,7 @@ jobs:
           for (const path of paths) {
             results.push(await probe(path));
           }
+          // A second health check after the route sweep distinguishes a cold start from a missing route.
+          results.push(await probe("/api/health"));
           console.log("FINPILOT_PUBLIC_API_PROBE=" + JSON.stringify(results));
           NODE
