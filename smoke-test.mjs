@@ -210,6 +210,7 @@ assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloa
 assert.ok(html.includes('id="historySummaryForm"') && html.includes('id="historySummaryOutput"'), "Market Explorer exposes the optional free historical summary workflow");
 assert.ok(html.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinmo same-origin backend route");
 assert.ok(html.includes("rawSeriesIncluded") && html.includes("forecastGenerated"), "Historical summary verifies the no-raw-series and no-forecast contract");
+assert.ok(marketHistorySource.includes("DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED") && marketHistorySource.includes("disabled_by_deployment_config"), "Free historical provider requires explicit deployment opt-in");
 assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
 assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveName+"\\n"],{type:"text/plain;charset=utf-8"});'), "Checksum sidecar uses sha256sum-compatible digest, two-space filename separator, and trailing newline");
 assert.ok(match[1].includes('archiveName+".sha256"'), "Source recovery downloader exports a checksum sidecar");

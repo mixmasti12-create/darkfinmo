@@ -48,7 +48,7 @@ test.before(async () => {
       }
     },
     marketHistory: {
-      getSources: () => ({ provider: 'Market History', status: 'test', apiKeyRequired: false, maximumBars: 100, rawBarsReturnedToClient: false, forecastGenerated: false }),
+      getSources: () => ({ provider: 'Market History', status: 'test', enabled: true, apiKeyRequired: false, maximumBars: 100, rawBarsReturnedToClient: false, forecastGenerated: false }),
       getSummary: async (symbol) => {
         if (String(symbol).toUpperCase() !== 'AAPL') {
           const error = new Error('The free historical preview does not include this symbol or interval.');

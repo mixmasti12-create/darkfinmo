@@ -151,12 +151,16 @@ export function createMarketHistoryPreviewService(options = {}) {
   const now = options.now || (() => Date.now());
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? Math.min(options.timeoutMs, 10_000) : FETCH_TIMEOUT_MS;
   const cacheTtlMs = Number.isFinite(options.cacheTtlMs) && options.cacheTtlMs >= 0 ? options.cacheTtlMs : CACHE_TTL_MS;
+  const enabled = typeof options.enabled === "boolean"
+    ? options.enabled
+    : String(process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED || "").trim().toLowerCase() === "true";
   const cache = new Map();
 
   function getSources() {
     return {
       provider: "Market History",
-      status: "free_preview_not_yet_live_verified",
+      status: enabled ? "free_preview_not_yet_live_verified" : "disabled_by_deployment_config",
+      enabled,
       apiKeyRequired: false,
       authentication: "none_for_single_ticker_hourly_preview",
       endpoint: "https://getmarkethistory.com/api/v1/bars/stocks/{ticker}/1h?format=json",
@@ -179,6 +183,7 @@ export function createMarketHistoryPreviewService(options = {}) {
 
   async function getSummary(rawSymbol) {
     const symbol = validSymbol(rawSymbol);
+    if (!enabled) throw fail("provider_disabled", "The free historical preview is disabled on this deployment.", 503);
     const currentMs = now();
     const cached = cache.get(symbol);
     if (cached && currentMs >= cached.cachedAt && currentMs - cached.cachedAt < cacheTtlMs) {

@@ -18,10 +18,22 @@ function response(body, status = 200) {
   });
 }
 
+test("historical preview stays disabled by default until a deployment explicitly enables it", async () => {
+  let requests = 0;
+  const service = createMarketHistoryPreviewService({
+    now: () => NOW,
+    fetchImpl: async () => { requests += 1; return response(sampleBars()); }
+  });
+  assert.equal(service.getSources().enabled, false);
+  assert.equal(service.getSources().status, "disabled_by_deployment_config");
+  await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "provider_disabled" && error.statusCode === 503);
+  assert.equal(requests, 0);
+});
+
 test("free hourly preview returns only derived summary metrics, not raw OHLC bars", async () => {
   let calledUrl = "";
   let calledHeaders;
-  const service = createMarketHistoryPreviewService({
+  const service = createMarketHistoryPreviewService({ enabled: true,
     now: () => NOW,
     fetchImpl: async (url, init) => {
       calledUrl = url;
@@ -56,7 +68,7 @@ test("free hourly preview returns only derived summary metrics, not raw OHLC bar
 
 test("repeat request uses in-memory summary cache and does not fetch again", async () => {
   let requests = 0;
-  const service = createMarketHistoryPreviewService({
+  const service = createMarketHistoryPreviewService({ enabled: true,
     now: () => NOW,
     fetchImpl: async () => { requests += 1; return response(sampleBars()); }
   });
@@ -68,7 +80,7 @@ test("repeat request uses in-memory summary cache and does not fetch again", asy
 });
 
 test("source status advertises the free preview limits and raw-series restriction", () => {
-  const service = createMarketHistoryPreviewService({ fetchImpl: async () => response(sampleBars()) });
+  const service = createMarketHistoryPreviewService({ enabled: true, fetchImpl: async () => response(sampleBars()) });
   const sources = service.getSources();
   assert.equal(sources.apiKeyRequired, false);
   assert.equal(sources.maximumBars, 100);
@@ -78,24 +90,24 @@ test("source status advertises the free preview limits and raw-series restrictio
 
 test("rejects malformed symbols before contacting the provider", async () => {
   let requests = 0;
-  const service = createMarketHistoryPreviewService({ fetchImpl: async () => { requests += 1; return response(sampleBars()); } });
+  const service = createMarketHistoryPreviewService({ enabled: true, fetchImpl: async () => { requests += 1; return response(sampleBars()); } });
   await assert.rejects(service.getSummary("../admin"), (error) => error.code === "invalid_symbol" && error.statusCode === 400);
   assert.equal(requests, 0);
 });
 
 test("provider unsupported symbol is returned as controlled unavailable response", async () => {
-  const service = createMarketHistoryPreviewService({ fetchImpl: async () => response({ error: "unknown ticker" }, 404) });
+  const service = createMarketHistoryPreviewService({ enabled: true, fetchImpl: async () => response({ error: "unknown ticker" }, 404) });
   await assert.rejects(service.getSummary("NOTREAL"), (error) => error.code === "unsupported_symbol" && error.statusCode === 404);
 });
 
 test("upstream throttling degrades to controlled 503", async () => {
-  const service = createMarketHistoryPreviewService({ fetchImpl: async () => response({ error: "rate limit" }, 429) });
+  const service = createMarketHistoryPreviewService({ enabled: true, fetchImpl: async () => response({ error: "rate limit" }, 429) });
   await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "provider_rate_limited" && error.statusCode === 503);
 });
 
 test("NDJSON preview is accepted and normalized without exposing bars", async () => {
   const ndjson = sampleBars().map((bar) => JSON.stringify(bar)).join("\n");
-  const service = createMarketHistoryPreviewService({ now: () => NOW, fetchImpl: async () => response(ndjson) });
+  const service = createMarketHistoryPreviewService({ enabled: true, now: () => NOW, fetchImpl: async () => response(ndjson) });
   const result = await service.getSummary("AAPL");
   assert.equal(result.metrics.windowReturnPct, 3);
   assert.equal(result.rawSeriesIncluded, false);
@@ -106,7 +118,7 @@ test("stale preview is clearly marked rather than presented as recent", async ()
   staleBars[1].timestamp = "2026-10-17T01:00:00.000Z";
   staleBars[2].timestamp = "2026-10-17T02:00:00.000Z";
   staleBars[3].timestamp = "2026-10-17T03:00:00.000Z";
-  const service = createMarketHistoryPreviewService({ now: () => NOW, fetchImpl: async () => response(staleBars) });
+  const service = createMarketHistoryPreviewService({ enabled: true, now: () => NOW, fetchImpl: async () => response(staleBars) });
   const result = await service.getSummary("AAPL");
   assert.equal(result.status, "stale");
   assert.equal(result.sample.freshnessStatus, "stale");

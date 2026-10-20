@@ -290,7 +290,7 @@ export function createDarkFinmoServer(options = {}) {
         try {
           sendJson(res, 200, await marketHistory.getSummary(symbol));
         } catch (error) {
-          const known = new Set(['invalid_symbol', 'unsupported_symbol', 'provider_timeout', 'provider_unavailable', 'provider_rate_limited', 'invalid_upstream_json', 'invalid_upstream_payload', 'insufficient_history', 'future_upstream_timestamp', 'upstream_payload_too_large']);
+          const known = new Set(['invalid_symbol', 'unsupported_symbol', 'provider_disabled', 'provider_timeout', 'provider_unavailable', 'provider_rate_limited', 'invalid_upstream_json', 'invalid_upstream_payload', 'insufficient_history', 'future_upstream_timestamp', 'upstream_payload_too_large']);
           if (error && known.has(error.code)) {
             sendJson(res, Number(error.statusCode) || 503, {
               error: error.code,
