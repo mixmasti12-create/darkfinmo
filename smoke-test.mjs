@@ -207,6 +207,9 @@ assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("R
 assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
+assert.ok(html.includes('id="historySummaryForm"') && html.includes('id="historySummaryOutput"'), "Market Explorer exposes the optional free historical summary workflow");
+assert.ok(html.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinmo same-origin backend route");
+assert.ok(html.includes("rawSeriesIncluded") && html.includes("forecastGenerated"), "Historical summary verifies the no-raw-series and no-forecast contract");
 assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
 assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveName+"\\n"],{type:"text/plain;charset=utf-8"});'), "Checksum sidecar uses sha256sum-compatible digest, two-space filename separator, and trailing newline");
 assert.ok(match[1].includes('archiveName+".sha256"'), "Source recovery downloader exports a checksum sidecar");

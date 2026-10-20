@@ -78,6 +78,12 @@
 
 .watchlist-row{grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px}.watch-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}.watch-actions button{white-space:nowrap}.watchlist-row .tickname{min-width:0}.watchlist-row .tickname strong,.watchlist-row .tickname span{overflow-wrap:anywhere}@media(max-width:480px){.watchlist-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"ticker price" "ticker change" "actions actions";gap:5px;row-gap:8px}.watchlist-row .ticker{grid-area:ticker}.watchlist-row .price{grid-area:price;text-align:right}.watchlist-row .change{grid-area:change;text-align:right}.watchlist-row .watch-actions{grid-area:actions;justify-content:flex-end}.watchlist-row .price,.watchlist-row .change{font-size:11px}.watch-actions{gap:3px}.watch-actions button{padding:5px 6px;font-size:11px}}
 @media(max-width:380px){.topbar{gap:5px;padding:0 8px}.topright{gap:5px;min-width:0}.searchbox{min-width:0;padding-left:6px;gap:4px}.searchbox input{width:30px;min-width:0}.accountTrigger{max-width:82px;padding:7px 6px;font-size:10px}.topbar .iconbtn{width:32px;flex-shrink:0}}
+.history-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.history-summary-stat{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.history-summary-stat span{display:block;color:var(--muted);font-size:10px;line-height:1.45}
+.history-summary-stat strong{display:block;font-size:16px;margin-top:6px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.history-summary-meta{font-size:11px;color:var(--muted);line-height:1.5;margin:0 0 10px;overflow-wrap:anywhere}
+@media(max-width:650px){.history-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.history-summary-stat strong{font-size:15px}}
 </style></head>
 <body><div class="app" id="app">
 <aside class="side" id="sidebar"></aside>
@@ -114,6 +120,26 @@
   <div class="row" style="margin-bottom:10px;flex-wrap:wrap;align-items:center"><button class="btn primary" type="button" id="refreshSourceStatus">Check source status ↻</button><span class="tiny muted">No paid quote API is used for the crypto check.</span></div>
   <div id="sourceStatusOutput" class="steps" role="status" aria-live="polite"><div class="step"><span class="stepnum">i</span><div><strong>Not checked yet</strong><p>Run a check to see current provider responses, source timestamps and coverage limits.</p></div></div></div>
   <p class="tiny muted" style="margin:10px 0 0">Retrieved time means DarkFinmo received a provider response; quoted time belongs to the provider. Crypto quotes and public equity history are disabled by default unless applicable provider terms or written permissions allow public display. API access alone does not grant redistribution rights. This panel does not generate forecasts.</p>
+</div>
+
+<div class="card history-summary-card" id="historySummaryCard" style="margin-bottom:15px">
+  <div class="cardhead">
+    <div><h2>Free hourly history summary</h2><p class="tiny muted">Market History · no API key · one listed US ticker · derived metrics only</p></div>
+    <span class="badge amber" id="historySummaryStatus">Not checked</span>
+  </div>
+  <p class="tiny muted">This is historical hourly data, not a real-time quote. DarkFinmo displays calculated summary metrics, not the provider's raw candles. NSE/BSE coverage is not confirmed.</p>
+  <form id="historySummaryForm" class="formrow" style="align-items:end;margin-top:12px">
+    <div class="field" style="max-width:230px">
+      <label for="historySummarySymbol">US stock / ETF ticker</label>
+      <input id="historySummarySymbol" name="symbol" value="AAPL" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" pattern="[A-Za-z0-9.^-]{1,16}" required>
+    </div>
+    <div class="field" style="flex:0 0 auto">
+      <button class="btn primary" id="runHistorySummary" type="submit">Get hourly summary</button>
+    </div>
+  </form>
+  <div id="historySummaryOutput" class="history-summary-output" role="status" aria-live="polite" style="margin-top:12px">
+    <div class="empty">Enter a ticker and request a free historical summary. No forecast is generated.</div>
+  </div>
 </div>
 
 <div class="card live-crypto-card" id="liveCryptoCard" style="margin-bottom:15px">
@@ -766,6 +792,85 @@ async function checkAnalysisApi(symbol,horizon){
     status.textContent="Backend analysis API unavailable. The report and chart below are illustrative demo content only; no live forecast was generated.";
   }
 }
+
+async function loadFreeHistorySummary(){
+  const form=$("#historySummaryForm");
+  const output=$("#historySummaryOutput");
+  const badge=$("#historySummaryStatus");
+  const button=$("#runHistorySummary");
+  const input=$("#historySummarySymbol");
+  if(!form||!output||!badge||!button||!input)return;
+  const symbol=String(input.value||"").trim().toUpperCase();
+  if(!/^[A-Z0-9][A-Z0-9.^-]{0,15}$/.test(symbol)){
+    badge.textContent="Invalid ticker";
+    badge.className="badge red";
+    output.textContent="Enter a valid ticker using letters, numbers, dots, hyphens, or an index caret.";
+    input.focus();
+    return;
+  }
+  badge.textContent="Checking provider…";
+  badge.className="badge amber";
+  button.disabled=true;
+  button.textContent="Loading…";
+  output.textContent="Requesting the no-key historical preview. No live quote or forecast will be created.";
+  try{
+    const response=await fetch("/api/v1/market/history-summary?symbol="+encodeURIComponent(symbol),{
+      method:"GET",cache:"no-store",headers:{accept:"application/json"}
+    });
+    const result=await response.json();
+    if(!response.ok){
+      badge.textContent=response.status===404?"Ticker not covered":"Unavailable";
+      badge.className="badge amber";
+      output.textContent=String(result.message||"The free historical preview is not available for this ticker right now.")+" No values were fabricated.";
+      return;
+    }
+    if(result.rawSeriesIncluded!==false||result.forecastGenerated!==false||!result.metrics||!result.sample){
+      throw new Error("The historical API returned an unexpected response contract.");
+    }
+    badge.textContent=result.status==="stale"?"Stale sample":"Historical summary";
+    badge.className=result.status==="stale"?"badge amber":"badge";
+    output.replaceChildren();
+    const meta=document.createElement("p");
+    meta.className="history-summary-meta";
+    meta.textContent=result.symbol+" · 1-hour bars · "+result.sample.barsAnalyzed+" observations · "+result.sample.windowStart+" through "+result.sample.windowEnd+" · last bar age "+result.sample.latestBarAgeHours+" hours";
+    output.appendChild(meta);
+    const grid=document.createElement("div");
+    grid.className="history-summary-grid";
+    const metrics=[
+      ["Window return",result.metrics.windowReturnPct],
+      ["Hourly return volatility",result.metrics.hourlyReturnStdDevPct],
+      ["Maximum drawdown",result.metrics.maxDrawdownPct],
+      ["Window high–low range",result.metrics.windowRangePct]
+    ];
+    for(const [label,raw] of metrics){
+      const stat=document.createElement("div");
+      stat.className="history-summary-stat";
+      const caption=document.createElement("span");
+      caption.textContent=label;
+      const value=document.createElement("strong");
+      value.textContent=(Number(raw)>=0&&label!=="Hourly return volatility"?"+":"")+Number(raw).toFixed(4)+"%";
+      stat.append(caption,value);
+      grid.appendChild(stat);
+    }
+    output.appendChild(grid);
+    const note=document.createElement("p");
+    note.className="history-summary-meta";
+    note.style.marginTop="10px";
+    note.textContent="Derived historical statistics only; not a live price, price path, investment recommendation, or forecast. "+String(result.disclaimer||"");
+    output.appendChild(note);
+  }catch{
+    badge.textContent="Unavailable";
+    badge.className="badge amber";
+    output.textContent="DarkFinmo could not verify the free historical response. Retry later or use the existing CSV history import. No forecast was generated.";
+  }finally{
+    button.disabled=false;
+    button.textContent="Get hourly summary";
+  }
+}
+$("#historySummaryForm")?.addEventListener("submit",(event)=>{
+  event.preventDefault();
+  void loadFreeHistorySummary();
+});
 
 document.body.classList.toggle("light",state.theme==="light");renderWatchlist();renderMarkets();renderPaper();renderLearning();renderResearch();document.addEventListener("darkfinmo:navigation-mounted",()=>checkApiStatus(),{once:true});checkEquitySourceStatus();
 })();
