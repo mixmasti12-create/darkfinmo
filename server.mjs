@@ -8,6 +8,7 @@ import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
+import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -69,6 +70,7 @@ export function createDarkFinmoServer(options = {}) {
   const marketData = options.marketData || createMarketDataService(options.marketDataOptions);
   const equityData = options.equityData || createEquityDataService(options.equityDataOptions);
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
+  const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
   const sourceBackupToken = options.sourceBackupToken ?? (process.env.DARKFINMO_SOURCE_BACKUP_TOKEN || '');
   return nodeCreateServer(async (req, res) => {
     const requestUrl = new URL(req.url || '/', 'http://localhost');
@@ -272,6 +274,32 @@ export function createDarkFinmoServer(options = {}) {
               message: String(error.message || 'Equity daily history unavailable.').slice(0, 220),
               provider: 'Alpha Vantage',
               forecastGenerated: false
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/market/history-sources') {
+        sendJson(res, 200, marketHistory.getSources());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/market/history-summary') {
+        const symbol = requestUrl.searchParams.get('symbol') || '';
+        try {
+          sendJson(res, 200, await marketHistory.getSummary(symbol));
+        } catch (error) {
+          const known = new Set(['invalid_symbol', 'unsupported_symbol', 'provider_timeout', 'provider_unavailable', 'provider_rate_limited', 'invalid_upstream_json', 'invalid_upstream_payload', 'insufficient_history', 'future_upstream_timestamp', 'upstream_payload_too_large']);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 503, {
+              error: error.code,
+              message: String(error.message || 'Free historical summary is unavailable.').slice(0, 220),
+              provider: 'Market History',
+              dataMode: 'historical_hourly_derived_summary',
+              rawSeriesIncluded: false,
+              forecastGenerated: false,
+              fallbackAvailable: true
             });
             return;
           }

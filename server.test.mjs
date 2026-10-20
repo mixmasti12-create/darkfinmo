@@ -47,6 +47,23 @@ test.before(async () => {
         };
       }
     },
+    marketHistory: {
+      getSources: () => ({ provider: 'Market History', status: 'test', apiKeyRequired: false, maximumBars: 100, rawBarsReturnedToClient: false, forecastGenerated: false }),
+      getSummary: async (symbol) => {
+        if (String(symbol).toUpperCase() !== 'AAPL') {
+          const error = new Error('The free historical preview does not include this symbol or interval.');
+          error.statusCode = 404; error.code = 'unsupported_symbol'; throw error;
+        }
+        return {
+          provider: 'Market History', symbol: 'AAPL', status: 'available',
+          dataMode: 'historical_hourly_derived_summary', interval: '1h',
+          sample: { barsAnalyzed: 100, windowStart: '2026-10-15T10:00:00.000Z', windowEnd: '2026-10-21T11:00:00.000Z', latestBarAgeHours: 1, freshnessStatus: 'recent' },
+          metrics: { windowReturnPct: 2.5, hourlyReturnStdDevPct: 0.23, maxDrawdownPct: -1.2, windowRangePct: 4.1 },
+          cache: { hit: false, ageSeconds: 0 }, rawSeriesIncluded: false, forecastGenerated: false,
+          decision: 'abstain', disclaimer: 'Derived historical summary only.'
+        };
+      }
+    },
     webSearch: {
       search: async (query, options = {}) => {
         if (options.timeRange && !['day', 'month', 'year'].includes(options.timeRange)) {
@@ -207,6 +224,35 @@ test('equity daily endpoint returns timestamped observations and explicitly abst
 test('equity daily endpoint rejects an unsupported symbol with controlled status', async () => {
   const r = await fetch(baseUrl + '/api/v1/equities/daily?symbol=NOPE');
   assert.equal(r.status, 400); assert.equal((await r.json()).error, 'invalid_symbol');
+});
+test('free historical market summary returns derived metrics and no raw price series', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=AAPL');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.provider, 'Market History');
+  assert.equal(b.symbol, 'AAPL');
+  assert.equal(b.metrics.windowReturnPct, 2.5);
+  assert.equal(b.rawSeriesIncluded, false);
+  assert.equal(b.forecastGenerated, false);
+  assert.equal(b.decision, 'abstain');
+  assert.equal('bars' in b, false);
+  assert.equal('observations' in b, false);
+});
+test('free historical market summary rejects unsupported symbols with no fabricated data', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=TCS');
+  const b = await r.json();
+  assert.equal(r.status, 404);
+  assert.equal(b.error, 'unsupported_symbol');
+  assert.equal(b.forecastGenerated, false);
+  assert.equal(b.rawSeriesIncluded, false);
+});
+test('free historical market source registry documents preview restrictions', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-sources');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.apiKeyRequired, false);
+  assert.equal(b.maximumBars, 100);
+  assert.equal(b.rawBarsReturnedToClient, false);
 });
 test('public market quote route returns source status without creating a forecast', async () => {
   const r = await fetch(baseUrl + '/api/v1/market/quote?symbol=BTC-USD');
