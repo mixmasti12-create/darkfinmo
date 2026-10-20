@@ -1,0 +1,95 @@
+name: FinPilot public API read-only compatibility probe
+
+on:
+  push:
+    branches:
+      - "qa/browser-smoke-20261018"
+    paths:
+      - ".github/workflows/finpilot-api-readonly-probe.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe public API routes without reading private data
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: GET known health route and candidate public market-data routes
+        env:
+          FINPILOT_BASE_URL: https://finpilot-ai-8wn6.onrender.com
+        run: |
+          node --input-type=module <<'NODE'
+          const base = process.env.FINPILOT_BASE_URL;
+          const paths = [
+            "/api/health",
+            "/health",
+            "/api/v1/health",
+            "/api/v1/instruments",
+            "/api/instruments",
+            "/api/market-data/sources",
+            "/api/v1/market-data/sources",
+            "/api/market-data/quote?symbol=BTC-USD",
+            "/api/v1/market/quote?symbol=BTC-USD",
+            "/api/market-data/quote?symbol=RELIANCE.NS",
+            "/api/v1/market/quote?symbol=RELIANCE.NS"
+          ];
+
+          async function probe(path) {
+            const start = Date.now();
+            try {
+              const response = await fetch(new URL(path, base), {
+                method: "GET",
+                headers: { accept: "application/json" },
+                signal: AbortSignal.timeout(12000),
+                cache: "no-store",
+              });
+              const contentType = response.headers.get("content-type") || "";
+              let fields = [];
+              let payloadType = "non_json";
+              if (contentType.toLowerCase().includes("json")) {
+                try {
+                  const body = await response.json();
+                  if (Array.isArray(body)) {
+                    payloadType = "array";
+                    fields = body.length ? Object.keys(body[0] ?? {}).slice(0, 20) : [];
+                  } else if (body && typeof body === "object") {
+                    payloadType = "object";
+                    fields = Object.keys(body).slice(0, 30);
+                  } else {
+                    payloadType = typeof body;
+                  }
+                } catch {
+                  payloadType = "invalid_json";
+                }
+              } else {
+                await response.body?.cancel().catch(() => {});
+              }
+              return {
+                path,
+                httpStatus: response.status,
+                contentType: contentType.split(";")[0],
+                payloadType,
+                topLevelFieldNamesOnly: fields,
+                elapsedMs: Date.now() - start,
+              };
+            } catch (error) {
+              return {
+                path,
+                httpStatus: null,
+                errorKind: error?.name === "TimeoutError" ? "timeout" : "network_error",
+                elapsedMs: Date.now() - start,
+              };
+            }
+          }
+
+          // The paths other than /api/health are discovery candidates, not assumed contracts.
+          // Print no response values, quote values, headers carrying credentials, or response bodies.
+          const results = [];
+          for (const path of paths) {
+            results.push(await probe(path));
+          }
+          console.log("FINPILOT_PUBLIC_API_PROBE=" + JSON.stringify(results));
+          NODE
