@@ -27,6 +27,10 @@ jobs:
             "/api/health",
             "/health",
             "/api/v1/health",
+            "/openapi.json",
+            "/api/openapi.json",
+            "/swagger.json",
+            "/api/docs",
             "/api/v1/instruments",
             "/api/instruments",
             "/api/market-data/sources",
@@ -34,7 +38,17 @@ jobs:
             "/api/market-data/quote?symbol=BTC-USD",
             "/api/v1/market/quote?symbol=BTC-USD",
             "/api/market-data/quote?symbol=RELIANCE.NS",
-            "/api/v1/market/quote?symbol=RELIANCE.NS"
+            "/api/v1/market/quote?symbol=RELIANCE.NS",
+            "/api/ai-os/market-data",
+            "/api/v1/ai-os/market-data",
+            "/api/ai-os/market-data/sources",
+            "/api/v1/ai-os/market-data/sources",
+            "/api/ai-os/market-data/source-status",
+            "/api/v1/ai-os/market-data/source-status",
+            "/api/ai-os/market-observations",
+            "/api/v1/ai-os/market-observations",
+            "/api/ai-os/quotes?symbol=BTC-USD",
+            "/api/v1/ai-os/market-data/quote?symbol=BTC-USD"
           ];
 
           async function probe(path) {
@@ -58,6 +72,29 @@ jobs:
                   } else if (body && typeof body === "object") {
                     payloadType = "object";
                     fields = Object.keys(body).slice(0, 30);
+                    if (path.includes("openapi") || path.includes("swagger")) {
+                      const paths = body.paths && typeof body.paths === "object" ? body.paths : {};
+                      fields = fields.concat(["discoveredRouteNames:" + Object.keys(paths)
+                        .filter((route) => /market|quote|price|instrument|equity|crypto|candle|bar|trade|history|provider|health/i.test(route))
+                        .slice(0, 80).map((route) => route + ":" + Object.keys(paths[route] || {})
+                          .filter((method) => ["get", "post"].includes(method.toLowerCase())).join(","))
+                        .join("|")]);
+                    }
+                    if (path === "/api/health") {
+                      const shape = (value) => {
+                        if (Array.isArray(value)) {
+                          const keys = [...new Set(value.filter((item) => item && typeof item === "object")
+                            .flatMap((item) => Object.keys(item)))].slice(0, 30);
+                          return "array:" + value.length + ":fields:" + keys.join(",");
+                        }
+                        if (value && typeof value === "object") return "object:" + Object.keys(value).slice(0, 30).join(",");
+                        return typeof value;
+                      };
+                      for (const key of ["dataSources", "dataProviders", "realtime", "readiness"]) {
+                        if (Object.hasOwn(body, key)) fields.push(key + "Shape:" + shape(body[key]));
+                      }
+                    }
+                    fields = fields.slice(0, 40);
                   } else {
                     payloadType = typeof body;
                   }
