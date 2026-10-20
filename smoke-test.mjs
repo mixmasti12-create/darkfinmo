@@ -120,6 +120,7 @@ assert.ok(mobileNavSource.includes("workspace.inert = drawerOpen"), "Background 
 assert.ok(mobileNavSource.includes('sidebar.setAttribute("aria-hidden"'), "Closed mobile drawer is hidden from assistive technology");
 assert.ok(serverSource.includes("'/csv-chart.mjs'"), "Server allowlists the chart module on the same origin");
 const marketDataSource = await readFile(new URL("./market-data.mjs", import.meta.url), "utf8");
+const marketHistorySource = await readFile(new URL("./market-history-preview.mjs", import.meta.url), "utf8");
 assert.ok(marketDataSource.includes("DARKFINMO_COINBASE_PUBLIC_DISPLAY_APPROVED"), "Coinbase public display approval gate is explicit");
 assert.ok(marketDataSource.includes("DARKFINMO_KRAKEN_PUBLIC_DISPLAY_APPROVED"), "Kraken public display approval gate is explicit");
 assert.ok(marketDataSource.includes("market_data_rights_unverified"), "Unapproved public market-data requests fail closed");
