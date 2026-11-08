@@ -19,7 +19,7 @@ concurrency:
 jobs:
   browser-smoke:
     name: Deployed desktop and mobile Chromium checks
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       DARKFINMO_BASE_URL: https://darkfinmo-react-validation.onrender.com
