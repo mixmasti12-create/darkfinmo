@@ -27,7 +27,7 @@ test("primary screens have no critical or serious WCAG A/AA accessibility violat
   for (const pageId of pageIds) {
     const navItem = page.locator('#sidebar .nav button[data-page="' + pageId + '"]');
 
-    if (testInfo.project.name === "mobile-chromium") {
+    if (testInfo.project.name.startsWith("mobile-")) {
       const isOpen = await page.locator("#sidebar").evaluate((element) => element.classList.contains("open"));
       if (!isOpen) await page.locator("#menuBtn").click();
       await navItem.click();
