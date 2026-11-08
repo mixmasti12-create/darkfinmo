@@ -97,7 +97,7 @@ test("line chart transform preserves source row order", () => {
 });
 
 test("decodes UTF-8 bytes strictly and rejects invalid byte sequences", () => {
-  const bytes = new TextEncoder().encode("name,value\\nAda,1");
+  const bytes = new TextEncoder().encode("name,value\nAda,1");
   assert.equal(parseTabularCsv(bytes).rows[0][0], "Ada");
   assert.throws(() => parseTabularCsv(new Uint8Array([0x61, 0x2c, 0xff])), { code: "invalid_encoding" });
   assert.throws(() => parseTabularCsv(new Uint8Array([0x61, 0x00, 0x62])), { code: "invalid_encoding" });
