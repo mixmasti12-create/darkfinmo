@@ -547,6 +547,7 @@ export function runForecast(dataset, options) {
 }
 
 export function runMlTask(dataset, options) {
+  if (!dataset || !Array.isArray(dataset.rows) || !Array.isArray(dataset.headers)) throw new Error("Import a dataset in Data Studio before running a model.");
   if (!options || !options.mode) throw new Error("Choose a model task.");
   if (options.mode === "regression") return runRegression(dataset, options);
   if (options.mode === "classification") return runClassification(dataset, options);
