@@ -1,4 +1,4 @@
-name: Data Studio and ML Workbench browser smoke
+name: Data Studio, ML Workbench and Scientist Lab browser smoke
 
 on:
   push:
