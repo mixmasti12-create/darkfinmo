@@ -14,7 +14,8 @@ const pageIds = [
   "settings",
 ];
 
-test("primary screens have no critical or serious WCAG A/AA accessibility violations", async ({ page }, testInfo) => {
+test("primary screens meet WCAG A/AA contrast checks in dark and light themes", async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
@@ -24,43 +25,54 @@ test("primary screens have no critical or serious WCAG A/AA accessibility violat
   await expect(page.locator("#globalSearch")).toBeVisible();
 
   const findings = [];
-  for (const pageId of pageIds) {
-    const navItem = page.locator('#sidebar .nav button[data-page="' + pageId + '"]');
-
-    if (testInfo.project.name.startsWith("mobile-")) {
-      const isOpen = await page.locator("#sidebar").evaluate((element) => element.classList.contains("open"));
-      if (!isOpen) await page.locator("#menuBtn").click();
-      await navItem.click();
-      await expect(page.locator("#sidebar")).not.toHaveClass(/open/);
-    } else {
-      await navItem.click();
+  for (const theme of ["dark", "light"]) {
+    const shouldBeLight = theme === "light";
+    const isLight = await page.locator("body").evaluate((element) => element.classList.contains("light"));
+    if (isLight !== shouldBeLight) {
+      await page.locator("#themeBtn").click();
     }
+    await expect.poll(() => page.locator("body").evaluate((element) => element.classList.contains("light")))
+      .toBe(shouldBeLight);
 
-    await expect(page.locator("#page-" + pageId)).toHaveClass(/active/);
-    const result = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
-      .analyze();
+    for (const pageId of pageIds) {
+      const navItem = page.locator('#sidebar .nav button[data-page="' + pageId + '"]');
 
-    findings.push({
-      page: pageId,
-      violations: result.violations.map((violation) => ({
-        id: violation.id,
-        impact: violation.impact,
-        help: violation.help,
-        nodes: violation.nodes.map((node) => ({
-          target: node.target,
-          summary: node.failureSummary,
+      if (testInfo.project.name.startsWith("mobile-")) {
+        const isOpen = await page.locator("#sidebar").evaluate((element) => element.classList.contains("open"));
+        if (!isOpen) await page.locator("#menuBtn").click();
+        await navItem.click();
+        await expect(page.locator("#sidebar")).not.toHaveClass(/open/);
+      } else {
+        await navItem.click();
+      }
+
+      await expect(page.locator("#page-" + pageId)).toHaveClass(/active/);
+      const result = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .analyze();
+
+      findings.push({
+        theme,
+        page: pageId,
+        violations: result.violations.map((violation) => ({
+          id: violation.id,
+          impact: violation.impact,
+          help: violation.help,
+          nodes: violation.nodes.map((node) => ({
+            target: node.target,
+            summary: node.failureSummary,
+          })),
         })),
-      })),
-    });
+      });
+    }
   }
 
   const all = findings.flatMap((entry) =>
-    entry.violations.map((violation) => ({ ...violation, page: entry.page }))
+    entry.violations.map((violation) => ({ ...violation, page: entry.page, theme: entry.theme }))
   );
   const severe = all.filter((item) => item.impact === "critical" || item.impact === "serious");
 
   console.log("ACCESSIBILITY_AUDIT=" + JSON.stringify(findings));
-  expect(severe, "Critical/serious WCAG A/AA violations by screen").toEqual([]);
+  expect(severe, "Critical/serious WCAG A/AA violations by screen and theme").toEqual([]);
   expect(pageErrors, "Accessibility traversal should not cause JavaScript exceptions").toEqual([]);
 });
