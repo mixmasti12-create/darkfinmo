@@ -66,7 +66,7 @@ function buildPoints(
   }
 
   if (chartType === "scatter") {
-    if (xIndex < 0 || yIndex < 0 || xProfile?.type !== "number" || yProfile?.type !== "number") return [];
+    if (xIndex < 0 || yIndex < 0 || xIndex === yIndex || xProfile?.type !== "number" || yProfile?.type !== "number") return [];
     const points: ChartPoint[] = [];
     dataset.rows.forEach((row, index) => {
       const x = parseNumeric(row[xIndex]);
