@@ -83,7 +83,13 @@ try {
   await page.getByLabel("Time column (optional)").selectOption("date");
   await page.getByRole("button", { name: "Run model" }).click();
   await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
-  await page.getByText("Drift (linear trend)", { exact: false }).waitFor();
+  await page.getByRole("rowheader", { name: "Drift (linear trend)" }).waitFor();
+
+  const [experimentDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export experiment JSON" }).click(),
+  ]);
+  assert.match(experimentDownload.suggestedFilename(), /sample-experiment\\.json$/);
 
   await page.getByRole("button", { name: "Data Studio" }).click();
   await page.locator("#page-data-studio").waitFor({ state: "visible" });
