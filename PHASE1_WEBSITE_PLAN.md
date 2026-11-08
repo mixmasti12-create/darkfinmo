@@ -125,3 +125,18 @@ The live test-only revision is `198678e5c54889ffa45ef937d0e32698d80df41a`; no ex
 - The public `darkfinmo-preview` and existing `darkfinmo-isolated-validation` remain on GitLab `main`; neither was modified by this validation.
 
 **Release decision:** the React migration's isolated build and automated browser/accessibility gates now pass. Review and refresh the existing one-service Render Blueprint plan for `darkfinmo-preview` before a controlled preview cutover. Keep PR #2 draft/unmerged until the deployment plan and remaining device/auth gates are explicitly reviewed.
+
+
+## Public preview cutover plan refreshed — 2026-11-08 (awaiting approval)
+
+The isolated React build and automated browser gates passed. A Render Blueprint plan has been refreshed against GitLab feature-branch head `af87339fbd06c1a20772ec49e3e243d4db77691c`:
+
+- Blueprint: `darkfinmo-preview-react-cutover` (`exs-dbobpoff3r2c73anhfn0`).
+- Planned sync: `exe-dboca4rrjlhs73b18nmg` — https://dashboard.render.com/blueprint/exs-dbobpoff3r2c73anhfn0/sync/exe-dboca4rrjlhs73b18nmg.
+- Exactly one existing resource is captured/adopted: `darkfinmo-preview`. No new resource is proposed.
+- Proposed changes: GitLab branch `main` → `feat/phase1-react-vite-nav-shell`; build command `npm test` → `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`; automatic deploy trigger `push` → off; legacy `staticPublishPath: public` → unset.
+- Preserved in the plan: free plan, Singapore region, public URL, `npm start`, `/api/health`, existing environment values/secrets. Render reports zero required manual environment variables.
+- The static publish path change is a legacy setting cleanup on this Node web service; it does not replace the Node `startCommand` or convert the service to a static site.
+- **Plan state: created/planned, not approved and not applied.** Existing `darkfinmo-isolated-validation` remains on GitLab `main` as a rollback path. The public preview has not been cut over.
+
+The user must review and authorize this exact one-service plan before Render applies it. Physical-device Android/iOS checks and Neon Auth/database ownership remain unverified and are not implied by the automated browser pass.
