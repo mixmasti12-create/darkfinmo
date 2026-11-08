@@ -46,7 +46,7 @@ function parseRecords(source, delimiter, limits) {
     if (field.length > limits.maxCellLength) {
       throw fail("cell_too_large", `A cell exceeds the ${limits.maxCellLength.toLocaleString()} character limit.`);
     }
-    record.push(field.trim());
+    record.push(field);
     field = "";
     closedQuote = false;
   };
@@ -119,7 +119,7 @@ export function parseTabularCsv(input, options = {}) {
   if (rawHeaders.length > limits.maxColumns) {
     throw fail("too_many_columns", `The CSV exceeds the ${limits.maxColumns} column limit.`);
   }
-  const headers = rawHeaders.map((name, index) => name || `Column ${index + 1}`);
+  const headers = rawHeaders.map((name, index) => name.trim() || `Column ${index + 1}`);
   const headerCounts = new Map();
   const columns = headers.map((name, index) => {
     const normalized = name.trim().toLocaleLowerCase();
