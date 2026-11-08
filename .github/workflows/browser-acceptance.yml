@@ -1,0 +1,67 @@
+name: DarkFinMo browser acceptance
+
+on:
+  push:
+    branches:
+      - "qa/browser-smoke-20261018"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-browser-acceptance
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Desktop and mobile Chromium + WebKit acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DARKFINMO_BASE_URL: https://darkfinmo-react-validation.onrender.com
+      DARKFINMO_EXPECTED_COMMIT: af87339fbd06c1a20772ec49e3e243d4db77691c
+    steps:
+      - name: Checkout browser QA suite
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: qa/browser-smoke-20261018
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Wait for exact validation deployment
+        run: |
+          node --input-type=module <<'NODE'
+          const expected = process.env.DARKFINMO_EXPECTED_COMMIT;
+          const base = process.env.DARKFINMO_BASE_URL;
+          const deadline = Date.now() + 15 * 60 * 1000;
+          let last = "not checked";
+          while (Date.now() < deadline) {
+            try {
+              const response = await fetch(new URL("/api/health", base), { cache: "no-store" });
+              const health = await response.json();
+              const release = health.release || {};
+              last = JSON.stringify({ status: health.status, branch: release.branch, commit: release.commit });
+              if (response.ok && health.status === "ok" &&
+                  release.branch === "feat/phase1-react-vite-nav-shell" &&
+                  release.commit === expected) {
+                console.log("Validated deployed revision:", last);
+                process.exit(0);
+              }
+            } catch (error) {
+              last = String(error);
+            }
+            console.log("Waiting for expected validation revision; last response:", last);
+            await new Promise(resolve => setTimeout(resolve, 10000));
+          }
+          console.error("Validation service did not report expected revision", expected, "Last response:", last);
+          process.exit(1);
+          NODE
+      - name: Install pinned browser test dependencies
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.55.0 @axe-core/playwright@4.10.2
+      - name: Install Chromium and WebKit
+        run: .qa/node_modules/.bin/playwright install --with-deps chromium webkit
+      - name: Run desktop and mobile acceptance suite
+        run: .qa/node_modules/.bin/playwright test --config=.qa/playwright.config.mjs --grep-invert "Neon Auth"
