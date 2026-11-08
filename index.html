@@ -84,6 +84,24 @@
 .history-summary-stat strong{display:block;font-size:16px;margin-top:6px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .history-summary-meta{font-size:11px;color:var(--muted);line-height:1.5;margin:0 0 10px;overflow-wrap:anywhere}
 @media(max-width:650px){.history-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.history-summary-stat strong{font-size:15px}}
+
+/* Light-theme WCAG contrast hardening */
+body.light .badge:not(.amber):not(.red){background:#e7f4ef!important;color:#075c4b!important}
+body.light .badge.amber,body.light .demo-pill{background:#fff3d8!important;color:#654200!important}
+body.light .badge.red{background:#ffe7ea!important;color:#8b1e2b!important}
+body.light .notice{border-color:#dfc77f!important;background:#fff7df!important;color:#59420b!important}
+body.light .notice>div,body.light .notice p,body.light .notice code,body.light .notice a{color:#59420b!important}
+body.light .notice strong{color:#4c3400!important}
+body.light .coinicon{background:#e5f2ef!important;color:#075c4f!important}
+body.light .stepnum{background:#e5f2ef!important;color:#075c4f!important}
+body.light .pilltabs{background:#edf3f5!important}
+body.light .pilltabs button{color:#40545f!important}
+body.light .pilltabs button.active{background:#dcefe9!important;color:#075c4f!important}
+body.light .bigcallout{border-color:#b6d9ce!important;background:#eaf7f2!important}
+body.light .bigcallout p,body.light #riskOutput p{color:#315a50!important}
+body.light .search-engine-links a,body.light .research-links a,body.light a{color:#075f50}
+body.light .footer,body.light .chartlabels{color:#4c606b!important}
+
 </style></head>
 <body><div class="app" id="app">
 <aside class="side" id="sidebar"></aside>
