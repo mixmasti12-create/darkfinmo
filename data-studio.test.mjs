@@ -32,11 +32,12 @@ test("rejects malformed quoting, inconsistent rows and oversized input", () => {
 });
 
 test("profiles missing values, duplicate rows, constants, and numeric outliers", () => {
-  const data = parseTabularCsv("value,group,constant\n1,A,x\n2,A,x\n3,B,x\n4,B,x\n1000,C,x\n1000,C,x\n,\n".replace(/\n,\n$/, "\n"));
+  const data = parseTabularCsv("value,group,constant\n1,A,x\n2,A,x\n3,B,x\n4,B,x\n5,,x\n1000,C,x\n1000,C,x");
   const profile = profileDataset(data);
   assert.equal(profile.quality.duplicateRows, 1);
   assert.equal(profile.quality.constantColumns.includes("constant"), true);
-  assert.equal(profile.quality.potentialOutliers, 1);
+  assert.equal(profile.quality.potentialOutliers, 2);
+  assert.equal(profile.quality.missingCells, 1);
   assert.equal(profile.columns[0].inferredType, "numeric");
 });
 
