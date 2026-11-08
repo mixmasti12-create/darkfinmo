@@ -97,6 +97,14 @@ test("Data Studio rejects malformed and oversized files before analysis", async 
   await expect(page.locator(".ds-metric")).toHaveCount(0);
 
   await input.setInputFiles({
+    name: "invalid-utf8.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from([0x61, 0x2c, 0xff])
+  });
+  await expect(page.locator(".ds-status.error")).toContainText("valid UTF-8 encoding");
+  await expect(page.locator(".ds-metric")).toHaveCount(0);
+
+  await input.setInputFiles({
     name: "too-large.csv",
     mimeType: "text/csv",
     buffer: Buffer.alloc(5 * 1024 * 1024 + 1, 97)
