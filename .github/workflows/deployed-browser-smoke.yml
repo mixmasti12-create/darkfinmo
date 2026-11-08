@@ -1,4 +1,4 @@
-name: DarkFinmo deployed browser smoke
+name: DarkFinmo deployed cross-browser smoke
 
 on:
   push:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   browser-smoke:
-    name: Deployed desktop and mobile Chromium checks
+    name: Desktop and mobile Chromium + WebKit checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -37,8 +37,8 @@ jobs:
       - name: Install pinned Playwright test runner
         run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund @playwright/test@1.55.0 @axe-core/playwright@4.10.2
 
-      - name: Install Chromium and system dependencies
-        run: .qa/node_modules/.bin/playwright install --with-deps chromium
+      - name: Install Chromium and WebKit with system dependencies
+        run: .qa/node_modules/.bin/playwright install --with-deps chromium webkit
 
-      - name: Test the deployed site at desktop and mobile sizes
+      - name: Test the deployed site across Chromium and WebKit profiles
         run: .qa/node_modules/.bin/playwright test --config=.qa/playwright.config.mjs --grep-invert "Neon Auth"
