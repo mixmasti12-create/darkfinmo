@@ -28,7 +28,7 @@ export function buildScatterData(xValues, yValues) {
   if (!Array.isArray(xValues) || !Array.isArray(yValues) || xValues.length !== yValues.length) {
     throw new TypeError("Scatter columns must have equal lengths.");
   }
-  return xValues.map((x, index) => ({ x: Number(x), y: Number(y), row: index + 1 }))
+  return xValues.map((x, index) => ({ x: Number(x), y: Number(yValues[index]), row: index + 1 }))
     .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
 }
 
