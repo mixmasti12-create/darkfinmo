@@ -39,7 +39,7 @@ test("navigation and core layout work at this project's viewport", async ({ page
   );
   expect(hasNoHorizontalOverflow, `Unexpected horizontal overflow at ${viewportWidth}px`).toBe(true);
 
-  if (testInfo.project.name === "mobile-chromium") {
+  if (testInfo.project.name.startsWith("mobile-")) {
     await expect(page.locator("#menuBtn")).toBeVisible();
   } else {
     await page.locator("#sidebar .nav button[data-page='analysis']").click();
@@ -51,7 +51,7 @@ test("navigation and core layout work at this project's viewport", async ({ page
 });
 
 test("mobile navigation opens, closes accessibly, and navigates", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "mobile-chromium", "This interaction is specific to the mobile viewport.");
+  test.skip(!testInfo.project.name.startsWith("mobile-"), "This interaction is specific to the mobile viewport.");
 
   const pageErrors = await openDashboard(page);
   const menuButton = page.locator("#menuBtn");
