@@ -87,10 +87,14 @@ export function profileDataset(dataset) {
     };
   });
 
+  if (dataset.duplicateRows > 0) warnings.push(dataset.duplicateRows + " duplicate row(s) were found.");
+  const missingCellCount = columns.reduce((total, column) => total + column.missingCount, 0);
+  if (missingCellCount > 0) warnings.push(missingCellCount + " missing cell(s) were found.");
+
   return {
     rowCount: dataset.rowCount,
     columnCount: dataset.columnCount,
-    missingCellCount: columns.reduce((total, column) => total + column.missingCount, 0),
+    missingCellCount,
     duplicateRowCount: dataset.duplicateRows,
     duplicateHeaderCount: dataset.duplicateHeaderCount,
     columns,

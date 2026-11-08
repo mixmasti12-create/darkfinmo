@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 type PageId =
   | "overview"
   | "analysis"
+  | "data-studio"
   | "markets"
   | "council"
   | "paper"
@@ -17,6 +18,7 @@ type NavigationItem = { page: PageId; icon: string; label: string };
 const workspaceItems: NavigationItem[] = [
   { page: "overview", icon: "◫", label: "Command Center" },
   { page: "analysis", icon: "⌕", label: "One-Click Analysis" },
+  { page: "data-studio", icon: "▥", label: "Data Studio" },
   { page: "markets", icon: "⌁", label: "Market Explorer" },
   { page: "council", icon: "◎", label: "Agent Council" },
   { page: "paper", icon: "▤", label: "Paper Trading" },

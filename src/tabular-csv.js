@@ -150,7 +150,8 @@ export function parseCsv(input, options = {}) {
   let duplicateHeaderCount = 0;
   const headerLabels = Array.from({ length: width }, (_, index) => String(headerRecord[index] ?? "").trim());
   const headers = headerLabels.map((label, index) => {
-    const base = label || "Column " + (index + 1);
+    const isExtraColumn = hasHeader && index >= headerRecord.length;
+    const base = isExtraColumn ? "Extra Column " + (index - headerRecord.length + 1) : label || "Column " + (index + 1);
     const count = (seenHeaders.get(base) ?? 0) + 1;
     seenHeaders.set(base, count);
     if (count > 1) duplicateHeaderCount += 1;
