@@ -104,6 +104,9 @@ test("Data Studio processing modules contain no network or browser-persistence c
     "../src/descriptive-stats.js",
     "../src/correlation.js",
     "../src/csv-export.js",
+    "../src/data-studio.worker.ts",
+    "../src/data-studio.tsx",
+    "../src/data-chart.tsx",
   ];
   for (const path of paths) {
     const source = await readFile(new URL(path, import.meta.url), "utf8");
