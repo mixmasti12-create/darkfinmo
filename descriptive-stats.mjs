@@ -12,7 +12,7 @@ export function quantile(values, probability) {
 
 export function summarizeNumeric(values) {
   const numbers = (Array.isArray(values) ? values : [])
-    .map((value) => typeof value === "number" ? value : Number(String(value).trim()))
+    .map((value) => value === null || value === undefined || String(value).trim() === "" ? NaN : (typeof value === "number" ? value : Number(String(value).trim())))
     .filter(Number.isFinite);
   const count = numbers.length;
   if (!count) return { count: 0, missing: (values || []).length, mean: null, median: null, sampleSd: null, min: null, max: null, q1: null, q3: null };
