@@ -112,7 +112,7 @@ test("forecast rejects non-monotonic selected time columns", () => {
     Array.from({ length: 30 }, (_, index) => [
       String(index + 1),
       new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
-    ]).map((row, index, rows) => index === 20 ? [row[0], rows[19][1]] : row),
+    ]).map((row, index, rows) => index === 20 ? [row[0], rows[18][1]] : row),
   );
   assert.throws(() => runMlTask(dataset, { mode: "forecast", targetColumn: "value", timeColumn: "date" }), /not in ascending order/);
 });
