@@ -8,6 +8,7 @@ const pageIds = [
   "council",
   "paper",
   "learning",
+  "data-studio",
   "portfolio",
   "research",
   "risk",
