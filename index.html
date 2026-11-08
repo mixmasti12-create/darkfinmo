@@ -1012,4 +1012,76 @@ $("#historySummaryForm")?.addEventListener("submit",(event)=>{
 document.body.classList.toggle("light",state.theme==="light");renderWatchlist();renderMarkets();renderPaper();renderLearning();renderResearch();document.addEventListener("darkfinmo:navigation-mounted",()=>checkApiStatus(),{once:true});checkEquitySourceStatus();
 })();
 </script><script type="module" src="/csv-import.mjs"></script><script type="module" src="/src/main.tsx"></script>
+
+<style id="darkfinmo-wcag-contrast-fix">
+/* Keep status and secondary text readable in both themes (WCAG AA). */
+body:not(.light) .muted,
+body:not(.light) .tiny,
+body:not(.light) .field label,
+body:not(.light) .history-summary-meta,
+body:not(.light) .history-summary-stat span,
+body:not(.light) .search-result-url,
+body:not(.light) .search-result-meta,
+body:not(.light) .search-result-time,
+body:not(.light) .crypto-quote-note,
+body:not(.light) .accountForm label,
+body:not(.light) .accountModeSwitch,
+body:not(.light) .accountTerms,
+body:not(.light) .accountPrivacy,
+body:not(.light) .accountPopoverHead p { color:#c0ccd3 !important; }
+
+body:not(.light) .badge.amber,
+body:not(.light) .demo-pill,
+body:not(.light) .notice,
+body:not(.light) .notice * { color:#f6d38b !important; }
+body:not(.light) .badge.amber,
+body:not(.light) .demo-pill { background:#352c1c !important; }
+body:not(.light) .badge.red { color:#ffb4b8 !important; background:#392328 !important; }
+body:not(.light) .badge:not(.amber):not(.red) { color:#c6f5e8 !important; background:#23382f !important; }
+body:not(.light) .btn.primary { color:#09241f !important; background:#9bead2 !important; border-color:#9bead2 !important; }
+
+body.light .muted,
+body.light .tiny,
+body.light .field label,
+body.light .history-summary-meta,
+body.light .history-summary-stat span,
+body.light .search-result-url,
+body.light .search-result-meta,
+body.light .search-result-time,
+body.light .crypto-quote-note,
+body.light .accountForm label,
+body.light .accountModeSwitch,
+body.light .accountTerms,
+body.light .accountPrivacy,
+body.light .accountPopoverHead p,
+body.light .statlabel,
+body.light .statbottom,
+body.light .tickname span,
+body.light .chartlabels,
+body.light .footer,
+body.light .empty { color:#40515b !important; }
+
+body.light .badge:not(.amber):not(.red) {
+  color:#075c4b !important;
+  background:#e7f4ef !important;
+}
+body.light .badge.amber,
+body.light .demo-pill {
+  color:#654200 !important;
+  background:#fff3d8 !important;
+}
+body.light .badge.red {
+  color:#8b1e2b !important;
+  background:#ffe7ea !important;
+}
+body.light .btn.primary {
+  color:#ffffff !important;
+  background:#075d50 !important;
+  border-color:#075d50 !important;
+}
+body.light .notice,
+body.light .notice * { color:#59420b !important; }
+body.light .notice { background:#fff7df !important; border-color:#dfc77f !important; }
+</style>
+
 </body></html>
