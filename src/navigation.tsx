@@ -7,6 +7,7 @@ type PageId =
   | "council"
   | "paper"
   | "learning"
+  | "data-studio"
   | "portfolio"
   | "research"
   | "risk"
@@ -21,6 +22,7 @@ const workspaceItems: NavigationItem[] = [
   { page: "council", icon: "◎", label: "Agent Council" },
   { page: "paper", icon: "▤", label: "Paper Trading" },
   { page: "learning", icon: "⟳", label: "Learning Lab" },
+  { page: "data-studio", icon: "▥", label: "Data Studio" },
 ];
 
 const manageItems: NavigationItem[] = [
