@@ -1,0 +1,251 @@
+.scientist-shell {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.scientist-privacy {
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.scientist-privacy strong {
+  color: var(--text);
+}
+
+.scientist-setup,
+.scientist-section {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.scientist-question {
+  display: grid;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.scientist-question textarea {
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.scientist-actions,
+.scientist-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.scientist-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.scientist-warning {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.scientist-empty {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.scientist-empty h2,
+.scientist-empty p {
+  margin: 0;
+}
+
+.scientist-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.scientist-metric {
+  display: grid;
+  gap: 6px;
+}
+
+.scientist-metric span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.scientist-metric strong {
+  color: var(--text);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scientist-section h2 {
+  margin: 0;
+}
+
+.scientist-observation-list,
+.scientist-hypothesis-list {
+  display: grid;
+  gap: 10px;
+}
+
+.scientist-observation,
+.scientist-hypothesis {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.scientist-observation-head,
+.scientist-hypothesis-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.scientist-observation h3,
+.scientist-hypothesis h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.scientist-observation-head span {
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.scientist-observation p,
+.scientist-hypothesis p {
+  margin: 7px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.scientist-hypothesis-head > span {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  height: 25px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.scientist-hypothesis p strong {
+  color: var(--text);
+}
+
+.scientist-caveat {
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+}
+
+.scientist-empty-inline {
+  margin: 0;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.scientist-recommendations,
+.scientist-limitations {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding-left: 21px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.scientist-table-wrap {
+  width: 100%;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.scientist-table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+}
+
+.scientist-table caption {
+  padding: 10px 12px;
+  color: var(--muted);
+  text-align: left;
+  font-size: 11px;
+}
+
+.scientist-table th,
+.scientist-table td {
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.scientist-table th {
+  color: var(--muted);
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.scientist-table td {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.scientist-table tbody tr:last-child th,
+.scientist-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+@media (max-width: 760px) {
+  .scientist-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .scientist-actions .btn,
+  .scientist-export .btn {
+    flex: 1 1 auto;
+  }
+}
