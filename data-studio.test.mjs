@@ -4,7 +4,7 @@ import { parseTabularCsv } from "./tabular-csv.mjs";
 import { profileDataset } from "./dataset-profile.mjs";
 import { summarizeNumeric, summarizeCategorical } from "./descriptive-stats.mjs";
 import { pearsonCorrelation } from "./correlation.mjs";
-import { buildHistogram, buildCategoryBars, buildScatterData } from "./data-chart.mjs";
+import { buildHistogram, buildCategoryBars, buildScatterData, buildLineData } from "./data-chart.mjs";
 
 test("parses quoted commas, escaped quotes, BOM and CRLF locally", () => {
   const data = parseTabularCsv('\uFEFFname,score,note\r\n"Ada, Lovelace",10,"said ""hello"""\r\nGrace,12,analyst');
@@ -71,4 +71,11 @@ test("chart transforms return bounded histogram and valid scatter points", () =>
   assert.equal(histogram.bins.reduce((sum, bin) => sum + bin.count, 0), 5);
   assert.equal(buildCategoryBars(["a", "b", "a"]).bars[0].value, "a");
   assert.equal(buildScatterData([1, "bad", 3], [2, 4, 6]).length, 2);
+});
+
+test("line chart transform preserves source row order", () => {
+  const points = buildLineData(["2026-01-01", "2026-01-02", "2026-01-03"], [3, 1, 2]);
+  assert.equal(points.length, 3);
+  assert.equal(points[0].x, "2026-01-01");
+  assert.equal(points[1].y, 1);
 });
