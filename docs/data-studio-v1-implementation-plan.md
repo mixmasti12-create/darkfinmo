@@ -1,6 +1,6 @@
 # Data Scientist AI — Data Studio v1 implementation plan
 
-Status: researched implementation plan; not yet implemented.
+Status: implemented on `feat/phase2-data-studio-v1`; automated CI passed, deployed browser acceptance pending.
 
 ## 1. Goal
 
@@ -139,3 +139,20 @@ Privacy and limitations:
 - Raw cell values are not included in exported metadata or application logs.
 - The FNV-1a fingerprint is explicitly non-cryptographic.
 - This phase does not claim predictive ML, causal discovery, autonomous scientific reasoning, or external scientific literature verification. Those remain later phases.
+
+
+## Implementation checkpoint — 2026-11-09
+
+The Data Studio v1 source implementation is present on the Phase 2 feature branch.
+
+- Generic CSV parsing is separate from the finance-specific close-series parser. It supports bounded CSV parsing, quoted fields, BOM, CRLF/LF, comma/semicolon/tab delimiters, duplicate headers, strict UTF-8 byte decoding, and explicit size/shape errors.
+- Dataset profiling reports inferred types, missing values, duplicate rows/headers, constant columns, numeric parse failures, and IQR outlier flags.
+- Deterministic descriptive statistics, pairwise Pearson correlation, and histogram/category/scatter/line chart transforms are implemented. Numeric summaries and correlation use scaled online calculations to reduce overflow risk.
+- The React Data Studio route supports local file selection/drop, preview, schema/quality views, statistics, correlations, chart selection, CSV summary export and JSON metadata export.
+- Raw CSV data is processed in the browser and is not sent to an API or persisted by the Data Studio flow. Metadata export excludes raw cell values.
+- Latest GitHub push and pull-request CI runs passed **125 tests, 0 failures**, TypeScript, production Vite build and built-server smoke checks. The latest CI revision is GitHub commit `b5a16e349d42e72cb66e6e2d20bb868c02344a6d`.
+- Seven changed implementation/configuration files were compared across GitHub and GitLab; all seven blob hashes match.
+- Automated deployed browser acceptance is still pending. The dedicated free Render validation service must first be switched from the Phase 1 branch to this Phase 2 branch, then the Chromium/WebKit mobile/desktop suite and accessibility scan must pass.
+- Authentication, durable persistence, remote upload, predictive ML and autonomous scientific claims remain out of scope for Data Studio v1.
+
+**Release status:** source implementation and CI passed; deployed browser acceptance and release review remain open. Do not merge or deploy the public preview based on source CI alone.
