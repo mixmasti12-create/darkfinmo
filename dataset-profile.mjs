@@ -32,7 +32,7 @@ function inferColumn(values) {
 }
 
 function outlierCount(values) {
-  const numbers = values.map(Number).filter(Number.isFinite);
+  const numbers = values.filter((value) => value !== null && value !== undefined && String(value).trim() !== "").map(Number).filter(Number.isFinite);
   if (numbers.length < 4) return 0;
   const q1 = quantile(numbers, 0.25);
   const q3 = quantile(numbers, 0.75);
