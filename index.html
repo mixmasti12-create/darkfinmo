@@ -102,6 +102,114 @@ body.light .bigcallout p,body.light #riskOutput p{color:#315a50!important}
 body.light .search-engine-links a,body.light .research-links a,body.light a{color:#075f50}
 body.light .footer,body.light .chartlabels{color:#4c606b!important}
 
+
+/* Dark and light theme WCAG contrast hardening v2 */
+body:not(.light){
+  --muted:#b1c0c9;
+  --mint:#9bead2;
+  --mint2:#c6f5e8;
+  --amber:#f6d38b;
+  --red:#ffb4b8;
+}
+body:not(.light) .navlabel,
+body:not(.light) .chartlabels,
+body:not(.light) .footer{color:#b1c0c9!important}
+body:not(.light) .nav button{color:#c0ccd3!important}
+body:not(.light) .nav button.active{color:#c6f5e8!important;background:#1b3838!important}
+body:not(.light) .badge:not(.amber):not(.red){background:#23382f!important;color:#c6f5e8!important}
+body:not(.light) .badge.amber,
+body:not(.light) .demo-pill{background:#352c1c!important;color:#f6d38b!important}
+body:not(.light) .badge.red{background:#392328!important;color:#ffb4b8!important}
+body:not(.light) .notice,
+body:not(.light) .notice *{color:#f4dfa9!important}
+body:not(.light) .bigcallout p,
+body:not(.light) #riskOutput p{color:#c0d3cd!important}
+body:not(.light) .coinicon,
+body:not(.light) .stepnum{color:#c6f5e8!important}
+body:not(.light) .pilltabs button{color:#b1c0c9!important}
+body:not(.light) .pilltabs button.active{color:#c6f5e8!important}
+body.light{
+  --muted:#40515b;
+  --mint:#075d50;
+  --mint2:#075d50;
+  --amber:#7a4a00;
+  --red:#8b1e2b;
+}
+body.light .brandtag,
+body.light .navlabel,
+body.light .sidefoot,
+body.light .sidefoot .tiny,
+body.light .sidefoot .muted,
+body.light .field label,
+body.light .statlabel,
+body.light .statbottom,
+body.light .tickname span,
+body.light .change,
+body.light .muted,
+body.light .tiny,
+body.light .chartlabels,
+body.light .footer,
+body.light .pilltabs button,
+body.light .nav button,
+body.light .empty{color:#40515b!important}
+body.light .nav button{background:transparent!important}
+body.light .nav button.active{
+  color:#075d50!important;
+  background:#dcefe9!important;
+  border-color:#a8d0c4!important
+}
+body.light .nav button:hover{background:#e8f1ef!important;color:#334a52!important}
+body.light .btn{color:#40515b!important}
+body.light .btn.primary{
+  color:#fff!important;
+  background:#075d50!important;
+  border-color:#075d50!important
+}
+body.light button:disabled,
+body.light .btn:disabled{
+  color:#40515b!important;
+  background:#e4eaec!important;
+  border-color:#bcc9ce!important;
+  opacity:1!important
+}
+body.light .badge:not(.amber):not(.red){background:#e7f4ef!important;color:#075c4b!important}
+body.light .badge.amber,
+body.light .demo-pill{background:#fff3d8!important;color:#7a4a00!important}
+body.light .badge.red{background:#ffe7ea!important;color:#8b1e2b!important}
+body.light .notice{border-color:#dfc77f!important;background:#fff7df!important;color:#59420b!important}
+body.light .notice *{color:#59420b!important}
+body.light .notice strong{color:#4c3400!important}
+body.light .coinicon,
+body.light .stepnum{background:#e5f2ef!important;color:#075c4f!important}
+body.light .pilltabs{background:#edf3f5!important}
+body.light .pilltabs button{color:#40515b!important}
+body.light .pilltabs button.active{background:#dcefe9!important;color:#075c4f!important}
+body.light .bigcallout{border-color:#b6d9ce!important;background:#eaf7f2!important}
+body.light .bigcallout p,
+body.light #riskOutput p{color:#315a50!important}
+body.light .positive{color:#075c4b!important}
+body.light .negative{color:#8b1e2b!important}
+body.light .warning{color:#7a4a00!important}
+body.light .search-engine-links a,
+body.light .research-links a,
+body.light a{color:#075f50!important}
+body.light .metric span{color:#40515b!important}
+body.light input,
+body.light select,
+body.light textarea,
+body.light .field input,
+body.light .field select{
+  color:#40515b!important;
+  background:#fff!important;
+}
+body.light input::placeholder,
+body.light textarea::placeholder{color:#53646d!important;opacity:1}
+body.light .analysishero .metric span{color:#40515b!important}
+body.light .btn.small,
+body.light .small.btn{color:#40515b!important}
+body.light .chartlabels,
+body.light .footer{color:#40515b!important}
+
 </style></head>
 <body><div class="app" id="app">
 <aside class="side" id="sidebar"></aside>
