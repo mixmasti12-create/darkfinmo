@@ -91,7 +91,6 @@ export function DataStudio() {
   const [scatterY, setScatterY] = useState("");
 
   const numericColumns = useMemo(() => profile?.columns.filter((column) => column.inferredType === "numeric") ?? [], [profile]);
-  const categoricalColumns = useMemo(() => profile?.columns.filter((column) => column.inferredType === "categorical") ?? [], [profile]);
   const selectedProfile = profile?.columns.find((column) => String(column.index) === selectedColumn);
   const selectedValues = dataset && selectedProfile ? dataset.rows.map((row) => row[selectedProfile.index] ?? "") : [];
   const numericSummary: NumericSummary | null = selectedProfile?.inferredType === "numeric" ? summarizeNumeric(selectedValues) : null;
