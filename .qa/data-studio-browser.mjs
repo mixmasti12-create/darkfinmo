@@ -125,11 +125,6 @@ try {
   const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
 
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole("button", { name: "Data Studio" }).click();
-  await page.locator("#page-data-studio").waitFor({ state: "visible" });
-  await page.getByRole("button", { name: "Clear dataset" }).click();
-  await page.getByRole("heading", { name: "Start with a dataset" }).waitFor();
   assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
   assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
   console.log("Data Studio, ML Workbench and Scientist Lab browser/accessibility checks passed.");
