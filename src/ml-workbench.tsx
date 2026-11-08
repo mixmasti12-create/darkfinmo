@@ -127,7 +127,7 @@ export function MLWorkbench() {
     [numericColumns, targetColumn],
   );
   const timeOptions = useMemo(
-    () => dataset?.profile.columns.filter((column) => column.type === "date" || column.type === "number") ?? [],
+    () => dataset?.profile.columns.filter((column) => column.name !== targetColumn && (column.type === "date" || column.type === "number")) ?? [],
     [dataset],
   );
 
