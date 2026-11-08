@@ -19,13 +19,12 @@ try {
   await page.getByRole("button", { name: "Data Studio" }).click();
   await page.locator("#page-data-studio").waitFor({ state: "visible" });
 
-  const csv = [
-    "date,visitors,revenue",
-    "2026-01-01,10,100",
-    "2026-01-02,20,250",
-    "2026-01-03,15,180",
-    "2026-01-04,30,400",
-  ].join("\n");
+  const csvRows = ["date,visitors,revenue,segment"];
+  for (let index = 1; index <= 40; index += 1) {
+    const date = new Date(Date.UTC(2026, 0, index)).toISOString().slice(0, 10);
+    csvRows.push([date, index, 2 * index + 3, index <= 20 ? "low" : "high"].join(","));
+  }
+  const csv = csvRows.join("\n");
 
   await page.locator("#ds-file").setInputFiles({
     name: "sample.csv",
@@ -54,13 +53,49 @@ try {
   ]);
   assert.match(download.suggestedFilename(), /sample-summary\.csv$/);
 
+  await page.getByRole("button", { name: "ML Workbench" }).click();
+  await page.locator("#page-ml-workbench").waitFor({ state: "visible" });
+  await page.getByLabel("Task").selectOption("regression");
+  await page.getByLabel("Target column").selectOption("revenue");
+  await page.getByRole("button", { name: "Run model" }).click();
+  await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText("Ridge linear regression", { exact: true }).waitFor();
+  await page.getByText("Beats baseline on RMSE", { exact: true }).waitFor();
+
+  const mlAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    mlAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "ML Workbench should have no WCAG 2.1 AA axe violations",
+  );
+
+  await page.getByLabel("Task").selectOption("classification");
+  await page.getByLabel("Target column").selectOption("segment");
+  await page.getByRole("button", { name: "Run model" }).click();
+  await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText("Softmax logistic regression", { exact: true }).waitFor();
+  await page.getByText("Beats baseline on macro F1", { exact: true }).waitFor();
+
+  await page.getByLabel("Task").selectOption("forecast");
+  await page.getByLabel("Target column").selectOption("revenue");
+  await page.getByLabel("Time column (optional)").selectOption("date");
+  await page.getByRole("button", { name: "Run model" }).click();
+  await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText("Drift (linear trend)", { exact: false }).waitFor();
+
+  await page.getByRole("button", { name: "Data Studio" }).click();
+  await page.locator("#page-data-studio").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Clear dataset" }).click();
   await page.getByRole("heading", { name: "Start with a dataset" }).waitFor();
-  assert.equal(postRequests.length, 0, "Importing and analyzing a local file must not send POST requests");
+  assert.equal(postRequests.length, 0, "Importing and modeling a local file must not send POST requests");
 
+  await page.getByRole("button", { name: "ML Workbench" }).click();
+  await page.locator("#page-ml-workbench").waitFor({ state: "visible" });
   await page.setViewportSize({ width: 390, height: 844 });
   const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(pageOverflow <= 2, "Data Studio should not cause horizontal page overflow on a mobile viewport");
+  assert.ok(pageOverflow <= 2, "ML Workbench should not cause horizontal page overflow on a mobile viewport");
   assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
   console.log("Data Studio browser smoke passed: local import, analysis, export, reset, mobile layout and WCAG scan.");
 } finally {
