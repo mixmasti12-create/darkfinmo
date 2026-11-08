@@ -68,7 +68,7 @@ Provide line, bar, histogram, and scatter plots as responsive SVG. Each chart ha
 4. Correlation: perfect positive/negative relationships, pairwise missingness, constant columns, and small-sample warnings.
 5. Export: quoting, embedded quotes, formula-leading labels, and metadata without raw rows.
 6. Privacy: processing modules contain no fetch, XHR, browser storage, or beacon calls.
-7. Browser: file selection, drag/drop, analysis results, clear/reset, accessible chart descriptions, and no network request caused by importing a file.
+7. Browser: desktop/mobile file selection, drag/drop, analysis results, clear/reset, accessible chart descriptions, WCAG 2.1 AA axe scan, and no POST/network upload caused by importing a file.
 
 ## Next stages
 
