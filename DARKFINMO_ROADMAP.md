@@ -319,3 +319,15 @@ The next two small UI slices are complete on the feature branch and in the isola
 - The isolated validation service remains a test-only preview; the original `darkfinmo-preview` and pre-existing `darkfinmo-isolated-validation` continue to use `main`. Draft PR #2 remains unmerged.
 
 **Next Phase 1 slice:** migrate the mobile navigation trigger/controller through an explicit React-to-router contract and retain the existing focus, Escape-to-close, backdrop and page-change checks. Use the existing Playwright mobile interactions as acceptance tests; do not replace the legacy controller until parity is proven.
+
+
+## Phase 1 React migration — final isolated browser acceptance (verified 2026-11-08)
+
+- The incremental React/Vite client now builds and runs on the dedicated free Render validation service. Latest deployment `dep-dboc5qmc6qcc73d87l0g` is live at `1bfa4cf2bf64be2f1289743fb4bd8f3cf6bffdcb`; Render logs report 111 tests passed, zero failures, application smoke checks, Vite production build and built-server smoke all successful.
+- GitHub source CI [42511579199](https://github.com/mixmasti12-create/darkfinmo/actions/runs/42511579199) passed.
+- Cross-browser browser acceptance [42511579277](https://github.com/mixmasti12-create/darkfinmo/actions/runs/42511579277) passed 62 tests, zero failures, two intentional skips, across desktop/mobile Chromium and WebKit.
+- Axe scanned 10 primary screens in both dark and light themes across all four profiles: 80 scans, zero violations. Accessibility traversal requests reduced motion and waits for the page transition's final opacity. The app supports `prefers-reduced-motion`.
+- The browser run did not create Neon Auth test accounts. Authentication, database/RLS and durable user data remain unverified/unconfigured. Physical Android/iOS hardware testing remains unverified.
+- Existing public `darkfinmo-preview` and main validation services have not been changed; they remain on GitLab `main`. A reviewed Blueprint exists for a one-service preview cutover, but it is not yet approved or applied.
+
+**Current status:** isolated React build and automated cross-browser/accessibility gates passed. Phase 1 is still in progress until the preview cutover is safely reviewed and verified, and remaining physical-device/account gates are explicitly handled. The AI Scientist roadmap remains a separate documented expansion; Data Studio v1 is next after this website foundation release.
