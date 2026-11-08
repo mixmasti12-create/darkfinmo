@@ -331,3 +331,10 @@ The next two small UI slices are complete on the feature branch and in the isola
 - Existing public `darkfinmo-preview` and main validation services have not been changed; they remain on GitLab `main`. A reviewed Blueprint exists for a one-service preview cutover, but it is not yet approved or applied.
 
 **Current status:** isolated React build and automated cross-browser/accessibility gates passed. Phase 1 is still in progress until the preview cutover is safely reviewed and verified, and remaining physical-device/account gates are explicitly handled. The AI Scientist roadmap remains a separate documented expansion; Data Studio v1 is next after this website foundation release.
+
+
+## Phase 1 React preview cutover — plan refreshed, not applied (2026-11-08)
+
+After the isolated React deployment and cross-browser/axe acceptance passed, the Render Blueprint was replanned against current GitLab feature branch head `af87339fbd06c1a20772ec49e3e243d4db77691c`. Planned sync `exe-dboca4rrjlhs73b18nmg` targets only the existing `darkfinmo-preview` service. It proposes switching branch from `main` to `feat/phase1-react-vite-nav-shell`, using the validated locked build/typecheck/test/Vite/built-server command, disabling auto-deploy, and unsetting the legacy Node-service `staticPublishPath: public` field. It preserves free Singapore plan, URL, `npm start`, `/api/health`, and existing environment values; no new resources or manual environment variables are proposed.
+
+**This sync is planned but not approved/applied.** The public preview remains on `main` until the exact plan is reviewed and explicitly authorized. The separate main-branch validation service remains available for rollback.
