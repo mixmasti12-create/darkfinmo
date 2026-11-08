@@ -108,3 +108,20 @@ Next: migrate the topbar theme toggle while preserving its settings-page control
 The theme icon is rendered by React and synchronized through `darkfinmo:theme-changed`, while the existing toggle handler still owns the light/dark body class and localStorage persistence. Source smoke assertions prevent direct legacy text mutation. Source CI passed: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117949236. Deployed browser check passed 29 tests, zero failures and one intentional skip, including topbar and Settings toggle behavior plus persistence after reload: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39118005606.
 
 The live test-only revision is `198678e5c54889ffa45ef937d0e32698d80df41a`; no existing Render service was switched. Next: incrementally migrate the mobile navigation trigger/controller, preserving open/close, focus restoration, backdrop dismissal, Escape key and responsive behavior. Overall Phase 1 remains incomplete and draft PR #2 remains unmerged.
+
+
+## Phase 1 React migration — cross-browser validation passed (2026-11-08)
+
+**Status: isolated compiled-client build and automated desktop/mobile Chromium + WebKit acceptance passed.** This is not yet a public-preview cutover or a claim that every Phase 1 requirement is complete.
+
+- Latest feature-branch source commit: `1bfa4cf2bf64be2f1289743fb4bd8f3cf6bffdcb` (GitLab feature branch); GitHub feature branch also contains the same `index.html` and `smoke-test.mjs` content.
+- Dedicated free Render service `darkfinmo-react-validation` is live at `https://darkfinmo-react-validation.onrender.com`, deploy `dep-dboc5qmc6qcc73d87l0g`, revision `1bfa4cf2bf64be2f1289743fb4bd8f3cf6bffdcb`. Autodeploy remains off; its build command is the locked install + typecheck + test + Vite build + built-server smoke sequence.
+- Render reported **111 tests passed, 0 failed**, app smoke checks passed, Vite production build succeeded, and built-server smoke checks passed.
+- GitHub Actions source CI [42511579199](https://github.com/mixmasti12-create/darkfinmo/actions/runs/42511579199) passed typecheck, 111 tests/smoke checks, production client build, and built-server smoke.
+- Deployed cross-browser run [42511579277](https://github.com/mixmasti12-create/darkfinmo/actions/runs/42511579277) passed **62 browser tests, 0 failed, 2 intentional skips** across desktop Chromium, mobile Chromium, desktop WebKit, and mobile WebKit profiles.
+- The same browser run completed **80 Axe accessibility scans** (10 primary screens × 2 themes × 4 browser profiles) with **zero violations**. The scan requests reduced motion and waits for each page transition to reach full opacity before measuring contrast. The application also honors `prefers-reduced-motion: reduce`.
+- The 2 skipped cases are intentional per-profile skips; the separate Neon Auth sign-up/profile-write flow was excluded from this browser run to avoid creating persisted test accounts. Neon Auth and database/RLS are **not** claimed as configured or verified.
+- Physical Android Chrome and physical iOS Safari testing has not been performed; mobile Chromium/WebKit profiles are automated emulations, not physical devices.
+- The public `darkfinmo-preview` and existing `darkfinmo-isolated-validation` remain on GitLab `main`; neither was modified by this validation.
+
+**Release decision:** the React migration's isolated build and automated browser/accessibility gates now pass. Review and refresh the existing one-service Render Blueprint plan for `darkfinmo-preview` before a controlled preview cutover. Keep PR #2 draft/unmerged until the deployment plan and remaining device/auth gates are explicitly reviewed.
