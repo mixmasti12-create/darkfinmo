@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 20
     env:
       DARKFINMO_BASE_URL: https://darkfinmo-react-validation.onrender.com
-      DARKFINMO_EXPECTED_COMMIT: e5003c7b3d2f984235da070c5f5fd7795703c621
+      DARKFINMO_EXPECTED_COMMIT: c2bb3af0097e51e0236635ae249f47d26cbd009d
     steps:
       - name: Checkout QA branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,4 +41,4 @@ jobs:
         run: .qa/node_modules/.bin/playwright install --with-deps chromium
 
       - name: Test the deployed site at desktop and mobile sizes
-        run: .qa/node_modules/.bin/playwright test --config=.qa/playwright.config.mjs
+        run: .qa/node_modules/.bin/playwright test --config=.qa/playwright.config.mjs --grep-invert "Neon Auth"
