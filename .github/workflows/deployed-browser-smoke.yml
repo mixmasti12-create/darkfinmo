@@ -23,7 +23,7 @@ jobs:
     timeout-minutes: 20
     env:
       DARKFINMO_BASE_URL: https://darkfinmo-react-validation.onrender.com
-      DARKFINMO_EXPECTED_COMMIT: 223d8120f2217acd372f82e38131fd1706237c1f
+      DARKFINMO_EXPECTED_COMMIT: 1bfa4cf2bf64be2f1289743fb4bd8f3cf6bffdcb
     steps:
       - name: Checkout QA branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
