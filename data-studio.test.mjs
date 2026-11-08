@@ -7,7 +7,7 @@ import { pearsonCorrelation } from "./correlation.mjs";
 import { buildHistogram, buildCategoryBars, buildScatterData, buildLineData } from "./data-chart.mjs";
 
 test("parses quoted commas, escaped quotes, BOM and CRLF locally", () => {
-  const data = parseTabularCsv('\\uFEFFname,score,note\\r\\n"Ada, Lovelace",10,"said ""hello"""\\r\\nGrace,12,analyst');
+  const data = parseTabularCsv('\uFEFFname,score,note\r\n"Ada, Lovelace",10,"said ""hello"""\r\nGrace,12,analyst');
   assert.equal(data.rowCount, 2);
   assert.equal(data.rows[0][0], "Ada, Lovelace");
   assert.equal(data.rows[0][2], 'said "hello"');
@@ -15,33 +15,33 @@ test("parses quoted commas, escaped quotes, BOM and CRLF locally", () => {
 });
 
 test("preserves text cell whitespace instead of silently normalizing raw data", () => {
-  const data = parseTabularCsv('name,amount\\n"  keep spaces  "," 42 "');
+  const data = parseTabularCsv('name,amount\n"  keep spaces  "," 42 "');
   assert.equal(data.rows[0][0], "  keep spaces  ");
   assert.equal(data.rows[0][1], " 42 ");
 });
 
 test("detects semicolon and tab delimiters", () => {
-  assert.equal(parseTabularCsv("name;score\\nA;1\\nB;2").delimiter, ";");
-  assert.equal(parseTabularCsv("name\\tscore\\nA\\t1\\nB\\t2").delimiter, "tab");
+  assert.equal(parseTabularCsv("name;score\nA;1\nB;2").delimiter, ";");
+  assert.equal(parseTabularCsv("name\tscore\nA\t1\nB\t2").delimiter, "tab");
 });
 
 test("preserves duplicate headers with unique internal keys", () => {
-  const data = parseTabularCsv("name,name\\nA,1\\nB,2");
+  const data = parseTabularCsv("name,name\nA,1\nB,2");
   assert.deepEqual(data.duplicateHeaders, ["name"]);
   assert.notEqual(data.columns[0].key, data.columns[1].key);
 });
 
 test("rejects malformed quoting, inconsistent rows and oversized input", () => {
-  assert.throws(() => parseTabularCsv('a,b\\n"unfinished,1'), { code: "malformed_csv" });
-  assert.throws(() => parseTabularCsv("a,b\\n1"), { code: "invalid_row" });
-  assert.throws(() => parseTabularCsv("a\\n" + "x".repeat(40), { maxBytes: 10 }), { code: "csv_too_large" });
-  assert.throws(() => parseTabularCsv("a\\n1\\n2", { maxRows: 1 }), { code: "too_many_rows" });
-  assert.throws(() => parseTabularCsv("a,b\\n1,2", { maxColumns: 1 }), { code: "too_many_columns" });
-  assert.throws(() => parseTabularCsv("a\\n" + "x".repeat(20), { maxCellLength: 10 }), { code: "cell_too_large" });
+  assert.throws(() => parseTabularCsv('a,b\n"unfinished,1'), { code: "malformed_csv" });
+  assert.throws(() => parseTabularCsv("a,b\n1"), { code: "invalid_row" });
+  assert.throws(() => parseTabularCsv("a\n" + "x".repeat(40), { maxBytes: 10 }), { code: "csv_too_large" });
+  assert.throws(() => parseTabularCsv("a\n1\n2", { maxRows: 1 }), { code: "too_many_rows" });
+  assert.throws(() => parseTabularCsv("a,b\n1,2", { maxColumns: 1 }), { code: "too_many_columns" });
+  assert.throws(() => parseTabularCsv("a\n" + "x".repeat(20), { maxCellLength: 10 }), { code: "cell_too_large" });
 });
 
 test("profiles missing values, duplicate rows, constants, and numeric outliers", () => {
-  const data = parseTabularCsv("value,group,constant\\n1,A,x\\n2,A,x\\n3,B,x\\n4,B,x\\n5,,x\\n6,C,x\\n7,C,x\\n1000,D,x\\n1000,D,x");
+  const data = parseTabularCsv("value,group,constant\n1,A,x\n2,A,x\n3,B,x\n4,B,x\n5,,x\n6,C,x\n7,C,x\n1000,D,x\n1000,D,x");
   const profile = profileDataset(data);
   assert.equal(profile.quality.duplicateRows, 1);
   assert.equal(profile.quality.constantColumns.includes("constant"), true);
