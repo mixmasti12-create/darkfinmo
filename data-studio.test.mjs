@@ -95,3 +95,21 @@ test("line chart transform preserves source row order", () => {
   assert.equal(points[0].x, "2026-01-01");
   assert.equal(points[1].y, 1);
 });
+
+test("decodes UTF-8 bytes strictly and rejects invalid byte sequences", () => {
+  const bytes = new TextEncoder().encode("name,value\\nAda,1");
+  assert.equal(parseTabularCsv(bytes).rows[0][0], "Ada");
+  assert.throws(() => parseTabularCsv(new Uint8Array([0x61, 0x2c, 0xff])), { code: "invalid_encoding" });
+  assert.throws(() => parseTabularCsv(new Uint8Array([0x61, 0x00, 0x62])), { code: "invalid_encoding" });
+});
+
+test("numeric summaries remain finite for large-magnitude values when the result is representable", () => {
+  const result = summarizeNumeric([1e300, 1e300 + 1e285, 1e300 - 1e285]);
+  assert.equal(Number.isFinite(result.mean), true);
+  assert.equal(Number.isFinite(result.sampleSd), true);
+});
+
+test("Pearson correlation remains stable for large-magnitude numeric values", () => {
+  const result = pearsonCorrelation([1e300, 2e300, 3e300], [2e300, 4e300, 6e300]);
+  assert.equal(result.value, 1);
+});

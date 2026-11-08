@@ -17,15 +17,23 @@ export function summarizeNumeric(values) {
   const count = numbers.length;
   if (!count) return { count: 0, missing: (values || []).length, mean: null, median: null, sampleSd: null, min: null, max: null, q1: null, q3: null };
 
-  const mean = numbers.reduce((sum, value) => sum + value, 0) / count;
-  const squared = numbers.reduce((sum, value) => sum + ((value - mean) ** 2), 0);
+  const scale = Math.max(1, ...numbers.map((value) => Math.abs(value)));
+  const scaled = numbers.map((value) => value / scale);
+  let meanScaled = 0;
+  let sumSquares = 0;
+  for (let index = 0; index < scaled.length; index += 1) {
+    const delta = scaled[index] - meanScaled;
+    meanScaled += delta / (index + 1);
+    sumSquares += delta * (scaled[index] - meanScaled);
+  }
+  const mean = meanScaled * scale;
   const sorted = [...numbers].sort((a, b) => a - b);
   return {
     count,
     missing: (values || []).length - count,
     mean,
     median: quantile(sorted, 0.5),
-    sampleSd: count > 1 ? Math.sqrt(squared / (count - 1)) : null,
+    sampleSd: count > 1 ? Math.sqrt(sumSquares / (count - 1)) * scale : null,
     min: sorted[0],
     max: sorted.at(-1),
     q1: quantile(sorted, 0.25),

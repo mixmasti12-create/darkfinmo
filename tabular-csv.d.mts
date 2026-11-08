@@ -9,5 +9,5 @@ export interface ParsedTabularDataset {
   byteLength: number;
   duplicateHeaders: string[];
 }
-export declare function parseTabularCsv(input: string, options?: Record<string, unknown>): ParsedTabularDataset;
+export declare function parseTabularCsv(input: string | Uint8Array | ArrayBuffer, options?: Record<string, unknown>): ParsedTabularDataset;
 export declare const TABULAR_CSV_LIMITS: Readonly<{ maxBytes: number; maxRows: number; maxColumns: number; maxCellLength: number }>;

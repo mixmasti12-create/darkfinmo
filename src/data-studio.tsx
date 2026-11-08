@@ -143,7 +143,7 @@ export function DataStudio() {
     try {
       if (!file.name.toLowerCase().endsWith(".csv")) throw new Error("Only .csv files are accepted in Data Studio v1.");
       if (file.size > 5 * 1024 * 1024) throw new Error("The file exceeds the 5 MiB limit.");
-      const parsed = parseTabularCsv(await file.text());
+      const parsed = parseTabularCsv(new Uint8Array(await file.arrayBuffer()));
       const nextProfile = profileDataset(parsed);
       setDataset(parsed);
       setProfile(nextProfile);

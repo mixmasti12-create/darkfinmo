@@ -98,16 +98,33 @@ function parseRecords(source, delimiter, limits) {
  * network, filesystem, storage, or server operations.
  */
 export function parseTabularCsv(input, options = {}) {
-  if (typeof input !== "string" || input.length === 0) {
+  const limits = { ...DEFAULT_LIMITS, ...options };
+  let source;
+  let byteLength;
+  if (typeof input === "string") {
+    source = input;
+    byteLength = new TextEncoder().encode(input).byteLength;
+  } else if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
+    const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+    byteLength = bytes.byteLength;
+    if (byteLength > limits.maxBytes) {
+      throw fail("csv_too_large", `The file exceeds the ${Math.round(limits.maxBytes / 1024 / 1024)} MiB limit.`);
+    }
+    try {
+      source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      throw fail("invalid_encoding", "The CSV must use valid UTF-8 encoding. Re-save it as UTF-8 and try again.");
+    }
+  } else {
     throw fail("empty_csv", "Choose a non-empty CSV file.");
   }
-  const limits = { ...DEFAULT_LIMITS, ...options };
-  const byteLength = new TextEncoder().encode(input).byteLength;
   if (byteLength > limits.maxBytes) {
     throw fail("csv_too_large", `The file exceeds the ${Math.round(limits.maxBytes / 1024 / 1024)} MiB limit.`);
   }
+  if (!source.length) throw fail("empty_csv", "Choose a non-empty CSV file.");
+  if (source.includes("\u0000")) throw fail("invalid_encoding", "The CSV contains a null byte and cannot be parsed safely.");
 
-  const source = input.replace(/^\uFEFF/, "");
+  source = source.replace(/^\uFEFF/, "");
   const delimiter = options.delimiter || detectDelimiter(source);
   if (![",", ";", "\t"].includes(delimiter)) {
     throw fail("unsupported_delimiter", "Only comma, semicolon, and tab-delimited text are supported.");

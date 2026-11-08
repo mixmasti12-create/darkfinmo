@@ -16,13 +16,19 @@ export function pearsonCorrelation(left, right) {
   }
   const n = pairs.length;
   if (n < 3) return { n, value: null, reason: "At least 3 complete numeric pairs are required." };
-  const meanX = pairs.reduce((sum, pair) => sum + pair[0], 0) / n;
-  const meanY = pairs.reduce((sum, pair) => sum + pair[1], 0) / n;
-  let covariance = 0, varianceX = 0, varianceY = 0;
-  for (const [x, y] of pairs) {
-    covariance += (x - meanX) * (y - meanY);
-    varianceX += (x - meanX) ** 2;
-    varianceY += (y - meanY) ** 2;
+  const scaleX = Math.max(1, ...pairs.map((pair) => Math.abs(pair[0])));
+  const scaleY = Math.max(1, ...pairs.map((pair) => Math.abs(pair[1])));
+  let meanX = 0, meanY = 0, covariance = 0, varianceX = 0, varianceY = 0;
+  for (let index = 0; index < n; index += 1) {
+    const x = pairs[index][0] / scaleX;
+    const y = pairs[index][1] / scaleY;
+    const deltaX = x - meanX;
+    const deltaY = y - meanY;
+    meanX += deltaX / (index + 1);
+    meanY += deltaY / (index + 1);
+    covariance += deltaX * (y - meanY);
+    varianceX += deltaX * (x - meanX);
+    varianceY += deltaY * (y - meanY);
   }
   if (varianceX === 0 || varianceY === 0) return { n, value: null, reason: "Correlation is undefined for a constant column." };
   return { n, value: covariance / Math.sqrt(varianceX * varianceY), reason: null };
