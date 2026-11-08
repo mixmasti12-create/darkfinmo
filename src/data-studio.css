@@ -1,0 +1,23 @@
+.dataStudio{display:grid;gap:15px;min-width:0}
+.dataStudio .ds-upload{border:1px dashed var(--line);border-radius:13px;padding:20px;background:var(--panel2);display:grid;gap:10px}
+.dataStudio .ds-upload.dragging{border-color:var(--mint);background:color-mix(in srgb,var(--mint) 9%,var(--panel2))}
+.dataStudio .ds-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dataStudio .ds-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px}
+.dataStudio .ds-metric{min-width:0;border:1px solid var(--line);border-radius:10px;background:var(--panel2);padding:12px}
+.dataStudio .ds-metric span{display:block;color:var(--muted);font-size:11px}
+.dataStudio .ds-metric strong{display:block;font-size:20px;margin-top:5px;overflow-wrap:anywhere}
+.dataStudio .ds-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.dataStudio .ds-scroll{overflow:auto;max-width:100%}
+.dataStudio table{min-width:520px}
+.dataStudio .ds-status{padding:10px 12px;border-radius:9px;background:var(--panel2);border:1px solid var(--line);font-size:12px}
+.dataStudio .ds-status.error{color:var(--red);border-color:color-mix(in srgb,var(--red) 40%,var(--line))}
+.dataStudio .ds-chart{width:100%;height:auto;display:block;overflow:visible}
+.dataStudio .ds-chart text{fill:var(--muted);font:11px system-ui}
+.dataStudio .ds-legend{font-size:11px;color:var(--muted);line-height:1.5}
+.dataStudio .ds-select{min-width:0;max-width:100%;width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text)}
+.dataStudio .ds-table{font-size:12px}
+.dataStudio .ds-table th,.dataStudio .ds-table td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
+.dataStudio .ds-table td{overflow-wrap:anywhere}
+.dataStudio .ds-muted{font-size:11px;color:var(--muted);line-height:1.55}
+.dataStudio .ds-preview td{max-width:240px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+@media(max-width:720px){.dataStudio .ds-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.dataStudio .ds-grid{grid-template-columns:1fr}.dataStudio .ds-upload{padding:14px}}
