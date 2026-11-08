@@ -1,4 +1,4 @@
-name: Data Studio browser smoke
+name: Data Studio and ML Workbench browser smoke
 
 on:
   push:
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   browser:
-    name: Local Data Studio browser and accessibility checks
+    name: Local data science browser and accessibility checks
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
