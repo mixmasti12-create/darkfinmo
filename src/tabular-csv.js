@@ -135,11 +135,8 @@ export function parseCsv(input, options = {}) {
 
   const headerRecord = hasHeader ? records[0] : [];
   const dataRecords = hasHeader ? records.slice(1) : records;
-  const width = Math.max(
-    headerRecord.length,
-    ...dataRecords.map((record) => record.length),
-    0,
-  );
+  const maximumDataWidth = dataRecords.reduce((maximum, record) => Math.max(maximum, record.length), 0);
+  const width = Math.max(headerRecord.length, maximumDataWidth, 0);
   if (width === 0) throw new Error("No columns were found.");
   if (width > maxColumns) throw new Error("The file exceeds the " + maxColumns + " column limit.");
   if (dataRecords.length * width > maxCells) {
