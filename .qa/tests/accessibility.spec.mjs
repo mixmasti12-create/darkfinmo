@@ -19,6 +19,7 @@ test("primary screens meet WCAG A/AA contrast checks in dark and light themes", 
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
 
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const response = await page.goto("/", { waitUntil: "load", timeout: 45_000 });
   expect(response, "The preview homepage must return a response").not.toBeNull();
   expect(response.status()).toBe(200);
@@ -47,6 +48,7 @@ test("primary screens meet WCAG A/AA contrast checks in dark and light themes", 
       }
 
       await expect(page.locator("#page-" + pageId)).toHaveClass(/active/);
+      await expect.poll(() => page.locator("#page-" + pageId).evaluate((element) => getComputedStyle(element).opacity), { timeout: 5_000 }).toBe("1");
       const result = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
         .analyze();
