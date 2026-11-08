@@ -5,6 +5,7 @@ import { GlobalSearchFields } from "./global-search";
 import { ThemeToggleLabel } from "./theme-toggle-label";
 import { Navigation } from "./navigation";
 import { AccountPanel } from "./account-panel";
+import { DataStudio } from "./data-studio";
 
 const navigationHost = document.querySelector<HTMLElement>("#sidebar");
 if (!navigationHost) throw new Error("DarkFinmo navigation mount point #sidebar is missing.");
@@ -34,5 +35,10 @@ const accountHost = document.querySelector<HTMLElement>("#accountMount");
 if (!accountHost) throw new Error("DarkFinmo account mount point #accountMount is missing.");
 const accountRoot = createRoot(accountHost);
 flushSync(() => accountRoot.render(<AccountPanel />));
+
+const dataStudioHost = document.querySelector<HTMLElement>("#dataStudioMount");
+if (!dataStudioHost) throw new Error("DarkFinmo Data Studio mount point #dataStudioMount is missing.");
+const dataStudioRoot = createRoot(dataStudioHost);
+flushSync(() => dataStudioRoot.render(<DataStudio />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
