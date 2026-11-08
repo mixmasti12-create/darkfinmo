@@ -4,7 +4,8 @@ import AxeBuilder from "@axe-core/playwright";
 
 const baseURL = process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173";
 const browser = await chromium.launch({ headless: true });
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const page = await context.newPage();
 const pageErrors = [];
 const postRequests = [];
 
@@ -63,5 +64,6 @@ try {
   assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
   console.log("Data Studio browser smoke passed: local import, analysis, export, reset, mobile layout and WCAG scan.");
 } finally {
+  await context.close();
   await browser.close();
 }
