@@ -7,7 +7,7 @@ on:
     paths:
       - "src/**"
       - "index.html"
-      - ".qa/data-studio-browser.mjs"
+      - ".qa/**"
       - ".github/workflows/data-studio-browser.yml"
   workflow_dispatch:
 
