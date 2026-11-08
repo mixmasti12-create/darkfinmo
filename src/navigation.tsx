@@ -4,6 +4,7 @@ type PageId =
   | "overview"
   | "analysis"
   | "data-studio"
+  | "ml-workbench"
   | "markets"
   | "council"
   | "paper"
@@ -19,6 +20,7 @@ const workspaceItems: NavigationItem[] = [
   { page: "overview", icon: "◫", label: "Command Center" },
   { page: "analysis", icon: "⌕", label: "One-Click Analysis" },
   { page: "data-studio", icon: "▥", label: "Data Studio" },
+  { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
   { page: "markets", icon: "⌁", label: "Market Explorer" },
   { page: "council", icon: "◎", label: "Agent Council" },
   { page: "paper", icon: "▤", label: "Paper Trading" },
