@@ -89,7 +89,7 @@ try {
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Export experiment JSON" }).click(),
   ]);
-  assert.match(experimentDownload.suggestedFilename(), /sample-experiment\\.json$/);
+  assert.match(experimentDownload.suggestedFilename(), /sample-experiment\.json$/);
 
   await page.getByRole("button", { name: "Data Studio" }).click();
   await page.locator("#page-data-studio").waitFor({ state: "visible" });
