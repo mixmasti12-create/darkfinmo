@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/phase3-data-studio-v1
+      - feat/phase4-ml-workbench
     paths:
       - "src/**"
       - "index.html"
