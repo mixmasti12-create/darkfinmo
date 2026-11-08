@@ -1,0 +1,15 @@
+# Dedicated free validation service for the Phase 2 Data Studio browser gate.
+# Adopts only the existing darkfinmo-react-validation service; no new service is created.
+# Auto-deploy remains disabled so each tested revision is explicitly triggered.
+services:
+  - type: web
+    name: darkfinmo-react-validation
+    runtime: node
+    plan: free
+    region: singapore
+    repo: https://gitlab.com/darkfinmo/darkfinmo
+    branch: feat/phase2-data-studio-v1
+    autoDeployTrigger: off
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built
+    startCommand: npm start
+    healthCheckPath: /api/health
