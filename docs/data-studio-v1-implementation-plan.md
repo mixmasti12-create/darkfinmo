@@ -121,17 +121,17 @@ No autonomous scientist, LLM agent, causal discovery, trained predictive model, 
 The first implementation slice is in `feat/phase2-data-studio-v1` and is kept separate from the Phase 1 website branch.
 
 Implemented:
-- Bounded CSV parser with UTF-8 BOM handling, quoted fields, escaped quotes, CRLF/LF, comma/semicolon/tab delimiter detection, duplicate headers, and limits for file size, rows, columns, and cell length.
+- Bounded CSV parser with UTF-8 BOM handling, quoted fields, escaped quotes, CRLF/LF, comma/semicolon/tab delimiter detection, duplicate headers, raw text whitespace preservation, and limits for file size, rows, columns, and cell length.
 - Schema inference for numeric, date, boolean, categorical, text, and empty columns.
 - Quality profile for missing cells, duplicate rows/headers, constant columns, likely numeric parse failures, and IQR outlier flags.
-- Numeric descriptive statistics (mean, median, sample standard deviation, min/max, quartiles) and categorical frequency summaries.
+- Numeric descriptive statistics (mean, median, sample standard deviation, min/max, quartiles) and categorical frequency summaries; blank numeric cells are treated as missing, never silently coerced to zero.
 - Pairwise-complete Pearson correlations with sample counts and undefined-result warnings.
 - Histogram, category-bar, scatter, and line chart transforms, with accessible chart labels and table alternatives.
 - React Data Studio page, local CSV import, preview, quality report, schema, stats, correlations, and summary CSV / metadata JSON export.
 
 Verification:
-- GitHub Actions run `42513398335` passed typecheck, all 121 tests, production build, and built-server/API smoke checks before the final line-chart enhancement.
-- The latest line-chart-enhanced commit is undergoing the same CI gate.
+- Final GitHub Actions runs `42514367017` and `42514372639` passed typecheck, all 122 tests, production build, and built-server/API smoke checks after the missing-value and raw-text integrity fixes.
+- The latest line-chart-enhanced and missing-value-safe commit passed the same full CI gate.
 - GitHub and GitLab Phase 2 branches were compared by blob SHA for all 18 source/test files; all checked files match exactly.
 
 Privacy and limitations:
