@@ -94,7 +94,7 @@ function LineChart({ points }: { points: Array<{ x: string; y: number; row: numb
       <path d={path} fill="none" stroke="var(--mint)" strokeWidth="2.5" strokeLinejoin="round" />
       {coords.map((point) => <circle key={point.row} cx={point.px} cy={point.py} r="2.7" fill="var(--mint)"><title>{"Row " + point.row + ": " + point.x + ", " + point.y}</title></circle>)}
       <text x={left} y={height - 8}>{points[0]?.x.slice(0, 18) ?? ""}</text>
-      <text x={width - right} y={height - 8} textAnchor="end">{points.at(-1)?.x.slice(0, 18) ?? ""}</text>
+      <text x={width - right} y={height - 8} textAnchor="end">{points[points.length - 1]?.x.slice(0, 18) ?? ""}</text>
       <text x={left - 6} y={top + 8} textAnchor="end">{formatNumber(maxY)}</text>
       <text x={left - 6} y={height - bottom} textAnchor="end">{formatNumber(minY)}</text>
     </svg>
