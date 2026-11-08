@@ -9,7 +9,7 @@ services:
     plan: free
     region: singapore
     repo: https://gitlab.com/darkfinmo/darkfinmo
-    branch: feat/phase1-react-vite-nav-shell
+    branch: feat/phase2-data-studio-v1
     autoDeployTrigger: off
     buildCommand: npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built
     startCommand: npm start
