@@ -1,0 +1,62 @@
+name: Data Studio browser smoke
+
+on:
+  push:
+    branches:
+      - feat/phase3-data-studio-v1
+    paths:
+      - "src/**"
+      - "index.html"
+      - ".qa/data-studio-browser.mjs"
+      - ".github/workflows/data-studio-browser.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-data-studio-browser
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    name: Local Data Studio browser and accessibility checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install project dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Install pinned Playwright and axe runner
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.55.0 @axe-core/playwright@4.10.2
+
+      - name: Install Chromium
+        run: .qa/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Build production client
+        run: npm run build
+
+      - name: Start built application
+        run: |
+          PORT=4173 npm start > /tmp/darkfinmo-data-studio.log 2>&1 &
+          echo $! > /tmp/darkfinmo-data-studio.pid
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4173/api/health > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/darkfinmo-data-studio.log
+          exit 1
+
+      - name: Test local import, analysis, export and accessibility
+        run: node .qa/data-studio-browser.mjs
