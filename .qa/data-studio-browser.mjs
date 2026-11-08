@@ -16,6 +16,36 @@ page.on("request", (request) => {
 
 try {
   await page.goto(baseURL, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Scientist Lab" }).click();
+  await page.locator("#page-scientist-lab").waitFor({ state: "visible" });
+  await page.getByLabel("Research question (optional)").fill("Does visitor count help explain revenue?");
+  await page.getByRole("button", { name: "Generate research report" }).click();
+  await page.getByText("Research report generated locally. Review each evidence item and caveat.", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByRole("heading", { name: "Research observations" }).waitFor();
+  await page.getByRole("heading", { name: "Hypotheses to test" }).waitFor();
+  await page.getByRole("heading", { name: "Evidence register" }).waitFor();
+
+  const scientistAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    scientistAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "Scientist Lab should have no WCAG 2.1 AA axe violations",
+  );
+
+  const [markdownDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export report Markdown" }).click(),
+  ]);
+  assert.match(markdownDownload.suggestedFilename(), /sample-scientist-report\.md$/);
+
+  const [jsonDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export report JSON" }).click(),
+  ]);
+  assert.match(jsonDownload.suggestedFilename(), /sample-scientist-report\.json$/);
+
   await page.getByRole("button", { name: "Data Studio" }).click();
   await page.locator("#page-data-studio").waitFor({ state: "visible" });
 
@@ -97,11 +127,11 @@ try {
   await page.getByRole("heading", { name: "Start with a dataset" }).waitFor();
   assert.equal(postRequests.length, 0, "Importing and modeling a local file must not send POST requests");
 
-  await page.getByRole("button", { name: "ML Workbench" }).click();
-  await page.locator("#page-ml-workbench").waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Scientist Lab" }).click();
+  await page.locator("#page-scientist-lab").waitFor({ state: "visible" });
   await page.setViewportSize({ width: 390, height: 844 });
   const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(pageOverflow <= 2, "ML Workbench should not cause horizontal page overflow on a mobile viewport");
+  assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
   assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
   console.log("Data Studio browser smoke passed: local import, analysis, export, reset, mobile layout and WCAG scan.");
 } finally {
