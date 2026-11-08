@@ -88,7 +88,7 @@ Each completed run records in memory and exports: source filename, row/column co
 5. Random split: fixed seed yields identical train/test membership and stratification preserves train examples for each class where possible.
 6. Forecast: linear trend is forecast correctly by drift; first test prediction uses only training history; MASE denominator uses training-only differences.
 7. Guardrails: too few rows, too many features/classes, constant target, unseen test class and non-monotonic time column produce explicit warnings/errors.
-8. Browser: import in Data Studio, switch to ML Workbench without re-uploading, run regression/classification/forecast, inspect predictions, export experiment metadata, and verify no network upload or persistent storage.
+8. Browser: import in Data Studio, switch to ML Workbench without re-uploading, run regression/classification/forecast, inspect predictions, scan both pages with axe WCAG 2.1 AA, check mobile layout, and verify no network upload or persistent storage.
 
 ## Next stage
 
