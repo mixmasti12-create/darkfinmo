@@ -1,7 +1,13 @@
 import { summarizeCategorical } from "./descriptive-stats.mjs";
 
+function finiteValue(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
 export function buildHistogram(values, requestedBins = 10) {
-  const numbers = (values || []).map(Number).filter(Number.isFinite);
+  const numbers = (values || []).map(finiteValue).filter((value) => value !== null);
   if (!numbers.length) return { bins: [], count: 0 };
   const min = Math.min(...numbers);
   const max = Math.max(...numbers);
@@ -28,14 +34,14 @@ export function buildScatterData(xValues, yValues) {
   if (!Array.isArray(xValues) || !Array.isArray(yValues) || xValues.length !== yValues.length) {
     throw new TypeError("Scatter columns must have equal lengths.");
   }
-  return xValues.map((x, index) => ({ x: Number(x), y: Number(yValues[index]), row: index + 1 }))
-    .filter((point) => Number.isFinite(point.x) && Number.isFinite(point.y));
+  return xValues.map((x, index) => ({ x: finiteValue(x), y: finiteValue(yValues[index]), row: index + 1 }))
+    .filter((point) => point.x !== null && point.y !== null);
 }
 
 export function buildLineData(xValues, yValues) {
   if (!Array.isArray(xValues) || !Array.isArray(yValues) || xValues.length !== yValues.length) {
     throw new TypeError("Line columns must have equal lengths.");
   }
-  return xValues.map((x, index) => ({ x: String(x ?? ""), y: Number(yValues[index]), row: index + 1 }))
-    .filter((point) => point.x !== "" && Number.isFinite(point.y));
+  return xValues.map((x, index) => ({ x: String(x ?? ""), y: finiteValue(yValues[index]), row: index + 1 }))
+    .filter((point) => point.x.trim() !== "" && point.y !== null);
 }
