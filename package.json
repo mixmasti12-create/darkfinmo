@@ -5,15 +5,13 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test server.test.mjs series-analysis.test.mjs csv-series.test.mjs csv-chart.test.mjs market-data.test.mjs market-record.test.mjs equity-data.test.mjs web-search.test.mjs market-history-preview.test.mjs scripts/verify-source-backup.test.mjs && node smoke-test.mjs",
+    "test": "node --test server.test.mjs series-analysis.test.mjs csv-series.test.mjs csv-chart.test.mjs market-data.test.mjs market-record.test.mjs equity-data.test.mjs web-search.test.mjs market-history-preview.test.mjs data-studio.test.mjs scripts/verify-source-backup.test.mjs && node smoke-test.mjs",
     "dev": "node scripts/dev.mjs",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
     "test:built": "node scripts/test-built-server.mjs"
   },
-  "engines": {
-    "node": ">=22.12.0"
-  },
+  "engines": { "node": ">=22.12.0" },
   "dependencies": {
     "react": "19.3.1",
     "react-dom": "19.3.1",
