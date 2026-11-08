@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent 
 import { DataChart } from "./data-chart";
 import { CSV_LIMITS } from "./tabular-csv.js";
 import { toCsv } from "./csv-export.js";
+import { setActiveDataset } from "./dataset-session";
 import type { AnalysisResult, ChartType, WorkerResponse } from "./data-studio.types";
 import "./data-studio.css";
 
@@ -57,6 +58,7 @@ export function DataStudio() {
         return;
       }
       setAnalysis(message.result);
+      setActiveDataset(message.result);
       const numeric = message.result.profile.columns.filter((column) => column.type === "number");
       const category = message.result.profile.columns.find((column) => column.type !== "number");
       setYColumn(numeric[0]?.name ?? "");
@@ -91,6 +93,7 @@ export function DataStudio() {
   function chooseFile(selected: File | null) {
     setFile(selected);
     setAnalysis(null);
+    setActiveDataset(null);
     setError("");
     if (!selected) {
       setStatus("Choose a CSV file to begin.");
@@ -156,6 +159,7 @@ export function DataStudio() {
     requestIdRef.current += 1;
     setFile(null);
     setAnalysis(null);
+    setActiveDataset(null);
     setError("");
     setBusy(false);
     setStatus("Dataset cleared from this page's memory.");
