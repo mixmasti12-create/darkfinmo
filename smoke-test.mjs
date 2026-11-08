@@ -107,7 +107,7 @@ assert.ok(serverSource.includes("buildContentSecurityPolicy()"), "The served HTM
 assert.ok(cspSource.includes("VITE_NEON_AUTH_URL") && cspSource.includes("VITE_NEON_DATA_API_URL"), "CSP permits only the configured Neon endpoints");
 assert.ok(cspSource.includes("parsed.protocol !== \"https:\""), "CSP rejects insecure HTTP provider endpoints");
 
-assert.ok(source.includes("@media (prefers-reduced-motion: reduce)"), "Reduced-motion preference disables long UI transitions");
+assert.ok(html.includes("@media (prefers-reduced-motion: reduce)"), "Reduced-motion preference disables long UI transitions");
 const mobileNavSource = await readFile(new URL("./mobile-nav.mjs", import.meta.url), "utf8");
 new Script(mobileNavSource, { filename: "darkfinmo-mobile-nav.mjs" });
 assert.ok(serverSource.includes("/mobile-nav.mjs"), "Mobile navigation module is served and injected by the application server");
