@@ -17,7 +17,7 @@ async function navigateTo(page, testInfo, pageId) {
   const sidebar = page.locator("#sidebar");
   const navButton = page.locator('#sidebar .nav button[data-page="' + pageId + '"]');
 
-  if (testInfo.project.name === "mobile-chromium") {
+  if (testInfo.project.name.startsWith("mobile-")) {
     const isOpen = await sidebar.evaluate((element) => element.classList.contains("open"));
     if (!isOpen) await page.locator("#menuBtn").click();
     await navButton.click();
