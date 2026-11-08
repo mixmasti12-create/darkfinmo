@@ -113,6 +113,30 @@ export function DataStudio() {
     chooseFile(event.dataTransfer.files?.[0] ?? null);
   }
 
+  function changeChartType(next: ChartType) {
+    setChartType(next);
+    if (next === "scatter" && numericColumns.length > 0) {
+      setXColumn(numericColumns[0].name);
+      setYColumn(numericColumns[1]?.name ?? numericColumns[0].name);
+    }
+  }
+
+  function changeXColumn(next: string) {
+    setXColumn(next);
+    if (chartType === "scatter" && next === yColumn) {
+      const alternative = numericColumns.find((column) => column.name !== next);
+      if (alternative) setYColumn(alternative.name);
+    }
+  }
+
+  function changeYColumn(next: string) {
+    setYColumn(next);
+    if (chartType === "scatter" && next === xColumn) {
+      const alternative = numericColumns.find((column) => column.name !== next);
+      if (alternative) setXColumn(alternative.name);
+    }
+  }
+
   function analyze() {
     if (!file || busy) return;
     const worker = workerRef.current;
@@ -210,7 +234,7 @@ export function DataStudio() {
           <div className="ds-drop-icon" aria-hidden="true">⇧</div>
           <p><strong>Choose a CSV file</strong> or drag it into this area.</p>
           <label className="ds-file-picker">
-            <input id="ds-file" className="ds-file-input" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={onFileChange} />
+            <input id="ds-file" aria-label="Choose CSV file" className="ds-file-input" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" onChange={onFileChange} />
             <span>Browse files</span>
           </label>
           <p className="tiny muted">{file ? file.name + " · " + formatBytes(file.size) : "Your original file is never modified."}</p>
@@ -300,7 +324,7 @@ export function DataStudio() {
           </section>
 
           <section className="card ds-section" aria-labelledby="ds-correlation-title">
-            <div className="cardhead"><div><h2 id="ds-correlation-title">Pairwise correlations</h2><p className="tiny muted">Pearson r measures linear association only. It does not prove causation.</p></div></div>
+            <div className="cardhead"><div><h2 id="ds-correlation-title">Pairwise correlations</h2><p className="tiny muted">Showing up to 40 strongest pairs. Pearson r measures linear association only; it does not prove causation.</p></div></div>
             {correlations.length ? (
               <div className="ds-table-wrap">
                 <table className="ds-table">
@@ -316,20 +340,20 @@ export function DataStudio() {
             <div className="cardhead"><div><h2 id="ds-chart-title">Explore a chart</h2><p className="tiny muted">Every chart includes an equivalent data table and text description.</p></div></div>
             <div className="ds-controls ds-chart-controls">
               <label className="ds-select-label">Chart type
-                <select value={chartType} onChange={(event) => setChartType(event.currentTarget.value as ChartType)}>
+                <select value={chartType} onChange={(event) => changeChartType(event.currentTarget.value as ChartType)}>
                   <option value="histogram">Histogram</option><option value="line">Line</option><option value="bar">Bar</option><option value="scatter">Scatter</option>
                 </select>
               </label>
               {chartType !== "histogram" ? (
                 <label className="ds-select-label">X / category
-                  <select value={xColumn} onChange={(event) => setXColumn(event.currentTarget.value)}>
+                  <select value={xColumn} onChange={(event) => changeXColumn(event.currentTarget.value)}>
                     {xOptions.map((column) => <option key={column.name} value={column.name}>{column.name}</option>)}
                   </select>
                 </label>
               ) : null}
-              {chartType !== "bar" || numericColumns.length > 0 ? (
+              {numericColumns.length > 0 ? (
                 <label className="ds-select-label">Y / value
-                  <select value={yColumn} onChange={(event) => setYColumn(event.currentTarget.value)}>
+                  <select value={yColumn} onChange={(event) => changeYColumn(event.currentTarget.value)}>
                     {numericColumns.map((column) => <option key={column.name} value={column.name}>{column.name}</option>)}
                   </select>
                 </label>
