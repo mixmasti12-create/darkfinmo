@@ -210,6 +210,17 @@ body.light .small.btn{color:#40515b!important}
 body.light .chartlabels,
 body.light .footer{color:#40515b!important}
 
+
+/* Honor user motion preferences; this also lets assistive checks inspect final UI states. */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:0.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:0.01ms!important;
+    scroll-behavior:auto!important
+  }
+}
+
 </style></head>
 <body><div class="app" id="app">
 <aside class="side" id="sidebar"></aside>
