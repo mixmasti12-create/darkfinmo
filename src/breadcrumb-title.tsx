@@ -7,6 +7,7 @@ type PageId =
   | "council"
   | "paper"
   | "learning"
+  | "data-studio"
   | "portfolio"
   | "research"
   | "risk"
@@ -19,6 +20,7 @@ const PAGE_LABELS: Record<PageId, string> = {
   council: "Agent Council",
   paper: "Paper Trading",
   learning: "Learning Lab",
+  "data-studio": "Data Studio",
   portfolio: "Portfolio Studio",
   research: "Research Desk",
   risk: "Risk Center",
