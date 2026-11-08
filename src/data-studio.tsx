@@ -23,7 +23,7 @@ function downloadText(name: string, content: string, type: string) {
   document.body.append(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
 function escapeCsv(value: unknown) {
@@ -146,7 +146,7 @@ export function DataStudio() {
 
   function exportSummary() {
     if (!profile) return;
-    const lines = [["column", "type", "non_empty", "missing", "distinct", "mean", "median", "sample_sd", "min", "max", "q1", "q3", "outliers"]];
+    const lines: unknown[][] = [["column", "type", "non_empty", "missing", "distinct", "mean", "median", "sample_sd", "min", "max", "q1", "q3", "outliers"]];
     for (const column of profile.columns) {
       const values = dataset?.rows.map((row) => row[column.index] ?? "") ?? [];
       const summary = column.inferredType === "numeric" ? summarizeNumeric(values) : null;
