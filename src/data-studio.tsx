@@ -3,10 +3,10 @@ import { parseTabularCsv, type ParsedTabularDataset } from "../tabular-csv.mjs";
 import { profileDataset, type DatasetProfile } from "../dataset-profile.mjs";
 import { summarizeNumeric, summarizeCategorical } from "../descriptive-stats.mjs";
 import { correlationMatrix } from "../correlation.mjs";
-import { buildHistogram, buildCategoryBars, buildScatterData } from "../data-chart.mjs";
+import { buildHistogram, buildCategoryBars, buildScatterData, buildLineData } from "../data-chart.mjs";
 import "./data-studio.css";
 
-type ChartKind = "histogram" | "categories" | "scatter";
+type ChartKind = "histogram" | "categories" | "scatter" | "line";
 type NumericSummary = ReturnType<typeof summarizeNumeric>;
 
 function formatNumber(value: number | null | undefined) {
@@ -77,11 +77,35 @@ function ScatterChart({ points }: { points: Array<{ x: number; y: number; row: n
   );
 }
 
+function LineChart({ points }: { points: Array<{ x: string; y: number; row: number }> }) {
+  const width = 620, height = 220, left = 48, right = 16, top = 16, bottom = 36;
+  const ys = points.map((point) => point.y);
+  const minY = Math.min(...ys), maxY = Math.max(...ys), spanY = maxY - minY || 1;
+  const coords = points.map((point, index) => ({
+    ...point,
+    px: left + (points.length <= 1 ? 0 : index / (points.length - 1)) * (width - left - right),
+    py: top + (1 - (point.y - minY) / spanY) * (height - top - bottom),
+  }));
+  const path = coords.map((point, index) => (index === 0 ? "M" : "L") + point.px + "," + point.py).join(" ");
+  return (
+    <svg className="ds-chart" viewBox="0 0 620 220" role="img" aria-label="Line chart in original row order">
+      <line x1={left} y1={height - bottom} x2={width - right} y2={height - bottom} stroke="var(--line)" />
+      <line x1={left} y1={top} x2={left} y2={height - bottom} stroke="var(--line)" />
+      <path d={path} fill="none" stroke="var(--mint)" strokeWidth="2.5" strokeLinejoin="round" />
+      {coords.map((point) => <circle key={point.row} cx={point.px} cy={point.py} r="2.7" fill="var(--mint)"><title>{"Row " + point.row + ": " + point.x + ", " + point.y}</title></circle>)}
+      <text x={left} y={height - 8}>{points[0]?.x.slice(0, 18) ?? ""}</text>
+      <text x={width - right} y={height - 8} textAnchor="end">{points.at(-1)?.x.slice(0, 18) ?? ""}</text>
+      <text x={left - 6} y={top + 8} textAnchor="end">{formatNumber(maxY)}</text>
+      <text x={left - 6} y={height - bottom} textAnchor="end">{formatNumber(minY)}</text>
+    </svg>
+  );
+}
 export function DataStudio() {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dataset, setDataset] = useState<ParsedTabularDataset | null>(null);
   const [profile, setProfile] = useState<DatasetProfile | null>(null);
   const [fileName, setFileName] = useState("");
+  const [loadedAt, setLoadedAt] = useState("");
   const [status, setStatus] = useState("Choose a CSV file to start a local analysis.");
   const [error, setError] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -89,8 +113,11 @@ export function DataStudio() {
   const [chartKind, setChartKind] = useState<ChartKind>("histogram");
   const [scatterX, setScatterX] = useState("");
   const [scatterY, setScatterY] = useState("");
+  const [lineX, setLineX] = useState("");
+  const [lineY, setLineY] = useState("");
 
   const numericColumns = useMemo(() => profile?.columns.filter((column) => column.inferredType === "numeric") ?? [], [profile]);
+  const lineXColumns = useMemo(() => profile?.columns.filter((column) => column.inferredType === "numeric" || column.inferredType === "date") ?? [], [profile]);
   const selectedProfile = profile?.columns.find((column) => String(column.index) === selectedColumn);
   const selectedValues = dataset && selectedProfile ? dataset.rows.map((row) => row[selectedProfile.index] ?? "") : [];
   const numericSummary: NumericSummary | null = selectedProfile?.inferredType === "numeric" ? summarizeNumeric(selectedValues) : null;
@@ -105,6 +132,9 @@ export function DataStudio() {
   const scatterPoints = dataset && scatterX !== "" && scatterY !== ""
     ? buildScatterData(dataset.rows.map((row) => row[Number(scatterX)] ?? ""), dataset.rows.map((row) => row[Number(scatterY)] ?? ""))
     : [];
+  const linePoints = dataset && lineX !== "" && lineY !== ""
+    ? buildLineData(dataset.rows.map((row) => row[Number(lineX)] ?? ""), dataset.rows.map((row) => row[Number(lineY)] ?? ""))
+    : [];
 
   async function loadFile(file?: File) {
     if (!file) return;
@@ -112,12 +142,19 @@ export function DataStudio() {
     setStatus("Reading and profiling the CSV in this browser…");
     try {
       if (!file.name.toLowerCase().endsWith(".csv")) throw new Error("Only .csv files are accepted in Data Studio v1.");
+      if (file.size > 5 * 1024 * 1024) throw new Error("The file exceeds the 5 MiB limit.");
       const parsed = parseTabularCsv(await file.text());
       const nextProfile = profileDataset(parsed);
       setDataset(parsed);
       setProfile(nextProfile);
       setFileName(file.name.slice(0, 120));
+      setLoadedAt(new Date().toISOString());
       const firstNumeric = nextProfile.columns.find((column) => column.inferredType === "numeric");
+      const firstDate = nextProfile.columns.find((column) => column.inferredType === "date");
+      const lineXColumn = firstDate ?? firstNumeric;
+      const lineYColumn = nextProfile.columns.find((column) => column.inferredType === "numeric" && column.index !== lineXColumn?.index) ?? firstNumeric;
+      setLineX(lineXColumn ? String(lineXColumn.index) : "");
+      setLineY(lineYColumn ? String(lineYColumn.index) : "");
       const firstCategorical = nextProfile.columns.find((column) => column.inferredType === "categorical");
       setSelectedColumn(firstNumeric ? String(firstNumeric.index) : firstCategorical ? String(firstCategorical.index) : String(nextProfile.columns[0]?.index ?? ""));
       setScatterX(firstNumeric ? String(firstNumeric.index) : "");
@@ -128,6 +165,7 @@ export function DataStudio() {
       setDataset(null);
       setProfile(null);
       setFileName("");
+      setLoadedAt("");
       setStatus(reason instanceof Error ? reason.message : "The CSV could not be parsed.");
       setError(true);
     }
@@ -195,13 +233,13 @@ export function DataStudio() {
         <span className="ds-muted">or choose a file from this device. UTF-8, quoted fields, comma/semicolon/tab delimiters are supported.</span>
         <div className="ds-actions">
           <input ref={inputRef} type="file" accept=".csv,text/csv" onChange={onInputChange} aria-label="Choose CSV dataset" />
-          {dataset && <button type="button" className="btn small" onClick={() => { setDataset(null); setProfile(null); setFileName(""); setStatus("Dataset cleared from this page's memory."); }}>Clear dataset</button>}
+          {dataset && <button type="button" className="btn small" onClick={() => { setDataset(null); setProfile(null); setFileName(""); setLoadedAt(""); setStatus("Dataset cleared from this page's memory."); }}>Clear dataset</button>}
         </div>
         <div className={`ds-status ${error ? "error" : ""}`} role="status" aria-live="polite">{status}</div>
       </div>
       {dataset && profile && <>
         <div className="row" style={{justifyContent:"space-between",flexWrap:"wrap"}}>
-          <div><strong>{fileName}</strong><div className="ds-muted">{dataset.byteLength.toLocaleString()} bytes · delimiter: {dataset.delimiter === "tab" ? "tab" : dataset.delimiter === ";" ? "semicolon" : "comma"} · loaded at {new Date().toISOString()}</div></div>
+          <div><strong>{fileName}</strong><div className="ds-muted">{dataset.byteLength.toLocaleString()} bytes · delimiter: {dataset.delimiter === "tab" ? "tab" : dataset.delimiter === ";" ? "semicolon" : "comma"} · loaded at {loadedAt}</div></div>
           <div className="ds-actions"><button className="btn small" type="button" onClick={exportSummary}>Export summary CSV</button><button className="btn small" type="button" onClick={exportMetadata}>Export metadata JSON</button></div>
         </div>
         <div className="ds-metrics">
@@ -250,9 +288,18 @@ export function DataStudio() {
               {numericSummary && <option value="histogram">Histogram</option>}
               {categoricalSummary && <option value="categories">Category frequencies</option>}
               {numericColumns.length >= 2 && <option value="scatter">Scatter plot</option>}
+              {((lineXColumns.some((column) => column.inferredType === "date") && numericColumns.length >= 1) || numericColumns.length >= 2) && <option value="line">Line chart</option>}
             </select>
             {chartKind === "histogram" && histogram && <><MiniBarChart values={histogram.bins.map((bin) => bin.count)} labels={histogram.bins.map((bin) => `${formatNumber(bin.start)}–${formatNumber(bin.end)}`)} title="Histogram of selected numeric column" /><p className="ds-legend">Histogram of {histogram.count} numeric values. Bin boundaries are shown below the bars.</p></>}
             {chartKind === "categories" && categoryBars && <><MiniBarChart values={categoryBars.bars.map((bar) => bar.count)} labels={categoryBars.bars.map((bar) => bar.value)} title="Category frequency chart" /><p className="ds-legend">Top categories by frequency; {categoryBars.missing} blank values are excluded from bars.</p></>}
+            {chartKind === "line" && lineXColumns.length > 0 && numericColumns.length > 0 && <>
+              <div className="ds-grid">
+                <div><label htmlFor="dsLineX">X / time column</label><select id="dsLineX" className="ds-select" value={lineX} onChange={(event) => setLineX(event.target.value)}>{lineXColumns.map((column) => <option key={column.key} value={column.index}>{column.name} · {column.inferredType}</option>)}</select></div>
+                <div><label htmlFor="dsLineY">Numeric Y column</label><select id="dsLineY" className="ds-select" value={lineY} onChange={(event) => setLineY(event.target.value)}>{numericColumns.map((column) => <option key={column.key} value={column.index}>{column.name}</option>)}</select></div>
+              </div>
+              {linePoints.length > 0 ? <LineChart points={linePoints} /> : <p className="ds-muted">Choose an ordered X/time column and a numeric Y column.</p>}
+              <p className="ds-legend">{linePoints.length} rows plotted in original file order; rows are not automatically sorted or forecast.</p>
+            </>}
             {chartKind === "scatter" && numericColumns.length >= 2 && <>
               <div className="ds-grid"><div><label htmlFor="dsScatterX">X column</label><select id="dsScatterX" className="ds-select" value={scatterX} onChange={(event) => setScatterX(event.target.value)}>{numericColumns.map((column) => <option key={column.key} value={column.index}>{column.name}</option>)}</select></div><div><label htmlFor="dsScatterY">Y column</label><select id="dsScatterY" className="ds-select" value={scatterY} onChange={(event) => setScatterY(event.target.value)}>{numericColumns.map((column) => <option key={column.key} value={column.index}>{column.name}</option>)}</select></div></div>
               {scatterPoints.length > 0 ? <ScatterChart points={scatterPoints} /> : <p className="ds-muted">Choose two numeric columns with complete values to plot points.</p>}
