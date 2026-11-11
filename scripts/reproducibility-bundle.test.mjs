@@ -148,6 +148,10 @@ test("reproducibility bundle retains selected forecast horizon and per-horizon m
             { horizon: 1, forecastCount: 4, metrics: { mae: 2, rmse: 2.5, mase: 0.6 } },
             { horizon: 3, forecastCount: 2, metrics: { mae: 6, rmse: 7, mase: 1.8 } }
           ],
+          intervalMetrics: [
+            { horizon: 1, calibrationCount: 24, forecastCount: 4, intervalCount: 4, coveredCount: 3, empiricalCoverage: 0.75, averageWidth: 5, averageIntervalScore: 15, status: "available" },
+            { horizon: 3, calibrationCount: 18, forecastCount: 2, intervalCount: 0, coveredCount: null, empiricalCoverage: null, averageWidth: null, averageIntervalScore: null, status: "insufficient-calibration" }
+          ],
           predictions: [{ rowIndex: 4, originRowIndex: 3, historyEndRowIndex: 3, horizon: 1, actual: 10, naive: 8, movingAverage: 7, drift: 9 }]
         }
       ],
@@ -157,6 +161,9 @@ test("reproducibility bundle retains selected forecast horizon and per-horizon m
         { horizon: 3, method: "Naive (last value)", mae: 6, forecastCount: 2 }
       ],
       forecastHorizon: 3,
+      nominalIntervalCoverage: 0.9,
+      minimumIntervalCalibrationSamples: 20,
+      intervalCalibrationMethod: "training-only rolling-origin empirical residual quantiles",
       originCount: 2,
       split: { method: "rolling-origin-fixed-horizon", trainCount: 10, testCount: 6, excludedTargetRows: 0 },
       warnings: [],
@@ -168,5 +175,10 @@ test("reproducibility bundle retains selected forecast horizon and per-horizon m
   assert.equal(bundle.experiments[0].originCount, 2);
   assert.equal(bundle.experiments[0].bestForecastByHorizon.length, 2);
   assert.equal(bundle.experiments[0].forecastMethods[0].horizonMetrics[1].horizon, 3);
+  assert.equal(bundle.experiments[0].nominalIntervalCoverage, 0.9);
+  assert.equal(bundle.experiments[0].minimumIntervalCalibrationSamples, 20);
+  assert.equal(bundle.experiments[0].forecastMethods[0].intervalMetrics[0].empiricalCoverage, 0.75);
+  assert.equal(bundle.experiments[0].forecastMethods[0].intervalMetrics[1].status, "insufficient-calibration");
+  assert.equal("intervalPredictions" in bundle.experiments[0], false);
   assert.equal("predictions" in bundle.experiments[0], false);
 });
