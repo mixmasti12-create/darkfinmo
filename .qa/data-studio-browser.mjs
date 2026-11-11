@@ -121,6 +121,67 @@ try {
   ]);
   assert.match(jsonDownload.suggestedFilename(), /sample-scientist-report\.json$/);
 
+  await page.route("**/api/v1/research/scholarly**", async (route) => {
+    const url = new URL(route.request().url());
+    assert.equal(url.searchParams.get("q"), "time-series forecasting under concept drift");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        query: "time-series forecasting under concept drift",
+        status: "ok",
+        provider: "Crossref",
+        apiKeyRequired: false,
+        resultCount: 1,
+        retrievedAt: "2026-11-11T10:00:00.000Z",
+        cache: { hit: false, ageSeconds: 0 },
+        limitations: ["Metadata only."],
+        results: [{
+          id: "doi:10.1234/concept-drift.2026",
+          title: "A benchmark for concept drift in time series",
+          authors: ["A. Researcher", "B. Statistician"],
+          publicationDate: "2026-02-10",
+          publicationYear: 2026,
+          publicationDatePrecision: "day",
+          journal: "Methods in Data Science",
+          publisher: "Example Press",
+          type: "journal-article",
+          doi: "10.1234/concept-drift.2026",
+          doiUrl: "https://doi.org/10.1234/concept-drift.2026",
+          articleUrl: "https://publisher.example/articles/concept-drift",
+          citedByCount: 3,
+          provider: "Crossref",
+          retrievedAt: "2026-11-11T10:00:00.000Z"
+        }]
+      })
+    });
+  });
+
+  await page.getByRole("button", { name: "Research Desk" }).click();
+  await page.locator("#page-research").waitFor({ state: "visible" });
+  await page.getByLabel("Scholarly topic, method, author or DOI").fill("time-series forecasting under concept drift");
+  await page.getByRole("button", { name: "Search scholarly works" }).click();
+  await page.getByRole("heading", { name: "A benchmark for concept drift in time series" }).waitFor();
+  assert.equal(await page.getByText("2026-02-10", { exact: true }).count(), 1);
+  assert.equal(await page.getByRole("link", { name: "DOI: 10.1234/concept-drift.2026" }).getAttribute("href"), "https://doi.org/10.1234/concept-drift.2026");
+  assert.equal(await page.locator("#researchForm").count(), 1, "legacy Google search fallback should remain available");
+
+  const researchAccessibility = await new AxeBuilder({ page })
+    .include(".research-desk-v1")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    researchAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "Research Desk should have no WCAG 2.1 AA axe violations",
+  );
+
+  const [researchDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export JSON" }).click(),
+  ]);
+  assert.match(researchDownload.suggestedFilename(), /darkfinmo-research-results\.json$/);
+
   await page.setViewportSize({ width: 390, height: 844 });
   const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
