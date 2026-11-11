@@ -710,7 +710,7 @@ export function runForecast(dataset, options) {
   }
   warnings.push("Historical residual ranges target 90% empirical coverage using training-only rolling-origin residuals. Time dependence means these are descriptive intervals, not conformal intervals or a formal coverage guarantee.");
   const insufficientIntervalHorizons = horizonValues.filter((horizon) =>
-    methodDefinitions.every((definition) =>
+    methodDefinitions.some((definition) =>
       (calibrationResiduals.get(definition.key)?.get(horizon)?.length ?? 0) < minimumCalibrationSamples
     )
   );
