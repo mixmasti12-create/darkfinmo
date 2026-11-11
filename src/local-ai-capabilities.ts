@@ -11,6 +11,7 @@ export interface LocalAiCapabilities {
   workerSupport: boolean;
   wasmSupport: boolean;
   webGpuReadiness: WebGpuReadiness;
+  webGpuShaderF16Support: boolean | null;
   indexedDbSupport: boolean;
   cacheStorageSupport: boolean;
   connection: "online" | "offline" | "unknown";
@@ -24,6 +25,7 @@ interface LocalGpuDevice {
 }
 
 interface LocalGpuAdapter {
+  features?: { has: (feature: string) => boolean };
   requestDevice: () => Promise<LocalGpuDevice>;
 }
 
@@ -81,6 +83,7 @@ export async function inspectLocalAiCapabilities(
   environment: LocalAiEnvironment = browserEnvironment(),
 ): Promise<LocalAiCapabilities> {
   let webGpuReadiness: WebGpuReadiness = "not-supported";
+  let webGpuShaderF16Support: boolean | null = null;
 
   if (environment.gpu) {
     try {
@@ -88,6 +91,7 @@ export async function inspectLocalAiCapabilities(
       if (!adapter) {
         webGpuReadiness = "adapter-unavailable";
       } else {
+        webGpuShaderF16Support = adapter.features?.has("shader-f16") === true;
         try {
           const device = await adapter.requestDevice();
           device.destroy?.();
@@ -121,6 +125,7 @@ export async function inspectLocalAiCapabilities(
     workerSupport: environment.workerSupport,
     wasmSupport: environment.wasmSupport,
     webGpuReadiness,
+    webGpuShaderF16Support,
     indexedDbSupport: environment.indexedDbSupport,
     cacheStorageSupport: environment.cacheStorageSupport,
     connection: environment.connection,
