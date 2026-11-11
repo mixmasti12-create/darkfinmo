@@ -83,6 +83,9 @@ export interface ReproducibilityBundle {
     bestForecastByHorizon?: unknown;
     forecastHorizon?: number;
     originCount?: number;
+    nominalIntervalCoverage?: number;
+    minimumIntervalCalibrationSamples?: number;
+    intervalCalibrationMethod?: string;
     beatsBaseline?: boolean;
   }>;
   council: null | {
@@ -178,12 +181,16 @@ function summarizeExperiment(record: ExperimentRecord): ReproducibilityBundle["e
       forecastMethods: result.methods.map((method) => ({
         name: method.name,
         metrics: method.metrics,
-        horizonMetrics: method.horizonMetrics
+        horizonMetrics: method.horizonMetrics,
+        intervalMetrics: Array.isArray(method.intervalMetrics) ? method.intervalMetrics : []
       })),
       bestForecastMethod: result.bestByMae,
       bestForecastByHorizon: result.bestByMaeByHorizon,
       forecastHorizon: result.forecastHorizon,
-      originCount: result.originCount
+      originCount: result.originCount,
+      nominalIntervalCoverage: result.nominalIntervalCoverage,
+      minimumIntervalCalibrationSamples: result.minimumIntervalCalibrationSamples,
+      intervalCalibrationMethod: result.intervalCalibrationMethod
     };
   }
   return { ...base, beatsBaseline: result.beatsBaseline };
