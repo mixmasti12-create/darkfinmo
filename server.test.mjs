@@ -98,9 +98,28 @@ test('health explicitly marks live capabilities not configured', async () => {
   const r = await fetch(baseUrl + '/api/health'); const b = await r.json();
   assert.equal(r.status, 200); assert.equal(b.status, 'ok'); assert.equal(b.mode, 'demo');
   assert.equal(b.marketData, 'partial_public_crypto'); assert.equal(b.equitiesMarketData, 'historical_daily_configured'); assert.equal(b.realtimeEquities, false); assert.deepEqual(b.supportedCryptoPairs, ['BTC-USD', 'ETH-USD']); assert.equal(b.forecastEngine, 'not_configured');
-  assert.equal(b.persistence, 'not_configured'); assert.equal(b.authentication, 'not_configured'); assert.equal(b.liveTrading, false);
+  assert.equal(b.persistence, process.env.VITE_NEON_DATA_API_URL?.trim() ? 'neon_data_api_configured_not_e2e_verified' : 'not_configured'); assert.equal(b.authentication, process.env.VITE_NEON_AUTH_URL?.trim() ? 'neon_auth_configured_not_e2e_verified' : 'not_configured'); assert.equal(b.liveTrading, false);
   assert.deepEqual(b.release, { branch: process.env.RENDER_GIT_BRANCH || null, commit: process.env.RENDER_GIT_COMMIT || null });
   assert.ok(Number.isFinite(Date.parse(b.checkedAt)), 'health check timestamp is valid ISO date-time');
+});
+test('health reports Neon client configuration without exposing endpoint values or claiming end-to-end verification', async () => {
+  const oldAuth = process.env.VITE_NEON_AUTH_URL;
+  const oldDataApi = process.env.VITE_NEON_DATA_API_URL;
+  process.env.VITE_NEON_AUTH_URL = 'https://auth.health-check.invalid';
+  process.env.VITE_NEON_DATA_API_URL = 'https://data.health-check.invalid';
+  try {
+    const r = await fetch(baseUrl + '/api/health');
+    const b = await r.json();
+    assert.equal(r.status, 200);
+    assert.equal(b.authentication, 'neon_auth_configured_not_e2e_verified');
+    assert.equal(b.persistence, 'neon_data_api_configured_not_e2e_verified');
+    assert.equal(JSON.stringify(b).includes('health-check.invalid'), false);
+  } finally {
+    if (oldAuth === undefined) delete process.env.VITE_NEON_AUTH_URL;
+    else process.env.VITE_NEON_AUTH_URL = oldAuth;
+    if (oldDataApi === undefined) delete process.env.VITE_NEON_DATA_API_URL;
+    else process.env.VITE_NEON_DATA_API_URL = oldDataApi;
+  }
 });
 test('mobile navigation helper is injected on the main page', async () => {
   const r = await fetch(baseUrl + '/'); const html = await r.text();
