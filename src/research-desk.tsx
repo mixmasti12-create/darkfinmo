@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import "./research-desk.css";
 
 type ResearchWork = {
@@ -63,7 +63,7 @@ export function ResearchDesk() {
   const [copiedId, setCopiedId] = useState("");
   const activeRequest = useRef<AbortController | null>(null);
 
-  async function search(event: React.FormEvent<HTMLFormElement>) {
+  async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanQuery = query.trim();
     if (cleanQuery.length < 2) {
