@@ -87,7 +87,7 @@ test("random split is deterministic for the same seed", () => {
   assert.deepEqual(first.predictions.map((row) => row.rowIndex), second.predictions.map((row) => row.rowIndex));
 });
 
-test("rolling-origin forecast never uses the current or a future target as history", () => {
+test("one-step rolling-origin forecast preserves the existing one-step behavior", () => {
   const rows = Array.from({ length: 40 }, (_, index) => [
     String(2 * (index + 1) + 3),
     new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
@@ -98,12 +98,79 @@ test("rolling-origin forecast never uses the current or a future target as histo
     timeColumn: "date",
   });
   assert.equal(result.task, "forecast");
+  assert.equal(result.forecastHorizon, 1);
+  assert.equal(result.originCount, 8);
+  assert.equal(result.split.method, "rolling-origin-fixed-horizon");
   assert.equal(result.split.trainCount, 32);
   assert.equal(result.split.testCount, 8);
   assert.equal(result.bestByMae, "Drift (linear trend)");
   const first = result.methods[0].predictions[0];
+  assert.equal(first.horizon, 1);
+  assert.equal(first.originRowIndex, 31);
   assert.ok(first.historyEndRowIndex < first.rowIndex);
   assert.ok(result.methods.find((method) => method.name === "Drift (linear trend)").metrics.mae < 1e-9);
+  assert.equal(result.methods[0].horizonMetrics[0].forecastCount, 8);
+});
+
+test("multi-step forecast holds history fixed within each origin and reports horizon-specific errors", () => {
+  const rows = Array.from({ length: 60 }, (_, index) => [
+    String(5 + index * 2 + (index % 7)),
+    new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+  ]);
+  const result = runMlTask(makeDataset(["value", "date"], rows), {
+    mode: "forecast",
+    targetColumn: "value",
+    timeColumn: "date",
+    forecastHorizon: 5,
+  });
+  assert.equal(result.forecastHorizon, 5);
+  assert.equal(result.split.trainCount, 48);
+  assert.equal(result.split.testCount, 12);
+  assert.equal(result.originCount, 3);
+  assert.equal(result.bestByMaeByHorizon.length, 5);
+
+  const naive = result.methods.find((method) => method.name === "Naive (last value)");
+  const firstOriginPredictions = naive.predictions.filter((item) => item.originRowIndex === 47);
+  assert.equal(firstOriginPredictions.length, 5);
+  assert.ok(firstOriginPredictions.every((item) => item.naive === firstOriginPredictions[0].naive));
+  assert.deepEqual(firstOriginPredictions.map((item) => item.horizon), [1, 2, 3, 4, 5]);
+
+  const movingAverage = result.methods.find((method) => method.name === "Moving average (last 5)");
+  const firstOriginAverage = movingAverage.predictions.filter((item) => item.originRowIndex === 47);
+  assert.ok(firstOriginAverage.every((item) => item.movingAverage === firstOriginAverage[0].movingAverage));
+  const drift = result.methods.find((method) => method.name === "Drift (linear trend)");
+  const firstOriginDrift = drift.predictions.filter((item) => item.originRowIndex === 47);
+  assert.notEqual(firstOriginDrift[0].drift, firstOriginDrift[4].drift);
+  assert.ok(result.warnings.some((item) => item.includes("actual values inside that forecast window are not fed back")));
+});
+
+test("multi-horizon forecast reports a shorter final window without inventing missing horizons", () => {
+  const rows = Array.from({ length: 55 }, (_, index) => [
+    String(index * index + 2),
+    new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+  ]);
+  const result = runMlTask(makeDataset(["value", "date"], rows), {
+    mode: "forecast",
+    targetColumn: "value",
+    timeColumn: "date",
+    forecastHorizon: 5,
+  });
+  assert.equal(result.split.testCount, 11);
+  assert.equal(result.originCount, 3);
+  const naive = result.methods.find((method) => method.name === "Naive (last value)");
+  assert.deepEqual(naive.horizonMetrics.map((item) => item.forecastCount), [3, 3, 3, 1, 1]);
+  assert.ok(result.warnings.some((item) => item.includes("final forecast window is partial")));
+});
+
+test("forecast horizon rejects non-integer and out-of-range values", () => {
+  const rows = Array.from({ length: 30 }, (_, index) => [
+    String(index + 1),
+    new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+  ]);
+  const dataset = makeDataset(["value", "date"], rows);
+  assert.throws(() => runMlTask(dataset, { mode: "forecast", targetColumn: "value", forecastHorizon: 0 }), /whole number from 1 to 10/);
+  assert.throws(() => runMlTask(dataset, { mode: "forecast", targetColumn: "value", forecastHorizon: 1.5 }), /whole number from 1 to 10/);
+  assert.throws(() => runMlTask(dataset, { mode: "forecast", targetColumn: "value", forecastHorizon: 11 }), /whole number from 1 to 10/);
 });
 
 test("forecast rejects non-monotonic selected time columns", () => {
