@@ -129,3 +129,44 @@ test("oversized source file skips dataset hashing and labels the reason", async 
   assert.equal(bundle.dataset.fingerprintStatus, "too-large");
   assert.ok(/20 MiB/.test(bundle.limitations.at(-1)));
 });
+
+test("reproducibility bundle retains selected forecast horizon and per-horizon metrics", async () => {
+  const analysis = sampleAnalysis();
+  const forecastExperiment = {
+    id: 9,
+    runAt: "2026-11-11T12:30:00.000Z",
+    sourceFile: "input.csv",
+    rowCount: 2,
+    columnCount: 2,
+    result: {
+      task: "forecast",
+      methods: [
+        {
+          name: "Naive (last value)",
+          metrics: { mae: 4, rmse: 5, mase: 1.2 },
+          horizonMetrics: [
+            { horizon: 1, forecastCount: 4, metrics: { mae: 2, rmse: 2.5, mase: 0.6 } },
+            { horizon: 3, forecastCount: 2, metrics: { mae: 6, rmse: 7, mase: 1.8 } }
+          ],
+          predictions: [{ rowIndex: 4, originRowIndex: 3, historyEndRowIndex: 3, horizon: 1, actual: 10, naive: 8, movingAverage: 7, drift: 9 }]
+        }
+      ],
+      bestByMae: "Naive (last value)",
+      bestByMaeByHorizon: [
+        { horizon: 1, method: "Naive (last value)", mae: 2, forecastCount: 4 },
+        { horizon: 3, method: "Naive (last value)", mae: 6, forecastCount: 2 }
+      ],
+      forecastHorizon: 3,
+      originCount: 2,
+      split: { method: "rolling-origin-fixed-horizon", trainCount: 10, testCount: 6, excludedTargetRows: 0 },
+      warnings: [],
+      config: { targetColumn: "value", forecastHorizon: 3, originStepSize: 3, windowOverlap: false }
+    }
+  };
+  const bundle = await createReproducibilityBundle(analysis, [forecastExperiment], null, webcrypto);
+  assert.equal(bundle.experiments[0].forecastHorizon, 3);
+  assert.equal(bundle.experiments[0].originCount, 2);
+  assert.equal(bundle.experiments[0].bestForecastByHorizon.length, 2);
+  assert.equal(bundle.experiments[0].forecastMethods[0].horizonMetrics[1].horizon, 3);
+  assert.equal("predictions" in bundle.experiments[0], false);
+});
