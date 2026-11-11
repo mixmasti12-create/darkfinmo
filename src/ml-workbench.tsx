@@ -382,6 +382,52 @@ export function MLWorkbench() {
                         ))}</tbody>
                       </table>
                     </div>
+                    <section className="ml-interval-panel" aria-labelledby="ml-interval-title">
+                      <div className="ml-interval-disclosure">
+                        <strong id="ml-interval-title">Historical residual ranges · nominal 90% target</strong>
+                        <p>Ranges use only rolling-origin residuals whose outcomes were already inside the initial training period. Holdout observations measure empirical coverage; they do not calibrate the ranges. Because time-series residuals are dependent, these are descriptive historical intervals, not conformal intervals or a formal 90% coverage guarantee.</p>
+                      </div>
+                      <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Forecast interval calibration quality table">
+                        <table className="ml-table">
+                          <caption>Calibration history and empirical holdout interval quality</caption>
+                          <thead><tr><th scope="col">Method</th><th scope="col">Horizon</th><th scope="col">Calibration n</th><th scope="col">Holdout intervals</th><th scope="col">Empirical coverage</th><th scope="col">Average width</th><th scope="col">Average interval score</th><th scope="col">Status</th></tr></thead>
+                          <tbody>{result.methods.flatMap((method) => method.intervalMetrics.map((item) => (
+                            <tr key={method.name + "-" + item.horizon}>
+                              <th scope="row">{method.name}</th>
+                              <td>{item.horizon}</td>
+                              <td>{item.calibrationCount}</td>
+                              <td>{item.intervalCount} / {item.forecastCount}</td>
+                              <td>{item.empiricalCoverage === null ? "—" : metric(item.empiricalCoverage * 100, 1) + "%"}</td>
+                              <td>{metric(item.averageWidth)}</td>
+                              <td>{metric(item.averageIntervalScore)}</td>
+                              <td>{item.status === "available" ? "Available" : "Insufficient calibration"}</td>
+                            </tr>
+                          )))}</tbody>
+                        </table>
+                      </div>
+                      <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Historical forecast interval trace table">
+                        <table className="ml-table">
+                          <caption>Historical residual interval trace · first 150 available ranges</caption>
+                          <thead><tr><th scope="col">Method</th><th scope="col">Origin row</th><th scope="col">Horizon</th><th scope="col">Target row</th><th scope="col">Actual</th><th scope="col">Lower</th><th scope="col">Upper</th><th scope="col">Covered</th></tr></thead>
+                          <tbody>{result.methods.flatMap((method) => method.intervalPredictions.map((item) => ({
+                            ...item,
+                            method: method.name,
+                            key: method.name + "-" + item.originRowIndex + "-" + item.horizon
+                          }))).slice(0, 150).map((item) => (
+                            <tr key={item.key}>
+                              <th scope="row">{item.method}</th>
+                              <td>{item.originRowIndex + 1}</td>
+                              <td>{item.horizon}</td>
+                              <td>{item.rowIndex + 1}</td>
+                              <td>{metric(item.actual)}</td>
+                              <td>{metric(item.lower)}</td>
+                              <td>{metric(item.upper)}</td>
+                              <td>{item.covered ? "Yes" : "No"}</td>
+                            </tr>
+                          ))}</tbody>
+                        </table>
+                      </div>
+                    </section>
                     <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Fixed-horizon prediction trace table">
                       <table className="ml-table"><caption>Fixed-horizon rolling-origin predictions</caption>
                         <thead><tr><th scope="col">Origin row</th><th scope="col">Horizon</th><th scope="col">Target row</th><th scope="col">Actual</th><th scope="col">Naive</th><th scope="col">Moving average</th><th scope="col">Drift</th></tr></thead>
