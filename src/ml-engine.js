@@ -715,7 +715,7 @@ export function runForecast(dataset, options) {
     )
   );
   if (insufficientIntervalHorizons.length) {
-    warnings.push("No 90% historical residual interval is shown for horizon(s) " + insufficientIntervalHorizons.join(", ") + " because fewer than " + minimumCalibrationSamples + " training-only calibration residuals were available.");
+    warnings.push("At least one method has no 90% historical residual interval for horizon(s) " + insufficientIntervalHorizons.join(", ") + " because it has fewer than " + minimumCalibrationSamples + " training-only calibration residuals.");
   }
   if (predictions.length < 20) {
     warnings.push("Empirical interval coverage is based on fewer than 20 holdout forecast(s); treat the observed coverage frequency as highly uncertain.");
