@@ -162,6 +162,92 @@ test("multi-horizon forecast reports a shorter final window without inventing mi
   assert.ok(result.warnings.some((item) => item.includes("final forecast window is partial")));
 });
 
+test("forecast intervals use training-only rolling-origin residuals and report horizon calibration", () => {
+  const rows = Array.from({ length: 60 }, (_, index) => [
+    String(12 + index * 1.7 + (index % 5) * 2.3 + (index % 3)),
+    new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+  ]);
+  const result = runMlTask(makeDataset(["value", "date"], rows), {
+    mode: "forecast",
+    targetColumn: "value",
+    timeColumn: "date",
+    forecastHorizon: 5,
+  });
+  assert.equal(result.nominalIntervalCoverage, 0.9);
+  assert.equal(result.minimumIntervalCalibrationSamples, 20);
+  assert.match(result.intervalCalibrationMethod, /training-only rolling-origin/);
+
+  for (const method of result.methods) {
+    assert.equal(method.intervalMetrics.length, 5);
+    assert.equal(method.intervalPredictions.length, 12);
+    for (const metric of method.intervalMetrics) {
+      assert.equal(metric.status, "available");
+      assert.ok(metric.calibrationCount >= 20);
+      assert.equal(metric.intervalCount, metric.forecastCount);
+      assert.ok(metric.empiricalCoverage >= 0 && metric.empiricalCoverage <= 1);
+      assert.ok(Number.isFinite(metric.averageWidth) && metric.averageWidth >= 0);
+      assert.ok(Number.isFinite(metric.averageIntervalScore) && metric.averageIntervalScore >= 0);
+    }
+    for (const interval of method.intervalPredictions) {
+      assert.ok(interval.lower <= interval.upper);
+      assert.equal(interval.covered, interval.actual >= interval.lower && interval.actual <= interval.upper);
+      assert.ok(Number.isFinite(interval.intervalScore));
+      assert.ok(interval.calibrationCount >= 20);
+    }
+  }
+});
+
+test("forecast interval calibration abstains when a horizon has fewer than 20 training residuals", () => {
+  const rows = Array.from({ length: 40 }, (_, index) => [
+    String(index * 2 + (index % 4)),
+    new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+  ]);
+  const result = runMlTask(makeDataset(["value", "date"], rows), {
+    mode: "forecast",
+    targetColumn: "value",
+    timeColumn: "date",
+    forecastHorizon: 5,
+  });
+  const naive = result.methods.find((method) => method.name === "Naive (last value)");
+  assert.equal(naive.intervalMetrics.find((item) => item.horizon === 1).status, "available");
+  assert.equal(naive.intervalMetrics.find((item) => item.horizon === 3).status, "available");
+  assert.equal(naive.intervalMetrics.find((item) => item.horizon === 5).status, "insufficient-calibration");
+  assert.equal(naive.intervalMetrics.find((item) => item.horizon === 5).calibrationCount, 18);
+  assert.equal(naive.intervalMetrics.find((item) => item.horizon === 5).empiricalCoverage, null);
+  assert.ok(result.warnings.some((item) => item.includes("fewer than 20 training-only calibration residuals")));
+  assert.ok(!naive.intervalPredictions.some((item) => item.horizon === 5));
+});
+
+test("holdout outcomes cannot change historical residual calibration bands at the first forecast origin", () => {
+  const rows = Array.from({ length: 80 }, (_, index) => [
+    String(10 + index * 1.2 + (index % 6) * 2),
+    new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+  ]);
+  const original = makeDataset(["value", "date"], rows);
+  const shiftedRows = rows.map((row, index) =>
+    index >= 64 ? [String(Number(row[0]) + 1000), row[1]] : row
+  );
+  const shifted = makeDataset(["value", "date"], shiftedRows);
+  const options = {
+    mode: "forecast",
+    targetColumn: "value",
+    timeColumn: "date",
+    forecastHorizon: 3,
+  };
+  const first = runMlTask(original, options);
+  const second = runMlTask(shifted, options);
+  for (const name of ["Naive (last value)", "Moving average (last 5)", "Drift (linear trend)"]) {
+    const left = first.methods.find((method) => method.name === name);
+    const right = second.methods.find((method) => method.name === name);
+    assert.equal(left.intervalMetrics[0].calibrationCount, right.intervalMetrics[0].calibrationCount);
+    assert.equal(left.intervalMetrics[0].averageWidth, right.intervalMetrics[0].averageWidth);
+    const leftFirst = left.intervalPredictions.find((item) => item.rowIndex === 64 && item.horizon === 1);
+    const rightFirst = right.intervalPredictions.find((item) => item.rowIndex === 64 && item.horizon === 1);
+    assert.equal(leftFirst.lower, rightFirst.lower);
+    assert.equal(leftFirst.upper, rightFirst.upper);
+  }
+});
+
 test("forecast horizon rejects non-integer and out-of-range values", () => {
   const rows = Array.from({ length: 30 }, (_, index) => [
     String(index + 1),
