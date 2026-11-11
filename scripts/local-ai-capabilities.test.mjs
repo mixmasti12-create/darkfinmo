@@ -21,6 +21,7 @@ test("reports portable browser capabilities without a GPU or storage estimate", 
   assert.equal(result.wasmSupport, true);
   assert.equal(result.workerSupport, true);
   assert.equal(result.webGpuReadiness, "not-supported");
+  assert.equal(result.webGpuShaderF16Support, null);
   assert.equal(result.indexedDbSupport, true);
   assert.equal(result.cacheStorageSupport, true);
   assert.equal(result.storageEstimateAvailable, false);
@@ -35,12 +36,13 @@ test("probes WebGPU only through the supplied adapter and releases the test devi
     gpu: {
       requestAdapter: async (options) => {
         adapterOptions = options;
-        return { requestDevice: async () => ({ destroy: () => { destroyed = true; } }) };
+        return { features: { has: (feature) => feature === "shader-f16" }, requestDevice: async () => ({ destroy: () => { destroyed = true; } }) };
       }
     }
   }));
   assert.deepEqual(adapterOptions, { powerPreference: "low-power" });
   assert.equal(result.webGpuReadiness, "available");
+  assert.equal(result.webGpuShaderF16Support, true);
   assert.equal(destroyed, true);
 });
 
@@ -49,6 +51,7 @@ test("reports an unavailable adapter without claiming WebGPU readiness", async (
     gpu: { requestAdapter: async () => null }
   }));
   assert.equal(result.webGpuReadiness, "adapter-unavailable");
+  assert.equal(result.webGpuShaderF16Support, null);
 });
 
 test("reports device creation failures and catches GPU exceptions", async () => {
@@ -97,4 +100,17 @@ test("formats origin storage estimates without rounding them into device RAM", (
   assert.equal(formatStorageBytes(512), "512 B");
   assert.equal(formatStorageBytes(1024), "1.0 KiB");
   assert.equal(formatStorageBytes(1.5 * 1024 * 1024), "1.5 MiB");
+});
+
+test("reports WebGPU without shader-f16 so the smaller GPU quantization is not offered", async () => {
+  const result = await inspectLocalAiCapabilities(environment({
+    gpu: {
+      requestAdapter: async () => ({
+        features: { has: () => false },
+        requestDevice: async () => ({ destroy: () => {} })
+      })
+    }
+  }));
+  assert.equal(result.webGpuReadiness, "available");
+  assert.equal(result.webGpuShaderF16Support, false);
 });
