@@ -104,6 +104,15 @@ try {
   assert.ok(multiHorizonExperiment.result.bestByMaeByHorizon.length >= 2);
   assert.ok(multiHorizonExperiment.result.methods.every((method) => method.horizonMetrics.length >= 2));
 
+  const forecastTables = page.locator("#page-ml-workbench .ml-table-wrap");
+  assert.ok(await forecastTables.count() >= 3);
+  for (let index = 0; index < await forecastTables.count(); index += 1) {
+    const tableRegion = forecastTables.nth(index);
+    assert.equal(await tableRegion.getAttribute("tabindex"), "0");
+    assert.equal(await tableRegion.getAttribute("role"), "region");
+    assert.ok((await tableRegion.getAttribute("aria-label"))?.length > 0);
+  }
+
   const forecastAccessibility = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
