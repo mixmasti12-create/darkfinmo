@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { getActiveDataset, subscribeToDatasetSession } from "./dataset-session";
 import { getExperimentHistory, subscribeToExperimentSession } from "./experiment-session";
 import { generateScientistReport, scientistReportToMarkdown } from "./scientist-engine.js";
+import { formatStorageBytes, inspectLocalAiCapabilities } from "./local-ai-capabilities";
+import type { LocalAiCapabilities } from "./local-ai-capabilities";
 import type { AnalysisResult } from "./data-studio.types";
 import type { ScientistExperimentSummary, ScientistReport } from "./scientist-lab.types";
 import "./scientist-lab.css";
@@ -42,6 +44,9 @@ export function ScientistLab() {
   const [report, setReport] = useState<ScientistReport | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Import a dataset in Data Studio to begin.");
+  const [runtimeCapabilities, setRuntimeCapabilities] = useState<LocalAiCapabilities | null>(null);
+  const [runtimeChecking, setRuntimeChecking] = useState(false);
+  const [runtimeCheckError, setRuntimeCheckError] = useState("");
 
   useEffect(() => {
     const syncDataset = () => {
@@ -62,6 +67,20 @@ export function ScientistLab() {
       stopExperiments();
     };
   }, []);
+
+  async function checkLocalRuntime() {
+    if (runtimeChecking) return;
+    setRuntimeChecking(true);
+    setRuntimeCheckError("");
+    try {
+      const result = await inspectLocalAiCapabilities();
+      setRuntimeCapabilities(result);
+    } catch (caught) {
+      setRuntimeCheckError(caught instanceof Error ? caught.message : "The browser capability check could not be completed.");
+    } finally {
+      setRuntimeChecking(false);
+    }
+  }
 
   function generate() {
     if (!dataset) {
@@ -102,6 +121,48 @@ export function ScientistLab() {
       <div className="scientist-privacy" role="note">
         <strong>Important:</strong> Scientist Lab v1 uses transparent rules, not a generative AI model. It suggests hypotheses and follow-up tests; it does not confirm discoveries, infer causality, or run external experiments. Your data and experiment history stay in browser memory.
       </div>
+
+      <section className="card scientist-runtime" aria-labelledby="scientist-runtime-title">
+        <div className="cardhead">
+          <div>
+            <h2 id="scientist-runtime-title">Local AI runtime readiness</h2>
+            <p className="tiny muted">Check whether this browser exposes the building blocks for optional on-device inference.</p>
+          </div>
+          <span className="badge">No model downloaded</span>
+        </div>
+        <p className="scientist-runtime-disclosure">
+          This check does not download a model, send your dataset anywhere, or run AI inference. WebGPU is tested by requesting and immediately releasing a temporary device. A positive result is not a model-performance benchmark.
+        </p>
+        <div className="scientist-actions">
+          <button className="btn primary" type="button" onClick={() => void checkLocalRuntime()} disabled={runtimeChecking}>
+            {runtimeChecking ? "Checking device…" : runtimeCapabilities ? "Check again" : "Check device readiness"}
+          </button>
+          <span className="tiny muted">Runs only after you press the button.</span>
+        </div>
+        <p className="scientist-runtime-status" role="status" aria-live="polite">
+          {runtimeChecking ? "Checking browser capabilities…" : runtimeCapabilities ? "Device capability check completed. No model was downloaded or started." : "Not checked yet. No model is installed or running."}
+        </p>
+        {runtimeCheckError ? <div className="scientist-warning" role="alert">{runtimeCheckError}</div> : null}
+        {runtimeCapabilities ? (
+          <>
+            <div className="scientist-runtime-grid">
+              <div><span>Secure context</span><strong>{runtimeCapabilities.secureContext ? "Available" : "Not secure"}</strong></div>
+              <div><span>WebAssembly CPU path</span><strong>{runtimeCapabilities.wasmSupport ? "Available" : "Unavailable"}</strong></div>
+              <div><span>Web Worker support</span><strong>{runtimeCapabilities.workerSupport ? "Available" : "Unavailable"}</strong></div>
+              <div><span>WebGPU adapter + device</span><strong>{runtimeCapabilities.webGpuReadiness.replace(/-/g, " ")}</strong></div>
+              <div><span>IndexedDB model cache</span><strong>{runtimeCapabilities.indexedDbSupport ? "Available" : "Unavailable"}</strong></div>
+              <div><span>Cache Storage</span><strong>{runtimeCapabilities.cacheStorageSupport ? "Available" : "Unavailable"}</strong></div>
+              <div><span>Browser connection hint</span><strong>{runtimeCapabilities.connection}</strong></div>
+              <div><span>Origin storage estimate</span><strong>{runtimeCapabilities.storageEstimateAvailable ? formatStorageBytes(runtimeCapabilities.storageUsageBytes) + " used / " + formatStorageBytes(runtimeCapabilities.storageQuotaBytes) + " quota" : "Not reported"}</strong></div>
+            </div>
+            <p className="tiny muted">Checked {new Date(runtimeCapabilities.checkedAt).toLocaleString()}. Storage figures describe this website origin, not free device RAM or space reserved for a model. Browser caches may be cleared or evicted. The connection value is only the browser's online/offline hint.</p>
+          </>
+        ) : null}
+        <div className="scientist-runtime-plan">
+          <strong>Runtime decision</strong>
+          <p>Portable baseline: compact models through WebAssembly. Optional acceleration: WebGPU when available. Generative local chat is a separate opt-in download and is not enabled in this build. Data Studio, ML Workbench and deterministic Scientist Lab continue without a local LLM.</p>
+        </div>
+      </section>
 
       {!dataset ? (
         <section className="card scientist-empty">
