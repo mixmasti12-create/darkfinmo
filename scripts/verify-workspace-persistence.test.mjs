@@ -19,6 +19,8 @@ const mlWorkbench = await readFile(new URL("../src/ml-workbench.tsx", import.met
 const mainEntry = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
 const indexHtml = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const accountWatchlist = await readFile(new URL("../src/account-watchlist.tsx", import.meta.url), "utf8");
+const accountPanel = await readFile(new URL("../src/account-panel.tsx", import.meta.url), "utf8");
+const researchDesk = await readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8");
 
 test("workspace records are account-owned and restricted to supported record types", () => {
   assert.match(migration, /record_type IN \('dataset', 'experiment'\)/);
@@ -80,4 +82,15 @@ test("Portfolio Studio mounts account watchlist separately from browser-local wa
   assert.match(accountWatchlist, /Load account list/);
   assert.match(accountWatchlist, /Add to account/);
   assert.match(accountWatchlist, /Remove/);
+});
+
+test("sign-out clears account-only records from every workspace panel", () => {
+  assert.match(accountPanel, /darkfinmo:account-signed-out/);
+  for (const source of [dataStudio, mlWorkbench, researchDesk, accountWatchlist]) {
+    assert.match(source, /addEventListener\("darkfinmo:account-signed-out"/);
+  }
+  assert.match(dataStudio, /setSavedDatasets\(\[\]\)/);
+  assert.match(mlWorkbench, /setSavedExperiments\(\[\]\)/);
+  assert.match(researchDesk, /setSavedSources\(\[\]\)/);
+  assert.match(accountWatchlist, /setItems\(\[\]\)/);
 });
