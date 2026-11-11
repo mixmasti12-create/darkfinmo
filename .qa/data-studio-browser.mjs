@@ -101,8 +101,14 @@ try {
   assert.ok(multiHorizonPath);
   const multiHorizonExperiment = JSON.parse(await readFile(multiHorizonPath, "utf8"));
   assert.equal(multiHorizonExperiment.result.forecastHorizon, 3);
+  assert.equal(multiHorizonExperiment.result.nominalIntervalCoverage, 0.9);
+  assert.equal(multiHorizonExperiment.result.minimumIntervalCalibrationSamples, 20);
   assert.ok(multiHorizonExperiment.result.bestByMaeByHorizon.length >= 2);
   assert.ok(multiHorizonExperiment.result.methods.every((method) => method.horizonMetrics.length >= 2));
+  assert.ok(multiHorizonExperiment.result.methods.every((method) => method.intervalMetrics.length >= 2));
+  assert.ok(multiHorizonExperiment.result.methods.every((method) => method.intervalPredictions.length > 0));
+  assert.equal(await page.getByRole("heading", { name: "Historical residual ranges · nominal 90% target" }).count(), 1);
+  assert.equal(await page.getByRole("table", { name: "Forecast interval calibration quality table" }).count(), 1);
 
   const forecastTables = page.locator("#page-ml-workbench .ml-table-wrap");
   assert.ok(await forecastTables.count() >= 3);
