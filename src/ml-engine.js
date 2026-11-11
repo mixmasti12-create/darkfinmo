@@ -460,11 +460,19 @@ function forecastMetrics(actual, predicted, maseScale) {
 }
 
 export function runForecast(dataset, options) {
+  if (!dataset || !Array.isArray(dataset.rows) || !Array.isArray(dataset.headers)) {
+    throw new Error("Import a dataset in Data Studio before running a forecast.");
+  }
   const targetIndex = dataset.headers.indexOf(options.targetColumn);
   if (targetIndex < 0) throw new Error("Choose a numeric target column.");
   if (dataset.rowCount > ML_LIMITS.maxRows) throw new Error("ML Workbench v1 supports up to " + ML_LIMITS.maxRows.toLocaleString("en-IN") + " rows.");
   const timeIndex = options.timeColumn ? dataset.headers.indexOf(options.timeColumn) : -1;
   if (options.timeColumn && timeIndex < 0) throw new Error("Choose a time column that exists in the dataset.");
+
+  const forecastHorizon = options.forecastHorizon ?? 1;
+  if (!Number.isInteger(forecastHorizon) || forecastHorizon < 1 || forecastHorizon > 10) {
+    throw new Error("Forecast horizon must be a whole number from 1 to 10 observations.");
+  }
 
   const series = [];
   let excludedTargetRows = 0;
@@ -493,42 +501,111 @@ export function runForecast(dataset, options) {
   const training = series.slice(0, splitAt).map((item) => item.value);
   const scale = mean(training.slice(1).map((value, index) => Math.abs(value - training[index])));
   const predictions = [];
-  for (let index = splitAt; index < series.length; index += 1) {
-    const history = series.slice(0, index).map((item) => item.value);
+  let originCount = 0;
+
+  // Origins advance by a full horizon. Actual values inside a forecast window
+  // are not added to history until the next origin, preventing within-window leakage.
+  for (let offset = 0; offset < series.length - splitAt; offset += forecastHorizon) {
+    const originIndex = splitAt + offset;
+    const history = series.slice(0, originIndex).map((item) => item.value);
+    if (!history.length) continue;
     const last = history[history.length - 1];
-    const movingWindow = history.slice(-5);
-    const movingAverage = mean(movingWindow);
-    const drift = history.length > 1 ? last + (last - history[0]) / (history.length - 1) : last;
-    predictions.push({
-      rowIndex: series[index].rowIndex,
-      historyEndRowIndex: series[index - 1].rowIndex,
-      actual: series[index].value,
-      naive: last,
-      movingAverage,
-      drift,
-    });
+    const movingAverage = mean(history.slice(-5));
+    const driftPerStep = history.length > 1
+      ? (last - history[0]) / (history.length - 1)
+      : 0;
+    const originRowIndex = series[originIndex - 1].rowIndex;
+    originCount += 1;
+
+    for (let horizon = 1; horizon <= forecastHorizon; horizon += 1) {
+      const targetPosition = originIndex + horizon - 1;
+      if (targetPosition >= series.length) break;
+      const target = series[targetPosition];
+      predictions.push({
+        rowIndex: target.rowIndex,
+        originRowIndex,
+        historyEndRowIndex: originRowIndex,
+        horizon,
+        actual: target.value,
+        naive: last,
+        movingAverage,
+        drift: last + driftPerStep * horizon,
+      });
+    }
   }
 
+  if (!predictions.length) throw new Error("The selected holdout does not contain a complete forecast window.");
+
   const actual = predictions.map((item) => item.actual);
-  const methods = [
-    { name: "Naive (last value)", metrics: forecastMetrics(actual, predictions.map((item) => item.naive), scale), predictions },
-    { name: "Moving average (last 5)", metrics: forecastMetrics(actual, predictions.map((item) => item.movingAverage), scale), predictions },
-    { name: "Drift (linear trend)", metrics: forecastMetrics(actual, predictions.map((item) => item.drift), scale), predictions },
+  const horizonValues = [...new Set(predictions.map((item) => item.horizon))].sort((left, right) => left - right);
+  const methodDefinitions = [
+    { name: "Naive (last value)", key: "naive" },
+    { name: "Moving average (last 5)", key: "movingAverage" },
+    { name: "Drift (linear trend)", key: "drift" },
   ];
+  const methods = methodDefinitions.map((definition) => {
+    const values = predictions.map((item) => item[definition.key]);
+    return {
+      name: definition.name,
+      metrics: forecastMetrics(actual, values, scale),
+      horizonMetrics: horizonValues.map((horizon) => {
+        const window = predictions.filter((item) => item.horizon === horizon);
+        const windowActual = window.map((item) => item.actual);
+        const windowValues = window.map((item) => item[definition.key]);
+        return {
+          horizon,
+          forecastCount: window.length,
+          metrics: forecastMetrics(windowActual, windowValues, scale),
+        };
+      }),
+      predictions,
+    };
+  });
   const bestByMae = [...methods].sort((left, right) => left.metrics.mae - right.metrics.mae)[0].name;
+  const bestByMaeByHorizon = horizonValues.map((horizon) => {
+    const ranked = methods
+      .map((method) => ({
+        method: method.name,
+        metric: method.horizonMetrics.find((item) => item.horizon === horizon),
+      }))
+      .filter((item) => item.metric !== undefined)
+      .sort((left, right) => left.metric.metrics.mae - right.metric.metrics.mae);
+    return {
+      horizon,
+      method: ranked[0].method,
+      mae: ranked[0].metric.metrics.mae,
+      forecastCount: ranked[0].metric.forecastCount,
+    };
+  });
+
+  const testCount = series.length - splitAt;
+  const remainder = testCount % forecastHorizon;
   const warnings = [
-    "One-step rolling-origin evaluation: each prediction uses only prior observations; a settled test value becomes history for the next one-step prediction.",
-    "This is not a multi-step forecast. Future performance may differ when actual observations are not available between forecast steps.",
+    "Fixed-horizon rolling-origin backtest: all forecasts from an origin use the same history; actual values inside that forecast window are not fed back until the next origin.",
+    "Origins advance by the selected horizon. The test period is evaluated in non-overlapping windows, with actual observations from each completed window available to the next origin.",
+    "Horizon-specific metrics use only origins where that forecast step had an observed target. These errors are related across time and are not independent samples.",
   ];
+  if (originCount < 3) {
+    warnings.push("Only " + originCount + " forecast origin(s) were available. Horizon-specific error estimates are unstable; collect a longer test period before comparing methods confidently.");
+  }
+  if (remainder > 0) {
+    warnings.push("The final forecast window is partial (" + remainder + " of " + forecastHorizon + " steps). Its available horizons have fewer origins.");
+  }
   if (series.length < 100) warnings.push("Small dataset: treat forecast metrics as exploratory.");
   if (timeIndex < 0) warnings.push("No time column was selected; the CSV row order is assumed to be chronological.");
+  if (forecastHorizon > 1) {
+    warnings.push("This multi-step evaluation does not update predictions with actual values inside a window. Errors can grow with horizon; use the per-horizon metrics rather than the pooled score alone.");
+  }
 
   return {
     task: "forecast",
     methods,
     bestByMae,
+    bestByMaeByHorizon,
+    forecastHorizon,
+    originCount,
     split: {
-      method: "rolling-origin-one-step",
+      method: "rolling-origin-fixed-horizon",
       trainCount: splitAt,
       testCount: predictions.length,
       excludedTargetRows,
@@ -540,12 +617,15 @@ export function runForecast(dataset, options) {
       targetColumn: options.targetColumn,
       timeColumn: options.timeColumn ?? null,
       testFraction,
-      evaluation: "one-step rolling-origin",
+      evaluation: "fixed-horizon rolling-origin",
+      forecastHorizon,
+      originStepSize: forecastHorizon,
+      origins: originCount,
+      windowOverlap: false,
       movingAverageWindow: 5,
     },
   };
 }
-
 export function runMlTask(dataset, options) {
   if (!dataset || !Array.isArray(dataset.rows) || !Array.isArray(dataset.headers)) throw new Error("Import a dataset in Data Studio before running a model.");
   if (!options || !options.mode) throw new Error("Choose a model task.");
