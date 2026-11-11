@@ -111,7 +111,7 @@ export function createDarkFinmoServer(options = {}) {
         res.writeHead(200, {
           ...SECURITY_HEADERS,
           'Content-Type': contentType,
-          'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
+          'Content-Security-Policy': "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
         });
         res.end(asset);
         return;
