@@ -108,7 +108,7 @@ try {
   assert.ok(multiHorizonExperiment.result.methods.every((method) => method.intervalMetrics.length >= 2));
   assert.ok(multiHorizonExperiment.result.methods.every((method) => method.intervalPredictions.length > 0));
   assert.equal(await page.getByRole("heading", { name: "Historical residual ranges · nominal 90% target" }).count(), 1);
-  assert.equal(await page.getByRole("table", { name: "Forecast interval calibration quality table" }).count(), 1);
+  assert.equal(await page.getByRole("region", { name: "Forecast interval calibration quality table" }).count(), 1);
 
   const forecastTables = page.locator("#page-ml-workbench .ml-table-wrap");
   assert.ok(await forecastTables.count() >= 3);
