@@ -83,7 +83,6 @@ Before syncing this blueprint, Render must be authorized to clone the private Gi
 No Neon migrations, authentication activation, provider permission flags, model downloads, workers, real trades, or paper trades are enabled by this deployment configuration. Market-data rights and the real forecasting/authentication/persistence release gates remain separate work.
 
 FinPilot AI production remains attached to its own original GitHub repository and `main`; no DarkFinMo source is deployed to it.
-FinPilot AI production remains attached to its own original GitHub repository and `main`; no DarkFinmo source is deployed to it.
 
 ## Browser CSV import
 
