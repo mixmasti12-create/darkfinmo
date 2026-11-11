@@ -152,6 +152,26 @@ test("valid one-step and fixed-horizon rolling-origin forecasts are not flagged 
   }
 });
 
+test("legacy one-step forecast records without horizon metrics remain reviewable", () => {
+  const experiment = regressionExperiment();
+  experiment.result = {
+    task: "forecast",
+    methods: [
+      { name: "Naive (last value)", metrics: { mae: 4, rmse: 5, mase: 1.2 }, predictions: [] },
+      { name: "Drift (linear trend)", metrics: { mae: 3, rmse: 4, mase: 0.9 }, predictions: [] }
+    ],
+    bestByMae: "Drift (linear trend)",
+    split: { method: "rolling-origin-one-step", trainCount: 30, testCount: 10, excludedTargetRows: 0 },
+    warnings: [],
+    config: { targetColumn: "revenue" }
+  };
+  const run = runScientistCouncil(sampleAnalysis(), [experiment], "Review a legacy forecast");
+  const evaluator = run.agents.find((agent) => agent.id === "ml-evaluator");
+  assert.notEqual(evaluator.status, "blocked");
+  assert.ok(run.report.experiments[0].metrics.some((item) => item.scope === "all horizons pooled"));
+  assert.ok(!run.report.experiments[0].metrics.some((item) => String(item.scope).startsWith("horizon ")));
+});
+
 test("forecast with non-chronological split is critically flagged", () => {
   const experiment = regressionExperiment();
   experiment.result = {
