@@ -9,6 +9,7 @@ on:
       - feat/phase6-research-desk
       - feat/phase7-local-ai-runtime
       - feat/phase7b-model-registry
+      - feat/phase8-scientist-council
     paths:
       - "src/**"
       - "index.html"
