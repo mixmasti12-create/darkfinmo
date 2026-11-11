@@ -17,10 +17,19 @@ const idSet = new Set([...ids, ...navigationIds, ...searchIds]);
 const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
 for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element referenced by selector: #" + id);
 
-const requiredPages = ["overview", "analysis", "markets", "council", "paper", "learning", "portfolio", "research", "risk", "settings"];
+const requiredPages = ["data-studio", "ml-workbench", "scientist-lab", "overview", "analysis", "markets", "council", "paper", "learning", "portfolio", "research", "risk", "settings"];
 assert.ok(html.includes('<aside class="side" id="sidebar"></aside>'), "React navigation has a stable mount point");
 assert.ok(html.includes('src="/src/main.tsx"'), "Vite entry point is wired");
 assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
+assert.ok(html.includes('<section class="page active" id="page-data-studio">'), "Data Studio is the default landing page");
+assert.ok(!html.includes('<section class="page active" id="page-overview">'), "Fictional finance overview is not the default landing page");
+assert.ok(match[1].includes('const state={page:"data-studio",'), "Legacy route state starts on Data Studio");
+assert.ok(navigationSource.includes('useState<PageId>("data-studio")'), "React navigation starts on Data Studio");
+assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "overview"'), "Primary data-science tools appear before the finance overview");
+const breadcrumbSourceForLanding = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
+for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"]]) {
+  assert.ok(breadcrumbSourceForLanding.includes('"' + page + '": "' + label + '"'), "Breadcrumb is defined for " + label);
+}
 for (const page of requiredPages) {
   assert.ok(html.includes('id="page-' + page + '"'), "Missing page: " + page);
   assert.ok(navigationSource.includes('page: "' + page + '"'), "Missing React navigation item: " + page);
@@ -68,7 +77,7 @@ assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mou
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
 assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
-for (const phrase of ["DEMO DATA", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
+for (const phrase of ["FINANCE FEEDS OFFLINE", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
 assert.ok(html.includes('value="DARKFINMO-DEMO"'), "INR demo instrument is present");
