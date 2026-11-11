@@ -161,6 +161,7 @@ try {
   assert.equal(reproducibilityBundle.integrity.rawDatasetIncluded, false);
   assert.equal(reproducibilityBundle.integrity.predictionRowsIncluded, false);
   assert.equal("rows" in reproducibilityBundle.dataset, false);
+  assert.equal(reproducibilityBundle.dataset.rowCount, 20);
   assert.ok(/^[a-f0-9]{64}$/.test(reproducibilityBundle.dataset.fingerprint));
   assert.ok(/^[a-f0-9]{64}$/.test(reproducibilityBundle.integrity.bundleFingerprint));
   assert.ok(reproducibilityBundle.provenance.entities.some((entity) => entity.type === "ScientistCouncilRun"));
