@@ -33,7 +33,7 @@ function summarizeExperiment(record) {
           rmse: method.metrics.rmse,
           mase: method.metrics.mase,
         },
-        ...method.horizonMetrics.map((item) => ({
+        ...(Array.isArray(method.horizonMetrics) ? method.horizonMetrics : []).map((item) => ({
           method: method.name,
           scope: "horizon " + item.horizon,
           forecastCount: item.forecastCount,
