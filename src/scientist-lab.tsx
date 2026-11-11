@@ -1,12 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getActiveDataset, subscribeToDatasetSession } from "./dataset-session";
 import { getExperimentHistory, subscribeToExperimentSession } from "./experiment-session";
 import { generateScientistReport, scientistReportToMarkdown } from "./scientist-engine.js";
 import { formatStorageBytes, inspectLocalAiCapabilities } from "./local-ai-capabilities";
 import type { LocalAiCapabilities } from "./local-ai-capabilities";
+import type { LocalAiCommand, LocalAiEvent, LocalModelBackend } from "./local-ai-engine";
 import type { AnalysisResult } from "./data-studio.types";
 import type { ScientistExperimentSummary, ScientistReport } from "./scientist-lab.types";
 import "./scientist-lab.css";
+
+type LocalModelStatus = "not-loaded" | "loading" | "ready" | "generating" | "unloading" | "clearing" | "interrupted" | "error";
+type LocalModelProgress = { status: string; file: string | null; progress: number | null; loaded: number | null; total: number | null };
 
 function safeName(value: string) {
   return value.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "dataset";
@@ -47,6 +51,16 @@ export function ScientistLab() {
   const [runtimeCapabilities, setRuntimeCapabilities] = useState<LocalAiCapabilities | null>(null);
   const [runtimeChecking, setRuntimeChecking] = useState(false);
   const [runtimeCheckError, setRuntimeCheckError] = useState("");
+  const [localModelStatus, setLocalModelStatus] = useState<LocalModelStatus>("not-loaded");
+  const [localModelBackend, setLocalModelBackend] = useState<LocalModelBackend>("wasm");
+  const [localModelMessage, setLocalModelMessage] = useState("No model downloaded. Your browser has not requested model files.");
+  const [localModelError, setLocalModelError] = useState("");
+  const [localModelProgress, setLocalModelProgress] = useState<LocalModelProgress | null>(null);
+  const [localModelPrompt, setLocalModelPrompt] = useState("");
+  const [localModelOutput, setLocalModelOutput] = useState("");
+  const localModelWorkerRef = useRef<Worker | null>(null);
+  const localModelRequestRef = useRef(0);
+  const localModelActionRef = useRef<"load" | "generate" | "unload" | "clear-cache" | null>(null);
 
   useEffect(() => {
     const syncDataset = () => {
@@ -67,6 +81,156 @@ export function ScientistLab() {
       stopExperiments();
     };
   }, []);
+
+  useEffect(() => () => {
+    localModelWorkerRef.current?.terminate();
+    localModelWorkerRef.current = null;
+  }, []);
+
+  function nextLocalModelRequestId() {
+    localModelRequestRef.current += 1;
+    return "local-model-" + localModelRequestRef.current;
+  }
+
+  function getLocalModelWorker() {
+    if (localModelWorkerRef.current) return localModelWorkerRef.current;
+    const worker = new Worker(new URL("./local-ai.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (event: MessageEvent<LocalAiEvent>) => {
+      const message = event.data;
+      switch (message.type) {
+        case "progress":
+          setLocalModelProgress(message.progress);
+          setLocalModelMessage(message.progress.file
+            ? "Loading " + message.progress.file
+            : "Preparing model files and runtime…");
+          break;
+        case "loaded":
+          localModelActionRef.current = null;
+          setLocalModelStatus("ready");
+          setLocalModelBackend(message.backend);
+          setLocalModelProgress(null);
+          setLocalModelMessage("Model loaded in the browser Worker. Prompts stay on this device.");
+          break;
+        case "generated":
+          localModelActionRef.current = null;
+          setLocalModelStatus("ready");
+          setLocalModelOutput(message.text);
+          setLocalModelMessage("Draft generated locally. It has not been checked against scientific sources or calculations.");
+          break;
+        case "unloaded":
+          localModelActionRef.current = null;
+          setLocalModelStatus("not-loaded");
+          setLocalModelProgress(null);
+          setLocalModelOutput("");
+          setLocalModelMessage("Model unloaded from memory. Cached files remain on this device.");
+          break;
+        case "cache-cleared":
+          localModelActionRef.current = null;
+          setLocalModelStatus("not-loaded");
+          setLocalModelProgress(null);
+          setLocalModelOutput("");
+          setLocalModelMessage("DarkFinMo's dedicated model cache was cleared.");
+          break;
+        case "error": {
+          const action = localModelActionRef.current;
+          localModelActionRef.current = null;
+          setLocalModelStatus(action === "generate" || action === "unload" ? "ready" : "error");
+          setLocalModelError(message.message);
+          setLocalModelMessage("The local model operation did not complete.");
+          break;
+        }
+      }
+    };
+    worker.onerror = () => {
+      localModelActionRef.current = null;
+      setLocalModelStatus("error");
+      setLocalModelError("The browser model worker stopped unexpectedly. Retry or stop the worker and reload the page.");
+      setLocalModelMessage("Local inference is unavailable.");
+      setLocalModelProgress(null);
+    };
+    localModelWorkerRef.current = worker;
+    return worker;
+  }
+
+  function loadLocalModel() {
+    if (!runtimeCapabilities) {
+      setLocalModelError("Run the device readiness check before loading a model.");
+      return;
+    }
+    if (!runtimeCapabilities.secureContext || !runtimeCapabilities.workerSupport
+      || !runtimeCapabilities.wasmSupport || !runtimeCapabilities.cacheStorageSupport) {
+      setLocalModelError("This browser is missing a secure context, Web Worker, WebAssembly or Cache Storage. The model cannot be loaded here.");
+      return;
+    }
+    if (localModelBackend === "webgpu" && (
+      runtimeCapabilities.webGpuReadiness !== "available" || runtimeCapabilities.webGpuShaderF16Support !== true
+    )) {
+      setLocalModelError("This device has not confirmed WebGPU shader-f16 support. Choose the WebAssembly CPU backend.");
+      return;
+    }
+    setLocalModelError("");
+    setLocalModelOutput("");
+    setLocalModelProgress(null);
+    setLocalModelStatus("loading");
+    setLocalModelMessage("Starting an explicit model download/load. The model is not bundled with DarkFinMo.");
+    localModelActionRef.current = "load";
+    const command: LocalAiCommand = {
+      type: "load",
+      requestId: nextLocalModelRequestId(),
+      backend: localModelBackend
+    };
+    getLocalModelWorker().postMessage(command);
+  }
+
+  function generateLocalDraft() {
+    if (localModelStatus !== "ready" || !localModelWorkerRef.current) return;
+    const prompt = localModelPrompt.trim();
+    if (prompt.length < 2 || prompt.length > 4000) {
+      setLocalModelError("Enter a prompt from 2 to 4,000 characters.");
+      return;
+    }
+    setLocalModelError("");
+    setLocalModelOutput("");
+    setLocalModelStatus("generating");
+    setLocalModelMessage("Generating a draft in the local browser Worker…");
+    localModelActionRef.current = "generate";
+    const command: LocalAiCommand = { type: "generate", requestId: nextLocalModelRequestId(), prompt };
+    localModelWorkerRef.current.postMessage(command);
+  }
+
+  function unloadLocalModel() {
+    if (localModelStatus !== "ready" || !localModelWorkerRef.current) return;
+    setLocalModelError("");
+    setLocalModelStatus("unloading");
+    localModelMessageReset("Unloading model from active memory…");
+    localModelActionRef.current = "unload";
+    const command: LocalAiCommand = { type: "unload", requestId: nextLocalModelRequestId() };
+    localModelWorkerRef.current.postMessage(command);
+  }
+
+  function clearLocalModelCache() {
+    if (["loading", "ready", "generating", "unloading", "clearing"].includes(localModelStatus)) return;
+    setLocalModelError("");
+    setLocalModelStatus("clearing");
+    localModelMessageReset("Deleting the dedicated DarkFinMo model cache…");
+    localModelActionRef.current = "clear-cache";
+    const command: LocalAiCommand = { type: "clear-cache", requestId: nextLocalModelRequestId() };
+    getLocalModelWorker().postMessage(command);
+  }
+
+  function stopLocalModelWorker() {
+    localModelWorkerRef.current?.terminate();
+    localModelWorkerRef.current = null;
+    localModelActionRef.current = null;
+    setLocalModelStatus("interrupted");
+    setLocalModelProgress(null);
+    setLocalModelError("");
+    setLocalModelMessage("Worker stopped. Completed cache files may remain; use Clear model cache to remove them.");
+  }
+
+  function localModelMessageReset(message: string) {
+    setLocalModelMessage(message);
+  }
 
   async function checkLocalRuntime() {
     if (runtimeChecking) return;
@@ -162,6 +326,117 @@ export function ScientistLab() {
           <strong>Runtime decision</strong>
           <p>Portable baseline: compact models through WebAssembly. Optional acceleration: WebGPU when available. Generative local chat is a separate opt-in download and is not enabled in this build. Data Studio, ML Workbench and deterministic Scientist Lab continue without a local LLM.</p>
         </div>
+      </section>
+
+      <section className="card local-model-manager" aria-labelledby="local-model-manager-title">
+        <div className="cardhead">
+          <div>
+            <h2 id="local-model-manager-title">Optional local model draft assistant</h2>
+            <p className="tiny muted">SmolLM2 360M Instruct · Transformers.js · ONNX Runtime Web</p>
+          </div>
+          <span className="badge">Opt-in · on device</span>
+        </div>
+        <div className="local-model-disclosure" role="note">
+          This is a small English drafting model, not a verified scientist. It can make mistakes and invent explanations. It has no tools, no source verification and no access to your imported CSV. A prompt is sent only to the local browser Worker after you press Generate; model weights are fetched from Hugging Face only after you press Download and load.
+        </div>
+        <div className="local-model-meta">
+          <div><span>Model</span><strong>onnx-community/SmolLM2-360M-Instruct-ONNX</strong></div>
+          <div><span>Model revision</span><strong>fe7c7db</strong></div>
+          <div><span>Upstream licence</span><strong>Apache-2.0</strong></div>
+          <div><span>Execution</span><strong>Browser Worker · no remote inference API</strong></div>
+        </div>
+        <p className="tiny muted">
+          <a href="https://huggingface.co/onnx-community/SmolLM2-360M-Instruct-ONNX" target="_blank" rel="noopener noreferrer">Model repository</a>
+          {" · "}
+          <a href="https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct" target="_blank" rel="noopener noreferrer">Upstream model card and licence</a>
+        </p>
+        <div className="local-model-controls">
+          <label className="scientist-question">
+            Inference backend
+            <select
+              value={localModelBackend}
+              onChange={(event) => setLocalModelBackend(event.currentTarget.value as LocalModelBackend)}
+              disabled={["loading", "ready", "generating", "unloading", "clearing"].includes(localModelStatus)}
+            >
+              <option value="wasm">CPU / WebAssembly · about 386 MB model weights</option>
+              <option
+                value="webgpu"
+                disabled={!runtimeCapabilities || runtimeCapabilities.webGpuReadiness !== "available" || runtimeCapabilities.webGpuShaderF16Support !== true}
+              >
+                WebGPU q4f16 · about 272 MB model weights
+              </option>
+            </select>
+          </label>
+          <div className="local-model-action-row">
+            <button
+              className="btn primary"
+              type="button"
+              onClick={loadLocalModel}
+              disabled={["loading", "ready", "generating", "unloading", "clearing"].includes(localModelStatus)}
+            >
+              {localModelStatus === "loading"
+                ? "Loading model…"
+                : localModelBackend === "webgpu"
+                  ? "Download and load local model (~272 MB)"
+                  : "Download and load local model (~386 MB)"}
+            </button>
+            {localModelStatus === "loading" || localModelStatus === "generating" ? (
+              <button className="btn" type="button" onClick={stopLocalModelWorker}>Stop worker</button>
+            ) : null}
+            {localModelStatus === "ready" ? (
+              <button className="btn" type="button" onClick={unloadLocalModel}>Unload model</button>
+            ) : null}
+            <button
+              className="btn ghost"
+              type="button"
+              onClick={clearLocalModelCache}
+              disabled={["loading", "ready", "generating", "unloading", "clearing"].includes(localModelStatus)}
+            >
+              {localModelStatus === "clearing" ? "Clearing cache…" : "Clear model cache"}
+            </button>
+          </div>
+        </div>
+        <p className="local-model-status" role="status" aria-live="polite">{localModelMessage}</p>
+        {localModelProgress ? (
+          <div className="local-model-progress">
+            <div className="local-model-progress-head">
+              <span>{localModelProgress.file || "Model/runtime file"}</span>
+              <strong>{localModelProgress.progress === null ? localModelProgress.status : Math.round(localModelProgress.progress) + "%"}</strong>
+            </div>
+            {localModelProgress.progress !== null ? <progress max={100} value={localModelProgress.progress} aria-label="Local model file download progress" /> : null}
+            {localModelProgress.loaded !== null && localModelProgress.total !== null ? (
+              <p className="tiny muted">{formatStorageBytes(localModelProgress.loaded)} of {formatStorageBytes(localModelProgress.total)} for this file</p>
+            ) : null}
+          </div>
+        ) : null}
+        {localModelError ? <div className="scientist-warning" role="alert">{localModelError}</div> : null}
+        <label className="scientist-question">
+          Local model prompt
+          <textarea
+            rows={3}
+            maxLength={4000}
+            value={localModelPrompt}
+            onChange={(event) => setLocalModelPrompt(event.currentTarget.value)}
+            placeholder="Ask for a draft research outline, protocol checklist or explanation. Do not paste secrets."
+            disabled={localModelStatus !== "ready"}
+          />
+        </label>
+        <div className="local-model-action-row">
+          <button className="btn primary" type="button" onClick={generateLocalDraft} disabled={localModelStatus !== "ready" || localModelPrompt.trim().length < 2}>
+            Generate local draft
+          </button>
+          <span className="tiny muted">Maximum 4,000 prompt characters · 192 generated tokens · English-focused.</span>
+        </div>
+        {localModelOutput ? (
+          <section className="local-model-output" aria-labelledby="local-model-output-title">
+            <div className="cardhead"><h3 id="local-model-output-title">Unverified local draft</h3><span className="badge">Not evidence</span></div>
+            <pre>{localModelOutput}</pre>
+            <p className="tiny muted">Do not treat this output as a measurement, citation, scientific discovery, market forecast or investment recommendation. Verify all claims independently.</p>
+          </section>
+        ) : null}
+        <p className="tiny muted">
+          Weight-file sizes are approximate; tokenizer/config/runtime files and inference memory require extra storage. Browser storage is best-effort and may be evicted. An offline reload works only while all required files remain cached.
+        </p>
       </section>
 
       {!dataset ? (
