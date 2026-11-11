@@ -93,6 +93,31 @@ try {
   await page.getByText("Fixed-horizon rolling-origin predictions", { exact: true }).waitFor();
   assert.equal(await page.getByLabel("Forecast horizon").inputValue(), "3");
 
+  const [multiHorizonDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export experiment JSON" }).click(),
+  ]);
+  const multiHorizonPath = await multiHorizonDownload.path();
+  assert.ok(multiHorizonPath);
+  const multiHorizonExperiment = JSON.parse(await readFile(multiHorizonPath, "utf8"));
+  assert.equal(multiHorizonExperiment.result.forecastHorizon, 3);
+  assert.ok(multiHorizonExperiment.result.bestByMaeByHorizon.length >= 2);
+  assert.ok(multiHorizonExperiment.result.methods.every((method) => method.horizonMetrics.length >= 2));
+
+  const forecastAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    forecastAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "Multi-horizon ML Workbench should have no WCAG 2.1 AA axe violations",
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const forecastOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(forecastOverflow <= 2, "Multi-horizon ML Workbench should not cause page-level horizontal overflow");
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   await page.getByLabel("Task").selectOption("forecast");
   await page.getByLabel("Target column").selectOption("revenue");
   await page.getByLabel("Forecast horizon").selectOption("1");
