@@ -16,6 +16,9 @@ const baseMigration = await readFile(
 );
 const dataStudio = await readFile(new URL("../src/data-studio.tsx", import.meta.url), "utf8");
 const mlWorkbench = await readFile(new URL("../src/ml-workbench.tsx", import.meta.url), "utf8");
+const mainEntry = await readFile(new URL("../src/main.tsx", import.meta.url), "utf8");
+const indexHtml = await readFile(new URL("../index.html", import.meta.url), "utf8");
+const accountWatchlist = await readFile(new URL("../src/account-watchlist.tsx", import.meta.url), "utf8");
 
 test("workspace records are account-owned and restricted to supported record types", () => {
   assert.match(migration, /record_type IN \('dataset', 'experiment'\)/);
@@ -57,4 +60,24 @@ test("experiment persistence stores metrics and omits row-level predictions", ()
   const summary = mlWorkbench.slice(mlWorkbench.indexOf("function summarizeResult"), mlWorkbench.indexOf("function summaryLabel"));
   assert.doesNotMatch(summary, /predictions\s*:/);
   assert.doesNotMatch(summary, /intervalPredictions\s*:/);
+});
+
+test("account watchlist uses authenticated row-level storage without a client-supplied owner ID", () => {
+  assert.match(store, /\.from\("user_watchlist_items"\)/);
+  assert.match(store, /function normalizeWatchlistSymbol/);
+  assert.match(store, /\.insert\(\{ symbol \}\)/);
+  assert.match(store, /\.delete\(\)/);
+  assert.match(store, /\.eq\("id", id\)/);
+  assert.doesNotMatch(store, /user_id\s*:/);
+  assert.match(baseMigration, /ALTER TABLE public\.user_watchlist_items ENABLE ROW LEVEL SECURITY/);
+  assert.match(baseMigration, /CREATE POLICY watchlist_owner_all ON public\.user_watchlist_items/);
+});
+
+test("Portfolio Studio mounts account watchlist separately from browser-local watchlist", () => {
+  assert.match(indexHtml, /id="accountWatchlistMount"/);
+  assert.match(mainEntry, /createRoot\(accountWatchlistHost\)/);
+  assert.match(mainEntry, /<AccountWatchlist \/>/);
+  assert.match(accountWatchlist, /Load account list/);
+  assert.match(accountWatchlist, /Add to account/);
+  assert.match(accountWatchlist, /Remove/);
 });
