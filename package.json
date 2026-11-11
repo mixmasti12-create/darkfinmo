@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test server.test.mjs series-analysis.test.mjs csv-series.test.mjs csv-chart.test.mjs market-data.test.mjs market-record.test.mjs equity-data.test.mjs web-search.test.mjs scholarly-research.test.mjs scripts/local-ai-capabilities.test.mjs market-history-preview.test.mjs scripts/verify-source-backup.test.mjs scripts/verify-auth-migration.test.mjs scripts/data-studio.test.mjs scripts/ml-engine.test.mjs && node smoke-test.mjs scripts/scientist-engine.test.mjs",
+    "test": "node --test server.test.mjs series-analysis.test.mjs csv-series.test.mjs csv-chart.test.mjs market-data.test.mjs market-record.test.mjs equity-data.test.mjs web-search.test.mjs scholarly-research.test.mjs scripts/local-ai-capabilities.test.mjs scripts/local-model-catalog.test.mjs market-history-preview.test.mjs scripts/verify-source-backup.test.mjs scripts/verify-auth-migration.test.mjs scripts/data-studio.test.mjs scripts/ml-engine.test.mjs && node smoke-test.mjs scripts/scientist-engine.test.mjs",
     "dev": "node scripts/dev.mjs",
     "typecheck": "tsc --noEmit",
     "build": "vite build",
