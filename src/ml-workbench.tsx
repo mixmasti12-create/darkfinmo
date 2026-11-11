@@ -325,7 +325,7 @@ export function MLWorkbench() {
                       <div><span>R²</span><strong>{metric(result.metrics.r2)}</strong></div>
                     </div>
                     <p className="tiny muted">Preprocessing fit on {result.preprocessing.fitRows} training rows only. Feature means: {result.preprocessing.featureMeans.map((value) => metric(value)).join(", ")}.</p>
-                    <div className="ml-table-wrap">
+                    <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Regression prediction table">
                       <table className="ml-table"><caption>Held-out regression predictions (first 100 rows)</caption><thead><tr><th scope="col">Source row</th><th scope="col">Actual</th><th scope="col">Model</th><th scope="col">Mean baseline</th></tr></thead>
                         <tbody>{result.predictions.map((row) => <tr key={row.rowIndex}><th scope="row">{row.rowIndex + 1}</th><td>{metric(row.actual)}</td><td>{metric(row.predicted)}</td><td>{metric(row.baseline)}</td></tr>)}</tbody>
                       </table>
@@ -345,13 +345,13 @@ export function MLWorkbench() {
                       <div><span>Brier score</span><strong>{metric(result.metrics.brierScore, 3)}</strong></div>
                       <div><span>Baseline macro F1</span><strong>{metric(result.baselineMetrics.macroF1, 3)}</strong></div>
                     </div>
-                    <div className="ml-table-wrap">
+                    <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Classification confusion matrix table">
                       <table className="ml-table"><caption>Confusion matrix — rows are actual classes, columns are predicted classes</caption>
                         <thead><tr><th scope="col">Actual / predicted</th>{result.confusionMatrix.labels.map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
                         <tbody>{result.confusionMatrix.labels.map((label, rowIndex) => <tr key={label}><th scope="row">{label}</th>{result.confusionMatrix.matrix[rowIndex].map((count, columnIndex) => <td key={columnIndex}>{count}</td>)}</tr>)}</tbody>
                       </table>
                     </div>
-                    <div className="ml-table-wrap">
+                    <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Classification prediction table">
                       <table className="ml-table"><caption>Held-out classification predictions (first 100 rows)</caption><thead><tr><th scope="col">Source row</th><th scope="col">Actual</th><th scope="col">Predicted</th><th scope="col">Class probabilities</th></tr></thead>
                         <tbody>{result.predictions.map((row) => <tr key={row.rowIndex}><th scope="row">{row.rowIndex + 1}</th><td>{row.actual}</td><td>{row.predicted}</td><td>{Object.entries(row.probabilities).map(([label, probability]) => label + ": " + metric(probability, 2)).join(" · ")}</td></tr>)}</tbody>
                       </table>
@@ -360,13 +360,13 @@ export function MLWorkbench() {
                 ) : (
                   <>
                     <div className="ml-result-heading"><div><strong>One-step rolling-origin forecast</strong><span>Best by holdout MAE: {result.bestByMae}</span></div></div>
-                    <div className="ml-table-wrap">
+                    <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Forecast method comparison table">
                       <table className="ml-table"><caption>Forecast method comparison — all evaluated on the same rolling-origin holdout</caption>
                         <thead><tr><th scope="col">Method</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">MASE</th></tr></thead>
                         <tbody>{result.methods.map((method) => <tr key={method.name}><th scope="row">{method.name}</th><td>{metric(method.metrics.mae)}</td><td>{metric(method.metrics.rmse)}</td><td>{metric(method.metrics.mase)}</td></tr>)}</tbody>
                       </table>
                     </div>
-                    <div className="ml-table-wrap">
+                    <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Horizon-specific forecast error table">
                       <table className="ml-table"><caption>Horizon-specific error across rolling origins</caption>
                         <thead><tr><th scope="col">Horizon</th><th scope="col">Forecasts</th>{result.methods.map((method) => <th scope="col" key={method.name}>{method.name} MAE / RMSE / MASE</th>)}<th scope="col">Lowest MAE</th></tr></thead>
                         <tbody>{result.bestByMaeByHorizon.map((item) => (
@@ -382,7 +382,7 @@ export function MLWorkbench() {
                         ))}</tbody>
                       </table>
                     </div>
-                    <div className="ml-table-wrap">
+                    <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Fixed-horizon prediction trace table">
                       <table className="ml-table"><caption>Fixed-horizon rolling-origin predictions</caption>
                         <thead><tr><th scope="col">Origin row</th><th scope="col">Horizon</th><th scope="col">Target row</th><th scope="col">Actual</th><th scope="col">Naive</th><th scope="col">Moving average</th><th scope="col">Drift</th></tr></thead>
                         <tbody>{(result.methods[0]?.predictions ?? []).map((row) => <tr key={row.originRowIndex + "-" + row.horizon + "-" + row.rowIndex}><th scope="row">{row.originRowIndex + 1}</th><td>{row.horizon}</td><td>{row.rowIndex + 1}</td><td>{metric(row.actual)}</td><td>{metric(row.naive)}</td><td>{metric(row.movingAverage)}</td><td>{metric(row.drift)}</td></tr>)}</tbody>
