@@ -16,7 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: darkfinmo-data-studio-browser
+  # Isolate commits so an older stalled browser run cannot block a newer source snapshot.
+  group: darkfinmo-data-studio-browser-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
