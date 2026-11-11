@@ -19,10 +19,11 @@ export function buildContentSecurityPolicy(env = process.env) {
   }
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+    "worker-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
-    "connect-src " + [...connectSources].join(" "),
+    "connect-src " + [...connectSources, "https://huggingface.co", "https://*.huggingface.co", "https://*.hf.co"].join(" "),
     "base-uri 'none'",
     "frame-ancestors 'none'",
     "form-action 'self'"
