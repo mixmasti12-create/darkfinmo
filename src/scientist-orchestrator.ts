@@ -270,8 +270,13 @@ function buildMlEvaluator(experiments: ExperimentRecord[], report: ScientistRepo
       "Increase the evaluation window where data permits and report uncertainty across more than one split."
     ));
   }
+  const approvedForecastSplits = new Set([
+    "chronological",
+    "rolling-origin-one-step",
+    "rolling-origin-fixed-horizon"
+  ]);
   const randomForecasts = experiments.filter((record) =>
-    record.result.task === "forecast" && record.result.split.method !== "chronological"
+    record.result.task === "forecast" && !approvedForecastSplits.has(record.result.split.method)
   );
   if (randomForecasts.length) {
     findings.push(finding(
