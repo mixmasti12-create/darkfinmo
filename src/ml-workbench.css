@@ -241,3 +241,8 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.ml-table-wrap:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
