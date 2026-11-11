@@ -308,3 +308,39 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.scientist-model-manager {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+}
+.scientist-model-manager h2 {
+  margin: 0;
+}
+.scientist-model-candidate {
+  display: grid;
+  gap: 7px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.scientist-model-candidate > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.scientist-model-candidate strong {
+  overflow-wrap: anywhere;
+}
+.scientist-model-candidate span,
+.scientist-model-candidate p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.scientist-model-candidate .scientist-model-blocked {
+  color: var(--amber);
+  font-weight: 750;
+}
