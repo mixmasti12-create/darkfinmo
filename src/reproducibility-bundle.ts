@@ -29,7 +29,7 @@ export interface ReproducibilityBundle {
   dataset: {
     sourceFileName: string;
     sourceFileSizeBytes: number;
-    rows: number;
+    rowCount: number;
     columns: number;
     delimiter: string;
     hasHeader: boolean;
@@ -196,8 +196,8 @@ export async function createReproducibilityBundle(
   analysis: AnalysisResult,
   experiments: ExperimentRecord[] = [],
   councilRun: ScientistCouncilRun | null = null,
-  cryptoProvider: ReproducibilityCrypto | undefined =
-    typeof globalThis.crypto === "undefined" ? undefined : globalThis.crypto
+  cryptoProvider: ReproducibilityCrypto | null =
+    typeof globalThis.crypto === "undefined" ? null : globalThis.crypto
 ): Promise<ReproducibilityBundle> {
   const fingerprintAllowed = Number.isFinite(analysis.fileSize)
     && analysis.fileSize >= 0
@@ -239,7 +239,7 @@ export async function createReproducibilityBundle(
     dataset: {
       sourceFileName: analysis.fileName,
       sourceFileSizeBytes: analysis.fileSize,
-      rows: analysis.dataset.rowCount,
+      rowCount: analysis.dataset.rowCount,
       columns: analysis.dataset.columnCount,
       delimiter: analysis.dataset.delimiter === "\t" ? "tab" : analysis.dataset.delimiter,
       hasHeader: analysis.dataset.hasHeader,
