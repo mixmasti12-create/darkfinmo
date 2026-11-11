@@ -134,7 +134,7 @@ try {
   await page.getByLabel("Time column (optional)").selectOption("date");
   await page.getByRole("button", { name: "Run model" }).click();
   await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
-  await page.getByRole("rowheader", { name: "Drift (linear trend)" }).waitFor();
+  await page.getByRole("region", { name: "Forecast method comparison table" }).getByRole("rowheader", { name: "Drift (linear trend)" }).waitFor();
 
   const [experimentDownload] = await Promise.all([
     page.waitForEvent("download"),
