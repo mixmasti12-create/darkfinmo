@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   runScientistCouncil,
-  validateScientistEvidence
+  validateScientistEvidence,
+  reviewScientistEvidence
 } from "../src/scientist-orchestrator.ts";
 
 function sampleAnalysis(overrides = {}) {
@@ -171,6 +172,10 @@ test("evidence reviewer blocks missing references and duplicate evidence IDs", (
   assert.equal(result.valid, false);
   assert.equal(result.missingReferences[0].evidenceId, "missing");
   assert.deepEqual(result.duplicateEvidenceIds, ["e1"]);
+  const reviewer = reviewScientistEvidence(valid);
+  assert.equal(reviewer.id, "skeptical-evidence-reviewer");
+  assert.equal(reviewer.status, "blocked");
+  assert.ok(reviewer.findings.some((item) => item.id === "evidence:missing-refs"));
 });
 
 test("council blocks a report when its evidence register fails integrity review", () => {
@@ -201,4 +206,23 @@ test("all evidence links from the ordinary report resolve in the council", () =>
   assert.equal(validateScientistEvidence(run.report).valid, true);
   assert.equal(run.evidenceRegister.length, run.report.evidence.length);
   assert.ok(run.agents.find((agent) => agent.id === "skeptical-evidence-reviewer").findings[0].id === "evidence:all-linked");
+});
+
+test("a blocked forecasting split blocks the council without mislabeling the cause as evidence failure", () => {
+  const experiment = regressionExperiment();
+  experiment.result = {
+    task: "forecast",
+    methods: [
+      { name: "Naive (last value)", metrics: { mae: 4, rmse: 5, mase: 1.2 }, predictions: [] },
+      { name: "Drift (linear trend)", metrics: { mae: 3, rmse: 4, mase: 0.9 }, predictions: [] }
+    ],
+    bestByMae: "Drift (linear trend)",
+    split: { method: "random", trainCount: 30, testCount: 10, excludedTargetRows: 0 },
+    warnings: [],
+    config: { targetColumn: "revenue" }
+  };
+  const run = runScientistCouncil(sampleAnalysis(), [experiment], "Check forecast leakage");
+  assert.equal(run.status, "blocked");
+  assert.equal(run.agents.find((agent) => agent.id === "ml-evaluator").status, "blocked");
+  assert.equal(run.agents.find((agent) => agent.id === "skeptical-evidence-reviewer").status, "complete");
 });
