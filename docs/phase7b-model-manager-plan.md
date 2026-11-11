@@ -4,7 +4,7 @@ Branch: feat/phase7b-model-registry
 Base: feat/phase7-local-ai-runtime
 
 ## Research selection
-Initial candidate: HuggingFaceTB/SmolLM2-360M-Instruct, ONNX Q4 weight artifact, Apache-2.0, pinned to revision 6849e9f. The listed ONNX Q4 weight file is approximately 388,000,000 bytes (about 370 MiB); this is not the total model download. Tokenizer/configuration and runtime files are additional. The model card describes the 360M model family and assistive-use limitations.
+Initial candidate: HuggingFaceTB/SmolLM2-360M-Instruct, ONNX Q4 weight artifact, Apache-2.0, pinned to revision 6849e9f43f1a64e4604f0ef9d23adc8af4b4508f. The listed ONNX Q4 weight file is approximately 388,000,000 bytes (about 370 MiB); this is not the total model download. Tokenizer/configuration and runtime files are additional. The model card describes the 360M model family and assistive-use limitations.
 
 ## Implemented
 - Immutable typed candidate registry with exact repository, revision, task, backend, artifact and license references.
