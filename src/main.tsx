@@ -8,6 +8,7 @@ import { AccountPanel } from "./account-panel";
 import { DataStudio } from "./data-studio";
 import { MLWorkbench } from "./ml-workbench";
 import { ScientistLab } from "./scientist-lab";
+import { ResearchDesk } from "./research-desk";
 
 const navigationHost = document.querySelector<HTMLElement>("#sidebar");
 if (!navigationHost) throw new Error("DarkFinmo navigation mount point #sidebar is missing.");
@@ -52,5 +53,10 @@ const scientistLabHost = document.querySelector<HTMLElement>("#scientistLabMount
 if (!scientistLabHost) throw new Error("DarkFinMo Scientist Lab mount point #scientistLabMount is missing.");
 const scientistLabRoot = createRoot(scientistLabHost);
 flushSync(() => scientistLabRoot.render(<ScientistLab />));
+
+const researchDeskHost = document.querySelector<HTMLElement>("#researchDeskMount");
+if (!researchDeskHost) throw new Error("DarkFinmo Research Desk mount point #researchDeskMount is missing.");
+const researchDeskRoot = createRoot(researchDeskHost);
+flushSync(() => researchDeskRoot.render(<ResearchDesk />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
