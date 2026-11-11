@@ -12,6 +12,7 @@ on:
       - feat/phase8-scientist-council
       - feat/phase9-reproducibility-bundles
       - feat/phase10-multi-horizon-backtesting
+      - feat/phase11-forecast-interval-calibration
     paths:
       - "src/**"
       - "index.html"
