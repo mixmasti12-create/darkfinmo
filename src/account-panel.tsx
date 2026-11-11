@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authConfigured, neonClient } from "./auth-client";
 import "./account-panel.css";
 
@@ -9,6 +9,7 @@ export function AccountPanel() {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"sign-in" | "sign-up">("sign-in");
   const [user, setUser] = useState<AuthUser | null>(null);
+  const userRef = useRef<AuthUser | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -19,23 +20,58 @@ export function AccountPanel() {
 
   useEffect(() => {
     let active = true;
-    async function restoreSession() {
-      if (!neonClient) return;
+    let checking = false;
+
+    async function reconcileSession() {
+      if (!neonClient || checking || document.visibilityState === "hidden") return;
+      checking = true;
       try {
         const result = await neonClient.auth.getSession();
         if (!active) return;
-        if (!result.error && result.data?.session && result.data?.user) {
-          const current = result.data.user as AuthUser;
+        if (result.error) {
+          setError("Unable to verify the account session. Private workspace actions will remain protected until the session can be checked.");
+          return;
+        }
+
+        const current = result.data?.session && result.data?.user
+          ? result.data.user as AuthUser
+          : null;
+        const previous = userRef.current;
+
+        if (!current) {
+          if (previous) {
+            userRef.current = null;
+            setUser(null);
+            setProfile(null);
+            setPassword("");
+            document.dispatchEvent(new Event("darkfinmo:account-signed-out"));
+          }
+          return;
+        }
+
+        if (previous?.id !== current.id) {
+          if (previous) document.dispatchEvent(new Event("darkfinmo:account-signed-out"));
+          userRef.current = current;
           setUser(current);
+          setProfile(null);
           document.dispatchEvent(new Event("darkfinmo:account-signed-in"));
           await loadProfile(current, current.name ?? "");
         }
       } catch {
-        if (active) setError("Unable to restore the account session. Please sign in again.");
+        if (active) setError("Unable to restore or verify the account session. Please sign in again.");
+      } finally {
+        checking = false;
       }
     }
-    void restoreSession();
-    return () => { active = false; };
+
+    void reconcileSession();
+    window.addEventListener("focus", reconcileSession);
+    document.addEventListener("visibilitychange", reconcileSession);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", reconcileSession);
+      document.removeEventListener("visibilitychange", reconcileSession);
+    };
   }, []);
 
   async function loadProfile(current: AuthUser, preferredName: string) {
@@ -93,6 +129,7 @@ export function AccountPanel() {
         return;
       }
       const current = sessionResult.data.user as AuthUser;
+      userRef.current = current;
       setUser(current);
       document.dispatchEvent(new Event("darkfinmo:account-signed-in"));
       const profileOk = await loadProfile(current, displayName.trim());
@@ -115,6 +152,7 @@ export function AccountPanel() {
         setError(result.error.message || "Sign out failed. Please retry.");
         return;
       }
+      userRef.current = null;
       setUser(null);
       setProfile(null);
       document.dispatchEvent(new Event("darkfinmo:account-signed-out"));
