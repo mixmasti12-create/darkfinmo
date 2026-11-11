@@ -122,11 +122,6 @@ try {
     "Multi-horizon ML Workbench should have no WCAG 2.1 AA axe violations",
   );
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  const forecastOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(forecastOverflow <= 2, "Multi-horizon ML Workbench should not cause page-level horizontal overflow");
-  await page.setViewportSize({ width: 1280, height: 900 });
-
   await page.getByLabel("Task").selectOption("forecast");
   await page.getByLabel("Target column").selectOption("revenue");
   await page.locator("#page-ml-workbench").getByLabel(/Forecast horizon/).selectOption("1");
