@@ -7,6 +7,7 @@ on:
       - feat/phase4-ml-workbench
       - feat/phase5-scientist-lab
       - feat/phase6-research-desk
+      - feat/phase7-local-ai-runtime
     paths:
       - "src/**"
       - "index.html"
@@ -61,5 +62,5 @@ jobs:
           cat /tmp/darkfinmo-data-studio.log
           exit 1
 
-      - name: Test local import, analysis, export and accessibility
+      - name: Test local analysis, reporting, AI runtime readiness and accessibility
         run: node .qa/data-studio-browser.mjs
