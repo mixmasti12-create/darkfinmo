@@ -21,6 +21,15 @@ function categoryValues(dataset: AnalysisResult, columnIndex: number) {
   return [...seen];
 }
 
+function firstGroupColumnIndex(dataset: AnalysisResult, excludedIndex: number) {
+  return dataset.profile.columns.find((column) =>
+    column.index !== excludedIndex &&
+    column.type !== "empty" &&
+    column.type !== "mixed" &&
+    categoryValues(dataset, column.index).length >= 2,
+  )?.index ?? -1;
+}
+
 function formatNumber(value: number) {
   return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 5 }).format(value);
 }
@@ -44,7 +53,7 @@ export function StatisticalInferenceLab({ dataset }: StatisticalInferenceLabProp
     ),
     [dataset, measureIndex],
   );
-  const [groupIndex, setGroupIndex] = useState(() => groupColumns[0]?.index ?? -1);
+  const [groupIndex, setGroupIndex] = useState(() => firstGroupColumnIndex(dataset, numericColumns[0]?.index ?? -1));
   const groupOptions = useMemo(
     () => groupIndex >= 0 ? categoryValues(dataset, groupIndex) : [],
     [dataset, groupIndex],
@@ -58,12 +67,14 @@ export function StatisticalInferenceLab({ dataset }: StatisticalInferenceLabProp
   const [runAt, setRunAt] = useState("");
 
   useEffect(() => {
-    setMeasureIndex(numericColumns[0]?.index ?? -1);
-    setGroupIndex(groupColumns[0]?.index ?? -1);
+    const nextMeasureIndex = dataset.profile.columns.find((column) => column.type === "number")?.index ?? -1;
+    setMeasureIndex(nextMeasureIndex);
+    setGroupIndex(firstGroupColumnIndex(dataset, nextMeasureIndex));
     setResult(null);
+    setExcludedRows(0);
     setError("");
     setRunAt("");
-  }, [dataset, numericColumns, groupColumns]);
+  }, [dataset]);
 
   useEffect(() => {
     setGroupA(groupOptions[0] ?? "");
@@ -128,7 +139,13 @@ export function StatisticalInferenceLab({ dataset }: StatisticalInferenceLabProp
         <>
           <div className="inference-controls">
             <label>Numeric measure
-              <select value={String(measureIndex)} onChange={(event) => { setMeasureIndex(Number(event.currentTarget.value)); setResult(null); setError(""); }}>
+              <select value={String(measureIndex)} onChange={(event) => {
+                const nextIndex = Number(event.currentTarget.value);
+                setMeasureIndex(nextIndex);
+                if (nextIndex === groupIndex) setGroupIndex(firstGroupColumnIndex(dataset, nextIndex));
+                setResult(null);
+                setError("");
+              }}>
                 {numericColumns.map((column) => <option key={column.index} value={column.index}>{column.name}</option>)}
               </select>
             </label>
