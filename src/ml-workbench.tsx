@@ -33,6 +33,7 @@ export function MLWorkbench() {
   const [featureColumns, setFeatureColumns] = useState<string[]>([]);
   const [splitMethod, setSplitMethod] = useState<SplitMethod>("chronological");
   const [timeColumn, setTimeColumn] = useState("");
+  const [forecastHorizon, setForecastHorizon] = useState(1);
   const [result, setResult] = useState<MlResult | null>(null);
   const [runAt, setRunAt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -178,6 +179,7 @@ export function MLWorkbench() {
       testFraction: 0.2,
       seed: 42,
       timeColumn: timeColumn || undefined,
+      forecastHorizon: mode === "forecast" ? forecastHorizon : undefined,
     };
     requestIdRef.current += 1;
     setBusy(true);
@@ -253,12 +255,22 @@ export function MLWorkbench() {
                   </select>
                 </label>
               ) : (
-                <label className="ml-field">Time column (optional)
-                  <select value={timeColumn} onChange={(event) => setTimeColumn(event.currentTarget.value)}>
-                    <option value="">Use CSV row order</option>
-                    {timeOptions.map((column) => <option key={column.name} value={column.name}>{column.name}</option>)}
-                  </select>
-                </label>
+                <>
+                  <label className="ml-field">Time column (optional)
+                    <select value={timeColumn} onChange={(event) => setTimeColumn(event.currentTarget.value)}>
+                      <option value="">Use CSV row order</option>
+                      {timeOptions.map((column) => <option key={column.name} value={column.name}>{column.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="ml-field">Forecast horizon
+                    <select value={forecastHorizon} onChange={(event) => setForecastHorizon(Number(event.currentTarget.value))}>
+                      <option value={1}>1 step · next observation</option>
+                      <option value={3}>3 steps ahead</option>
+                      <option value={5}>5 steps ahead</option>
+                      <option value={10}>10 steps ahead</option>
+                    </select>
+                  </label>
+                </>
               )}
             </div>
 
@@ -289,7 +301,7 @@ export function MLWorkbench() {
               <button className="btn primary" type="button" onClick={runModel} disabled={busy || dataset.dataset.rowCount > ML_LIMITS.maxRows || !targetColumn || (mode !== "forecast" && featureColumns.length === 0)}>
                 {busy ? "Running model…" : "Run model"}
               </button>
-              <span className="tiny muted">Fixed 80/20 holdout · seed 42 · training-only preprocessing</span>
+              <span className="tiny muted">{mode === "forecast" ? "Chronological 80/20 holdout · non-overlapping origins · horizon-specific errors" : "Fixed 80/20 holdout · seed 42 · training-only preprocessing"}</span>
             </div>
             <p className="ml-status" role="status" aria-live="polite" aria-busy={busy}>{status}</p>
             {error ? <div className="ml-warning" role="alert">{error}</div> : null}
@@ -355,9 +367,25 @@ export function MLWorkbench() {
                       </table>
                     </div>
                     <div className="ml-table-wrap">
-                      <table className="ml-table"><caption>One-step forecast predictions</caption>
-                        <thead><tr><th scope="col">Source row</th><th scope="col">Actual</th><th scope="col">Naive</th><th scope="col">Moving average</th><th scope="col">Drift</th><th scope="col">History ends at row</th></tr></thead>
-                        <tbody>{(result.methods[0]?.predictions ?? []).map((row) => <tr key={row.rowIndex}><th scope="row">{row.rowIndex + 1}</th><td>{metric(row.actual)}</td><td>{metric(row.naive)}</td><td>{metric(row.movingAverage)}</td><td>{metric(row.drift)}</td><td>{row.historyEndRowIndex + 1}</td></tr>)}</tbody>
+                      <table className="ml-table"><caption>Horizon-specific error across rolling origins</caption>
+                        <thead><tr><th scope="col">Horizon</th><th scope="col">Forecasts</th>{result.methods.map((method) => <th scope="col" key={method.name}>{method.name} MAE</th>)}<th scope="col">Lowest MAE</th></tr></thead>
+                        <tbody>{result.bestByMaeByHorizon.map((item) => (
+                          <tr key={item.horizon}>
+                            <th scope="row">{item.horizon} step(s)</th>
+                            <td>{item.forecastCount}</td>
+                            {result.methods.map((method) => {
+                              const score = method.horizonMetrics.find((entry) => entry.horizon === item.horizon);
+                              return <td key={method.name}>{score ? metric(score.metrics.mae) : "—"}</td>;
+                            })}
+                            <td>{item.method}</td>
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                    <div className="ml-table-wrap">
+                      <table className="ml-table"><caption>Fixed-horizon rolling-origin predictions</caption>
+                        <thead><tr><th scope="col">Origin row</th><th scope="col">Horizon</th><th scope="col">Target row</th><th scope="col">Actual</th><th scope="col">Naive</th><th scope="col">Moving average</th><th scope="col">Drift</th></tr></thead>
+                        <tbody>{(result.methods[0]?.predictions ?? []).map((row) => <tr key={row.originRowIndex + "-" + row.horizon + "-" + row.rowIndex}><th scope="row">{row.originRowIndex + 1}</th><td>{row.horizon}</td><td>{row.rowIndex + 1}</td><td>{metric(row.actual)}</td><td>{metric(row.naive)}</td><td>{metric(row.movingAverage)}</td><td>{metric(row.drift)}</td></tr>)}</tbody>
                       </table>
                     </div>
                   </>
