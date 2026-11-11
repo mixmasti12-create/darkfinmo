@@ -153,6 +153,10 @@ export function createDarkFinmoServer(options = {}) {
         const cryptoDisplayEnabled = marketRegistry?.displayEnabled === true;
         const equityStatus = equityData.getStatus();
         const equityDisplayEnabled = equityStatus?.displayEnabled === true;
+        // These are public Vite client settings, not credentials. Report configuration only:
+        // client-side auth/data access still needs real sign-in and RLS verification.
+        const neonAuthConfigured = Boolean(process.env.VITE_NEON_AUTH_URL?.trim());
+        const neonDataApiConfigured = Boolean(process.env.VITE_NEON_DATA_API_URL?.trim());
         sendJson(res, 200, {
           service: 'darkfinmo-web', status: 'ok', mode: 'demo',
           marketData: cryptoDisplayEnabled ? 'partial_public_crypto' : 'blocked_pending_provider_permission',
@@ -160,7 +164,7 @@ export function createDarkFinmoServer(options = {}) {
           equitiesProvider: 'Alpha Vantage',
           realtimeEquities: false,
           supportedCryptoPairs: cryptoDisplayEnabled ? ['BTC-USD', 'ETH-USD'] : [], forecastEngine: 'not_configured',
-          persistence: 'not_configured', authentication: 'not_configured',
+          persistence: neonDataApiConfigured ? 'neon_data_api_configured_not_e2e_verified' : 'not_configured', authentication: neonAuthConfigured ? 'neon_auth_configured_not_e2e_verified' : 'not_configured',
           liveTrading: false,
           release: { branch: process.env.RENDER_GIT_BRANCH || null, commit: process.env.RENDER_GIT_COMMIT || null },
           checkedAt: new Date().toISOString()
