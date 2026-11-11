@@ -10,6 +10,10 @@ const store = await readFile(
   new URL("../src/workspace-store.ts", import.meta.url),
   "utf8",
 );
+const baseMigration = await readFile(
+  new URL("../db/migrations/0001_private_user_data.sql", import.meta.url),
+  "utf8",
+);
 
 test("workspace records are account-owned and restricted to supported record types", () => {
   assert.match(migration, /record_type IN \('dataset', 'experiment'\)/);
@@ -36,5 +40,6 @@ test("client relies on authenticated identity defaults and does not accept an ow
 test("saved research writes HTTPS source metadata to the existing protected evidence table", () => {
   assert.match(store, /url\.protocol !== "https:"/);
   assert.match(store, /\.from\("research_evidence"\)/);
-  assert.match(store, /verification_status/);
+  assert.match(baseMigration, /verification_status text NOT NULL DEFAULT 'user_supplied_unverified'/);
+  assert.doesNotMatch(store, /verification_status\\s*:/);
 });
