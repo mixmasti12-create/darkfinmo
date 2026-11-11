@@ -11,6 +11,7 @@ export interface MlOptions {
   testFraction?: number;
   seed?: number;
   timeColumn?: string;
+  forecastHorizon?: number;
 }
 
 export interface MlSplit {
@@ -115,6 +116,9 @@ export interface ForecastResult {
   task: "forecast";
   methods: ForecastMethodResult[];
   bestByMae: string;
+  bestByMaeByHorizon: Array<{ horizon: number; method: string; mae: number; forecastCount: number }>;
+  forecastHorizon: number;
+  originCount: number;
   split: MlSplit;
   warnings: string[];
   config: Record<string, unknown>;
