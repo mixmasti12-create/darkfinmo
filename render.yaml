@@ -1,6 +1,6 @@
 # DarkFinmo Render Blueprint.
-# Both services build the same verified GitHub main branch.
-# Keep automatic deploys disabled for the controlled first cutover.
+# Canonical multi-service Blueprint for the preview and isolated validation services.
+# Do not also sync render-preview-react.yaml against either service managed here.
 # Existing environment variables/secrets are intentionally not declared here.
 
 services:
@@ -11,7 +11,7 @@ services:
     region: singapore
     repo: https://github.com/mixmasti12-create/darkfinmo.git
     branch: main
-    autoDeployTrigger: off
+    autoDeployTrigger: 'off'
     buildCommand: npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built
     startCommand: npm start
     numInstances: 1
