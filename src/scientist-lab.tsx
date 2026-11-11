@@ -4,6 +4,8 @@ import { getExperimentHistory, subscribeToExperimentSession } from "./experiment
 import { generateScientistReport, scientistReportToMarkdown } from "./scientist-engine.js";
 import { formatStorageBytes, inspectLocalAiCapabilities } from "./local-ai-capabilities";
 import type { LocalAiCapabilities } from "./local-ai-capabilities";
+import { clearLocalModelCache, inspectLocalModelCache, LOCAL_MODEL_CANDIDATE } from "./local-model-manager";
+import type { LocalModelCacheStatus } from "./local-model-manager";
 import type { AnalysisResult } from "./data-studio.types";
 import type { ScientistExperimentSummary, ScientistReport } from "./scientist-lab.types";
 import "./scientist-lab.css";
@@ -47,6 +49,9 @@ export function ScientistLab() {
   const [runtimeCapabilities, setRuntimeCapabilities] = useState<LocalAiCapabilities | null>(null);
   const [runtimeChecking, setRuntimeChecking] = useState(false);
   const [runtimeCheckError, setRuntimeCheckError] = useState("");
+  const [modelCache, setModelCache] = useState<LocalModelCacheStatus | null>(null);
+  const [modelCacheMessage, setModelCacheMessage] = useState("");
+  const [modelCacheBusy, setModelCacheBusy] = useState(false);
 
   useEffect(() => {
     const syncDataset = () => {
@@ -79,6 +84,34 @@ export function ScientistLab() {
       setRuntimeCheckError(caught instanceof Error ? caught.message : "The browser capability check could not be completed.");
     } finally {
       setRuntimeChecking(false);
+    }
+  }
+
+  async function inspectModelCache() {
+    setModelCacheBusy(true);
+    setModelCacheMessage("");
+    try {
+      const result = await inspectLocalModelCache();
+      setModelCache(result);
+      setModelCacheMessage(result.supported ? "DarkFinMo model cache inspected." : "Browser cache access is unavailable.");
+    } finally {
+      setModelCacheBusy(false);
+    }
+  }
+
+  async function removeModelCache() {
+    if (modelCacheBusy || !modelCache?.entryCount) return;
+    const confirmed = window.confirm("Delete only files in DarkFinMo's local model cache? This cannot be undone.");
+    if (!confirmed) return;
+    setModelCacheBusy(true);
+    setModelCacheMessage("");
+    try {
+      const cleared = await clearLocalModelCache();
+      const refreshed = await inspectLocalModelCache();
+      setModelCache(refreshed);
+      setModelCacheMessage(cleared ? "DarkFinMo model cache cleared." : "Some cache entries could not be deleted.");
+    } finally {
+      setModelCacheBusy(false);
     }
   }
 
@@ -162,6 +195,29 @@ export function ScientistLab() {
           <strong>Runtime decision</strong>
           <p>Portable baseline: compact models through WebAssembly. Optional acceleration: WebGPU when available. Generative local chat is a separate opt-in download and is not enabled in this build. Data Studio, ML Workbench and deterministic Scientist Lab continue without a local LLM.</p>
         </div>
+      </section>
+
+      <section className="card scientist-model-manager" aria-labelledby="scientist-model-manager-title">
+        <div className="cardhead">
+          <div>
+            <h2 id="scientist-model-manager-title">Local model manager</h2>
+            <p className="tiny muted">Model downloads are disabled until source files, exact sizes and integrity hashes are independently verified.</p>
+          </div>
+          <span className="badge">Install locked</span>
+        </div>
+        <div className="scientist-model-candidate">
+          <div><strong>{LOCAL_MODEL_CANDIDATE.name}</strong><span>{LOCAL_MODEL_CANDIDATE.source} · {LOCAL_MODEL_CANDIDATE.license}</span></div>
+          <span className="scientist-model-blocked">Blocked pending integrity manifest</span>
+          <p>{LOCAL_MODEL_CANDIDATE.limitation}</p>
+          <p className="tiny muted">No precise download size is claimed. No model files have been requested or downloaded.</p>
+        </div>
+        <div className="scientist-actions">
+          <button className="btn" type="button" onClick={() => void inspectModelCache()} disabled={modelCacheBusy}>Inspect DarkFinMo cache</button>
+          <button className="btn" type="button" onClick={() => void removeModelCache()} disabled={modelCacheBusy || !modelCache?.entryCount}>Clear app model cache</button>
+          <span className="tiny muted">Only the cache named for DarkFinMo is inspected or cleared.</span>
+        </div>
+        {modelCache ? <p className="scientist-runtime-status" role="status" aria-live="polite">{modelCache.supported ? modelCache.entryCount + " DarkFinMo model cache entr" + (modelCache.entryCount === 1 ? "y" : "ies") + " found." : "App-owned cache unavailable."} {modelCacheMessage}</p> : null}
+        <p className="tiny muted">The candidate is a general English text model, not a validated finance/science agent. It is not installable in this build.</p>
       </section>
 
       {!dataset ? (
