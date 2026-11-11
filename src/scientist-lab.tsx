@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { runScientistCouncil } from "./scientist-orchestrator";
+import type { ScientistCouncilRun } from "./scientist-orchestrator";
 import { clearLocalModelCache, inspectLocalModelCache } from "./local-model-cache";
 import type { LocalModelCacheStatus } from "./local-model-cache";
 import { getActiveDataset, subscribeToDatasetSession } from "./dataset-session";
@@ -44,6 +46,7 @@ export function ScientistLab() {
   const [experiments, setExperiments] = useState(() => getExperimentHistory());
   const [question, setQuestion] = useState("");
   const [report, setReport] = useState<ScientistReport | null>(null);
+  const [councilRun, setCouncilRun] = useState<ScientistCouncilRun | null>(null);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Import a dataset in Data Studio to begin.");
   const [runtimeCapabilities, setRuntimeCapabilities] = useState<LocalAiCapabilities | null>(null);
@@ -57,11 +60,13 @@ export function ScientistLab() {
     const syncDataset = () => {
       setDataset(getActiveDataset());
       setReport(null);
+      setCouncilRun(null);
       setError("");
     };
     const syncExperiments = () => {
       setExperiments(getExperimentHistory());
       setReport(null);
+      setCouncilRun(null);
     };
     syncDataset();
     syncExperiments();
@@ -122,8 +127,9 @@ export function ScientistLab() {
       return;
     }
     try {
-      const next = generateScientistReport(dataset, experiments, question);
-      setReport(next);
+      const next = runScientistCouncil(dataset, experiments, question);
+      setCouncilRun(next);
+      setReport(next.report);
       setError("");
       setStatus("Research report generated locally. Review each evidence item and caveat.");
     } catch (caught) {
@@ -140,6 +146,12 @@ export function ScientistLab() {
     if (!report || !dataset) return;
     downloadText(safeName(dataset.fileName) + "-scientist-report.json", JSON.stringify(report, null, 2), "application/json;charset=utf-8");
   }
+
+  function exportCouncilAudit() {
+    if (!councilRun || !dataset) return;
+    downloadText(safeName(dataset.fileName) + "-scientist-council-audit.json", JSON.stringify(councilRun, null, 2), "application/json;charset=utf-8");
+  }
+
 
   return (
     <div className="scientist-shell">
@@ -250,6 +262,68 @@ export function ScientistLab() {
 
           {report ? (
             <>
+              {councilRun ? (
+                <section className="card scientist-council" aria-labelledby="scientist-council-title">
+                  <div className="cardhead">
+                    <div>
+                      <h2 id="scientist-council-title">Scientist Council Trace</h2>
+                      <p className="tiny muted">Six deterministic local reviewers. No generative model, network, filesystem or external tools were used.</p>
+                    </div>
+                    <span className={"badge scientist-council-status scientist-council-status-" + councilRun.status}>{councilRun.status.replace(/-/g, " ")}</span>
+                  </div>
+                  <div className="scientist-council-meta">
+                    <div><span>Execution mode</span><strong>{councilRun.mode}</strong></div>
+                    <div><span>Evidence register</span><strong>{councilRun.evidenceRegister.length} item(s)</strong></div>
+                    <div><span>Review roles</span><strong>{councilRun.agents.length}</strong></div>
+                    <div><span>Run time</span><strong>{new Date(councilRun.runAt).toLocaleString()}</strong></div>
+                  </div>
+                  <div className="scientist-council-agents">
+                    {councilRun.agents.map((agent, index) => (
+                      <article className="scientist-council-agent" key={agent.id}>
+                        <div className="scientist-council-agent-head">
+                          <span className="scientist-council-agent-number">{index + 1}</span>
+                          <div><h3>{agent.name}</h3><p>{agent.role}</p></div>
+                          <span className={"scientist-council-agent-status scientist-council-agent-status-" + agent.status}>{agent.status.replace(/-/g, " ")}</span>
+                        </div>
+                        <p className="scientist-council-agent-summary">{agent.summary}</p>
+                        {agent.findings.length ? (
+                          <ul className="scientist-council-findings">
+                            {agent.findings.map((item) => (
+                              <li key={item.id}>
+                                <span className={"scientist-council-severity scientist-council-severity-" + item.severity}>{item.severity}</span>
+                                <div><p>{item.summary}</p>
+                                  {item.evidenceIds.length ? <small>Evidence: {item.evidenceIds.join(", ")}</small> : null}
+                                  <small>Next: {item.nextAction}</small>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </article>
+                    ))}
+                  </div>
+                  <div className="scientist-council-audit">
+                    <strong>Execution audit</strong>
+                    <ol>
+                      {councilRun.auditTrail.map((entry) => (
+                        <li key={entry.sequence}>
+                          <span>{entry.sequence}. {entry.agentName}</span>
+                          <span>{entry.outcome} · {entry.findingCount} finding(s)</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                  <div className="scientist-council-safeguards">
+                    <strong>Safeguards</strong>
+                    <ul>{councilRun.safeguards.map((item) => <li key={item}>{item}</li>)}</ul>
+                  </div>
+                  <div className="scientist-actions">
+                    <button className="btn" type="button" onClick={exportCouncilAudit}>Export council audit JSON</button>
+                    <span className="tiny muted">Review-ready means evidence links passed; it does not certify scientific truth or replication.</span>
+                  </div>
+                </section>
+              ) : null}
+
               <section className="scientist-summary" aria-label="Report summary">
                 <div className="card scientist-metric"><span>Observations</span><strong>{report.observations.length}</strong></div>
                 <div className="card scientist-metric"><span>Hypotheses to test</span><strong>{report.hypotheses.length}</strong></div>
