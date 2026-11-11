@@ -4,7 +4,7 @@ import { formatModelBytes, getLocalModelCandidate, LOCAL_MODEL_CANDIDATES } from
 test("catalog exposes a pinned Apache-licensed local inference candidate", () => {
  const candidate=getLocalModelCandidate("smollm2-360m-instruct-q4");
  assert.ok(candidate); assert.equal(candidate.repository,"HuggingFaceTB/SmolLM2-360M-Instruct");
- assert.equal(candidate.revision,"6849e9f"); assert.equal(candidate.license,"Apache-2.0");
+ assert.equal(candidate.revision,"6849e9f43f1a64e4604f0ef9d23adc8af4b4508f"); assert.equal(candidate.license,"Apache-2.0");
  assert.equal(candidate.backend,"wasm"); assert.equal(candidate.downloadEnabled,false);
  assert.match(candidate.modelCardUrl,/^https:\/\/huggingface\.co\//);
 });
