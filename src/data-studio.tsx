@@ -3,6 +3,7 @@ import { DataChart } from "./data-chart";
 import { CSV_LIMITS } from "./tabular-csv.js";
 import { toCsv } from "./csv-export.js";
 import { setActiveDataset } from "./dataset-session";
+import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from "./workspace-store";
 import type { AnalysisResult, ChartType, WorkerResponse } from "./data-studio.types";
 import "./data-studio.css";
 
@@ -14,6 +15,18 @@ function formatNumber(value: number | null | undefined, digits = 3) {
 function formatBytes(bytes: number) {
   if (bytes < 1024) return bytes + " B";
   return (bytes / (1024 * 1024)).toFixed(2) + " MiB";
+}
+
+function isAnalysisResult(value: unknown): value is AnalysisResult {
+  if (!value || typeof value !== "object") return false;
+  const item = value as AnalysisResult;
+  return typeof item.fileName === "string"
+    && typeof item.fileSize === "number"
+    && Array.isArray(item.dataset?.headers)
+    && Array.isArray(item.dataset?.rows)
+    && Array.isArray(item.profile?.columns)
+    && Array.isArray(item.stats?.numericColumns)
+    && Array.isArray(item.correlations);
 }
 
 function safeFileStem(name: string) {
@@ -44,6 +57,9 @@ export function DataStudio() {
   const [status, setStatus] = useState("Choose a CSV file to begin.");
   const workerRef = useRef<Worker | null>(null);
   const requestIdRef = useRef(0);
+  const [savedDatasets, setSavedDatasets] = useState<WorkspaceRecord<AnalysisResult>[]>([]);
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
+  const [workspaceMessage, setWorkspaceMessage] = useState("");
 
   useEffect(() => {
     const worker = new Worker(new URL("./data-studio.worker.ts", import.meta.url), { type: "module" });
@@ -167,6 +183,56 @@ export function DataStudio() {
     if (input) input.value = "";
   }
 
+  async function saveCurrentDataset() {
+    if (!analysis || workspaceBusy) return;
+    setWorkspaceBusy(true);
+    setWorkspaceMessage("Saving the parsed dataset to your private account…");
+    try {
+      const saved = await saveWorkspaceRecord("dataset", analysis.fileName, analysis);
+      setSavedDatasets((current) => [saved, ...current.filter((item) => item.id !== saved.id)].slice(0, 25));
+      setWorkspaceMessage("Dataset saved to your account. Parsed rows are now stored in the private workspace.");
+    } catch (caught) {
+      setWorkspaceMessage(caught instanceof Error ? caught.message : "The dataset could not be saved.");
+    } finally {
+      setWorkspaceBusy(false);
+    }
+  }
+
+  async function loadSavedDatasets() {
+    if (workspaceBusy) return;
+    setWorkspaceBusy(true);
+    setWorkspaceMessage("Loading saved datasets…");
+    try {
+      const records = await listWorkspaceRecords<AnalysisResult>("dataset", 25);
+      setSavedDatasets(records);
+      setWorkspaceMessage(records.length
+        ? "Loaded " + records.length + " saved dataset record(s)."
+        : "No account-saved datasets were found.");
+    } catch (caught) {
+      setWorkspaceMessage(caught instanceof Error ? caught.message : "Saved datasets could not be loaded.");
+    } finally {
+      setWorkspaceBusy(false);
+    }
+  }
+
+  function openSavedDataset(record: WorkspaceRecord<AnalysisResult>) {
+    if (!isAnalysisResult(record.payload)) {
+      setWorkspaceMessage("This saved record is not a valid Data Studio dataset.");
+      return;
+    }
+    setFile(null);
+    setAnalysis(record.payload);
+    setActiveDataset(record.payload);
+    setError("");
+    const numeric = record.payload.profile.columns.filter((column) => column.type === "number");
+    const category = record.payload.profile.columns.find((column) => column.type !== "number");
+    setYColumn(numeric[0]?.name ?? "");
+    setXColumn(category?.name ?? record.payload.profile.columns[0]?.name ?? "");
+    setChartType(numeric.length ? "histogram" : "bar");
+    setStatus("Loaded " + record.title + " from your private account workspace.");
+    setWorkspaceMessage("Saved dataset loaded. It is ready for charts and model experiments.");
+  }
+
   function exportSummaryCsv() {
     if (!analysis) return;
     const rows: unknown[][] = [["Section", "Column", "Metric", "Value"]];
@@ -226,7 +292,7 @@ export function DataStudio() {
       </div>
 
       <div className="ds-privacy" role="note">
-        <strong>Private by design:</strong> your file is processed in this browser only. It is not uploaded, sent to an AI service, or saved by DarkFinmo. Clear the dataset or reload the page to discard it.
+        <strong>Local by default:</strong> analysis runs in this browser and is not uploaded automatically. Choose “Save current dataset to account” to explicitly store the parsed CSV values in your private workspace. Account saves are limited to 800 KB per item; use local analysis for larger datasets.
       </div>
 
       <section className="card ds-import" aria-labelledby="ds-import-title">
@@ -264,6 +330,34 @@ export function DataStudio() {
         <p className="ds-status" role="status" aria-live="polite" aria-busy={busy}>{status}</p>
         {error ? <div className="ds-error" role="alert">{error}</div> : null}
         <p className="tiny muted">Safety limits: {CSV_LIMITS.maxRows.toLocaleString("en-IN")} rows · {CSV_LIMITS.maxColumns} columns · {CSV_LIMITS.maxCells.toLocaleString("en-IN")} cells. Larger files can be split and analyzed separately.</p>
+      </section>
+
+      <section className="card ds-saved-workspace" aria-labelledby="ds-saved-title">
+        <div className="cardhead">
+          <div><h2 id="ds-saved-title">Private workspace datasets</h2><p className="tiny muted">Saved datasets can be reopened on another signed-in device. Saving uploads parsed values only after you choose it.</p></div>
+          <button className="btn small" type="button" onClick={() => void loadSavedDatasets()} disabled={workspaceBusy}>
+            {workspaceBusy ? "Working…" : "Load saved datasets"}
+          </button>
+        </div>
+        {analysis ? (
+          <div className="ds-actions">
+            <button className="btn primary" type="button" onClick={() => void saveCurrentDataset()} disabled={workspaceBusy}>
+              {workspaceBusy ? "Saving…" : "Save current dataset to account"}
+            </button>
+            <span className="tiny muted">{analysis.dataset.rowCount.toLocaleString("en-IN")} rows · {analysis.dataset.columnCount} columns · parsed data only</span>
+          </div>
+        ) : <p className="tiny muted">Analyze or load a dataset to save it to your account.</p>}
+        {workspaceMessage ? <p className="ds-status" role="status" aria-live="polite">{workspaceMessage}</p> : null}
+        {savedDatasets.length ? (
+          <div className="ds-saved-list">
+            {savedDatasets.map((record) => (
+              <div className="ds-saved-item" key={record.id}>
+                <div><strong>{record.title}</strong><span className="tiny muted">{record.payload?.dataset?.rowCount ?? "—"} rows · {record.payload?.dataset?.columnCount ?? "—"} columns · {new Date(record.created_at).toLocaleString()}</span></div>
+                <button className="btn small" type="button" onClick={() => openSavedDataset(record)}>Open</button>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </section>
 
       {analysis ? (

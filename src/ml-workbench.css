@@ -269,3 +269,10 @@
 .ml-interval-disclosure p {
   margin: 5px 0 0;
 }
+
+.ml-saved-history{display:grid;gap:12px;min-width:0}
+.ml-saved-list{display:grid;gap:8px}
+.ml-saved-item{display:grid;gap:5px;padding:11px 13px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);min-width:0}
+.ml-saved-item strong{font-size:13px;overflow-wrap:anywhere}
+.ml-saved-item span,.ml-saved-item p{margin:0;overflow-wrap:anywhere}
+.ml-saved-item p{font-size:12px;color:var(--muted)}

@@ -140,3 +140,10 @@
     flex: 0 0 auto;
   }
 }
+
+.research-saved{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);min-width:0}
+.research-saved-list{display:grid;gap:8px}
+.research-saved-item{display:grid;gap:4px;min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.research-saved-item>div{display:grid;gap:4px;min-width:0}
+.research-saved-item strong{font-size:12px;overflow-wrap:anywhere}
+.research-saved-item a{color:var(--text);text-decoration:underline;text-underline-offset:3px}

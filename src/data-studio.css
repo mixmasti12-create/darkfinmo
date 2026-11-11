@@ -423,3 +423,10 @@
     font-size: 19px;
   }
 }
+
+.ds-saved-workspace{display:grid;gap:12px;min-width:0}
+.ds-saved-list{display:grid;gap:8px}
+.ds-saved-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);min-width:0}
+.ds-saved-item>div{display:grid;gap:4px;min-width:0}
+.ds-saved-item strong{overflow-wrap:anywhere;font-size:13px}
+.ds-saved-item span{overflow-wrap:anywhere}

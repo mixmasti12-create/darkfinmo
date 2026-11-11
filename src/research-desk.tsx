@@ -1,4 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
+import { listResearchEvidence, saveResearchEvidence, type ResearchEvidenceRecord } from "./workspace-store";
 import "./research-desk.css";
 
 type ResearchWork = {
@@ -61,6 +62,10 @@ export function ResearchDesk() {
   const [hasSearched, setHasSearched] = useState(false);
   const [cacheHit, setCacheHit] = useState(false);
   const [copiedId, setCopiedId] = useState("");
+  const [savedSources, setSavedSources] = useState<ResearchEvidenceRecord[]>([]);
+  const [savedMessage, setSavedMessage] = useState("");
+  const [savedBusy, setSavedBusy] = useState(false);
+  const [savingUrl, setSavingUrl] = useState("");
   const activeRequest = useRef<AbortController | null>(null);
 
   async function search(event: FormEvent<HTMLFormElement>) {
@@ -108,6 +113,52 @@ export function ResearchDesk() {
         activeRequest.current = null;
         setLoading(false);
       }
+    }
+  }
+
+  async function loadSavedSources() {
+    if (savedBusy) return;
+    setSavedBusy(true);
+    setSavedMessage("Loading private research sources…");
+    try {
+      const records = await listResearchEvidence(30);
+      setSavedSources(records);
+      setSavedMessage(records.length
+        ? "Loaded " + records.length + " saved research source(s)."
+        : "No saved research sources were found for this account.");
+    } catch (caught) {
+      setSavedMessage(caught instanceof Error ? caught.message : "Saved research sources could not be loaded.");
+    } finally {
+      setSavedBusy(false);
+    }
+  }
+
+  async function saveSource(item: ResearchWork) {
+    if (savingUrl) return;
+    setSavingUrl(item.articleUrl);
+    setSavedMessage("Saving source metadata to your private account…");
+    try {
+      const saved = await saveResearchEvidence({
+        sourceUrl: item.articleUrl,
+        title: item.title,
+        notes: JSON.stringify({
+          provider: "Crossref",
+          doi: item.doi,
+          publicationDate: item.publicationDate,
+          publicationYear: item.publicationYear,
+          journal: item.journal,
+          publisher: item.publisher,
+          type: item.type,
+          authors: item.authors.slice(0, 8),
+          retrievedAt: item.retrievedAt
+        })
+      });
+      setSavedSources((current) => [saved, ...current.filter((entry) => entry.source_url !== saved.source_url)].slice(0, 30));
+      setSavedMessage("Research source saved. Its metadata remains marked unverified; open the original source before relying on its claims.");
+    } catch (caught) {
+      setSavedMessage(caught instanceof Error ? caught.message : "The research source could not be saved.");
+    } finally {
+      setSavingUrl("");
     }
   }
 
@@ -179,6 +230,25 @@ export function ResearchDesk() {
       <p className="research-desk-status" role="status" aria-live="polite">{notice}</p>
       {error ? <div className="research-desk-error" role="alert">{error}</div> : null}
 
+      <section className="research-saved" aria-labelledby="research-saved-title">
+        <div className="research-desk-results-head">
+          <div><strong id="research-saved-title">Private saved sources</strong><p className="tiny muted">References are saved to your account and remain unverified evidence records.</p></div>
+          <button className="btn small" type="button" onClick={() => void loadSavedSources()} disabled={savedBusy}>
+            {savedBusy ? "Loading…" : "Load saved sources"}
+          </button>
+        </div>
+        {savedMessage ? <p className="research-desk-status" role="status" aria-live="polite">{savedMessage}</p> : null}
+        {savedSources.length ? (
+          <div className="research-saved-list">
+            {savedSources.map((item) => (
+              <article className="research-saved-item" key={item.id}>
+                <div><strong><a href={item.source_url} target="_blank" rel="noopener noreferrer">{item.title}</a></strong><span className="tiny muted">Saved {retrievedLabel(item.captured_at)} · user-supplied/unverified evidence status</span></div>
+              </article>
+            ))}
+          </div>
+        ) : <p className="tiny muted">Sign in, then load this account’s saved research sources.</p>}
+      </section>
+
       {hasSearched ? (
         <div className="research-desk-results">
           <div className="research-desk-results-head">
@@ -206,9 +276,19 @@ export function ResearchDesk() {
                   </div>
                   <div className="research-desk-actions">
                     {item.doiUrl ? <a href={item.doiUrl} target="_blank" rel="noopener noreferrer">DOI: {item.doi}</a> : null}
-                    <button className="btn ghost small" type="button" onClick={() => void copyCitation(item)}>
-                      {copiedId === item.id ? "Citation copied" : "Copy citation"}
-                    </button>
+                    <div className="research-desk-actions">
+                      <button className="btn ghost small" type="button" onClick={() => void copyCitation(item)}>
+                        {copiedId === item.id ? "Citation copied" : "Copy citation"}
+                      </button>
+                      <button
+                        className="btn small"
+                        type="button"
+                        onClick={() => void saveSource(item)}
+                        disabled={savingUrl === item.articleUrl || savedSources.some((saved) => saved.source_url === item.articleUrl)}
+                      >
+                        {savedSources.some((saved) => saved.source_url === item.articleUrl) ? "Saved to account" : savingUrl === item.articleUrl ? "Saving…" : "Save source"}
+                      </button>
+                    </div>
                   </div>
                   <p className="research-desk-source">Source: Crossref · Retrieved {retrievedLabel(item.retrievedAt)}</p>
                 </article>
