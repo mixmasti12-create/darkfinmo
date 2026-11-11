@@ -86,6 +86,15 @@ try {
 
   await page.getByLabel("Task").selectOption("forecast");
   await page.getByLabel("Target column").selectOption("revenue");
+  await page.getByLabel("Forecast horizon").selectOption("3");
+  await page.getByRole("button", { name: "Run model" }).click();
+  await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole("table", { name: /Horizon-specific error across rolling origins/ }).waitFor();
+  await page.getByText("Fixed-horizon rolling-origin predictions", { exact: true }).waitFor();
+  await page.getByText("3 steps ahead", { exact: true }).waitFor();
+
+  await page.getByLabel("Task").selectOption("forecast");
+  await page.getByLabel("Target column").selectOption("revenue");
   await page.getByLabel("Time column (optional)").selectOption("date");
   await page.getByRole("button", { name: "Run model" }).click();
   await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
