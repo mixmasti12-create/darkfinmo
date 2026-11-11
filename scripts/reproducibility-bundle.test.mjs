@@ -3,7 +3,8 @@ import { webcrypto } from "node:crypto";
 import test from "node:test";
 import {
   createReproducibilityBundle,
-  stableJson
+  stableJson,
+  verifyReproducibilityBundle
 } from "../src/reproducibility-bundle.ts";
 import { runScientistCouncil } from "../src/scientist-orchestrator.ts";
 
@@ -81,7 +82,7 @@ test("bundle includes dataset and experiment provenance but excludes raw rows an
   const experiment = sampleExperiment();
   const bundle = await createReproducibilityBundle(analysis, [experiment], null, webcrypto);
   const json = JSON.stringify(bundle);
-  assert.equal(bundle.schemaVersion, "darkfinmo.reproducibility.v1");
+  assert.equal(bundle.schemaVersion, "darkfinmo.reproducibility.v2");
   assert.equal(bundle.integrity.rawDatasetIncluded, false);
   assert.equal(bundle.integrity.predictionRowsIncluded, false);
   assert.ok(bundle.dataset.fingerprint);
@@ -181,4 +182,73 @@ test("reproducibility bundle retains selected forecast horizon and per-horizon m
   assert.equal(bundle.experiments[0].forecastMethods[0].intervalMetrics[1].status, "insufficient-calibration");
   assert.equal("intervalPredictions" in bundle.experiments[0], false);
   assert.equal("predictions" in bundle.experiments[0], false);
+});
+
+
+function sha256Hex(value) {
+  return webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(value)).then((buffer) =>
+    Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("")
+  );
+}
+
+test("bundle verifier checks the bundle hash and matches the currently loaded dataset", async () => {
+  const analysis = sampleAnalysis();
+  const bundle = await createReproducibilityBundle(analysis, [sampleExperiment()], null, webcrypto);
+  const result = await verifyReproducibilityBundle(JSON.parse(JSON.stringify(bundle)), analysis, webcrypto);
+  assert.equal(result.status, "verified");
+  assert.equal(result.bundleHash, "verified");
+  assert.equal(result.datasetMatch, "match");
+});
+
+test("bundle verifier detects a changed bundle payload", async () => {
+  const bundle = await createReproducibilityBundle(sampleAnalysis(), [], null, webcrypto);
+  bundle.analysis.profile.missingCellCount += 1;
+  const result = await verifyReproducibilityBundle(bundle, null, webcrypto);
+  assert.equal(result.status, "modified");
+  assert.equal(result.bundleHash, "mismatch");
+});
+
+test("bundle verifier detects a different dataset without rejecting the intact report payload", async () => {
+  const bundle = await createReproducibilityBundle(sampleAnalysis(), [], null, webcrypto);
+  const changedAnalysis = sampleAnalysis([["A", "10"], ["B", "99"]]);
+  const result = await verifyReproducibilityBundle(bundle, changedAnalysis, webcrypto);
+  assert.equal(result.bundleHash, "verified");
+  assert.equal(result.datasetMatch, "mismatch");
+  assert.equal(result.status, "modified");
+});
+
+test("bundle verifier remains compatible with earlier v1 exports", async () => {
+  const current = await createReproducibilityBundle(sampleAnalysis(), [], null, webcrypto);
+  const { integrity, limitations, ...payload } = current;
+  const legacyPayload = { ...payload, schemaVersion: "darkfinmo.reproducibility.v1" };
+  const legacyHash = await sha256Hex(stableJson(legacyPayload));
+  const legacy = {
+    ...legacyPayload,
+    integrity: {
+      ...integrity,
+      bundleFingerprint: legacyHash,
+      canonicalization: "DarkFinmo stable JSON v1"
+    },
+    limitations
+  };
+  const result = await verifyReproducibilityBundle(legacy, null, webcrypto);
+  assert.equal(result.status, "verified");
+  assert.equal(result.bundleHash, "verified");
+  assert.equal(result.datasetMatch, "not-compared");
+});
+
+test("bundle verifier reports unavailable hashes honestly when Web Crypto is missing", async () => {
+  const bundle = await createReproducibilityBundle(sampleAnalysis(), [], null, null);
+  const result = await verifyReproducibilityBundle(bundle, sampleAnalysis(), null);
+  assert.equal(result.status, "unverifiable");
+  assert.equal(result.bundleHash, "unavailable");
+  assert.equal(result.datasetMatch, "unavailable");
+});
+
+test("bundle verifier rejects unsupported schemas and inconsistent privacy metadata", async () => {
+  const bundle = await createReproducibilityBundle(sampleAnalysis(), [], null, webcrypto);
+  const unsupported = { ...bundle, schemaVersion: "darkfinmo.reproducibility.v99" };
+  assert.equal((await verifyReproducibilityBundle(unsupported, null, webcrypto)).status, "invalid");
+  const privacyChanged = { ...bundle, integrity: { ...bundle.integrity, rawDatasetIncluded: true } };
+  assert.equal((await verifyReproducibilityBundle(privacyChanged, null, webcrypto)).status, "invalid");
 });

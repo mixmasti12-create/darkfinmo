@@ -13,13 +13,13 @@ export interface BundleIntegrity {
   datasetFingerprint: string | null;
   bundleFingerprint: string | null;
   datasetFingerprintStatus: "available" | "too-large" | "unavailable";
-  canonicalization: "DarkFinmo stable JSON v1";
+  canonicalization: "DarkFinmo stable JSON v1" | "DarkFinmo stable JSON v2";
   rawDatasetIncluded: false;
   predictionRowsIncluded: false;
 }
 
 export interface ReproducibilityBundle {
-  schemaVersion: "darkfinmo.reproducibility.v1";
+  schemaVersion: "darkfinmo.reproducibility.v2";
   generatedAt: string;
   application: {
     name: "DarkFinmo";
@@ -246,7 +246,7 @@ export async function createReproducibilityBundle(
   } : null;
 
   const payload = {
-    schemaVersion: "darkfinmo.reproducibility.v1" as const,
+    schemaVersion: "darkfinmo.reproducibility.v2" as const,
     generatedAt,
     application: {
       name: "DarkFinmo" as const,
@@ -346,7 +346,15 @@ export async function createReproducibilityBundle(
     }
   };
 
-  const bundleFingerprint = await sha256(stableJson(payload), cryptoProvider);
+  const limitations = [
+    "The parsed dataset rows are hashed in memory but are not included in this bundle.",
+    "Per-row model predictions and raw experiment prediction arrays are excluded; only metrics, configurations, split metadata and selected aggregate diagnostics are retained.",
+    "The dataset fingerprint identifies the parsed table representation, not the original file byte-for-byte.",
+    "A fingerprint detects later changes to the same representation; it does not establish data authenticity, license rights, correctness or scientific validity.",
+    "The bundle does not include source code, dependency lockfiles, browser/OS versions or the original CSV. Preserve those separately when exact replay is required.",
+    "A missing fingerprint means Web Crypto was unavailable/failed or the source file exceeded the configured 20 MiB hashing limit."
+  ];
+  const bundleFingerprint = await sha256(stableJson({ ...payload, limitations }), cryptoProvider);
   return {
     ...payload,
     integrity: {
@@ -354,17 +362,125 @@ export async function createReproducibilityBundle(
       datasetFingerprint,
       bundleFingerprint,
       datasetFingerprintStatus,
-      canonicalization: "DarkFinmo stable JSON v1",
+      canonicalization: "DarkFinmo stable JSON v2",
       rawDatasetIncluded: false,
       predictionRowsIncluded: false
     },
-    limitations: [
-      "The parsed dataset rows are hashed in memory but are not included in this bundle.",
-      "Per-row model predictions and raw experiment prediction arrays are excluded; only metrics, configurations, split metadata and selected aggregate diagnostics are retained.",
-      "The dataset fingerprint identifies the parsed table representation, not the original file byte-for-byte.",
-      "A fingerprint detects later changes to the same representation; it does not establish data authenticity, license rights, correctness or scientific validity.",
-      "The bundle does not include source code, dependency lockfiles, browser/OS versions or the original CSV. Preserve those separately when exact replay is required.",
-      "A missing fingerprint means Web Crypto was unavailable/failed or the source file exceeded the configured 20 MiB hashing limit."
-    ]
+    limitations
   };
+}
+
+
+export interface BundleVerificationResult {
+  status: "verified" | "modified" | "unverifiable" | "invalid";
+  bundleHash: "verified" | "mismatch" | "unavailable";
+  datasetMatch: "match" | "mismatch" | "not-compared" | "unavailable";
+  messages: string[];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Verify the portable bundle's content hash and optionally compare its parsed
+ * dataset fingerprint with a dataset currently loaded in this browser.
+ * A SHA-256 hash is an integrity check, not a digital signature or proof of truth.
+ */
+export async function verifyReproducibilityBundle(
+  value: unknown,
+  currentAnalysis: AnalysisResult | null = null,
+  cryptoProvider: ReproducibilityCrypto | null =
+    typeof globalThis.crypto === "undefined" ? null : globalThis.crypto
+): Promise<BundleVerificationResult> {
+  const invalid = (message: string): BundleVerificationResult => ({
+    status: "invalid",
+    bundleHash: "unavailable",
+    datasetMatch: "not-compared",
+    messages: [message]
+  });
+  if (!isRecord(value) || !isRecord(value.integrity) || !isRecord(value.dataset)) {
+    return invalid("The selected file is not a DarkFinMo reproducibility bundle.");
+  }
+  const bundle = value;
+  const integrity = value.integrity;
+  const legacy = value.schemaVersion === "darkfinmo.reproducibility.v1"
+    && integrity.canonicalization === "DarkFinmo stable JSON v1";
+  const current = value.schemaVersion === "darkfinmo.reproducibility.v2"
+    && integrity.canonicalization === "DarkFinmo stable JSON v2";
+  if (!legacy && !current) {
+    return invalid("The bundle schema or canonicalization version is not supported.");
+  }
+  if (
+    integrity.algorithm !== "SHA-256"
+    || integrity.rawDatasetIncluded !== false
+    || integrity.predictionRowsIncluded !== false
+    || !Array.isArray(value.limitations)
+    || integrity.datasetFingerprint !== value.dataset.fingerprint
+    || integrity.datasetFingerprintStatus !== value.dataset.fingerprintStatus
+  ) {
+    return invalid("The bundle integrity metadata is incomplete or internally inconsistent.");
+  }
+  const expectedBundleHash = integrity.bundleFingerprint;
+  if (expectedBundleHash !== null && (typeof expectedBundleHash !== "string" || !/^[a-f0-9]{64}$/.test(expectedBundleHash))) {
+    return invalid("The bundle fingerprint is not a valid SHA-256 value.");
+  }
+
+  const { integrity: _integrity, ...withLimitations } = bundle;
+  let hashInput: Record<string, unknown> = withLimitations;
+  if (legacy) {
+    const { limitations: _limitations, ...legacyPayload } = withLimitations;
+    hashInput = legacyPayload;
+  }
+  const calculatedBundleHash = expectedBundleHash
+    ? await sha256(stableJson(hashInput), cryptoProvider)
+    : null;
+  let bundleHash: BundleVerificationResult["bundleHash"] = "unavailable";
+  if (expectedBundleHash && calculatedBundleHash) {
+    bundleHash = calculatedBundleHash === expectedBundleHash ? "verified" : "mismatch";
+  }
+
+  let datasetMatch: BundleVerificationResult["datasetMatch"] = "not-compared";
+  const messages: string[] = [];
+  if (bundleHash === "verified") {
+    messages.push("The bundle SHA-256 fingerprint matches its exported content. This is an integrity check, not a digital signature.");
+  } else if (bundleHash === "mismatch") {
+    messages.push("The bundle content no longer matches its stored SHA-256 fingerprint.");
+  } else {
+    messages.push("The bundle hash could not be checked because a stored fingerprint or Web Crypto support is unavailable.");
+  }
+
+  if (currentAnalysis) {
+    const storedDatasetHash = value.dataset.fingerprint;
+    const storedStatus = value.dataset.fingerprintStatus;
+    if (
+      typeof storedDatasetHash !== "string"
+      || !/^[a-f0-9]{64}$/.test(storedDatasetHash)
+      || storedStatus !== "available"
+      || !Number.isFinite(currentAnalysis.fileSize)
+      || currentAnalysis.fileSize < 0
+      || currentAnalysis.fileSize > MAX_DATASET_FINGERPRINT_BYTES
+    ) {
+      datasetMatch = "unavailable";
+      messages.push("The dataset fingerprint could not be compared; one fingerprint is unavailable or the loaded file exceeds the 20 MiB hashing limit.");
+    } else {
+      const currentHash = await sha256(stableJson(datasetFingerprintInput(currentAnalysis)), cryptoProvider);
+      if (!currentHash) {
+        datasetMatch = "unavailable";
+        messages.push("Web Crypto could not calculate the loaded dataset fingerprint.");
+      } else if (currentHash === storedDatasetHash) {
+        datasetMatch = "match";
+        messages.push("The currently loaded dataset matches the bundle's parsed-table fingerprint.");
+      } else {
+        datasetMatch = "mismatch";
+        messages.push("The currently loaded dataset does not match the bundle's parsed-table fingerprint.");
+      }
+    }
+  }
+
+  const status: BundleVerificationResult["status"] =
+    bundleHash === "mismatch" || datasetMatch === "mismatch"
+      ? "modified"
+      : bundleHash === "verified" ? "verified" : "unverifiable";
+  return { status, bundleHash, datasetMatch, messages };
 }

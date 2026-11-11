@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import { runScientistCouncil } from "./scientist-orchestrator";
-import { createReproducibilityBundle } from "./reproducibility-bundle";
+import { createReproducibilityBundle, verifyReproducibilityBundle } from "./reproducibility-bundle";
+import type { BundleVerificationResult } from "./reproducibility-bundle";
 import type { ScientistCouncilRun } from "./scientist-orchestrator";
 import { clearLocalModelCache, inspectLocalModelCache } from "./local-model-cache";
 import type { LocalModelCacheStatus } from "./local-model-cache";
@@ -56,6 +57,9 @@ export function ScientistLab() {
   const [bundleBusy, setBundleBusy] = useState(false);
   const [bundleStatus, setBundleStatus] = useState("");
   const [bundleError, setBundleError] = useState("");
+  const [bundleVerifyBusy, setBundleVerifyBusy] = useState(false);
+  const [bundleVerifyResult, setBundleVerifyResult] = useState<BundleVerificationResult | null>(null);
+  const [bundleVerifyError, setBundleVerifyError] = useState("");
   const [modelCache, setModelCache] = useState<LocalModelCacheStatus | null>(null);
   const [modelCacheBusy, setModelCacheBusy] = useState(false);
   const [modelCacheMessage, setModelCacheMessage] = useState("");
@@ -65,6 +69,8 @@ export function ScientistLab() {
       setDataset(getActiveDataset());
       setReport(null);
       setCouncilRun(null);
+      setBundleVerifyResult(null);
+      setBundleVerifyError("");
       setError("");
     };
     const syncExperiments = () => {
@@ -171,6 +177,27 @@ export function ScientistLab() {
       setBundleError(caught instanceof Error ? caught.message : "The reproducibility bundle could not be created.");
     } finally {
       setBundleBusy(false);
+    }
+  }
+
+  async function verifyExistingBundle(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0] ?? null;
+    event.currentTarget.value = "";
+    if (!file || bundleVerifyBusy) return;
+    setBundleVerifyBusy(true);
+    setBundleVerifyError("");
+    setBundleVerifyResult(null);
+    try {
+      if (file.size > 5 * 1024 * 1024) {
+        throw new Error("The selected bundle exceeds the 5 MiB verification limit.");
+      }
+      const parsed: unknown = JSON.parse(await file.text());
+      const result = await verifyReproducibilityBundle(parsed, dataset);
+      setBundleVerifyResult(result);
+    } catch (caught) {
+      setBundleVerifyError(caught instanceof Error ? caught.message : "The selected file could not be verified.");
+    } finally {
+      setBundleVerifyBusy(false);
     }
   }
 
@@ -348,6 +375,20 @@ export function ScientistLab() {
                     <span className="tiny muted">Includes dataset fingerprint, aggregate analysis, experiment metadata and council provenance; raw rows and per-row predictions are excluded.</span>
                     {bundleStatus ? <span className="tiny muted" role="status" aria-live="polite">{bundleStatus}</span> : null}
                     {bundleError ? <span className="scientist-warning" role="alert">{bundleError}</span> : null}
+                    <label className="tiny muted">
+                      Verify an exported bundle (JSON, maximum 5 MiB)
+                      <input type="file" accept=".json,application/json" onChange={(event) => void verifyExistingBundle(event)} disabled={bundleVerifyBusy} />
+                    </label>
+                    {bundleVerifyBusy ? <span className="tiny muted" role="status">Checking bundle integrity locally…</span> : null}
+                    {bundleVerifyResult ? (
+                      <div className={bundleVerifyResult.status === "verified" ? "scientist-runtime-status" : "scientist-warning"} role="status" aria-live="polite">
+                        <strong>Bundle check: {bundleVerifyResult.status}</strong>
+                        <div>Bundle hash: {bundleVerifyResult.bundleHash} · Loaded dataset: {bundleVerifyResult.datasetMatch}</div>
+                        {bundleVerifyResult.messages.map((message) => <div key={message}>{message}</div>)}
+                      </div>
+                    ) : null}
+                    {bundleVerifyError ? <span className="scientist-warning" role="alert">{bundleVerifyError}</span> : null}
+                    <span className="tiny muted">This checks file integrity and an optional dataset match. SHA-256 is not a digital signature, data-authenticity check or scientific validation.</span>
                   </div>
                 </section>
               ) : null}
