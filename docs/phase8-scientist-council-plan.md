@@ -35,7 +35,7 @@ A small on-device language model must not be treated as an autonomous scientist 
 
 ## Audit status rules
 
-- evidence-blocked: the reviewer found duplicate evidence IDs or missing evidence references.
+- blocked: a critical review gate failed, such as a non-chronological forecasting split or a broken evidence reference.
 - insufficient-evidence: no usable evidence entries and no experiment runs exist.
 - needs-review: warnings exist, including missing research scope, quality flags, small samples or missing experiments.
 - review-ready: references pass and no review warnings remain. This label is not a certification.
