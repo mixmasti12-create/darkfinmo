@@ -5,7 +5,7 @@ import { clearLocalModelCache, inspectLocalModelCache } from "./local-model-cach
 import type { LocalModelCacheStatus } from "./local-model-cache";
 import { getActiveDataset, subscribeToDatasetSession } from "./dataset-session";
 import { getExperimentHistory, subscribeToExperimentSession } from "./experiment-session";
-import { generateScientistReport, scientistReportToMarkdown } from "./scientist-engine.js";
+import { scientistReportToMarkdown } from "./scientist-engine.js";
 import { formatStorageBytes, inspectLocalAiCapabilities } from "./local-ai-capabilities";
 import type { LocalAiCapabilities } from "./local-ai-capabilities";
 import type { AnalysisResult } from "./data-studio.types";
