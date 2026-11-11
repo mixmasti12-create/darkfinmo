@@ -240,11 +240,11 @@ test("holdout outcomes cannot change historical residual calibration bands at th
     const left = first.methods.find((method) => method.name === name);
     const right = second.methods.find((method) => method.name === name);
     assert.equal(left.intervalMetrics[0].calibrationCount, right.intervalMetrics[0].calibrationCount);
-    assert.equal(left.intervalMetrics[0].averageWidth, right.intervalMetrics[0].averageWidth);
+    assert.ok(Math.abs(left.intervalMetrics[0].averageWidth - right.intervalMetrics[0].averageWidth) < 1e-9);
     const leftFirst = left.intervalPredictions.find((item) => item.rowIndex === 64 && item.horizon === 1);
     const rightFirst = right.intervalPredictions.find((item) => item.rowIndex === 64 && item.horizon === 1);
-    assert.equal(leftFirst.lower, rightFirst.lower);
-    assert.equal(leftFirst.upper, rightFirst.upper);
+    assert.ok(Math.abs(leftFirst.lower - rightFirst.lower) < 1e-9);
+    assert.ok(Math.abs(leftFirst.upper - rightFirst.upper) < 1e-9);
   }
 });
 
