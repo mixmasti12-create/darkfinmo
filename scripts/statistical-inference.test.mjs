@@ -15,6 +15,16 @@ test("two-group inference is deterministic for identical data and seed", () => {
   assert.equal(first.resamples, 999);
 });
 
+test("uses the documented default resample count and derives a repeatable seed", () => {
+  const groupA = [1, 2, 3, 4, 5];
+  const groupB = [6, 7, 8, 9, 10];
+  const first = performTwoGroupInference(groupA, groupB);
+  const second = performTwoGroupInference(groupA, groupB);
+  assert.equal(first.resamples, TWO_GROUP_DEFAULT_RESAMPLES);
+  assert.equal(first.seed, second.seed);
+  assert.equal(first.pValue, second.pValue);
+});
+
 test("strongly separated groups produce a negative difference and interval below zero", () => {
   const result = performTwoGroupInference(
     [1, 2, 3, 4, 5, 6, 7, 8],
