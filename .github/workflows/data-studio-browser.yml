@@ -10,6 +10,7 @@ on:
       - feat/phase7-local-ai-runtime
       - feat/phase7b-model-registry
       - feat/phase8-scientist-council
+      - feat/phase9-reproducibility-bundles
     paths:
       - "src/**"
       - "index.html"
