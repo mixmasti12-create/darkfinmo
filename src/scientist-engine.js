@@ -25,15 +25,26 @@ function summarizeExperiment(record) {
       splitMethod: result.split.method,
       trainCount: result.split.trainCount,
       testCount: result.split.testCount,
-      metrics: result.methods.map((method) => ({
-        method: method.name,
-        mae: method.metrics.mae,
-        rmse: method.metrics.rmse,
-        mase: method.metrics.mase,
-      })),
+      metrics: result.methods.flatMap((method) => [
+        {
+          method: method.name,
+          scope: "all horizons pooled",
+          mae: method.metrics.mae,
+          rmse: method.metrics.rmse,
+          mase: method.metrics.mase,
+        },
+        ...method.horizonMetrics.map((item) => ({
+          method: method.name,
+          scope: "horizon " + item.horizon,
+          forecastCount: item.forecastCount,
+          mae: item.metrics.mae,
+          rmse: item.metrics.rmse,
+          mase: item.metrics.mase,
+        }))
+      ]),
       baselineMetrics: null,
       beatsBaseline: null,
-      bestByMae: result.bestByMae,
+      bestByMae: result.bestByMae + " pooled; inspect horizon-specific metrics before choosing a method.",
     };
   }
   return {
