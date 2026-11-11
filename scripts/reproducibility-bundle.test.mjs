@@ -90,6 +90,7 @@ test("bundle includes dataset and experiment provenance but excludes raw rows an
   assert.equal(bundle.experiments[0].id, 5);
   assert.equal("predictions" in bundle.experiments[0], false);
   assert.equal("rows" in bundle.dataset, false);
+  assert.equal(bundle.dataset.rowCount, 2);
   assert.equal(json.includes("Private name"), false);
   assert.equal(json.includes("12345"), false);
   assert.ok(bundle.provenance.entities.some((entity) => entity.id === "experiment:5"));
@@ -110,10 +111,11 @@ test("council summary is included without including the raw dataset table", asyn
   assert.equal(bundle.council?.agents.length, 6);
   assert.ok(bundle.provenance.entities.some((entity) => entity.type === "ScientistCouncilRun"));
   assert.equal("rows" in bundle.dataset, false);
+  assert.equal(bundle.dataset.rowCount, 2);
 });
 
 test("missing Web Crypto produces explicit unavailable fingerprints, not fake hashes", async () => {
-  const bundle = await createReproducibilityBundle(sampleAnalysis(), [], null, undefined);
+  const bundle = await createReproducibilityBundle(sampleAnalysis(), [], null, null);
   assert.equal(bundle.dataset.fingerprint, null);
   assert.equal(bundle.dataset.fingerprintStatus, "unavailable");
   assert.equal(bundle.integrity.bundleFingerprint, null);
