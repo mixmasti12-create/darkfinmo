@@ -210,7 +210,8 @@ try {
   const bundlePath = await bundleDownload.path();
   assert.ok(bundlePath, "reproducibility bundle should be saved by the browser download handler");
   const reproducibilityBundle = JSON.parse(await readFile(bundlePath, "utf8"));
-  assert.equal(reproducibilityBundle.schemaVersion, "darkfinmo.reproducibility.v1");
+  assert.equal(reproducibilityBundle.schemaVersion, "darkfinmo.reproducibility.v2");
+  assert.equal(reproducibilityBundle.integrity.canonicalization, "DarkFinmo stable JSON v2");
   assert.equal(reproducibilityBundle.integrity.rawDatasetIncluded, false);
   assert.equal(reproducibilityBundle.integrity.predictionRowsIncluded, false);
   assert.equal("rows" in reproducibilityBundle.dataset, false);
@@ -219,6 +220,11 @@ try {
   assert.ok(/^[a-f0-9]{64}$/.test(reproducibilityBundle.integrity.bundleFingerprint));
   assert.ok(reproducibilityBundle.provenance.entities.some((entity) => entity.type === "ScientistCouncilRun"));
   assert.ok(reproducibilityBundle.experiments.every((item) => !("predictions" in item)));
+
+  await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(bundlePath);
+  await page.getByText("Bundle check: verified", { exact: true }).waitFor({ timeout: 10000 });
+  assert.ok(await page.getByText(/Bundle hash: verified · Loaded dataset: match/).count() > 0);
+
 
   await page.route("**/api/v1/research/scholarly**", async (route) => {
     const url = new URL(route.request().url());
