@@ -80,6 +80,9 @@ export interface ReproducibilityBundle {
     confusionMatrix?: unknown;
     forecastMethods?: unknown;
     bestForecastMethod?: string;
+    bestForecastByHorizon?: unknown;
+    forecastHorizon?: number;
+    originCount?: number;
     beatsBaseline?: boolean;
   }>;
   council: null | {
@@ -172,8 +175,15 @@ function summarizeExperiment(record: ExperimentRecord): ReproducibilityBundle["e
   if (result.task === "forecast") {
     return {
       ...base,
-      forecastMethods: result.methods.map((method) => ({ name: method.name, metrics: method.metrics })),
-      bestForecastMethod: result.bestByMae
+      forecastMethods: result.methods.map((method) => ({
+        name: method.name,
+        metrics: method.metrics,
+        horizonMetrics: method.horizonMetrics
+      })),
+      bestForecastMethod: result.bestByMae,
+      bestForecastByHorizon: result.bestByMaeByHorizon,
+      forecastHorizon: result.forecastHorizon,
+      originCount: result.originCount
     };
   }
   return { ...base, beatsBaseline: result.beatsBaseline };
