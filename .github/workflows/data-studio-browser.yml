@@ -3,16 +3,8 @@ name: Data Studio, ML Workbench and Scientist Lab browser smoke
 on:
   push:
     branches:
-      - feat/phase3-data-studio-v1
-      - feat/phase4-ml-workbench
-      - feat/phase5-scientist-lab
-      - feat/phase6-research-desk
-      - feat/phase7-local-ai-runtime
-      - feat/phase7b-model-registry
-      - feat/phase8-scientist-council
-      - feat/phase9-reproducibility-bundles
-      - feat/phase10-multi-horizon-backtesting
-      - feat/phase11-forecast-interval-calibration
+      - main
+      - "feat/**"
     paths:
       - "src/**"
       - "index.html"
