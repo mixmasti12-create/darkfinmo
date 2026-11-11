@@ -308,3 +308,131 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.local-model-manager {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+}
+.local-model-manager h2 {
+  margin: 0;
+}
+.local-model-disclosure {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.local-model-meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.local-model-meta > div {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.local-model-meta span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.local-model-meta strong {
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.local-model-controls {
+  display: grid;
+  gap: 10px;
+}
+.local-model-controls select {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+  font-weight: 400;
+}
+.local-model-action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.local-model-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.local-model-progress {
+  display: grid;
+  gap: 7px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.local-model-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.local-model-progress-head strong {
+  color: var(--text);
+}
+.local-model-progress progress {
+  width: 100%;
+  min-height: 8px;
+  accent-color: var(--accent);
+}
+.local-model-progress p {
+  margin: 0;
+}
+.local-model-output {
+  display: grid;
+  gap: 8px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.local-model-output h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.local-model-output pre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.local-model-output p {
+  margin: 0;
+}
+@media (max-width: 640px) {
+  .local-model-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .local-model-action-row > .btn {
+    flex: 1 1 auto;
+  }
+}
