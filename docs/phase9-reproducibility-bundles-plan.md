@@ -17,7 +17,7 @@ Base: feat/phase8-scientist-council
 - SHA-256 fingerprint for the parsed dataset representation (headers, delimiter, header flag and cells) using Web Crypto.
 - SHA-256 bundle fingerprint over the export payload, excluding its own integrity metadata.
 - W3C PROV-inspired entities, activities and software-agent references for Data Studio, ML Workbench and Scientist Council.
-- Aggregate profile, numeric statistics and correlations.
+- Aggregate profile, numeric statistics and correlations; dataset row count is metadata named `rowCount`, not a row payload.
 - Experiment metadata, parameters, split definitions, metrics, baseline metrics and warnings; raw row-level predictions are excluded.
 - Council findings, evidence register, plan and ordered audit trail are included when a council run exists.
 - No raw CSV rows or per-row predictions are written to the exported bundle.
