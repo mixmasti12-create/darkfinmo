@@ -8,6 +8,7 @@ on:
       - feat/phase5-scientist-lab
       - feat/phase6-research-desk
       - feat/phase7-local-ai-runtime
+      - feat/phase7b-model-manager
     paths:
       - "src/**"
       - "index.html"
