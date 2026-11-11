@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -147,6 +148,23 @@ try {
     page.getByRole("button", { name: "Export council audit JSON" }).click(),
   ]);
   assert.match(councilDownload.suggestedFilename(), /sample-scientist-council-audit\.json$/);
+
+  const [bundleDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export reproducibility bundle" }).click(),
+  ]);
+  assert.match(bundleDownload.suggestedFilename(), /sample-reproducibility-bundle\.json$/);
+  const bundlePath = await bundleDownload.path();
+  assert.ok(bundlePath, "reproducibility bundle should be saved by the browser download handler");
+  const reproducibilityBundle = JSON.parse(await readFile(bundlePath, "utf8"));
+  assert.equal(reproducibilityBundle.schemaVersion, "darkfinmo.reproducibility.v1");
+  assert.equal(reproducibilityBundle.integrity.rawDatasetIncluded, false);
+  assert.equal(reproducibilityBundle.integrity.predictionRowsIncluded, false);
+  assert.equal("rows" in reproducibilityBundle.dataset, false);
+  assert.ok(/^[a-f0-9]{64}$/.test(reproducibilityBundle.dataset.fingerprint));
+  assert.ok(/^[a-f0-9]{64}$/.test(reproducibilityBundle.integrity.bundleFingerprint));
+  assert.ok(reproducibilityBundle.provenance.entities.some((entity) => entity.type === "ScientistCouncilRun"));
+  assert.ok(reproducibilityBundle.experiments.every((item) => !("predictions" in item)));
 
   await page.route("**/api/v1/research/scholarly**", async (route) => {
     const url = new URL(route.request().url());
