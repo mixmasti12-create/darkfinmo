@@ -368,14 +368,14 @@ export function MLWorkbench() {
                     </div>
                     <div className="ml-table-wrap">
                       <table className="ml-table"><caption>Horizon-specific error across rolling origins</caption>
-                        <thead><tr><th scope="col">Horizon</th><th scope="col">Forecasts</th>{result.methods.map((method) => <th scope="col" key={method.name}>{method.name} MAE</th>)}<th scope="col">Lowest MAE</th></tr></thead>
+                        <thead><tr><th scope="col">Horizon</th><th scope="col">Forecasts</th>{result.methods.map((method) => <th scope="col" key={method.name}>{method.name} MAE / RMSE / MASE</th>)}<th scope="col">Lowest MAE</th></tr></thead>
                         <tbody>{result.bestByMaeByHorizon.map((item) => (
                           <tr key={item.horizon}>
                             <th scope="row">{item.horizon} step(s)</th>
                             <td>{item.forecastCount}</td>
                             {result.methods.map((method) => {
                               const score = method.horizonMetrics.find((entry) => entry.horizon === item.horizon);
-                              return <td key={method.name}>{score ? metric(score.metrics.mae) : "—"}</td>;
+                              return <td key={method.name}>{score ? metric(score.metrics.mae) + " / " + metric(score.metrics.rmse) + " / " + metric(score.metrics.mase) : "—"}</td>;
                             })}
                             <td>{item.method}</td>
                           </tr>
