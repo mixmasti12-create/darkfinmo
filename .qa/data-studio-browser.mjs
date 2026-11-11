@@ -96,6 +96,9 @@ try {
   await page.getByLabel("Research question (optional)").fill("Does visitor count help explain revenue?");
   await page.getByRole("button", { name: "Generate research report" }).click();
   await page.getByText("Research report generated locally. Review each evidence item and caveat.", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByRole("heading", { name: "Local AI runtime readiness" }).waitFor();
+  await page.getByRole("button", { name: "Check device readiness" }).click();
+  await page.getByText("Device capability check completed. No model was downloaded or started.", { exact: true }).waitFor({ timeout: 15000 });
   await page.getByRole("heading", { name: "Research observations" }).waitFor();
   await page.getByRole("heading", { name: "Hypotheses to test" }).waitFor();
   await page.getByRole("heading", { name: "Evidence register" }).waitFor();
