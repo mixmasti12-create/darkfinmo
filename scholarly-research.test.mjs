@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createDarkFinmoServer } from "./server.mjs";
 import { createScholarlyResearchService } from "./scholarly-research.mjs";
 
 function crossrefResponse(items) {
@@ -38,7 +41,7 @@ test("normalizes Crossref records into safe, timestamped metadata without abstra
       return crossrefResponse([
         work(),
         work({ DOI: "10.1234/example.2026.01", title: ["A duplicate DOI record"] }),
-        work({ DOI: "10.1234/example.2026.02", URL: "javascript:alert(1)", title: ["Unsafe URL without valid fallback"] }),
+        work({ DOI: null, URL: "javascript:alert(1)", title: ["Unsafe URL without valid fallback"] }),
         work({ DOI: null, URL: "https://publisher.example/second", title: ["A second record"], published: { "date-parts": [[2024]] } })
       ]);
     }
@@ -136,4 +139,42 @@ test("applies a per-process request limit to distinct uncached searches", async 
   currentTime += 60_001;
   const result = await service.search("second query");
   assert.equal(result.status, "ok");
+});
+
+test("HTTP endpoint exposes scholarly metadata and explicit provider status", async () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const app = createDarkFinmoServer({
+    htmlPath: join(here, "test-fixtures", "index.html"),
+    scholarlyResearch: createScholarlyResearchService({
+      fetchImpl: async () => crossrefResponse([work()])
+    })
+  });
+  await new Promise((resolve, reject) => {
+    app.once("error", reject);
+    app.listen(0, "127.0.0.1", resolve);
+  });
+  const origin = "http://127.0.0.1:" + app.address().port;
+  try {
+    const statusResponse = await fetch(origin + "/api/v1/research/scholarly/status");
+    const status = await statusResponse.json();
+    assert.equal(statusResponse.status, 200);
+    assert.equal(status.provider, "Crossref REST API");
+    assert.equal(status.fullTextFetched, false);
+
+    const response = await fetch(origin + "/api/v1/research/scholarly?q=research%20methods&rows=5");
+    const body = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(body.provider, "Crossref");
+    assert.equal(body.resultCount, 1);
+    assert.equal(body.results[0].doi, "10.1234/example.2026.01");
+    assert.equal(body.results[0].retrievedAt, body.retrievedAt);
+
+    const invalid = await fetch(origin + "/api/v1/research/scholarly?q=x");
+    const invalidBody = await invalid.json();
+    assert.equal(invalid.status, 400);
+    assert.equal(invalidBody.error, "invalid_query");
+    assert.equal(invalidBody.fallbackAvailable, true);
+  } finally {
+    await new Promise((resolve, reject) => app.close((error) => error ? reject(error) : resolve()));
+  }
 });
