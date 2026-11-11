@@ -9,7 +9,7 @@ export const LOCAL_MODEL_CANDIDATES: readonly LocalModelCandidate[] = Object.fre
   Object.freeze({
     id: "smollm2-360m-instruct-q4", name: "SmolLM2 360M Instruct (ONNX Q4)",
     publisher: "Hugging Face TB", repository: "HuggingFaceTB/SmolLM2-360M-Instruct",
-    revision: "6849e9f", license: "Apache-2.0", task: "text-generation",
+    revision: "6849e9f43f1a64e4604f0ef9d23adc8af4b4508f", license: "Apache-2.0", task: "text-generation",
     parameters: 360_000_000, weightsFile: "onnx/model_q4.onnx", weightsBytes: 388_000_000,
     backend: "wasm", modelCardUrl: "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct",
     licenseUrl: "https://www.apache.org/licenses/LICENSE-2.0", status: "candidate",
