@@ -246,3 +246,24 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+.ml-interval-panel {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.ml-interval-disclosure {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.ml-interval-disclosure strong {
+  color: var(--text);
+}
+.ml-interval-disclosure p {
+  margin: 5px 0 0;
+}
