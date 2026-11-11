@@ -384,7 +384,7 @@ export function MLWorkbench() {
                     </div>
                     <section className="ml-interval-panel" aria-labelledby="ml-interval-title">
                       <div className="ml-interval-disclosure">
-                        <strong id="ml-interval-title">Historical residual ranges · nominal 90% target</strong>
+                        <h3 id="ml-interval-title">Historical residual ranges · nominal 90% target</h3>
                         <p>Ranges use only rolling-origin residuals whose outcomes were already inside the initial training period. Holdout observations measure empirical coverage; they do not calibrate the ranges. Because time-series residuals are dependent, these are descriptive historical intervals, not conformal intervals or a formal 90% coverage guarantee.</p>
                       </div>
                       <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Forecast interval calibration quality table">
