@@ -11,7 +11,7 @@ Requirements: Node.js 22.12 or newer.
 
 ## Application status
 
-The GitHub `main` branch now contains the merged Phase 1–11 application work (merge commit `23940e7c28c7d7408159f65f80cf7b952a642a4f`, 2026-11-11). The React + TypeScript + Vite modules are mounted into the existing application shell and include navigation, account UI, Data Studio, ML Workbench, Scientist Lab and Research Desk. This is an integrated codebase, but it is not yet a production-ready autonomous scientist or financial trading system.
+The GitHub `main` branch now contains the merged Phase 1–11 application work (merge commit `23940e7c28c7d7408159f65f80cf7b952a642a4f`, 2026-11-11). The React + TypeScript + Vite modules are mounted into the existing application shell and include navigation, account UI, Data Studio, ML Workbench, Scientist Lab and Research Desk. The intended first screen is now Data Studio, so users can begin with their own CSV data instead of the fictional finance overview. This is an integrated codebase, but it is not yet a production-ready autonomous scientist or financial trading system.
 
 The Node server serves `dist/index.html` when a production build exists and falls back to `legacy-index.html` when the build output is missing. Deployments must therefore run the full build command; running only `npm test` can leave the website serving the legacy/demo shell.
 
