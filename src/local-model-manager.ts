@@ -83,7 +83,7 @@ export const LOCAL_MODEL_CANDIDATE = {
   limitation: "Small general-purpose language model; not validated for finance, scientific reasoning, or factual reliability.",
 } as const;
 
-export function canInstallLocalModel(candidate: typeof LOCAL_MODEL_CANDIDATE): boolean {
+export function canInstallLocalModel(candidate: { status: string; downloadBytes: number | null; sha256ManifestVerified: boolean }): boolean {
   return candidate.status === "verified"
     && candidate.downloadBytes !== null
     && candidate.downloadBytes > 0
