@@ -102,3 +102,17 @@ test("account panel reconciles the Neon session when a tab regains focus or visi
   assert.match(accountPanel, /userRef\.current/);
   assert.match(accountPanel, /darkfinmo:account-signed-out/);
 });
+
+test("Data API write requests do not append pagination parameters", () => {
+  const writeRequests = [...store.matchAll(
+    /const response = await client\.from\("([^"]+)"\)([\s\S]*?);/g,
+  )].filter(([, , query]) => /^\s*\.(?:insert|update|delete)\(/.test(query));
+
+  assert.deepEqual(
+    writeRequests.map(([ , table ]) => table),
+    ["workspace_records", "research_evidence", "user_watchlist_items", "user_watchlist_items"],
+  );
+  for (const [, table, query] of writeRequests) {
+    assert.doesNotMatch(query, /\.limit\s*\(/, table + " writes must not include Data API pagination");
+  }
+});

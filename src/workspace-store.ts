@@ -61,8 +61,7 @@ export async function saveWorkspaceRecord<T>(
   const client = await authenticatedClient();
   const response = await client.from("workspace_records")
     .insert({ record_type: recordType, title: cleanTitle, payload })
-    .select("id,record_type,title,payload,created_at")
-    .limit(1);
+    .select("id,record_type,title,payload,created_at");
   if (response.error) {
     throw new Error(messageFrom(response.error, "The workspace item could not be saved."));
   }
@@ -105,8 +104,7 @@ export async function saveResearchEvidence(input: {
   const client = await authenticatedClient();
   const response = await client.from("research_evidence")
     .insert({ source_url: url.toString(), title, notes })
-    .select("id,source_url,title,notes,captured_at")
-    .limit(1);
+    .select("id,source_url,title,notes,captured_at");
   if (response.error) {
     throw new Error(messageFrom(response.error, "The research source could not be saved."));
   }
@@ -158,8 +156,7 @@ export async function addAccountWatchlistItem(rawSymbol: string): Promise<Accoun
   const client = await authenticatedClient();
   const response = await client.from("user_watchlist_items")
     .insert({ symbol })
-    .select("id,symbol,added_at")
-    .limit(1);
+    .select("id,symbol,added_at");
   if (response.error) {
     const message = messageFrom(response.error, "The instrument could not be added to your account watchlist.");
     if (/duplicate|unique/i.test(message)) throw new Error(symbol + " is already in your account watchlist.");
@@ -176,8 +173,7 @@ export async function removeAccountWatchlistItem(id: string): Promise<void> {
   const response = await client.from("user_watchlist_items")
     .delete()
     .eq("id", id)
-    .select("id")
-    .limit(1);
+    .select("id");
   if (response.error) {
     throw new Error(messageFrom(response.error, "The instrument could not be removed from your account watchlist."));
   }
