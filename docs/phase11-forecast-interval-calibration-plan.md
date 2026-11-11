@@ -18,7 +18,8 @@ Base: feat/phase10-multi-horizon-backtesting @ ec5502aa
 - Computes a descriptive central 90% historical residual range for the three existing point-forecast baselines: naïve, moving average and drift.
 - For each method and each requested horizon, simulates rolling-origin forecasts wholly inside the initial chronological training segment. Each residual is from a forecast made before its target was observed.
 - Residuals from the initial training segment only are used to set the lower and upper empirical residual quantiles. Holdout outcomes never widen or shift the interval.
-- Uses at least 20 calibration residuals per method/horizon. When fewer are available, the interval is withheld and the UI reports Insufficient calibration.
+- Uses at least 20 calibration residuals per method/horizon. When fewer are available, that method/horizon interval is withheld and the UI reports Insufficient calibration.
+- Computes the lower and upper empirical residual quantiles using linear interpolation at the 5th and 95th percentiles.
 - Reports per-horizon calibration count, holdout interval count, empirical coverage, average width and average interval score. The interval score penalizes both wide ranges and misses.
 - Displays the available historical interval trace in ML Workbench.
 - Scientist Lab summaries and Phase 9 reproducibility bundles retain aggregate interval diagnostics. Per-row interval traces are not added to the reproducibility bundle.
