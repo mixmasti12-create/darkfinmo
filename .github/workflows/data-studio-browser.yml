@@ -44,7 +44,7 @@ jobs:
         run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.55.0 @axe-core/playwright@4.10.2
 
       - name: Install Chromium
-        run: .qa/node_modules/.bin/playwright install --with-deps chromium
+        run: .qa/node_modules/.bin/playwright install chromium
 
       - name: Build production client
         run: npm run build
