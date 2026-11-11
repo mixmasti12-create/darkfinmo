@@ -99,6 +99,10 @@ try {
   await page.getByRole("heading", { name: "Local AI runtime readiness" }).waitFor();
   await page.getByRole("button", { name: "Check device readiness" }).click();
   await page.getByText("Device capability check completed. No model was downloaded or started.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole("heading", { name: "Optional local model draft assistant" }).waitFor();
+  await page.getByRole("button", { name: /Download and load local model/ }).waitFor();
+  assert.equal(await page.getByLabel("Local model prompt").isDisabled(), true, "prompt must remain disabled until the user explicitly downloads and loads a model");
+  assert.equal(await page.getByText("No model downloaded. Your browser has not requested model files.", { exact: true }).count(), 1);
   await page.getByRole("heading", { name: "Research observations" }).waitFor();
   await page.getByRole("heading", { name: "Hypotheses to test" }).waitFor();
   await page.getByRole("heading", { name: "Evidence register" }).waitFor();
@@ -190,6 +194,7 @@ try {
   assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
 
   assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
+  assert.equal(page.requests().filter((request) => /huggingface\.co|\.hf\.co$/.test(new URL(request.url()).hostname)).length, 0, "model files must not be requested until the explicit download button is clicked");
   assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
   console.log("Data Studio, ML Workbench and Scientist Lab browser/accessibility checks passed.");
 } finally {
