@@ -164,6 +164,12 @@ export function ScientistLab() {
         </div>
       </section>
 
+      <section className="card scientist-runtime" aria-labelledby="scientist-model-manager-title">
+        <div className="cardhead"><div><h2 id="scientist-model-manager-title">Local model catalogue</h2><p className="tiny muted">Review the first offline text-model candidate before any download is permitted.</p></div><span className="badge">Not installed</span></div>
+        <div className="scientist-runtime-plan"><strong>SmolLM2 360M Instruct · ONNX Q4</strong><p>Approximately 370 MiB for the listed weights file alone. Tokenizer, configuration and runtime assets add to the full download. CPU/WebAssembly is the intended baseline; actual speed and memory use must be measured on each device.</p><p>Repository: <a href="https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct" target="_blank" rel="noreferrer">Hugging Face model card</a> · <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noreferrer">Apache 2.0 license</a></p></div>
+        <p className="scientist-runtime-status" role="status">Candidate pinned to revision 6849e9f. Download is deliberately disabled until every required artifact, exact byte size and integrity hash is verified. No model files have been fetched or cached.</p>
+        <div className="scientist-actions"><button className="btn" type="button" disabled aria-disabled="true">Download unavailable — manifest verification pending</button><span className="tiny muted">No automatic downloads. No cloud inference.</span></div>
+      </section>
       {!dataset ? (
         <section className="card scientist-empty">
           <h2>No dataset loaded</h2>
