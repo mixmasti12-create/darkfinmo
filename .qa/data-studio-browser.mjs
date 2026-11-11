@@ -8,10 +8,15 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 const page = await context.newPage();
 const pageErrors = [];
 const postRequests = [];
+const remoteModelRequests = [];
 
 page.on("pageerror", (error) => pageErrors.push(error.message));
 page.on("request", (request) => {
   if (request.method() === "POST") postRequests.push(request.url());
+  const host = new URL(request.url()).hostname;
+  if (host === "huggingface.co" || host.endsWith(".huggingface.co") || host.endsWith(".hf.co")) {
+    remoteModelRequests.push(request.url());
+  }
 });
 
 try {
@@ -194,7 +199,7 @@ try {
   assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
 
   assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
-  assert.equal(page.requests().filter((request) => /huggingface\.co|\.hf\.co$/.test(new URL(request.url()).hostname)).length, 0, "model files must not be requested until the explicit download button is clicked");
+  assert.equal(remoteModelRequests.length, 0, "model files must not be requested until the explicit download button is clicked");
   assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
   console.log("Data Studio, ML Workbench and Scientist Lab browser/accessibility checks passed.");
 } finally {
