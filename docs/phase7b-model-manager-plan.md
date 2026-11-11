@@ -21,3 +21,11 @@ Initial candidate: HuggingFaceTB/SmolLM2-360M-Instruct, ONNX Q4 weight artifact,
 
 ## Boundaries
 No model weights in Render, auto-download, paid API, cloud inference, server execution of model output, dataset upload or external write actions. The catalogue entry is a candidate, not an installed model or an endorsement of scientific reliability.
+
+
+## Cache safety controls added
+
+- Inspect only the named `darkfinmo-local-models-v1` cache. The app does not enumerate unrelated origin caches.
+- Clearing this cache requires an explicit browser confirmation and deletes only entries in that named cache.
+- Cache inventory removes URL query strings before display to avoid exposing any signed-query data.
+- Unit and Chromium smoke tests cover the ownership boundary and verify no model-host request occurs on app load or cache inspection.
