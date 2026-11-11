@@ -69,7 +69,9 @@ export interface ClassificationPrediction {
 
 export interface ForecastPrediction {
   rowIndex: number;
+  originRowIndex: number;
   historyEndRowIndex: number;
+  horizon: number;
   actual: number;
   naive: number;
   movingAverage: number;
@@ -106,9 +108,16 @@ export interface ClassificationResult {
   config: Record<string, unknown>;
 }
 
+export interface ForecastHorizonMetric {
+  horizon: number;
+  forecastCount: number;
+  metrics: ForecastMetrics;
+}
+
 export interface ForecastMethodResult {
   name: string;
   metrics: ForecastMetrics;
+  horizonMetrics: ForecastHorizonMetric[];
   predictions: ForecastPrediction[];
 }
 
