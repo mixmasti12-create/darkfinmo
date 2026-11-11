@@ -56,7 +56,7 @@ export interface ScientistCouncilRun {
   version: "1.0.0";
   mode: "deterministic-local";
   runAt: string;
-  status: "review-ready" | "needs-review" | "insufficient-evidence" | "evidence-blocked";
+  status: "review-ready" | "needs-review" | "insufficient-evidence" | "blocked";
   researchQuestion: string;
   plan: CouncilPlanStep[];
   agents: CouncilAgentResult[];
@@ -377,7 +377,7 @@ export function validateScientistEvidence(report: ScientistReport): EvidenceVali
   };
 }
 
-function buildEvidenceReviewer(report: ScientistReport): CouncilAgentResult {
+export function reviewScientistEvidence(report: ScientistReport): CouncilAgentResult {
   const validation = validateScientistEvidence(report);
   const findings: CouncilFinding[] = [];
   if (validation.duplicateEvidenceIds.length) {
@@ -443,16 +443,16 @@ export function runScientistCouncil(
     buildStatistician(analysis, report),
     buildMlEvaluator(experiments.slice(0, 20), report),
     buildReproducibilityAuditor(analysis, experiments.slice(0, 20)),
-    buildEvidenceReviewer(report)
+    reviewScientistEvidence(report)
   ];
-  const evidenceBlocked = agents.some((agent) => agent.status === "blocked");
+  const councilBlocked = agents.some((agent) => agent.status === "blocked");
   const meaningfulEvidence = report.evidence.length > 0;
   const hasWarnings = agents.some((agent) =>
     agent.status === "needs-review" || agent.findings.some((item) => item.severity === "warning")
   );
   const insufficient = !meaningfulEvidence && experiments.length === 0;
-  const status: ScientistCouncilRun["status"] = evidenceBlocked
-    ? "evidence-blocked"
+  const status: ScientistCouncilRun["status"] = councilBlocked
+    ? "blocked"
     : insufficient ? "insufficient-evidence"
       : hasWarnings ? "needs-review" : "review-ready";
   const runAt = new Date().toISOString();
