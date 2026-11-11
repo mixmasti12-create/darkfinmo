@@ -106,7 +106,12 @@ test('mobile navigation helper is injected on the main page', async () => {
   const r = await fetch(baseUrl + '/'); const html = await r.text();
   assert.equal(r.status, 200);
   assert.ok(html.includes('<script type="module" src="/mobile-nav.mjs"></script>'));
-  assert.match(r.headers.get('content-security-policy') || '', /script-src 'self'/);
+  const policy = r.headers.get('content-security-policy') || '';
+  assert.match(policy, /script-src 'self'/);
+  assert.match(policy, /'wasm-unsafe-eval'/);
+  assert.match(policy, /worker-src 'self' blob:/);
+  assert.match(policy, /https:\/\/huggingface\.co/);
+  assert.match(policy, /https:\/\/\*\.hf\.co/);
 });
 test('local CSV import modules are served from the same origin', async () => {
   for (const asset of ['/csv-import.mjs', '/csv-series.mjs', '/csv-chart.mjs', '/market-record.mjs', '/mobile-nav.mjs']) {
