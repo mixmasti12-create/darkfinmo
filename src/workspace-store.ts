@@ -126,3 +126,61 @@ export async function listResearchEvidence(limit = 30): Promise<ResearchEvidence
   }
   return (response.data ?? []) as ResearchEvidenceRecord[];
 }
+
+export interface AccountWatchlistRecord {
+  id: string;
+  symbol: string;
+  added_at: string;
+}
+
+function normalizeWatchlistSymbol(rawSymbol: string) {
+  const symbol = rawSymbol.trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9 .:_-]{0,31}$/.test(symbol)) {
+    throw new Error("Use a valid instrument symbol (1–32 letters, numbers, spaces, dots, colons, underscores or hyphens).");
+  }
+  return symbol;
+}
+
+export async function listAccountWatchlist(limit = 50): Promise<AccountWatchlistRecord[]> {
+  const client = await authenticatedClient();
+  const response = await client.from("user_watchlist_items")
+    .select("id,symbol,added_at")
+    .order("added_at", { ascending: false })
+    .limit(Math.max(1, Math.min(100, Math.floor(limit))));
+  if (response.error) {
+    throw new Error(messageFrom(response.error, "Your account watchlist could not be loaded."));
+  }
+  return (response.data ?? []) as AccountWatchlistRecord[];
+}
+
+export async function addAccountWatchlistItem(rawSymbol: string): Promise<AccountWatchlistRecord> {
+  const symbol = normalizeWatchlistSymbol(rawSymbol);
+  const client = await authenticatedClient();
+  const response = await client.from("user_watchlist_items")
+    .insert({ symbol })
+    .select("id,symbol,added_at")
+    .limit(1);
+  if (response.error) {
+    const message = messageFrom(response.error, "The instrument could not be added to your account watchlist.");
+    if (/duplicate|unique/i.test(message)) throw new Error(symbol + " is already in your account watchlist.");
+    throw new Error(message);
+  }
+  const rows = (response.data ?? []) as AccountWatchlistRecord[];
+  if (!rows[0]) throw new Error("The watchlist update was not confirmed by the database.");
+  return rows[0];
+}
+
+export async function removeAccountWatchlistItem(id: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) throw new Error("The saved watchlist item identifier is invalid.");
+  const client = await authenticatedClient();
+  const response = await client.from("user_watchlist_items")
+    .delete()
+    .eq("id", id)
+    .select("id")
+    .limit(1);
+  if (response.error) {
+    throw new Error(messageFrom(response.error, "The instrument could not be removed from your account watchlist."));
+  }
+  const rows = (response.data ?? []) as Array<{id:string}>;
+  if (!rows[0]) throw new Error("The item was not found in this account's watchlist.");
+}
