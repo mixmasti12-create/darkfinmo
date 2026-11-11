@@ -1,0 +1,13 @@
+.account-watchlist{display:grid;gap:13px;min-width:0;margin-top:16px}
+.account-watchlist-form{display:flex;align-items:end;gap:10px;flex-wrap:wrap}
+.account-watchlist-form .field{display:grid;flex:1 1 260px;gap:6px;margin:0}
+.account-watchlist-form .field span{font-size:12px;font-weight:650;color:var(--muted)}
+.account-watchlist-form input{width:100%;min-height:40px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--panel2);font:inherit}
+.account-watchlist-form button{min-height:40px}
+.account-watchlist-status{margin:0;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.account-watchlist-list{display:grid;gap:7px;margin:0;padding:0;list-style:none}
+.account-watchlist-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0;padding:9px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
+.account-watchlist-list li>div{display:grid;gap:3px;min-width:0}
+.account-watchlist-list strong{font-size:13px;overflow-wrap:anywhere}
+.account-watchlist-list span{overflow-wrap:anywhere}
+@media(max-width:520px){.account-watchlist-form{align-items:stretch}.account-watchlist-form button{width:100%}.account-watchlist-list li{align-items:flex-start}}
