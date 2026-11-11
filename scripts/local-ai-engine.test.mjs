@@ -133,7 +133,7 @@ test("load backend and command envelope are validated", async () => {
   const handle = handlerFor(runtime(), posted);
   await handle({ type: "load", requestId: "load-1", backend: "remote" });
   await handle({ type: "unknown", requestId: "bad" });
-  await handle({ type: "generate", requestId: "no-id", prompt: "hello" });
-  assert.equal(posted.length, 2);
+  await handle({ type: "generate", prompt: "hello" });
+  assert.equal(posted.length, 2, "commands without a request ID are ignored because no safe response correlation is possible");
   assert.ok(posted.every((event) => event.type === "error"));
 });
