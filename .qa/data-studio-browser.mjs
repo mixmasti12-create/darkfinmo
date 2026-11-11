@@ -8,10 +8,15 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 const page = await context.newPage();
 const pageErrors = [];
 const postRequests = [];
+const modelHostRequests = [];
 
 page.on("pageerror", (error) => pageErrors.push(error.message));
 page.on("request", (request) => {
   if (request.method() === "POST") postRequests.push(request.url());
+  const hostname = new URL(request.url()).hostname;
+  if (hostname === "huggingface.co" || hostname.endsWith(".huggingface.co") || hostname.endsWith(".hf.co")) {
+    modelHostRequests.push(request.url());
+  }
 });
 
 try {
@@ -99,6 +104,12 @@ try {
   await page.getByRole("heading", { name: "Local AI runtime readiness" }).waitFor();
   await page.getByRole("button", { name: "Check device readiness" }).click();
   await page.getByText("Device capability check completed. No model was downloaded or started.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole("heading", { name: "Local model catalogue" }).waitFor();
+  const blockedDownload = page.getByRole("button", { name: "Download unavailable — manifest verification pending" });
+  assert.equal(await blockedDownload.isDisabled(), true, "model download must remain disabled without a verified artifact manifest");
+  await page.getByRole("button", { name: "Inspect DarkFinMo cache" }).click();
+  await page.getByText(/DarkFinMo model cache inspected\./).waitFor({ timeout: 10000 });
+  assert.equal(modelHostRequests.length, 0, "catalogue and cache inspection must not request model files from Hugging Face");
   await page.getByRole("heading", { name: "Research observations" }).waitFor();
   await page.getByRole("heading", { name: "Hypotheses to test" }).waitFor();
   await page.getByRole("heading", { name: "Evidence register" }).waitFor();
@@ -190,6 +201,7 @@ try {
   assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
 
   assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
+  assert.equal(modelHostRequests.length, 0, "the model registry must not download or contact the model host automatically");
   assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
   console.log("Data Studio, ML Workbench and Scientist Lab browser/accessibility checks passed.");
 } finally {
