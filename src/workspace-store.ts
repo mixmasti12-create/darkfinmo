@@ -36,6 +36,7 @@ async function authenticatedClient() {
 
 function jsonByteLength(value: unknown) {
   const serialized = JSON.stringify(value);
+  if (typeof serialized !== "string") throw new Error("This workspace item could not be serialized.");
   return new TextEncoder().encode(serialized).byteLength;
 }
 
