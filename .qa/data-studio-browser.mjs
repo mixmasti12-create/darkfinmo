@@ -101,6 +101,13 @@ try {
   await page.getByLabel("Research question (optional)").fill("Does visitor count help explain revenue?");
   await page.getByRole("button", { name: "Generate research report" }).click();
   await page.getByText("Research report generated locally. Review each evidence item and caveat.", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByRole("heading", { name: "Scientist Council Trace" }).waitFor();
+  await page.getByRole("heading", { name: "Data Quality Auditor" }).waitFor();
+  await page.getByRole("heading", { name: "Statistician" }).waitFor();
+  await page.getByRole("heading", { name: "ML Evaluator" }).waitFor();
+  await page.getByRole("heading", { name: "Reproducibility Auditor" }).waitFor();
+  await page.getByRole("heading", { name: "Skeptical Evidence Reviewer" }).waitFor();
+  await page.getByText("deterministic-local", { exact: true }).waitFor();
   await page.getByRole("heading", { name: "Local AI runtime readiness" }).waitFor();
   await page.getByRole("button", { name: "Check device readiness" }).click();
   await page.getByText("Device capability check completed. No model was downloaded or started.", { exact: true }).waitFor({ timeout: 15000 });
@@ -134,6 +141,12 @@ try {
     page.getByRole("button", { name: "Export report JSON" }).click(),
   ]);
   assert.match(jsonDownload.suggestedFilename(), /sample-scientist-report\.json$/);
+
+  const [councilDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export council audit JSON" }).click(),
+  ]);
+  assert.match(councilDownload.suggestedFilename(), /sample-scientist-council-audit\.json$/);
 
   await page.route("**/api/v1/research/scholarly**", async (route) => {
     const url = new URL(route.request().url());
