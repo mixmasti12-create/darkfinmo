@@ -128,6 +128,30 @@ test("ML evaluator flags small holdout samples and reports baseline comparison",
   assert.ok(evaluator.findings.some((item) => item.id === "ml:small-holdouts"));
 });
 
+test("valid one-step and fixed-horizon rolling-origin forecasts are not flagged as leakage", () => {
+  for (const method of ["rolling-origin-one-step", "rolling-origin-fixed-horizon"]) {
+    const experiment = regressionExperiment();
+    experiment.result = {
+      task: "forecast",
+      methods: [
+        { name: "Naive (last value)", metrics: { mae: 2, rmse: 3, mase: 1 }, predictions: [], horizonMetrics: [] },
+        { name: "Drift (linear trend)", metrics: { mae: 1, rmse: 2, mase: 0.5 }, predictions: [], horizonMetrics: [] }
+      ],
+      bestByMae: "Drift (linear trend)",
+      bestByMaeByHorizon: [],
+      forecastHorizon: 3,
+      originCount: 3,
+      split: { method, trainCount: 30, testCount: 10, excludedTargetRows: 0 },
+      warnings: [],
+      config: { targetColumn: "revenue", forecastHorizon: 3 }
+    };
+    const run = runScientistCouncil(sampleAnalysis(), [experiment], "Review chronological forecast validation");
+    const evaluator = run.agents.find((agent) => agent.id === "ml-evaluator");
+    assert.ok(!evaluator.findings.some((item) => item.id === "ml:forecast-split"));
+    assert.notEqual(evaluator.status, "blocked");
+  }
+});
+
 test("forecast with non-chronological split is critically flagged", () => {
   const experiment = regressionExperiment();
   experiment.result = {
