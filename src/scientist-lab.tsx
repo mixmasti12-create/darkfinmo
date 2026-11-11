@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from "react";
+import { StatisticalInferenceLab } from "./statistical-inference-lab";
 import { runScientistCouncil } from "./scientist-orchestrator";
 import { createReproducibilityBundle, verifyReproducibilityBundle } from "./reproducibility-bundle";
 import type { BundleVerificationResult } from "./reproducibility-bundle";
@@ -309,6 +310,8 @@ export function ScientistLab() {
             <p className="scientist-status" role="status" aria-live="polite">{status}</p>
             {error ? <div className="scientist-warning" role="alert">{error}</div> : null}
           </section>
+
+          <StatisticalInferenceLab dataset={dataset} />
 
           {report ? (
             <>

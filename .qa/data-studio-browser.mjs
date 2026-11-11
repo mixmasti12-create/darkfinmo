@@ -155,6 +155,15 @@ try {
   await page.getByLabel("Research question (optional)").fill("Does visitor count help explain revenue?");
   await page.getByRole("button", { name: "Generate research report" }).click();
   await page.getByText("Research report generated locally. Review each evidence item and caveat.", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByLabel("Numeric measure").selectOption("2");
+  await page.getByLabel("Group column").selectOption("3");
+  await page.getByLabel("Group A").selectOption("low");
+  await page.getByLabel("Group B").selectOption("high");
+  await page.getByLabel("Resamples").selectOption("999");
+  await page.getByRole("button", { name: "Run independent-groups analysis" }).click();
+  await page.getByRole("heading", { name: "Permutation and bootstrap results" }).waitFor({ timeout: 10000 });
+  await page.getByText("Two-sided permutation p-value", { exact: true }).waitFor();
+  await page.getByText(/Invalid\/missing measure values excluded: 0/).waitFor();
   await page.getByRole("heading", { name: "Scientist Council Trace" }).waitFor();
   await page.getByRole("heading", { name: "Data Quality Auditor" }).waitFor();
   await page.getByRole("heading", { name: "Statistician" }).waitFor();
