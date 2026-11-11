@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 
-const allowedBranch = "feat/phase1-react-vite-nav-shell";
+const allowedBranches = new Set(["feat/phase1-react-vite-nav-shell", "feat/phase7b-local-model-manager"]);
 const branch = process.env.GITHUB_REF_NAME || "";
-if (branch !== allowedBranch || process.env.GITHUB_EVENT_NAME !== "push") {
-  process.stdout.write("Lockfile persistence is restricted to pushes on the migration branch; nothing changed.\n");
+if (!allowedBranches.has(branch) || process.env.GITHUB_EVENT_NAME !== "push") {
+  process.stdout.write("Lockfile persistence is restricted to approved feature-branch pushes; nothing changed.\n");
   process.exit(0);
 }
 const token = process.env.GITHUB_TOKEN;
