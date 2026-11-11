@@ -114,11 +114,38 @@ export interface ForecastHorizonMetric {
   metrics: ForecastMetrics;
 }
 
+export interface ForecastIntervalHorizonMetric {
+  horizon: number;
+  calibrationCount: number;
+  forecastCount: number;
+  intervalCount: number;
+  coveredCount: number | null;
+  empiricalCoverage: number | null;
+  averageWidth: number | null;
+  averageIntervalScore: number | null;
+  status: "available" | "insufficient-calibration";
+}
+
+export interface ForecastPredictionInterval {
+  rowIndex: number;
+  originRowIndex: number;
+  horizon: number;
+  actual: number;
+  lower: number;
+  upper: number;
+  covered: boolean;
+  width: number;
+  intervalScore: number;
+  calibrationCount: number;
+}
+
 export interface ForecastMethodResult {
   name: string;
   metrics: ForecastMetrics;
   horizonMetrics: ForecastHorizonMetric[];
   predictions: ForecastPrediction[];
+  intervalMetrics: ForecastIntervalHorizonMetric[];
+  intervalPredictions: ForecastPredictionInterval[];
 }
 
 export interface ForecastResult {
@@ -127,6 +154,9 @@ export interface ForecastResult {
   bestByMae: string;
   bestByMaeByHorizon: Array<{ horizon: number; method: string; mae: number; forecastCount: number }>;
   forecastHorizon: number;
+  nominalIntervalCoverage: number;
+  minimumIntervalCalibrationSamples: number;
+  intervalCalibrationMethod: string;
   originCount: number;
   split: MlSplit;
   warnings: string[];
