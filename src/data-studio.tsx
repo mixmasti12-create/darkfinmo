@@ -62,6 +62,16 @@ export function DataStudio() {
   const [workspaceMessage, setWorkspaceMessage] = useState("");
 
   useEffect(() => {
+    const clearAccountData = () => {
+      setSavedDatasets([]);
+      setWorkspaceBusy(false);
+      setWorkspaceMessage("Signed out. Sign in again to load your saved datasets.");
+    };
+    document.addEventListener("darkfinmo:account-signed-out", clearAccountData);
+    return () => document.removeEventListener("darkfinmo:account-signed-out", clearAccountData);
+  }, []);
+
+  useEffect(() => {
     const worker = new Worker(new URL("./data-studio.worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
     worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
