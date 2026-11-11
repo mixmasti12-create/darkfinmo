@@ -77,15 +77,154 @@
 #sourceRecoveryCard{overflow-wrap:anywhere}
 
 .watchlist-row{grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px}.watch-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}.watch-actions button{white-space:nowrap}.watchlist-row .tickname{min-width:0}.watchlist-row .tickname strong,.watchlist-row .tickname span{overflow-wrap:anywhere}@media(max-width:480px){.watchlist-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"ticker price" "ticker change" "actions actions";gap:5px;row-gap:8px}.watchlist-row .ticker{grid-area:ticker}.watchlist-row .price{grid-area:price;text-align:right}.watchlist-row .change{grid-area:change;text-align:right}.watchlist-row .watch-actions{grid-area:actions;justify-content:flex-end}.watchlist-row .price,.watchlist-row .change{font-size:11px}.watch-actions{gap:3px}.watch-actions button{padding:5px 6px;font-size:11px}}
+@media(max-width:380px){.topbar{gap:5px;padding:0 8px}.topright{gap:5px;min-width:0}.searchbox{min-width:0;padding-left:6px;gap:4px}.searchbox input{width:30px;min-width:0}.accountTrigger{max-width:82px;padding:7px 6px;font-size:10px}.topbar .iconbtn{width:32px;flex-shrink:0}}
+.history-summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.history-summary-stat{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.history-summary-stat span{display:block;color:var(--muted);font-size:10px;line-height:1.45}
+.history-summary-stat strong{display:block;font-size:16px;margin-top:6px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.history-summary-meta{font-size:11px;color:var(--muted);line-height:1.5;margin:0 0 10px;overflow-wrap:anywhere}
+@media(max-width:650px){.history-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.history-summary-stat strong{font-size:15px}}
+
+/* Light-theme WCAG contrast hardening */
+body.light .badge:not(.amber):not(.red){background:#e7f4ef!important;color:#075c4b!important}
+body.light .badge.amber,body.light .demo-pill{background:#fff3d8!important;color:#654200!important}
+body.light .badge.red{background:#ffe7ea!important;color:#8b1e2b!important}
+body.light .notice{border-color:#dfc77f!important;background:#fff7df!important;color:#59420b!important}
+body.light .notice>div,body.light .notice p,body.light .notice code,body.light .notice a{color:#59420b!important}
+body.light .notice strong{color:#4c3400!important}
+body.light .coinicon{background:#e5f2ef!important;color:#075c4f!important}
+body.light .stepnum{background:#e5f2ef!important;color:#075c4f!important}
+body.light .pilltabs{background:#edf3f5!important}
+body.light .pilltabs button{color:#40545f!important}
+body.light .pilltabs button.active{background:#dcefe9!important;color:#075c4f!important}
+body.light .bigcallout{border-color:#b6d9ce!important;background:#eaf7f2!important}
+body.light .bigcallout p,body.light #riskOutput p{color:#315a50!important}
+body.light .search-engine-links a,body.light .research-links a,body.light a{color:#075f50}
+body.light .footer,body.light .chartlabels{color:#4c606b!important}
+
+
+/* Dark and light theme WCAG contrast hardening v2 */
+body:not(.light){
+  --muted:#b1c0c9;
+  --mint:#9bead2;
+  --mint2:#c6f5e8;
+  --amber:#f6d38b;
+  --red:#ffb4b8;
+}
+body:not(.light) .navlabel,
+body:not(.light) .chartlabels,
+body:not(.light) .footer{color:#b1c0c9!important}
+body:not(.light) .nav button{color:#c0ccd3!important}
+body:not(.light) .nav button.active{color:#c6f5e8!important;background:#1b3838!important}
+body:not(.light) .badge:not(.amber):not(.red){background:#23382f!important;color:#c6f5e8!important}
+body:not(.light) .badge.amber,
+body:not(.light) .demo-pill{background:#352c1c!important;color:#f6d38b!important}
+body:not(.light) .badge.red{background:#392328!important;color:#ffb4b8!important}
+body:not(.light) .notice,
+body:not(.light) .notice *{color:#f4dfa9!important}
+body:not(.light) .bigcallout p,
+body:not(.light) #riskOutput p{color:#c0d3cd!important}
+body:not(.light) .coinicon,
+body:not(.light) .stepnum{color:#c6f5e8!important}
+body:not(.light) .pilltabs button{color:#b1c0c9!important}
+body:not(.light) .pilltabs button.active{color:#c6f5e8!important}
+body.light{
+  --muted:#40515b;
+  --mint:#075d50;
+  --mint2:#075d50;
+  --amber:#7a4a00;
+  --red:#8b1e2b;
+}
+body.light .brandtag,
+body.light .navlabel,
+body.light .sidefoot,
+body.light .sidefoot .tiny,
+body.light .sidefoot .muted,
+body.light .field label,
+body.light .statlabel,
+body.light .statbottom,
+body.light .tickname span,
+body.light .change,
+body.light .muted,
+body.light .tiny,
+body.light .chartlabels,
+body.light .footer,
+body.light .pilltabs button,
+body.light .nav button,
+body.light .empty{color:#40515b!important}
+body.light .nav button{background:transparent!important}
+body.light .nav button.active{
+  color:#075d50!important;
+  background:#dcefe9!important;
+  border-color:#a8d0c4!important
+}
+body.light .nav button:hover{background:#e8f1ef!important;color:#334a52!important}
+body.light .btn{color:#40515b!important}
+body.light .btn.primary{
+  color:#fff!important;
+  background:#075d50!important;
+  border-color:#075d50!important
+}
+body.light button:disabled,
+body.light .btn:disabled{
+  color:#40515b!important;
+  background:#e4eaec!important;
+  border-color:#bcc9ce!important;
+  opacity:1!important
+}
+body.light .badge:not(.amber):not(.red){background:#e7f4ef!important;color:#075c4b!important}
+body.light .badge.amber,
+body.light .demo-pill{background:#fff3d8!important;color:#7a4a00!important}
+body.light .badge.red{background:#ffe7ea!important;color:#8b1e2b!important}
+body.light .notice{border-color:#dfc77f!important;background:#fff7df!important;color:#59420b!important}
+body.light .notice *{color:#59420b!important}
+body.light .notice strong{color:#4c3400!important}
+body.light .coinicon,
+body.light .stepnum{background:#e5f2ef!important;color:#075c4f!important}
+body.light .pilltabs{background:#edf3f5!important}
+body.light .pilltabs button{color:#40515b!important}
+body.light .pilltabs button.active{background:#dcefe9!important;color:#075c4f!important}
+body.light .bigcallout{border-color:#b6d9ce!important;background:#eaf7f2!important}
+body.light .bigcallout p,
+body.light #riskOutput p{color:#315a50!important}
+body.light .positive{color:#075c4b!important}
+body.light .negative{color:#8b1e2b!important}
+body.light .warning{color:#7a4a00!important}
+body.light .search-engine-links a,
+body.light .research-links a,
+body.light a{color:#075f50!important}
+body.light .metric span{color:#40515b!important}
+body.light input,
+body.light select,
+body.light textarea,
+body.light .field input,
+body.light .field select{
+  color:#40515b!important;
+  background:#fff!important;
+}
+body.light input::placeholder,
+body.light textarea::placeholder{color:#53646d!important;opacity:1}
+body.light .analysishero .metric span{color:#40515b!important}
+body.light .btn.small,
+body.light .small.btn{color:#40515b!important}
+body.light .chartlabels,
+body.light .footer{color:#40515b!important}
+
+
+/* Honor user motion preferences; this also lets assistive checks inspect final UI states. */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:0.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:0.01ms!important;
+    scroll-behavior:auto!important
+  }
+}
+
 </style></head>
 <body><div class="app" id="app">
-<aside class="side" id="sidebar"><div class="brand"><div class="brandmark">D</div><div><div class="brandname">DarkFinmo</div><div class="brandtag">Financial intelligence</div></div></div>
-<div><div class="navlabel">Workspace</div><nav class="nav" aria-label="Main navigation">
-<button class="active" data-page="overview"><span class="ico">◫</span>Command Center</button><button data-page="analysis"><span class="ico">⌕</span>One-Click Analysis</button><button data-page="markets"><span class="ico">⌁</span>Market Explorer</button><button data-page="council"><span class="ico">◎</span>Agent Council</button><button data-page="paper"><span class="ico">▤</span>Paper Trading</button><button data-page="learning"><span class="ico">⟳</span>Learning Lab</button>
-</nav></div>
-<div><div class="navlabel">Manage</div><nav class="nav"><button data-page="portfolio"><span class="ico">▦</span>Portfolio Studio</button><button data-page="research"><span class="ico">⌘</span>Research Desk</button><button data-page="risk"><span class="ico">◈</span>Risk Center</button><button data-page="settings"><span class="ico">⚙</span>Settings</button></nav></div>
-<div class="sidefoot"><div class="health"><div class="healthtop"><span class="dot"></span>Data connectors</div><small id="apiHealthStatus">API status: checking…</small><small>Live quotes and external agents are disabled.</small></div><div class="tiny muted" style="padding:0 9px">Build 0.1 · Separate DarkFinmo workspace</div></div></aside>
-<section class="workspace"><header class="topbar"><button class="iconbtn mobilemenu" id="menuBtn" aria-label="Open navigation">☰</button><div class="crumb"><strong id="crumbTitle">Command Center</strong>Financial intelligence workspace</div><div class="topright"><form class="searchbox" id="globalSearch"><span>⌕</span><input id="symbolInput" aria-label="Search a ticker or company" placeholder="Search ticker or company…" value="NIFTY 50"><button class="btn primary" type="submit">Analyze ↗</button></form><span class="demo-pill">DEMO DATA</span><button class="iconbtn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme">☼</button></div></header>
+<aside class="side" id="sidebar"></aside>
+<section class="workspace"><header class="topbar"><button class="iconbtn mobilemenu" id="menuBtn" aria-label="Open navigation">☰</button><div class="crumb"><strong id="crumbTitle"></strong>Financial intelligence workspace</div><div class="topright"><form class="searchbox" id="globalSearch"></form><div id="accountMount"></div><span class="demo-pill">DEMO DATA</span><button class="iconbtn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme">☼</button></div></header>
 <main class="content">
 <section class="page active" id="page-overview"><div class="pagehead"><div><div class="eyebrow">Financial intelligence workspace</div><h1>See the whole market clearly.</h1><p class="sub">Explore instruments, challenge the evidence, and track model outcomes without risking real capital.</p></div><button class="btn primary" data-go="analysis">＋ New analysis</button></div>
 <div class="notice"><span>⚠</span><div><strong>Demo workspace — not connected to live markets.</strong> Every displayed quote and forecast is illustrative. No live data, trained model, or investment recommendation is represented here.</div></div>
@@ -120,6 +259,26 @@
   <p class="tiny muted" style="margin:10px 0 0">Retrieved time means DarkFinmo received a provider response; quoted time belongs to the provider. Crypto quotes and public equity history are disabled by default unless applicable provider terms or written permissions allow public display. API access alone does not grant redistribution rights. This panel does not generate forecasts.</p>
 </div>
 
+<div class="card history-summary-card" id="historySummaryCard" style="margin-bottom:15px">
+  <div class="cardhead">
+    <div><h2>Free hourly history summary</h2><p class="tiny muted">Market History · no API key · one listed US ticker · derived metrics only</p></div>
+    <span class="badge amber" id="historySummaryStatus">Not checked</span>
+  </div>
+  <p class="tiny muted">This is historical hourly data, not a real-time quote. DarkFinmo displays calculated summary metrics, not the provider's raw candles. NSE/BSE coverage is not confirmed.</p>
+  <form id="historySummaryForm" class="formrow" style="align-items:end;margin-top:12px">
+    <div class="field" style="max-width:230px">
+      <label for="historySummarySymbol">US stock / ETF ticker</label>
+      <input id="historySummarySymbol" name="symbol" value="AAPL" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" pattern="[A-Za-z0-9.^-]{1,16}" required>
+    </div>
+    <div class="field" style="flex:0 0 auto">
+      <button class="btn primary" id="runHistorySummary" type="submit">Get hourly summary</button>
+    </div>
+  </form>
+  <div id="historySummaryOutput" class="history-summary-output" role="status" aria-live="polite" style="margin-top:12px">
+    <div class="empty">Enter a ticker and request a free historical summary. No forecast is generated.</div>
+  </div>
+</div>
+
 <div class="card live-crypto-card" id="liveCryptoCard" style="margin-bottom:15px">
   <div class="cardhead"><div><h2>Permission-gated crypto data</h2><p class="tiny muted">Coinbase Exchange + Kraken · disabled until public-display permission is confirmed</p></div><span class="badge amber" id="cryptoQuoteStatus">Permission pending</span></div>
   <div class="formrow" style="align-items:end">
@@ -146,16 +305,16 @@
 <section class="page" id="page-paper"><div class="pagehead"><div><div class="eyebrow">Risk-free practice</div><h1>Paper Trading Arena</h1><p class="sub">Practice orders against fictional demo prices. Orders are local simulations only and never reach a broker or exchange.</p></div><span class="demo-pill">SIMULATION ONLY</span></div>
 <div class="notice"><span>⚠</span><div><strong>No real trades.</strong> Sample values are fictional. This is not a broker connection and cannot establish profitability.</div></div>
 <div class="grid stats"><div class="card"><div class="statlabel">Available cash</div><div class="statvalue" id="paperCash">₹1,000.00</div><div class="statbottom">Virtual only</div></div><div class="card"><div class="statlabel">Position value</div><div class="statvalue" id="paperPositionValue">₹0.00</div><div class="statbottom">Marked at demo values</div></div><div class="card"><div class="statlabel">Realized P/L</div><div class="statvalue" id="paperRealized">₹0.00</div><div class="statbottom">After simulated charges</div></div><div class="card"><div class="statlabel">Orders placed</div><div class="statvalue" id="paperOrderCount">0</div><div class="statbottom">Saved in this browser only</div></div></div>
-<div class="grid two"><div class="card"><div class="cardhead"><h2>Simulated order ticket</h2><span class="badge">Local only</span></div><form id="paperForm" class="grid"><div class="field"><label for="paperSymbol">Instrument</label><select id="paperSymbol"><option value="DARKFINMO-DEMO">DarkFinmo demo asset · INR 100</option><option value="RELIANCE">RELIANCE · NSE (demo)</option><option value="TCS">TCS · NSE (demo)</option><option value="INFY">INFY · NSE (demo)</option><option value="NIFTY 50">NIFTY 50 · NSE demo index</option></select></div><div class="formrow"><div class="field"><label for="paperSide">Action</label><select id="paperSide"><option value="BUY">Buy</option><option value="SELL">Sell</option></select></div><div class="field"><label for="paperQty">Units / shares</label><input id="paperQty" type="number" min="0.001" step="0.001" value="1" required></div></div><div class="field"><label for="paperStop">Optional stop loss (same demo currency)</label><input id="paperStop" type="number" min="0" step="0.01" placeholder="Optional price"></div><div class="bigcallout"><strong>Charge model</strong><p>INR-only demo book. Illustrative fee: 0.10% of notional plus 0.05% slippage. Fractional units are permitted only for this demo; real share and lot rules, taxes, spreads, and market impact are not modeled. International symbols are analysis-only in this build.</p></div><button class="btn primary" type="submit">Place simulated order</button></form></div><div class="card"><div class="cardhead"><h2>Open positions</h2><button class="btn ghost small" id="resetPaper">Reset simulation</button></div><div class="tablewrap"><table><thead><tr><th>Instrument</th><th>Units</th><th>Avg. cost</th><th>Value</th></tr></thead><tbody id="positionRows"></tbody></table></div><div class="tiny muted" style="margin-top:12px">Local paper state only; clearing site data removes it.</div></div></div>
-<div class="card sectionspace"><div class="cardhead"><h2>Order and trade history</h2><span class="tiny muted">Newest first</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Instrument</th><th>Side</th><th>Units</th><th>Execution value</th><th>Status</th></tr></thead><tbody id="orderRows"></tbody></table></div></div></section>
+<div class="grid two"><div class="card"><div class="cardhead"><h2>Simulated order ticket</h2><span class="badge">Local only</span></div><form id="paperForm" class="grid"><div class="field"><label for="paperSymbol">Instrument</label><select id="paperSymbol"><option value="DARKFINMO-DEMO">DarkFinmo demo asset · INR 100</option><option value="RELIANCE">RELIANCE · NSE (demo)</option><option value="TCS">TCS · NSE (demo)</option><option value="INFY">INFY · NSE (demo)</option><option value="NIFTY 50">NIFTY 50 · NSE demo index</option></select></div><div class="formrow"><div class="field"><label for="paperSide">Action</label><select id="paperSide"><option value="BUY">Buy</option><option value="SELL">Sell</option></select></div><div class="field"><label for="paperQty">Units / shares</label><input id="paperQty" type="number" min="0.001" step="0.001" value="1" required></div></div><div class="field"><label for="paperStop">Optional stop loss (same demo currency)</label><input id="paperStop" type="number" min="0" step="0.01" placeholder="Optional price"></div><div class="bigcallout"><strong>Charge model</strong><p>INR-only demo book. Illustrative fee: 0.10% of notional plus 0.05% slippage. Fractional units are permitted only for this demo; real share and lot rules, taxes, spreads, and market impact are not modeled. International symbols are analysis-only in this build.</p></div><button class="btn primary" type="submit">Place simulated order</button></form></div><div class="card"><div class="cardhead"><h2>Open positions</h2><button class="btn ghost small" id="resetPaper">Reset simulation</button></div><div class="tablewrap" tabindex="0" role="region" aria-label="Open simulated positions table"><table><thead><tr><th>Instrument</th><th>Units</th><th>Avg. cost</th><th>Value</th></tr></thead><tbody id="positionRows"></tbody></table></div><div class="tiny muted" style="margin-top:12px">Local paper state only; clearing site data removes it.</div></div></div>
+<div class="card sectionspace"><div class="cardhead"><h2>Order and trade history</h2><span class="tiny muted">Newest first</span></div><div class="tablewrap" tabindex="0" role="region" aria-label="Simulated order and trade history table"><table><thead><tr><th>Time</th><th>Instrument</th><th>Side</th><th>Units</th><th>Execution value</th><th>Status</th></tr></thead><tbody id="orderRows"></tbody></table></div></div></section>
 <section class="page" id="page-learning"><div class="pagehead"><div><div class="eyebrow">Outcome-driven evaluation</div><h1>Learning Lab</h1><p class="sub">Measure forecasts against later outcomes and promote only strategies that survive out-of-sample testing.</p></div><span class="badge amber">No model trained</span></div>
 <div class="notice"><span>ⓘ</span><div><strong>Self-learning is not active in this prototype.</strong> This page demonstrates an outcome-tracking workflow. No backend model, historical training dataset, or verified market outcome is connected.</div></div>
 <div class="grid stats"><div class="card"><div class="statlabel">Forecasts recorded</div><div class="statvalue" id="learningRecorded">0</div><div class="statbottom">This browser only</div></div><div class="card"><div class="statlabel">Confirmed outcomes</div><div class="statvalue" id="learningEvaluated">0</div><div class="statbottom">Manual, not independently verified</div></div><div class="card"><div class="statlabel">Brier score</div><div class="statvalue" id="brierScore">—</div><div class="statbottom">Demo score only</div></div><div class="card"><div class="statlabel">Promotion gate</div><div class="statvalue" style="font-size:22px">Locked</div><div class="statbottom">No validated baseline comparison</div></div></div>
 <div class="grid two"><div class="card"><div class="cardhead"><h2>Record a forecast</h2><span class="badge">Frozen log</span></div><form id="forecastForm" class="grid"><div class="field"><label for="forecastSymbol">Instrument</label><input id="forecastSymbol" value="NIFTY 50" required></div><div class="formrow"><div class="field"><label for="forecastDirection">Predicted direction</label><select id="forecastDirection"><option value="up">Up</option><option value="down">Down</option><option value="flat">Flat / abstain</option></select></div><div class="field"><label for="forecastProbability">Probability of selected direction (%)</label><input id="forecastProbability" type="number" min="1" max="99" value="55" required></div></div><div class="field"><label for="forecastHorizon">Target horizon</label><select id="forecastHorizon"><option>Intraday</option><option>5 trading days</option><option>1 month</option><option>3 months</option></select></div><div class="field"><label for="forecastNote">Hypothesis / invalidation condition</label><input id="forecastNote" placeholder="What would prove this wrong?"></div><button class="btn primary" type="submit">Record frozen forecast</button></form></div><div class="card"><div class="cardhead"><h2>Evaluation protocol</h2><span class="badge">Required</span></div><div class="steps"><div class="step"><span class="stepnum">01</span><div><strong>Chronological split</strong><p>Train on past observations; test on future ones, without shuffling time-series labels.</p></div></div><div class="step"><span class="stepnum">02</span><div><strong>Baseline first</strong><p>Compare simple directional and buy-and-hold baselines on identical time windows.</p></div></div><div class="step"><span class="stepnum">03</span><div><strong>Walk-forward validation</strong><p>Repeat across time windows and separate market regimes.</p></div></div><div class="step"><span class="stepnum">04</span><div><strong>Net economics and rollback</strong><p>Include fees, spreads, slippage, drawdown, and rollback.</p></div></div></div></div></div>
-<div class="card sectionspace"><div class="cardhead"><h2>Forecast journal</h2><span class="tiny muted">Manual outcomes are unverified</span></div><div class="tablewrap"><table><thead><tr><th>Recorded</th><th>Instrument</th><th>Horizon</th><th>Prediction</th><th>Outcome</th><th></th></tr></thead><tbody id="forecastRows"></tbody></table></div></div></section>
+<div class="card sectionspace"><div class="cardhead"><h2>Forecast journal</h2><span class="tiny muted">Manual outcomes are unverified</span></div><div class="tablewrap" tabindex="0" role="region" aria-label="Forecast journal table"><table><thead><tr><th>Recorded</th><th>Instrument</th><th>Horizon</th><th>Prediction</th><th>Outcome</th><th></th></tr></thead><tbody id="forecastRows"></tbody></table></div></div></section>
 <section class="page" id="page-portfolio"><div class="pagehead"><div><div class="eyebrow">Holdings and watchlists</div><h1>Portfolio Studio</h1><p class="sub">Track a local sample portfolio and add items to watch. Values are fictional and not connected to accounts.</p></div><span class="badge amber">No accounts linked</span></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Local watchlist</h2><button class="btn small" data-go="markets">Add from markets ↗</button></div><div id="portfolioList" class="list"></div></div><div class="card"><div class="cardhead"><h2>Add to watchlist</h2></div><form id="watchForm" class="grid"><div class="field"><label for="watchSymbol">Ticker or instrument</label><input id="watchSymbol" required placeholder="e.g. TCS, MSFT, ETH-USD"></div><button class="btn primary" type="submit">Add instrument</button></form><div class="notice sectionspace"><span>ⓘ</span><div>Changes are saved to this browser. No account is imported, and no real portfolio is modified.</div></div></div></div></section>
-<section class="page" id="page-research"><div class="pagehead"><div><div class="eyebrow">Evidence and source trail</div><h1>Research Desk</h1><p class="sub">Use Google directly, inspect original documents, and keep your own evidence notes separate from financial interpretation.</p></div><span class="badge">Google first · no API required</span></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Search the public web</h2><span class="badge">Google-first · user initiated</span></div><form id="researchForm" class="grid"><div class="field"><label for="researchQuery">Company, sector, or market question</label><input id="researchQuery" value="NSE market risk factors" maxlength="220" required></div><div class="field"><label for="researchTimeRange">Result time window</label><select id="researchTimeRange"><option value="">Any date</option><option value="day">Past 24 hours</option><option value="month">Past month</option><option value="year">Past year</option></select><p class="tiny muted">Google Search supports a time filter. Other engines may interpret date filters differently.</p></div><button class="btn primary" id="researchSubmit" type="submit">Open Google Search ↗</button></form>
-<div class="search-engine-links" id="researchEngineLinks" aria-label="Direct search engine links"></div>
+<section class="page" id="page-research"><div class="pagehead"><div><div class="eyebrow">Evidence and source trail</div><h1>Research Desk</h1><p class="sub">Use Google directly, inspect original documents, and keep your own evidence notes separate from financial interpretation.</p></div><span class="badge">Google first · no API required</span></div><div id="researchDeskMount"></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Search the public web</h2><span class="badge">Google-first · user initiated</span></div><form id="researchForm" class="grid"><div class="field"><label for="researchQuery">Company, sector, or market question</label><input id="researchQuery" value="NSE market risk factors" maxlength="220" required></div><div class="field"><label for="researchTimeRange">Result time window</label><select id="researchTimeRange"><option value="">Any date</option><option value="day">Past 24 hours</option><option value="month">Past month</option><option value="year">Past year</option></select><p class="tiny muted">Google Search supports a time filter. Other engines may interpret date filters differently.</p></div><button class="btn primary" id="researchSubmit" type="submit">Open Google Search ↗</button></form>
+<div class="search-engine-links" id="researchEngineLinks" role="navigation" aria-label="Direct search engine links"></div>
 <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="optionalMetasearch" type="button">Try optional community search</button><button class="btn ghost" id="exportResearchEvidence" type="button">Export saved source notes</button></div>
 <div class="tiny muted" id="researchSearchStatus">Google Search opens in a new browser tab. No API key, server search call, or automatic Google scraping is needed for the default workflow. If your browser blocks the new tab, use the Google Search link above.</div>
 <div id="researchOutput" class="sectionspace"></div></div><div class="card"><div class="cardhead"><h2>Search sources &amp; quality checks</h2></div><div class="steps"><div class="step"><span class="stepnum">✓</span><div><strong>Origin and publication time</strong><p>Retain source URL, publisher, publication date, and capture time.</p></div></div><div class="step"><span class="stepnum">✓</span><div><strong>Independent corroboration</strong><p>Compare primary documents with independent reporting and flag disagreement.</p></div></div><div class="step"><span class="stepnum">✓</span><div><strong>Claim-to-source mapping</strong><p>Every material fact should point to its document or dataset.</p></div></div><div class="step"><span class="stepnum">✓</span><div><strong>Staleness and conflict checks</strong><p>Flag conflicting or old evidence instead of averaging it blindly.</p></div></div></div></div></div><div class="card sectionspace" id="researchEvidenceCard"><div class="cardhead"><div><h2>Save evidence from your research</h2><p class="tiny muted">Record links to original documents and your own notes. Data remains in this browser.</p></div><span class="badge">Local only · no API</span></div>
@@ -169,6 +328,9 @@
 <div class="tiny muted" id="researchEvidenceStatus" role="status" aria-live="polite">Source notes are saved only in this browser. Export them before clearing browser data.</div>
 <div id="researchEvidenceList" class="search-results sectionspace"><div class="empty">No source notes saved yet.</div></div>
 </div><div class="card sectionspace"><div class="cardhead"><h2>Research history</h2><span class="tiny muted">Local query log</span></div><div id="researchHistory" class="empty">No research briefs have been created in this browser yet.</div></div></section>
+<section class="page" id="page-data-studio"><div id="dataStudioMount"></div></section>
+<section class="page" id="page-ml-workbench"><div id="mlWorkbenchMount"></div></section>
+<section class="page" id="page-scientist-lab"><div id="scientistLabMount"></div></section>
 <section class="page" id="page-risk"><div class="pagehead"><div><div class="eyebrow">Capital preservation</div><h1>Risk Center</h1><p class="sub">Risk constraints should override model persuasion. These educational calculations use a fictional account.</p></div><span class="badge amber">Demo calculations</span></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Position size calculator</h2></div><form id="riskForm" class="grid"><div class="formrow"><div class="field"><label for="riskCapital">Paper capital (₹)</label><input id="riskCapital" type="number" min="1" value="1000" required></div><div class="field"><label for="riskPercent">Risk per trade (%)</label><input id="riskPercent" type="number" min="0.1" max="5" step="0.1" value="1" required></div></div><div class="formrow"><div class="field"><label for="riskEntry">Entry price (₹)</label><input id="riskEntry" type="number" min="0.01" step="0.01" value="100" required></div><div class="field"><label for="riskStop">Stop price (₹)</label><input id="riskStop" type="number" min="0.01" step="0.01" value="97" required></div></div><button class="btn primary" type="submit">Calculate size</button></form><div id="riskOutput" class="bigcallout sectionspace"><strong>Risk budget: ₹10.00</strong><p>At ₹3 risk per unit, a maximum of 3 whole units fits the ₹10 budget before costs and gap risk.</p></div></div><div class="card"><div class="cardhead"><h2>Non-negotiable guardrails</h2></div><div class="steps"><div class="step"><span class="stepnum">1</span><div><strong>Maximum loss comes first</strong><p>Calculate position size before any entry recommendation.</p></div></div><div class="step"><span class="stepnum">2</span><div><strong>Data quality can block a trade</strong><p>Stale, ambiguous, or single-source data should force abstention.</p></div></div><div class="step"><span class="stepnum">3</span><div><strong>Paper is not live trading</strong><p>Spread, liquidity, tax, latency, and behavior change outcomes.</p></div></div><div class="step"><span class="stepnum">4</span><div><strong>Never guarantee returns</strong><p>Include uncertainty ranges and scenarios where a thesis fails.</p></div></div></div></div></div></section>
 <section class="page" id="page-settings"><div class="pagehead"><div><div class="eyebrow">Workspace configuration</div><h1>Settings</h1><p class="sub">Configure the interface now; wire providers, credentials, persistence, and account security only after backend integration and security review.</p></div></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Appearance</h2></div><div class="row" style="justify-content:space-between"><div><strong>Dark / light mode</strong><div class="tiny muted">Stored in this browser.</div></div><button class="btn" id="settingsTheme">Toggle theme</button></div><div class="row sectionspace" style="justify-content:space-between"><div><strong>Demo data label</strong><div class="tiny muted">Simulated-data labels remain visible.</div></div><span class="badge amber">Always visible</span></div></div><div class="card"><div class="cardhead"><h2>Service connections</h2><span class="badge red">Not connected</span></div><div class="list"><div class="listrow"><div class="tickname"><strong>Market data</strong><span>Provider adapter needed</span></div><span class="badge amber">Offline</span></div><div class="listrow"><div class="tickname"><strong>AI model / agents</strong><span>Backend model service needed</span></div><span class="badge amber">Offline</span></div><div class="listrow"><div class="tickname"><strong>Persistent database</strong><span>Production-safe migration needed</span></div><span class="badge amber">Offline</span></div><div class="listrow"><div class="tickname"><strong>Authentication</strong><span>Not wired into this UI</span></div><span class="badge amber">Offline</span></div></div></div></div><div class="card sectionspace" id="sourceRecoveryCard">
   <div class="cardhead"><div><h2>Source-code recovery</h2><p class="tiny muted">Download an independent copy of DarkFinmo's current source.</p></div><span class="badge">Protected</span></div>
@@ -204,9 +366,9 @@ function getInst(symbol){let key=String(symbol||"").trim().toUpperCase();if(DEMO
 function cashFmt(n,c){try{return new Intl.NumberFormat("en-IN",{style:"currency",currency:c||"INR",maximumFractionDigits:2}).format(Number(n)||0)}catch(e){return "₹"+Number(n||0).toFixed(2)}}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function pop(msg){const el=$("#toast");el.textContent=msg;el.style.display="block";clearTimeout(pop.t);pop.t=setTimeout(()=>el.style.display="none",3000)}
-function navigate(page){state.page=page;$$(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));$$(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));const active=$('.nav button[data-page="'+page+'"]');$("#crumbTitle").textContent=active?active.textContent.trim():"DarkFinmo";$("#sidebar").classList.remove("open");window.scrollTo({top:0,behavior:"smooth"});if(page==="markets")renderMarkets();if(page==="paper")renderPaper();if(page==="learning")renderLearning();if(page==="portfolio")renderPortfolio()}
-$$(".nav button").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.page)));$$("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));$("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));$("#themeBtn").addEventListener("click",toggleTheme);$("#settingsTheme").addEventListener("click",toggleTheme);
-function toggleTheme(){state.theme=state.theme==="dark"?"light":"dark";document.body.classList.toggle("light",state.theme==="light");localStorage.setItem("darkfinmo-theme",state.theme);$("#themeBtn").textContent=state.theme==="dark"?"☼":"☾"}
+function navigate(page){state.page=page;$$(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));$$(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));$("#sidebar").classList.remove("open");window.scrollTo({top:0,behavior:"smooth"});if(page==="markets")renderMarkets();if(page==="paper")renderPaper();if(page==="learning")renderLearning();if(page==="portfolio")renderWatchlist();document.dispatchEvent(new CustomEvent("darkfinmo:page-changed",{detail:page}))}
+document.addEventListener("darkfinmo:navigate",e=>{const page=e.detail;if(typeof page==="string")navigate(page)});$$("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));$("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));$("#themeBtn").addEventListener("click",toggleTheme);$("#settingsTheme").addEventListener("click",toggleTheme);
+function toggleTheme(){state.theme=state.theme==="dark"?"light":"dark";document.body.classList.toggle("light",state.theme==="light");localStorage.setItem("darkfinmo-theme",state.theme);document.dispatchEvent(new CustomEvent("darkfinmo:theme-changed",{detail:state.theme}))}
 function chartSvg(target,seed,up){const w=720,h=230,pts=[];let v=108;for(let i=0;i<42;i++){v+=Math.sin((i+seed)*.76)*3.2+Math.cos((i+seed)*.23)*2.1+Math.sin(i*1.8+seed)*1.4+(up?.32:-.19);pts.push([8+i*704/41,Math.max(15,Math.min(215,124-v+Math.sin(i*.29+seed)*9))])}const d=pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ");const area=d+" L 712,215 L 8,215 Z";target.innerHTML='<defs><linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#77e0c0" stop-opacity=".22"/><stop offset="100%" stop-color="#77e0c0" stop-opacity="0"/></linearGradient></defs>'+[45,90,135,180].map(y=>'<line x1="0" x2="720" y1="'+y+'" y2="'+y+'" stroke="var(--line)" stroke-dasharray="4 6"/>').join("")+'<path d="'+area+'" fill="url(#chartGradient)"/><path d="'+d+'" fill="none" stroke="var(--mint)" stroke-width="2.8" stroke-linecap="round"/><circle cx="'+pts[41][0]+'" cy="'+pts[41][1]+'" r="4.4" fill="var(--mint)" stroke="var(--panel)" stroke-width="2"/>'}
 chartSvg($("#overviewChart"),11,true);
 $("#overviewPeriods").addEventListener("click",e=>{const b=e.target.closest("button[data-period]");if(!b)return;state.period=b.dataset.period;$$("[data-period]").forEach(x=>x.classList.toggle("active",x===b));chartSvg($("#overviewChart"),{"1D":2,"1W":6,"1M":12,"1Y":19}[state.period],state.period!=="1D"&&state.period!=="1W")});
@@ -771,6 +933,158 @@ async function checkAnalysisApi(symbol,horizon){
   }
 }
 
-document.body.classList.toggle("light",state.theme==="light");$("#themeBtn").textContent=state.theme==="dark"?"☼":"☾";renderWatchlist();renderMarkets();renderPaper();renderLearning();renderResearch();checkApiStatus();checkEquitySourceStatus();
+async function loadFreeHistorySummary(){
+  const form=$("#historySummaryForm");
+  const output=$("#historySummaryOutput");
+  const badge=$("#historySummaryStatus");
+  const button=$("#runHistorySummary");
+  const input=$("#historySummarySymbol");
+  if(!form||!output||!badge||!button||!input)return;
+  const symbol=String(input.value||"").trim().toUpperCase();
+  if(!/^[A-Z0-9][A-Z0-9.^-]{0,15}$/.test(symbol)){
+    badge.textContent="Invalid ticker";
+    badge.className="badge red";
+    output.textContent="Enter a valid ticker using letters, numbers, dots, hyphens, or an index caret.";
+    input.focus();
+    return;
+  }
+  badge.textContent="Checking provider…";
+  badge.className="badge amber";
+  button.disabled=true;
+  button.textContent="Loading…";
+  output.textContent="Requesting the no-key historical preview. No live quote or forecast will be created.";
+  try{
+    const response=await fetch("/api/v1/market/history-summary?symbol="+encodeURIComponent(symbol),{
+      method:"GET",cache:"no-store",headers:{accept:"application/json"}
+    });
+    const result=await response.json();
+    if(!response.ok){
+      badge.textContent=response.status===404?"Ticker not covered":"Unavailable";
+      badge.className="badge amber";
+      output.textContent=String(result.message||"The free historical preview is not available for this ticker right now.")+" No values were fabricated.";
+      return;
+    }
+    if(result.rawSeriesIncluded!==false||result.forecastGenerated!==false||!result.metrics||!result.sample){
+      throw new Error("The historical API returned an unexpected response contract.");
+    }
+    badge.textContent=result.status==="stale"?"Stale sample":"Historical summary";
+    badge.className=result.status==="stale"?"badge amber":"badge";
+    output.replaceChildren();
+    const meta=document.createElement("p");
+    meta.className="history-summary-meta";
+    meta.textContent=result.symbol+" · 1-hour bars · "+result.sample.barsAnalyzed+" observations · "+result.sample.windowStart+" through "+result.sample.windowEnd+" · last bar age "+result.sample.latestBarAgeHours+" hours";
+    output.appendChild(meta);
+    const grid=document.createElement("div");
+    grid.className="history-summary-grid";
+    const metrics=[
+      ["Window return",result.metrics.windowReturnPct],
+      ["Hourly return volatility",result.metrics.hourlyReturnStdDevPct],
+      ["Maximum drawdown",result.metrics.maxDrawdownPct],
+      ["Window high–low range",result.metrics.windowRangePct]
+    ];
+    for(const [label,raw] of metrics){
+      const stat=document.createElement("div");
+      stat.className="history-summary-stat";
+      const caption=document.createElement("span");
+      caption.textContent=label;
+      const value=document.createElement("strong");
+      value.textContent=(Number(raw)>=0&&label!=="Hourly return volatility"?"+":"")+Number(raw).toFixed(4)+"%";
+      stat.append(caption,value);
+      grid.appendChild(stat);
+    }
+    output.appendChild(grid);
+    const note=document.createElement("p");
+    note.className="history-summary-meta";
+    note.style.marginTop="10px";
+    note.textContent="Derived historical statistics only; not a live price, price path, investment recommendation, or forecast. "+String(result.disclaimer||"");
+    output.appendChild(note);
+  }catch{
+    badge.textContent="Unavailable";
+    badge.className="badge amber";
+    output.textContent="DarkFinmo could not verify the free historical response. Retry later or use the existing CSV history import. No forecast was generated.";
+  }finally{
+    button.disabled=false;
+    button.textContent="Get hourly summary";
+  }
+}
+$("#historySummaryForm")?.addEventListener("submit",(event)=>{
+  event.preventDefault();
+  void loadFreeHistorySummary();
+});
+
+document.body.classList.toggle("light",state.theme==="light");renderWatchlist();renderMarkets();renderPaper();renderLearning();renderResearch();document.addEventListener("darkfinmo:navigation-mounted",()=>checkApiStatus(),{once:true});checkEquitySourceStatus();
 })();
-</script><script type="module" src="/csv-import.mjs"></script></body></html>
+</script><script type="module" src="/csv-import.mjs"></script><script type="module" src="/src/main.tsx"></script>
+
+<style id="darkfinmo-wcag-contrast-fix">
+/* Keep status and secondary text readable in both themes (WCAG AA). */
+body:not(.light) .muted,
+body:not(.light) .tiny,
+body:not(.light) .field label,
+body:not(.light) .history-summary-meta,
+body:not(.light) .history-summary-stat span,
+body:not(.light) .search-result-url,
+body:not(.light) .search-result-meta,
+body:not(.light) .search-result-time,
+body:not(.light) .crypto-quote-note,
+body:not(.light) .accountForm label,
+body:not(.light) .accountModeSwitch,
+body:not(.light) .accountTerms,
+body:not(.light) .accountPrivacy,
+body:not(.light) .accountPopoverHead p { color:#c0ccd3 !important; }
+
+body:not(.light) .badge.amber,
+body:not(.light) .demo-pill,
+body:not(.light) .notice,
+body:not(.light) .notice * { color:#f6d38b !important; }
+body:not(.light) .badge.amber,
+body:not(.light) .demo-pill { background:#352c1c !important; }
+body:not(.light) .badge.red { color:#ffb4b8 !important; background:#392328 !important; }
+body:not(.light) .badge:not(.amber):not(.red) { color:#c6f5e8 !important; background:#23382f !important; }
+body:not(.light) .btn.primary { color:#09241f !important; background:#9bead2 !important; border-color:#9bead2 !important; }
+
+body.light .muted,
+body.light .tiny,
+body.light .field label,
+body.light .history-summary-meta,
+body.light .history-summary-stat span,
+body.light .search-result-url,
+body.light .search-result-meta,
+body.light .search-result-time,
+body.light .crypto-quote-note,
+body.light .accountForm label,
+body.light .accountModeSwitch,
+body.light .accountTerms,
+body.light .accountPrivacy,
+body.light .accountPopoverHead p,
+body.light .statlabel,
+body.light .statbottom,
+body.light .tickname span,
+body.light .chartlabels,
+body.light .footer,
+body.light .empty { color:#40515b !important; }
+
+body.light .badge:not(.amber):not(.red) {
+  color:#075c4b !important;
+  background:#e7f4ef !important;
+}
+body.light .badge.amber,
+body.light .demo-pill {
+  color:#654200 !important;
+  background:#fff3d8 !important;
+}
+body.light .badge.red {
+  color:#8b1e2b !important;
+  background:#ffe7ea !important;
+}
+body.light .btn.primary {
+  color:#ffffff !important;
+  background:#075d50 !important;
+  border-color:#075d50 !important;
+}
+body.light .notice,
+body.light .notice * { color:#59420b !important; }
+body.light .notice { background:#fff7df !important; border-color:#dfc77f !important; }
+</style>
+
+</body></html>

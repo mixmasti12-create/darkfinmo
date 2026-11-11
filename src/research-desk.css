@@ -1,0 +1,142 @@
+.research-desk-v1 {
+  display: grid;
+  gap: 15px;
+  margin: 0 0 18px;
+  min-width: 0;
+}
+.research-desk-head,
+.research-desk-results-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.research-desk-head h2 {
+  margin: 4px 0;
+}
+.research-desk-head p {
+  margin: 0;
+  max-width: 720px;
+}
+.research-desk-disclosure {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.research-desk-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.research-desk-query {
+  display: grid;
+  flex: 1 1 320px;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+.research-desk-query input {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+  font-weight: 400;
+}
+.research-desk-status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.research-desk-error {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--text);
+  font-size: 13px;
+}
+.research-desk-results {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.research-desk-list {
+  display: grid;
+  gap: 10px;
+}
+.research-desk-item {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+}
+.research-desk-item-top,
+.research-desk-meta,
+.research-desk-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.research-desk-item h3 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.research-desk-item h3 a,
+.research-desk-actions a {
+  color: var(--text);
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+  text-underline-offset: 3px;
+}
+.research-desk-authors,
+.research-desk-source {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.research-desk-meta {
+  color: var(--muted);
+  font-size: 11px;
+}
+.research-desk-meta span + span::before {
+  content: "·";
+  margin-right: 8px;
+}
+.research-desk-actions {
+  justify-content: space-between;
+  font-size: 12px;
+}
+.research-desk-empty {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .research-desk-form > button {
+    width: 100%;
+  }
+  .research-desk-results-head > button {
+    flex: 0 0 auto;
+  }
+}

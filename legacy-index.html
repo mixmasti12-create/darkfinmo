@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101820">
+<title>DarkFinmo — Financial Intelligence Workspace</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1118;--panel:#111b25;--panel2:#15222e;--panel3:#1b2a37;--line:#263746;--text:#ecf4f6;--muted:#93a6b3;--mint:#77e0c0;--mint2:#b1f1df;--blue:#7daeff;--amber:#f5c36b;--red:#ff8f92;--shadow:0 18px 45px #0002;--r:16px}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 65% -10%,#1a3940 0,transparent 36%),var(--bg);color:var(--text);font:14px/1.45 Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,select{font:inherit}button{cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--mint);outline-offset:2px}a{color:var(--mint)}.app{display:grid;grid-template-columns:238px minmax(0,1fr);min-height:100vh}.side{background:#0b1219dd;border-right:1px solid var(--line);padding:23px 14px;display:flex;flex-direction:column;gap:25px;position:sticky;top:0;height:100vh}.brand{display:flex;gap:11px;align-items:center;padding:0 9px}.brandmark{width:38px;height:38px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(140deg,#97f0d9,#4cb99d);color:#0a2723;font-weight:900;font-size:19px;box-shadow:0 8px 25px #65dab72b}.brandname{font-weight:760;font-size:16px;letter-spacing:.2px}.brandtag{font-size:10px;color:var(--muted);letter-spacing:1.5px;text-transform:uppercase;margin-top:1px}.navlabel{padding:0 12px;font-size:10px;color:#657b89;font-weight:800;letter-spacing:1.5px;text-transform:uppercase;margin:0 0 7px}.nav{display:grid;gap:4px}.nav button{display:flex;align-items:center;gap:11px;border:1px solid transparent;color:#aabac5;background:transparent;padding:10px 12px;text-align:left;border-radius:10px;width:100%;transition:.16s}.nav button:hover{background:var(--panel2);color:var(--text)}.nav button.active{color:var(--mint2);background:#1b3838;border-color:#29514e}.nav .ico{width:18px;text-align:center;font-size:16px}.sidefoot{margin-top:auto;display:grid;gap:10px}.health{padding:13px;border:1px solid var(--line);border-radius:12px;background:#111c25}.healthtop{display:flex;align-items:center;gap:7px;font-weight:700;font-size:12px}.dot{width:7px;height:7px;border-radius:99px;background:var(--amber);display:inline-block}.health small{display:block;color:var(--muted);font-size:11px;margin-top:6px}.workspace{min-width:0}.topbar{height:78px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 30px;border-bottom:1px solid var(--line);background:#0b1118b8;backdrop-filter:blur(14px);position:sticky;top:0;z-index:10}.crumb{font-size:13px;color:var(--muted)}.crumb strong{color:var(--text);font-size:16px;display:block}.topright{display:flex;align-items:center;gap:9px}.searchbox{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:5px 6px 5px 12px;width:min(410px,42vw)}.searchbox span{color:var(--muted);font-size:17px}.searchbox input{min-width:0;flex:1;background:transparent;border:0;outline:0;color:var(--text);padding:8px 0}.btn{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:9px 13px;font-weight:700;transition:.15s}.btn:hover{filter:brightness(1.15);transform:translateY(-1px)}.btn.primary{color:#09241f;background:var(--mint);border-color:var(--mint)}.btn.ghost{background:transparent}.btn.small{padding:6px 9px;font-size:12px}.iconbtn{height:38px;width:38px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:11px}.demo-pill{border:1px solid #6e572b;background:#352c1c;color:var(--amber);padding:6px 9px;border-radius:8px;font-size:10px;font-weight:850;letter-spacing:.8px;white-space:nowrap}.mobilemenu{display:none}.content{padding:26px 30px 48px;max-width:1600px;margin:auto}.page{display:none;animation:fade .18s ease}.page.active{display:block}@keyframes fade{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}.pagehead{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:22px}.eyebrow{font-size:10px;letter-spacing:1.6px;font-weight:800;color:var(--mint);text-transform:uppercase}.page h1{font-size:clamp(25px,3vw,34px);line-height:1.16;letter-spacing:-.9px;margin:7px 0 7px}.sub{color:var(--muted);max-width:670px;margin:0}.row{display:flex;align-items:center;gap:10px}.grid{display:grid;gap:15px}.grid.stats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:15px}.two{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr)}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.card{background:linear-gradient(145deg,#14212b,#101922);border:1px solid var(--line);border-radius:var(--r);padding:18px;min-width:0;box-shadow:var(--shadow)}.cardhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.card h2{font-size:14px;margin:0;font-weight:750;letter-spacing:-.1px}.card h3{font-size:13px;margin:0}.muted{color:var(--muted)}.tiny{font-size:11px}.statlabel{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}.statvalue{font-size:clamp(22px,2vw,29px);letter-spacing:-.7px;font-weight:800;margin:9px 0 6px}.statbottom{font-size:11px;color:var(--muted)}.positive{color:var(--mint)}.negative{color:var(--red)}.warning{color:var(--amber)}.badge{font-size:10px;font-weight:800;padding:4px 7px;border-radius:7px;background:#23382f;color:var(--mint);white-space:nowrap}.badge.amber{background:#352c1c;color:var(--amber)}.badge.red{background:#392328;color:var(--red)}.chartwrap{height:240px;position:relative;overflow:hidden}.chartwrap svg{width:100%;height:100%;overflow:visible}.chartlabels{display:flex;justify-content:space-between;color:#687f8e;font-size:10px;padding-top:4px}.chartcontrols{display:flex;gap:5px}.chartcontrols button{background:transparent;border:1px solid transparent;color:var(--muted);padding:5px 8px;font-size:11px;border-radius:7px}.chartcontrols button.active{border-color:var(--line);background:var(--panel3);color:var(--mint)}.list{display:grid}.listrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid #26374699}.listrow:last-child{border-bottom:0}.ticker{display:flex;gap:10px;align-items:center;min-width:0}.coinicon{width:33px;height:33px;border-radius:10px;background:#203a40;color:var(--mint);display:grid;place-items:center;font-size:11px;font-weight:800;flex-shrink:0}.tickname{min-width:0}.tickname strong{display:block;font-size:12px}.tickname span{font-size:10px;color:var(--muted)}.price{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}.change{text-align:right;font-size:11px;font-weight:700;min-width:50px}.notice{border:1px solid #594a28;background:#282419;color:#d4bf8a;padding:12px 14px;border-radius:11px;font-size:11px;display:flex;gap:10px;align-items:flex-start;margin-bottom:16px}.notice strong{color:#f5d99b}.sectionspace{margin-top:15px}.empty{border:1px dashed #344957;border-radius:12px;padding:24px;text-align:center;color:var(--muted)}.formrow{display:flex;gap:9px;flex-wrap:wrap}.field{display:grid;gap:5px;min-width:120px;flex:1}.field label{font-size:11px;color:var(--muted)}.field input,.field select{width:100%;background:#0c151d;color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px}.analysishero{background:linear-gradient(120deg,#143333,#172633 55%,#16222c);border:1px solid #2b5550;border-radius:18px;padding:21px;margin-bottom:15px}.analysisbig{font-size:31px;letter-spacing:-.7px;font-weight:820}.analysisgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.metric{background:#0b171c7d;border:1px solid #34534f;border-radius:11px;padding:12px}.metric span{font-size:10px;color:#a3b8bc;display:block}.metric strong{display:block;font-size:18px;margin-top:5px}.agent{display:flex;gap:11px;align-items:flex-start;padding:13px 0;border-bottom:1px solid #26374699}.agent:last-child{border:0}.agenticon{width:37px;height:37px;border-radius:11px;background:#203540;display:grid;place-items:center;color:var(--blue);font-size:16px;flex-shrink:0}.agentbody{flex:1;min-width:0}.agentbody strong{display:block;font-size:12px}.agentbody p{font-size:11px;color:var(--muted);margin:4px 0 0}.score{font-size:11px;font-weight:800;color:var(--amber);white-space:nowrap}.steps{display:grid;gap:10px}.step{display:flex;gap:12px;align-items:flex-start}.stepnum{width:26px;height:26px;display:grid;place-items:center;border-radius:8px;background:#213b3c;color:var(--mint);font-size:11px;font-weight:800;flex-shrink:0}.step strong{display:block;font-size:12px}.step p{margin:3px 0 0;color:var(--muted);font-size:11px}.tablewrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:460px}th{text-align:left;font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.4px;padding:10px 8px;border-bottom:1px solid var(--line)}td{padding:12px 8px;border-bottom:1px solid #26374699;font-size:12px}tr:last-child td{border:0}.right{text-align:right}.pilltabs{display:flex;gap:4px;flex-wrap:wrap;background:#0d171f;border:1px solid var(--line);padding:4px;border-radius:10px}.pilltabs button{border:0;background:transparent;color:var(--muted);padding:7px 10px;border-radius:7px;font-size:11px}.pilltabs button.active{background:#223a3d;color:var(--mint2)}.bigcallout{border:1px solid #34504c;background:#122522;border-radius:12px;padding:15px}.bigcallout strong{font-size:13px;display:block;margin-bottom:4px}.bigcallout p{margin:0;font-size:11px;color:#a8c1bc}.footer{margin-top:22px;border-top:1px solid var(--line);padding-top:14px;color:#687f8e;font-size:10px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}.toast{position:fixed;right:22px;bottom:22px;z-index:80;background:#d2f8eb;color:#0a3029;padding:12px 16px;border-radius:12px;box-shadow:var(--shadow);font-weight:750;font-size:12px;max-width:calc(100vw - 40px);display:none}.light{color-scheme:light;--bg:#f2f6f7;--panel:#fff;--panel2:#f6fafb;--panel3:#eaf1f3;--line:#d9e3e7;--text:#17252d;--muted:#60737d;--mint:#087d68;--mint2:#086b5c;--blue:#386dc4;--amber:#98600c;--red:#b33646;--shadow:0 12px 28px #16313a0d;background:radial-gradient(ellipse at 65% -10%,#d8f3ed 0,transparent 36%),var(--bg)}.light .side,.light .topbar{background:#f8fbfbe8}.light .side{background:#eff5f6}.light .card{background:linear-gradient(145deg,#fff,#f8fbfc)}.light .searchbox input,.light .field input,.light .field select{background:#fff;color:var(--text)}.light .health{background:#fff}.light .demo-pill{background:#fff6e2}.light .analysishero{background:linear-gradient(120deg,#d7eee8,#e9f2f5);border-color:#a7d5cb}.light .metric{background:#ffffffb5;border-color:#c0dcd6}.light .metric span{color:#52706b}.light .notice{background:#fff8e5;color:#755822}.light .notice strong{color:#664709}.light .agenticon{background:#eaf3f7}.light .bigcallout{background:#eaf8f4}.light .bigcallout p{color:#3b6c60}
+@media(max-width:1100px){.app{grid-template-columns:204px minmax(0,1fr)}.content{padding:22px}.topbar{padding:0 22px}.grid.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1.2fr) minmax(270px,1fr)}}
+@media(max-width:820px){.app{display:block}.side{position:fixed;z-index:50;left:0;top:0;bottom:0;height:100dvh;width:260px;transform:translateX(-105%);transition:transform .2s;box-shadow:var(--shadow)}.side.open{transform:translateX(0)}.mobilemenu{display:inline-grid;place-items:center}.topbar{height:70px;padding:0 14px;gap:8px}.crumb{display:none}.topright{flex:1;justify-content:flex-end}.searchbox{width:auto;flex:1;max-width:440px}.demo-pill{display:none}.content{padding:20px 14px 38px}.two,.three{grid-template-columns:1fr}.pagehead{margin-bottom:18px}.analysisgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.topbar .iconbtn{width:35px;height:35px}.card{padding:15px}}
+@media(max-width:480px){.grid.stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.statvalue{font-size:22px}.card{padding:13px;border-radius:13px}.content{padding-left:11px;padding-right:11px}.topbar{padding:0 10px}.searchbox{padding-left:9px}.searchbox input{width:60px}.searchbox .btn{padding:8px}.page h1{font-size:26px}.pagehead{align-items:center}.pagehead>.row{flex-wrap:wrap;justify-content:flex-end}.analysisgrid{gap:7px}.metric strong{font-size:16px}.listrow{gap:6px}.chartwrap{height:200px}}
+
+.csv-status{margin-top:12px;padding:10px 12px;background:var(--panel2);border-radius:9px}
+.csv-status.error{color:var(--red);background:#392328}
+.csv-status.success{color:var(--mint);background:#20382f}
+.csv-output{margin-top:12px;overflow-x:auto}
+.csv-output table{width:100%;border-collapse:collapse;margin-top:8px;font-size:12px}
+.csv-output th,.csv-output td{text-align:left;padding:8px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+.csv-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:12px 0}
+.csv-metric{display:grid;gap:7px;min-width:0;padding:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px}
+.csv-metric strong{overflow-wrap:anywhere}
+.csv-output .notice{margin-top:12px}
+@media(max-width:720px){.csv-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+
+.csv-chart-figure{margin:18px 0 0;padding:14px 12px 10px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);min-width:0}
+.csv-chart-title{font-size:13px;font-weight:750;margin:0 0 8px;color:var(--text)}
+.csv-chart-figure svg{display:block;width:100%;height:auto;overflow:visible}
+.csv-chart-caption{line-height:1.55;margin:6px 0 0}
+.csv-chart-figure text{font-family:inherit}
+@media(max-width:480px){.csv-chart-figure{padding:10px 6px 8px}.csv-chart-figure text{font-size:10px}}
+
+
+.live-crypto-card .formrow{margin:2px 0 14px}
+.crypto-quote-output{display:grid;gap:12px}
+.crypto-quote-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.crypto-source-card{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);min-width:0}
+.crypto-source-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:750;font-size:12px}
+.crypto-source-price{font-size:clamp(20px,2.4vw,27px);font-weight:820;letter-spacing:-.6px;margin:10px 0 6px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.crypto-quote-note{font-size:11px;line-height:1.55;color:var(--muted)}
+.crypto-reference{padding:13px 14px;border:1px solid #31554d;border-radius:11px;background:#122522}
+.crypto-reference strong{font-size:18px;display:block;margin:4px 0}
+.light .crypto-reference{background:#eaf8f4}
+@media(max-width:600px){.crypto-quote-grid{grid-template-columns:1fr}.live-crypto-card .formrow .field{max-width:none!important;width:100%}}
+
+
+.equity-history-card .formrow{margin:2px 0 14px}
+.equity-history-output{display:grid;gap:12px;min-width:0}
+.equity-history-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.equity-history-stat{padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--panel2);min-width:0}
+.equity-history-stat strong{display:block;font-size:17px;margin-top:5px;overflow-wrap:anywhere}
+.equity-history-chart{display:block;width:100%;height:auto;max-height:210px;border:1px solid var(--line);border-radius:11px;background:var(--panel2)}
+.equity-history-table{width:100%;border-collapse:collapse;font-size:12px}
+.equity-history-table th,.equity-history-table td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+.equity-history-table th:first-child,.equity-history-table td:first-child{text-align:left}
+.equity-history-output a{color:var(--accent)}
+@media(max-width:600px){.equity-history-card .formrow .field{max-width:none!important;width:100%}.equity-history-summary{grid-template-columns:1fr 1fr}.equity-history-summary .equity-history-stat:last-child{grid-column:1/-1}.equity-history-table th,.equity-history-table td{padding:8px 6px;font-size:11px}}
+
+
+.search-engine-links{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.search-engine-links a{display:inline-flex;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;color:var(--text);text-decoration:none;font-size:12px;font-weight:700;background:var(--panel2)}
+.search-engine-links a:hover{border-color:var(--accent)}
+.search-results{display:grid;gap:12px;margin-top:14px}
+.search-result{padding:13px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.search-result h3{font-size:15px;line-height:1.4;margin:0 0 5px}
+.search-result h3 a{color:var(--accent);text-decoration:none}
+.search-result h3 a:hover{text-decoration:underline}
+.search-result-url{font-size:11px;color:var(--muted);margin-bottom:5px;overflow-wrap:anywhere}
+.search-result p{font-size:12px;line-height:1.6;color:var(--muted);margin:0}
+.search-result-meta{font-size:10px;color:var(--muted);margin-top:5px}
+.search-result-time{font-size:11px;line-height:1.5;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}
+.search-summary{font-size:12px;color:var(--muted);margin:8px 0}
+
+
+.source-backup-form{margin:12px 0}
+.source-backup-form input{width:100%}
+#sourceRecoveryCard{overflow-wrap:anywhere}
+
+.watchlist-row{grid-template-columns:minmax(0,1fr) auto auto auto;gap:8px}.watch-actions{display:flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap}.watch-actions button{white-space:nowrap}.watchlist-row .tickname{min-width:0}.watchlist-row .tickname strong,.watchlist-row .tickname span{overflow-wrap:anywhere}@media(max-width:480px){.watchlist-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"ticker price" "ticker change" "actions actions";gap:5px;row-gap:8px}.watchlist-row .ticker{grid-area:ticker}.watchlist-row .price{grid-area:price;text-align:right}.watchlist-row .change{grid-area:change;text-align:right}.watchlist-row .watch-actions{grid-area:actions;justify-content:flex-end}.watchlist-row .price,.watchlist-row .change{font-size:11px}.watch-actions{gap:3px}.watch-actions button{padding:5px 6px;font-size:11px}}
+</style></head>
+<body><div class="app" id="app">
+<aside class="side" id="sidebar"><div class="brand"><div class="brandmark">D</div><div><div class="brandname">DarkFinmo</div><div class="brandtag">Financial intelligence</div></div></div>
+<div><div class="navlabel">Workspace</div><nav class="nav" aria-label="Main navigation">
+<button class="active" data-page="overview"><span class="ico">◫</span>Command Center</button><button data-page="analysis"><span class="ico">⌕</span>One-Click Analysis</button><button data-page="markets"><span class="ico">⌁</span>Market Explorer</button><button data-page="council"><span class="ico">◎</span>Agent Council</button><button data-page="paper"><span class="ico">▤</span>Paper Trading</button><button data-page="learning"><span class="ico">⟳</span>Learning Lab</button>
+</nav></div>
+<div><div class="navlabel">Manage</div><nav class="nav"><button data-page="portfolio"><span class="ico">▦</span>Portfolio Studio</button><button data-page="research"><span class="ico">⌘</span>Research Desk</button><button data-page="risk"><span class="ico">◈</span>Risk Center</button><button data-page="settings"><span class="ico">⚙</span>Settings</button></nav></div>
+<div class="sidefoot"><div class="health"><div class="healthtop"><span class="dot"></span>Data connectors</div><small id="apiHealthStatus">API status: checking…</small><small>Live quotes and external agents are disabled.</small></div><div class="tiny muted" style="padding:0 9px">Build 0.1 · Separate DarkFinmo workspace</div></div></aside>
+<section class="workspace"><header class="topbar"><button class="iconbtn mobilemenu" id="menuBtn" aria-label="Open navigation">☰</button><div class="crumb"><strong id="crumbTitle">Command Center</strong>Financial intelligence workspace</div><div class="topright"><form class="searchbox" id="globalSearch"><span>⌕</span><input id="symbolInput" aria-label="Search a ticker or company" placeholder="Search ticker or company…" value="NIFTY 50"><button class="btn primary" type="submit">Analyze ↗</button></form><span class="demo-pill">DEMO DATA</span><button class="iconbtn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme">☼</button></div></header>
+<main class="content">
+<section class="page active" id="page-overview"><div class="pagehead"><div><div class="eyebrow">Financial intelligence workspace</div><h1>See the whole market clearly.</h1><p class="sub">Explore instruments, challenge the evidence, and track model outcomes without risking real capital.</p></div><button class="btn primary" data-go="analysis">＋ New analysis</button></div>
+<div class="notice"><span>⚠</span><div><strong>Demo workspace — not connected to live markets.</strong> Every displayed quote and forecast is illustrative. No live data, trained model, or investment recommendation is represented here.</div></div>
+<div class="grid stats"><div class="card"><div class="statlabel">Paper balance <span class="badge">SIMULATED</span></div><div class="statvalue" id="statBalance">₹1,000</div><div class="statbottom">Virtual cash · no real funds</div></div><div class="card"><div class="statlabel">Open paper positions</div><div class="statvalue" id="statPositions">0</div><div class="statbottom">No live broker connected</div></div><div class="card"><div class="statlabel">Forecasts evaluated</div><div class="statvalue" id="statForecasts">0</div><div class="statbottom">Only confirmed outcomes count</div></div><div class="card"><div class="statlabel">Market data status <span class="badge amber">OFFLINE</span></div><div class="statvalue" style="font-size:23px">Demo only</div><div class="statbottom">Source verification pending</div></div></div>
+<div class="grid two"><div class="card"><div class="cardhead"><div><h2>Portfolio trajectory</h2><div class="tiny muted" style="margin-top:4px">Illustrative chart · generated sample series</div></div><div class="chartcontrols" id="overviewPeriods"><button class="active" data-period="1D">1D</button><button data-period="1W">1W</button><button data-period="1M">1M</button><button data-period="1Y">1Y</button></div></div><div class="chartwrap"><svg id="overviewChart" viewBox="0 0 720 230" role="img" aria-label="Illustrative portfolio chart"></svg></div><div class="chartlabels"><span>09:30</span><span>11:00</span><span>12:30</span><span>14:00</span><span>Close</span></div></div><div class="card"><div class="cardhead"><h2>Watchlist</h2><button class="btn ghost small" data-go="markets">Explore all ↗</button></div><div class="list" id="watchlist"></div></div></div>
+<div class="grid two sectionspace"><div class="card"><div class="cardhead"><h2>Agent Council</h2><span class="badge amber">Preview mode</span></div><div id="overviewAgents"></div><button class="btn ghost" data-go="council" style="width:100%;margin-top:10px">Review agent workflow ↗</button></div><div class="card"><div class="cardhead"><h2>Learning loop</h2><span class="badge">Outcome-first</span></div><div class="steps"><div class="step"><span class="stepnum">1</span><div><strong>Freeze the forecast</strong><p>Store instrument, horizon, timestamp, and model version before the outcome is known.</p></div></div><div class="step"><span class="stepnum">2</span><div><strong>Confirm later observations</strong><p>Resolve outcomes using timestamped data with source provenance.</p></div></div><div class="step"><span class="stepnum">3</span><div><strong>Score against baselines</strong><p>Measure calibration and net performance; promote only validated changes.</p></div></div></div><button class="btn ghost" data-go="learning" style="width:100%;margin-top:15px">Open Learning Lab ↗</button></div></div></section>
+<section class="page" id="page-analysis"><div class="pagehead"><div><div class="eyebrow">Research workflow</div><h1>One-Click Analysis</h1><p class="sub">Resolve an instrument, inspect the data contract, and produce a structured report. This build uses local generated examples only.</p></div><span class="demo-pill">NO LIVE DATA</span></div>
+<div class="card" style="margin-bottom:15px"><form id="analysisForm" class="formrow"><div class="field"><label for="analysisSymbol">Ticker, company, or instrument</label><input id="analysisSymbol" value="NIFTY 50" placeholder="e.g. RELIANCE, AAPL, BTC-USD"></div><div class="field" style="max-width:180px"><label for="analysisHorizon">Forecast horizon</label><select id="analysisHorizon"><option>Intraday</option><option selected>5 trading days</option><option>1 month</option><option>3 months</option></select></div><div class="field" style="max-width:180px"><label for="analysisStyle">Analysis profile</label><select id="analysisStyle"><option>Balanced</option><option>Conservative</option><option>Growth</option><option>Technical only</option></select></div><div class="field" style="flex:0 0 auto;align-self:end"><button class="btn primary" type="submit">Run analysis ↗</button></div></form></div>
+
+<div class="card sectionspace" id="csvImportCard">
+  <div class="cardhead"><div><h2>Import historical prices</h2><p class="tiny muted">Analyze your own closing-price CSV. Data remains unverified and is not saved.</p></div><span class="badge amber">USER DATA</span></div>
+  <p class="tiny muted">Required header: <code>timestamp,close</code>. Use ISO 8601 timestamps with a timezone, such as <code>2026-01-02T09:15:00+05:30</code>. Import 20–200 rows; maximum file size 16 KiB.</p>
+  <form id="csvImportForm">
+    <div class="formrow" style="align-items:end">
+      <div class="field"><label for="csvSymbol">Instrument label (for this analysis)</label><input id="csvSymbol" maxlength="32" value="NIFTY 50" autocomplete="off" required></div>
+      <div class="field"><label for="csvFile">CSV file</label><input id="csvFile" type="file" accept=".csv,text/csv" required></div>
+    </div>
+    <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" type="button" id="previewCsv">1. Validate &amp; preview</button><button class="btn primary" type="submit" id="analyzeCsv" disabled>2. Analyze history</button><button class="btn ghost" type="button" id="downloadCsvTemplate">Download sample CSV</button></div>
+  </form>
+  <div id="csvImportStatus" class="tiny csv-status" aria-live="polite" role="status">Choose a CSV to begin. Preview runs in your browser; no file is sent until you select Analyze history.</div>
+  <div id="csvPreview" class="csv-output"></div>
+  <div id="csvResult" class="csv-output"></div>
+</div>
+
+<div id="analysisResult"><div class="empty"><div style="font-size:28px;margin-bottom:8px">⌕</div><strong>Start with an instrument</strong><p class="tiny">Run a local demo report. No data provider or prediction service is connected.</p></div></div></section>
+<section class="page" id="page-markets"><div class="pagehead"><div><div class="eyebrow">Instrument coverage</div><h1>Market Explorer</h1><p class="sub">A unified instrument list across India, global equities, indices, ETFs, and crypto. Prices are fictional placeholders.</p></div><span class="badge amber" id="marketApiStatus">Checking instrument API…</span></div>
+
+<div class="card" id="sourceStatusCard" style="margin-bottom:15px">
+  <div class="cardhead"><div><h2>Source Health &amp; Freshness</h2><p class="tiny muted">Live API check plus timestamped crypto-source results. Equity and web-search rows distinguish configuration from verified live responses.</p></div><span class="badge amber" id="sourceStatusBadge">Not checked</span></div>
+  <div class="row" style="margin-bottom:10px;flex-wrap:wrap;align-items:center"><button class="btn primary" type="button" id="refreshSourceStatus">Check source status ↻</button><span class="tiny muted">No paid quote API is used for the crypto check.</span></div>
+  <div id="sourceStatusOutput" class="steps" role="status" aria-live="polite"><div class="step"><span class="stepnum">i</span><div><strong>Not checked yet</strong><p>Run a check to see current provider responses, source timestamps and coverage limits.</p></div></div></div>
+  <p class="tiny muted" style="margin:10px 0 0">Retrieved time means DarkFinmo received a provider response; quoted time belongs to the provider. Crypto quotes and public equity history are disabled by default unless applicable provider terms or written permissions allow public display. API access alone does not grant redistribution rights. This panel does not generate forecasts.</p>
+</div>
+
+<div class="card live-crypto-card" id="liveCryptoCard" style="margin-bottom:15px">
+  <div class="cardhead"><div><h2>Permission-gated crypto data</h2><p class="tiny muted">Coinbase Exchange + Kraken · disabled until public-display permission is confirmed</p></div><span class="badge amber" id="cryptoQuoteStatus">Permission pending</span></div>
+  <div class="formrow" style="align-items:end">
+    <div class="field" style="max-width:250px"><label for="cryptoQuoteSymbol">Crypto pair</label><select id="cryptoQuoteSymbol"><option value="BTC-USD">BTC-USD · Bitcoin</option><option value="ETH-USD">ETH-USD · Ethereum</option></select></div>
+    <div class="field" style="flex:0 0 auto"><button class="btn primary" type="button" id="refreshCryptoQuote">Check permission status ↻</button></div>
+  </div>
+  <div id="cryptoQuoteOutput" class="crypto-quote-output" role="status" aria-live="polite"><div class="empty">Check both public sources to view their latest timestamped exchange trades.</div></div>
+  <div class="notice" style="margin-top:12px;margin-bottom:0"><span>ⓘ</span><div><strong>Data limits.</strong> Prices are exchange-specific crypto last trades, not a consolidated market quote or a trading recommendation. This does not enable live equity prices, forecasting, or broker orders.</div></div>
+</div>
+
+<div class="card equity-history-card" id="equityHistoryCard" style="margin-bottom:15px">
+  <div class="cardhead"><div><h2>Global & India stock history</h2><p class="tiny muted">End-of-day OHLCV · Alpha Vantage · API key required · no intraday/live quote</p></div><span class="badge amber" id="equityDataStatus">Checking configuration…</span></div>
+  <form id="equityDailyForm" class="formrow" style="align-items:end">
+    <div class="field" style="max-width:320px"><label for="equityDailySymbol">Exchange-qualified stock symbol</label><input id="equityDailySymbol" name="symbol" placeholder="e.g. IBM or RELIANCE.BSE" maxlength="25" autocomplete="off" required></div>
+    <div class="field" style="flex:0 0 auto"><button class="btn primary" id="loadEquityDaily" type="submit">Load daily history</button></div>
+  </form>
+  <div id="equityDailyOutput" class="equity-history-output" role="status" aria-live="polite"><div class="empty">Enter a stock symbol to request up to 100 daily bars. No fake price will be substituted if the provider is unavailable.</div></div>
+  <div class="notice" style="margin-top:12px;margin-bottom:0"><span>ⓘ</span><div><strong>Setup and licence note.</strong> The adapter requires a free Alpha Vantage key in Render as <code>ALPHA_VANTAGE_API_KEY</code>. The free API tier allows 25 requests/day; DarkFinmo uses a lower per-instance safety cap. Data is historical and raw/as-traded, and free access does not automatically permit public redistribution. <a href="https://www.alphavantage.co/support/#api-key" target="_blank" rel="noreferrer">Get a key</a> · <a href="https://www.alphavantage.co/documentation/" target="_blank" rel="noreferrer">API documentation</a></div></div>
+</div>
+<div class="card"><div class="cardhead"><div class="field" style="max-width:360px"><label for="marketFilter">Filter instruments</label><input id="marketFilter" placeholder="Search ticker, name, exchange…"></div><div class="pilltabs" id="marketTabs"><button class="active" data-market="All">All</button><button data-market="India">India</button><button data-market="Global">Global</button><button data-market="Crypto">Crypto</button></div></div><div class="tablewrap"><table><thead><tr><th>Instrument</th><th>Market</th><th>Demo value</th><th>Illustrative day</th><th></th></tr></thead><tbody id="marketRows"></tbody></table></div></div></section>
+<section class="page" id="page-council"><div class="pagehead"><div><div class="eyebrow">Multi-agent analysis</div><h1>Agent Council</h1><p class="sub">Specialists should disagree productively. Decisions require evidence, assumptions, and explicit risk constraints.</p></div><span class="badge amber">Illustrative outputs</span></div>
+<div class="notice"><span>ⓘ</span><div>Agents here are workflow examples, not connected language models. Text is static demonstration content and does not analyze current markets.</div></div>
+<div class="grid two"><div class="card"><div class="cardhead"><h2>Specialist roster</h2><span class="tiny muted">7 roles</span></div><div id="councilRoster"></div></div><div class="grid"><div class="card"><div class="cardhead"><h2>CEO decision brief</h2><span class="badge amber">Demo</span></div><div class="bigcallout"><strong>Hold for verified evidence</strong><p>Do not create a directional claim while instrument, quote timestamp, and source quality are unverified. Run analysis after connectors are configured.</p></div><div class="sectionspace"><h3>Decision constraints</h3><div class="steps" style="margin-top:12px"><div class="step"><span class="stepnum">1</span><div><strong>Data must pass validation</strong><p>Exchange, currency, timestamp, freshness, and cross-source comparison.</p></div></div><div class="step"><span class="stepnum">2</span><div><strong>Risk officer can veto</strong><p>Position sizing and maximum-loss rules override agent consensus.</p></div></div><div class="step"><span class="stepnum">3</span><div><strong>Judge demands falsifiability</strong><p>Every forecast needs a horizon, invalidation condition, and outcome label.</p></div></div></div></div></div><div class="card"><div class="cardhead"><h2>Judge review</h2><span class="badge red">Evidence missing</span></div><p class="muted tiny">Before a simulated strategy is eligible, the Judge should check data leakage, conflicting sources, vague horizons, and unsupported confidence.</p><div class="row" style="margin-top:13px;flex-wrap:wrap"><span class="badge amber">No quote provenance</span><span class="badge amber">No backtest</span><span class="badge amber">No validated model</span></div></div></div></div></section>
+<section class="page" id="page-paper"><div class="pagehead"><div><div class="eyebrow">Risk-free practice</div><h1>Paper Trading Arena</h1><p class="sub">Practice orders against fictional demo prices. Orders are local simulations only and never reach a broker or exchange.</p></div><span class="demo-pill">SIMULATION ONLY</span></div>
+<div class="notice"><span>⚠</span><div><strong>No real trades.</strong> Sample values are fictional. This is not a broker connection and cannot establish profitability.</div></div>
+<div class="grid stats"><div class="card"><div class="statlabel">Available cash</div><div class="statvalue" id="paperCash">₹1,000.00</div><div class="statbottom">Virtual only</div></div><div class="card"><div class="statlabel">Position value</div><div class="statvalue" id="paperPositionValue">₹0.00</div><div class="statbottom">Marked at demo values</div></div><div class="card"><div class="statlabel">Realized P/L</div><div class="statvalue" id="paperRealized">₹0.00</div><div class="statbottom">After simulated charges</div></div><div class="card"><div class="statlabel">Orders placed</div><div class="statvalue" id="paperOrderCount">0</div><div class="statbottom">Saved in this browser only</div></div></div>
+<div class="grid two"><div class="card"><div class="cardhead"><h2>Simulated order ticket</h2><span class="badge">Local only</span></div><form id="paperForm" class="grid"><div class="field"><label for="paperSymbol">Instrument</label><select id="paperSymbol"><option value="DARKFINMO-DEMO">DarkFinmo demo asset · INR 100</option><option value="RELIANCE">RELIANCE · NSE (demo)</option><option value="TCS">TCS · NSE (demo)</option><option value="INFY">INFY · NSE (demo)</option><option value="NIFTY 50">NIFTY 50 · NSE demo index</option></select></div><div class="formrow"><div class="field"><label for="paperSide">Action</label><select id="paperSide"><option value="BUY">Buy</option><option value="SELL">Sell</option></select></div><div class="field"><label for="paperQty">Units / shares</label><input id="paperQty" type="number" min="0.001" step="0.001" value="1" required></div></div><div class="field"><label for="paperStop">Optional stop loss (same demo currency)</label><input id="paperStop" type="number" min="0" step="0.01" placeholder="Optional price"></div><div class="bigcallout"><strong>Charge model</strong><p>INR-only demo book. Illustrative fee: 0.10% of notional plus 0.05% slippage. Fractional units are permitted only for this demo; real share and lot rules, taxes, spreads, and market impact are not modeled. International symbols are analysis-only in this build.</p></div><button class="btn primary" type="submit">Place simulated order</button></form></div><div class="card"><div class="cardhead"><h2>Open positions</h2><button class="btn ghost small" id="resetPaper">Reset simulation</button></div><div class="tablewrap"><table><thead><tr><th>Instrument</th><th>Units</th><th>Avg. cost</th><th>Value</th></tr></thead><tbody id="positionRows"></tbody></table></div><div class="tiny muted" style="margin-top:12px">Local paper state only; clearing site data removes it.</div></div></div>
+<div class="card sectionspace"><div class="cardhead"><h2>Order and trade history</h2><span class="tiny muted">Newest first</span></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Instrument</th><th>Side</th><th>Units</th><th>Execution value</th><th>Status</th></tr></thead><tbody id="orderRows"></tbody></table></div></div></section>
+<section class="page" id="page-learning"><div class="pagehead"><div><div class="eyebrow">Outcome-driven evaluation</div><h1>Learning Lab</h1><p class="sub">Measure forecasts against later outcomes and promote only strategies that survive out-of-sample testing.</p></div><span class="badge amber">No model trained</span></div>
+<div class="notice"><span>ⓘ</span><div><strong>Self-learning is not active in this prototype.</strong> This page demonstrates an outcome-tracking workflow. No backend model, historical training dataset, or verified market outcome is connected.</div></div>
+<div class="grid stats"><div class="card"><div class="statlabel">Forecasts recorded</div><div class="statvalue" id="learningRecorded">0</div><div class="statbottom">This browser only</div></div><div class="card"><div class="statlabel">Confirmed outcomes</div><div class="statvalue" id="learningEvaluated">0</div><div class="statbottom">Manual, not independently verified</div></div><div class="card"><div class="statlabel">Brier score</div><div class="statvalue" id="brierScore">—</div><div class="statbottom">Demo score only</div></div><div class="card"><div class="statlabel">Promotion gate</div><div class="statvalue" style="font-size:22px">Locked</div><div class="statbottom">No validated baseline comparison</div></div></div>
+<div class="grid two"><div class="card"><div class="cardhead"><h2>Record a forecast</h2><span class="badge">Frozen log</span></div><form id="forecastForm" class="grid"><div class="field"><label for="forecastSymbol">Instrument</label><input id="forecastSymbol" value="NIFTY 50" required></div><div class="formrow"><div class="field"><label for="forecastDirection">Predicted direction</label><select id="forecastDirection"><option value="up">Up</option><option value="down">Down</option><option value="flat">Flat / abstain</option></select></div><div class="field"><label for="forecastProbability">Probability of selected direction (%)</label><input id="forecastProbability" type="number" min="1" max="99" value="55" required></div></div><div class="field"><label for="forecastHorizon">Target horizon</label><select id="forecastHorizon"><option>Intraday</option><option>5 trading days</option><option>1 month</option><option>3 months</option></select></div><div class="field"><label for="forecastNote">Hypothesis / invalidation condition</label><input id="forecastNote" placeholder="What would prove this wrong?"></div><button class="btn primary" type="submit">Record frozen forecast</button></form></div><div class="card"><div class="cardhead"><h2>Evaluation protocol</h2><span class="badge">Required</span></div><div class="steps"><div class="step"><span class="stepnum">01</span><div><strong>Chronological split</strong><p>Train on past observations; test on future ones, without shuffling time-series labels.</p></div></div><div class="step"><span class="stepnum">02</span><div><strong>Baseline first</strong><p>Compare simple directional and buy-and-hold baselines on identical time windows.</p></div></div><div class="step"><span class="stepnum">03</span><div><strong>Walk-forward validation</strong><p>Repeat across time windows and separate market regimes.</p></div></div><div class="step"><span class="stepnum">04</span><div><strong>Net economics and rollback</strong><p>Include fees, spreads, slippage, drawdown, and rollback.</p></div></div></div></div></div>
+<div class="card sectionspace"><div class="cardhead"><h2>Forecast journal</h2><span class="tiny muted">Manual outcomes are unverified</span></div><div class="tablewrap"><table><thead><tr><th>Recorded</th><th>Instrument</th><th>Horizon</th><th>Prediction</th><th>Outcome</th><th></th></tr></thead><tbody id="forecastRows"></tbody></table></div></div></section>
+<section class="page" id="page-portfolio"><div class="pagehead"><div><div class="eyebrow">Holdings and watchlists</div><h1>Portfolio Studio</h1><p class="sub">Track a local sample portfolio and add items to watch. Values are fictional and not connected to accounts.</p></div><span class="badge amber">No accounts linked</span></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Local watchlist</h2><button class="btn small" data-go="markets">Add from markets ↗</button></div><div id="portfolioList" class="list"></div></div><div class="card"><div class="cardhead"><h2>Add to watchlist</h2></div><form id="watchForm" class="grid"><div class="field"><label for="watchSymbol">Ticker or instrument</label><input id="watchSymbol" required placeholder="e.g. TCS, MSFT, ETH-USD"></div><button class="btn primary" type="submit">Add instrument</button></form><div class="notice sectionspace"><span>ⓘ</span><div>Changes are saved to this browser. No account is imported, and no real portfolio is modified.</div></div></div></div></section>
+<section class="page" id="page-research"><div class="pagehead"><div><div class="eyebrow">Evidence and source trail</div><h1>Research Desk</h1><p class="sub">Use Google directly, inspect original documents, and keep your own evidence notes separate from financial interpretation.</p></div><span class="badge">Google first · no API required</span></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Search the public web</h2><span class="badge">Google-first · user initiated</span></div><form id="researchForm" class="grid"><div class="field"><label for="researchQuery">Company, sector, or market question</label><input id="researchQuery" value="NSE market risk factors" maxlength="220" required></div><div class="field"><label for="researchTimeRange">Result time window</label><select id="researchTimeRange"><option value="">Any date</option><option value="day">Past 24 hours</option><option value="month">Past month</option><option value="year">Past year</option></select><p class="tiny muted">Google Search supports a time filter. Other engines may interpret date filters differently.</p></div><button class="btn primary" id="researchSubmit" type="submit">Open Google Search ↗</button></form>
+<div class="search-engine-links" id="researchEngineLinks" aria-label="Direct search engine links"></div>
+<div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px"><button class="btn" id="optionalMetasearch" type="button">Try optional community search</button><button class="btn ghost" id="exportResearchEvidence" type="button">Export saved source notes</button></div>
+<div class="tiny muted" id="researchSearchStatus">Google Search opens in a new browser tab. No API key, server search call, or automatic Google scraping is needed for the default workflow. If your browser blocks the new tab, use the Google Search link above.</div>
+<div id="researchOutput" class="sectionspace"></div></div><div class="card"><div class="cardhead"><h2>Search sources &amp; quality checks</h2></div><div class="steps"><div class="step"><span class="stepnum">✓</span><div><strong>Origin and publication time</strong><p>Retain source URL, publisher, publication date, and capture time.</p></div></div><div class="step"><span class="stepnum">✓</span><div><strong>Independent corroboration</strong><p>Compare primary documents with independent reporting and flag disagreement.</p></div></div><div class="step"><span class="stepnum">✓</span><div><strong>Claim-to-source mapping</strong><p>Every material fact should point to its document or dataset.</p></div></div><div class="step"><span class="stepnum">✓</span><div><strong>Staleness and conflict checks</strong><p>Flag conflicting or old evidence instead of averaging it blindly.</p></div></div></div></div></div><div class="card sectionspace" id="researchEvidenceCard"><div class="cardhead"><div><h2>Save evidence from your research</h2><p class="tiny muted">Record links to original documents and your own notes. Data remains in this browser.</p></div><span class="badge">Local only · no API</span></div>
+<form id="researchEvidenceForm" class="grid">
+  <div class="formrow"><div class="field"><label for="evidenceTitle">Source title / document name</label><input id="evidenceTitle" maxlength="240" required placeholder="Official filing, company release, article title…"></div><div class="field"><label for="evidencePublishedDate">Publication date (optional)</label><input id="evidencePublishedDate" type="date"></div></div>
+  <div class="field"><label for="evidenceUrl">Original source URL (HTTPS)</label><input id="evidenceUrl" type="url" maxlength="2048" pattern="https://.*" placeholder="https://…" required></div>
+  <div class="field"><label for="evidenceNotes">Your notes / claim to verify (optional)</label><textarea id="evidenceNotes" maxlength="3000" rows="3" placeholder="Write your own summary, key claim, counter-evidence, or questions to check. Do not paste/store Google Finance quote data."></textarea></div>
+  <button class="btn primary" type="submit">Save source note locally</button>
+</form>
+<div class="notice" style="margin-top:12px"><span>ⓘ</span><div><strong>Zero-cost research rule.</strong> DarkFinmo does not scrape Google. Record the original publisher link and your own notes; publication date is whatever you enter, and sources/notes are not independently verified by DarkFinmo. Google Finance quote data must not be copied or stored here without the required written permission.</div></div>
+<div class="tiny muted" id="researchEvidenceStatus" role="status" aria-live="polite">Source notes are saved only in this browser. Export them before clearing browser data.</div>
+<div id="researchEvidenceList" class="search-results sectionspace"><div class="empty">No source notes saved yet.</div></div>
+</div><div class="card sectionspace"><div class="cardhead"><h2>Research history</h2><span class="tiny muted">Local query log</span></div><div id="researchHistory" class="empty">No research briefs have been created in this browser yet.</div></div></section>
+<section class="page" id="page-risk"><div class="pagehead"><div><div class="eyebrow">Capital preservation</div><h1>Risk Center</h1><p class="sub">Risk constraints should override model persuasion. These educational calculations use a fictional account.</p></div><span class="badge amber">Demo calculations</span></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Position size calculator</h2></div><form id="riskForm" class="grid"><div class="formrow"><div class="field"><label for="riskCapital">Paper capital (₹)</label><input id="riskCapital" type="number" min="1" value="1000" required></div><div class="field"><label for="riskPercent">Risk per trade (%)</label><input id="riskPercent" type="number" min="0.1" max="5" step="0.1" value="1" required></div></div><div class="formrow"><div class="field"><label for="riskEntry">Entry price (₹)</label><input id="riskEntry" type="number" min="0.01" step="0.01" value="100" required></div><div class="field"><label for="riskStop">Stop price (₹)</label><input id="riskStop" type="number" min="0.01" step="0.01" value="97" required></div></div><button class="btn primary" type="submit">Calculate size</button></form><div id="riskOutput" class="bigcallout sectionspace"><strong>Risk budget: ₹10.00</strong><p>At ₹3 risk per unit, a maximum of 3 whole units fits the ₹10 budget before costs and gap risk.</p></div></div><div class="card"><div class="cardhead"><h2>Non-negotiable guardrails</h2></div><div class="steps"><div class="step"><span class="stepnum">1</span><div><strong>Maximum loss comes first</strong><p>Calculate position size before any entry recommendation.</p></div></div><div class="step"><span class="stepnum">2</span><div><strong>Data quality can block a trade</strong><p>Stale, ambiguous, or single-source data should force abstention.</p></div></div><div class="step"><span class="stepnum">3</span><div><strong>Paper is not live trading</strong><p>Spread, liquidity, tax, latency, and behavior change outcomes.</p></div></div><div class="step"><span class="stepnum">4</span><div><strong>Never guarantee returns</strong><p>Include uncertainty ranges and scenarios where a thesis fails.</p></div></div></div></div></div></section>
+<section class="page" id="page-settings"><div class="pagehead"><div><div class="eyebrow">Workspace configuration</div><h1>Settings</h1><p class="sub">Configure the interface now; wire providers, credentials, persistence, and account security only after backend integration and security review.</p></div></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Appearance</h2></div><div class="row" style="justify-content:space-between"><div><strong>Dark / light mode</strong><div class="tiny muted">Stored in this browser.</div></div><button class="btn" id="settingsTheme">Toggle theme</button></div><div class="row sectionspace" style="justify-content:space-between"><div><strong>Demo data label</strong><div class="tiny muted">Simulated-data labels remain visible.</div></div><span class="badge amber">Always visible</span></div></div><div class="card"><div class="cardhead"><h2>Service connections</h2><span class="badge red">Not connected</span></div><div class="list"><div class="listrow"><div class="tickname"><strong>Market data</strong><span>Provider adapter needed</span></div><span class="badge amber">Offline</span></div><div class="listrow"><div class="tickname"><strong>AI model / agents</strong><span>Backend model service needed</span></div><span class="badge amber">Offline</span></div><div class="listrow"><div class="tickname"><strong>Persistent database</strong><span>Production-safe migration needed</span></div><span class="badge amber">Offline</span></div><div class="listrow"><div class="tickname"><strong>Authentication</strong><span>Not wired into this UI</span></div><span class="badge amber">Offline</span></div></div></div></div><div class="card sectionspace" id="sourceRecoveryCard">
+  <div class="cardhead"><div><h2>Source-code recovery</h2><p class="tiny muted">Download an independent copy of DarkFinmo's current source.</p></div><span class="badge">Protected</span></div>
+  <p class="muted">Use the recovery token to download the full application source and tests from this running Render service. Save the archive to your phone, computer, or cloud drive outside GitLab. This archive contains source files only—not environment secrets or Git history.</p>
+  <form id="sourceBackupForm" class="source-backup-form formrow" style="align-items:end">
+    <div class="field" style="flex:1;min-width:220px"><label for="sourceBackupToken">Source recovery token</label><input id="sourceBackupToken" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Paste your recovery token" required></div>
+    <div class="field" style="flex:0 0 auto"><button class="btn primary" type="submit" id="downloadSourceBackup">Download source archive ↧</button></div>
+  </form>
+  <div id="sourceBackupStatus" class="tiny muted" role="status" aria-live="polite">The token is sent in an Authorization header, never in the download URL. Keep the token and the backup file separately.</div>
+  <p class="tiny muted">To preserve commit history too, keep a Git mirror or bundle as described in <a href="https://docs.codeberg.org/advanced/migrating-repos/" target="_blank" rel="noreferrer">Codeberg's repository migration guide</a>.</p>
+</div>
+<div class="card sectionspace"><div class="cardhead"><h2>About this build</h2><span class="badge">0.1 foundation</span></div><p class="muted">DarkFinmo is a new financial intelligence website foundation. It is separate from DarkLight and is not connected to existing FinPilot production. GitLab recovery materials are classified as a reconstruction, not verified original production source. This workspace uses fictional demo data and local browser storage until providers, backend services, authentication, and a durable database are integrated and tested.</p><button class="btn" id="clearLocal">Clear local demo state</button></div></section>
+<footer class="footer"><span>DarkFinmo · Financial intelligence workspace · Foundation build</span><span>Illustrative data only · Not investment advice · No real order execution</span></footer></main></section></div><div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){"use strict";
+const $=s=>document.querySelector(s),$$=s=>Array.from(document.querySelectorAll(s));
+const DEMO={
+"DARKFINMO-DEMO":{name:"DarkFinmo fictional demo asset",market:"India",exchange:"DEMO",currency:"INR",price:100,move:.35,icon:"DF"},
+"NIFTY 50":{name:"NIFTY 50",market:"India",exchange:"NSE",currency:"INR",price:22450,move:.42,icon:"N50"},
+"RELIANCE":{name:"Reliance Industries",market:"India",exchange:"NSE",currency:"INR",price:2890.50,move:1.12,icon:"REL"},
+"TCS":{name:"Tata Consultancy Services",market:"India",exchange:"NSE",currency:"INR",price:3942,move:-.34,icon:"TCS"},
+"INFY":{name:"Infosys",market:"India",exchange:"NSE",currency:"INR",price:1528.25,move:.63,icon:"INF"},
+"AAPL":{name:"Apple Inc.",market:"Global",exchange:"NASDAQ",currency:"USD",price:182.40,move:.81,icon:"AAPL"},
+"MSFT":{name:"Microsoft",market:"Global",exchange:"NASDAQ",currency:"USD",price:414.20,move:.24,icon:"MSFT"},
+"SPY":{name:"S&P 500 ETF",market:"Global",exchange:"NYSE Arca",currency:"USD",price:522.30,move:-.16,icon:"SPY"},
+"BTC-USD":{name:"Bitcoin",market:"Crypto",exchange:"Crypto",currency:"USD",price:64250,move:1.74,icon:"BTC"},
+"ETH-USD":{name:"Ethereum",market:"Crypto",exchange:"Crypto",currency:"USD",price:3180,move:-.58,icon:"ETH"},
+"ACME":{name:"Acme Example Co. · fictional",market:"Global",exchange:"DEMO",currency:"USD",price:100,move:.45,icon:"AC"}};
+const state={page:"overview",theme:localStorage.getItem("darkfinmo-theme")||"dark",watchlist:read("darkfinmo-watchlist",["NIFTY 50","RELIANCE","AAPL","BTC-USD"]),cash:Number(localStorage.getItem("darkfinmo-cash")||1000),positions:read("darkfinmo-positions",{}),orders:read("darkfinmo-orders",[]),forecasts:read("darkfinmo-forecasts",[]),researched:read("darkfinmo-research",[]),evidence:read("darkfinmo-research-evidence",[]),market:"All",period:"1D"};
+function read(k,f){try{const v=JSON.parse(localStorage.getItem(k));return v===null?f:v}catch(e){return f}}
+function persist(){localStorage.setItem("darkfinmo-watchlist",JSON.stringify(state.watchlist));localStorage.setItem("darkfinmo-cash",String(state.cash));localStorage.setItem("darkfinmo-positions",JSON.stringify(state.positions));localStorage.setItem("darkfinmo-orders",JSON.stringify(state.orders));localStorage.setItem("darkfinmo-forecasts",JSON.stringify(state.forecasts));localStorage.setItem("darkfinmo-research",JSON.stringify(state.researched));localStorage.setItem("darkfinmo-research-evidence",JSON.stringify(state.evidence))}
+function getInst(symbol){let key=String(symbol||"").trim().toUpperCase();if(DEMO[key])return {...DEMO[key],symbol:key,known:true};const found=Object.keys(DEMO).find(k=>DEMO[k].name.toUpperCase()===key);if(found)return {...DEMO[found],symbol:found,known:true};return {symbol:key,name:"No verified instrument mapping",market:null,exchange:null,currency:null,price:null,move:null,icon:key.slice(0,4)||"?",known:false}}
+function cashFmt(n,c){try{return new Intl.NumberFormat("en-IN",{style:"currency",currency:c||"INR",maximumFractionDigits:2}).format(Number(n)||0)}catch(e){return "₹"+Number(n||0).toFixed(2)}}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function pop(msg){const el=$("#toast");el.textContent=msg;el.style.display="block";clearTimeout(pop.t);pop.t=setTimeout(()=>el.style.display="none",3000)}
+function navigate(page){state.page=page;$$(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));$$(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));const active=$('.nav button[data-page="'+page+'"]');$("#crumbTitle").textContent=active?active.textContent.trim():"DarkFinmo";$("#sidebar").classList.remove("open");window.scrollTo({top:0,behavior:"smooth"});if(page==="markets")renderMarkets();if(page==="paper")renderPaper();if(page==="learning")renderLearning();if(page==="portfolio")renderPortfolio()}
+$$(".nav button").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.page)));$$("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));$("#menuBtn").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));$("#themeBtn").addEventListener("click",toggleTheme);$("#settingsTheme").addEventListener("click",toggleTheme);
+function toggleTheme(){state.theme=state.theme==="dark"?"light":"dark";document.body.classList.toggle("light",state.theme==="light");localStorage.setItem("darkfinmo-theme",state.theme);$("#themeBtn").textContent=state.theme==="dark"?"☼":"☾"}
+function chartSvg(target,seed,up){const w=720,h=230,pts=[];let v=108;for(let i=0;i<42;i++){v+=Math.sin((i+seed)*.76)*3.2+Math.cos((i+seed)*.23)*2.1+Math.sin(i*1.8+seed)*1.4+(up?.32:-.19);pts.push([8+i*704/41,Math.max(15,Math.min(215,124-v+Math.sin(i*.29+seed)*9))])}const d=pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ");const area=d+" L 712,215 L 8,215 Z";target.innerHTML='<defs><linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#77e0c0" stop-opacity=".22"/><stop offset="100%" stop-color="#77e0c0" stop-opacity="0"/></linearGradient></defs>'+[45,90,135,180].map(y=>'<line x1="0" x2="720" y1="'+y+'" y2="'+y+'" stroke="var(--line)" stroke-dasharray="4 6"/>').join("")+'<path d="'+area+'" fill="url(#chartGradient)"/><path d="'+d+'" fill="none" stroke="var(--mint)" stroke-width="2.8" stroke-linecap="round"/><circle cx="'+pts[41][0]+'" cy="'+pts[41][1]+'" r="4.4" fill="var(--mint)" stroke="var(--panel)" stroke-width="2"/>'}
+chartSvg($("#overviewChart"),11,true);
+$("#overviewPeriods").addEventListener("click",e=>{const b=e.target.closest("button[data-period]");if(!b)return;state.period=b.dataset.period;$$("[data-period]").forEach(x=>x.classList.toggle("active",x===b));chartSvg($("#overviewChart"),{"1D":2,"1W":6,"1M":12,"1Y":19}[state.period],state.period!=="1D"&&state.period!=="1W")});
+function rowItem(k){const x=getInst(k);const price=x.known?cashFmt(x.price,x.currency):"No price";const change=x.known?'<div class="change '+(x.move>=0?"positive":"negative")+'">'+(x.move>=0?"+":"")+x.move.toFixed(2)+'%</div>':'<div class="change warning">Needs mapping</div>';const label=x.known?x.name:"No verified mapping · no market data";return '<div class="listrow watchlist-row"><div class="ticker"><div class="coinicon">'+esc(x.icon)+'</div><div class="tickname"><strong>'+esc(x.symbol||"No symbol") +'</strong><span>'+esc(label)+'</span></div></div><div class="price">'+price+'</div>'+change+'<div class="watch-actions">'+(x.known?'':'<button class="btn ghost small watch-research" type="button" data-research-watch="'+esc(x.symbol)+'" aria-label="Research mapping for '+esc(x.symbol)+'">Research</button>')+'<button class="btn ghost small watch-remove" type="button" data-remove-watch="'+esc(x.symbol)+'" aria-label="Remove '+esc(x.symbol)+' from watchlist">Remove</button></div></div>'}
+function renderWatchlist(){$("#watchlist").innerHTML=state.watchlist.slice(0,6).map(rowItem).join("")||'<div class="empty">Your watchlist is empty.</div>';$("#portfolioList").innerHTML=state.watchlist.map(rowItem).join("")||'<div class="empty">Add an instrument above.</div>'}
+const agents=[{icon:"✦",name:"CEO · Coordinator",desc:"Summarizes conflicts and can choose to abstain.",score:"Review"},{icon:"₿",name:"CFO · Fundamental",desc:"Would inspect earnings quality, balance sheet, cash flow, and valuation.",score:"Review"},{icon:"⌁",name:"Technical analyst",desc:"Would validate trend, momentum, volatility, and signal stability.",score:"Review"},{icon:"∑",name:"Quant researcher",desc:"Would benchmark frozen forecasts against walk-forward baselines.",score:"Review"},{icon:"⌘",name:"News researcher",desc:"Would retrieve timestamped primary sources and flag stale news.",score:"Review"},{icon:"◈",name:"Risk officer",desc:"Would check sizing, maximum loss, concentration, and liquidity.",score:"Veto"},{icon:"⚖",name:"Independent Judge",desc:"Would challenge assumptions and demand falsifiable outcomes.",score:"Audit"}];
+function renderAgents(target){target.innerHTML=agents.map(a=>'<div class="agent"><div class="agenticon">'+a.icon+'</div><div class="agentbody"><strong>'+a.name+'</strong><p>'+a.desc+'</p></div><span class="score">'+a.score+'</span></div>').join("")}renderAgents($("#overviewAgents"));renderAgents($("#councilRoster"));
+function renderMarkets(){const q=($("#marketFilter").value||"").trim().toLowerCase();const rows=Object.keys(DEMO).map(k=>({...DEMO[k],symbol:k})).filter(x=>(state.market==="All"||x.market===state.market)&&(!q||(x.name+" "+x.symbol+" "+x.exchange+" "+x.market).toLowerCase().includes(q)));$("#marketRows").innerHTML=rows.map(x=>'<tr><td><div class="ticker"><div class="coinicon">'+esc(x.icon)+'</div><div class="tickname"><strong>'+esc(x.symbol)+'</strong><span>'+esc(x.name)+'</span></div></div></td><td>'+esc(x.market)+' · '+esc(x.exchange)+'</td><td><strong>'+cashFmt(x.price,x.currency)+'</strong><div class="tiny muted">fictional demo</div></td><td class="'+(x.move>=0?"positive":"negative")+'">'+(x.move>=0?"+":"")+x.move.toFixed(2)+'%</td><td class="right"><button class="btn small" data-analyze="'+esc(x.symbol)+'">Analyze</button></td></tr>').join("")||'<tr><td colspan="5" class="muted">No local demo symbol matches your filter.</td></tr>'}
+$("#marketFilter").addEventListener("input",renderMarkets);$("#marketTabs").addEventListener("click",e=>{const b=e.target.closest("button[data-market]");if(!b)return;state.market=b.dataset.market;$$("[data-market]").forEach(x=>x.classList.toggle("active",x===b));renderMarkets()});$("#marketRows").addEventListener("click",e=>{const b=e.target.closest("[data-analyze]");if(b){runAnalysis(b.dataset.analyze);navigate("analysis")}});
+function runAnalysis(raw){const x=getInst(raw);$("#analysisSymbol").value=x.symbol;$("#symbolInput").value=x.symbol;if(!x.known){const displaySymbol=x.symbol||"No symbol entered";$("#analysisResult").innerHTML='<div class="card"><div class="eyebrow">Instrument lookup</div><h2 style="margin:7px 0">'+esc(displaySymbol)+'</h2><span class="badge amber">No verified mapping</span><p class="sectionspace">DarkFinmo has no verified instrument mapping or enabled permitted market feed for this input. No quote, percentage move, price path, or forecast has been generated.</p><div class="row" style="flex-wrap:wrap;margin-top:14px"><button class="btn primary" id="lookupUnknownInstrument" type="button">Search the public web</button><button class="btn" id="importUnknownInstrument" type="button">Import historical prices</button></div></div>';$("#lookupUnknownInstrument").addEventListener("click",()=>{$("#researchQuery").value=displaySymbol;navigate("research");$("#researchQuery").focus()});$("#importUnknownInstrument").addEventListener("click",()=>$("#csvImportCard").scrollIntoView({behavior:"smooth",block:"start"}));return}const horizon=$("#analysisHorizon").value||"5 trading days",style=$("#analysisStyle").value||"Balanced",high=x.price*1.035,low=x.price*.975;$("#analysisResult").innerHTML='<div class="analysishero"><div class="row" style="justify-content:space-between;align-items:flex-start;flex-wrap:wrap"><div><div class="eyebrow">Illustrative instrument report</div><h2 style="font-size:20px;margin:6px 0">'+esc(x.symbol)+' <span class="muted" style="font-size:13px;font-weight:500">'+esc(x.exchange)+' · '+esc(x.currency)+'</span></h2><div class="tiny muted">'+esc(x.name)+' · fictional demo values only</div></div><span class="demo-pill">DEMO — NOT LIVE</span></div><div style="display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin:19px 0 15px"><div class="analysisbig">'+cashFmt(x.price,x.currency)+'</div><div class="'+(x.move>=0?"positive":"negative")+'">'+(x.move>=0?"+":"")+x.move.toFixed(2)+'% <span class="tiny">simulated change</span></div></div><div class="tiny muted">Quote timestamp: unavailable · Source: local demo map · Freshness: unverified · Model: none connected</div><div class="analysisgrid" style="margin-top:16px"><div class="metric"><span>Scenario high · illustrative</span><strong>'+cashFmt(high,x.currency)+'</strong></div><div class="metric"><span>Scenario low · illustrative</span><strong>'+cashFmt(low,x.currency)+'</strong></div><div class="metric"><span>Horizon selected</span><strong style="font-size:14px">'+esc(horizon)+'</strong></div><div class="metric"><span>Analysis profile</span><strong style="font-size:14px">'+esc(style)+'</strong></div></div></div><div class="grid two"><div class="card"><div class="cardhead"><h2>Illustrative price path</h2><span class="badge amber">Synthetic chart</span></div><div class="chartwrap"><svg id="analysisChart" viewBox="0 0 720 230" role="img" aria-label="Synthetic demo price path"></svg></div><div class="chartlabels"><span>Sample 1</span><span>Sample 2</span><span>Sample 3</span><span>Sample 4</span><span>Sample 5</span></div></div><div class="card"><div class="cardhead"><h2>Decision summary</h2><span class="badge amber">No signal</span></div><div class="bigcallout"><strong>Abstain until verified data is connected</strong><p>No credible buy/sell probability can be estimated without a live quote, validated model, and measured forecast history.</p></div><div class="list sectionspace"><div class="listrow"><div class="tickname"><strong>Directional probability</strong><span>Not computed</span></div><span class="badge amber">N/A</span></div><div class="listrow"><div class="tickname"><strong>Risk/reward</strong><span>Requires defined entry/stop and real observations</span></div><span class="badge amber">N/A</span></div><div class="listrow"><div class="tickname"><strong>Invalidation</strong><span>Set a level before evaluation</span></div><span class="badge">Required</span></div></div></div></div><div class="card sectionspace"><div class="cardhead"><h2>Evidence and agent coverage</h2><span class="badge amber">Not run</span></div><div class="grid three"><div><div class="eyebrow">Observed facts</div><p class="tiny muted">The instrument mapping is an example only. No current-market fact was retrieved.</p></div><div><div class="eyebrow">Agents</div><p class="tiny muted">Roles are defined in the interface but no external AI model was called.</p></div><div><div class="eyebrow">Next required step</div><p class="tiny muted">Connect permitted data sources, freeze forecasts, then test on later observations.</p></div></div><button class="btn" style="margin-top:9px" id="recordAnalysisForecast">Record as demo forecast</button></div>';chartSvg($("#analysisChart"),x.symbol.length+x.price/100,x.move>=0);checkAnalysisApi(x.symbol,horizon);$("#recordAnalysisForecast").addEventListener("click",()=>{navigate("learning");$("#forecastSymbol").value=x.symbol;$("#forecastHorizon").value=horizon==="Intraday"?"Intraday":horizon==="1 month"?"1 month":horizon==="3 months"?"3 months":"5 trading days";pop("Choose a direction and record the demo forecast in Learning Lab.")})}
+$("#analysisForm").addEventListener("submit",e=>{e.preventDefault();runAnalysis($("#analysisSymbol").value)});$("#globalSearch").addEventListener("submit",e=>{e.preventDefault();runAnalysis($("#symbolInput").value);navigate("analysis")});
+function positionValue(){return Object.entries(state.positions).reduce((s,[k,p])=>{const x=getInst(k);return s+(x.known?p.qty*x.price:0)},0)}
+function renderPaper(){const value=positionValue();const hasUnmappedPosition=Object.entries(state.positions).some(([k,p])=>p.qty>0&&!getInst(k).known);$("#paperCash").textContent=cashFmt(state.cash);$("#paperPositionValue").textContent=hasUnmappedPosition?"Unavailable · unmapped symbol":cashFmt(value);$("#paperRealized").textContent=cashFmt(state.orders.reduce((s,o)=>s+(o.realized||0),0));$("#paperOrderCount").textContent=state.orders.length;$("#statBalance").textContent=cashFmt(state.cash);$("#statPositions").textContent=Object.values(state.positions).filter(p=>p.qty>0).length;const ps=Object.entries(state.positions).filter(([k,p])=>p.qty>0);$("#positionRows").innerHTML=ps.map(([k,p])=>{const x=getInst(k);return '<tr><td><strong>'+esc(k)+'</strong></td><td>'+p.qty.toFixed(3)+'</td><td>'+(x.known?cashFmt(p.avg,x.currency):"Unavailable") +'</td><td>'+(x.known?cashFmt(p.qty*x.price,x.currency):"Unavailable · unmapped symbol") +'</td></tr>'}).join("")||'<tr><td colspan="4" class="muted">No open simulated positions.</td></tr>';$("#orderRows").innerHTML=state.orders.slice().reverse().map(o=>'<tr><td>'+esc(o.time)+'</td><td>'+esc(o.symbol)+'</td><td class="'+(o.side==="BUY"?"positive":"warning")+'">'+o.side+'</td><td>'+o.qty.toFixed(3)+'</td><td>'+cashFmt(o.notional,o.currency)+'</td><td><span class="badge">'+esc(o.status)+'</span></td></tr>').join("")||'<tr><td colspan="6" class="muted">No simulated orders yet.</td></tr>'}
+$("#paperForm").addEventListener("submit",e=>{e.preventDefault();const symbol=$("#paperSymbol").value,side=$("#paperSide").value,qty=Number($("#paperQty").value),stop=Number($("#paperStop").value)||null,x=getInst(symbol),notional=x.price*qty,fee=notional*.001,slip=notional*.0005,total=notional+fee+slip;if(!Number.isFinite(qty)||qty<=0){pop("Enter a valid quantity.");return}let realized=0;if(side==="BUY"){if(state.cash<total){pop("Not enough virtual cash for this demo order.");return}state.cash-=total;const p=state.positions[symbol]||{qty:0,avg:0,stop:null};p.avg=((p.avg*p.qty)+(x.price*qty))/Math.max(.000001,p.qty+qty);p.qty+=qty;if(stop)p.stop=stop;state.positions[symbol]=p}else{const p=state.positions[symbol];if(!p||p.qty<qty){pop("Not enough units in this simulated position to sell.");return}realized=(x.price-p.avg)*qty-fee-slip;p.qty-=qty;state.cash+=notional-fee-slip;if(p.qty<.0001)delete state.positions[symbol]}state.orders.push({time:new Date().toLocaleString(),symbol,side,qty,notional,currency:x.currency,status:"Simulated",realized:realized,stop:stop});persist();renderPaper();pop("Simulated order saved locally. No real order was sent.")});
+$("#resetPaper").addEventListener("click",()=>{if(!confirm("Reset the local simulation balance, positions, and history?"))return;state.cash=1000;state.positions={};state.orders=[];persist();renderPaper();pop("Paper simulation reset.")});
+function renderLearning(){const scored=state.forecasts.filter(f=>f.outcome);const brier=scored.length?scored.reduce((sum,f)=>sum+Math.pow(f.p-(f.direction===f.outcome?1:0),2),0)/scored.length:null;$("#learningRecorded").textContent=state.forecasts.length;$("#learningEvaluated").textContent=scored.length;$("#statForecasts").textContent=scored.length;$("#brierScore").textContent=brier===null?"—":brier.toFixed(3);$("#forecastRows").innerHTML=state.forecasts.slice().reverse().map(f=>'<tr><td>'+esc(f.time)+'</td><td><strong>'+esc(f.symbol)+'</strong></td><td>'+esc(f.horizon)+'</td><td>'+esc(f.direction.toUpperCase())+' · '+Math.round(f.p*100)+'%</td><td>'+(f.outcome?'<span class="badge">'+esc(f.outcome.toUpperCase())+'</span>':'<span class="badge amber">Pending</span>')+'</td><td>'+(f.outcome?"—":'<button class="btn small" data-evaluate="'+esc(f.id)+'">Evaluate</button>')+'</td></tr>').join("")||'<tr><td colspan="6" class="muted">No forecasts recorded. This is where timestamped model outputs would be stored.</td></tr>'}
+$("#forecastForm").addEventListener("submit",e=>{e.preventDefault();state.forecasts.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),time:new Date().toLocaleString(),symbol:$("#forecastSymbol").value.trim().toUpperCase(),direction:$("#forecastDirection").value,p:Math.max(.01,Math.min(.99,Number($("#forecastProbability").value)/100)),horizon:$("#forecastHorizon").value,note:$("#forecastNote").value.trim(),outcome:null});persist();renderLearning();pop("Forecast snapshot saved locally. This is not model training.")});
+$("#forecastRows").addEventListener("click",e=>{const b=e.target.closest("[data-evaluate]");if(!b)return;const f=state.forecasts.find(x=>x.id===b.dataset.evaluate);if(!f)return;const result=prompt("Enter later independently verified direction: up, down, or flat. In this demo, evaluation is manual.");if(!result)return;const v=result.trim().toLowerCase();if(!["up","down","flat"].includes(v)){pop("Use up, down, or flat.");return}if(!confirm("Save this manual outcome? The prototype does not verify its source."))return;f.outcome=v;f.outcomeRecordedAt=new Date().toISOString();persist();renderLearning();pop("Manual outcome saved. It is not independently verified.")});
+$("#watchForm").addEventListener("submit",e=>{e.preventDefault();const s=$("#watchSymbol").value.trim().toUpperCase();if(!s)return;const exists=state.watchlist.some(item=>String(item||"").trim().toUpperCase()===s);if(exists){pop(s+" is already in your watchlist.");$("#watchSymbol").select();return}state.watchlist.push(s);persist();renderWatchlist();$("#watchSymbol").value="";pop("Added to local watchlist.")});
+function removeWatchlistItem(rawSymbol, sourceContainer){
+  const symbol=String(rawSymbol||"").trim().toUpperCase();
+  const removedIndex=state.watchlist.findIndex(item=>String(item||"").trim().toUpperCase()===symbol);
+  if(!symbol||removedIndex<0)return;
+  const nextSymbol=state.watchlist[removedIndex+1]||state.watchlist[removedIndex-1]||"";
+  state.watchlist=state.watchlist.filter(item=>String(item||"").trim().toUpperCase()!==symbol);
+  persist();
+  renderWatchlist();
+  const focusContainer=sourceContainer&&sourceContainer.id==="portfolioList"?$("#portfolioList"):$("#watchlist");
+  const remainingButtons=[...focusContainer.querySelectorAll("[data-remove-watch]")];
+  const nextButton=remainingButtons.find(button=>button.dataset.removeWatch===String(nextSymbol).trim().toUpperCase())||remainingButtons[0];
+  (nextButton||$("#watchSymbol"))?.focus();
+  pop("Removed "+symbol+" from the local watchlist.");
+}
+["#watchlist","#portfolioList"].forEach(selector=>{
+  const container=$(selector);
+  if(!container)return;
+  container.addEventListener("click",event=>{
+    const researchButton=event.target.closest("[data-research-watch]");
+    if(researchButton){
+      const symbol=String(researchButton.dataset.researchWatch||"").trim().toUpperCase();
+      $("#researchQuery").value=symbol;
+      navigate("research");
+      $("#researchQuery").focus();
+      pop("Research the mapping for "+symbol+" before using market data.");
+      return;
+    }
+    const removeButton=event.target.closest("[data-remove-watch]");
+    if(!removeButton)return;
+    removeWatchlistItem(removeButton.dataset.removeWatch,container);
+  });
+});
+
+function renderResearch(){
+  $("#researchHistory").innerHTML=state.researched.map(q=>'<div class="listrow"><div class="tickname"><strong>'+esc(q.query)+'</strong><span>'+esc(q.time)+'</span></div><span class="badge">'+esc(q.mode||"Web search")+'</span></div>').join("")||'<div class="empty">No research briefs have been created in this browser yet.</div>';
+  renderResearchEvidence();
+}
+function renderResearchEvidence(){
+  const list=$("#researchEvidenceList");if(!list)return;list.replaceChildren();
+  if(!state.evidence.length){const empty=document.createElement("div");empty.className="empty";empty.textContent="No source notes saved yet. Open Google results, inspect an original page, then record its URL and your own notes here.";list.append(empty);return}
+  for(const item of state.evidence){
+    const card=document.createElement("article");card.className="search-result";
+    const heading=document.createElement("h3"),link=document.createElement("a");
+    link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=item.title;heading.append(link);card.append(heading);
+    const url=document.createElement("div");url.className="search-result-url";url.textContent=item.url;card.append(url);
+    const meta=document.createElement("div");meta.className="search-result-time";meta.textContent="Captured by you (UTC): "+item.capturedAt+" · Publication date supplied by you: "+(item.publishedDate||"not provided");card.append(meta);
+    if(item.notes){const notes=document.createElement("p");notes.textContent="Your notes (not independently verified): "+item.notes;card.append(notes)}
+    const badge=document.createElement("div");badge.className="search-result-meta";badge.textContent="Source status: user supplied; DarkFinmo did not fetch or verify this page.";card.append(badge);
+    const actions=document.createElement("div");actions.className="row";actions.style.marginTop="8px";
+    const remove=document.createElement("button");remove.type="button";remove.className="btn ghost small";remove.dataset.removeEvidence=item.id;remove.textContent="Remove source note";actions.append(remove);card.append(actions);
+    list.append(card);
+  }
+}
+
+function googleSearchUrl(query,timeRange=""){
+  const url=new URL("https://www.google.com/search");url.searchParams.set("q",query);
+  const range={day:"d",month:"m",year:"y"};
+  if(timeRange&&range[timeRange])url.searchParams.set("tbs","qdr:"+range[timeRange]);
+  return url.toString();
+}
+function renderDirectSearchLinks(query,timeRange=""){
+  const box=$("#researchEngineLinks");if(!box)return;box.replaceChildren();
+  const addRange=(rawUrl,engine)=>{
+    const url=new URL(rawUrl);url.searchParams.set("q",query);
+    if(timeRange&&engine==="DuckDuckGo")url.searchParams.set("df",({day:"d",month:"m",year:"y"}[timeRange]||""));
+    if(timeRange&&engine==="Bing"){
+      if(timeRange==="day")url.searchParams.set("freshness","Day");
+      else if(timeRange==="month")url.searchParams.set("freshness","Month");
+      else{const end=new Date(),start=new Date(end);start.setUTCDate(start.getUTCDate()-365);const iso=d=>d.toISOString().slice(0,10);url.searchParams.set("freshness",iso(start)+".."+iso(end))}
+    }
+    return url.toString();
+  };
+  const newsRange={day:" when:1d",month:" when:1m",year:" when:1y"};
+  const newsUrl=new URL("https://news.google.com/search");newsUrl.searchParams.set("q",query+(timeRange?(newsRange[timeRange]||""):""));
+  const providers=[
+    ["Google Search",googleSearchUrl(query,timeRange)],
+    ["Google News",newsUrl.toString()],
+    ["Google Finance (manual search)","https://www.google.com/finance/"],
+    ["Bing",addRange("https://www.bing.com/search","Bing")],
+    ["DuckDuckGo",addRange("https://duckduckgo.com/","DuckDuckGo")],
+    ["Brave Search","https://search.brave.com/search?q="+encodeURIComponent(query)],
+    ["Wikipedia","https://en.wikipedia.org/w/index.php?search="+encodeURIComponent(query)]
+  ];
+  for(const [name,url] of providers){const link=document.createElement("a");link.href=url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=name;box.append(link)}
+}
+function renderWebSearchResults(data){
+  const output=$("#researchOutput");
+  output.replaceChildren();
+  const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el};
+  if(data.error){
+    output.append(node("div",data.message||"In-app web search is unavailable.","notice"));
+    output.append(node("p","No search results were invented. Use one of the direct search-engine links above.","tiny muted"));
+    return;
+  }
+  const cacheLabel = data.cache?.hit
+    ? "Cached response · cache age: "+String(Number.isFinite(data.cache.ageSeconds)?data.cache.ageSeconds:"unknown")+" seconds"
+    : "Fresh search response";
+  const rangeLabel={day:"past 24 hours",month:"past month",year:"past year"};
+  const rangeInfo=data.timeRange?(rangeLabel[data.timeRange]||"custom")+" requested (where supported)":"any date";
+  output.append(node("div",(data.resultCount||0)+" results · via "+String(data.provider||"free web search")+" ("+String(data.searchNode||"public node")+") · filter: "+rangeInfo+" · retrieved at (UTC) "+String(data.retrievedAt||data.generatedAt||"timestamp unavailable")+" · "+cacheLabel,"search-summary"));
+  if(data.timeRangeFiltering)output.append(node("div",data.timeRangeFiltering,"search-summary"));
+  if(data.warning)output.append(node("div",data.warning,"notice"));
+  const list=node("div",undefined,"search-results");
+  for(const result of (Array.isArray(data.results)?data.results:[])){
+    const item=node("article",undefined,"search-result");
+    const heading=node("h3");
+    const link=node("a",result.title||result.url);
+    link.href=result.url;link.target="_blank";link.rel="noreferrer";
+    heading.append(link);item.append(heading);
+    item.append(node("div",result.url,"search-result-url"));
+    if(result.snippet)item.append(node("p",result.snippet));
+    const meta=[result.engine].filter(Boolean).join(" · ");
+    if(meta)item.append(node("div",meta,"search-result-meta"));
+    const publicationLabel = result.publicationDateStatus === "available"
+      ? "Published date reported by search source: " + String(result.publishedDate)
+      : result.publicationDateStatus === "invalid_or_unsupported"
+        ? "Publication date: unverified (source supplied an unsupported date)"
+        : "Publication date: not provided by search source";
+    item.append(node("div",publicationLabel,"search-result-time"));
+    const retrievalLabel = typeof result.retrievedAt === "string" && Number.isFinite(Date.parse(result.retrievedAt))
+      ? "Search metadata received by DarkFinmo (UTC): " + result.retrievedAt
+      : "Retrieval timestamp unavailable — do not treat this result as time-verified";
+    item.append(node("div",retrievalLabel,"search-result-time"));
+    list.append(item);
+  }
+  if(!list.childElementCount){
+    output.append(node("div","No in-app results were returned. Try another search engine above.","empty"));
+  }else output.append(list);
+}
+$("#researchForm").addEventListener("submit",(e)=>{
+  e.preventDefault();
+  const q=$("#researchQuery").value.trim(),timeRange=$("#researchTimeRange")?.value||"";
+  if(q.length<2||q.length>220){pop("Enter a search question between 2 and 220 characters.");return}
+  renderDirectSearchLinks(q,timeRange);
+  const googleSearchUrlValue=googleSearchUrl(q,timeRange);
+  window.open(googleSearchUrlValue,"_blank","noopener,noreferrer");
+  const status=$("#researchSearchStatus"),output=$("#researchOutput");
+  status.textContent="Google Search opened (or was blocked by your browser). No backend search request was made. Use the Google Search link above if no new tab appeared.";
+  output.replaceChildren();
+  const note=document.createElement("div");note.className="notice";
+  note.textContent="DarkFinmo did not fetch or scrape Google results. Open original publisher documents, compare independent sources, and save the original URL plus your own notes below. Do not copy/store Google Finance quote data here without written permission.";
+  output.append(note);
+  state.researched.push({query:q,time:new Date().toISOString(),mode:"Google opened by user"});
+  if(state.researched.length>50)state.researched=state.researched.slice(-50);
+  persist();renderResearch();
+});
+async function runOptionalMetasearch(){
+  const q=$("#researchQuery").value.trim(),timeRange=$("#researchTimeRange")?.value||"";
+  if(q.length<2||q.length>220){pop("Enter a search question between 2 and 220 characters.");return}
+  renderDirectSearchLinks(q,timeRange);
+  const button=$("#optionalMetasearch"),status=$("#researchSearchStatus"),output=$("#researchOutput");
+  button.disabled=true;status.textContent="Trying the optional free community metasearch. Google browser search and local source notes work without it.";
+  output.replaceChildren(Object.assign(document.createElement("div"),{className:"tiny muted",textContent:"Trying optional public metasearch nodes…"}));
+  try{
+    const params=new URLSearchParams({q});if(timeRange)params.set("time_range",timeRange);
+    const response=await fetch("/api/v1/research/search?"+params.toString(),{cache:"no-store",headers:{accept:"application/json"}});
+    const data=await response.json();renderWebSearchResults(data);
+    if(response.ok){
+      status.textContent="Optional metasearch completed. Verify original pages; no Google content was scraped.";
+      state.researched.push({query:q,time:typeof data.retrievedAt==="string"&&Number.isFinite(Date.parse(data.retrievedAt))?data.retrievedAt:new Date().toISOString(),mode:"Optional community metasearch"});
+      if(state.researched.length>50)state.researched=state.researched.slice(-50);
+      persist();renderResearch();
+    }else status.textContent="Optional community search is unavailable. Google Search, Google News, and local notes still work without it.";
+  }catch{
+    renderWebSearchResults({error:"search_unavailable",message:"The optional public metasearch nodes could not be reached."});
+    status.textContent="Optional community search is unavailable; direct Google links and local source-note capture remain available.";
+  }finally{button.disabled=false}
+}
+$("#optionalMetasearch").addEventListener("click",runOptionalMetasearch);
+$("#researchEvidenceForm").addEventListener("submit",(e)=>{
+  e.preventDefault();
+  const title=$("#evidenceTitle").value.trim(),rawUrl=$("#evidenceUrl").value.trim(),publishedDate=$("#evidencePublishedDate").value.trim(),notes=$("#evidenceNotes").value.trim(),status=$("#researchEvidenceStatus");
+  try{
+    if(!title||title.length>240)throw new Error("Enter a source title up to 240 characters.");
+    if(!rawUrl||rawUrl.length>2048)throw new Error("Enter an HTTPS source URL up to 2,048 characters.");
+    let url;try{url=new URL(rawUrl)}catch{throw new Error("Enter a valid HTTPS source URL.")}
+    const host=url.hostname.toLowerCase();
+    const privateHost=host==="localhost"||host.endsWith(".localhost")||host.endsWith(".local")||/^(127\.|10\.|192\.168\.|0\.)/.test(host)||/^172\.(1[6-9]|2\d|3[01])\./.test(host)||host==="::1"||host==="[::1]";
+    if(url.protocol!=="https:"||!url.hostname||url.username||url.password||privateHost)throw new Error("Only public HTTPS source URLs are accepted.");
+    if(publishedDate){
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(publishedDate))throw new Error("Publication date must be a valid date.");
+      const date=new Date(publishedDate+"T00:00:00.000Z");
+      if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==publishedDate)throw new Error("Publication date is not a valid calendar date.");
+    }
+    if(notes.length>3000)throw new Error("Your notes must be 3,000 characters or fewer.");
+    if(state.evidence.length>=100)throw new Error("This browser has reached the 100-source note limit. Export notes and remove older entries first.");
+    state.evidence.unshift({id:Date.now().toString(36)+Math.random().toString(36).slice(2,8),title,url:url.toString(),publishedDate:publishedDate||null,notes,capturedAt:new Date().toISOString(),verificationStatus:"user_supplied_not_independently_verified"});
+    persist();renderResearchEvidence();e.currentTarget.reset();
+    status.textContent="Source note saved locally with a UTC capture time. Publication date and notes are user-supplied, not independently verified.";
+  }catch(error){status.textContent=error.message||"Could not save source note."}
+});
+$("#researchEvidenceList").addEventListener("click",(e)=>{
+  const button=e.target.closest("[data-remove-evidence]");if(!button)return;
+  const id=button.dataset.removeEvidence;state.evidence=state.evidence.filter(item=>item.id!==id);
+  persist();renderResearchEvidence();$("#researchEvidenceStatus").textContent="Source note removed from this browser.";
+});
+$("#exportResearchEvidence").addEventListener("click",()=>{
+  if(!state.evidence.length){pop("There are no source notes to export.");return}
+  const payload={schemaVersion:1,exportedAt:new Date().toISOString(),storage:"browser_local_only",verification:"User-supplied notes; not independently verified by DarkFinmo.",sources:state.evidence};
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json;charset=utf-8"});
+  const objectUrl=URL.createObjectURL(blob),link=document.createElement("a");
+  link.href=objectUrl;link.download="darkfinmo-research-sources-"+new Date().toISOString().slice(0,10)+".json";
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(objectUrl),1000);
+  $("#researchEvidenceStatus").textContent="Export started. The JSON file contains only the source links and notes saved in this browser.";
+});
+
+$("#riskForm").addEventListener("submit",e=>{e.preventDefault();const cap=Number($("#riskCapital").value),rp=Number($("#riskPercent").value),entry=Number($("#riskEntry").value),stop=Number($("#riskStop").value);if(cap<=0||rp<=0||entry<=0||stop<=0||entry===stop){pop("Enter valid capital, risk, entry, and stop values.");return}const budget=cap*rp/100,unit=Math.abs(entry-stop),units=Math.floor(budget/unit);$("#riskOutput").innerHTML='<strong>Risk budget: '+cashFmt(budget)+'</strong><p>Risk per unit: '+cashFmt(unit)+' · Indicative maximum: '+units+' whole units before fees, slippage, gap risk, liquidity, and lot-size constraints. Demo calculation only.</p>'});
+$("#clearLocal").addEventListener("click",()=>{if(!confirm("Clear DarkFinmo demo data stored in this browser?"))return;["darkfinmo-watchlist","darkfinmo-cash","darkfinmo-positions","darkfinmo-orders","darkfinmo-forecasts","darkfinmo-research","darkfinmo-research-evidence"].forEach(k=>localStorage.removeItem(k));state.watchlist=["NIFTY 50","RELIANCE","AAPL","BTC-USD"];state.cash=1000;state.positions={};state.orders=[];state.forecasts=[];state.researched=[];state.evidence=[];renderWatchlist();renderPaper();renderLearning();renderResearch();pop("Local demo and source notes cleared from this browser.")});
+
+async function loadCryptoQuote(){
+  const button=$("#refreshCryptoQuote"), selector=$("#cryptoQuoteSymbol"), badge=$("#cryptoQuoteStatus"), output=$("#cryptoQuoteOutput");
+  if(!button||!selector||!badge||!output)return;
+  const symbol=selector.value;
+  button.disabled=true;badge.textContent="Checking sources…";badge.className="badge amber";
+  output.replaceChildren();
+  const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node};
+  output.append(el("div","Checking whether the required provider display permissions are configured…","tiny muted"));
+  try{
+    const response=await fetch("/api/v1/market/quote?symbol="+encodeURIComponent(symbol),{cache:"no-store",headers:{accept:"application/json"}});
+    const data=await response.json();
+    if(response.status===503&&data.error==="market_data_rights_unverified"){
+      output.replaceChildren(el("div",data.message||"Public crypto market-data requests are disabled until written display permission is confirmed and configured.","notice"));
+      badge.textContent="Permission pending";badge.className="badge amber";return;
+    }
+    output.replaceChildren();
+    const grid=el("div",undefined,"crypto-quote-grid");
+    const fmtPrice=(value)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:8}).format(value);
+    for(const source of (Array.isArray(data.sources)?data.sources:[])){
+      const card=el("div",undefined,"crypto-source-card");
+      const head=el("div",undefined,"crypto-source-head");
+      head.append(el("span",source.provider||"Market source"));
+      head.append(el("span",source.status==="ok"?"OK":source.status==="stale"?"STALE":"UNAVAILABLE","badge"+(source.status==="ok"?"":" amber")));
+      card.append(head);
+      card.append(el("div",Number.isFinite(source.price)?fmtPrice(source.price):"No usable price","crypto-source-price"));
+      card.append(el("div",source.quotedAt?"Exchange trade time (UTC): "+source.quotedAt+" · "+(source.ageSeconds??"—")+"s old":"No validated trade timestamp returned.","crypto-quote-note"));
+      card.append(el("div",source.retrievedAt?"Received by DarkFinmo (UTC): "+source.retrievedAt:"Provider retrieval time unavailable — no usable response received.","crypto-quote-note"));
+      card.append(el("div",source.checkedAt?"Validated by DarkFinmo (UTC): "+source.checkedAt:"Source validation time unavailable.","crypto-quote-note"));
+      if(source.record?.schemaVersion)card.append(el("div","Provenance schema v"+source.record.schemaVersion+" · data-use rights: "+String(source.record.source?.rightsStatus||"unknown").replaceAll("_"," "),"crypto-quote-note"));
+      if(source.reason)card.append(el("div","Source check: "+String(source.reason).replaceAll("_"," "),"crypto-quote-note"));
+      grid.append(card);
+    }
+    if(grid.childElementCount)output.append(grid);
+    const messages={
+      corroborated:"Both sources returned fresh trades within the 1% review threshold. The indicative average is only a two-exchange sample, not a consolidated quote.",
+      sources_disagree:"The source prices disagree by "+data.divergencePct+"%, beyond the 1% review threshold. DarkFinmo withholds the reference price.",
+      single_source:"Only one source returned a fresh trade. A cross-source reference price is withheld.",
+      unavailable:"No fresh source could be validated. No reference price is shown."
+    };
+    if(data.status==="corroborated"&&Number.isFinite(data.indicativePrice)){
+      const reference=el("div",undefined,"crypto-reference");
+      reference.append(el("div","Two-source indicative reference · "+symbol,"crypto-quote-note"),el("strong",fmtPrice(data.indicativePrice)),el("div","Received by DarkFinmo (UTC): "+String(data.retrievedAt||"unavailable")+" · checked: "+String(data.checkedAt||"unavailable")+" · exchange average for inspection only; not an execution price","crypto-quote-note"));
+      output.append(reference);
+    }
+    if(!grid.childElementCount)output.append(el("div","No source details were returned.","empty"));
+    output.append(el("div",messages[data.status]||"The market-data service returned status: "+String(data.status||"unknown")+".","crypto-quote-note"));
+    badge.textContent=({corroborated:"2 sources agree",sources_disagree:"Sources disagree",single_source:"1 source only",unavailable:"No fresh price"})[data.status]||"Check result";
+    badge.className="badge"+(data.status==="corroborated"?"":" amber");
+  }catch{
+    output.replaceChildren(el("div","The quote request failed. No current price has been inferred or substituted.","notice"));
+    badge.textContent="Unavailable";badge.className="badge amber";
+  }finally{button.disabled=false}
+}
+$("#refreshCryptoQuote")?.addEventListener("click",loadCryptoQuote);
+
+async function checkEquitySourceStatus(){
+  const badge=$("#equityDataStatus");
+  if(!badge)return;
+  try{
+    const response=await fetch("/api/v1/equities/sources",{cache:"no-store",headers:{accept:"application/json"}});
+    const data=await response.json();
+    if(data.status==="api_key_required"){
+      badge.textContent="API key required";badge.className="badge amber";
+    }else if(data.status==="display_permission_required"){
+      badge.textContent="Permission pending";badge.className="badge amber";
+    }else if(data.status==="configured_but_not_yet_live_verified"){
+      badge.textContent="Permission reviewed · verify symbol";badge.className="badge amber";
+    }else{
+      badge.textContent="Check source status";badge.className="badge amber";
+    }
+    badge.title="Provider: "+String(data.provider?.name||"unknown")+"; mode: end-of-day daily bars only.";
+  }catch{
+    badge.textContent="Source status unavailable";badge.className="badge amber";
+  }
+}
+function renderEquityDailyResult(data){
+  const output=$("#equityDailyOutput");
+  const node=(tag,text,cls)=>{const element=document.createElement(tag);if(text!==undefined)element.textContent=text;if(cls)element.className=cls;return element};
+  output.replaceChildren();
+  if(data.error){
+    const box=node("div",undefined,"notice");
+    const message=node("div",data.message||"Daily history could not be loaded.");
+    box.append(message);
+    if(data.error==="api_key_required"){
+      const p=node("p","Configure ALPHA_VANTAGE_API_KEY in the Render service's Environment settings. No key is stored in browser code.");
+      box.append(p);
+      const link=node("a","Open Alpha Vantage free-key page");
+      link.href="https://www.alphavantage.co/support/#api-key";link.target="_blank";link.rel="noreferrer";box.append(link);
+    }else if(data.error==="daily_request_limit"||data.error==="rate_limited"){
+      box.append(node("p","Use the CSV historical-data import while the provider quota resets."));
+    }
+    output.append(box);return;
+  }
+  const rows=Array.isArray(data.observations)?data.observations:[];
+  const fmt=(n,decimals=2)=>new Intl.NumberFormat("en-US",{maximumFractionDigits:decimals}).format(n);
+  const summary=node("div",undefined,"equity-history-summary");
+  for(const [label,value] of [
+    ["Latest daily close",fmt(data.observations?.at(-1)?.close)],
+    ["Latest bar date",data.latestBarDate||"—"],
+    ["Daily bars loaded",String(data.observationCount||rows.length)]
+  ]){
+    const stat=node("div",undefined,"equity-history-stat");
+    stat.append(node("div",label,"tiny muted"),node("strong",value));summary.append(stat);
+  }
+  output.append(summary);
+  const note=node("div",
+    "Source: "+String(data.provider||"Alpha Vantage")+" · "+String(data.symbol||"")+" · received by DarkFinmo (UTC) "+String(data.retrievedAt||"unavailable")+
+    " · checked (UTC) "+String(data.checkedAt||"time unavailable")+
+    " · latest bar age "+String(data.latestBarAgeDays??"unknown")+" calendar day(s)"+
+    (data.status==="stale"?" · STALE DATA — no current quote":" · end-of-day historical data"),
+    "crypto-quote-note");
+  output.append(note);
+  if(data.provenance){
+    output.append(node("div","Provenance schema v"+String(data.provenance.schemaVersion)+" · currency: "+String(data.provenance.instrument?.currency||"not normalized")+" · exchange: "+String(data.provenance.instrument?.exchange||"not verified")+" · data-use rights: "+String(data.provenance.source?.rightsStatus||"unknown").replaceAll("_"," "),"crypto-quote-note"));
+  }
+  if(rows.length){
+    const nums=rows.map(r=>r.close).filter(Number.isFinite);
+    const min=Math.min(...nums),max=Math.max(...nums),range=(max-min)||1;
+    const width=720,height=175,pad=16;
+    const points=rows.map((r,i)=>{
+      const x=pad+(i/Math.max(1,rows.length-1))*(width-pad*2);
+      const y=height-pad-((r.close-min)/range)*(height-pad*2);
+      return x.toFixed(2)+","+y.toFixed(2);
+    }).join(" ");
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("viewBox","0 0 "+width+" "+height);svg.setAttribute("role","img");
+    svg.setAttribute("aria-label","End-of-day closing prices for "+String(data.symbol||"the requested symbol"));
+    svg.classList.add("equity-history-chart");
+    const line=document.createElementNS("http://www.w3.org/2000/svg","polyline");
+    line.setAttribute("points",points);line.setAttribute("fill","none");line.setAttribute("stroke","var(--accent)");line.setAttribute("stroke-width","2.5");line.setAttribute("stroke-linecap","round");line.setAttribute("stroke-linejoin","round");
+    svg.append(line);output.append(svg);
+    const axis=node("div",undefined,"row");axis.style.justifyContent="space-between";
+    axis.append(node("span",rows[0].date,"tiny muted"),node("span",rows.at(-1).date,"tiny muted"));output.append(axis);
+    const tableWrap=node("div",undefined,"tablewrap");
+    const table=node("table",undefined,"equity-history-table");
+    const thead=node("thead"),header=node("tr");
+    for(const title of ["Date","Open","High","Low","Close","Volume"])header.append(node("th",title));
+    thead.append(header);table.append(thead);
+    const tbody=node("tbody");
+    for(const row of rows.slice().reverse().slice(0,7)){
+      const tr=node("tr");
+      tr.append(node("td",row.date));
+      tr.append(node("td",fmt(row.open,4)),node("td",fmt(row.high,4)),node("td",fmt(row.low,4)),node("td",fmt(row.close,4)),node("td",fmt(row.volume,0)));
+      tbody.append(tr);
+    }
+    table.append(tbody);tableWrap.append(table);output.append(tableWrap);
+  }
+  const disclaimer=node("div",data.disclaimer||"Historical daily bars only. No forecast was generated.","crypto-quote-note");
+  output.append(disclaimer);
+}
+$("#equityDailyForm")?.addEventListener("submit",async(event)=>{
+  event.preventDefault();
+  const symbol=$("#equityDailySymbol").value.trim().toUpperCase();
+  const button=$("#loadEquityDaily"),output=$("#equityDailyOutput");
+  if(!symbol)return;
+  button.disabled=true;
+  output.replaceChildren(Object.assign(document.createElement("div"),{className:"tiny muted",textContent:"Requesting historical daily bars and validating OHLC values…"}));
+  try{
+    const response=await fetch("/api/v1/equities/daily?symbol="+encodeURIComponent(symbol),{cache:"no-store",headers:{accept:"application/json"}});
+    const data=await response.json();
+    renderEquityDailyResult(data);
+    if(!response.ok)$("#equityDataStatus").textContent=data.error==="api_key_required"?"API key required":data.error==="daily_request_limit"||data.error==="rate_limited"?"Provider limit reached":"Check request";
+  }catch{
+    output.replaceChildren(Object.assign(document.createElement("div"),{className:"notice",textContent:"The history request failed. No current price or forecast has been inferred."}));
+  }finally{button.disabled=false}
+});
+
+$("#sourceBackupForm")?.addEventListener("submit",async(event)=>{
+  event.preventDefault();
+  const input=$("#sourceBackupToken"),button=$("#downloadSourceBackup"),status=$("#sourceBackupStatus");
+  const token=input.value.trim();
+  if(!token){status.textContent="Paste your source recovery token first.";return}
+  button.disabled=true;status.textContent="Creating a source archive from the currently running service…";
+  try{
+    const response=await fetch("/api/v1/recovery/source.tar.gz",{method:"GET",cache:"no-store",headers:{authorization:"Bearer "+token,accept:"application/gzip, application/json"}});
+    if(!response.ok){
+      const payload=await response.json().catch(()=>({}));
+      status.textContent=payload.message||"Source backup failed. Check the token and retry.";
+      return;
+    }
+    const blob=await response.blob();
+    if(blob.size<128){status.textContent="The returned archive was unexpectedly small; no file was saved.";return}
+    const archiveName="darkfinmo-source-backup-"+new Date().toISOString().slice(0,10)+".tar.gz";
+    let digest="";
+    try{
+      const hashBuffer=await crypto.subtle.digest("SHA-256",await blob.arrayBuffer());
+      digest=Array.from(new Uint8Array(hashBuffer),byte=>byte.toString(16).padStart(2,"0")).join("");
+    }catch{}
+    const url=URL.createObjectURL(blob);
+    const anchor=document.createElement("a");
+    anchor.href=url;
+    anchor.download=archiveName;
+    document.body.append(anchor);anchor.click();anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),1500);
+    if(digest){
+      const checksumBlob=new Blob([digest+"  "+archiveName+"\n"],{type:"text/plain;charset=utf-8"});
+      const checksumUrl=URL.createObjectURL(checksumBlob);
+      const checksumAnchor=document.createElement("a");
+      checksumAnchor.href=checksumUrl;
+      checksumAnchor.download=archiveName+".sha256";
+      document.body.append(checksumAnchor);checksumAnchor.click();checksumAnchor.remove();
+      setTimeout(()=>URL.revokeObjectURL(checksumUrl),1500);
+      status.textContent="Archive and SHA-256 checksum download started. Keep both files together. Checksum: "+digest+". A checksum match verifies file integrity, not a successful restore.";
+    }else{
+      status.textContent="Archive download started, but this browser could not calculate SHA-256. The archive was still downloaded; verify it after saving.";
+    }
+    input.value="";
+  }catch{
+    status.textContent="Could not download the source archive. Keep the app open and try again.";
+  }finally{button.disabled=false}
+});
+
+async function refreshSourceStatus(){
+  const button=$("#refreshSourceStatus"),badge=$("#sourceStatusBadge"),output=$("#sourceStatusOutput");
+  if(!button||!badge||!output)return;
+  button.disabled=true;badge.textContent="Checking…";badge.className="badge amber";
+  output.replaceChildren();
+  const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=String(text);if(cls)el.className=cls;return el};
+  const request=async(path)=>{
+    const response=await fetch(path,{cache:"no-store",headers:{accept:"application/json"}});
+    let data={};
+    try{data=await response.json()}catch{}
+    return {ok:response.ok,status:response.status,data};
+  };
+  const addRow=(title,status,detail)=>{
+    const row=node("div",undefined,"step");
+    const cleanStatus=String(status||"unknown").toLowerCase();
+    const mark=["ok","online","corroborated","available"].includes(cleanStatus)?"✓":["unavailable","stale","sources_disagree","failed","error"].includes(cleanStatus)?"!":"i";
+    row.append(node("span",mark,"stepnum"));
+    const body=node("div"),heading=node("strong",title),paragraph=node("p",detail,"tiny muted");
+    body.append(heading,paragraph);row.append(body);output.append(row);
+  };
+  try{
+    const paths=[
+      "/api/health",
+      "/api/v1/market/quote?symbol=BTC-USD",
+      "/api/v1/market/sources",
+      "/api/v1/equities/sources",
+      "/api/v1/research/search/status"
+    ];
+    const results=await Promise.allSettled(paths.map(request));
+    const get=(i)=>results[i].status==="fulfilled"?results[i].value:null;
+    const err=(i)=>results[i].status==="rejected"?"request failed: "+String(results[i].reason?.message||"network error"):"HTTP "+results[i].value.status+": "+String(results[i].value.data?.message||results[i].value.data?.error||"source unavailable");
+    const health=get(0),quote=get(1),market=get(2),equity=get(3),search=get(4);
+    let goodChecks=0,failedChecks=0;
+    if(health?.ok&&health.data?.status==="ok"){
+      goodChecks++;
+      addRow("DarkFinmo API","online","Health response: "+String(health.data.mode||"mode not reported")+"; health check time (UTC): "+String(health.data.checkedAt||"not supplied")+".");
+      const revision=health.data?.release||{};
+      addRow("Deployed revision",revision.commit?"available":"metadata_missing","Branch: "+String(revision.branch||"not supplied")+"; commit: "+String(revision.commit||"not supplied")+". Compare this with the deployment record before reporting which revision is live.");
+    }else{
+      failedChecks++;addRow("DarkFinmo API","unavailable",health?err(0):err(0));
+    }
+    if(quote?.ok&&Array.isArray(quote.data?.sources)){
+      const q=quote.data;
+      if(q.status==="corroborated")goodChecks++;else if(q.status==="single_source"){}else failedChecks++;
+      const price=q.indicativePrice===null||q.indicativePrice===undefined?"no indicative price":String(q.indicativePrice)+" USD";
+      addRow("BTC-USD public exchange check",q.status||"unknown","Result: "+String(q.status||"not reported")+"; indicative midpoint: "+price+" (only when both fresh sources agree within policy); checked (UTC): "+String(q.checkedAt||"not supplied")+"; latest successful retrieval (UTC): "+String(q.retrievedAt||"none")+".");
+      for(const source of q.sources){
+        const detail="Status: "+String(source.status||"unknown")+(source.reason?"; reason: "+String(source.reason):"")+"; exchange trade time (UTC): "+String(source.quotedAt||"not supplied")+"; received by DarkFinmo (UTC): "+String(source.retrievedAt||"not retrieved")+"; checked (UTC): "+String(source.checkedAt||q.checkedAt||"not supplied")+(Number.isFinite(source.ageSeconds)?"; trade age: "+source.ageSeconds+"s":"")+".";
+        addRow(String(source.provider||"Crypto provider"),source.status||"unknown",detail);
+      }
+    }else{
+      failedChecks++;addRow("BTC-USD public exchange check","unavailable",quote?err(1):err(1));
+    }
+    if(market?.ok){
+      const coverage=market.data?.coverage||{};
+      const symbols=Array.isArray(coverage.supportedSymbols)?coverage.supportedSymbols.join(", "):"not reported";
+      addRow("Market coverage","metadata","Public crypto symbols: "+symbols+"; equity coverage: "+String(coverage.equities||"not reported")+". Registry metadata does not prove all providers are currently reachable.");
+    }else{addRow("Market coverage","unavailable",market?err(2):err(2));}
+    if(equity?.ok){
+      const keyState=String(equity.data?.status||"unknown");
+      const text=keyState==="api_key_required"?"Alpha Vantage key is not configured; no equity request was attempted.":keyState==="configured_but_not_yet_live_verified"?"Key is configured, but equity delivery is not live-verified until a daily-history request succeeds.":"Provider status: "+keyState+". Daily history only; no real-time quote.";
+      addRow("Equity history",keyState,text);
+    }else{addRow("Equity history","unavailable",equity?err(3):err(3));}
+    if(search?.ok){
+      const count=Number(search.data?.metasearchNodesConfigured||0);
+      addRow("Public web research","configured",count+" public metasearch nodes configured. This panel does not make search queries; verify reachability by running a real query in Research Desk. No publication date is invented when a result omits one.");
+    }else{addRow("Public web research","unavailable",search?err(4):err(4));}
+    const completedAt=new Date().toISOString();
+    output.append(node("p","Panel response completed (UTC): "+completedAt+". This is the panel check time, not a provider quote or publication timestamp.","tiny muted"));
+    badge.textContent=failedChecks?"Checked · partial/unavailable":goodChecks?"Checked · "+goodChecks+" live check(s)":"Checked";
+  }catch{
+    output.append(node("div","The source-status check failed before all results could be collected. No missing source value or timestamp was substituted.","notice"));
+    badge.textContent="Check failed";badge.className="badge amber";
+  }finally{button.disabled=false}
+}
+$("#refreshSourceStatus")?.addEventListener("click",refreshSourceStatus);
+
+async function checkApiStatus(){
+  const healthLabel=$("#apiHealthStatus");
+  const marketLabel=$("#marketApiStatus");
+  try{
+    const response=await fetch("/api/health",{cache:"no-store",headers:{accept:"application/json"}});
+    if(!response.ok)throw new Error("health_check_failed");
+    const health=await response.json();
+    healthLabel.textContent=health.status==="ok"?(health.marketData==="not_configured"?"API online · market data offline":health.marketData==="partial_public_crypto"?"API online · public crypto checks only; equities offline":"API online · check provider state"):"API degraded";
+    healthLabel.title="Mode: "+String(health.mode||"unknown")+"; market data: "+String(health.marketData||"unknown")+"; equities: "+String(health.equitiesMarketData||"unknown")+"; forecasting: "+String(health.forecastEngine||"unknown");
+    const instrumentsResponse=await fetch("/api/v1/instruments?market=India",{cache:"no-store",headers:{accept:"application/json"}});
+    if(!instrumentsResponse.ok)throw new Error("instrument_catalog_failed");
+    const catalog=await instrumentsResponse.json();
+    marketLabel.textContent="Catalog: "+Number(catalog.count||0)+" India entries · demo prices; crypto check separate";
+    marketLabel.title="Instrument metadata only. Equities and indices have no live quote feed in this build.";
+  }catch{
+    healthLabel.textContent="API not detected · demo mode";
+    healthLabel.title="The local API is unavailable. No live market data is connected.";
+    marketLabel.textContent="Catalog API offline · demo list shown";
+    marketLabel.title="Displayed values remain fictional local examples.";
+  }
+}
+async function checkAnalysisApi(symbol,horizon){
+  const prior=$("#backendAnalysisStatus");
+  if(prior)prior.remove();
+  const status=document.createElement("div");
+  status.id="backendAnalysisStatus";
+  status.className="notice";
+  status.textContent="Checking backend analysis capability… The report below remains illustrative demo content.";
+  $("#analysisResult").prepend(status);
+  try{
+    const response=await fetch("/api/v1/analysis",{
+      method:"POST",
+      cache:"no-store",
+      headers:{"content-type":"application/json",accept:"application/json"},
+      body:JSON.stringify({symbol:symbol,horizon:horizon})
+    });
+    const result=await response.json();
+    if(!response.ok){
+      status.textContent="Backend did not generate a forecast: "+String(result.message||"analysis unavailable")+" The report and chart below are illustrative demo content only.";
+      return;
+    }
+    status.textContent="Backend analysis response received. Confirm provenance, timestamps, and model validation before treating it as a financial forecast.";
+  }catch{
+    status.textContent="Backend analysis API unavailable. The report and chart below are illustrative demo content only; no live forecast was generated.";
+  }
+}
+
+document.body.classList.toggle("light",state.theme==="light");$("#themeBtn").textContent=state.theme==="dark"?"☼":"☾";renderWatchlist();renderMarkets();renderPaper();renderLearning();renderResearch();checkApiStatus();checkEquitySourceStatus();
+})();
+</script><script type="module" src="/csv-import.mjs"></script></body></html>

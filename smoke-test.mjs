@@ -9,15 +9,65 @@ new Script(match[1], { filename: "darkfinmo-inline.js" });
 
 const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 assert.equal(new Set(ids).size, ids.length, "HTML IDs are unique");
-const idSet = new Set(ids);
+const navigationSource = await readFile(new URL("./src/navigation.tsx", import.meta.url), "utf8");
+const navigationIds = [...navigationSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+const searchSource = await readFile(new URL("./src/global-search.tsx", import.meta.url), "utf8");
+const searchIds = [...searchSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+const idSet = new Set([...ids, ...navigationIds, ...searchIds]);
 const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
 for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element referenced by selector: #" + id);
 
 const requiredPages = ["overview", "analysis", "markets", "council", "paper", "learning", "portfolio", "research", "risk", "settings"];
+assert.ok(html.includes('<aside class="side" id="sidebar"></aside>'), "React navigation has a stable mount point");
+assert.ok(html.includes('src="/src/main.tsx"'), "Vite entry point is wired");
+assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
 for (const page of requiredPages) {
   assert.ok(html.includes('id="page-' + page + '"'), "Missing page: " + page);
-  assert.ok(html.includes('data-page="' + page + '"'), "Missing navigation item: " + page);
+  assert.ok(navigationSource.includes('page: "' + page + '"'), "Missing React navigation item: " + page);
 }
+assert.ok(navigationSource.includes('darkfinmo:navigate'), "React navigation delegates page transitions to the existing application");
+assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation retains the catalog status target used by the legacy health checker");
+const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
+const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
+assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");
+assert.ok(mainSource.includes('createRoot(themeHost)'), "React mounts the theme label into the existing theme button");
+assert.ok(themeSource.includes('document.addEventListener("darkfinmo:theme-changed", onThemeChanged)'), "React theme label responds to the theme change event");
+assert.ok(match[1].includes('document.dispatchEvent(new CustomEvent("darkfinmo:theme-changed",{detail:state.theme}))'), "Existing theme logic emits a React synchronization event");
+assert.ok(!match[1].includes('$("#themeBtn").textContent'), "Legacy code never mutates React-managed theme label text");
+
+assert.ok(html.includes('<form class="searchbox" id="globalSearch"></form>'), "Global search preserves its native form host and submit contract");
+const accountSource = await readFile(new URL("./src/account-panel.tsx", import.meta.url), "utf8");
+const authClientSource = await readFile(new URL("./src/auth-client.ts", import.meta.url), "utf8");
+const packageJson = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
+assert.ok(html.includes('<div id="accountMount"></div>'), "Account panel has a stable topbar mount point");
+assert.ok(html.includes("@media(max-width:380px){.topbar{gap:5px;padding:0 8px}"), "Topbar applies compact spacing at narrow phone widths");
+assert.ok(mainSource.includes('import { AccountPanel } from "./account-panel";') && mainSource.includes('createRoot(accountHost)'), "Account panel mounts through React");
+assert.equal(packageJson.dependencies["@neondatabase/neon-js"], "0.8.0-beta", "Neon Auth/Data API SDK version is pinned");
+assert.ok(authClientSource.includes("VITE_NEON_AUTH_URL") && authClientSource.includes("VITE_NEON_DATA_API_URL"), "Only public auth and Data API endpoints configure the browser client");
+assert.ok(!authClientSource.includes("DATABASE_URL") && !authClientSource.includes("NEON_API_KEY"), "Browser configuration contains no owner database URL or provider API key");
+for (const contract of ['signUp.email', 'signIn.email', 'auth.signOut()', 'getSession()', 'from("user_profiles")', 'user_profiles', 'Private profile not loaded']) {
+  assert.ok(accountSource.includes(contract), "Account panel is missing auth/profile contract: " + contract);
+}
+assert.ok(accountSource.includes('setError("Signed in, but the private profile could not be loaded.'), "Profile policy errors fail closed");
+assert.ok(accountSource.includes('.insert({ display_name: preferredName || current.name || current.email.split("@")[0] })\n      .select("user_id,display_name");'), "Profile insert reads back its row without invalid write-query pagination");
+assert.ok(accountSource.includes('No local demo login is provided.'), "Account panel never fakes a successful login");
+
+assert.ok(searchSource.includes('id="symbolInput"'), "React global search renders the input referenced by the legacy analysis handler");
+const breadcrumbSource = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
+const breadcrumbIds = [...breadcrumbSource.matchAll(/\\bid="([^"]+)"/g)].map((m) => m[1]);
+assert.ok(mainSource.includes('import { BreadcrumbTitle } from "./breadcrumb-title";'), "Breadcrumb title is part of the React build");
+assert.ok(mainSource.includes('createRoot(breadcrumbHost)'), "React mounts into the existing breadcrumb title node");
+assert.ok(breadcrumbSource.includes('document.addEventListener("darkfinmo:page-changed", onPageChanged)'), "React breadcrumb listens to the existing route-change event");
+assert.ok(!match[1].includes('$("#crumbTitle").textContent'), "Legacy router does not write into React-managed breadcrumb DOM");
+assert.ok(mainSource.includes('import { GlobalSearchFields } from "./global-search";'), "Global search component is included in the React build");
+assert.ok(mainSource.includes('createRoot(searchHost)'), "React mounts into the existing global search form without replacing its submit listener");
+assert.ok(match[1].includes('$("#globalSearch").addEventListener("submit"'), "Legacy analysis handler remains wired to global search form submission");
+
+assert.ok(mainSource.includes('new CustomEvent("darkfinmo:navigation-mounted")'), "React navigation signals when sidebar status targets are mounted");
+assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mounted"'), "Sidebar health checks wait until React has mounted status targets");
+assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
+assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
+assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
 for (const phrase of ["DEMO DATA", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
@@ -52,6 +102,12 @@ assert.ok(match[1].includes('(nextButton||$("#watchSymbol"))?.focus()'), "Removi
 assert.ok(match[1].includes('state.watchlist=state.watchlist.filter(item=>String(item||"").trim().toUpperCase()!==symbol)'), "Removing a watchlist item updates the stored list case-insensitively");
 assert.ok(match[1].includes('["#watchlist","#portfolioList"]'), "Remove action works from the dashboard and Portfolio Studio");
 const serverSource = await readFile(new URL("./server.mjs", import.meta.url), "utf8");
+const cspSource = await readFile(new URL("./content-security-policy.mjs", import.meta.url), "utf8");
+assert.ok(serverSource.includes("buildContentSecurityPolicy()"), "The served HTML uses the validated dynamic CSP builder");
+assert.ok(cspSource.includes("VITE_NEON_AUTH_URL") && cspSource.includes("VITE_NEON_DATA_API_URL"), "CSP permits only the configured Neon endpoints");
+assert.ok(cspSource.includes("parsed.protocol !== \"https:\""), "CSP rejects insecure HTTP provider endpoints");
+
+assert.ok(html.includes("@media (prefers-reduced-motion: reduce)"), "Reduced-motion preference disables long UI transitions");
 const mobileNavSource = await readFile(new URL("./mobile-nav.mjs", import.meta.url), "utf8");
 new Script(mobileNavSource, { filename: "darkfinmo-mobile-nav.mjs" });
 assert.ok(serverSource.includes("/mobile-nav.mjs"), "Mobile navigation module is served and injected by the application server");
@@ -65,6 +121,7 @@ assert.ok(mobileNavSource.includes("workspace.inert = drawerOpen"), "Background 
 assert.ok(mobileNavSource.includes('sidebar.setAttribute("aria-hidden"'), "Closed mobile drawer is hidden from assistive technology");
 assert.ok(serverSource.includes("'/csv-chart.mjs'"), "Server allowlists the chart module on the same origin");
 const marketDataSource = await readFile(new URL("./market-data.mjs", import.meta.url), "utf8");
+const marketHistorySource = await readFile(new URL("./market-history-preview.mjs", import.meta.url), "utf8");
 assert.ok(marketDataSource.includes("DARKFINMO_COINBASE_PUBLIC_DISPLAY_APPROVED"), "Coinbase public display approval gate is explicit");
 assert.ok(marketDataSource.includes("DARKFINMO_KRAKEN_PUBLIC_DISPLAY_APPROVED"), "Kraken public display approval gate is explicit");
 assert.ok(marketDataSource.includes("market_data_rights_unverified"), "Unapproved public market-data requests fail closed");
@@ -135,6 +192,9 @@ assert.ok(html.includes("Fresh search response"), "Uncached research is labelled
 assert.ok(html.includes("Publication date: not provided by search source"), "Missing publication dates are explicitly labelled");
 
 assert.ok(html.includes('id="researchEngineLinks"'), "Direct public search engine links are rendered");
+assert.ok(html.includes('id="positionRows"') && html.includes('id="orderRows"') && html.includes('id="forecastRows"'), "Paper and learning history tables exist");
+assert.ok((html.match(/class="tablewrap" tabindex="0" role="region" aria-label=/g)||[]).length >= 3, "Scrollable paper and forecast tables have keyboard focus and accessible region names");
+assert.ok(html.includes('id="researchEngineLinks" role="navigation" aria-label="Direct search engine links"'), "Search-engine links expose a named navigation landmark");
 assert.ok(html.includes('id="optionalMetasearch"'), "Community metasearch is opt-in rather than the default");
 assert.ok(html.includes('id="researchEvidenceForm"') && html.includes('id="researchEvidenceList"'), "Local source-note capture and listing exist");
 assert.ok(html.includes('id="exportResearchEvidence"'), "Local research notes can be exported without a server API");
@@ -149,6 +209,10 @@ assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("R
 assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
+assert.ok(html.includes('id="historySummaryForm"') && html.includes('id="historySummaryOutput"'), "Market Explorer exposes the optional free historical summary workflow");
+assert.ok(html.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinmo same-origin backend route");
+assert.ok(html.includes("rawSeriesIncluded") && html.includes("forecastGenerated"), "Historical summary verifies the no-raw-series and no-forecast contract");
+assert.ok(marketHistorySource.includes("DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED") && marketHistorySource.includes("disabled_by_deployment_config"), "Free historical provider requires explicit deployment opt-in");
 assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
 assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveName+"\\n"],{type:"text/plain;charset=utf-8"});'), "Checksum sidecar uses sha256sum-compatible digest, two-space filename separator, and trailing newline");
 assert.ok(match[1].includes('archiveName+".sha256"'), "Source recovery downloader exports a checksum sidecar");

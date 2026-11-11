@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createDarkFinmoServer } from "../server.mjs";
+
+const server = createDarkFinmoServer();
+server.listen(0, "127.0.0.1");
+await once(server, "listening");
+const address = server.address();
+assert.ok(address && typeof address === "object", "Test server is listening on a TCP port");
+const origin = `http://127.0.0.1:${address.port}`;
+try {
+  const homeResponse = await fetch(origin + "/");
+  assert.equal(homeResponse.status, 200, "Built home page responds successfully");
+  const html = await homeResponse.text();
+  assert.match(html, /\/assets\/[^" ]+\.js/, "Built HTML references a fingerprinted JavaScript asset");
+  assert.match(html, /\/mobile-nav\.mjs/, "Mobile navigation enhancement remains same-origin");
+  assert.doesNotMatch(html, /src="\/src\/main\.tsx"/, "Development entry point is not shipped to production");
+  const scripts = [...html.matchAll(/<script\b[^>]*\bsrc="(\/assets\/[^" ]+\.js)"[^>]*>/g)].map((match) => match[1]);
+  assert.ok(scripts.length > 0, "Compiled app JavaScript is referenced");
+  for (const path of scripts) {
+    const response = await fetch(origin + path);
+    assert.equal(response.status, 200, `Compiled JavaScript is served: ${path}`);
+    assert.match(response.headers.get("content-type") || "", /javascript/, "JavaScript has a script-compatible MIME type");
+    assert.ok((await response.text()).length > 0, "Compiled JavaScript is not empty");
+  }
+  const stylesheetPaths = [...html.matchAll(/<link\b[^>]*\bhref="(\/assets\/[^" ]+\.css)"[^>]*>/g)].map((match) => match[1]);
+  for (const path of stylesheetPaths) {
+    const response = await fetch(origin + path);
+    assert.equal(response.status, 200, `Compiled stylesheet is served: ${path}`);
+    assert.match(response.headers.get("content-type") || "", /text\/css/, "Stylesheet has a CSS MIME type");
+  }
+  for (const path of ["/mobile-nav.mjs", "/csv-import.mjs", "/csv-series.mjs", "/csv-chart.mjs", "/market-record.mjs"]) {
+    const response = await fetch(origin + path);
+    assert.equal(response.status, 200, `Existing application module remains available: ${path}`);
+  }
+  const healthResponse = await fetch(origin + "/api/health");
+  assert.equal(healthResponse.status, 200, "Health API remains reachable beside compiled assets");
+  const health = await healthResponse.json();
+  assert.equal(health.service, "darkfinmo-web");
+  assert.equal(health.mode, "demo", "App continues to disclose demo mode");
+  assert.equal(health.liveTrading, false, "Live trading remains disabled");
+  process.stdout.write("Built-server smoke checks passed.\n");
+} finally {
+  await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+}

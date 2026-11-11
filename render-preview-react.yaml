@@ -1,0 +1,16 @@
+# Controlled Phase 1 React cutover for the existing public preview.
+# This custom Blueprint intentionally defines ONLY darkfinmo-preview.
+# Existing env vars/secrets are omitted so Render preserves their current values.
+# Existing service is adopted by exact name; no new paid resources are requested.
+services:
+  - type: web
+    name: darkfinmo-preview
+    runtime: node
+    plan: free
+    region: singapore
+    repo: https://gitlab.com/darkfinmo/darkfinmo
+    branch: feat/phase1-react-vite-nav-shell
+    autoDeployTrigger: off
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built
+    startCommand: npm start
+    healthCheckPath: /api/health

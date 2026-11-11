@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDarkFinmoServer } from './server.mjs';
+import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -43,6 +44,23 @@ test.before(async () => {
           retrievedAt: '2026-10-16T11:59:59.000Z', checkedAt: '2026-10-16T12:00:00.000Z', latestBarDate: '2026-10-15',
           observations: [{date:'2026-10-15',open:101,high:105,low:100,close:104,volume:12345}],
           observationCount: 1, decision: 'abstain', forecastGenerated: false
+        };
+      }
+    },
+    marketHistory: {
+      getSources: () => ({ provider: 'Market History', status: 'test', enabled: true, apiKeyRequired: false, maximumBars: 100, rawBarsReturnedToClient: false, forecastGenerated: false }),
+      getSummary: async (symbol) => {
+        if (String(symbol).toUpperCase() !== 'AAPL') {
+          const error = new Error('The free historical preview does not include this symbol or interval.');
+          error.statusCode = 404; error.code = 'unsupported_symbol'; throw error;
+        }
+        return {
+          provider: 'Market History', symbol: 'AAPL', status: 'available',
+          dataMode: 'historical_hourly_derived_summary', interval: '1h',
+          sample: { barsAnalyzed: 100, windowStart: '2026-10-15T10:00:00.000Z', windowEnd: '2026-10-21T11:00:00.000Z', latestBarAgeHours: 1, freshnessStatus: 'recent' },
+          metrics: { windowReturnPct: 2.5, hourlyReturnStdDevPct: 0.23, maxDrawdownPct: -1.2, windowRangePct: 4.1 },
+          cache: { hit: false, ageSeconds: 0 }, rawSeriesIncluded: false, forecastGenerated: false,
+          decision: 'abstain', disclaimer: 'Derived historical summary only.'
         };
       }
     },
@@ -207,6 +225,35 @@ test('equity daily endpoint rejects an unsupported symbol with controlled status
   const r = await fetch(baseUrl + '/api/v1/equities/daily?symbol=NOPE');
   assert.equal(r.status, 400); assert.equal((await r.json()).error, 'invalid_symbol');
 });
+test('free historical market summary returns derived metrics and no raw price series', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=AAPL');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.provider, 'Market History');
+  assert.equal(b.symbol, 'AAPL');
+  assert.equal(b.metrics.windowReturnPct, 2.5);
+  assert.equal(b.rawSeriesIncluded, false);
+  assert.equal(b.forecastGenerated, false);
+  assert.equal(b.decision, 'abstain');
+  assert.equal('bars' in b, false);
+  assert.equal('observations' in b, false);
+});
+test('free historical market summary rejects unsupported symbols with no fabricated data', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=TCS');
+  const b = await r.json();
+  assert.equal(r.status, 404);
+  assert.equal(b.error, 'unsupported_symbol');
+  assert.equal(b.forecastGenerated, false);
+  assert.equal(b.rawSeriesIncluded, false);
+});
+test('free historical market source registry documents preview restrictions', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-sources');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.apiKeyRequired, false);
+  assert.equal(b.maximumBars, 100);
+  assert.equal(b.rawBarsReturnedToClient, false);
+});
 test('public market quote route returns source status without creating a forecast', async () => {
   const r = await fetch(baseUrl + '/api/v1/market/quote?symbol=BTC-USD');
   const b = await r.json();
@@ -264,6 +311,27 @@ test('unknown API routes return 404 with security headers', async () => {
   const r = await fetch(baseUrl + '/api/private/debug'); const b = await r.json();
   assert.equal(r.status, 404); assert.equal(b.error, 'not_found'); assert.equal(r.headers.get('x-content-type-options'), 'nosniff'); assert.equal(r.headers.get('x-frame-options'), 'DENY');
 });
+
+test('CSP allows only configured HTTPS Neon origins and defaults to same-origin', () => {
+  const lockedDown = buildContentSecurityPolicy({});
+  assert.match(lockedDown, /connect-src 'self'/);
+  assert.doesNotMatch(lockedDown, /neonauth|apirest|attacker/);
+
+  const configured = buildContentSecurityPolicy({
+    VITE_NEON_AUTH_URL: 'https://auth-validation.example.test/neondb/auth',
+    VITE_NEON_DATA_API_URL: 'https://data-validation.example.test/neondb/rest/v1'
+  });
+  assert.match(configured, /connect-src 'self' https:\/\/auth-validation\.example\.test https:\/\/data-validation\.example\.test/);
+  assert.doesNotMatch(configured, /attacker\.example/);
+
+  const rejectsUnsafe = buildContentSecurityPolicy({
+    VITE_NEON_AUTH_URL: 'http://insecure.example.test/auth',
+    VITE_NEON_DATA_API_URL: 'https://user:password@private.example.test/rest'
+  });
+  assert.match(rejectsUnsafe, /connect-src 'self'/);
+  assert.doesNotMatch(rejectsUnsafe, /insecure\.example|private\.example/);
+});
+
 test('website root serves the app and CSP headers', async () => {
   const r = await fetch(baseUrl + '/'); const b = await r.text();
   assert.equal(r.status, 200); assert.match(b, /DarkFinmo/); assert.match(b, /DEMO DATA/);

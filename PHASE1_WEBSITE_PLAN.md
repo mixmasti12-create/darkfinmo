@@ -10,8 +10,8 @@ Phase 0 backup/history work is paused, not accepted; do not alter its count.
 - UI: 110 KB single index.html with inline CSS/JavaScript plus same-origin .mjs modules.
 - Backend: dependency-free Node.js ES modules in server.mjs.
 - Both Render services: free plan, same private GitLab main branch, build command npm test, start command npm start, /api/health configured.
-- No React/Vite/TypeScript toolchain, package lockfile, or compiled bundle is in the repo.
-- Existing sidebar becomes a drawer below 820px. The hamburger currently only toggles a class; it lacks a backdrop, Escape handling, synchronized aria-expanded, and reliable focus return.
+- An incremental React + TypeScript + Vite foundation is now prepared on the isolated GitHub feature branch; exact dependencies and a lockfile are present there. The GitLab main branch and Render services have not been switched to that build.
+- The mobile drawer enhancements (backdrop, click-outside/Escape closing, `aria-expanded`, inert background, scroll containment, focus trapping and focus return) are implemented in `mobile-nav.mjs`. Automated smoke checks cover their wiring; real browser/device behavior still needs manual verification.
 - Existing market permission gates, demo labels, and forecast abstention are correct safety behaviors; preserve them.
 
 ## Research and architecture decisions
@@ -34,11 +34,11 @@ Phase 0 backup/history work is paused, not accepted; do not alter its count.
 
 Research verified that Render changes an existing service's build command through the service Settings page or a linked Blueprint sync. The connected Render tools here expose service inspection, deploy/log inspection and environment-variable updates, but not build-command updates; the local execution environment also has no Render API credential or authenticated CLI session. A new Blueprint can accidentally create duplicate resources if service matching is not reviewed, so do not create/sync one blindly.
 
-**CI fallback (verified 2026-10-17):** GitLab CI pipeline creation is blocked before jobs start because GitLab requires account identity verification (`HTTP 400: Identity verification is required in order to run CI jobs`). To avoid depending on that account-level gate, DarkFinmo now has a prepared `.github/workflows/ci.yml` pinned to verified official action releases. It runs the existing Node.js 22 `npm test` suite and smoke check with read-only repository permissions for branch pushes, pull requests, and manual dispatch. This file is committed and served by both Render deployments, but no GitHub Actions run has occurred yet.
+**CI fallback (verified 2026-10-17):** GitLab CI pipeline creation is blocked before jobs start because GitLab requires account identity verification (`HTTP 400: Identity verification is required in order to run CI jobs`). To avoid depending on that account-level gate, DarkFinmo now has a prepared `.github/workflows/ci.yml` pinned to verified official action releases. It runs the existing Node.js 22 `npm test` suite and smoke check with read-only repository permissions for branch pushes, pull requests, and manual dispatch. This described the initial setup state. Since then, GitHub Actions has completed successfully on the migration branch (verified run `39113751499`), covering locked dependency installation, typecheck, the existing test suite, Vite build, and built-server smoke checks. This does not mean GitLab CI has been unblocked or the migration is deployed.
 
-**Verified repository/access status:** the user has confirmed through a screenshot that private repository `mixmasti12-create/darkfinmo` already exists; do not ask the user to create it again. Current ChatGPT GitHub connector requests for it return 404 and list no accessible repositories or GitHub App installations, so the remaining blocker is app access/authorization, not repository creation. In ChatGPT, open Settings → Apps (or Plugins) → GitHub → repository management and grant access to `darkfinmo`, following the official guide: https://help.openai.com/en/articles/11145903-connecting-github-to-chatgpt-deep-research. Then configure a GitLab push mirror at `https://github.com/mixmasti12-create/darkfinmo.git` using a repository-scoped GitHub fine-grained token with Contents read/write and Workflows read/write. Enter that token only in GitLab mirror settings, never in chat or source. GitLab's official steps: https://docs.gitlab.com/user/project/repository/mirror/push/. Do not use the FinPilot AI repository.
+**Verified repository/access status:** private repo `mixmasti12-create/darkfinmo` is now accessible through the connected GitHub integration and has completed GitHub Actions runs. The earlier connector 404 note is historical and superseded by successful branch reads and CI. The migration slice has been copied into GitLab feature branch `feat/phase1-react-vite-nav-shell` and is under draft GitLab MR !1; the corresponding draft GitHub PR is #2. Subsequent documentation-only commits keep those branches in sync without changing application code. This is a manual branch copy, not an automatic mirror. GitLab-native job execution is still blocked by the separate identity-verification requirement. Automatic push mirroring, if desired later, must be configured in GitLab Repository → Mirroring repositories with a repo-scoped GitHub token entered only into GitLab settings; never put a token in chat or source. Do not use the FinPilot AI repository.
 
-**Release gate while blocked:** keep using Render's existing `npm test` build-before-deploy checks; both services have passed 98 tests and smoke checks on the latest deployed revision. These are not GitHub Actions or GitLab merge-request status checks. Do not report independent CI as active until a real GitHub Actions run completes successfully.
+**Release gate while blocked:** the GitHub Actions migration-branch workflow is active and has passed its expanded gates, but this does not satisfy the currently blocked GitLab merge-request CI gate and does not prove deployment. Keep using Render's existing `npm test` build-before-deploy checks on GitLab `main`; both services remain configured to use `npm test` and `npm start`. Do not change that build command from the connector or activate the compiled client until validation has a verifiable build-command update and successful deployed check.
 **Do not change the current build command yet.** First prepare React/Vite source, exact/pinned dependencies, a committed lockfile, production build output configuration, and passing tests. Once that code exists, update the validation service first to install dependencies, run the existing tests, and build the client; verify its live behavior, then apply the same command to preview. The legacy UI remains the fallback until that gate passes.
 
 Official references: https://render.com/docs/deploys and https://render.com/docs/infrastructure-as-code.
@@ -66,3 +66,77 @@ Official references: https://render.com/docs/deploys and https://render.com/docs
 ## First implementation slice
 
 Mobile drawer source changes and automated release checks are live on both services. The next major task is React + TypeScript + Vite build preparation; it is not activated until a pinned dependency lockfile/build exists and the validation-service build command can be updated and verified. This initial slice is not evidence that all of Phase 1 is complete.
+
+
+## Implementation checkpoint — 2026-10-18
+
+The first React migration slice is implemented on GitHub branch `feat/phase1-react-vite-nav-shell` and kept in draft PR [#2](https://github.com/mixmasti12-create/darkfinmo/pull/2). This is review-only: it is not merged, does not auto-deploy from GitHub, and has not changed Render settings.
+
+- React renders the existing navigation shell (Workspace and Manage groups) inside the current `#sidebar` element. Page switching remains owned by the legacy application through `darkfinmo:navigate` and `darkfinmo:page-changed` events; no other page workflow has been ported yet.
+- The former page is retained as `legacy-index.html`. The Node server prefers `dist/index.html` when present, restricts compiled asset requests to safe flat filenames under `dist/assets`, provides explicit MIME types, and falls back to the legacy page when no build output exists.
+- Vite development injects the existing mobile drawer module only in development. Production gets that module from the Node server, avoiding duplicate initialization.
+- New gates: exact dependency versions + `package-lock.json`, strict TypeScript check, Vite build, existing tests, and a built-server smoke test that checks compiled assets, retained API modules, and `/api/health`.
+- GitHub Actions run **39113143036** completed successfully for the navigation-shell implementation: dependency install, TypeScript check, existing tests/smoke checks, Vite build, and built-server smoke checks all passed. This is CI evidence for the feature branch, not evidence of a running production deployment.
+- Production stays on GitLab `main` with Render's current `npm test` build command and `npm start` start command. The Render integration exposed no safe update action for existing service build commands, so do not activate the compiled client until the validation service can be changed and verified first.
+- Source parity has now been checked byte-for-byte for all 18 changed files across GitHub and GitLab feature branches; the lockfile is present in both. GitHub PR #2 and GitLab MR !1 remain drafts, not merged. Still open: verify the next PR check after documentation sync, manual mobile/desktop browser and device checks, independently inspect live public JSON, and safely test the future build command on validation before touching preview.
+
+Do not mark Phase 1 complete from this slice. It proves only that a React navigation shell can be built beside the existing app and served by the Node backend under CI.
+
+
+## Verification checkpoint — 2026-10-18
+
+The isolated compiled preview is now browser-tested, not merely build-tested. Dedicated Render service `darkfinmo-react-validation` is live on feature branch `feat/phase1-react-vite-nav-shell`, revision `2440c3eb67c05482149c2fb21bb2eba5ad5be28a`, with autodeploy disabled. Its command performs locked install, typecheck, all tests, Vite build, and a built-server smoke test. The latest Render build reported 98 passed, 0 failed, smoke success, and compiled-server success.
+
+GitHub Actions passed the migration CI and the deployed Playwright suite: 30 cases; 29 passed, 0 failed, and one intentional skip for mobile-only drawer interaction in the desktop project. Coverage includes core navigation, global search, known and unknown symbols, Market Explorer, local paper order/no order API call, watchlist add/remove, risk sizing, direct search links, Agent Council/Learning Lab, valid and invalid CSV history flows, chart rendering, theme toggle, and horizontal overflow at 360/390/768/1280/1440 CSS-pixel widths. Links: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39116478289 and https://github.com/mixmasti12-create/darkfinmo/actions/runs/39116478219.
+
+A real Portfolio Studio defect found by this suite (`renderPortfolio is not defined`) was corrected to use the existing watchlist renderer and is guarded by a source regression test. A test order was corrected to use the fictional ₹100 demo instrument so a simulated order fits the default ₹1,000 browser-local balance; the application’s insufficient-cash rule remains intact.
+
+**Outstanding acceptance gates:** real-device Android Chrome/iOS Safari checks; direct public endpoint/provider observations; migrating the global search header (next workflow slice) with behavior parity tests; activating the compiled client on an existing Render service only after safe build-command change and verification; and completing broader feature, accessibility and security gates. The two existing Render services remain unchanged on `main`; PR #2 remains a draft and is not merged. This checkpoint does not complete Phase 1 or prove production readiness.
+
+
+## Follow-up verification — global search and breadcrumb (2026-10-18)
+
+Global search and breadcrumb are now mounted React islands inside stable existing DOM hosts. Search stays inside the original HTML `form`, so the previously tested form-submit handler still receives the React-rendered input. Breadcrumb labels are derived from page IDs and update from the router's existing `darkfinmo:page-changed` event; the inline router no longer mutates the React-owned title node.
+
+Source CI: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117342378. Deployed browser run against the isolated Render preview: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117441752 — 29 passed, 0 failed, 1 intentional skip across desktop and mobile-sized Chromium. The latest tested app revision is `c6445c2a48bc88e3cce7e436ab8691e7fa5364f6`.
+
+Next: migrate the topbar theme toggle while preserving its settings-page control and browser-local persistence. No change is authorized to either existing `main` Render service; PR #2 remains draft, and overall Phase 1 is still in progress.
+
+
+## Theme-toggle verification — 2026-10-18
+
+The theme icon is rendered by React and synchronized through `darkfinmo:theme-changed`, while the existing toggle handler still owns the light/dark body class and localStorage persistence. Source smoke assertions prevent direct legacy text mutation. Source CI passed: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39117949236. Deployed browser check passed 29 tests, zero failures and one intentional skip, including topbar and Settings toggle behavior plus persistence after reload: https://github.com/mixmasti12-create/darkfinmo/actions/runs/39118005606.
+
+The live test-only revision is `198678e5c54889ffa45ef937d0e32698d80df41a`; no existing Render service was switched. Next: incrementally migrate the mobile navigation trigger/controller, preserving open/close, focus restoration, backdrop dismissal, Escape key and responsive behavior. Overall Phase 1 remains incomplete and draft PR #2 remains unmerged.
+
+
+## Phase 1 React migration — cross-browser validation passed (2026-11-08)
+
+**Status: isolated compiled-client build and automated desktop/mobile Chromium + WebKit acceptance passed.** This is not yet a public-preview cutover or a claim that every Phase 1 requirement is complete.
+
+- Latest feature-branch source commit: `1bfa4cf2bf64be2f1289743fb4bd8f3cf6bffdcb` (GitLab feature branch); GitHub feature branch also contains the same `index.html` and `smoke-test.mjs` content.
+- Dedicated free Render service `darkfinmo-react-validation` is live at `https://darkfinmo-react-validation.onrender.com`, deploy `dep-dboc5qmc6qcc73d87l0g`, revision `1bfa4cf2bf64be2f1289743fb4bd8f3cf6bffdcb`. Autodeploy remains off; its build command is the locked install + typecheck + test + Vite build + built-server smoke sequence.
+- Render reported **111 tests passed, 0 failed**, app smoke checks passed, Vite production build succeeded, and built-server smoke checks passed.
+- GitHub Actions source CI [42511579199](https://github.com/mixmasti12-create/darkfinmo/actions/runs/42511579199) passed typecheck, 111 tests/smoke checks, production client build, and built-server smoke.
+- Deployed cross-browser run [42511579277](https://github.com/mixmasti12-create/darkfinmo/actions/runs/42511579277) passed **62 browser tests, 0 failed, 2 intentional skips** across desktop Chromium, mobile Chromium, desktop WebKit, and mobile WebKit profiles.
+- The same browser run completed **80 Axe accessibility scans** (10 primary screens × 2 themes × 4 browser profiles) with **zero violations**. The scan requests reduced motion and waits for each page transition to reach full opacity before measuring contrast. The application also honors `prefers-reduced-motion: reduce`.
+- The 2 skipped cases are intentional per-profile skips; the separate Neon Auth sign-up/profile-write flow was excluded from this browser run to avoid creating persisted test accounts. Neon Auth and database/RLS are **not** claimed as configured or verified.
+- Physical Android Chrome and physical iOS Safari testing has not been performed; mobile Chromium/WebKit profiles are automated emulations, not physical devices.
+- The public `darkfinmo-preview` and existing `darkfinmo-isolated-validation` remain on GitLab `main`; neither was modified by this validation.
+
+**Release decision:** the React migration's isolated build and automated browser/accessibility gates now pass. Review and refresh the existing one-service Render Blueprint plan for `darkfinmo-preview` before a controlled preview cutover. Keep PR #2 draft/unmerged until the deployment plan and remaining device/auth gates are explicitly reviewed.
+
+
+## Public preview cutover plan refreshed — 2026-11-08 (awaiting approval)
+
+The isolated React build and automated browser gates passed. A Render Blueprint plan has been refreshed against GitLab feature-branch head `af87339fbd06c1a20772ec49e3e243d4db77691c`:
+
+- Blueprint: `darkfinmo-preview-react-cutover` (`exs-dbobpoff3r2c73anhfn0`).
+- Planned sync: `exe-dboca4rrjlhs73b18nmg` — https://dashboard.render.com/blueprint/exs-dbobpoff3r2c73anhfn0/sync/exe-dboca4rrjlhs73b18nmg.
+- Exactly one existing resource is captured/adopted: `darkfinmo-preview`. No new resource is proposed.
+- Proposed changes: GitLab branch `main` → `feat/phase1-react-vite-nav-shell`; build command `npm test` → `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`; automatic deploy trigger `push` → off; legacy `staticPublishPath: public` → unset.
+- Preserved in the plan: free plan, Singapore region, public URL, `npm start`, `/api/health`, existing environment values/secrets. Render reports zero required manual environment variables.
+- The static publish path change is a legacy setting cleanup on this Node web service; it does not replace the Node `startCommand` or convert the service to a static site.
+- **Plan state: created/planned, not approved and not applied.** Existing `darkfinmo-isolated-validation` remains on GitLab `main` as a rollback path. The public preview has not been cut over.
+
+The user must review and authorize this exact one-service plan before Render applies it. Physical-device Android/iOS checks and Neon Auth/database ownership remain unverified and are not implied by the automated browser pass.

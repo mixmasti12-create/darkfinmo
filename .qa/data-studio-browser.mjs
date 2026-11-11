@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright";
+import AxeBuilder from "@axe-core/playwright";
+
+const baseURL = process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173";
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const page = await context.newPage();
+const pageErrors = [];
+const postRequests = [];
+const modelHostRequests = [];
+
+page.on("pageerror", (error) => pageErrors.push(error.message));
+page.on("request", (request) => {
+  if (request.method() === "POST") postRequests.push(request.url());
+  const hostname = new URL(request.url()).hostname;
+  if (hostname === "huggingface.co" || hostname.endsWith(".huggingface.co") || hostname.endsWith(".hf.co")) {
+    modelHostRequests.push(request.url());
+  }
+});
+
+try {
+  await page.goto(baseURL, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Data Studio" }).click();
+  await page.locator("#page-data-studio").waitFor({ state: "visible" });
+
+  const csvRows = ["date,visitors,revenue,segment"];
+  for (let index = 1; index <= 40; index += 1) {
+    const date = new Date(Date.UTC(2026, 0, index)).toISOString().slice(0, 10);
+    csvRows.push([date, index, 2 * index + 3, index <= 20 ? "low" : "high"].join(","));
+  }
+  const csv = csvRows.join("\n");
+
+  await page.locator("#ds-file").setInputFiles({
+    name: "sample.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(csv, "utf8"),
+  });
+  await page.getByRole("button", { name: "Analyze dataset" }).click();
+  await page.getByText("Analysis complete. Your file was processed locally and was not uploaded.", { exact: true }).waitFor({ timeout: 15000 });
+
+  assert.equal(await page.getByRole("heading", { name: "Column profile" }).count(), 1);
+  assert.equal(await page.getByRole("heading", { name: "Histogram chart" }).count(), 1);
+  assert.ok(await page.getByText("visitors", { exact: true }).count() > 0);
+
+  const dataAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    dataAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "Data Studio should have no WCAG 2.1 AA axe violations",
+  );
+
+  const [summaryDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export summary CSV" }).click(),
+  ]);
+  assert.match(summaryDownload.suggestedFilename(), /sample-summary\.csv$/);
+
+  await page.getByRole("button", { name: "ML Workbench" }).click();
+  await page.locator("#page-ml-workbench").waitFor({ state: "visible" });
+  await page.getByLabel("Task").selectOption("regression");
+  await page.getByLabel("Target column").selectOption("revenue");
+  await page.getByRole("button", { name: "Run model" }).click();
+  await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText("Ridge linear regression", { exact: true }).waitFor();
+  await page.getByText("Beats baseline on RMSE", { exact: true }).waitFor();
+
+  const mlAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    mlAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "ML Workbench should have no WCAG 2.1 AA axe violations",
+  );
+
+  await page.getByLabel("Task").selectOption("classification");
+  await page.getByLabel("Target column").selectOption("segment");
+  await page.getByRole("button", { name: "Run model" }).click();
+  await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByText("Softmax logistic regression", { exact: true }).waitFor();
+  await page.getByText("Beats baseline on macro F1", { exact: true }).waitFor();
+
+  await page.getByLabel("Task").selectOption("forecast");
+  await page.getByLabel("Target column").selectOption("revenue");
+  await page.locator("#page-ml-workbench").getByLabel(/Forecast horizon/).selectOption("3");
+  await page.getByRole("button", { name: "Run model" }).click();
+  await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole("table", { name: /Horizon-specific error across rolling origins/ }).waitFor();
+  await page.getByText("Fixed-horizon rolling-origin predictions", { exact: true }).waitFor();
+  assert.equal(await page.locator("#page-ml-workbench").getByLabel(/Forecast horizon/).inputValue(), "3");
+
+  const [multiHorizonDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export experiment JSON" }).click(),
+  ]);
+  const multiHorizonPath = await multiHorizonDownload.path();
+  assert.ok(multiHorizonPath);
+  const multiHorizonExperiment = JSON.parse(await readFile(multiHorizonPath, "utf8"));
+  assert.equal(multiHorizonExperiment.result.forecastHorizon, 3);
+  assert.equal(multiHorizonExperiment.result.nominalIntervalCoverage, 0.9);
+  assert.equal(multiHorizonExperiment.result.minimumIntervalCalibrationSamples, 20);
+  assert.ok(multiHorizonExperiment.result.bestByMaeByHorizon.length >= 2);
+  assert.ok(multiHorizonExperiment.result.methods.every((method) => method.horizonMetrics.length >= 2));
+  assert.ok(multiHorizonExperiment.result.methods.every((method) => method.intervalMetrics.length >= 2));
+  assert.ok(multiHorizonExperiment.result.methods.every((method) => method.intervalPredictions.length > 0));
+  assert.equal(await page.getByRole("heading", { name: "Historical residual ranges · nominal 90% target" }).count(), 1);
+  assert.equal(await page.getByRole("region", { name: "Forecast interval calibration quality table" }).count(), 1);
+
+  const forecastTables = page.locator("#page-ml-workbench .ml-table-wrap");
+  assert.ok(await forecastTables.count() >= 3);
+  for (let index = 0; index < await forecastTables.count(); index += 1) {
+    const tableRegion = forecastTables.nth(index);
+    assert.equal(await tableRegion.getAttribute("tabindex"), "0");
+    assert.equal(await tableRegion.getAttribute("role"), "region");
+    assert.ok((await tableRegion.getAttribute("aria-label"))?.length > 0);
+  }
+
+  const forecastAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    forecastAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "Multi-horizon ML Workbench should have no WCAG 2.1 AA axe violations",
+  );
+
+  await page.getByLabel("Task").selectOption("forecast");
+  await page.getByLabel("Target column").selectOption("revenue");
+  await page.locator("#page-ml-workbench").getByLabel(/Forecast horizon/).selectOption("1");
+  await page.getByLabel("Time column (optional)").selectOption("date");
+  await page.getByRole("button", { name: "Run model" }).click();
+  await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole("region", { name: "Forecast method comparison table" }).getByRole("rowheader", { name: "Drift (linear trend)" }).waitFor();
+
+  const [experimentDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export experiment JSON" }).click(),
+  ]);
+  assert.match(experimentDownload.suggestedFilename(), /sample-experiment\.json$/);
+
+  await page.getByRole("button", { name: "Scientist Lab" }).click();
+  await page.locator("#page-scientist-lab").waitFor({ state: "visible" });
+  await page.getByLabel("Research question (optional)").fill("Does visitor count help explain revenue?");
+  await page.getByRole("button", { name: "Generate research report" }).click();
+  await page.getByText("Research report generated locally. Review each evidence item and caveat.", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByRole("heading", { name: "Scientist Council Trace" }).waitFor();
+  await page.getByRole("heading", { name: "Data Quality Auditor" }).waitFor();
+  await page.getByRole("heading", { name: "Statistician" }).waitFor();
+  await page.getByRole("heading", { name: "ML Evaluator" }).waitFor();
+  await page.getByRole("heading", { name: "Reproducibility Auditor" }).waitFor();
+  await page.getByRole("heading", { name: "Skeptical Evidence Reviewer" }).waitFor();
+  await page.getByText("deterministic-local", { exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Local AI runtime readiness" }).waitFor();
+  await page.getByRole("button", { name: "Check device readiness" }).click();
+  await page.getByText("Device capability check completed. No model was downloaded or started.", { exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole("heading", { name: "Local model catalogue" }).waitFor();
+  const blockedDownload = page.getByRole("button", { name: "Download unavailable — manifest verification pending" });
+  assert.equal(await blockedDownload.isDisabled(), true, "model download must remain disabled without a verified artifact manifest");
+  await page.getByRole("button", { name: "Inspect DarkFinMo cache" }).click();
+  await page.getByText(/DarkFinMo model cache inspected\./).waitFor({ timeout: 10000 });
+  assert.equal(modelHostRequests.length, 0, "catalogue and cache inspection must not request model files from Hugging Face");
+  await page.getByRole("heading", { name: "Research observations" }).waitFor();
+  await page.getByRole("heading", { name: "Hypotheses to test" }).waitFor();
+  await page.getByRole("heading", { name: "Evidence register" }).waitFor();
+
+  const scientistAccessibility = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    scientistAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "Scientist Lab should have no WCAG 2.1 AA axe violations",
+  );
+
+  const [markdownDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export report Markdown" }).click(),
+  ]);
+  assert.match(markdownDownload.suggestedFilename(), /sample-scientist-report\.md$/);
+
+  const [jsonDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export report JSON" }).click(),
+  ]);
+  assert.match(jsonDownload.suggestedFilename(), /sample-scientist-report\.json$/);
+
+  const [councilDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export council audit JSON" }).click(),
+  ]);
+  assert.match(councilDownload.suggestedFilename(), /sample-scientist-council-audit\.json$/);
+
+  const [bundleDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export reproducibility bundle" }).click(),
+  ]);
+  assert.match(bundleDownload.suggestedFilename(), /sample-reproducibility-bundle\.json$/);
+  const bundlePath = await bundleDownload.path();
+  assert.ok(bundlePath, "reproducibility bundle should be saved by the browser download handler");
+  const reproducibilityBundle = JSON.parse(await readFile(bundlePath, "utf8"));
+  assert.equal(reproducibilityBundle.schemaVersion, "darkfinmo.reproducibility.v1");
+  assert.equal(reproducibilityBundle.integrity.rawDatasetIncluded, false);
+  assert.equal(reproducibilityBundle.integrity.predictionRowsIncluded, false);
+  assert.equal("rows" in reproducibilityBundle.dataset, false);
+  assert.equal(reproducibilityBundle.dataset.rowCount, 40);
+  assert.ok(/^[a-f0-9]{64}$/.test(reproducibilityBundle.dataset.fingerprint));
+  assert.ok(/^[a-f0-9]{64}$/.test(reproducibilityBundle.integrity.bundleFingerprint));
+  assert.ok(reproducibilityBundle.provenance.entities.some((entity) => entity.type === "ScientistCouncilRun"));
+  assert.ok(reproducibilityBundle.experiments.every((item) => !("predictions" in item)));
+
+  await page.route("**/api/v1/research/scholarly**", async (route) => {
+    const url = new URL(route.request().url());
+    assert.equal(url.searchParams.get("q"), "time-series forecasting under concept drift");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        query: "time-series forecasting under concept drift",
+        status: "ok",
+        provider: "Crossref",
+        apiKeyRequired: false,
+        resultCount: 1,
+        retrievedAt: "2026-11-11T10:00:00.000Z",
+        cache: { hit: false, ageSeconds: 0 },
+        limitations: ["Metadata only."],
+        results: [{
+          id: "doi:10.1234/concept-drift.2026",
+          title: "A benchmark for concept drift in time series",
+          authors: ["A. Researcher", "B. Statistician"],
+          publicationDate: "2026-02-10",
+          publicationYear: 2026,
+          publicationDatePrecision: "day",
+          journal: "Methods in Data Science",
+          publisher: "Example Press",
+          type: "journal-article",
+          doi: "10.1234/concept-drift.2026",
+          doiUrl: "https://doi.org/10.1234/concept-drift.2026",
+          articleUrl: "https://publisher.example/articles/concept-drift",
+          citedByCount: 3,
+          provider: "Crossref",
+          retrievedAt: "2026-11-11T10:00:00.000Z"
+        }]
+      })
+    });
+  });
+
+  await page.getByRole("button", { name: "Research Desk" }).click();
+  await page.locator("#page-research").waitFor({ state: "visible" });
+  await page.getByLabel("Scholarly topic, method, author or DOI").fill("time-series forecasting under concept drift");
+  await page.getByRole("button", { name: "Search scholarly works" }).click();
+  await page.getByRole("heading", { name: "A benchmark for concept drift in time series" }).waitFor();
+  assert.equal(await page.getByText("2026-02-10", { exact: true }).count(), 1);
+  assert.equal(await page.getByRole("link", { name: "DOI: 10.1234/concept-drift.2026" }).getAttribute("href"), "https://doi.org/10.1234/concept-drift.2026");
+  assert.equal(await page.locator("#researchForm").count(), 1, "legacy Google search fallback should remain available");
+
+  const researchAccessibility = await new AxeBuilder({ page })
+    .include(".research-desk-v1")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    researchAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "Research Desk should have no WCAG 2.1 AA axe violations",
+  );
+
+  const [researchDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export JSON" }).click(),
+  ]);
+  assert.match(researchDownload.suggestedFilename(), /darkfinmo-research-results\.json$/);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
+
+  assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
+  assert.equal(modelHostRequests.length, 0, "the model registry must not download or contact the model host automatically");
+  assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
+  console.log("Data Studio, ML Workbench and Scientist Lab browser/accessibility checks passed.");
+} finally {
+  await context.close();
+  await browser.close();
+}

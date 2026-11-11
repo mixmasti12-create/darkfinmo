@@ -3,11 +3,14 @@ import { spawn } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
+import { createScholarlyResearchService } from './scholarly-research.mjs';
+import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
+import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_BODY_BYTES = 16 * 1024;
@@ -68,21 +71,71 @@ export function createDarkFinmoServer(options = {}) {
   const marketData = options.marketData || createMarketDataService(options.marketDataOptions);
   const equityData = options.equityData || createEquityDataService(options.equityDataOptions);
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
+  const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
+  const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
   const sourceBackupToken = options.sourceBackupToken ?? (process.env.DARKFINMO_SOURCE_BACKUP_TOKEN || '');
   return nodeCreateServer(async (req, res) => {
     const requestUrl = new URL(req.url || '/', 'http://localhost');
     const path = requestUrl.pathname;
     try {
+      if (req.method === 'GET' && path.startsWith('/assets/')) {
+        const assetName = path.slice('/assets/'.length);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(assetName) || assetName.includes('..')) {
+          sendJson(res, 404, { error: 'not_found', message: 'Asset not found.' });
+          return;
+        }
+        let asset;
+        try {
+          asset = await readFile(join(HERE, 'dist', 'assets', assetName));
+        } catch (error) {
+          if (error && error.code === 'ENOENT') {
+            sendJson(res, 404, { error: 'not_found', message: 'Asset not found.' });
+            return;
+          }
+          throw error;
+        }
+        const contentType = ({
+          '.js': 'text/javascript; charset=utf-8',
+          '.mjs': 'text/javascript; charset=utf-8',
+          '.css': 'text/css; charset=utf-8',
+          '.svg': 'image/svg+xml',
+          '.png': 'image/png',
+          '.jpg': 'image/jpeg',
+          '.jpeg': 'image/jpeg',
+          '.webp': 'image/webp',
+          '.woff': 'font/woff',
+          '.woff2': 'font/woff2',
+          '.ttf': 'font/ttf',
+          '.otf': 'font/otf'
+        })[extname(assetName).toLowerCase()] || 'application/octet-stream';
+        res.writeHead(200, {
+          ...SECURITY_HEADERS,
+          'Content-Type': contentType,
+          'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
+        });
+        res.end(asset);
+        return;
+      }
       if (req.method === 'GET' && path === '/') {
-        const html = (await readFile(htmlPath)).toString('utf8');
+        let html;
+        if (!options.htmlPath) {
+          try {
+            html = (await readFile(join(HERE, 'dist', 'index.html'))).toString('utf8');
+          } catch (error) {
+            if (!error || error.code !== 'ENOENT') throw error;
+            html = (await readFile(join(HERE, 'legacy-index.html'))).toString('utf8');
+          }
+        } else {
+          html = (await readFile(htmlPath)).toString('utf8');
+        }
         const moduleTag = '<script type="module" src="/mobile-nav.mjs"></script>';
-        const enhancedHtml = /<\/body>/i.test(html)
+        const enhancedHtml = html.includes(moduleTag) ? html : /<\/body>/i.test(html)
           ? html.replace(/<\/body>/i, moduleTag + '\n</body>')
           : html + moduleTag;
         res.writeHead(200, {
           ...SECURITY_HEADERS,
           'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+          'Content-Security-Policy': buildContentSecurityPolicy()
         });
         res.end(enhancedHtml);
         return;
@@ -206,6 +259,36 @@ export function createDarkFinmoServer(options = {}) {
         }
         return;
       }
+      if (req.method === 'GET' && path === '/api/v1/research/scholarly/status') {
+        sendJson(res, 200, scholarlyResearch.status());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/scholarly') {
+        const query = requestUrl.searchParams.get('q') || '';
+        const rows = requestUrl.searchParams.get('rows') || undefined;
+        try {
+          sendJson(res, 200, await scholarlyResearch.search(query, { rows }));
+        } catch (error) {
+          const known = new Set([
+            'invalid_query', 'invalid_result_limit', 'research_busy',
+            'research_rate_limited', 'research_provider_rate_limited',
+            'research_provider_timeout', 'research_provider_unavailable',
+            'research_provider_invalid_response'
+          ]);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 503, {
+              error: error.code,
+              message: String(error.message || 'Scholarly search is unavailable.').slice(0, 220),
+              provider: 'Crossref',
+              apiKeyRequired: false,
+              fallbackAvailable: true
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
       if (req.method === 'GET' && path === '/api/v1/equities/sources') {
         sendJson(res, 200, equityData.getSources());
         return;
@@ -223,6 +306,32 @@ export function createDarkFinmoServer(options = {}) {
               message: String(error.message || 'Equity daily history unavailable.').slice(0, 220),
               provider: 'Alpha Vantage',
               forecastGenerated: false
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/market/history-sources') {
+        sendJson(res, 200, marketHistory.getSources());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/market/history-summary') {
+        const symbol = requestUrl.searchParams.get('symbol') || '';
+        try {
+          sendJson(res, 200, await marketHistory.getSummary(symbol));
+        } catch (error) {
+          const known = new Set(['invalid_symbol', 'unsupported_symbol', 'provider_disabled', 'provider_timeout', 'provider_unavailable', 'provider_rate_limited', 'invalid_upstream_json', 'invalid_upstream_payload', 'insufficient_history', 'future_upstream_timestamp', 'upstream_payload_too_large']);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 503, {
+              error: error.code,
+              message: String(error.message || 'Free historical summary is unavailable.').slice(0, 220),
+              provider: 'Market History',
+              dataMode: 'historical_hourly_derived_summary',
+              rawSeriesIncluded: false,
+              forecastGenerated: false,
+              fallbackAvailable: true
             });
             return;
           }
