@@ -8,6 +8,7 @@ import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
+import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 
@@ -70,6 +71,7 @@ export function createDarkFinmoServer(options = {}) {
   const marketData = options.marketData || createMarketDataService(options.marketDataOptions);
   const equityData = options.equityData || createEquityDataService(options.equityDataOptions);
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
+  const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
   const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
   const sourceBackupToken = options.sourceBackupToken ?? (process.env.DARKFINMO_SOURCE_BACKUP_TOKEN || '');
   return nodeCreateServer(async (req, res) => {
@@ -248,6 +250,36 @@ export function createDarkFinmoServer(options = {}) {
             sendJson(res, Number(error.statusCode) || 503, {
               error: error.code,
               message: String(error.message || 'Free web search is unavailable.').slice(0, 220),
+              apiKeyRequired: false,
+              fallbackAvailable: true
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/scholarly/status') {
+        sendJson(res, 200, scholarlyResearch.status());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/scholarly') {
+        const query = requestUrl.searchParams.get('q') || '';
+        const rows = requestUrl.searchParams.get('rows') || undefined;
+        try {
+          sendJson(res, 200, await scholarlyResearch.search(query, { rows }));
+        } catch (error) {
+          const known = new Set([
+            'invalid_query', 'invalid_result_limit', 'research_busy',
+            'research_rate_limited', 'research_provider_rate_limited',
+            'research_provider_timeout', 'research_provider_unavailable',
+            'research_provider_invalid_response'
+          ]);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 503, {
+              error: error.code,
+              message: String(error.message || 'Scholarly search is unavailable.').slice(0, 220),
+              provider: 'Crossref',
               apiKeyRequired: false,
               fallbackAvailable: true
             });
