@@ -2,12 +2,14 @@
 
 ## Scope
 
-The account workspace adds explicit cloud saves for Data Studio datasets and ML Workbench experiment summaries, plus saved Research Desk source metadata.
+The account workspace adds explicit cloud saves for Data Studio datasets and ML Workbench experiment summaries, saved Research Desk source metadata, and an account-owned watchlist.
 
 - Dataset saves include the parsed table values and analysis output. They happen only after the user presses **Save current dataset to account**.
 - A workspace record is limited to 800 KB in the browser and 1 MiB at the database constraint.
 - Experiment saves contain metrics, baseline comparisons, split/configuration metadata and aggregate diagnostics. They do not include raw CSV rows, per-row predictions or forecast interval prediction traces.
 - Research Desk saves HTTPS source URL, title and compact Crossref metadata into the existing `research_evidence` table. Its database default and constraint keep the evidence status `user_supplied_unverified`.
+- Portfolio Studio can load, add and remove symbols in the existing `user_watchlist_items` table. The browser-local list remains separate, and no prices or orders are stored by this watchlist UI.
+- Signing out clears account-only records from the visible React panels without discarding the current browser-local dataset.
 - None of these operations is automatic. Data Studio and ML Workbench continue to analyze in the browser when a user is not signed in.
 
 ## Database
@@ -38,7 +40,7 @@ Before enabling account saves in a release:
 1. Apply migration 0003 only to the isolated validation branch.
 2. Confirm `workspace_records` RLS is enabled, three owner policies exist, and the user ID default resolves through `public.current_user_id()`.
 3. Sign up/sign in with test account A, save a small dataset, experiment summary and research source, reload, and read each back.
-4. Sign in as test account B and prove the three records from A are not returned or mutable.
+4. Sign in as test account B and prove the dataset and experiment records from A and the saved research/watchlist entries are not returned or mutable.
 5. Verify dataset save over 800 KB is refused client-side and by the database, and experiment saves contain no per-row prediction arrays.
 6. Verify sign-out removes access to account data while local CSV analysis remains usable without a login.
 

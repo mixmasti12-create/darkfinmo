@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { listResearchEvidence, saveResearchEvidence, type ResearchEvidenceRecord } from "./workspace-store";
 import "./research-desk.css";
 
@@ -67,6 +67,17 @@ export function ResearchDesk() {
   const [savedBusy, setSavedBusy] = useState(false);
   const [savingUrl, setSavingUrl] = useState("");
   const activeRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const clearAccountData = () => {
+      setSavedSources([]);
+      setSavedBusy(false);
+      setSavingUrl("");
+      setSavedMessage("Signed out. Sign in again to load your saved research sources.");
+    };
+    document.addEventListener("darkfinmo:account-signed-out", clearAccountData);
+    return () => document.removeEventListener("darkfinmo:account-signed-out", clearAccountData);
+  }, []);
 
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

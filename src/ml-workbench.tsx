@@ -59,6 +59,16 @@ export function MLWorkbench() {
   datasetRef.current = dataset;
 
   useEffect(() => {
+    const clearAccountData = () => {
+      setSavedExperiments([]);
+      setWorkspaceBusy(false);
+      setWorkspaceMessage("Signed out. Sign in again to load your saved experiments.");
+    };
+    document.addEventListener("darkfinmo:account-signed-out", clearAccountData);
+    return () => document.removeEventListener("darkfinmo:account-signed-out", clearAccountData);
+  }, []);
+
+  useEffect(() => {
     const worker = new Worker(new URL("./ml-workbench.worker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
     worker.onmessage = (event: MessageEvent<MlWorkerResponse>) => {

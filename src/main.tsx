@@ -5,6 +5,7 @@ import { GlobalSearchFields } from "./global-search";
 import { ThemeToggleLabel } from "./theme-toggle-label";
 import { Navigation } from "./navigation";
 import { AccountPanel } from "./account-panel";
+import { AccountWatchlist } from "./account-watchlist";
 import { DataStudio } from "./data-studio";
 import { MLWorkbench } from "./ml-workbench";
 import { ScientistLab } from "./scientist-lab";
@@ -58,5 +59,10 @@ const researchDeskHost = document.querySelector<HTMLElement>("#researchDeskMount
 if (!researchDeskHost) throw new Error("DarkFinmo Research Desk mount point #researchDeskMount is missing.");
 const researchDeskRoot = createRoot(researchDeskHost);
 flushSync(() => researchDeskRoot.render(<ResearchDesk />));
+
+const accountWatchlistHost = document.querySelector<HTMLElement>("#accountWatchlistMount");
+if (!accountWatchlistHost) throw new Error("DarkFinmo account watchlist mount point is missing.");
+const accountWatchlistRoot = createRoot(accountWatchlistHost);
+flushSync(() => accountWatchlistRoot.render(<AccountWatchlist />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));

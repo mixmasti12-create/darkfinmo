@@ -59,6 +59,14 @@ try {
   ]);
   assert.match(summaryDownload.suggestedFilename(), /sample-summary\.csv$/);
 
+  await page.getByRole("button", { name: "Portfolio Studio" }).click();
+  await page.locator("#page-portfolio").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Private account watchlist" }).waitFor();
+  assert.equal(await page.locator("#accountWatchlistMount .account-watchlist-form").count(), 1);
+  assert.equal(await page.getByRole("button", { name: "Load account list" }).count(), 1);
+
+
+
   await page.getByRole("button", { name: "ML Workbench" }).click();
   await page.locator("#page-ml-workbench").waitFor({ state: "visible" });
   await page.getByLabel("Task").selectOption("regression");

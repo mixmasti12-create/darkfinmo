@@ -27,6 +27,7 @@ export function AccountPanel() {
         if (!result.error && result.data?.session && result.data?.user) {
           const current = result.data.user as AuthUser;
           setUser(current);
+          document.dispatchEvent(new Event("darkfinmo:account-signed-in"));
           await loadProfile(current, current.name ?? "");
         }
       } catch {
@@ -93,6 +94,7 @@ export function AccountPanel() {
       }
       const current = sessionResult.data.user as AuthUser;
       setUser(current);
+      document.dispatchEvent(new Event("darkfinmo:account-signed-in"));
       const profileOk = await loadProfile(current, displayName.trim());
       if (profileOk) setNotice(mode === "sign-up" ? "Account created and private profile saved." : "Signed in; private profile loaded.");
       setPassword("");
@@ -115,6 +117,7 @@ export function AccountPanel() {
       }
       setUser(null);
       setProfile(null);
+      document.dispatchEvent(new Event("darkfinmo:account-signed-out"));
       setPassword("");
       setNotice("Signed out. Account data remains stored privately in the database.");
     } catch {
