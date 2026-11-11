@@ -14,6 +14,8 @@ const baseMigration = await readFile(
   new URL("../db/migrations/0001_private_user_data.sql", import.meta.url),
   "utf8",
 );
+const dataStudio = await readFile(new URL("../src/data-studio.tsx", import.meta.url), "utf8");
+const mlWorkbench = await readFile(new URL("../src/ml-workbench.tsx", import.meta.url), "utf8");
 
 test("workspace records are account-owned and restricted to supported record types", () => {
   assert.match(migration, /record_type IN \('dataset', 'experiment'\)/);
@@ -41,5 +43,18 @@ test("saved research writes HTTPS source metadata to the existing protected evid
   assert.match(store, /url\.protocol !== "https:"/);
   assert.match(store, /\.from\("research_evidence"\)/);
   assert.match(baseMigration, /verification_status text NOT NULL DEFAULT 'user_supplied_unverified'/);
-  assert.doesNotMatch(store, /verification_status\\s*:/);
+  assert.doesNotMatch(store, /verification_status\s*:/);
+});
+
+test("datasets are saved only through a user-triggered action", () => {
+  assert.match(dataStudio, /saveWorkspaceRecord\("dataset", analysis\.fileName, analysis\)/);
+  assert.match(dataStudio, /Save current dataset to account/);
+  assert.match(dataStudio, /openSavedDataset\(record\)/);
+});
+
+test("experiment persistence stores metrics and omits row-level predictions", () => {
+  assert.match(mlWorkbench, /saveWorkspaceRecord\("experiment"/);
+  const summary = mlWorkbench.slice(mlWorkbench.indexOf("function summarizeResult"), mlWorkbench.indexOf("function summaryLabel"));
+  assert.doesNotMatch(summary, /predictions\s*:/);
+  assert.doesNotMatch(summary, /intervalPredictions\s*:/);
 });
