@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { runScientistCouncil } from "./scientist-orchestrator";
+import { createReproducibilityBundle } from "./reproducibility-bundle";
 import type { ScientistCouncilRun } from "./scientist-orchestrator";
 import { clearLocalModelCache, inspectLocalModelCache } from "./local-model-cache";
 import type { LocalModelCacheStatus } from "./local-model-cache";
@@ -52,6 +53,9 @@ export function ScientistLab() {
   const [runtimeCapabilities, setRuntimeCapabilities] = useState<LocalAiCapabilities | null>(null);
   const [runtimeChecking, setRuntimeChecking] = useState(false);
   const [runtimeCheckError, setRuntimeCheckError] = useState("");
+  const [bundleBusy, setBundleBusy] = useState(false);
+  const [bundleStatus, setBundleStatus] = useState("");
+  const [bundleError, setBundleError] = useState("");
   const [modelCache, setModelCache] = useState<LocalModelCacheStatus | null>(null);
   const [modelCacheBusy, setModelCacheBusy] = useState(false);
   const [modelCacheMessage, setModelCacheMessage] = useState("");
@@ -151,6 +155,25 @@ export function ScientistLab() {
     if (!councilRun || !dataset) return;
     downloadText(safeName(dataset.fileName) + "-scientist-council-audit.json", JSON.stringify(councilRun, null, 2), "application/json;charset=utf-8");
   }
+
+  async function exportReproducibilityBundle() {
+    if (!dataset || bundleBusy) return;
+    setBundleBusy(true);
+    setBundleError("");
+    setBundleStatus("");
+    try {
+      const bundle = await createReproducibilityBundle(dataset, experiments, councilRun);
+      downloadText(safeName(dataset.fileName) + "-reproducibility-bundle.json", JSON.stringify(bundle, null, 2), "application/json;charset=utf-8");
+      setBundleStatus(bundle.integrity.datasetFingerprint
+        ? "Bundle exported with dataset and bundle SHA-256 fingerprints."
+        : "Bundle exported, but dataset fingerprinting was unavailable or skipped. Check the integrity section.");
+    } catch (caught) {
+      setBundleError(caught instanceof Error ? caught.message : "The reproducibility bundle could not be created.");
+    } finally {
+      setBundleBusy(false);
+    }
+  }
+
 
 
   return (
@@ -319,7 +342,12 @@ export function ScientistLab() {
                   </div>
                   <div className="scientist-actions">
                     <button className="btn" type="button" onClick={exportCouncilAudit}>Export council audit JSON</button>
-                    <span className="tiny muted">Review-ready means evidence links passed; it does not certify scientific truth or replication.</span>
+                    <button className="btn primary" type="button" onClick={() => void exportReproducibilityBundle()} disabled={bundleBusy}>
+                      {bundleBusy ? "Preparing bundle…" : "Export reproducibility bundle"}
+                    </button>
+                    <span className="tiny muted">Includes dataset fingerprint, aggregate analysis, experiment metadata and council provenance; raw rows and per-row predictions are excluded.</span>
+                    {bundleStatus ? <span className="tiny muted" role="status" aria-live="polite">{bundleStatus}</span> : null}
+                    {bundleError ? <span className="scientist-warning" role="alert">{bundleError}</span> : null}
                   </div>
                 </section>
               ) : null}
