@@ -1,6 +1,6 @@
 # DarkFinmo Render Blueprint.
-# These names intentionally match existing Render services; review service matching
-# in Render before the first Blueprint sync to avoid creating duplicate services.
+# Both services build the same verified GitHub main branch.
+# Keep automatic deploys disabled for the controlled first cutover.
 # Existing environment variables/secrets are intentionally not declared here.
 
 services:
@@ -9,10 +9,10 @@ services:
     runtime: node
     plan: free
     region: singapore
-    repo: https://gitlab.com/darkfinmo/darkfinmo
+    repo: https://github.com/mixmasti12-create/darkfinmo.git
     branch: main
-    autoDeployTrigger: commit
-    buildCommand: npm test
+    autoDeployTrigger: off
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built
     startCommand: npm start
     numInstances: 1
     healthCheckPath: /api/health
@@ -22,10 +22,10 @@ services:
     runtime: node
     plan: free
     region: singapore
-    repo: https://gitlab.com/darkfinmo/darkfinmo
+    repo: https://github.com/mixmasti12-create/darkfinmo.git
     branch: main
-    autoDeployTrigger: commit
-    buildCommand: npm test
+    autoDeployTrigger: off
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built
     startCommand: npm start
     numInstances: 1
     healthCheckPath: /api/health
