@@ -26,7 +26,8 @@ function firstGroupColumnIndex(dataset: AnalysisResult, excludedIndex: number) {
     column.index !== excludedIndex &&
     column.type !== "empty" &&
     column.type !== "mixed" &&
-    categoryValues(dataset, column.index).length >= 2,
+    column.uniqueCount >= 2 &&
+    column.uniqueCount <= 12,
   )?.index ?? -1;
 }
 
@@ -49,7 +50,8 @@ export function StatisticalInferenceLab({ dataset }: StatisticalInferenceLabProp
       column.index !== measureIndex &&
       column.type !== "empty" &&
       column.type !== "mixed" &&
-      categoryValues(dataset, column.index).length >= 2,
+      column.uniqueCount >= 2 &&
+      column.uniqueCount <= 12,
     ),
     [dataset, measureIndex],
   );
