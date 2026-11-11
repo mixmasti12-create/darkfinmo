@@ -40,7 +40,17 @@ function summarizeExperiment(record) {
           mae: item.metrics.mae,
           rmse: item.metrics.rmse,
           mase: item.metrics.mase,
-        }))
+        })),
+        ...(Array.isArray(method.intervalMetrics) ? method.intervalMetrics.map((item) => ({
+          method: method.name,
+          scope: "90% empirical interval, horizon " + item.horizon,
+          calibrationCount: item.calibrationCount,
+          intervalCount: item.intervalCount,
+          empiricalCoverage: item.empiricalCoverage,
+          averageWidth: item.averageWidth,
+          averageIntervalScore: item.averageIntervalScore,
+          status: item.status,
+        })) : [])
       ]),
       baselineMetrics: null,
       beatsBaseline: null,
