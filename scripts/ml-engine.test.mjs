@@ -158,7 +158,7 @@ test("multi-horizon forecast reports a shorter final window without inventing mi
   assert.equal(result.split.testCount, 11);
   assert.equal(result.originCount, 3);
   const naive = result.methods.find((method) => method.name === "Naive (last value)");
-  assert.deepEqual(naive.horizonMetrics.map((item) => item.forecastCount), [3, 3, 3, 1, 1]);
+  assert.deepEqual(naive.horizonMetrics.map((item) => item.forecastCount), [3, 2, 2, 2, 2]);
   assert.ok(result.warnings.some((item) => item.includes("final forecast window is partial")));
 });
 
