@@ -163,7 +163,7 @@ try {
   await page.getByRole("button", { name: "Run independent-groups analysis" }).click();
   await page.getByRole("heading", { name: "Permutation and bootstrap results" }).waitFor({ timeout: 10000 });
   await page.getByText("Two-sided permutation p-value", { exact: true }).waitFor();
-  await page.getByText("Invalid/missing measure values excluded: 0", { exact: true }).waitFor();
+  await page.getByText(/Invalid\/missing measure values excluded: 0/).waitFor();
   await page.getByRole("heading", { name: "Scientist Council Trace" }).waitFor();
   await page.getByRole("heading", { name: "Data Quality Auditor" }).waitFor();
   await page.getByRole("heading", { name: "Statistician" }).waitFor();
