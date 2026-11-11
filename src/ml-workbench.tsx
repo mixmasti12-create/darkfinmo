@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getActiveDataset, subscribeToDatasetSession } from "./dataset-session";
 import { setLatestExperiment } from "./experiment-session";
+import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from "./workspace-store";
 import { ML_LIMITS } from "./ml-engine.js";
 import type { AnalysisResult } from "./data-studio.types";
 import type { ExperimentRecord, MlMode, MlOptions, MlResult, MlWorkerResponse, SplitMethod } from "./ml-workbench.types";
@@ -22,6 +23,16 @@ function downloadJson(fileName: string, value: unknown) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+type SavedExperimentPayload = {
+  runAt: string;
+  sourceFile: string;
+  rowCount: number;
+  columnCount: number;
+  task: string;
+  summary: string;
+  resultSummary: Record<string, unknown>;
+};
+
 function safeName(value: string) {
   return value.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "dataset";
 }
@@ -39,6 +50,9 @@ export function MLWorkbench() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Import a dataset in Data Studio to begin.");
+  const [savedExperiments, setSavedExperiments] = useState<WorkspaceRecord<SavedExperimentPayload>[]>([]);
+  const [workspaceBusy, setWorkspaceBusy] = useState(false);
+  const [workspaceMessage, setWorkspaceMessage] = useState("");
   const workerRef = useRef<Worker | null>(null);
   const requestIdRef = useRef(0);
   const datasetRef = useRef<AnalysisResult | null>(dataset);
@@ -189,6 +203,91 @@ export function MLWorkbench() {
     worker.postMessage({ id: requestIdRef.current, dataset: dataset.dataset, options });
   }
 
+  function summarizeResult(value: MlResult): Record<string, unknown> {
+    if (value.task === "regression") {
+      return {
+        task: value.task, model: value.model, baseline: value.baseline,
+        metrics: value.metrics, baselineMetrics: value.baselineMetrics,
+        beatsBaseline: value.beatsBaseline, split: value.split,
+        preprocessing: value.preprocessing, warnings: value.warnings, config: value.config,
+        evaluatedRows: value.predictions.length
+      };
+    }
+    if (value.task === "classification") {
+      return {
+        task: value.task, model: value.model, baseline: value.baseline,
+        classes: value.classes, metrics: value.metrics, baselineMetrics: value.baselineMetrics,
+        beatsBaseline: value.beatsBaseline, split: value.split,
+        preprocessing: value.preprocessing, confusionMatrix: value.confusionMatrix,
+        warnings: value.warnings, config: value.config,
+        evaluatedRows: value.predictions.length
+      };
+    }
+    return {
+      task: value.task,
+      methods: value.methods.map((method) => ({
+        name: method.name, metrics: method.metrics, horizonMetrics: method.horizonMetrics,
+        intervalMetrics: method.intervalMetrics
+      })),
+      bestByMae: value.bestByMae, bestByMaeByHorizon: value.bestByMaeByHorizon,
+      forecastHorizon: value.forecastHorizon, originCount: value.originCount,
+      split: value.split, warnings: value.warnings, config: value.config
+    };
+  }
+
+  function summaryLabel(value: MlResult) {
+    if (value.task === "regression") {
+      return "MAE " + metric(value.metrics.mae) + " · RMSE " + metric(value.metrics.rmse)
+        + " · " + (value.beatsBaseline ? "beat baseline" : "did not beat baseline");
+    }
+    if (value.task === "classification") {
+      return "Accuracy " + metric(value.metrics.accuracy * 100, 1) + "% · Macro-F1 "
+        + metric(value.metrics.macroF1);
+    }
+    return "Best holdout method: " + value.bestByMae + " · " + value.originCount + " rolling origin(s)";
+  }
+
+  async function saveExperimentToAccount() {
+    if (!dataset || !result || workspaceBusy) return;
+    setWorkspaceBusy(true);
+    setWorkspaceMessage("Saving experiment metrics to your private account…");
+    try {
+      const payload: SavedExperimentPayload = {
+        runAt: runAt || new Date().toISOString(),
+        sourceFile: dataset.fileName,
+        rowCount: dataset.dataset.rowCount,
+        columnCount: dataset.dataset.columnCount,
+        task: result.task,
+        summary: summaryLabel(result),
+        resultSummary: summarizeResult(result)
+      };
+      const saved = await saveWorkspaceRecord("experiment", dataset.fileName + " · " + result.task, payload);
+      setSavedExperiments((current) => [saved, ...current.filter((item) => item.id !== saved.id)].slice(0, 20));
+      setWorkspaceMessage("Experiment summary saved. Raw CSV rows and per-row predictions were not uploaded.");
+    } catch (caught) {
+      setWorkspaceMessage(caught instanceof Error ? caught.message : "The experiment summary could not be saved.");
+    } finally {
+      setWorkspaceBusy(false);
+    }
+  }
+
+  async function loadSavedExperiments() {
+    if (workspaceBusy) return;
+    setWorkspaceBusy(true);
+    setWorkspaceMessage("Loading saved experiment history…");
+    try {
+      const records = await listWorkspaceRecords<SavedExperimentPayload>("experiment", 20);
+      setSavedExperiments(records);
+      setWorkspaceMessage(records.length
+        ? "Loaded " + records.length + " saved experiment summary record(s)."
+        : "No saved experiments were found for this account.");
+    } catch (caught) {
+      setWorkspaceMessage(caught instanceof Error ? caught.message : "Saved experiment history could not be loaded.");
+    } finally {
+      setWorkspaceBusy(false);
+    }
+  }
+
   function exportExperiment() {
     if (!dataset || !result) return;
     const record: ExperimentRecord = {
@@ -214,8 +313,27 @@ export function MLWorkbench() {
       </div>
 
       <div className="ml-privacy" role="note">
-        <strong>Local and evidence-first:</strong> the dataset and model run stay in browser memory. No training API or server persistence is used. A candidate that fails to beat its baseline is not presented as a useful model.
+        <strong>Local and evidence-first:</strong> dataset processing and model evaluation remain in this browser. Saving an experiment uploads only its metrics, configuration and aggregate diagnostics; raw CSV rows and per-row predictions are excluded.
       </div>
+
+      <section className="card ml-saved-history" aria-labelledby="ml-saved-history-title">
+        <div className="cardhead">
+          <div><h2 id="ml-saved-history-title">Saved experiment history</h2><p className="tiny muted">Private account summaries; no original dataset rows or individual predictions.</p></div>
+          <button className="btn small" type="button" onClick={() => void loadSavedExperiments()} disabled={workspaceBusy}>
+            {workspaceBusy ? "Working…" : "Load account history"}
+          </button>
+        </div>
+        {workspaceMessage ? <p className="ml-status" role="status" aria-live="polite">{workspaceMessage}</p> : null}
+        {savedExperiments.length ? (
+          <div className="ml-saved-list">
+            {savedExperiments.map((record) => (
+              <article className="ml-saved-item" key={record.id}>
+                <div><strong>{record.title}</strong><span className="tiny muted">{record.payload.task} · {record.payload.sourceFile} · {new Date(record.created_at).toLocaleString()}</span><p>{record.payload.summary}</p></div>
+              </article>
+            ))}
+          </div>
+        ) : <p className="tiny muted">Load account history to see experiments saved on this or another device.</p>}
+      </section>
 
       {!dataset ? (
         <section className="card ml-empty">
@@ -438,7 +556,13 @@ export function MLWorkbench() {
                 )}
 
                 {result.warnings.length ? <div className="ml-warning-list"><strong>Interpretation limits</strong><ul>{result.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul></div> : null}
-                <div className="ml-export"><button className="btn" type="button" onClick={exportExperiment}>Export experiment JSON</button><span className="tiny muted">Includes configuration, metrics and predictions; excludes raw dataset rows.</span></div>
+                <div className="ml-export">
+                  <button className="btn" type="button" onClick={exportExperiment}>Export experiment JSON</button>
+                  <button className="btn primary" type="button" onClick={() => void saveExperimentToAccount()} disabled={workspaceBusy}>
+                    {workspaceBusy ? "Saving…" : "Save summary to account"}
+                  </button>
+                  <span className="tiny muted">Account saves contain metrics/configuration only; JSON export can include per-row predictions.</span>
+                </div>
               </section>
             </>
           ) : null}
