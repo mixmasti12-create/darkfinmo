@@ -362,7 +362,7 @@
 .scientist-council-status-review-ready {
   color: var(--mint);
 }
-.scientist-council-status-evidence-blocked {
+.scientist-council-status-blocked {
   color: var(--red);
 }
 .scientist-council-status-needs-review,
