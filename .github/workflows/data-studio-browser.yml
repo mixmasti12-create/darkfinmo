@@ -6,6 +6,7 @@ on:
       - feat/phase3-data-studio-v1
       - feat/phase4-ml-workbench
       - feat/phase5-scientist-lab
+      - feat/phase6-research-desk
     paths:
       - "src/**"
       - "index.html"
