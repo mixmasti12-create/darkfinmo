@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 
 type PageId =
+  | "data-studio"
+  | "ml-workbench"
+  | "scientist-lab"
   | "overview"
   | "analysis"
   | "markets"
@@ -13,7 +16,10 @@ type PageId =
   | "settings";
 
 const PAGE_LABELS: Record<PageId, string> = {
-  overview: "Command Center",
+  "data-studio": "Data Studio",
+  "ml-workbench": "ML Workbench",
+  "scientist-lab": "Scientist Lab",
+  overview: "Finance Overview",
   analysis: "One-Click Analysis",
   markets: "Market Explorer",
   council: "Agent Council",
@@ -26,7 +32,7 @@ const PAGE_LABELS: Record<PageId, string> = {
 };
 
 export function BreadcrumbTitle() {
-  const [activePage, setActivePage] = useState<PageId>("overview");
+  const [activePage, setActivePage] = useState<PageId>("data-studio");
 
   useEffect(() => {
     const onPageChanged = (event: Event) => {
