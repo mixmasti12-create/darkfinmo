@@ -127,7 +127,7 @@ function hex(buffer: ArrayBuffer): string {
 
 async function sha256(
   value: string,
-  cryptoProvider: ReproducibilityCrypto | undefined
+  cryptoProvider: ReproducibilityCrypto | null | undefined
 ): Promise<string | null> {
   if (!cryptoProvider?.subtle) return null;
   try {
