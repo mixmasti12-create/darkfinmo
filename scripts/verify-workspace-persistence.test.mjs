@@ -94,3 +94,11 @@ test("sign-out clears account-only records from every workspace panel", () => {
   assert.match(researchDesk, /setSavedSources\(\[\]\)/);
   assert.match(accountWatchlist, /setItems\(\[\]\)/);
 });
+
+
+test("account panel reconciles the Neon session when a tab regains focus or visibility", () => {
+  assert.match(accountPanel, /addEventListener\("focus", reconcileSession\)/);
+  assert.match(accountPanel, /addEventListener\("visibilitychange", reconcileSession\)/);
+  assert.match(accountPanel, /userRef\.current/);
+  assert.match(accountPanel, /darkfinmo:account-signed-out/);
+});
