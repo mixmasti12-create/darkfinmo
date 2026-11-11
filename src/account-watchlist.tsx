@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   addAccountWatchlistItem,
   listAccountWatchlist,
@@ -13,6 +13,17 @@ export function AccountWatchlist() {
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    const clearAccountData = () => {
+      setItems([]);
+      setLoaded(false);
+      setBusy(false);
+      setMessage("Signed out. Sign in again to load your account watchlist.");
+    };
+    document.addEventListener("darkfinmo:account-signed-out", clearAccountData);
+    return () => document.removeEventListener("darkfinmo:account-signed-out", clearAccountData);
+  }, []);
 
   async function loadItems() {
     if (busy) return;
@@ -44,10 +55,9 @@ export function AccountWatchlist() {
     setMessage("Adding " + candidate + " to your private account watchlist…");
     try {
       const record = await addAccountWatchlistItem(candidate);
-      setItems((current) => [record, ...current].slice(0, 50));
+      if (loaded) setItems((current) => [record, ...current.filter((item) => item.symbol !== record.symbol)].slice(0, 50));
       setSymbol("");
-      setLoaded(true);
-      setMessage(candidate + " added to your account watchlist.");
+      setMessage(candidate + " added to your account watchlist." + (loaded ? "" : " Load the account list to display all saved symbols."));
     } catch (caught) {
       setMessage(caught instanceof Error ? caught.message : "The item could not be added.");
     } finally {
