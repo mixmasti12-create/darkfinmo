@@ -11,6 +11,7 @@ on:
       - feat/phase7b-model-registry
       - feat/phase8-scientist-council
       - feat/phase9-reproducibility-bundles
+      - feat/phase10-multi-horizon-backtesting
     paths:
       - "src/**"
       - "index.html"
