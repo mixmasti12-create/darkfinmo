@@ -543,8 +543,118 @@ export function runForecast(dataset, options) {
     { name: "Moving average (last 5)", key: "movingAverage" },
     { name: "Drift (linear trend)", key: "drift" },
   ];
+
+  // Phase 11: form descriptive historical residual ranges using only forecasts
+  // whose outcomes were already inside the initial training period. Calibration
+  // origins advance one row; their scores are time-dependent, so this is not
+  // exchangeable split conformal prediction and carries no formal coverage guarantee.
+  const nominalIntervalCoverage = 0.9;
+  const minimumCalibrationSamples = 20;
+  const tailProbability = (1 - nominalIntervalCoverage) / 2;
+  const calibrationResiduals = new Map();
+
+  for (const definition of methodDefinitions) {
+    const byHorizon = new Map();
+    for (const horizon of horizonValues) {
+      const residuals = [];
+      for (let originIndex = ML_LIMITS.minTrainRows; originIndex + horizon <= splitAt; originIndex += 1) {
+        const history = series.slice(0, originIndex).map((item) => item.value);
+        if (!history.length) continue;
+        const last = history[history.length - 1];
+        const movingAverage = mean(history.slice(-5));
+        const driftPerStep = history.length > 1
+          ? (last - history[0]) / (history.length - 1)
+          : 0;
+        const prediction = definition.key === "naive"
+          ? last
+          : definition.key === "movingAverage"
+            ? movingAverage
+            : last + driftPerStep * horizon;
+        const target = series[originIndex + horizon - 1];
+        residuals.push(target.value - prediction);
+      }
+      byHorizon.set(horizon, residuals);
+    }
+    calibrationResiduals.set(definition.key, byHorizon);
+  }
+
+  function empiricalQuantile(values, probability) {
+    if (!values.length) return null;
+    const sorted = [...values].sort((left, right) => left - right);
+    const position = (sorted.length - 1) * probability;
+    const lowerIndex = Math.floor(position);
+    const upperIndex = Math.ceil(position);
+    if (lowerIndex === upperIndex) return sorted[lowerIndex];
+    const weight = position - lowerIndex;
+    return sorted[lowerIndex] * (1 - weight) + sorted[upperIndex] * weight;
+  }
+
+  function intervalScore(lower, upper, value, alpha) {
+    const width = upper - lower;
+    if (value < lower) return width + (2 / alpha) * (lower - value);
+    if (value > upper) return width + (2 / alpha) * (value - upper);
+    return width;
+  }
+
   const methods = methodDefinitions.map((definition) => {
     const values = predictions.map((item) => item[definition.key]);
+    const methodCalibration = calibrationResiduals.get(definition.key);
+    const intervalPredictions = [];
+    const intervalMetrics = horizonValues.map((horizon) => {
+      const residuals = methodCalibration.get(horizon) ?? [];
+      const evaluationRows = predictions.filter((item) => item.horizon === horizon);
+      if (residuals.length < minimumCalibrationSamples) {
+        return {
+          horizon,
+          calibrationCount: residuals.length,
+          forecastCount: evaluationRows.length,
+          intervalCount: 0,
+          coveredCount: null,
+          empiricalCoverage: null,
+          averageWidth: null,
+          averageIntervalScore: null,
+          status: "insufficient-calibration",
+        };
+      }
+
+      const lowerResidual = empiricalQuantile(residuals, tailProbability);
+      const upperResidual = empiricalQuantile(residuals, 1 - tailProbability);
+      const rows = evaluationRows.map((item) => {
+        const point = item[definition.key];
+        const lower = point + lowerResidual;
+        const upper = point + upperResidual;
+        const covered = item.actual >= lower && item.actual <= upper;
+        const width = upper - lower;
+        const score = intervalScore(lower, upper, item.actual, 1 - nominalIntervalCoverage);
+        const interval = {
+          rowIndex: item.rowIndex,
+          originRowIndex: item.originRowIndex,
+          horizon: item.horizon,
+          actual: item.actual,
+          lower,
+          upper,
+          covered,
+          width,
+          intervalScore: score,
+          calibrationCount: residuals.length,
+        };
+        intervalPredictions.push(interval);
+        return interval;
+      });
+      const coveredCount = rows.filter((item) => item.covered).length;
+      return {
+        horizon,
+        calibrationCount: residuals.length,
+        forecastCount: evaluationRows.length,
+        intervalCount: rows.length,
+        coveredCount,
+        empiricalCoverage: rows.length ? coveredCount / rows.length : null,
+        averageWidth: rows.length ? mean(rows.map((item) => item.width)) : null,
+        averageIntervalScore: rows.length ? mean(rows.map((item) => item.intervalScore)) : null,
+        status: "available",
+      };
+    });
+
     return {
       name: definition.name,
       metrics: forecastMetrics(actual, values, scale),
@@ -559,6 +669,8 @@ export function runForecast(dataset, options) {
         };
       }),
       predictions,
+      intervalMetrics,
+      intervalPredictions,
     };
   });
   const bestByMae = [...methods].sort((left, right) => left.metrics.mae - right.metrics.mae)[0].name;
@@ -596,6 +708,18 @@ export function runForecast(dataset, options) {
   if (forecastHorizon > 1) {
     warnings.push("This multi-step evaluation does not update predictions with actual values inside a window. Errors can grow with horizon; use the per-horizon metrics rather than the pooled score alone.");
   }
+  warnings.push("Historical residual ranges target 90% empirical coverage using training-only rolling-origin residuals. Time dependence means these are descriptive intervals, not conformal intervals or a formal coverage guarantee.");
+  const insufficientIntervalHorizons = horizonValues.filter((horizon) =>
+    methodDefinitions.every((definition) =>
+      (calibrationResiduals.get(definition.key)?.get(horizon)?.length ?? 0) < minimumCalibrationSamples
+    )
+  );
+  if (insufficientIntervalHorizons.length) {
+    warnings.push("No 90% historical residual interval is shown for horizon(s) " + insufficientIntervalHorizons.join(", ") + " because fewer than " + minimumCalibrationSamples + " training-only calibration residuals were available.");
+  }
+  if (predictions.length < 20) {
+    warnings.push("Empirical interval coverage is based on fewer than 20 holdout forecast(s); treat the observed coverage frequency as highly uncertain.");
+  }
 
   return {
     task: "forecast",
@@ -603,6 +727,9 @@ export function runForecast(dataset, options) {
     bestByMae,
     bestByMaeByHorizon,
     forecastHorizon,
+    nominalIntervalCoverage,
+    minimumIntervalCalibrationSamples: minimumCalibrationSamples,
+    intervalCalibrationMethod: "training-only rolling-origin empirical residual quantiles",
     originCount,
     split: {
       method: "rolling-origin-fixed-horizon",
