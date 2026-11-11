@@ -47,8 +47,8 @@ jobs:
         run: npm run test:built
 
   persist-migration-lockfile:
-    name: Commit initial lockfile on migration branch
-    if: github.event_name == 'push' && github.ref == 'refs/heads/feat/phase1-react-vite-nav-shell'
+    name: Persist reproducible dependency lockfile on approved feature branches
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/feat/phase1-react-vite-nav-shell' || github.ref == 'refs/heads/feat/phase7b-local-model-manager')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -64,7 +64,7 @@ jobs:
           package-manager-cache: false
       - name: Generate exact lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-      - name: Commit lockfile to this feature branch only
+      - name: Commit lockfile to this explicitly allowed feature branch only
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
