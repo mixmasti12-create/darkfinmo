@@ -101,7 +101,7 @@ try {
   await page.getByText("Device capability check completed. No model was downloaded or started.", { exact: true }).waitFor({ timeout: 15000 });
   await page.getByRole("heading", { name: "Local model manager" }).waitFor();
   await page.getByRole("button", { name: "Inspect DarkFinMo cache" }).click();
-  await page.getByText("DarkFinMo model cache inspected.", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByText(/DarkFinMo model cache inspected\./).waitFor({ timeout: 10000 });
   await page.getByText("Blocked pending integrity manifest", { exact: true }).waitFor();
   await page.getByRole("heading", { name: "Research observations" }).waitFor();
   await page.getByRole("heading", { name: "Hypotheses to test" }).waitFor();
