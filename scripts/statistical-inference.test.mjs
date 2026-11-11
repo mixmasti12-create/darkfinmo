@@ -15,7 +15,7 @@ test("two-group inference is deterministic for identical data and seed", () => {
   assert.equal(first.resamples, 999);
 });
 
-test("strongly separated groups produce a positive difference and interval above zero", () => {
+test("strongly separated groups produce a negative difference and interval below zero", () => {
   const result = performTwoGroupInference(
     [1, 2, 3, 4, 5, 6, 7, 8],
     [20, 21, 22, 23, 24, 25, 26, 27],
