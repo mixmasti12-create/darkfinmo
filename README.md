@@ -1,21 +1,20 @@
-# DarkFinmo website foundation
+# DarkFinMo — AI Scientist & Data Intelligence Workspace
 
 ## Run
-Requirements: Node.js 22.12 or newer. For the legacy app, run `npm test`, then `npm start`. The backend remains Node built-ins only; the React/Vite toolchain is used for the incremental frontend migration.
 
-## Incremental frontend migration
+Requirements: Node.js 22.12 or newer.
 
-The React + TypeScript + Vite work is isolated on the draft branch `feat/phase1-react-vite-nav-shell`; it is not merged or deployed. It migrates the navigation shell first and keeps the existing page workflows, APIs, permission gates, and demo/forecast abstention logic in place.
+- `npm ci` — install the exact locked dependencies.
+- `npm run dev` — start the Node API and Vite development server; open `http://127.0.0.1:5173`.
+- `npm run typecheck`, `npm test`, `npm run build` and `npm run test:built` — validate source, unit/integration behaviour, production assets and the built Node server.
+- `npm start` — start the Node server after the production build has completed.
 
-On that branch, install the pinned dependencies with `npm ci`. Start the backend plus Vite dev server with `npm run dev`, then open `http://127.0.0.1:5173`. The dev server forwards same-origin `/api` requests to the Node backend on port 3000.
+## Application status
 
-Validation commands:
-- `npm run typecheck` — strict TypeScript check for the migrated source.
-- `npm test` — existing unit/integration checks plus app smoke checks.
-- `npm run build` — produce the versioned client in `dist/`.
-- `npm run test:built` — launch the Node server and verify it serves the compiled bundle, legacy modules, and health API.
+The GitHub `main` branch now contains the merged Phase 1–11 application work (merge commit `23940e7c28c7d7408159f65f80cf7b952a642a4f`, 2026-11-11). The React + TypeScript + Vite modules are mounted into the existing application shell and include navigation, account UI, Data Studio, ML Workbench, Scientist Lab and Research Desk. This is an integrated codebase, but it is not yet a production-ready autonomous scientist or financial trading system.
 
-The Node server serves `dist/index.html` when a build exists and retains `legacy-index.html` as fallback if no compiled bundle is present. The production Render build command has **not** been changed; upgrade the isolated validation service first only after the exact service settings can be safely updated and verified.
+The Node server serves `dist/index.html` when a production build exists and falls back to `legacy-index.html` when the build output is missing. Deployments must therefore run the full build command; running only `npm test` can leave the website serving the legacy/demo shell.
+
 
 ## API
 
@@ -65,12 +64,25 @@ The safe next step is an adapter for a provider/source whose documented terms pe
 
 ## Deployment and verification
 
-Dedicated private source repository: https://gitlab.com/darkfinmo/darkfinmo (branch `main`). It contains only DarkFinmo app files, tests, and docs. The free Render validation service is live at https://darkfinmo-isolated-validation.onrender.com from the isolated repository and has recorded 66/66 tests plus smoke-check success. A protected source archive is available from that service; `DARKFINMO_SOURCE_BACKUP_TOKEN` is configured as a Render environment secret and is not committed. The established preview at https://darkfinmo-preview.onrender.com has been switched to the dedicated repository: Render confirms `https://gitlab.com/darkfinmo/darkfinmo`, branch `main`, blank root directory, build `npm test`, and start `npm start`. The code build recorded 66/66 tests plus smoke-check success. Render settings now show `/api/health` configured for the established preview, and the settings-only deployment is live. The separate validation service at https://darkfinmo-isolated-validation.onrender.com still has no HTTP health-check path configured. Direct public HTTP inspection from this checking environment is unavailable; this does not establish that the service is down, but the JSON response has not been independently observed here. For any recreated service, use repository root, build `npm test`, start `npm start`, and `/api/health` as the health-check path. Keep DarkFinmo separate from FinPilot AI production and DarkLight.
+Source of truth: private GitHub repository https://github.com/mixmasti12-create/darkfinmo, branch `main`. The Phase 1–11 merge commit is `23940e7c28c7d7408159f65f80cf7b952a642a4f`. GitHub Actions run [43060355622](https://github.com/mixmasti12-create/darkfinmo/actions/runs/43060355622) passed typecheck, tests, production build and built-server/API smoke checks on that exact commit.
 
-**Current automated test/build gate — Render:** both DarkFinmo Render services watch the private GitLab repository's `main` branch, and both run `npm test` as the build command before deploying a commit. On the latest verified commit, both builds reported 66 tests passed, 0 failed, and `DarkFinmo smoke checks passed`. Render documents that when a build command fails, the deploy fails and the prior successful service continues running: https://render.com/docs/deploys . This provides an automated main-branch build/test gate at no extra cost without linking a new CI account. It is **not** a separate pull-request check or branch-protection status. GitLab-hosted CI was failing immediately before jobs started; its old pipeline records are historical failures, not successful tests. The unused CircleCI scaffold was removed because enabling it required a one-time third-party authorization that has not been performed. Do not claim a standalone CI service is active.
+### Render state observed 2026-11-11
 
+- `darkfinmo-preview` — https://darkfinmo-preview.onrender.com; currently configured to the old GitLab repository and `feat/phase1-react-vite-nav-shell`; automatic deploys are off. Its latest recorded live source commit is `4c31f0d4ec83124c99c2919c501c95a2a006708d` (2026-11-08).
+- `darkfinmo-react-validation` — https://darkfinmo-react-validation.onrender.com; also points to the old GitLab repository and Phase 1 feature branch; automatic deploys are off. Its latest recorded live source commit is `af87339fbd06c1a20772ec49e3e243d4db77691c` (2026-11-08).
+- `darkfinmo-isolated-validation` — https://darkfinmo-isolated-validation.onrender.com; points to the old GitLab repository on `main`, but its build command is only `npm test` and its latest recorded live source commit is from 2026-10-17.
 
-FinPilot AI production remains attached to its own original GitHub repository and `main`; no DarkFinmo source is deployed to it.
+None of these recorded live deployments matches the current GitHub `main` merge commit. Treat these URLs as old previews/validation instances, not as the Phase 1–11 production release.
+
+### Prepared GitHub cutover configuration
+
+`render.yaml` is the canonical multi-service Blueprint for the preview and isolated validation services. `render-preview-react.yaml` is an alternative single-service Blueprint only for use when the preview is not managed by the root Blueprint. **Do not sync both Blueprints against the same Render service**; Render recommends managing each resource with at most one Blueprint. Both now specify the private GitHub repository, branch `main`, the full typecheck/test/build/built-server validation command, `/api/health` health checks, free Singapore instances, and automatic deploys disabled for the first cutover. The changes are prepared in a GitHub pull request; they do not change Render service settings by themselves.
+
+Before syncing this blueprint, Render must be authorized to clone the private GitHub repository. Review the exact Render plan and ensure it adopts the existing preview service rather than creating an unintended duplicate. Do not approve any plan that changes pricing, secrets, databases, or unrelated services. After an approved sync, deploy manually and verify that Render reports the exact GitHub `main` commit, the health response reports that same commit, and the built React assets and API smoke tests pass. Keep the previous validation service available as rollback until acceptance is complete.
+
+No Neon migrations, authentication activation, provider permission flags, model downloads, workers, real trades, or paper trades are enabled by this deployment configuration. Market-data rights and the real forecasting/authentication/persistence release gates remain separate work.
+
+FinPilot AI production remains attached to its own original GitHub repository and `main`; no DarkFinMo source is deployed to it.
 
 ## Browser CSV import
 
