@@ -146,6 +146,7 @@ export function PairedStatisticalInferenceLab({ dataset }: PairedStatisticalInfe
                 <div><span>Mean after</span><strong>{formatNumber(result.meanAfter)}</strong><small>{dataset.dataset.headers[afterIndex]}</small></div>
                 <div><span>Mean change</span><strong>{formatNumber(result.meanChange)}</strong><small>After minus before</small></div>
                 <div><span>Median change</span><strong>{formatNumber(result.medianChange)}</strong><small>After minus before</small></div>
+                <div><span>Standardized mean change (dᶻ)</span><strong>{result.standardizedMeanChange === null ? "Not defined" : formatNumber(result.standardizedMeanChange)}</strong><small>Mean change / SD of paired changes</small></div>
                 <div><span>Sign-flip permutation p-value</span><strong>{formatPValue(result.pValue)}</strong><small>{result.permutationMode === "exact" ? "Exact enumeration" : "Seeded Monte Carlo estimate"}</small></div>
               </div>
               <div className="paired-inference-interval">
