@@ -159,7 +159,7 @@ try {
   await page.getByLabel("Group column").selectOption("3");
   await page.getByLabel("Group A").selectOption("low");
   await page.getByLabel("Group B").selectOption("high");
-  await page.getByLabel("Resamples", { exact: true }).selectOption("999");
+  await page.locator(".inference-lab").getByLabel("Resamples").selectOption("999");
   await page.getByRole("button", { name: "Run independent-groups analysis" }).click();
   await page.getByRole("heading", { name: "Permutation and bootstrap results" }).waitFor({ timeout: 10000 });
   await page.getByText("Two-sided permutation p-value", { exact: true }).waitFor();
