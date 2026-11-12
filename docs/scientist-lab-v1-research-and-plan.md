@@ -72,3 +72,15 @@ It must never present a hypothesis as a finding, correlation as causation, a hol
 ## Completion criteria
 
 Scientist Lab v1 is complete when all unit, typecheck, build, built-server, browser and accessibility checks pass; its report can be generated from a dataset and ML run without re-uploading; exports contain provenance but no raw data; and the feature remains local-first. Production preview/deployment is a separate release gate.
+
+
+## Additive statistical inference tools
+
+The Scientist Lab now separates two designs that must not be mixed:
+
+- **Independent groups:** a pooled two-sided permutation test for the mean difference and a percentile bootstrap interval. Use only when observations are independent and exchangeable between groups under the null.
+- **Paired before/after:** each row is one matched unit. A sign-flip permutation test swaps the before/after labels within each pair; all (2^n) patterns are enumerated for up to 16 pairs, and a seeded Monte Carlo approximation is used above that limit. The paired bootstrap resamples whole within-row differences, not the two columns independently.
+
+The paired tool requires at least five complete pairs, caps analysis at 2,500 pairs, excludes rows with incomplete/non-finite values, and reports the number excluded. It warns that row alignment must represent real matched units, exchangeability is required for the test, before/after differences do not establish causality, and repeated testing across many column pairs raises multiplicity concerns. The displayed bootstrap interval uses the percentile method and is not guaranteed to be reliable for very small or highly skewed samples.
+
+Research basis for the paired design and its exact/Monte Carlo boundary: SciPy's paired permutation mode explains that observations are swapped within their matching pairs and that exact enumeration is feasible only for small (2^n) spaces. Its bootstrap guide distinguishes percentile intervals from BCa/basic alternatives: https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.permutation_test.html and https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.bootstrap.html.
