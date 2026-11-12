@@ -1,5 +1,6 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 import { StatisticalInferenceLab } from "./statistical-inference-lab";
+import { PairedStatisticalInferenceLab } from "./paired-statistical-inference-lab";
 import { runScientistCouncil } from "./scientist-orchestrator";
 import { createReproducibilityBundle, verifyReproducibilityBundle } from "./reproducibility-bundle";
 import type { BundleVerificationResult } from "./reproducibility-bundle";
@@ -312,6 +313,7 @@ export function ScientistLab() {
           </section>
 
           <StatisticalInferenceLab dataset={dataset} />
+          <PairedStatisticalInferenceLab dataset={dataset} />
 
           {report ? (
             <>

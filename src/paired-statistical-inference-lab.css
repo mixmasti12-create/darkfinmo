@@ -1,0 +1,134 @@
+.paired-inference-lab {
+  display: grid;
+  gap: 14px;
+}
+.paired-inference-disclosure {
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.paired-inference-disclosure strong {
+  color: var(--text);
+}
+.paired-inference-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.paired-inference-controls label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 650;
+}
+.paired-inference-controls select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel, #fff);
+  color: var(--text);
+  font: inherit;
+}
+.paired-inference-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.paired-inference-error {
+  margin: 0;
+  color: var(--red);
+  font-size: 12px;
+}
+.paired-inference-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.paired-inference-results {
+  display: grid;
+  gap: 12px;
+}
+.paired-inference-results-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.paired-inference-results-head h3 {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+}
+.paired-inference-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.paired-inference-metrics > div {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.paired-inference-metrics span,
+.paired-inference-metrics small {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.paired-inference-metrics strong {
+  color: var(--text);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.paired-inference-interval {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.paired-inference-interval strong {
+  color: var(--text);
+  font-size: 12px;
+}
+.paired-inference-interval span {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 900px) {
+  .paired-inference-controls,
+  .paired-inference-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 460px) {
+  .paired-inference-controls,
+  .paired-inference-metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paired-inference-results-head {
+    display: grid;
+  }
+}
