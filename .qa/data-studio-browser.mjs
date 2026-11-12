@@ -164,6 +164,14 @@ try {
   await page.getByRole("heading", { name: "Permutation and bootstrap results" }).waitFor({ timeout: 10000 });
   await page.getByText("Two-sided permutation p-value", { exact: true }).waitFor();
   await page.getByText(/Invalid\/missing measure values excluded: 0/).waitFor();
+  await page.getByLabel("Before measurement").selectOption("1");
+  await page.getByLabel("After measurement").selectOption("2");
+  await page.getByLabel("Bootstrap resamples").selectOption("999");
+  await page.getByRole("button", { name: "Run paired measurements analysis" }).click();
+  await page.getByRole("heading", { name: "Paired-measurement results" }).waitFor({ timeout: 10000 });
+  await page.getByText("Matched pairs", { exact: true }).waitFor();
+  await page.getByText("Sign-flip permutation p-value", { exact: true }).waitFor();
+  await page.getByText(/Incomplete\/invalid rows excluded: 0/).waitFor();
   await page.getByRole("heading", { name: "Scientist Council Trace" }).waitFor();
   await page.getByRole("heading", { name: "Data Quality Auditor" }).waitFor();
   await page.getByRole("heading", { name: "Statistician" }).waitFor();
