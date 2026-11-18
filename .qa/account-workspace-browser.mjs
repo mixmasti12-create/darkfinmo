@@ -299,6 +299,9 @@ try {
 
   const page = await context.newPage();
   page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.text().includes("[darkfinmo-auth-e2e-debug]")) authDebugMessages.push(message.text());
+  });
   const browserTraffic = [];
   page.on("request", (request) => {
     if (request.url().includes("darkfinmo.test")) {
@@ -344,6 +347,7 @@ try {
       unexpectedDataRequests,
       tokenProblems,
       browserTraffic,
+      authDebugMessages,
       pageErrors,
     };
     throw new Error("Mocked sign-up did not reach a confirmed account/profile state: " + JSON.stringify(diagnostic));

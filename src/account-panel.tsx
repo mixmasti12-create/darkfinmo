@@ -135,7 +135,13 @@ export function AccountPanel() {
       const profileOk = await loadProfile(current, displayName.trim());
       if (profileOk) setNotice(mode === "sign-up" ? "Account created and private profile saved." : "Signed in; private profile loaded.");
       setPassword("");
-    } catch {
+    } catch (caught) {
+      if (import.meta.env.VITE_DARKFINMO_AUTH_E2E_DEBUG === "true") {
+        console.error(
+          "[darkfinmo-auth-e2e-debug]",
+          caught instanceof Error ? caught.stack || caught.message : String(caught),
+        );
+      }
       setError("The authentication service could not be reached. No demo account was assumed.");
     } finally {
       setBusy(false);
