@@ -20,6 +20,7 @@ const unexpectedDataRequests = [];
 const tokenProblems = [];
 const pageErrors = [];
 const authDebugMessages = [];
+const unexpectedExternalRequests = [];
 
 function corsHeaders(request) {
   const requestHeaders = request.headers();
@@ -295,8 +296,23 @@ try {
   const context = await browser.newContext({
     viewport: { width: 1280, height: 900 },
   });
-  await context.route(authHost + "/**", handleAuth);
-  await context.route(dataHost + "/**", handleDataApi);
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === new URL(authHost).hostname) {
+      await handleAuth(route);
+      return;
+    }
+    if (url.hostname === new URL(dataHost).hostname) {
+      await handleDataApi(route);
+      return;
+    }
+    if (url.origin === appOrigin) {
+      await route.continue();
+      return;
+    }
+    unexpectedExternalRequests.push(url.origin + url.pathname);
+    await route.abort("blockedbyclient");
+  });
 
   const page = await context.newPage();
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -305,17 +321,17 @@ try {
   });
   const browserTraffic = [];
   page.on("request", (request) => {
-    if (request.url().includes("darkfinmo.test")) {
+    if (new URL(request.url()).origin !== appOrigin) {
       browserTraffic.push({ kind: "request", method: request.method(), url: request.url() });
     }
   });
   page.on("response", (response) => {
-    if (response.url().includes("darkfinmo.test")) {
+    if (new URL(response.url()).origin !== appOrigin) {
       browserTraffic.push({ kind: "response", status: response.status(), url: response.url() });
     }
   });
   page.on("requestfailed", (request) => {
-    if (request.url().includes("darkfinmo.test")) {
+    if (new URL(request.url()).origin !== appOrigin) {
       browserTraffic.push({ kind: "requestfailed", error: request.failure()?.errorText, url: request.url() });
     }
   });
@@ -348,6 +364,7 @@ try {
       unexpectedDataRequests,
       tokenProblems,
       browserTraffic,
+      unexpectedExternalRequests,
       authDebugMessages,
       pageErrors,
     };
