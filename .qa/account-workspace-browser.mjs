@@ -19,6 +19,7 @@ const unexpectedAuthRequests = [];
 const unexpectedDataRequests = [];
 const tokenProblems = [];
 const pageErrors = [];
+const authDebugMessages = [];
 
 function corsHeaders(request) {
   const requestHeaders = request.headers();
