@@ -379,7 +379,7 @@ try {
   await page.locator(".account-watchlist-form input").fill("nifty 50");
   await page.getByRole("button", { name: "Add to account", exact: true }).click();
   await page.getByText("NIFTY 50 added to your account watchlist.", { exact: true }).waitFor();
-  await page.getByText("NIFTY 50", { exact: true }).waitFor();
+  await page.getByLabel("Private account watchlist").getByText("NIFTY 50", { exact: true }).waitFor();
 
   // Sign-out must clear the client view and invalidate the mock session.
   await page.locator("#accountPopover").getByRole("button", { name: "Sign out", exact: true }).click();
@@ -409,7 +409,7 @@ try {
   await page.getByRole("button", { name: "Portfolio Studio", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
-  await page.getByText("NIFTY 50", { exact: true }).waitFor();
+  await page.getByLabel("Private account watchlist").getByText("NIFTY 50", { exact: true }).waitFor();
   await page.locator(".account-watchlist-list").getByRole("button", { name: "Remove NIFTY 50", exact: true }).click();
   await page.getByText("NIFTY 50 removed from your account watchlist.", { exact: true }).waitFor();
   assert.equal((watchlists.get("test-user-1") || []).length, 0, "the remove action should update account A's saved list");
