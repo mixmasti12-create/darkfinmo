@@ -22,9 +22,9 @@ concurrency:
 
 jobs:
   browser:
-    name: Local data science browser and accessibility checks
+    name: Local data science and authenticated workspace browser checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -44,7 +44,7 @@ jobs:
       - name: Install Chromium
         run: .qa/node_modules/.bin/playwright install chromium
 
-      - name: Build production client
+      - name: Build production client without account endpoints
         run: npm run build
 
       - name: Start built application
@@ -62,3 +62,41 @@ jobs:
 
       - name: Test local analysis, reporting, AI runtime readiness and accessibility
         run: node .qa/data-studio-browser.mjs
+
+      - name: Stop the no-auth browser target
+        if: always()
+        run: |
+          if [ -f /tmp/darkfinmo-data-studio.pid ]; then
+            kill "$(cat /tmp/darkfinmo-data-studio.pid)" 2>/dev/null || true
+          fi
+
+      - name: Build client with disposable mock Auth and Data API URLs
+        run: |
+          VITE_NEON_AUTH_URL=https://auth.darkfinmo.test/validation/auth \
+          VITE_NEON_DATA_API_URL=https://data.darkfinmo.test/validation/rest/v1 \
+          npm run build
+
+      - name: Start mock-auth browser target
+        run: |
+          PORT=4174 npm start > /tmp/darkfinmo-auth-workspace.log 2>&1 &
+          echo $! > /tmp/darkfinmo-auth-workspace.pid
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4174/api/health > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/darkfinmo-auth-workspace.log
+          exit 1
+
+      - name: Test sign-up, sign-in, persistence, sign-out and account isolation
+        run: node .qa/account-workspace-browser.mjs
+        env:
+          DARKFINMO_AUTH_E2E_URL: http://127.0.0.1:4174
+
+      - name: Stop mock-auth browser target
+        if: always()
+        run: |
+          if [ -f /tmp/darkfinmo-auth-workspace.pid ]; then
+            kill "$(cat /tmp/darkfinmo-auth-workspace.pid)" 2>/dev/null || true
+          fi
