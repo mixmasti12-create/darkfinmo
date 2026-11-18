@@ -1,6 +1,6 @@
 # Authenticated workspace browser validation
 
-The browser suite in `.qa/account-workspace-browser.mjs` exercises DarkFinMo's existing account UI and private watchlist against a disposable in-memory mock service. The browser build receives only `*.darkfinmo.test` URLs, and Playwright intercepts those hosts before any network request can leave the runner.
+The browser suite in `.qa/account-workspace-browser.mjs` exercises DarkFinMo's existing account UI and private watchlist against a disposable in-memory mock service. The test-only build points Auth and Data API at same-origin paths (`/mock-auth` and `/mock-rest/v1`); Playwright intercepts them before the local server receives them. All other external requests are blocked.
 
 ## Covered by the mock browser suite
 
@@ -12,7 +12,7 @@ The browser suite in `.qa/account-workspace-browser.mjs` exercises DarkFinMo's e
 - Two mock users with distinct bearer tokens and isolated profile/watchlist stores.
 - Rejection of private Data API requests that do not carry the active mock user's token.
 
-The mock returns user-scoped rows only after validating the request's mock bearer token. The test never uses production credentials, a real email address, a real Neon Auth URL, a Neon database, or the Render deployment.
+The mock returns user-scoped rows only after validating the request's mock bearer token. The test never uses production credentials, a real email address, a real Neon Auth URL, a Neon database, or the Render deployment. The synthetic `example.test` email identities and passwords exist only in the in-memory test process.
 
 ## What this does not prove
 

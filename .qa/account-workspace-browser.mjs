@@ -4,8 +4,8 @@ import { chromium } from "playwright";
 
 const appUrl = process.env.DARKFINMO_AUTH_E2E_URL || "http://127.0.0.1:4174";
 const appOrigin = new URL(appUrl).origin;
-const authHost = "https://auth.darkfinmo.test";
-const dataHost = "https://data.darkfinmo.test";
+const authPath = "/mock-auth";
+const dataApiPath = "/mock-rest/v1";
 
 const users = new Map();
 const profiles = new Map();
@@ -298,11 +298,11 @@ try {
   });
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname === new URL(authHost).hostname) {
+    if (url.origin === appOrigin && (url.pathname === authPath || url.pathname.startsWith(authPath + "/"))) {
       await handleAuth(route);
       return;
     }
-    if (url.hostname === new URL(dataHost).hostname) {
+    if (url.origin === appOrigin && url.pathname.startsWith(dataApiPath + "/")) {
       await handleDataApi(route);
       return;
     }

@@ -72,8 +72,8 @@ jobs:
 
       - name: Build client with disposable mock Auth and Data API URLs
         run: |
-          VITE_NEON_AUTH_URL=https://auth.darkfinmo.test/validation/auth \
-          VITE_NEON_DATA_API_URL=https://data.darkfinmo.test/validation/rest/v1 \
+          VITE_NEON_AUTH_URL=http://127.0.0.1:4174/mock-auth \
+          VITE_NEON_DATA_API_URL=http://127.0.0.1:4174/mock-rest/v1 \
           VITE_DARKFINMO_AUTH_E2E_DEBUG=true \
           npm run build
 
