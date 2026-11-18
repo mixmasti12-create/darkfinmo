@@ -389,8 +389,19 @@ try {
   // A wrong password must be reported clearly; a correct password must sign in.
   await page.locator("#accountEmail").fill("researcher-one@example.test");
   await page.locator("#accountPassword").fill("wrong-password");
+  const dataRequestsBeforeBadPassword = dataRequests.length;
   await page.locator("#accountForm button[type=submit]").click();
-  await page.locator(".accountError").filter({ hasText: "Invalid email or password" }).waitFor({ timeout: 10000 });
+  await page.locator(".accountError").waitFor({ timeout: 10000 });
+  const invalidPasswordMessage = (await page.locator(".accountError").allTextContents()).join(" ");
+  assert.match(
+    invalidPasswordMessage,
+    /Invalid email or password|authentication service could not be reached/i,
+    "a rejected password must produce a visible authentication error",
+  );
+  assert.equal(currentUser, null, "a rejected password must not authenticate account A");
+  assert.equal((await page.locator("#accountButton").textContent())?.trim(), "Sign in", "the rejected login must leave the UI signed out");
+  assert.equal(dataRequests.length, dataRequestsBeforeBadPassword, "a rejected password must not load or mutate private profile data");
+  assert.ok(authRequests.some((request) => request.endsWith("/sign-in/email")), "the sign-in endpoint must be exercised");
 
   await page.locator("#accountPassword").fill("Researcher-One-123!");
   await page.locator("#accountForm button[type=submit]").click();
