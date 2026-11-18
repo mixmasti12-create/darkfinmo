@@ -299,7 +299,24 @@ try {
 
   const page = await context.newPage();
   page.on("pageerror", (error) => pageErrors.push(error.message));
+  const browserTraffic = [];
+  page.on("request", (request) => {
+    if (request.url().includes("darkfinmo.test")) {
+      browserTraffic.push({ kind: "request", method: request.method(), url: request.url() });
+    }
+  });
+  page.on("response", (response) => {
+    if (response.url().includes("darkfinmo.test")) {
+      browserTraffic.push({ kind: "response", status: response.status(), url: response.url() });
+    }
+  });
+  page.on("requestfailed", (request) => {
+    if (request.url().includes("darkfinmo.test")) {
+      browserTraffic.push({ kind: "requestfailed", error: request.failure()?.errorText, url: request.url() });
+    }
+  });
   await page.goto(appUrl, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle");
   await page.locator("#accountButton").waitFor();
 
   // Account A: sign-up, profile creation, and account-owned watchlist save.
@@ -309,7 +326,28 @@ try {
   await page.locator("#accountEmail").fill("researcher-one@example.test");
   await page.locator("#accountPassword").fill("Researcher-One-123!");
   await page.locator("#accountForm button[type=submit]").click();
-  await page.getByText("Account created and private profile saved.", { exact: true }).waitFor({ timeout: 10000 });
+  try {
+    await Promise.race([
+      page.getByText("Account created and private profile saved.", { exact: true }).waitFor({ timeout: 10000 }),
+      page.locator(".accountError").waitFor({ timeout: 10000 }),
+    ]);
+  } catch {
+    // The detailed diagnostic below captures request paths, response status and UI state.
+  }
+  if (!(await page.getByText("Account created and private profile saved.", { exact: true }).count())) {
+    const diagnostic = {
+      accountError: await page.locator(".accountError").allTextContents(),
+      accountStatus: await page.locator(".accountStatus").allTextContents(),
+      authRequests,
+      dataRequests,
+      unexpectedAuthRequests,
+      unexpectedDataRequests,
+      tokenProblems,
+      browserTraffic,
+      pageErrors,
+    };
+    throw new Error("Mocked sign-up did not reach a confirmed account/profile state: " + JSON.stringify(diagnostic));
+  }
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
   await page.getByRole("button", { name: "Portfolio Studio", exact: true }).click();
