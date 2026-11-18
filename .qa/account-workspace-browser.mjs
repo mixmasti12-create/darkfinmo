@@ -71,7 +71,7 @@ function sessionFor(user) {
   const now = new Date();
   return {
     id: "session-" + user.id,
-    token: "mock-session-" + user.id,
+    token: "mock-jwt-" + user.id,
     userId: user.id,
     expiresAt: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
     createdAt: now.toISOString(),
@@ -142,7 +142,7 @@ async function handleAuth(route) {
     users.set(email, user);
     currentUser = user;
     await jsonReply(route, 200, {
-      token: "mock-session-" + user.id,
+      token: "mock-jwt-" + user.id,
       user: publicUser(user),
     }, {
       "set-cookie": "better-auth.session_token=mock-" + user.id + "; Path=/; Secure; HttpOnly; SameSite=None",
@@ -164,7 +164,7 @@ async function handleAuth(route) {
     }
     currentUser = user;
     await jsonReply(route, 200, {
-      token: "mock-session-" + user.id,
+      token: "mock-jwt-" + user.id,
       user: publicUser(user),
     }, {
       "set-cookie": "better-auth.session_token=mock-" + user.id + "; Path=/; Secure; HttpOnly; SameSite=None",
