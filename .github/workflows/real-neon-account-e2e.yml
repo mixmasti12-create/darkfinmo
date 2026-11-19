@@ -1,4 +1,4 @@
-name: Real Neon account and RLS browser validation
+name: Real Neon account, workspace persistence and RLS browser validation
 
 on:
   push:
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   real-neon:
-    name: Real Neon Auth, profile and two-user RLS smoke test
+    name: Real Neon Auth, workspace and two-user RLS acceptance
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -39,7 +39,7 @@ jobs:
       - name: Install Chromium
         run: .qa/node_modules/.bin/playwright install chromium
 
-      - name: Run real Neon browser validation against preview only
+      - name: Run real Neon account and workspace validation against preview only
         run: node .qa/real-neon-account-browser.mjs
         env:
           DARKFINMO_VALIDATION_URL: https://darkfinmo-preview.onrender.com/
