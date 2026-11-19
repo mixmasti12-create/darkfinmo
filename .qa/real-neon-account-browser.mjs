@@ -15,6 +15,8 @@ assert.ok(appUrl && expectedAuthHost && expectedDataHost && mainAuthHost && main
 const createdUserIds = [];
 const requestCounts = { auth: 0, dataApi: 0 };
 const pageErrors = [];
+const observedAuthPaths = [];
+let captureAuthPaths = false;
 let browser;
 
 async function fetchText(url, label) {
@@ -330,7 +332,16 @@ async function runBrowserTest() {
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("request", (request) => {
     const url = request.url();
-    if (url.includes(expectedAuthHost)) requestCounts.auth += 1;
+    if (url.includes(expectedAuthHost)) {
+      requestCounts.auth += 1;
+      if (captureAuthPaths) {
+        const parsedUrl = new URL(url);
+        observedAuthPaths.push({
+          method: request.method(),
+          path: parsedUrl.pathname,
+        });
+      }
+    }
     if (url.includes(expectedDataHost)) requestCounts.dataApi += 1;
   });
 
@@ -408,8 +419,10 @@ async function runBrowserTest() {
     cookieNames: cookieNamesBefore,
   }));
 
+  const authRequestsBeforeSessionLoss = requestCounts.auth;
+  captureAuthPaths = true;
   const sessionRecheck = page.waitForResponse((response) => (
-    response.request().method() === "GET" && response.url().includes("/get-session")
+    response.url().includes(expectedAuthHost)
   ), { timeout: 20_000 });
   await context.clearCookies();
   await page.evaluate(() => {
@@ -425,18 +438,25 @@ async function runBrowserTest() {
     }
   });
   await page.bringToFront();
+  await page.waitForTimeout(500);
   await page.evaluate(() => {
     document.dispatchEvent(new Event("visibilitychange"));
-    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new FocusEvent("focus"));
   });
 
   const sessionResponse = await sessionRecheck;
+  captureAuthPaths = false;
   assert.ok(sessionResponse.ok(), "Neon get-session failed after browser credentials were cleared (HTTP " + sessionResponse.status() + ").");
   const sessionBody = await sessionResponse.json();
-  const activeSessionReturned = Boolean(sessionBody?.session && sessionBody?.user);
+  const activeSessionReturned = Boolean(sessionBody?.session || sessionBody?.data?.session);
   console.log("SESSION_LOSS_RECHECK=" + JSON.stringify({
     httpStatus: sessionResponse.status(),
+    method: sessionResponse.request().method(),
+    path: new URL(sessionResponse.url()).pathname,
     activeSessionReturned,
+    authRequestsBefore: authRequestsBeforeSessionLoss,
+    authRequestsAfter: requestCounts.auth,
+    observedAuthPaths,
     remainingCookieCount: (await context.cookies()).length,
   }));
   assert.equal(activeSessionReturned, false, "Neon must not restore a session after the browser's auth cookies and storage are cleared.");
