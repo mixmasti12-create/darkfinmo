@@ -114,12 +114,24 @@ async function createAccount(page, user) {
   const signUpResponse = await signUpResponsePromise;
   assert.ok(signUpResponse.ok(), "Neon Auth rejected a synthetic sign-up (HTTP " + signUpResponse.status() + ").");
 
+  // Capture the user UUID from the Auth response before any follow-up write can fail.
+  const signUpBody = await signUpResponse.json().catch(() => null);
+  const signUpUserId = responseUserId(signUpBody);
+  if (signUpUserId && !createdUserIds.includes(signUpUserId)) {
+    createdUserIds.push(signUpUserId);
+  }
+
   const profileResponse = await profileResponsePromise;
-  assert.ok(profileResponse.ok(), "The authenticated profile insert was rejected (HTTP " + profileResponse.status() + ").");
+  if (!profileResponse.ok()) {
+    throw new Error("The authenticated profile insert was rejected (HTTP " + profileResponse.status() + ").");
+  }
   const profileBody = await profileResponse.json();
-  const userId = responseUserId(profileBody);
-  assert.ok(userId, "Could not capture the new synthetic account ID from its profile insert response.");
-  createdUserIds.push(userId);
+  const profileUserId = responseUserId(profileBody);
+  const userId = signUpUserId || profileUserId;
+  if (!userId) {
+    throw new Error("Could not capture the synthetic account ID from Auth or the profile insert response; manual cleanup may be required.");
+  }
+  if (!createdUserIds.includes(userId)) createdUserIds.push(userId);
 
   await page.getByText("Account created and private profile saved.", { exact: true }).waitFor({ timeout: 30_000 });
   await page.getByText("Private profile: " + user.name, { exact: true }).waitFor({ timeout: 15_000 });
