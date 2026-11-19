@@ -188,6 +188,138 @@ async function signIn(page, user) {
   await page.getByText("Private profile: " + user.name, { exact: true }).waitFor({ timeout: 15_000 });
 }
 
+
+async function ensureWorkspacePage(page, pageId) {
+  const section = page.locator("#page-" + pageId);
+  if (!(await section.isVisible().catch(() => false))) {
+    const navigationButton = page.locator('#sidebar button[data-page="' + pageId + '"]');
+    await navigationButton.waitFor({ state: "visible" });
+    await navigationButton.click();
+  }
+  await section.waitFor({ state: "visible" });
+}
+
+function responseRows(body) {
+  return Array.isArray(body) ? body : body ? [body] : [];
+}
+
+async function saveValidationDataset(page, runTag) {
+  const fileName = "darkfinmo-workspace-" + runTag + ".csv";
+  const rows = ["target,feature"];
+  for (let index = 0; index < 60; index += 1) {
+    const feature = 1 + ((index * 7) % 19);
+    const target = (2 + 1.75 * feature + 0.15 * index).toFixed(3);
+    rows.push(target + "," + feature);
+  }
+  await ensureWorkspacePage(page, "data-studio");
+  await page.locator("#ds-file").setInputFiles({
+    name: fileName,
+    mimeType: "text/csv",
+    buffer: Buffer.from(rows.join("\\n"), "utf8"),
+  });
+  await page.getByRole("button", { name: "Analyze dataset", exact: true }).click();
+  await page.getByText(
+    "Analysis complete. Your file was processed locally and was not uploaded.",
+    { exact: true },
+  ).waitFor({ timeout: 45_000 });
+
+  const writePromise = page.waitForResponse((response) => (
+    response.request().method() === "POST" && response.url().includes("/workspace_records")
+  ), { timeout: 30_000 });
+  await page.getByRole("button", { name: "Save current dataset to account", exact: true }).click();
+  const response = await writePromise;
+  assert.ok(response.ok(), "Dataset workspace insert rejected (HTTP " + response.status() + ").");
+  const records = responseRows(await response.json());
+  const saved = records[0];
+  assert.ok(saved, "The dataset insert returned no saved record.");
+  assert.equal(saved.record_type, "dataset");
+  assert.equal(saved.title, fileName);
+  assert.equal(saved.payload?.dataset?.rows?.length, 60, "The saved dataset must contain all 60 test rows.");
+  await page.getByText(
+    "Dataset saved to your account. Parsed rows are now stored in the private workspace.",
+    { exact: true },
+  ).waitFor({ timeout: 20_000 });
+  return fileName;
+}
+
+async function loadValidationDataset(page, fileName) {
+  await ensureWorkspacePage(page, "data-studio");
+  await page.getByRole("button", { name: "Load saved datasets", exact: true }).click();
+  const savedItem = page.locator(".ds-saved-item").filter({ hasText: fileName });
+  await savedItem.waitFor({ state: "visible", timeout: 30_000 });
+  await savedItem.getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByText(
+    "Saved dataset loaded. It is ready for charts and model experiments.",
+    { exact: true },
+  ).waitFor({ timeout: 20_000 });
+  await page.locator("#ds-preview-title").waitFor({ state: "visible" });
+}
+
+async function saveValidationExperiment(page, fileName) {
+  await ensureWorkspacePage(page, "ml-workbench");
+  await page.getByRole("button", { name: "Run model", exact: true }).click();
+  await page.getByText(
+    "Model evaluation completed locally. Review the baseline and warnings before interpreting the result.",
+    { exact: true },
+  ).waitFor({ timeout: 60_000 });
+
+  const writePromise = page.waitForResponse((response) => {
+    if (response.request().method() !== "POST" || !response.url().includes("/workspace_records")) return false;
+    try {
+      return response.request().postDataJSON()?.record_type === "experiment";
+    } catch {
+      return false;
+    }
+  }, { timeout: 30_000 });
+  await page.getByRole("button", { name: "Save summary to account", exact: true }).click();
+  const response = await writePromise;
+  assert.ok(response.ok(), "Experiment workspace insert rejected (HTTP " + response.status() + ").");
+  const records = responseRows(await response.json());
+  const saved = records[0];
+  assert.ok(saved, "The experiment insert returned no saved record.");
+  assert.equal(saved.record_type, "experiment");
+  assert.equal(saved.title, fileName + " · regression");
+  assert.ok(saved.payload?.resultSummary, "The saved experiment must contain aggregate result metrics.");
+  assert.ok(!Object.hasOwn(saved.payload.resultSummary, "predictions"), "The saved experiment must omit per-row predictions.");
+  assert.ok(!Object.hasOwn(saved.payload.resultSummary, "intervalPredictions"), "The saved experiment must omit interval prediction traces.");
+  await page.getByText(
+    "Experiment summary saved. Raw CSV rows and per-row predictions were not uploaded.",
+    { exact: true },
+  ).waitFor({ timeout: 20_000 });
+}
+
+async function loadValidationExperiments(page, fileName) {
+  await ensureWorkspacePage(page, "ml-workbench");
+  await page.getByRole("button", { name: "Load account history", exact: true }).click();
+  await page.locator(".ml-saved-item").filter({ hasText: fileName }).waitFor({
+    state: "visible",
+    timeout: 30_000,
+  });
+}
+
+async function assertWorkspaceEmptyForCurrentUser(page) {
+  await ensureWorkspacePage(page, "data-studio");
+  const datasetRead = page.waitForResponse((response) => (
+    response.request().method() === "GET" && response.url().includes("/workspace_records")
+  ), { timeout: 30_000 });
+  await page.getByRole("button", { name: "Load saved datasets", exact: true }).click();
+  const datasetResponse = await datasetRead;
+  assert.ok(datasetResponse.ok(), "The second account's dataset query failed (HTTP " + datasetResponse.status() + ").");
+  assert.deepEqual(await datasetResponse.json(), [], "Account B must not read Account A's saved dataset.");
+  await page.getByText("No account-saved datasets were found.", { exact: true }).waitFor();
+
+  await ensureWorkspacePage(page, "ml-workbench");
+  const experimentRead = page.waitForResponse((response) => (
+    response.request().method() === "GET" && response.url().includes("/workspace_records")
+  ), { timeout: 30_000 });
+  await page.getByRole("button", { name: "Load account history", exact: true }).click();
+  const experimentResponse = await experimentRead;
+  assert.ok(experimentResponse.ok(), "The second account's experiment query failed (HTTP " + experimentResponse.status() + ").");
+  assert.deepEqual(await experimentResponse.json(), [], "Account B must not read Account A's saved experiment.");
+  await page.getByText("No saved experiments were found for this account.", { exact: true }).waitFor();
+  assert.equal(await page.locator(".ml-saved-item").count(), 0, "Account B must have no saved experiment items.");
+}
+
 async function runBrowserTest() {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
@@ -219,8 +351,11 @@ async function runBrowserTest() {
     },
   ];
 
-  // Account A: real Neon sign-up, profile insert, account watchlist write.
+  // Account A: real Neon sign-up, dataset/experiment saves and account watchlist write.
   await createAccount(page, users[0]);
+  const datasetTitle = await saveValidationDataset(page, runTag);
+  await loadValidationDataset(page, datasetTitle);
+  await saveValidationExperiment(page, datasetTitle);
   await ensurePortfolio(page);
   await loadWatchlist(page);
   await waitForEmptyWatchlist(page);
@@ -234,6 +369,8 @@ async function runBrowserTest() {
   }, users[0].name, { timeout: 30_000 });
   await page.locator("#accountButton").click();
   await page.getByText("Private profile: " + users[0].name, { exact: true }).waitFor({ timeout: 20_000 });
+  await loadValidationDataset(page, datasetTitle);
+  await loadValidationExperiments(page, datasetTitle);
   await ensurePortfolio(page);
   await loadWatchlist(page);
   await page.locator(".account-watchlist-list").getByText("NIFTY 50", { exact: true }).waitFor({ timeout: 20_000 });
@@ -241,6 +378,7 @@ async function runBrowserTest() {
   // Account B must receive a separate profile and an empty RLS-scoped watchlist.
   await signOut(page);
   await createAccount(page, users[1]);
+  await assertWorkspaceEmptyForCurrentUser(page);
   await ensurePortfolio(page);
   await loadWatchlist(page);
   await waitForEmptyWatchlist(page);
@@ -249,6 +387,8 @@ async function runBrowserTest() {
   // Switch back to A; A must see only A's row, not B's SENSEX row.
   await signOut(page);
   await signIn(page, users[0]);
+  await loadValidationDataset(page, datasetTitle);
+  await loadValidationExperiments(page, datasetTitle);
   await ensurePortfolio(page);
   await loadWatchlist(page);
   const aRows = page.locator(".account-watchlist-list");
@@ -258,10 +398,10 @@ async function runBrowserTest() {
   await signOut(page);
 
   assert.ok(requestCounts.auth >= 6, "Real Neon Auth endpoints were not exercised as expected.");
-  assert.ok(requestCounts.dataApi >= 6, "Real Neon Data API endpoints were not exercised as expected.");
+  assert.ok(requestCounts.dataApi >= 14, "Real Neon Data API endpoints were not exercised as expected.");
   assert.deepEqual(pageErrors, [], "The real browser flow must not produce uncaught page errors.");
 
-  console.log("PASS: real Neon sign-up/sign-in, profile persistence, reload, sign-out, watchlist CRUD and two-user RLS isolation.");
+  console.log("PASS: real Neon sign-up/sign-in, private profile, dataset/experiment workspace persistence, reload, watchlist CRUD and two-user RLS isolation.");
   console.log("Synthetic accounts created: 2. No real email addresses or passwords were used or printed.");
   await context.close();
 }
