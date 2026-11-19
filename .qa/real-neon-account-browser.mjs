@@ -215,7 +215,7 @@ async function saveValidationDataset(page, runTag) {
   await page.locator("#ds-file").setInputFiles({
     name: fileName,
     mimeType: "text/csv",
-    buffer: Buffer.from(rows.join("\\n"), "utf8"),
+    buffer: Buffer.from(rows.join("\n"), "utf8"),
   });
   await page.getByRole("button", { name: "Analyze dataset", exact: true }).click();
   await page.getByText(
