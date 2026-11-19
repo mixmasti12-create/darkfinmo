@@ -1,0 +1,40 @@
+name: Audit live Neon branch mapping
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/live-neon-branch-audit.yml"
+      - "scripts/audit-live-neon-branch.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-live-neon-branch-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Identify Neon branch used by public Render deployments
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Inspect public deployment bundles without printing endpoint URLs
+        run: node scripts/audit-live-neon-branch.mjs
+        env:
+          DARKFINMO_VALIDATION_URL: https://darkfinmo-react-validation.onrender.com/
+          DARKFINMO_PREVIEW_URL: https://darkfinmo-preview.onrender.com/
+          NEON_VALIDATION_AUTH_HOST: ep-shiny-brook-aoesepjo.neonauth.c-2.ap-southeast-1.aws.neon.tech
+          NEON_MAIN_AUTH_HOST: ep-winter-cherry-aogvb36x.neonauth.c-2.ap-southeast-1.aws.neon.tech
