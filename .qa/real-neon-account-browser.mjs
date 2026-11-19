@@ -402,7 +402,7 @@ async function runBrowserTest() {
   await page.waitForFunction(() => {
     const button = document.querySelector("#accountButton");
     return Boolean(button && button.textContent.trim() === "Sign in");
-  }, { timeout: 20_000 });
+  }, undefined, { timeout: 20_000 });
   await page.locator("#accountForm").waitFor({ state: "visible", timeout: 20_000 });
   await page.locator(".accountSignedIn").waitFor({ state: "detached", timeout: 20_000 });
   await page.getByText(
