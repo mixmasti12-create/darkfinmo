@@ -2,7 +2,7 @@
 
 Audit date: 2026-11-09 (UTC)
 
-Status: **migration tested on an isolated Neon branch; main-branch application pending explicit approval. End-to-end browser sign-in remains unverified.**
+Status: **isolated Neon migration and real browser acceptance passed on 2026-11-19; the default Neon `main` branch remains unmigrated and production account persistence is not approved.**
 
 ## Existing infrastructure found
 
@@ -39,8 +39,14 @@ These are database-policy tests using simulated JWT claims, **not** proof that t
 ## Remaining Phase 2 gates
 
 - Apply the prepared migration to the primary branch only after explicit user approval.
-- Wire the app's authenticated account/session state to the persistent tables and test it in a real browser session.
-- Test sign-up, sign-in, sign-out, recovery, and session expiry with a controlled test account; this audit created no Auth users and sent no emails.
+- The preview app's authenticated account/session state has passed a real browser test on the isolated Neon validation branch: sign-up, sign-in, profile save/load, page reload, sign-out, watchlist CRUD, and two-user row isolation.
+- Recovery and session-expiry flows are still unverified. Re-test all account flows against any future approved production branch after its migration and trusted origins are configured.
+- The synthetic validation users created by the acceptance workflow were deleted; aggregate counts returned to their pre-test baseline. No default-branch user accounts or rows were changed.
 - Configure production trusted origins, OAuth credentials, and email verification only after the preview flow is tested. Current provider settings are validation-only and are not production-ready.
 - Verify durable records survive a service restart/redeploy and complete backup/restore testing.
 - Do not enable production account persistence or claim Phase 2 complete until these gates pass.
+
+
+## Real Neon browser acceptance — 2026-11-19
+
+See [real Neon acceptance report](./real-neon-auth-acceptance-2026-11-19.md). The isolated preview deployment passed the actual Neon Auth and Data API test, including a two-account row-level isolation check. This does not approve or apply migrations to the default Neon `main` branch.
