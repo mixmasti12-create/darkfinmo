@@ -33,6 +33,8 @@ jobs:
         run: |
           node --version
           npm --version
+      - name: Syntax-check real Neon validation browser script
+        run: node --check .qa/real-neon-account-browser.mjs
       - name: Generate or verify dependency lockfile
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
       - name: Install locked dependencies
