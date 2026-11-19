@@ -13,13 +13,21 @@ const targets = [
   },
 ];
 
-const authHosts = {
-  validation: process.env.NEON_VALIDATION_AUTH_HOST,
-  main: process.env.NEON_MAIN_AUTH_HOST,
+const endpointHosts = {
+  auth: {
+    validation: process.env.NEON_VALIDATION_AUTH_HOST,
+    main: process.env.NEON_MAIN_AUTH_HOST,
+  },
+  dataApi: {
+    validation: process.env.NEON_VALIDATION_DATA_API_HOST,
+    main: process.env.NEON_MAIN_DATA_API_HOST,
+  },
 };
 
-for (const [label, value] of Object.entries(authHosts)) {
-  assert.ok(value && /^[a-z0-9.-]+$/i.test(value), "Missing or invalid expected Neon Auth host for " + label + ".");
+for (const [kind, hosts] of Object.entries(endpointHosts)) {
+  for (const [label, value] of Object.entries(hosts)) {
+    assert.ok(value && /^[a-z0-9.-]+$/i.test(value), "Missing or invalid expected Neon " + kind + " host for " + label + ".");
+  }
 }
 
 async function fetchText(url, label) {
@@ -74,17 +82,29 @@ async function inspectTarget(target) {
     assets.map((asset) => fetchText(asset, target.label + " JavaScript asset")),
   );
   const combined = bundles.join("\n");
-  const matches = Object.entries(authHosts)
+  const matchBranch = (kind) => Object.entries(endpointHosts[kind])
     .filter(([, hostname]) => combined.includes(hostname))
     .map(([branch]) => branch);
+  const authMatches = matchBranch("auth");
+  const dataMatches = matchBranch("dataApi");
 
   assert.equal(
-    matches.length,
+    authMatches.length,
     1,
-    target.label + " must contain exactly one known Neon Auth branch host; observed " + matches.length + ".",
+    target.label + " must contain exactly one known Neon Auth branch host; observed " + authMatches.length + ".",
+  );
+  assert.equal(
+    dataMatches.length,
+    1,
+    target.label + " must contain exactly one known Neon Data API branch host; observed " + dataMatches.length + ".",
+  );
+  assert.equal(
+    authMatches[0],
+    dataMatches[0],
+    target.label + " has Auth and Data API configured for different Neon branches.",
   );
 
-  const branch = matches[0];
+  const branch = authMatches[0];
   console.log(target.label + ": Neon " + branch + " branch");
   return { label: target.label, branch, assetCount: assets.length };
 }
