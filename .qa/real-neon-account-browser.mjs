@@ -432,7 +432,7 @@ async function runBrowserTest() {
 
   const sessionResponse = await sessionRecheck;
   assert.ok(sessionResponse.ok(), "Neon get-session failed after browser credentials were cleared (HTTP " + sessionResponse.status() + ").");
-  const sessionBody = await sessionResponse.json().catch(() => null);
+  const sessionBody = await sessionResponse.json();
   const activeSessionReturned = Boolean(sessionBody?.session && sessionBody?.user);
   console.log("SESSION_LOSS_RECHECK=" + JSON.stringify({
     httpStatus: sessionResponse.status(),
