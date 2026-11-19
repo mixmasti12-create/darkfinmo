@@ -395,13 +395,26 @@ async function runBrowserTest() {
   await aRows.getByText("NIFTY 50", { exact: true }).waitFor({ timeout: 20_000 });
   assert.equal(await aRows.getByText("SENSEX", { exact: true }).count(), 0, "Account A must not see Account B's watchlist item.");
 
-  await signOut(page);
+  // Simulate browser-session loss without using email or changing Auth configuration.
+  // The account panel must reconcile the missing session and clear account-only UI state.
+  await context.clearCookies();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForFunction(() => {
+    const button = document.querySelector("#accountButton");
+    return Boolean(button && button.textContent.trim() === "Sign in");
+  }, undefined, { timeout: 20_000 });
+  await page.locator("#accountForm").waitFor({ state: "visible", timeout: 20_000 });
+  await page.locator(".accountSignedIn").waitFor({ state: "detached", timeout: 20_000 });
+  await page.getByText(
+    "Signed out. Sign in again to load your account watchlist.",
+    { exact: true },
+  ).waitFor({ timeout: 20_000 });
 
-  assert.ok(requestCounts.auth >= 6, "Real Neon Auth endpoints were not exercised as expected.");
+  assert.ok(requestCounts.auth >= 7, "Real Neon Auth endpoints, including session reconciliation, were not exercised as expected.");
   assert.ok(requestCounts.dataApi >= 14, "Real Neon Data API endpoints were not exercised as expected.");
   assert.deepEqual(pageErrors, [], "The real browser flow must not produce uncaught page errors.");
 
-  console.log("PASS: real Neon sign-up/sign-in, private profile, dataset/experiment workspace persistence, reload, watchlist CRUD and two-user RLS isolation.");
+  console.log("PASS: real Neon sign-up/sign-in, dataset/experiment persistence, reload, two-user RLS isolation, and lost-session reconciliation.");
   console.log("Synthetic accounts created: 2. No real email addresses or passwords were used or printed.");
   await context.close();
 }
