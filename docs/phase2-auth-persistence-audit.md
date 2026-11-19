@@ -39,7 +39,7 @@ These are database-policy tests using simulated JWT claims, **not** proof that t
 ## Remaining Phase 2 gates
 
 - Apply the prepared migration to the primary branch only after explicit user approval.
-- The preview app's authenticated account/session state has passed a real browser test on the isolated Neon validation branch: sign-up, sign-in, profile save/load, page reload, sign-out, watchlist CRUD, and two-user row isolation.
+- The preview app's authenticated account/session state has passed real browser tests on the isolated Neon validation branch: sign-up, sign-in, profile save/load, page reload, sign-out, watchlist CRUD, and two-user row isolation. A follow-up real Neon browser run also saved and reopened a 60-row Data Studio dataset and an ML Workbench experiment summary, proved the second account received empty dataset/experiment reads, then re-read the first account's records after switching back.
 - Recovery and session-expiry flows are still unverified. Re-test all account flows against any future approved production branch after its migration and trusted origins are configured.
 - The synthetic validation users created by the acceptance workflow were deleted; aggregate counts returned to their pre-test baseline. No default-branch user accounts or rows were changed.
 - Configure production trusted origins, OAuth credentials, and email verification only after the preview flow is tested. Current provider settings are validation-only and are not production-ready.
@@ -49,4 +49,9 @@ These are database-policy tests using simulated JWT claims, **not** proof that t
 
 ## Real Neon browser acceptance — 2026-11-19
 
-See [real Neon acceptance report](./real-neon-auth-acceptance-2026-11-19.md). The isolated preview deployment passed the actual Neon Auth and Data API test, including a two-account row-level isolation check. This does not approve or apply migrations to the default Neon `main` branch.
+See [real Neon acceptance report](./real-neon-auth-acceptance-2026-11-19.md). The initial run proved real Neon Auth, profile persistence, reload/session restoration, watchlist CRUD and two-user isolation. The follow-up run [44524194415](https://github.com/mixmasti12-create/darkfinmo/actions/runs/44524194415) extended that acceptance to actual Data Studio dataset and ML Workbench experiment saves/reads on the isolated validation branch.
+
+Both synthetic users were deleted after the follow-up run; aggregate counts returned to the pre-test baseline (10 Auth users, 6 profiles, 1 watchlist item and 0 workspace records). Main CI, the Data Studio/ML/Scientist browser smoke suite and the public Render-to-Neon mapping audit all passed for merge commit `96c1a74f6634214aa977e573feb4f250167104df`.
+
+This does not approve or apply migrations to the default Neon `main` branch. Research Desk real persistence, size-boundary checks, recovery, session expiry, and backup/restore remain open.
+
