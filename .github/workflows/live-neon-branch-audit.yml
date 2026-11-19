@@ -38,3 +38,5 @@ jobs:
           DARKFINMO_PREVIEW_URL: https://darkfinmo-preview.onrender.com/
           NEON_VALIDATION_AUTH_HOST: ep-shiny-brook-aoesepjo.neonauth.c-2.ap-southeast-1.aws.neon.tech
           NEON_MAIN_AUTH_HOST: ep-winter-cherry-aogvb36x.neonauth.c-2.ap-southeast-1.aws.neon.tech
+          NEON_VALIDATION_DATA_API_HOST: ep-shiny-brook-aoesepjo.apirest.c-2.ap-southeast-1.aws.neon.tech
+          NEON_MAIN_DATA_API_HOST: ep-winter-cherry-aogvb36x.apirest.c-2.ap-southeast-1.aws.neon.tech
