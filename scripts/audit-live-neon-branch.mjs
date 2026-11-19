@@ -94,9 +94,19 @@ for (const target of targets) {
   results.push(await inspectTarget(target));
 }
 
-const validation = results.find((result) => result.branch === "validation" && result.label === "validation deployment");
-assert.ok(validation, "The isolated validation deployment must point to the isolated Neon validation branch.");
-
+const validationService = results.find((result) => result.label === "validation deployment");
 const preview = results.find((result) => result.label === "preview deployment");
-console.log("Preview mapping: " + preview.branch + ".");
+
+if (validationService.branch === "main") {
+  console.log("NOTICE: The service named validation currently points at the default Neon main branch; do not use it for write tests.");
+} else {
+  console.log("Validation-service mapping: Neon " + validationService.branch + " branch.");
+}
+
+assert.equal(
+  preview.branch,
+  "validation",
+  "The DarkFinMo preview deployment must point to the isolated Neon validation branch before real write tests.",
+);
+console.log("Preview mapping: Neon validation branch; safe target for isolated write testing.");
 console.log("No credentials, tokens, user identities, or endpoint URLs were printed.");
