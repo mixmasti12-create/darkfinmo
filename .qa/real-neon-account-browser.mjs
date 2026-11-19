@@ -395,10 +395,52 @@ async function runBrowserTest() {
   await aRows.getByText("NIFTY 50", { exact: true }).waitFor({ timeout: 20_000 });
   assert.equal(await aRows.getByText("SENSEX", { exact: true }).count(), 0, "Account A must not see Account B's watchlist item.");
 
-  // Simulate browser-session loss without using email or changing Auth configuration.
-  // The account panel must reconcile the missing session and clear account-only UI state.
+  // Simulate loss of the disposable browser's Neon Auth session credentials.
+  // The app skips reconciliation while hidden, so bring the tab forward before dispatching.
+  const sessionDebug = await page.evaluate(() => ({
+    visibilityState: document.visibilityState,
+    localStorageKeys: Object.keys(localStorage),
+    sessionStorageKeys: Object.keys(sessionStorage),
+  }));
+  const cookieNamesBefore = (await context.cookies()).map((cookie) => cookie.name);
+  console.log("SESSION_LOSS_BEFORE=" + JSON.stringify({
+    ...sessionDebug,
+    cookieNames: cookieNamesBefore,
+  }));
+
+  const sessionRecheck = page.waitForResponse((response) => (
+    response.request().method() === "GET" && response.url().includes("/get-session")
+  ), { timeout: 20_000 });
   await context.clearCookies();
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.evaluate(() => {
+    localStorage.clear();
+    sessionStorage.clear();
+    try {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      });
+    } catch {
+      // page.bringToFront below should restore the browser's visible state.
+    }
+  });
+  await page.bringToFront();
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+  });
+
+  const sessionResponse = await sessionRecheck;
+  assert.ok(sessionResponse.ok(), "Neon get-session failed after browser credentials were cleared (HTTP " + sessionResponse.status() + ").");
+  const sessionBody = await sessionResponse.json().catch(() => null);
+  const activeSessionReturned = Boolean(sessionBody?.session && sessionBody?.user);
+  console.log("SESSION_LOSS_RECHECK=" + JSON.stringify({
+    httpStatus: sessionResponse.status(),
+    activeSessionReturned,
+    remainingCookieCount: (await context.cookies()).length,
+  }));
+  assert.equal(activeSessionReturned, false, "Neon must not restore a session after the browser's auth cookies and storage are cleared.");
+
   await page.waitForFunction(() => {
     const button = document.querySelector("#accountButton");
     return Boolean(button && button.textContent.trim() === "Sign in");
