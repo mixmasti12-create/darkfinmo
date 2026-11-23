@@ -351,7 +351,7 @@ After the isolated React deployment and cross-browser/axe acceptance passed, the
 1. **Trading Core and Market Intelligence:** instrument OHLCV model, timezone-aware timestamps, user-supplied data import, provenance and technical scan strategies.
 2. **News and Company Research:** original-source links, timestamped user evidence, company disclosure research and source verification; later provider integrations require coverage and use-rights review.
 3. **Entry and Exit Planner:** completed-bar trigger semantics, explicit entry/stop/target, expiry and invalidation.
-4. **Time Machine:** chronological backtests, next-bar entries, fees/slippage, adverse same-bar stop/target handling, walk-forward holdouts, reproducible block-bootstrap and regime studies.
+4. **Time Machine:** chronological backtests, next-bar entries, fees/slippage, adverse same-bar stop/target handling, fixed-rule walk-forward folds, reproducible block-bootstrap and entry-time regime studies.
 5. **Risk Intelligence:** maximum per-trade and daily loss, position exposure, trade count, price/data staleness and entry/exit distinctions.
 6. **Position Sizing:** loss, exposure, cash, costs and instrument lot/quantity-step constraints.
 7. **Paper Trading:** private account-owned append-only simulated order ledger, cash/position reconciliation, idempotency and no broker execution.

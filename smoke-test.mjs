@@ -49,6 +49,8 @@ assert.ok(tradingEngineSource.includes("stop_first_same_bar"), "Backtester handl
 assert.ok(tradingEngineSource.includes("user_supplied_unverified"), "Imported trading data is explicitly unverified");
 assert.ok(tradingEngineSource.includes("export function evaluateEntry"), "Completed-bar entry confirmation exists");
 assert.ok(tradingEngineSource.includes("export function planExitLevels"), "Stop and target planning exists");
+assert.ok(tradingEngineSource.includes("export function runWalkForwardEvaluation"), "Sequential out-of-sample evaluation exists");
+assert.ok(tradingEngineSource.includes("export function analyzeRegimePerformance"), "Entry-time market regime analysis exists");
 assert.ok(tradingStoreSource.includes("trading_paper_orders"), "Trading persistence uses its dedicated paper-only ledger");
 const tradingMigrationSource = await readFile(new URL("./db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
 assert.ok(tradingMigrationSource.includes("enforce_trading_paper_order_limits"), "Database migration guards paper cash and long-only inventory");

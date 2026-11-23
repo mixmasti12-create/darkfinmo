@@ -35,6 +35,7 @@ export interface BacktestTrade {
   symbol: string;
   strategy: string;
   entryTime: string;
+  entryIndex: number;
   exitTime: string;
   entryPrice: number;
   exitPrice: number;
@@ -54,6 +55,9 @@ export interface BacktestResult {
   version: string;
   strategy: string;
   bars: number;
+  totalAvailableBars: number;
+  startIndex: number;
+  endIndex: number;
   firstBar: string;
   lastBar: string;
   startingCapital: number;
@@ -191,3 +195,57 @@ export interface ExitPlan {
 }
 export function evaluateEntry(bars: TradingBar[], setup: "opening_range_breakout" | "level", options?: { level?: number; openingRangeBars?: number; expiryBars?: number }): EntryEvaluation;
 export function planExitLevels(bars: TradingBar[], entryPrice: number, options?: { entryIndex?: number; stopRule?: "atr" | "opening_range_low" | "opening_range_mid" | "percent" | "price"; atrPeriod?: number; atrMultiple?: number; openingRangeBars?: number; stopPct?: number; stopPrice?: number; targetR?: number }): ExitPlan;
+
+export interface RegimePerformanceResult {
+  method: string;
+  results: Array<{
+    regime: string;
+    tradeCount: number;
+    winRatePct: number;
+    netPnl: number;
+    averageR: number;
+    profitFactor: number | null;
+    sampleStatus: "descriptive_sample" | "small_sample";
+  }>;
+  limitations: string[];
+}
+export interface WalkForwardResult {
+  method: string;
+  strategy: string;
+  warmupBars: number;
+  testBars: number;
+  stepBars: number;
+  foldCount: number;
+  startingCapital: number;
+  endingCapital: number;
+  netProfit: number;
+  totalReturnPct: number;
+  totalTrades: number;
+  folds: Array<{
+    fold: number;
+    startIndex: number;
+    endIndex: number;
+    firstTestBar: string;
+    lastTestBar: string;
+    startingCapital: number;
+    endingCapital: number;
+    netProfit: number;
+    returnPct: number;
+    tradeCount: number;
+    winRatePct: number;
+    maxDrawdownPct: number;
+    profitFactor: number | null;
+  }>;
+  limitations: string[];
+}
+export function classifyMarketRegimes(bars: TradingBar[], options?: Record<string, number>): Array<{
+  timestamp: string;
+  index: number;
+  trend: string;
+  volatility: string;
+  atrPct: number | null;
+  baselineAtrPct: number | null;
+  regime: string;
+}>;
+export function analyzeRegimePerformance(bars: TradingBar[], backtest: BacktestResult, options?: Record<string, number>): RegimePerformanceResult;
+export function runWalkForwardEvaluation(bars: TradingBar[], options?: Record<string, number | string>): WalkForwardResult;

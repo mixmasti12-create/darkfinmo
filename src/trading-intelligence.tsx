@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "
 import {
   STRATEGIES,
   backtestStrategy,
+  analyzeRegimePerformance,
   buildTradingCouncil,
+  runWalkForwardEvaluation,
   calculatePaperPortfolio,
   calculatePositionSize,
   checkPriceAlert,
@@ -162,6 +164,11 @@ export function TradingIntelligence() {
   const [strategy, setStrategy] = useState("breakout_20d");
   const [backtest, setBacktest] = useState<BacktestResult | null>(null);
   const [simulation, setSimulation] = useState<MonteCarloResult | null>(null);
+  const [walkForward, setWalkForward] = useState<ReturnType<typeof runWalkForwardEvaluation> | null>(null);
+  const [regimeAnalysis, setRegimeAnalysis] = useState<ReturnType<typeof analyzeRegimePerformance> | null>(null);
+  const [walkWarmupBars, setWalkWarmupBars] = useState("60");
+  const [walkTestBars, setWalkTestBars] = useState("30");
+  const [walkStepBars, setWalkStepBars] = useState("30");
   const [riskPct, setRiskPct] = useState("1");
   const [startingCapital, setStartingCapital] = useState("100000");
   const [feeBps, setFeeBps] = useState("10");
@@ -304,6 +311,8 @@ export function TradingIntelligence() {
     setQuantity("1");
     setBacktest(null);
     setSimulation(null);
+    setWalkForward(null);
+    setRegimeAnalysis(null);
   }, [activeSymbol, data?.importedAt]);
 
   useEffect(() => {
@@ -371,12 +380,41 @@ export function TradingIntelligence() {
         maxPositionPct: Number(maxPositionPct),
       });
       setBacktest(result);
+      setRegimeAnalysis(analyzeRegimePerformance(selectedBars, result));
+      setWalkForward(null);
       setSimulation(null);
       setMessage(result.tradeCount
         ? "Backtest complete. Signals were evaluated at bar close and simulated entries were filled at the next bar open."
         : "Backtest completed but produced no entries. Try another strategy or a longer dataset.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The strategy backtest failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function runWalkForward() {
+    if (!selectedBars.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = runWalkForwardEvaluation(selectedBars, {
+        strategy,
+        startingCapital: Number(startingCapital),
+        riskPct: Number(riskPct),
+        feeBps: Number(feeBps),
+        slippageBps: Number(slippageBps),
+        targetR: 2,
+        holdBars: 20,
+        maxPositionPct: Number(maxPositionPct),
+        warmupBars: Number(walkWarmupBars),
+        testBars: Number(walkTestBars),
+        stepBars: Number(walkStepBars),
+      });
+      setWalkForward(result);
+      setMessage("Walk-forward evaluation completed on later chronological folds using fixed strategy parameters. No parameter optimization or future data was used to select the rules.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Walk-forward evaluation failed.");
     } finally {
       setBusy(false);
     }
@@ -579,6 +617,8 @@ export function TradingIntelligence() {
           expectancy: backtest.expectancy,
           maxDrawdownPct: backtest.maxDrawdownPct,
           simulation,
+          walkForward,
+          regimeAnalysis,
         },
       });
       setMessage("Strategy run saved to the private account as " + saved.title + ". Raw CSV rows were not uploaded.");
@@ -820,8 +860,55 @@ export function TradingIntelligence() {
           </div>
           <div className="ti-actions">
             <button className="btn primary" type="button" onClick={runBacktest} disabled={!selectedBars.length || busy}>Run chronological backtest</button>
+            <button className="btn" type="button" onClick={runWalkForward} disabled={!selectedBars.length || busy}>Run walk-forward evaluation</button>
             <button className="btn" type="button" onClick={() => backtest && downloadJson("darkfinmo-backtest.json", backtest)} disabled={!backtest}>Export backtest JSON</button>
             <button className="btn" type="button" onClick={() => void saveBacktestToAccount()} disabled={!backtest || busy}>Save metrics to private account</button>
+          </div>
+          <div className="ti-simulation-box">
+            <div className="ti-section-head">
+              <div><h3>Out-of-sample walk-forward</h3><p>Uses warmup history followed by sequential forward test windows. Strategy rules remain fixed; this is evaluation, not parameter optimization.</p></div>
+              <StatusTag tone="warn">Chronological holdout</StatusTag>
+            </div>
+            <div className="ti-form-grid ti-form-grid-small">
+              <label>Warmup bars
+                <input type="number" min="50" step="1" value={walkWarmupBars} onChange={(event) => setWalkWarmupBars(event.currentTarget.value)}/>
+              </label>
+              <label>Test bars per fold
+                <input type="number" min="10" step="1" value={walkTestBars} onChange={(event) => setWalkTestBars(event.currentTarget.value)}/>
+              </label>
+              <label>Step bars
+                <input type="number" min="1" step="1" value={walkStepBars} onChange={(event) => setWalkStepBars(event.currentTarget.value)}/>
+              </label>
+            </div>
+            <button className="btn" type="button" onClick={runWalkForward} disabled={!selectedBars.length || busy}>Evaluate fixed strategy on forward folds</button>
+            {walkForward ? (
+              <>
+                <div className="ti-metrics">
+                  <Metric label="Forward folds" value={number(walkForward.foldCount, 0)}/>
+                  <Metric label="Out-of-sample trades" value={number(walkForward.totalTrades, 0)}/>
+                  <Metric label="Compounded return" value={walkForward.totalReturnPct.toFixed(2) + "%"}/>
+                  <Metric label="Ending capital" value={money(walkForward.endingCapital, currency)}/>
+                </div>
+                <div className="ti-table-wrap">
+                  <table className="ti-table">
+                    <thead><tr><th>Fold</th><th>Forward window</th><th>Trades</th><th>Return</th><th>Max drawdown</th><th>Ending equity</th></tr></thead>
+                    <tbody>
+                      {walkForward.folds.map((fold) => (
+                        <tr key={fold.fold}>
+                          <td>{fold.fold}</td>
+                          <td>{dateLabel(fold.firstTestBar)} – {dateLabel(fold.lastTestBar)}</td>
+                          <td>{fold.tradeCount}</td>
+                          <td className={fold.returnPct >= 0 ? "positive" : "negative"}>{fold.returnPct.toFixed(2)}%</td>
+                          <td>{fold.maxDrawdownPct.toFixed(2)}%</td>
+                          <td>{money(fold.endingCapital, currency)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <details className="ti-details"><summary>Walk-forward methodology and limitations</summary><ul>{walkForward.limitations.map((item) => <li key={item}>{item}</li>)}</ul></details>
+              </>
+            ) : <p className="ti-helper">Requires at least 50 warmup bars and one forward window of 10 bars. Use non-overlapping test windows by setting Step bars equal to Test bars.</p>}
           </div>
           {backtest ? (
             <>
@@ -833,6 +920,31 @@ export function TradingIntelligence() {
                 <Metric label="Completed trades" value={number(backtest.tradeCount, 0)}/>
                 <Metric label="Net P&L" value={money(backtest.netProfit, currency)}/>
               </div>
+              {regimeAnalysis ? (
+                <div className="ti-simulation-box">
+                  <div className="ti-section-head">
+                    <div><h3>Market regime analysis</h3><p>Classifies each entry using prior trend and volatility data only. This is descriptive grouping, not prediction.</p></div>
+                    <StatusTag tone="warn">Small samples flagged</StatusTag>
+                  </div>
+                  {regimeAnalysis.results.length ? (
+                    <div className="ti-table-wrap">
+                      <table className="ti-table">
+                        <thead><tr><th>Entry regime</th><th>Trades</th><th>Win rate</th><th>Average R</th><th>Net P&amp;L</th><th>Sample status</th></tr></thead>
+                        <tbody>
+                          {regimeAnalysis.results.map((item) => (
+                            <tr key={item.regime}>
+                              <td>{item.regime}</td><td>{item.tradeCount}</td><td>{item.winRatePct.toFixed(1)}%</td>
+                              <td>{item.averageR.toFixed(2)}</td><td>{money(item.netPnl, currency)}</td>
+                              <td><StatusTag tone={item.sampleStatus === "descriptive_sample" ? "good" : "warn"}>{item.sampleStatus === "descriptive_sample" ? "20+ trades" : "Small sample"}</StatusTag></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : <p className="ti-helper">No completed trades are available for regime grouping.</p>}
+                  <details className="ti-details"><summary>Regime classification limitations</summary><ul>{regimeAnalysis.limitations.map((item) => <li key={item}>{item}</li>)}</ul></details>
+                </div>
+              ) : null}
               <div className="ti-simulation-box">
                 <div className="ti-section-head">
                   <div><h3>Time Machine · moving-block resampling</h3><p>Resamples completed historical trade returns in short blocks. It does not generate future prices.</p></div>

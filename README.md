@@ -69,7 +69,7 @@ The Trading Intelligence v1 implementation is being developed on `feat/trading-i
 - Import chronological OHLCV CSV with explicit timestamp timezones, symbol and optional exchange/volume.
 - Scan the latest imported bar for 20-bar breakouts, moving-average reclaim, RSI bounce, bull-flag consolidation and opening-range breakouts.
 - Run a chronological long-only backtest with next-bar entries, estimated fees/slippage, conservative same-bar stop handling and drawdown statistics.
-- Run reproducible moving-block bootstrap scenarios over the historical backtest trade returns. These are return-sequence resamples, not simulated prices or forecasts.
+- Run reproducible moving-block bootstrap scenarios over historical backtest trade returns, sequential fixed-rule walk-forward folds and entry-time trend/volatility regime summaries. These are return-sequence resamples, not simulated prices or forecasts.
 - Confirm historical opening-range and explicit-level entries from the first qualifying imported candle close, expire stale setups and calculate ATR/opening-range/percentage stops and target levels.
 - Plan position quantities against configurable risk and remaining daily-loss capacity.
 - Run a local/browser or private-account paper ledger, with sell-to-close only and explicit simulated fills. Real brokerage execution is not available.

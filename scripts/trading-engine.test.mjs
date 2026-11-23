@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   backtestStrategy,
+  analyzeRegimePerformance,
+  classifyMarketRegimes,
   buildTradingCouncil,
   calculatePaperPortfolio,
   calculatePositionSize,
@@ -13,6 +15,7 @@ import {
   scanMarket,
   simulateBacktest,
   simulatePaperFill,
+  runWalkForwardEvaluation,
   validateTradeRisk,
 } from "../src/trading-engine.js";
 
@@ -268,4 +271,60 @@ test("paper portfolio auto-counts today's entries and realized losses", () => {
   assert.equal(result.entriesToday, 1);
   assert.equal(result.realizedPnlToday, -8.33);
   assert.equal(result.dailyLossToday, 8.33);
+});
+
+function makeTrendingBars(count) {
+  return Array.from({ length: count }, (_, index) => {
+    const close = 100 + index * 1.2 + Math.sin(index / 3) * 0.4;
+    const time = Date.UTC(2026, 0, 1 + index);
+    return {
+      symbol: "TREND",
+      exchange: "NSE",
+      timestamp: new Date(time).toISOString(),
+      time,
+      sessionDate: new Date(time).toISOString().slice(0, 10),
+      open: close - 0.2,
+      high: close + 1.0,
+      low: close - 1.0,
+      close,
+      volume: 10000,
+      sourceStatus: "user_supplied_unverified",
+    };
+  });
+}
+
+test("walk-forward evaluation uses chronological forward folds and compounds fold equity", () => {
+  const bars = makeTrendingBars(180);
+  const result = runWalkForwardEvaluation(bars, {
+    strategy: "breakout_20d",
+    startingCapital: 100000,
+    riskPct: 1,
+    targetR: 2,
+    warmupBars: 60,
+    testBars: 30,
+    stepBars: 30,
+  });
+  assert.equal(result.foldCount, 4);
+  assert.equal(result.folds[0].startIndex, 60);
+  assert.equal(result.folds[0].endIndex, 89);
+  assert.equal(result.folds[1].startIndex, 90);
+  assert.equal(result.folds[1].startingCapital, result.folds[0].endingCapital);
+  assert.ok(result.folds.every((fold) => fold.tradeCount >= 0));
+  assert.match(result.method, /out-of-sample/i);
+  assert.throws(() => runWalkForwardEvaluation(makeTrendingBars(40)), /at least 50 chronological/i);
+});
+
+test("market regime analysis groups trades by entry-time trend and trailing volatility", () => {
+  const bars = makeTrendingBars(140);
+  const regimes = classifyMarketRegimes(bars);
+  assert.equal(regimes.length, bars.length);
+  assert.equal(regimes[0].regime, "insufficient_history");
+  assert.ok(regimes.at(-1).trend === "uptrend");
+  const backtest = backtestStrategy(bars, { strategy: "breakout_20d", startingCapital: 100000 });
+  assert.ok(backtest.tradeCount > 0);
+  assert.ok(backtest.trades.every((trade) => Number.isInteger(trade.entryIndex)));
+  const report = analyzeRegimePerformance(bars, backtest);
+  assert.equal(report.results.reduce((sum, item) => sum + item.tradeCount, 0), backtest.tradeCount);
+  assert.ok(report.results.every((item) => ["descriptive_sample", "small_sample"].includes(item.sampleStatus)));
+  assert.match(report.method, /descriptive grouping/i);
 });

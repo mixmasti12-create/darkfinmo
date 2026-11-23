@@ -467,6 +467,7 @@ function closePosition(openTrade, rawExit, exitBar, reason, equity, options) {
     symbol: openTrade.symbol,
     strategy: openTrade.strategy,
     entryTime: openTrade.entryTime,
+    entryIndex: openTrade.entryIndex,
     exitTime: exitBar.timestamp,
     entryPrice: Number(openTrade.entryPrice.toFixed(6)),
     exitPrice: Number(exitPrice.toFixed(6)),
@@ -502,14 +503,20 @@ export function backtestStrategy(bars, options = {}) {
   const slip = slippageBps / 10_000;
   const feeRate = feeBps / 10_000;
   const minStopPct = finiteNumber(options.minStopPct ?? 0.005, "minimum stop percentage");
+  const startIndex = Math.max(20, Math.floor(Number(options.startIndex ?? 20)));
+  const endIndex = Math.floor(Number(options.endIndex ?? (bars.length - 1)));
+  if (!Number.isInteger(startIndex) || !Number.isInteger(endIndex) ||
+      startIndex < 20 || endIndex >= bars.length || endIndex <= startIndex) {
+    fail("Backtest evaluation bounds must be valid chronological indices, with at least 20 warmup bars and one future bar.");
+  }
   let equity = startingCapital;
   let peak = equity;
   let maxDrawdownPct = 0;
   const trades = [];
-  const equityCurve = [{ timestamp: bars[0].timestamp, equity }];
-  let index = 20;
+  const equityCurve = [{ timestamp: bars[startIndex].timestamp, equity }];
+  let index = startIndex;
 
-  while (index < bars.length - 1) {
+  while (index < endIndex) {
     const signal = strategySignal(bars, index, strategy, options);
     if (!signal) { index += 1; continue; }
     const entryBar = bars[index + 1];
@@ -530,13 +537,14 @@ export function backtestStrategy(bars, options = {}) {
       symbol: entryBar.symbol,
       strategy,
       entryTime: entryBar.timestamp,
+      entryIndex: index + 1,
       entryPrice,
       stopPrice,
       targetPrice,
       riskPerUnit,
       quantity,
     };
-    let exitIndex = Math.min(bars.length - 1, index + 1 + holdBars);
+    let exitIndex = Math.min(endIndex, index + 1 + holdBars);
     let exitPrice = bars[exitIndex].close;
     let exitReason = "time_exit";
     for (let cursor = index + 1; cursor <= exitIndex; cursor += 1) {
@@ -580,9 +588,12 @@ export function backtestStrategy(bars, options = {}) {
     engine: "DarkFinMo deterministic OHLC strategy backtester",
     version: TRADING_ENGINE_VERSION,
     strategy,
-    bars: bars.length,
-    firstBar: bars[0].timestamp,
-    lastBar: bars[bars.length - 1].timestamp,
+    bars: endIndex - startIndex + 1,
+    totalAvailableBars: bars.length,
+    startIndex,
+    endIndex,
+    firstBar: bars[startIndex].timestamp,
+    lastBar: bars[endIndex].timestamp,
     startingCapital,
     endingCapital: Number(equity.toFixed(2)),
     netProfit: Number((equity - startingCapital).toFixed(2)),
@@ -605,6 +616,170 @@ export function backtestStrategy(bars, options = {}) {
       "A user-supplied dataset may contain survivorship bias, missing bars, corporate-action errors or unverified timestamps.",
       "Maximum drawdown is measured at completed trade exits, not intrabar or continuously marked-to-market.",
       "Historical results do not establish future profitability; use a separate chronological holdout before evaluating a strategy.",
+    ],
+  };
+}
+
+
+function median(values) {
+  if (!values.length) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+export function classifyMarketRegimes(bars, options = {}) {
+  if (!Array.isArray(bars) || !bars.length) return [];
+  const volatilityLookback = Math.max(15, Math.min(120, Math.floor(options.volatilityLookback ?? 60)));
+  const highVolatilityMultiple = finiteNumber(options.highVolatilityMultiple ?? 1.5, "high-volatility threshold");
+  const lowVolatilityMultiple = finiteNumber(options.lowVolatilityMultiple ?? 0.67, "low-volatility threshold");
+  if (lowVolatilityMultiple >= 1 || highVolatilityMultiple <= 1 ||
+      lowVolatilityMultiple >= highVolatilityMultiple) {
+    fail("Volatility regime thresholds must be ordered below and above 1.");
+  }
+  const volatility = bars.map((bar, index) => {
+    const atr = calculateAtr(bars, index, 14);
+    return atr !== null && bar.close > 0 ? atr / bar.close : null;
+  });
+  return bars.map((bar, index) => {
+    const sma20 = simpleMovingAverage(bars, index, 20);
+    const sma50 = simpleMovingAverage(bars, index, 50);
+    let trend = "insufficient_history";
+    if (sma20 !== null && sma50 !== null) {
+      trend = bar.close > sma20 && sma20 > sma50
+        ? "uptrend"
+        : bar.close < sma20 && sma20 < sma50
+          ? "downtrend"
+          : "sideways";
+    }
+    const priorVolatility = volatility
+      .slice(Math.max(0, index - volatilityLookback), index)
+      .filter((value) => value !== null);
+    const baseline = priorVolatility.length >= 15 ? median(priorVolatility) : null;
+    const currentVolatility = volatility[index];
+    let volatilityRegime = "unrated";
+    if (baseline > 0 && currentVolatility !== null) {
+      const ratio = currentVolatility / baseline;
+      volatilityRegime = ratio >= highVolatilityMultiple
+        ? "high_volatility"
+        : ratio <= lowVolatilityMultiple
+          ? "low_volatility"
+          : "normal_volatility";
+    }
+    return {
+      timestamp: bar.timestamp,
+      index,
+      trend,
+      volatility: volatilityRegime,
+      atrPct: currentVolatility === null ? null : Number((currentVolatility * 100).toFixed(4)),
+      baselineAtrPct: baseline === null ? null : Number((baseline * 100).toFixed(4)),
+      regime: trend === "insufficient_history" || volatilityRegime === "unrated"
+        ? "insufficient_history"
+        : trend + " / " + volatilityRegime,
+    };
+  });
+}
+
+export function analyzeRegimePerformance(bars, backtest, options = {}) {
+  if (!Array.isArray(backtest?.trades)) fail("A completed backtest is required for regime analysis.");
+  const regimes = classifyMarketRegimes(bars, options);
+  const grouped = new Map();
+  for (const trade of backtest.trades) {
+    const regime = regimes[trade.entryIndex]?.regime ?? "insufficient_history";
+    const list = grouped.get(regime) ?? [];
+    list.push(trade);
+    grouped.set(regime, list);
+  }
+  const results = [...grouped.entries()].map(([regime, trades]) => {
+    const wins = trades.filter((trade) => trade.netPnl > 0);
+    const losses = trades.filter((trade) => trade.netPnl < 0);
+    const grossWins = wins.reduce((sum, trade) => sum + trade.netPnl, 0);
+    const grossLosses = Math.abs(losses.reduce((sum, trade) => sum + trade.netPnl, 0));
+    return {
+      regime,
+      tradeCount: trades.length,
+      winRatePct: Number((wins.length / trades.length * 100).toFixed(2)),
+      netPnl: Number(trades.reduce((sum, trade) => sum + trade.netPnl, 0).toFixed(2)),
+      averageR: Number((trades.reduce((sum, trade) => sum + trade.rMultiple, 0) / trades.length).toFixed(4)),
+      profitFactor: grossLosses ? Number((grossWins / grossLosses).toFixed(4)) : grossWins ? null : 0,
+      sampleStatus: trades.length >= 20 ? "descriptive_sample" : "small_sample",
+    };
+  }).sort((left, right) => right.tradeCount - left.tradeCount);
+  return {
+    method: "Entry-time trend and relative ATR regime classification; descriptive grouping only",
+    results,
+    limitations: [
+      "Trend uses the 20- and 50-bar simple moving averages; volatility compares current ATR/close with a trailing median of prior observations only.",
+      "Regime labels are descriptive heuristics, not universally accepted market states or predictive signals.",
+      "A small number of trades in a regime is not reliable statistical evidence. No statistical significance is implied.",
+      "This report classifies the market regime at each simulated entry and does not optimize strategy parameters by regime.",
+    ],
+  };
+}
+
+export function runWalkForwardEvaluation(bars, options = {}) {
+  if (!Array.isArray(bars) || bars.length < TRADING_LIMITS.minBacktestBars + 20) {
+    fail("Walk-forward evaluation needs at least " + (TRADING_LIMITS.minBacktestBars + 20) + " chronological OHLCV bars.");
+  }
+  const warmupBars = Math.max(50, Math.floor(Number(options.warmupBars ?? 60)));
+  const testBars = Math.max(10, Math.floor(Number(options.testBars ?? 30)));
+  const stepBars = Math.max(1, Math.floor(Number(options.stepBars ?? testBars)));
+  if (!Number.isInteger(warmupBars) || !Number.isInteger(testBars) || !Number.isInteger(stepBars) ||
+      warmupBars < 50 || testBars < 10 || stepBars < 1) {
+    fail("Walk-forward warmup/test/step lengths are invalid.");
+  }
+  const strategy = options.strategy || "breakout_20d";
+  let equity = finiteNumber(options.startingCapital ?? 100_000, "starting capital");
+  const initialEquity = equity;
+  const folds = [];
+  let startIndex = warmupBars;
+  while (startIndex < bars.length - 1) {
+    const endIndex = Math.min(bars.length - 1, startIndex + testBars - 1);
+    const result = backtestStrategy(bars, {
+      ...options,
+      strategy,
+      startingCapital: equity,
+      startIndex,
+      endIndex,
+    });
+    folds.push({
+      fold: folds.length + 1,
+      startIndex,
+      endIndex,
+      firstTestBar: bars[startIndex].timestamp,
+      lastTestBar: bars[endIndex].timestamp,
+      startingCapital: equity,
+      endingCapital: result.endingCapital,
+      netProfit: result.netProfit,
+      returnPct: result.totalReturnPct,
+      tradeCount: result.tradeCount,
+      winRatePct: result.winRatePct,
+      maxDrawdownPct: result.maxDrawdownPct,
+      profitFactor: result.profitFactor,
+    });
+    equity = result.endingCapital;
+    startIndex += stepBars;
+  }
+  if (!folds.length) fail("No forward test folds could be constructed from this dataset.");
+  return {
+    method: "Expanding-history, chronological out-of-sample folds with a fixed, pre-specified strategy",
+    strategy,
+    warmupBars,
+    testBars,
+    stepBars,
+    foldCount: folds.length,
+    startingCapital: initialEquity,
+    endingCapital: Number(equity.toFixed(2)),
+    netProfit: Number((equity - initialEquity).toFixed(2)),
+    totalReturnPct: Number((((equity / initialEquity) - 1) * 100).toFixed(4)),
+    totalTrades: folds.reduce((sum, fold) => sum + fold.tradeCount, 0),
+    folds,
+    limitations: [
+      "The warmup period provides indicator history; it is not used to optimize parameters in this implementation.",
+      "Strategy rules and parameters are fixed before all forward folds. This is a walk-forward evaluation, not an automated strategy optimizer.",
+      "Fold metrics compound the prior fold ending equity; each fold's risk limits apply to that fold's starting equity.",
+      "Overlapping test folds can occur when stepBars is smaller than testBars; choose stepBars equal to testBars for non-overlapping evaluation.",
+      "Historical data quality, corporate actions, survivorship bias, exchange sessions and realistic execution costs still limit inference.",
     ],
   };
 }
