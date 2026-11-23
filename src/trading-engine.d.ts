@@ -153,3 +153,38 @@ export function simulatePaperFill(options: Record<string, number | string>): Pap
 export function calculatePaperPortfolio(initialCash: number, orders: PaperOrder[], markPrices?: Record<string, number>): PaperPortfolio;
 export function checkPriceAlert(alert: { condition: "above" | "below"; targetPrice: number }, price: number): boolean;
 export function buildTradingCouncil(input?: Record<string, unknown>): { engine: string; version: string; mode: string; status: string; generatedAt: string; findings: Array<{ id: string; name: string; status: string; summary: string }>; safeguards: string[] };
+
+export interface EntryEvaluation {
+  status: "no-data" | "waiting" | "triggered" | "expired";
+  setup: string;
+  setupLabel?: string;
+  level?: number | null;
+  latestClose?: number;
+  latestTimestamp?: string;
+  triggerBar?: TradingBar;
+  triggerIndex?: number;
+  entryPrice?: number;
+  triggeredAt?: string;
+  ageBars?: number;
+  barsSeen?: number;
+  barsRequired?: number;
+  sourceStatus?: "user_supplied_unverified";
+  barClosureStatus?: "imported_record_not_independently_confirmed";
+  historical?: boolean;
+  reason: string;
+}
+export interface ExitPlan {
+  entry: number;
+  stop: number;
+  target: number;
+  riskPerShare: number;
+  targetR: number;
+  rewardRisk: number;
+  stopRule: string;
+  stopDescription: string;
+  basedOnTimestamp: string;
+  sourceStatus: "user_supplied_unverified";
+  note: string;
+}
+export function evaluateEntry(bars: TradingBar[], setup: "opening_range_breakout" | "level", options?: { level?: number; openingRangeBars?: number; expiryBars?: number }): EntryEvaluation;
+export function planExitLevels(bars: TradingBar[], entryPrice: number, options?: { entryIndex?: number; stopRule?: "atr" | "opening_range_low" | "opening_range_mid" | "percent" | "price"; atrPeriod?: number; atrMultiple?: number; openingRangeBars?: number; stopPct?: number; stopPrice?: number; targetR?: number }): ExitPlan;

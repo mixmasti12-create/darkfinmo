@@ -6,6 +6,8 @@ import {
   calculatePaperPortfolio,
   calculatePositionSize,
   calculateRsi,
+  evaluateEntry,
+  planExitLevels,
   checkPriceAlert,
   parseOhlcvCsv,
   scanMarket,
@@ -131,6 +133,7 @@ test("risk gate blocks invalid stops, poor reward/risk and daily loss breaches",
     minimumRewardRisk: 2,
     dailyLoss: 0,
     maxDailyLoss: 1000,
+    proposedRisk: 500,
     tradesToday: 1,
     maxTradesPerDay: 3,
     isPaper: true,
@@ -149,6 +152,12 @@ test("risk gate blocks invalid stops, poor reward/risk and daily loss breaches",
   });
   assert.equal(blocked.passed, false);
   assert.ok(blocked.blockers.length >= 2);
+  const oversized = validateTradeRisk({
+    entry: 100, stop: 95, target: 110, minimumRewardRisk: 1,
+    dailyLoss: 700, proposedRisk: 400, maxDailyLoss: 1000,
+    tradesToday: 0, maxTradesPerDay: 3, isPaper: true,
+  });
+  assert.equal(oversized.passed, false, "Booked loss plus proposed stop risk cannot exceed the daily cap.");
 });
 
 test("paper fill uses explicit slippage and fees, and portfolio refuses implicit short positions", () => {
@@ -158,10 +167,10 @@ test("paper fill uses explicit slippage and fees, and portfolio refuses implicit
     { ...buy, symbol: "TEST" },
     { ...sell, symbol: "TEST" },
   ], { TEST: 12 });
-  assert.equal(portfolio.cash, 958);
+  assert.equal(portfolio.cash, 959.84);
   assert.equal(portfolio.positions[0].quantity, 5);
-  assert.equal(portfolio.positions[0].averageCost, 10.1);
-  assert.equal(portfolio.realizedPnl, 8.5);
+  assert.equal(portfolio.positions[0].averageCost, 10.01);
+  assert.equal(portfolio.realizedPnl, 9.89);
   assert.equal(portfolio.simulatedOnly, true);
   const impossibleShort = calculatePaperPortfolio(1000, [
     { ...simulatePaperFill({ side: "sell", quantity: 1, referencePrice: 10 }), symbol: "TEST" },
@@ -186,4 +195,62 @@ test("trading council stays deterministic and discloses missing verified sources
   assert.equal(council.status, "needs-review");
   assert.equal(council.findings.length, 6);
   assert.ok(council.safeguards.some((item) => /not an LLM/i.test(item)));
+});
+
+test("entry confirmation uses the first qualifying imported close and expires old triggers", () => {
+  const sessionDate = "2026-01-05";
+  const bars = Array.from({ length: 7 }, (_, index) => {
+    const close = index < 3 ? 100 : index === 3 ? 102 : 103;
+    const time = Date.UTC(2026, 0, 5, 9, 15 + index * 5);
+    return {
+      symbol: "TEST", exchange: "NSE", timestamp: new Date(time).toISOString(), time,
+      sessionDate, open: close - 0.2, high: close + 0.5, low: close - 0.5, close,
+      volume: 1000, sourceStatus: "user_supplied_unverified",
+    };
+  });
+  const triggered = evaluateEntry(bars, "opening_range_breakout", { openingRangeBars: 3, expiryBars: 3 });
+  assert.equal(triggered.status, "triggered");
+  assert.equal(triggered.entryPrice, 102);
+  assert.equal(triggered.ageBars, 3);
+  assert.equal(triggered.barClosureStatus, "imported_record_not_independently_confirmed");
+  const expired = evaluateEntry(bars, "opening_range_breakout", { openingRangeBars: 3, expiryBars: 2 });
+  assert.equal(expired.status, "expired");
+  const level = evaluateEntry(bars, "level", { level: 102.5, expiryBars: 3 });
+  assert.equal(level.status, "triggered");
+  assert.equal(level.entryPrice, 103);
+});
+
+test("exit planner computes ATR and opening-range stop/target levels", () => {
+  const bars = makeBars(25);
+  const atrPlan = planExitLevels(bars, 110, { entryIndex: 24, stopRule: "atr", atrMultiple: 1.5, targetR: 2 });
+  assert.ok(atrPlan.stop < atrPlan.entry);
+  assert.ok(atrPlan.target > atrPlan.entry);
+  assert.equal(atrPlan.rewardRisk, 2);
+
+  const sessionDate = "2026-01-05";
+  const sessionBars = Array.from({ length: 5 }, (_, index) => {
+    const close = index < 3 ? 100 : 102;
+    const time = Date.UTC(2026, 0, 5, 9, 15 + index * 5);
+    return {
+      symbol: "TEST", exchange: "NSE", timestamp: new Date(time).toISOString(), time,
+      sessionDate, open: close - 0.2, high: close + 0.5, low: close - 0.5, close,
+      volume: 1000, sourceStatus: "user_supplied_unverified",
+    };
+  });
+  const rangePlan = planExitLevels(sessionBars, 102, { entryIndex: 3, stopRule: "opening_range_low", targetR: 2 });
+  assert.equal(rangePlan.stop, 99.5);
+  assert.equal(rangePlan.target, 107);
+  assert.throws(() => planExitLevels(sessionBars, 99, { entryIndex: 3, stopRule: "opening_range_low" }), /below the entry/i);
+});
+
+test("risk inputs reject invalid basis points and simulation parameters", () => {
+  assert.throws(() => calculatePositionSize({
+    capital: 10000, entry: 100, stop: 95, maxLoss: 100, feeBps: NaN,
+  }), /basis points/i);
+  assert.throws(() => simulatePaperFill({
+    side: "buy", quantity: 1, referencePrice: 100, slippageBps: 10001,
+  }), /basis points/i);
+  assert.throws(() => simulateBacktest({
+    returnSamples: [0.01, -0.01, 0.02, 0.01, -0.005],
+  }, { replays: 100, seed: 1, blockLength: NaN }), /block length/i);
 });

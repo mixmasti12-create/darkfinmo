@@ -36,6 +36,7 @@ for (const page of requiredPages) {
 }
 assert.ok(navigationSource.includes('darkfinmo:navigate'), "React navigation delegates page transitions to the existing application");
 assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation retains the catalog status target used by the legacy health checker");
+const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
 const tradingSource = await readFile(new URL("./src/trading-intelligence.tsx", import.meta.url), "utf8");
 const tradingEngineSource = await readFile(new URL("./src/trading-engine.js", import.meta.url), "utf8");
 const tradingStoreSource = await readFile(new URL("./src/trading-store.ts", import.meta.url), "utf8");
@@ -45,10 +46,13 @@ assert.ok(tradingSource.includes("No broker connector or live order endpoint exi
 assert.ok(tradingEngineSource.includes("moving-block bootstrap"), "Time Machine uses reproducible moving-block resampling");
 assert.ok(tradingEngineSource.includes("stop_first_same_bar"), "Backtester handles same-bar stop/target collisions conservatively");
 assert.ok(tradingEngineSource.includes("user_supplied_unverified"), "Imported trading data is explicitly unverified");
+assert.ok(tradingEngineSource.includes("export function evaluateEntry"), "Completed-bar entry confirmation exists");
+assert.ok(tradingEngineSource.includes("export function planExitLevels"), "Stop and target planning exists");
 assert.ok(tradingStoreSource.includes("trading_paper_orders"), "Trading persistence uses its dedicated paper-only ledger");
+const tradingMigrationSource = await readFile(new URL("./db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
+assert.ok(tradingMigrationSource.includes("enforce_trading_paper_order_limits"), "Database migration guards paper cash and long-only inventory");
 assert.ok(mainSource.includes('import { TradingIntelligence } from "./trading-intelligence";'), "Trading Intelligence is included in the React build");
 assert.ok(mainSource.includes('createRoot(tradingHost)'), "Trading Intelligence mounts into the existing app shell");
-const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
 const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");
 assert.ok(mainSource.includes('createRoot(themeHost)'), "React mounts the theme label into the existing theme button");

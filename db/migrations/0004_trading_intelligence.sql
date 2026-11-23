@@ -115,6 +115,78 @@ GRANT SELECT, INSERT ON TABLE public.trading_strategy_runs TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.trading_alerts TO authenticated;
 GRANT SELECT, INSERT ON TABLE public.trading_research_evidence TO authenticated;
 
+
+-- Serialize paper ledger writes by account and enforce cash / long-only
+-- inventory at the database boundary, not only in the browser UI.
+CREATE OR REPLACE FUNCTION public.enforce_trading_paper_order_limits()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = pg_catalog, public
+AS $
+DECLARE
+  account_initial_cash numeric(18,2);
+  available_cash numeric(20,2);
+  held_quantity numeric(20,8);
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended(NEW.account_id::text, 0));
+
+  SELECT account.initial_cash
+    INTO account_initial_cash
+    FROM public.trading_paper_accounts AS account
+    WHERE account.id = NEW.account_id
+      AND account.user_id = NEW.user_id
+      AND account.demo_only = true;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Paper account not found or not owned by the authenticated user';
+  END IF;
+
+  SELECT
+    account_initial_cash
+    - COALESCE(SUM(
+        CASE
+          WHEN order_row.side = 'buy' THEN order_row.quantity * order_row.fill_price + order_row.fees
+          ELSE -(order_row.quantity * order_row.fill_price - order_row.fees)
+        END
+      ), 0),
+    COALESCE(SUM(
+      CASE WHEN order_row.side = 'buy' THEN order_row.quantity ELSE -order_row.quantity END
+    ), 0)
+    INTO available_cash, held_quantity
+    FROM public.trading_paper_orders AS order_row
+    WHERE order_row.account_id = NEW.account_id
+      AND order_row.user_id = NEW.user_id
+      AND order_row.state = 'simulated_filled';
+
+  IF NEW.side = 'buy' AND NEW.quantity * NEW.fill_price + NEW.fees > available_cash THEN
+    RAISE EXCEPTION 'Paper order exceeds the account cash balance';
+  END IF;
+
+  IF NEW.side = 'sell' AND NEW.quantity > held_quantity THEN
+    RAISE EXCEPTION 'Paper sell cannot exceed the currently held long quantity';
+  END IF;
+
+  RETURN NEW;
+END;
+$;
+
+DROP TRIGGER IF EXISTS trading_paper_order_limits ON public.trading_paper_orders;
+CREATE TRIGGER trading_paper_order_limits
+  BEFORE INSERT ON public.trading_paper_orders
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_trading_paper_order_limits();
+
+
+DROP POLICY IF EXISTS trading_paper_accounts_owner_select ON public.trading_paper_accounts;
+DROP POLICY IF EXISTS trading_paper_accounts_owner_insert ON public.trading_paper_accounts;
+DROP POLICY IF EXISTS trading_paper_orders_owner_select ON public.trading_paper_orders;
+DROP POLICY IF EXISTS trading_paper_orders_owner_insert ON public.trading_paper_orders;
+DROP POLICY IF EXISTS trading_strategy_runs_owner_select ON public.trading_strategy_runs;
+DROP POLICY IF EXISTS trading_strategy_runs_owner_insert ON public.trading_strategy_runs;
+DROP POLICY IF EXISTS trading_alerts_owner_all ON public.trading_alerts;
+DROP POLICY IF EXISTS trading_research_evidence_owner_select ON public.trading_research_evidence;
+DROP POLICY IF EXISTS trading_research_evidence_owner_insert ON public.trading_research_evidence;
+
 CREATE POLICY trading_paper_accounts_owner_select ON public.trading_paper_accounts
   FOR SELECT TO authenticated USING ((SELECT public.current_user_id()) = user_id);
 CREATE POLICY trading_paper_accounts_owner_insert ON public.trading_paper_accounts

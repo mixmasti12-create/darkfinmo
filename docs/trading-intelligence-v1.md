@@ -40,7 +40,13 @@ A scan match is a rule match, not a trade recommendation. Instruments with insuf
 - If a bar touches stop and target, stop is assumed first. Gap-through-stop uses the bar open.
 - The Time Machine performs deterministic moving-block resampling of completed trade returns. It reports return and drawdown distributions and loss-path frequency. It does not generate price paths, predict future returns or make 10,000 independent observations from 10,000 simulation paths.
 
-A separate chronological holdout, walk-forward validation, exchange-calendar correctness and regime-level study remain additional acceptance work before a strategy should be considered validated.
+A separate chronological holdout, walk-forward validation, intraday exchange-calendar correctness, continuously marked drawdown and regime-level study remain additional acceptance work before a strategy should be considered validated.
+
+### Entry and Exit Planner
+
+- The entry evaluator checks the latest imported session for the first close above the 15-minute opening range or an explicit price level.
+- Expiry bars mark old historical triggers as expired. The screen labels any trigger historical and states that import records do not independently prove candle closure or live market status.
+- Exit planning supports ATR, opening-range low/midpoint, percentage or explicit price stops and a configurable target R multiple.
 
 ### Planner and Risk
 

@@ -363,7 +363,7 @@ After the isolated React deployment and cross-browser/axe acceptance passed, the
 
 A phase is complete only after source implementation, typecheck, unit tests, build, built-server smoke tests, browser acceptance where UI changes, and isolated persistence/provider checks where applicable. A code file or green unit-test suite alone is not full deployment acceptance.
 
-**Current initial implementation batch (branch only):** Trading Engine v1, CSV validation, rule scanner, chronological backtester, moving-block return simulation, position sizing, risk validation, simulated fill/accounting primitives, deterministic council, React Trading Intelligence workspace, dedicated paper/research database migration and regression tests have been added to the feature branch. All are pending CI and browser acceptance. The new migration is not applied to any Neon database by this code change.
+**Current initial implementation batch (branch only):** Trading Engine v1, CSV validation, rule scanner, chronological backtester, moving-block return simulation, position sizing, risk validation, simulated fill/accounting primitives, deterministic council, React Trading Intelligence workspace, dedicated paper/research database migration and regression tests have been added to the feature branch. All are pending CI and browser acceptance. The new migration is not applied to any Neon database by this code change. The SQL includes an account-scoped transaction lock plus database-side cash and long-inventory validation; isolated Neon acceptance is still required.
 
 ### Non-negotiable safeguards
 

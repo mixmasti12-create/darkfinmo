@@ -6,12 +6,15 @@ import {
   calculatePaperPortfolio,
   calculatePositionSize,
   checkPriceAlert,
+  evaluateEntry,
+  planExitLevels,
   parseOhlcvCsv,
   scanMarket,
   simulateBacktest,
   simulatePaperFill,
   validateTradeRisk,
   type BacktestResult,
+  type EntryEvaluation,
   type ImportedTradingData,
   type MonteCarloResult,
   type PaperOrder,
@@ -167,6 +170,11 @@ export function TradingIntelligence() {
   const [seed, setSeed] = useState("19");
 
   const [entry, setEntry] = useState("");
+  const [entrySetup, setEntrySetup] = useState<"opening_range_breakout" | "level">("opening_range_breakout");
+  const [entryLevel, setEntryLevel] = useState("");
+  const [entryExpiryBars, setEntryExpiryBars] = useState("3");
+  const [exitStopRule, setExitStopRule] = useState("opening_range_low");
+  const [exitTargetR, setExitTargetR] = useState("2");
   const [stop, setStop] = useState("");
   const [target, setTarget] = useState("");
   const [maxLoss, setMaxLoss] = useState("1000");
@@ -219,6 +227,18 @@ export function TradingIntelligence() {
     () => calculatePaperPortfolio(initialCash, paperOrders, markPrices),
     [initialCash, paperOrders, markPrices],
   );
+  const entryEvaluation: EntryEvaluation | null = useMemo(() => {
+    if (!selectedBars.length) return null;
+    try {
+      return evaluateEntry(selectedBars, entrySetup, {
+        level: Number(entryLevel),
+        openingRangeBars: 3,
+        expiryBars: Number(entryExpiryBars),
+      });
+    } catch (caught) {
+      return { status: "no-data", setup: entrySetup, reason: caught instanceof Error ? caught.message : "The entry check could not be completed." };
+    }
+  }, [selectedBars, entrySetup, entryLevel, entryExpiryBars]);
   const riskCheck: RiskCheck | null = useMemo(() => {
     const e = Number(entry);
     const s = Number(stop);
@@ -231,12 +251,13 @@ export function TradingIntelligence() {
       minimumRewardRisk: 1,
       dailyLoss: Number(dailyLossSoFar),
       maxDailyLoss: Number(maxDailyLoss),
+      proposedRisk: Number(maxLoss) > 0 ? Number(maxLoss) : NaN,
       tradesToday: Number(tradesToday),
       maxTradesPerDay: Number(maxTradesPerDay),
       isPaper: true,
       dataAgeMs: lastBar ? Date.now() - lastBar.time : NaN,
     });
-  }, [entry, stop, target, maxDailyLoss, dailyLossSoFar, tradesToday, maxTradesPerDay, lastBar]);
+  }, [entry, stop, target, maxDailyLoss, maxLoss, dailyLossSoFar, tradesToday, maxTradesPerDay, lastBar]);
   const sizeResult: PositionSizeResult | null = useMemo(() => {
     const e = Number(entry);
     const s = Number(stop);
@@ -276,6 +297,7 @@ export function TradingIntelligence() {
   useEffect(() => {
     if (!lastBar) return;
     setEntry(String(lastBar.close));
+    setEntryLevel(String(lastBar.close));
     const riskDistance = Math.max(lastBar.close * 0.01, lastBar.high - lastBar.low);
     setStop(String(Math.max(0.01, lastBar.close - riskDistance)));
     setTarget(String(lastBar.close + riskDistance * 2));
@@ -438,18 +460,6 @@ export function TradingIntelligence() {
     let exactOrderSize: PositionSizeResult | null = null;
     if (paperSide === "buy") {
       try {
-        exactOrderRisk = validateTradeRisk({
-          entry: referencePrice,
-          stop: Number(stop),
-          target: Number(target),
-          minimumRewardRisk: 1,
-          dailyLoss: Number(dailyLossSoFar),
-          maxDailyLoss: Number(maxDailyLoss),
-          tradesToday: Number(tradesToday),
-          maxTradesPerDay: Number(maxTradesPerDay),
-          isPaper: true,
-          dataAgeMs: Date.now() - lastBar.time,
-        });
         exactOrderSize = calculatePositionSize({
           capital: Number(startingCapital),
           availableCash: paperPortfolio.cash,
@@ -461,6 +471,19 @@ export function TradingIntelligence() {
           slippageBps: Number(slippageBps),
           quantityStep: Number(quantityStep),
           lotSize: Number(quantityStep),
+        });
+        exactOrderRisk = validateTradeRisk({
+          entry: referencePrice,
+          stop: Number(stop),
+          target: Number(target),
+          minimumRewardRisk: 1,
+          dailyLoss: Number(dailyLossSoFar),
+          maxDailyLoss: Number(maxDailyLoss),
+          proposedRisk: exactOrderSize.estimatedMaximumLoss,
+          tradesToday: Number(tradesToday),
+          maxTradesPerDay: Number(maxTradesPerDay),
+          isPaper: true,
+          dataAgeMs: Date.now() - lastBar.time,
         });
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : "The current-price sizing check failed.");
@@ -862,6 +885,59 @@ export function TradingIntelligence() {
             <div><h2>Trade Planner & Risk Officer</h2><p>Define the entry, protective stop and target before sizing a simulated position.</p></div>
             <StatusTag tone={riskCheck?.passed ? "good" : "warn"}>{riskCheck ? (riskCheck.passed ? "PASS · paper rules" : "BLOCK · review required") : "Plan incomplete"}</StatusTag>
           </div>
+          <section className="ti-entry-confirmation">
+            <div className="ti-section-head">
+              <div><h3>Completed-bar entry confirmation</h3><p>Checks the latest imported session. Candle interval and closure are not independently verified by a CSV import.</p></div>
+              <StatusTag tone={entryEvaluation?.status === "triggered" ? "good" : entryEvaluation?.status === "expired" ? "bad" : "warn"}>{entryEvaluation?.status?.toUpperCase() ?? "NO DATA"}</StatusTag>
+            </div>
+            <div className="ti-form-grid ti-form-grid-small">
+              <label>Entry setup
+                <select value={entrySetup} onChange={(event) => setEntrySetup(event.currentTarget.value as "opening_range_breakout" | "level")}>
+                  <option value="opening_range_breakout">15-minute opening-range breakout</option>
+                  <option value="level">Explicit price-level breakout</option>
+                </select>
+              </label>
+              {entrySetup === "level" ? <label>Trigger level
+                <input type="number" min="0.000001" step="any" value={entryLevel} onChange={(event) => setEntryLevel(event.currentTarget.value)}/>
+              </label> : null}
+              <label>Expiry after trigger (bars)
+                <input type="number" min="0" max="1000" step="1" value={entryExpiryBars} onChange={(event) => setEntryExpiryBars(event.currentTarget.value)}/>
+              </label>
+              <label>Stop calculation
+                <select value={exitStopRule} onChange={(event) => setExitStopRule(event.currentTarget.value)}>
+                  <option value="opening_range_low">Opening-range low</option>
+                  <option value="opening_range_mid">Opening-range midpoint</option>
+                  <option value="atr">ATR-based stop</option>
+                  <option value="percent">Percentage stop</option>
+                </select>
+              </label>
+              <label>Target (R multiple)
+                <input type="number" min="0.1" max="10" step="0.1" value={exitTargetR} onChange={(event) => setExitTargetR(event.currentTarget.value)}/>
+              </label>
+            </div>
+            <div className="ti-entry-result" role="status" aria-live="polite">
+              <strong>{entryEvaluation?.reason ?? "Import OHLCV history to evaluate an entry."}</strong>
+              {entryEvaluation?.level ? <span>Trigger level: {money(entryEvaluation.level, currency)}</span> : null}
+              {entryEvaluation?.triggerBar ? <span>First qualifying close: {money(entryEvaluation.triggerBar.close, currency)} · {dateLabel(entryEvaluation.triggerBar.timestamp)}</span> : null}
+              {entryEvaluation?.status === "triggered" ? <StatusTag tone="warn">Historical trigger · not live</StatusTag> : null}
+            </div>
+            <button className="btn" type="button" disabled={entryEvaluation?.status !== "triggered" || !selectedBars.length} onClick={() => {
+              if (!entryEvaluation || entryEvaluation.status !== "triggered" || entryEvaluation.triggerIndex === undefined || !entryEvaluation.entryPrice) return;
+              try {
+                const plan = planExitLevels(selectedBars, entryEvaluation.entryPrice, {
+                  entryIndex: entryEvaluation.triggerIndex,
+                  stopRule: exitStopRule as "opening_range_low" | "opening_range_mid" | "atr" | "percent",
+                  targetR: Number(exitTargetR),
+                });
+                setEntry(String(plan.entry));
+                setStop(String(plan.stop));
+                setTarget(String(plan.target));
+                setMessage("Trade plan filled from the historical trigger and selected exit rule. Review all levels before paper simulation.");
+              } catch (caught) {
+                setError(caught instanceof Error ? caught.message : "The exit plan could not be calculated.");
+              }
+            }}>Use confirmed bar and calculate exits</button>
+          </section>
           <div className="ti-form-grid">
             <label>Reference entry price
               <input type="number" min="0.000001" step="any" value={entry} onChange={(event) => setEntry(event.currentTarget.value)}/>

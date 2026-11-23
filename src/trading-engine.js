@@ -20,6 +20,14 @@ function fail(message) {
   throw new Error(message);
 }
 
+function nonNegativeBps(value, field, fallback) {
+  const number = Number(value ?? fallback);
+  if (!Number.isFinite(number) || number < 0 || number > 10_000) {
+    fail(field + " must be between 0 and 10,000 basis points.");
+  }
+  return number;
+}
+
 function finiteNumber(value, field, options = {}) {
   const number = typeof value === "number" ? value : Number(String(value ?? "").trim());
   if (!Number.isFinite(number) || (options.allowZero ? number < 0 : number <= 0)) {
@@ -269,6 +277,136 @@ export function strategySignal(bars, index, strategy, options = {}) {
   return null;
 }
 
+
+export function evaluateEntry(bars, setup, options = {}) {
+  if (!Array.isArray(bars) || !bars.length) {
+    return { status: "no-data", setup, reason: "Import chronological OHLCV bars first." };
+  }
+  if (!["opening_range_breakout", "level"].includes(setup)) fail("Choose an opening-range breakout or explicit price-level setup.");
+  const expiryInput = Number(options.expiryBars ?? 3);
+  if (!Number.isInteger(expiryInput) || expiryInput < 0 || expiryInput > 1000) {
+    fail("Entry expiry must be a whole number between 0 and 1,000 bars.");
+  }
+  const latest = bars[bars.length - 1];
+  const sessionBars = bars.filter((bar) => bar.sessionDate === latest.sessionDate);
+  let level = null;
+  let triggerBar = null;
+  const setupLabel = setup === "opening_range_breakout" ? "Opening-range breakout" : "Price-level breakout";
+
+  if (setup === "opening_range_breakout") {
+    const rangeCount = Number(options.openingRangeBars ?? 3);
+    if (!Number.isInteger(rangeCount) || rangeCount < 2 || rangeCount > 12) fail("Opening range must use 2–12 completed bars.");
+    if (sessionBars.length <= rangeCount) {
+      return {
+        status: "waiting", setup, setupLabel,
+        barsSeen: sessionBars.length, barsRequired: rangeCount + 1,
+        reason: "The opening range is incomplete or there are no bars after it.",
+        sourceStatus: "user_supplied_unverified",
+        barClosureStatus: "imported_record_not_independently_confirmed",
+      };
+    }
+    const range = sessionBars.slice(0, rangeCount);
+    level = Math.max(...range.map((bar) => bar.high));
+    triggerBar = sessionBars.slice(rangeCount).find((bar) => bar.close > level) ?? null;
+  } else {
+    level = finiteNumber(options.level, "breakout level");
+    triggerBar = sessionBars.find((bar) => bar.close > level) ?? null;
+  }
+
+  if (!triggerBar) {
+    return {
+      status: "waiting", setup, setupLabel, level,
+      latestClose: latest.close, latestTimestamp: latest.timestamp,
+      reason: "No imported bar in the latest session has closed above the trigger level.",
+      sourceStatus: "user_supplied_unverified",
+      barClosureStatus: "imported_record_not_independently_confirmed",
+    };
+  }
+
+  const triggerSessionIndex = sessionBars.findIndex((bar) => bar.timestamp === triggerBar.timestamp);
+  const latestSessionIndex = sessionBars.length - 1;
+  const ageBars = latestSessionIndex - triggerSessionIndex;
+  const base = {
+    setup, setupLabel, level, triggerBar,
+    triggerIndex: bars.findIndex((bar) => bar.timestamp === triggerBar.timestamp),
+    entryPrice: triggerBar.close,
+    triggeredAt: triggerBar.timestamp,
+    ageBars,
+    sourceStatus: "user_supplied_unverified",
+    barClosureStatus: "imported_record_not_independently_confirmed",
+    historical: true,
+  };
+  if (ageBars > expiryInput) {
+    return {
+      ...base,
+      status: "expired",
+      reason: "The first qualifying imported close is older than the configured expiry window.",
+    };
+  }
+  return {
+    ...base,
+    status: "triggered",
+    reason: "An imported candle record closed above the trigger level. This is historical evidence, not a live entry instruction.",
+  };
+}
+
+export function planExitLevels(bars, entryPrice, options = {}) {
+  const entry = finiteNumber(entryPrice, "entry price");
+  const rule = options.stopRule ?? "atr";
+  const targetR = finiteNumber(options.targetR ?? 2, "target reward/risk");
+  const entryIndex = Number.isInteger(options.entryIndex) ? options.entryIndex : (bars?.length ?? 0) - 1;
+  if (!Array.isArray(bars) || entryIndex < 0 || entryIndex >= bars.length) fail("Select a valid completed bar for the exit plan.");
+  const entryBar = bars[entryIndex];
+  let stop = null;
+  let ruleDescription = "";
+
+  if (rule === "atr") {
+    const period = Number(options.atrPeriod ?? 14);
+    const multiple = finiteNumber(options.atrMultiple ?? 1.5, "ATR stop multiple");
+    const atr = calculateAtr(bars, entryIndex, period);
+    if (!(atr > 0)) fail("There is not enough valid history to calculate an ATR stop.");
+    stop = entry - atr * multiple;
+    ruleDescription = "ATR(" + period + ") × " + multiple;
+  } else if (rule === "opening_range_low" || rule === "opening_range_mid") {
+    const rangeCount = Number(options.openingRangeBars ?? 3);
+    if (!Number.isInteger(rangeCount) || rangeCount < 2 || rangeCount > 12) fail("Opening range must use 2–12 bars.");
+    const sessionBars = bars.slice(0, entryIndex + 1).filter((bar) => bar.sessionDate === entryBar.sessionDate);
+    if (sessionBars.length < rangeCount) fail("Not enough session bars to calculate an opening-range stop.");
+    const range = sessionBars.slice(0, rangeCount);
+    const high = Math.max(...range.map((bar) => bar.high));
+    const low = Math.min(...range.map((bar) => bar.low));
+    stop = rule === "opening_range_low" ? low : (high + low) / 2;
+    ruleDescription = rule === "opening_range_low" ? "Opening-range low" : "Opening-range midpoint";
+  } else if (rule === "percent") {
+    const percent = finiteNumber(options.stopPct ?? 1, "stop percentage");
+    if (percent > 100) fail("Stop percentage cannot exceed 100%.");
+    stop = entry * (1 - percent / 100);
+    ruleDescription = percent + "% below entry";
+  } else if (rule === "price") {
+    stop = finiteNumber(options.stopPrice, "stop price");
+    ruleDescription = "User-specified price";
+  } else {
+    fail("Choose ATR, opening-range low, opening-range midpoint, percentage or a price stop.");
+  }
+
+  if (!(stop > 0 && stop < entry)) fail("The calculated stop must be positive and below the entry.");
+  const riskPerShare = entry - stop;
+  const target = entry + riskPerShare * targetR;
+  return {
+    entry,
+    stop: Number(stop.toFixed(6)),
+    target: Number(target.toFixed(6)),
+    riskPerShare: Number(riskPerShare.toFixed(6)),
+    targetR,
+    rewardRisk: targetR,
+    stopRule: rule,
+    stopDescription: ruleDescription,
+    basedOnTimestamp: entryBar.timestamp,
+    sourceStatus: "user_supplied_unverified",
+    note: "A stop price is a planning level, not a guaranteed execution price. Gaps, spread and market impact can increase loss.",
+  };
+}
+
 export function scanMarket(bars, options = {}) {
   const grouped = groupBars(bars);
   const hits = [];
@@ -276,8 +414,22 @@ export function scanMarket(bars, options = {}) {
   for (const [symbol, rows] of grouped) {
     const latestIndex = rows.length - 1;
     const latest = rows[latestIndex];
-    const signals = STRATEGIES.map((strategy) => strategySignal(rows, latestIndex, strategy.id, options))
+    const signals = STRATEGIES
+      .filter((strategy) => strategy.id !== "opening_range_breakout")
+      .map((strategy) => strategySignal(rows, latestIndex, strategy.id, options))
       .filter(Boolean);
+    const rangeBars = Math.max(2, Math.min(12, Math.floor(options.openingRangeBars ?? 3)));
+    const recentBreakoutWindow = Math.max(0, Math.min(50, Math.floor(options.breakoutFreshnessBars ?? 3)));
+    const orbSession = openingRangeMeta(rows, rangeBars).get(latest.sessionDate);
+    if (orbSession && orbSession.firstBreakout >= 0 &&
+        latestIndex - orbSession.firstBreakout <= recentBreakoutWindow) {
+      signals.push({
+        strategy: "opening_range_breakout",
+        label: "Opening-range breakout",
+        reference: orbSession.rangeHigh,
+        triggeredAt: rows[orbSession.firstBreakout].timestamp,
+      });
+    }
     if (signals.length) {
       hits.push({
         symbol,
@@ -304,8 +456,8 @@ export function scanMarket(bars, options = {}) {
 }
 
 function closePosition(openTrade, rawExit, exitBar, reason, equity, options) {
-  const slip = (options.slippageBps ?? 5) / 10_000;
-  const feeRate = (options.feeBps ?? 10) / 10_000;
+  const slip = nonNegativeBps(options.slippageBps, "Slippage", 5) / 10_000;
+  const feeRate = nonNegativeBps(options.feeBps, "Fee", 10) / 10_000;
   const exitPrice = rawExit * (1 - slip);
   const fees = (openTrade.entryPrice * openTrade.quantity + exitPrice * openTrade.quantity) * feeRate;
   const grossPnl = (exitPrice - openTrade.entryPrice) * openTrade.quantity;
@@ -339,11 +491,17 @@ export function backtestStrategy(bars, options = {}) {
   const startingCapital = finiteNumber(options.startingCapital ?? 100_000, "starting capital");
   const riskPct = finiteNumber(options.riskPct ?? 1, "risk per trade");
   const maxPositionPct = finiteNumber(options.maxPositionPct ?? 25, "maximum position percentage");
+  if (riskPct > 100 || maxPositionPct > 100) fail("Risk and maximum position percentages cannot exceed 100%.");
   const stopAtrMultiple = finiteNumber(options.stopAtrMultiple ?? 1.5, "ATR stop multiple");
   const targetR = finiteNumber(options.targetR ?? 2, "target reward/risk");
-  const holdBars = Math.max(1, Math.min(TRADING_LIMITS.maxDefaultHoldBars, Math.floor(options.holdBars ?? 20)));
-  const slip = (options.slippageBps ?? 5) / 10_000;
-  const minStopPct = options.minStopPct ?? 0.005;
+  const holdBarsInput = Number(options.holdBars ?? 20);
+  if (!Number.isInteger(holdBarsInput) || holdBarsInput < 1) fail("Maximum holding bars must be a positive whole number.");
+  const holdBars = Math.min(TRADING_LIMITS.maxDefaultHoldBars, holdBarsInput);
+  const feeBps = nonNegativeBps(options.feeBps, "Fee", 10);
+  const slippageBps = nonNegativeBps(options.slippageBps, "Slippage", 5);
+  const slip = slippageBps / 10_000;
+  const feeRate = feeBps / 10_000;
+  const minStopPct = finiteNumber(options.minStopPct ?? 0.005, "minimum stop percentage");
   let equity = startingCapital;
   let peak = equity;
   let maxDrawdownPct = 0;
@@ -358,9 +516,11 @@ export function backtestStrategy(bars, options = {}) {
     const referenceEntry = entryBar.open;
     const entryPrice = referenceEntry * (1 + slip);
     const atr = calculateAtr(bars, index, 14) ?? entryPrice * 0.01;
-    const riskPerUnit = Math.max(atr * stopAtrMultiple, entryPrice * minStopPct);
-    const stopPrice = entryPrice - riskPerUnit;
-    const targetPrice = entryPrice + riskPerUnit * targetR;
+    const priceRiskPerUnit = Math.max(atr * stopAtrMultiple, entryPrice * minStopPct);
+    const estimatedCostsPerUnit = entryPrice * (2 * feeRate + 2 * slip);
+    const riskPerUnit = priceRiskPerUnit + estimatedCostsPerUnit;
+    const stopPrice = entryPrice - priceRiskPerUnit;
+    const targetPrice = entryPrice + priceRiskPerUnit * targetR;
     const riskBudget = equity * (riskPct / 100);
     const positionCap = equity * (maxPositionPct / 100);
     const quantity = Math.floor(Math.min(riskBudget / riskPerUnit, positionCap / entryPrice) * 1000) / 1000;
@@ -443,6 +603,7 @@ export function backtestStrategy(bars, options = {}) {
       "If one bar touches both stop and target, the backtest assumes the stop was hit first.",
       "Fees and slippage are configurable approximations; liquidity, queue position, taxes, halts and partial fills are not modeled.",
       "A user-supplied dataset may contain survivorship bias, missing bars, corporate-action errors or unverified timestamps.",
+      "Maximum drawdown is measured at completed trade exits, not intrabar or continuously marked-to-market.",
       "Historical results do not establish future profitability; use a separate chronological holdout before evaluating a strategy.",
     ],
   };
@@ -483,12 +644,18 @@ export function simulateBacktest(backtest, options = {}) {
   if (!Array.isArray(backtest?.returnSamples) || backtest.returnSamples.length < 5) {
     fail("Monte Carlo requires at least five completed backtest trades.");
   }
-  const replays = Math.floor(options.replays ?? 10_000);
+  const replayInput = Number(options.replays ?? 10_000);
+  if (!Number.isInteger(replayInput)) fail("Simulation paths must be a whole number.");
+  const replays = replayInput;
   if (replays < 100 || replays > TRADING_LIMITS.maxReplays) {
     fail("Choose between 100 and " + TRADING_LIMITS.maxReplays.toLocaleString("en-IN") + " simulation paths.");
   }
-  const blockLength = Math.max(1, Math.min(10, Math.floor(options.blockLength ?? 3)));
-  const random = seededRandom(options.seed ?? 19);
+  const blockInput = Number(options.blockLength ?? 3);
+  if (!Number.isInteger(blockInput) || blockInput < 1 || blockInput > 10) fail("Block length must be a whole number between 1 and 10.");
+  const blockLength = blockInput;
+  const seed = Number(options.seed ?? 19);
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xFFFFFFFF) fail("Simulation seed must be an unsigned 32-bit integer.");
+  const random = seededRandom(seed);
   const source = backtest.returnSamples;
   const totalReturns = [];
   const drawdowns = [];
@@ -513,7 +680,7 @@ export function simulateBacktest(backtest, options = {}) {
   return {
     method: "Deterministic moving-block bootstrap of historical trade returns",
     replays,
-    seed: options.seed ?? 19,
+    seed,
     blockLength,
     sourceTrades: source.length,
     medianReturnPct: Number(percentile(totalReturns, 0.5).toFixed(4)),
@@ -539,11 +706,12 @@ export function calculatePositionSize(options = {}) {
   const stop = finiteNumber(options.stop, "stop");
   const maxLoss = finiteNumber(options.maxLoss, "maximum loss");
   const maxPositionPct = finiteNumber(options.maxPositionPct ?? 25, "maximum position percentage");
+  if (maxPositionPct > 100) fail("Maximum position percentage cannot exceed 100%.");
   const availableCash = finiteNumber(options.availableCash ?? capital, "available cash", { allowZero: true });
   const lotSize = finiteNumber(options.lotSize ?? 1, "lot size");
   const quantityStep = finiteNumber(options.quantityStep ?? 1, "quantity step");
-  const feeBps = Math.max(0, Number(options.feeBps ?? 10));
-  const slippageBps = Math.max(0, Number(options.slippageBps ?? 5));
+  const feeBps = nonNegativeBps(options.feeBps, "Fee", 10);
+  const slippageBps = nonNegativeBps(options.slippageBps, "Slippage", 5);
   if (stop >= entry) fail("For a long-only plan, the stop must be below the entry.");
   const priceRisk = entry - stop;
   const estimatedCostsPerUnit = entry * ((feeBps * 2 + slippageBps * 2) / 10_000);
@@ -552,7 +720,16 @@ export function calculatePositionSize(options = {}) {
   const positionLimitQty = capital * (maxPositionPct / 100) / entry;
   const cashLimitQty = availableCash / (entry * (1 + feeBps / 10_000 + slippageBps / 10_000));
   const rawQty = Math.min(riskLimitQty, positionLimitQty, cashLimitQty);
-  const step = Math.max(lotSize, quantityStep);
+  const scale = 100_000_000;
+  const lotUnits = Math.round(lotSize * scale);
+  const quantityUnits = Math.round(quantityStep * scale);
+  const gcd = (left, right) => right === 0 ? left : gcd(right, left % right);
+  if (!Number.isSafeInteger(lotUnits) || !Number.isSafeInteger(quantityUnits) || lotUnits <= 0 || quantityUnits <= 0) {
+    fail("Lot size and quantity step exceed supported precision.");
+  }
+  const commonStepUnits = (lotUnits / gcd(lotUnits, quantityUnits)) * quantityUnits;
+  if (!Number.isSafeInteger(commonStepUnits)) fail("The combined lot and quantity step is too large.");
+  const step = commonStepUnits / scale;
   const quantity = Math.floor((rawQty + 1e-10) / step) * step;
   return {
     quantity: Number(quantity.toFixed(8)),
@@ -589,16 +766,29 @@ export function validateTradeRisk(options = {}) {
   const reward = target - entry;
   const ratio = risk > 0 ? reward / risk : 0;
   const minimumRewardRisk = Number(options.minimumRewardRisk ?? 1);
-  if (risk > 0 && ratio >= minimumRewardRisk) pass("reward-risk", "Reward/risk " + ratio.toFixed(2) + " meets the " + minimumRewardRisk.toFixed(2) + " minimum.");
-  else block("reward-risk", "Reward/risk " + ratio.toFixed(2) + " is below the required " + minimumRewardRisk.toFixed(2) + ".");
+  if (Number.isFinite(minimumRewardRisk) && minimumRewardRisk >= 0 && risk > 0 && ratio >= minimumRewardRisk) {
+    pass("reward-risk", "Reward/risk " + ratio.toFixed(2) + " meets the " + minimumRewardRisk.toFixed(2) + " minimum.");
+  } else {
+    block("reward-risk", "Reward/risk is invalid or below the configured minimum.");
+  }
   const dailyLoss = Number(options.dailyLoss ?? 0);
   const maxDailyLoss = Number(options.maxDailyLoss ?? 3000);
-  if (dailyLoss >= 0 && dailyLoss < maxDailyLoss) pass("daily-loss", "Daily loss remains inside the configured limit.");
-  else block("daily-loss", "The daily loss limit has been reached.");
-  const tradesToday = Math.max(0, Math.floor(Number(options.tradesToday ?? 0)));
-  const maxTrades = Math.max(1, Math.floor(Number(options.maxTradesPerDay ?? 5)));
-  if (tradesToday < maxTrades) pass("trade-count", "Daily trade count is within the configured limit.");
-  else block("trade-count", "The maximum number of daily entries has been reached.");
+  const proposedRisk = Number(options.proposedRisk ?? 0);
+  if (Number.isFinite(dailyLoss) && Number.isFinite(maxDailyLoss) && Number.isFinite(proposedRisk) &&
+      dailyLoss >= 0 && proposedRisk > 0 && maxDailyLoss > 0 && dailyLoss + proposedRisk < maxDailyLoss) {
+    pass("daily-loss", "Booked daily loss plus this proposed trade's stop risk fits the configured daily limit.");
+  } else {
+    block("daily-loss", "Booked daily loss plus the proposed trade risk reaches or exceeds the daily limit, or the risk inputs are invalid.");
+  }
+  const tradesInput = Number(options.tradesToday ?? 0);
+  const maxTradesInput = Number(options.maxTradesPerDay ?? 5);
+  const tradesToday = Math.floor(tradesInput);
+  const maxTrades = Math.floor(maxTradesInput);
+  if (Number.isInteger(tradesToday) && tradesToday >= 0 && Number.isInteger(maxTrades) && maxTrades >= 1 && tradesToday < maxTrades) {
+    pass("trade-count", "Daily trade count is within the configured limit.");
+  } else {
+    block("trade-count", "The daily trade count is invalid or has reached its maximum.");
+  }
   if (options.isPaper !== false) pass("execution-mode", "Paper execution only; live brokerage is disabled.");
   else block("execution-mode", "Live execution is not supported by this Trading Intelligence release.");
   const age = Number(options.dataAgeMs);
@@ -615,8 +805,8 @@ export function simulatePaperFill(options = {}) {
   if (!["buy", "sell"].includes(side)) fail("Paper orders support buy or sell.");
   const quantity = finiteNumber(options.quantity, "quantity");
   const referencePrice = finiteNumber(options.referencePrice, "reference price");
-  const slippageBps = Math.max(0, Number(options.slippageBps ?? 5));
-  const feeBps = Math.max(0, Number(options.feeBps ?? 10));
+  const slippageBps = nonNegativeBps(options.slippageBps, "Slippage", 5);
+  const feeBps = nonNegativeBps(options.feeBps, "Fee", 10);
   const direction = side === "buy" ? 1 : -1;
   const fillPrice = referencePrice * (1 + direction * slippageBps / 10_000);
   const fees = quantity * fillPrice * feeBps / 10_000;
