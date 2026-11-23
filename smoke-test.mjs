@@ -28,7 +28,7 @@ assert.ok(navigationSource.includes('useState<PageId>("data-studio")'), "React n
 assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "overview"'), "Primary data-science tools appear before the finance overview");
 const breadcrumbSourceForLanding = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
 for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Trading Intelligence"]]) {
-  const pageKey = /^[A-Za-z_$][\\w$]*$/.test(page) ? page : '"' + page + '"';
+  const pageKey = page.includes("-") ? '"' + page + '"' : page;
   assert.ok(breadcrumbSourceForLanding.includes(pageKey + ': "' + label + '"'), "Breadcrumb is defined for " + label);
 }
 for (const page of requiredPages) {
