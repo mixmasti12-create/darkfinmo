@@ -1,0 +1,113 @@
+# Trading Intelligence v1 — implementation and acceptance
+
+Status: feature-branch implementation in progress; not merged or deployed.
+
+Branch: feat/trading-intelligence-v1  
+Base commit: 1ff616899e7380cf89680afbd8e230660bab4f99
+
+## Product scope
+
+Trading Intelligence is a DarkFinMo-native quantitative research and paper-trading workspace. It reuses the existing React/Vite application shell, account client and market-data policy boundaries.
+
+### Data intake and provenance
+
+- CSV accepts timestamp, open, high, low and close; symbol, exchange and volume are optional.
+- Datetimes must include a timezone. Date-only values are interpreted as UTC midnight.
+- Each instrument's rows must be strictly chronological. OHLC relationships and positive prices are validated before data is admitted.
+- Import limits are 2 MiB and 100,000 rows.
+- Data is labelled user_supplied_unverified. It is not a live quote, verified exchange feed or proof of display/redistribution rights.
+- Intraday opening-range logic assumes the supplied session date and first three bars correspond to the instrument's exchange-local opening range. Use five-minute candles and exchange-local timestamp strings for the default 15-minute range.
+
+### Scanner
+
+The scanner checks the latest imported candle for:
+- 20-bar high breakout
+- 20-bar moving-average reclaim
+- RSI-14 oversold bounce (Wilder smoothing)
+- Bull-flag consolidation
+- Opening-range breakout
+
+A scan match is a rule match, not a trade recommendation. Instruments with insufficient history are identified rather than silently filled with invented values.
+
+### Strategy Lab / Time Machine
+
+- Long-only chronological backtest.
+- Signal is evaluated on a completed candle; simulated entry is the next bar open.
+- Stop distance uses the larger of 1.5 ATR and 0.5% of entry.
+- Reward target defaults to 2R.
+- Quantity is bounded by risk and notional caps.
+- Fees and slippage are configurable basis points per side.
+- If a bar touches stop and target, stop is assumed first. Gap-through-stop uses the bar open.
+- The Time Machine performs deterministic moving-block resampling of completed trade returns. It reports return and drawdown distributions and loss-path frequency. It does not generate price paths, predict future returns or make 10,000 independent observations from 10,000 simulation paths.
+
+A separate chronological holdout, walk-forward validation, exchange-calendar correctness and regime-level study remain additional acceptance work before a strategy should be considered validated.
+
+### Planner and Risk
+
+The planner calculates quantity subject to:
+- maximum loss per trade
+- maximum position value
+- available paper cash
+- configurable fee and slippage assumptions
+- lot / quantity step
+
+The risk gate checks valid long entry/stop/target geometry, minimum reward/risk, user-entered daily loss and trade count, and simulated-only execution. Historical imported reference data is flagged as not-live rather than treated as a fresh market quote.
+
+### Paper Trading
+
+- Browser-local account is clearly labelled and persists only in that browser's local storage.
+- Authenticated cloud accounts use the dedicated tables created by migration 0004, with account-owner RLS and an idempotency UUID per order.
+- Simulated buys require a passing risk check, recalculated at the actual imported reference close, and sufficient cash.
+- Sells may only reduce an existing paper position. Short selling is disabled.
+- Fills apply configurable slippage and fees. Cash, average cost, realized P&L and marked open-position values are replayed from the append-only ledger.
+- No broker adapter, live order API or actual exchange execution is included.
+
+### News, company evidence and alerts
+
+- Research links direct to public news search and official disclosure websites. Pages are opened by the user; the application does not scrape those pages or claim to have verified their contents.
+- The user can save a source URL, title and personal notes. Database rows are restricted to user_supplied_unverified.
+- Local alerts evaluate the most recent imported bars when a dataset is imported. They do not run in a worker, poll a live feed or send push notifications.
+- Cloud alert persistence is available after migration 0004, but background delivery is a separate phase.
+
+### Scientist Council
+
+Six deterministic reviewers evaluate market scan coverage, input-data limits, backtest trades, simulation availability, risk status and source limitations. This is rule-based software, not an LLM. It cannot place or approve orders and cannot override risk controls.
+
+## Database migration 0004
+
+The migration creates:
+- trading_paper_accounts
+- trading_paper_orders
+- trading_strategy_runs
+- trading_alerts
+- trading_research_evidence
+
+Every table has user ownership, row-level security and a demo_only constraint. The paper-order state is constrained to simulated_filled; live broker states are not permitted.
+
+Apply and inspect migration 0004 only on the isolated Neon validation branch. Do not apply it to Neon default/production. After isolated application, perform real authenticated browser acceptance using disposable test accounts, verify two-account isolation, duplicate-order rejection, cash/position reconciliation, alert/evidence saves and cleanup. Do not inspect real user data.
+
+## Not included / acceptance still required
+
+- No approved real-time equity or intraday provider. Existing display-rights checks remain unchanged.
+- No automated news feed. Only direct source links and user-saved evidence.
+- No exchange-calendars integration in this first batch. Intraday session boundaries depend on the timestamps supplied in the CSV.
+- No walk-forward test harness or market-regime classifier yet.
+- No background alert worker or push/email notifications.
+- No actual brokerage integration, real orders, margin, short selling or options.
+- No production/default Neon migration.
+- No Render deployment or service-setting modification.
+- No physical-device browser acceptance.
+
+## Validation
+
+~~~sh
+npm ci --include=dev --no-audit --no-fund
+npm run typecheck
+npm test
+npm run build
+npm run test:built
+~~~
+
+Browser acceptance should then verify import, scanner rules, strategy replay, seeded simulation reproducibility, planner blocks, local paper buy/sell, cloud account isolation on the validation branch, alert de-duplication, accessible mobile layout and zero horizontal overflow at narrow widths.
+
+A successful GitHub CI run does not itself prove public market-provider access, live service cutover or production database readiness.

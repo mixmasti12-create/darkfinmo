@@ -338,3 +338,40 @@ The next two small UI slices are complete on the feature branch and in the isola
 After the isolated React deployment and cross-browser/axe acceptance passed, the Render Blueprint was replanned against current GitLab feature branch head `af87339fbd06c1a20772ec49e3e243d4db77691c`. Planned sync `exe-dboca4rrjlhs73b18nmg` targets only the existing `darkfinmo-preview` service. It proposes switching branch from `main` to `feat/phase1-react-vite-nav-shell`, using the validated locked build/typecheck/test/Vite/built-server command, disabling auto-deploy, and unsetting the legacy Node-service `staticPublishPath: public` field. It preserves free Singapore plan, URL, `npm start`, `/api/health`, and existing environment values; no new resources or manual environment variables are proposed.
 
 **This sync is planned but not approved/applied.** The public preview remains on `main` until the exact plan is reviewed and explicitly authorized. The separate main-branch validation service remains available for rollback.
+
+
+## Trading Intelligence upgrade — 10-phase execution plan (2026-11-23)
+
+**User-selected priority:** Upgrade DarkFinMo using the architecture study of the MIT-licensed Day Trader Skill project. This is a DarkFinMo-native implementation, not a blind installation or a copy of the original repository. Do not start unrelated work until this upgrade sequence has been completed and accurately reported.
+
+**Active branch:** `feat/trading-intelligence-v1`, based on verified `main` commit `1ff616899e7380cf89680afbd8e230660bab4f99`. Keep changes isolated from `main`; do not change Render or the Neon default branch as part of implementation.
+
+### Ten phases
+
+1. **Trading Core and Market Intelligence:** instrument OHLCV model, timezone-aware timestamps, user-supplied data import, provenance and technical scan strategies.
+2. **News and Company Research:** original-source links, timestamped user evidence, company disclosure research and source verification; later provider integrations require coverage and use-rights review.
+3. **Entry and Exit Planner:** completed-bar trigger semantics, explicit entry/stop/target, expiry and invalidation.
+4. **Time Machine:** chronological backtests, next-bar entries, fees/slippage, adverse same-bar stop/target handling, walk-forward holdouts, reproducible block-bootstrap and regime studies.
+5. **Risk Intelligence:** maximum per-trade and daily loss, position exposure, trade count, price/data staleness and entry/exit distinctions.
+6. **Position Sizing:** loss, exposure, cash, costs and instrument lot/quantity-step constraints.
+7. **Paper Trading:** private account-owned append-only simulated order ledger, cash/position reconciliation, idempotency and no broker execution.
+8. **Alerts and Monitoring:** price/time conditions, de-duplication and explicit statement of whether background delivery is configured.
+9. **Financial Intelligence and Disclosures:** permitted primary-source company financial statements, earnings and insider/institutional disclosures with market-specific coverage.
+10. **Trading Scientist Council:** evidence-linked specialist reviews, independent risk officer and skeptical reviewer; agent opinions cannot bypass deterministic risk.
+
+### Phase status rules
+
+A phase is complete only after source implementation, typecheck, unit tests, build, built-server smoke tests, browser acceptance where UI changes, and isolated persistence/provider checks where applicable. A code file or green unit-test suite alone is not full deployment acceptance.
+
+**Current initial implementation batch (branch only):** Trading Engine v1, CSV validation, rule scanner, chronological backtester, moving-block return simulation, position sizing, risk validation, simulated fill/accounting primitives, deterministic council, React Trading Intelligence workspace, dedicated paper/research database migration and regression tests have been added to the feature branch. All are pending CI and browser acceptance. The new migration is not applied to any Neon database by this code change.
+
+### Non-negotiable safeguards
+
+- Keep FinPilot AI and DarkLight independent.
+- Retain DarkFinMo provider data-use-rights gates. Public endpoint accessibility is not permission to display or redistribute.
+- User-supplied market files stay marked unverified until source and rights are established.
+- Never label historical data as live or a backtest/simulation as a forecast.
+- Paper trading only. No real orders, credentials or broker routes in this release.
+- Cloud persistence uses owner-only RLS. Apply and test migration 0004 only on the isolated validation branch before seeking any default-branch approval.
+- Keep existing Render preview, production services and Neon default branch unchanged until the upgrade passes its independent release gates.
+

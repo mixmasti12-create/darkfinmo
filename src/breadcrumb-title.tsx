@@ -7,6 +7,7 @@ type PageId =
   | "overview"
   | "analysis"
   | "markets"
+  | "trading"
   | "council"
   | "paper"
   | "learning"
@@ -22,6 +23,7 @@ const PAGE_LABELS: Record<PageId, string> = {
   overview: "Finance Overview",
   analysis: "One-Click Analysis",
   markets: "Market Explorer",
+  trading: "Trading Intelligence",
   council: "Agent Council",
   paper: "Paper Trading",
   learning: "Learning Lab",

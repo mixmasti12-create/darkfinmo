@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  backtestStrategy,
+  buildTradingCouncil,
+  calculatePaperPortfolio,
+  calculatePositionSize,
+  calculateRsi,
+  checkPriceAlert,
+  parseOhlcvCsv,
+  scanMarket,
+  simulateBacktest,
+  simulatePaperFill,
+  validateTradeRisk,
+} from "../src/trading-engine.js";
+
+function makeBars(count, overrides = {}) {
+  const bars = [];
+  for (let index = 0; index < count; index += 1) {
+    const close = overrides[index]?.close ?? 100;
+    const open = overrides[index]?.open ?? close;
+    const high = overrides[index]?.high ?? Math.max(open, close) + 0.5;
+    const low = overrides[index]?.low ?? Math.min(open, close) - 0.5;
+    const time = Date.UTC(2026, 0, 1 + index);
+    bars.push({
+      symbol: "TEST",
+      exchange: "NSE",
+      timestamp: new Date(time).toISOString(),
+      time,
+      sessionDate: new Date(time).toISOString().slice(0, 10),
+      open, high, low, close,
+      volume: 1000,
+      sourceStatus: "user_supplied_unverified",
+    });
+  }
+  return bars;
+}
+
+test("OHLCV CSV import validates required columns, timezones, chronology and OHLC relationships", () => {
+  const input = [
+    "timestamp,symbol,exchange,open,high,low,close,volume",
+    "2026-01-01T09:15:00+05:30,RELIANCE,NSE,100,102,99,101,1000",
+    "2026-01-01T09:20:00+05:30,RELIANCE,NSE,101,103,100,102,1200",
+  ].join("\n");
+  const result = parseOhlcvCsv(input);
+  assert.equal(result.rows, 2);
+  assert.deepEqual(result.symbols, ["RELIANCE"]);
+  assert.equal(result.bars[0].sourceStatus, "user_supplied_unverified");
+  assert.equal(result.bars[0].exchange, "NSE");
+  assert.throws(() => parseOhlcvCsv("timestamp,open,high,low,close\n2026-01-01T09:15:00,1,2,0.5,1.5"), /explicit timezone/i);
+  assert.throws(() => parseOhlcvCsv("timestamp,open,high,low,close\n2026-01-01,10,9,8,8.5"), /inconsistent/i);
+  assert.throws(() => parseOhlcvCsv("timestamp,open,high,low,close\n2026-01-02T00:00:00Z,1,2,0.5,1.5\n2026-01-01T00:00:00Z,1,2,0.5,1.5"), /increasing/i);
+});
+
+test("scanner reports current rule matches without turning them into recommendations", () => {
+  const bars = makeBars(24, { 23: { open: 100.5, close: 102, high: 102.5, low: 100 } });
+  const result = scanMarket(bars);
+  assert.equal(result.scannedSymbols, 1);
+  assert.equal(result.hitCount, 1);
+  assert.ok(result.hits[0].signals.some((signal) => signal.strategy === "breakout_20d"));
+  assert.match(result.note, /not forecasts/i);
+  assert.equal(result.sourceStatus, "user_supplied_unverified");
+});
+
+test("RSI is bounded and produces a high value for a consistently rising series", () => {
+  const bars = makeBars(20, Object.fromEntries(Array.from({ length: 20 }, (_, index) => [
+    index,
+    { open: 100 + index, close: 100 + index, high: 100.5 + index, low: 99.5 + index },
+  ])));
+  const value = calculateRsi(bars, 19);
+  assert.ok(value >= 0 && value <= 100);
+  assert.equal(value, 100);
+});
+
+test("backtester enters on the next bar and closes a same-bar stop/target collision conservatively", () => {
+  const overrides = {
+    25: { open: 100, close: 102, high: 102.5, low: 99.5 },
+    26: { open: 102, close: 102, high: 104, low: 99 },
+    35: { open: 100, close: 103, high: 103.5, low: 99.5 },
+    36: { open: 103, close: 103, high: 105, low: 100 },
+  };
+  const bars = makeBars(55, overrides);
+  const result = backtestStrategy(bars, {
+    strategy: "breakout_20d",
+    startingCapital: 100000,
+    riskPct: 1,
+    targetR: 2,
+  });
+  assert.ok(result.tradeCount >= 1);
+  assert.equal(result.trades[0].entryTime, bars[26].timestamp);
+  assert.ok(result.trades[0].reason === "stop_first_same_bar" || result.trades[0].reason === "stop" || result.trades[0].reason === "gap_through_stop" || result.trades[0].reason === "time_exit");
+  assert.ok(result.feesPaid >= 0);
+  assert.ok(result.maxDrawdownPct >= 0);
+  assert.ok(result.limitations.some((item) => /historical results/i.test(item)));
+});
+
+test("moving-block bootstrap is reproducible and reports distribution rather than a prediction", () => {
+  const backtest = { returnSamples: [0.01, -0.02, 0.015, 0.005, -0.01, 0.02, 0.003, -0.004] };
+  const first = simulateBacktest(backtest, { replays: 500, seed: 42, blockLength: 3 });
+  const second = simulateBacktest(backtest, { replays: 500, seed: 42, blockLength: 3 });
+  assert.deepEqual(first, second);
+  assert.equal(first.replays, 500);
+  assert.ok(first.percentile5ReturnPct <= first.percentile95ReturnPct);
+  assert.ok(first.probabilityOfLossPct >= 0 && first.probabilityOfLossPct <= 100);
+  assert.match(first.method, /moving-block bootstrap/i);
+  assert.throws(() => simulateBacktest({ returnSamples: [0.1, -0.1] }, { replays: 500 }), /five completed/i);
+});
+
+test("position sizing obeys max loss, position cap and lot increment", () => {
+  const size = calculatePositionSize({
+    capital: 100000,
+    availableCash: 100000,
+    entry: 250,
+    stop: 245,
+    maxLoss: 500,
+    maxPositionPct: 20,
+    lotSize: 10,
+    quantityStep: 10,
+  });
+  assert.equal(size.quantity % 10, 0);
+  assert.ok(size.estimatedMaximumLoss <= 500);
+  assert.ok(size.estimatedNotional <= 20000);
+  assert.throws(() => calculatePositionSize({ capital: 1000, entry: 100, stop: 101, maxLoss: 10 }), /below the entry/i);
+});
+
+test("risk gate blocks invalid stops, poor reward/risk and daily loss breaches", () => {
+  const passing = validateTradeRisk({
+    entry: 100,
+    stop: 95,
+    target: 110,
+    minimumRewardRisk: 2,
+    dailyLoss: 0,
+    maxDailyLoss: 1000,
+    tradesToday: 1,
+    maxTradesPerDay: 3,
+    isPaper: true,
+  });
+  assert.equal(passing.passed, true);
+  const blocked = validateTradeRisk({
+    entry: 100,
+    stop: 99,
+    target: 100.5,
+    minimumRewardRisk: 1,
+    dailyLoss: 1000,
+    maxDailyLoss: 1000,
+    tradesToday: 3,
+    maxTradesPerDay: 3,
+    isPaper: true,
+  });
+  assert.equal(blocked.passed, false);
+  assert.ok(blocked.blockers.length >= 2);
+});
+
+test("paper fill uses explicit slippage and fees, and portfolio refuses implicit short positions", () => {
+  const buy = simulatePaperFill({ side: "buy", quantity: 10, referencePrice: 10, feeBps: 10, slippageBps: 0, filledAt: "2026-01-01T00:00:00Z" });
+  const sell = simulatePaperFill({ side: "sell", quantity: 5, referencePrice: 12, feeBps: 10, slippageBps: 0, filledAt: "2026-01-02T00:00:00Z" });
+  const portfolio = calculatePaperPortfolio(1000, [
+    { ...buy, symbol: "TEST" },
+    { ...sell, symbol: "TEST" },
+  ], { TEST: 12 });
+  assert.equal(portfolio.cash, 958);
+  assert.equal(portfolio.positions[0].quantity, 5);
+  assert.equal(portfolio.positions[0].averageCost, 10.1);
+  assert.equal(portfolio.realizedPnl, 8.5);
+  assert.equal(portfolio.simulatedOnly, true);
+  const impossibleShort = calculatePaperPortfolio(1000, [
+    { ...simulatePaperFill({ side: "sell", quantity: 1, referencePrice: 10 }), symbol: "TEST" },
+  ]);
+  assert.equal(impossibleShort.positions.length, 0);
+});
+
+test("price alerts trigger only on the configured direction", () => {
+  assert.equal(checkPriceAlert({ condition: "above", targetPrice: 120 }, 121), true);
+  assert.equal(checkPriceAlert({ condition: "above", targetPrice: 120 }, 119), false);
+  assert.equal(checkPriceAlert({ condition: "below", targetPrice: 90 }, 89), true);
+  assert.equal(checkPriceAlert({ condition: "below", targetPrice: 90 }, 91), false);
+});
+
+test("trading council stays deterministic and discloses missing verified sources", () => {
+  const council = buildTradingCouncil({
+    bars: makeBars(40),
+    sourceStatus: "user_supplied_unverified",
+    scan: { scannedSymbols: 1, hitCount: 0 },
+  });
+  assert.equal(council.mode, "deterministic-rule-review");
+  assert.equal(council.status, "needs-review");
+  assert.equal(council.findings.length, 6);
+  assert.ok(council.safeguards.some((item) => /not an LLM/i.test(item)));
+});

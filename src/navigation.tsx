@@ -7,6 +7,7 @@ type PageId =
   | "ml-workbench"
   | "scientist-lab"
   | "markets"
+  | "trading"
   | "council"
   | "paper"
   | "learning"
@@ -24,6 +25,7 @@ const workspaceItems: NavigationItem[] = [
   { page: "research", icon: "⌘", label: "Research Desk" },
   { page: "analysis", icon: "⌕", label: "One-Click Analysis" },
   { page: "markets", icon: "⌁", label: "Market Explorer" },
+  { page: "trading", icon: "▥", label: "Trading Intelligence" },
   { page: "overview", icon: "◫", label: "Finance Overview" },
   { page: "council", icon: "◎", label: "Agent Council Preview" },
   { page: "paper", icon: "▤", label: "Paper Trading" },

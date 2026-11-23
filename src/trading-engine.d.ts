@@ -1,0 +1,155 @@
+export interface TradingBar {
+  symbol: string;
+  exchange: string | null;
+  timestamp: string;
+  time: number;
+  sessionDate: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number | null;
+  sourceStatus: "user_supplied_unverified";
+}
+export interface StrategyDefinition { id: string; label: string; lookback: number; }
+export interface ImportedTradingData {
+  bars: TradingBar[];
+  symbols: string[];
+  rows: number;
+  columns: number;
+  delimiter: string;
+  sourceStatus: "user_supplied_unverified";
+  importedAt: string;
+  limitations: string[];
+}
+export interface ScanHit {
+  symbol: string;
+  exchange: string | null;
+  close: number;
+  timestamp: string;
+  rows: number;
+  signals: Array<{ strategy: string; label: string; reference: number }>;
+  sourceStatus: "user_supplied_unverified";
+}
+export interface BacktestTrade {
+  symbol: string;
+  strategy: string;
+  entryTime: string;
+  exitTime: string;
+  entryPrice: number;
+  exitPrice: number;
+  stopPrice: number;
+  targetPrice: number;
+  quantity: number;
+  grossPnl: number;
+  fees: number;
+  netPnl: number;
+  rMultiple: number;
+  returnPct: number;
+  reason: string;
+  equityAfter: number;
+}
+export interface BacktestResult {
+  engine: string;
+  version: string;
+  strategy: string;
+  bars: number;
+  firstBar: string;
+  lastBar: string;
+  startingCapital: number;
+  endingCapital: number;
+  netProfit: number;
+  totalReturnPct: number;
+  tradeCount: number;
+  winRatePct: number;
+  averageWin: number;
+  averageLoss: number;
+  profitFactor: number | null;
+  expectancy: number;
+  maxDrawdownPct: number;
+  feesPaid: number;
+  trades: BacktestTrade[];
+  equityCurve: Array<{ timestamp: string; equity: number }>;
+  returnSamples: number[];
+  limitations: string[];
+}
+export interface MonteCarloResult {
+  method: string;
+  replays: number;
+  seed: number;
+  blockLength: number;
+  sourceTrades: number;
+  medianReturnPct: number;
+  percentile5ReturnPct: number;
+  percentile95ReturnPct: number;
+  probabilityOfLossPct: number;
+  averageReturnPct: number;
+  worst5PctAverageReturnPct: number;
+  medianMaxDrawdownPct: number;
+  percentile95MaxDrawdownPct: number;
+  limitations: string[];
+}
+export interface PositionSizeResult {
+  quantity: number;
+  entry: number;
+  stop: number;
+  riskPerUnit: number;
+  estimatedMaximumLoss: number;
+  estimatedNotional: number;
+  bindingConstraint: string;
+  warnings: string[];
+}
+export interface RiskCheck {
+  passed: boolean;
+  checks: Array<{ id: string; passed: boolean; warning?: boolean; message: string }>;
+  rewardRisk: number;
+  blockers: string[];
+}
+export interface PaperFill {
+  side: "buy" | "sell";
+  quantity: number;
+  referencePrice: number;
+  fillPrice: number;
+  fees: number;
+  notional: number;
+  slippageBps: number;
+  feeBps: number;
+  state: "simulated_filled";
+  simulated: true;
+  filledAt: string;
+}
+export interface PaperOrder extends PaperFill {
+  id?: string;
+  symbol: string;
+  exchange?: string | null;
+}
+export interface PaperPortfolio {
+  initialCash: number;
+  cash: number;
+  positionValue: number;
+  equity: number;
+  realizedPnl: number;
+  unrealizedPnl: number;
+  totalPnl: number;
+  positions: Array<{ symbol: string; quantity: number; averageCost: number; marketPrice: number; marketValue: number; unrealizedPnl: number }>;
+  orderCount: number;
+  simulatedOnly: true;
+}
+export const TRADING_ENGINE_VERSION: string;
+export const TRADING_LIMITS: Readonly<{ maxCsvBytes: number; maxRows: number; maxReplays: number; minBacktestBars: number; maxDefaultHoldBars: number }>;
+export const STRATEGIES: readonly StrategyDefinition[];
+export function parseOhlcvCsv(text: string, options?: { defaultSymbol?: string }): ImportedTradingData;
+export function groupBars(bars: TradingBar[]): Map<string, TradingBar[]>;
+export function simpleMovingAverage(bars: TradingBar[], index: number, period: number): number | null;
+export function calculateRsi(bars: TradingBar[], index: number, period?: number): number | null;
+export function calculateAtr(bars: TradingBar[], index: number, period?: number): number | null;
+export function strategySignal(bars: TradingBar[], index: number, strategy: string, options?: Record<string, number>): { strategy: string; label: string; reference: number } | null;
+export function scanMarket(bars: TradingBar[], options?: Record<string, number>): { scannedSymbols: number; hitCount: number; hits: ScanHit[]; skipped: Array<{ symbol: string; reason: string }>; asOf: string; sourceStatus: string; note: string };
+export function backtestStrategy(bars: TradingBar[], options?: Record<string, number | string>): BacktestResult;
+export function simulateBacktest(backtest: BacktestResult, options?: { replays?: number; seed?: number; blockLength?: number }): MonteCarloResult;
+export function calculatePositionSize(options: Record<string, number>): PositionSizeResult;
+export function validateTradeRisk(options: Record<string, number | boolean>): RiskCheck;
+export function simulatePaperFill(options: Record<string, number | string>): PaperFill;
+export function calculatePaperPortfolio(initialCash: number, orders: PaperOrder[], markPrices?: Record<string, number>): PaperPortfolio;
+export function checkPriceAlert(alert: { condition: "above" | "below"; targetPrice: number }, price: number): boolean;
+export function buildTradingCouncil(input?: Record<string, unknown>): { engine: string; version: string; mode: string; status: string; generatedAt: string; findings: Array<{ id: string; name: string; status: string; summary: string }>; safeguards: string[] };

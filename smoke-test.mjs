@@ -17,7 +17,7 @@ const idSet = new Set([...ids, ...navigationIds, ...searchIds]);
 const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
 for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element referenced by selector: #" + id);
 
-const requiredPages = ["data-studio", "ml-workbench", "scientist-lab", "overview", "analysis", "markets", "council", "paper", "learning", "portfolio", "research", "risk", "settings"];
+const requiredPages = ["data-studio", "ml-workbench", "scientist-lab", "overview", "analysis", "markets", "council", "paper", "learning", "portfolio", "research", "risk", "settings", "trading"];
 assert.ok(html.includes('<aside class="side" id="sidebar"></aside>'), "React navigation has a stable mount point");
 assert.ok(html.includes('src="/src/main.tsx"'), "Vite entry point is wired");
 assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
@@ -27,7 +27,7 @@ assert.ok(match[1].includes('const state={page:"data-studio",'), "Legacy route s
 assert.ok(navigationSource.includes('useState<PageId>("data-studio")'), "React navigation starts on Data Studio");
 assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "overview"'), "Primary data-science tools appear before the finance overview");
 const breadcrumbSourceForLanding = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
-for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"]]) {
+for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Trading Intelligence"]]) {
   assert.ok(breadcrumbSourceForLanding.includes('"' + page + '": "' + label + '"'), "Breadcrumb is defined for " + label);
 }
 for (const page of requiredPages) {
@@ -36,6 +36,18 @@ for (const page of requiredPages) {
 }
 assert.ok(navigationSource.includes('darkfinmo:navigate'), "React navigation delegates page transitions to the existing application");
 assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation retains the catalog status target used by the legacy health checker");
+const tradingSource = await readFile(new URL("./src/trading-intelligence.tsx", import.meta.url), "utf8");
+const tradingEngineSource = await readFile(new URL("./src/trading-engine.js", import.meta.url), "utf8");
+const tradingStoreSource = await readFile(new URL("./src/trading-store.ts", import.meta.url), "utf8");
+assert.ok(tradingSource.includes("Trading Intelligence v1"), "Trading Intelligence workspace is present");
+assert.ok(tradingSource.includes("No live quotes"), "Trading Intelligence discloses that live quotes are unavailable");
+assert.ok(tradingSource.includes("No broker connector or live order endpoint exists"), "Paper trading discloses simulated-only execution");
+assert.ok(tradingEngineSource.includes("moving-block bootstrap"), "Time Machine uses reproducible moving-block resampling");
+assert.ok(tradingEngineSource.includes("stop_first_same_bar"), "Backtester handles same-bar stop/target collisions conservatively");
+assert.ok(tradingEngineSource.includes("user_supplied_unverified"), "Imported trading data is explicitly unverified");
+assert.ok(tradingStoreSource.includes("trading_paper_orders"), "Trading persistence uses its dedicated paper-only ledger");
+assert.ok(mainSource.includes('import { TradingIntelligence } from "./trading-intelligence";'), "Trading Intelligence is included in the React build");
+assert.ok(mainSource.includes('createRoot(tradingHost)'), "Trading Intelligence mounts into the existing app shell");
 const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
 const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");

@@ -1,0 +1,1094 @@
+import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import {
+  STRATEGIES,
+  backtestStrategy,
+  buildTradingCouncil,
+  calculatePaperPortfolio,
+  calculatePositionSize,
+  checkPriceAlert,
+  parseOhlcvCsv,
+  scanMarket,
+  simulateBacktest,
+  simulatePaperFill,
+  validateTradeRisk,
+  type BacktestResult,
+  type ImportedTradingData,
+  type MonteCarloResult,
+  type PaperOrder,
+  type PositionSizeResult,
+  type RiskCheck,
+} from "./trading-engine.js";
+import {
+  createTradingAccount,
+  listTradingAccounts,
+  listTradingOrders,
+  saveTradingAlert,
+  saveTradingEvidence,
+  saveTradingOrder,
+  saveTradingRun,
+  type TradingAccountRecord,
+  type TradingOrderRecord,
+} from "./trading-store";
+import "./trading-intelligence.css";
+
+type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "council";
+type LocalAlert = {
+  id: string;
+  symbol: string;
+  condition: "above" | "below";
+  targetPrice: number;
+  triggeredAt: string | null;
+  createdAt: string;
+};
+type LocalPaperState = { initialCash?: number; orders?: PaperOrder[]; alerts?: LocalAlert[] };
+
+const STORAGE_KEY = "darkfinmo-trading-intelligence-v1";
+const DEFAULT_CAPITAL = 100_000;
+
+function loadLocalState(): LocalPaperState {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as LocalPaperState;
+    return {
+      initialCash: Number.isFinite(Number(parsed.initialCash)) && Number(parsed.initialCash) > 0
+        ? Number(parsed.initialCash) : DEFAULT_CAPITAL,
+      orders: Array.isArray(parsed.orders) ? parsed.orders.filter((item) => item && item.state === "simulated_filled") : [],
+      alerts: Array.isArray(parsed.alerts) ? parsed.alerts : [],
+    };
+  } catch {
+    return {};
+  }
+}
+
+function money(value: number, currency = "INR") {
+  if (!Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function number(value: number, digits = 2) {
+  if (!Number.isFinite(value)) return "—";
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: digits }).format(value);
+}
+
+function dateLabel(value: string | null | undefined) {
+  if (!value) return "—";
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time).toLocaleString() : "Timestamp unavailable";
+}
+
+function downloadJson(fileName: string, payload: unknown) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], {
+    type: "application/json;charset=utf-8",
+  }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function fromCloudOrder(row: TradingOrderRecord): PaperOrder {
+  return {
+    id: row.client_order_id,
+    symbol: row.symbol,
+    exchange: row.exchange,
+    side: row.side,
+    quantity: Number(row.quantity),
+    referencePrice: Number(row.reference_price),
+    fillPrice: Number(row.fill_price),
+    fees: Number(row.fees),
+    notional: Number(row.quantity) * Number(row.fill_price),
+    slippageBps: Number(row.slippage_bps),
+    feeBps: 10,
+    state: "simulated_filled",
+    simulated: true,
+    filledAt: row.filled_at,
+  };
+}
+
+async function fingerprintBars(bars: ImportedTradingData["bars"]) {
+  const first = bars[0];
+  const last = bars[bars.length - 1];
+  const compact = [
+    first?.symbol ?? "",
+    bars.length,
+    first?.timestamp ?? "",
+    last?.timestamp ?? "",
+    first?.close ?? "",
+    last?.close ?? "",
+  ].join("|");
+  if (globalThis.crypto?.subtle) {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(compact));
+    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return "summary-" + compact.length + "-" + bars.length;
+}
+
+function Metric({ label, value, detail }: { label: string; value: string; detail?: string }) {
+  return (
+    <article className="ti-metric">
+      <span>{label}</span>
+      <strong>{value}</strong>
+      {detail ? <small>{detail}</small> : null}
+    </article>
+  );
+}
+
+function StatusTag({ children, tone = "neutral" }: { children: ReactNode; tone?: "neutral" | "good" | "warn" | "bad" }) {
+  return <span className={"ti-tag ti-tag-" + tone}>{children}</span>;
+}
+
+export function TradingIntelligence() {
+  const localInitial = loadLocalState();
+  const [tab, setTab] = useState<TradingTab>("scanner");
+  const [data, setData] = useState<ImportedTradingData | null>(null);
+  const [activeSymbol, setActiveSymbol] = useState("");
+  const [fileName, setFileName] = useState("");
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("Import chronological OHLCV candles to start. No market prices are fabricated.");
+  const [busy, setBusy] = useState(false);
+
+  const [strategy, setStrategy] = useState("breakout_20d");
+  const [backtest, setBacktest] = useState<BacktestResult | null>(null);
+  const [simulation, setSimulation] = useState<MonteCarloResult | null>(null);
+  const [riskPct, setRiskPct] = useState("1");
+  const [startingCapital, setStartingCapital] = useState("100000");
+  const [feeBps, setFeeBps] = useState("10");
+  const [slippageBps, setSlippageBps] = useState("5");
+  const [replays, setReplays] = useState("10000");
+  const [seed, setSeed] = useState("19");
+
+  const [entry, setEntry] = useState("");
+  const [stop, setStop] = useState("");
+  const [target, setTarget] = useState("");
+  const [maxLoss, setMaxLoss] = useState("1000");
+  const [maxPositionPct, setMaxPositionPct] = useState("25");
+  const [maxDailyLoss, setMaxDailyLoss] = useState("3000");
+  const [dailyLossSoFar, setDailyLossSoFar] = useState("0");
+  const [quantityStep, setQuantityStep] = useState("1");
+  const [tradesToday, setTradesToday] = useState("0");
+  const [maxTradesPerDay, setMaxTradesPerDay] = useState("5");
+  const [quantity, setQuantity] = useState("1");
+
+  const [currency, setCurrency] = useState("INR");
+  const [localInitialCash, setLocalInitialCash] = useState(localInitial.initialCash ?? DEFAULT_CAPITAL);
+  const [localOrders, setLocalOrders] = useState<PaperOrder[]>(localInitial.orders ?? []);
+  const [cloudAccount, setCloudAccount] = useState<TradingAccountRecord | null>(null);
+  const [cloudOrders, setCloudOrders] = useState<PaperOrder[]>([]);
+  const [paperSide, setPaperSide] = useState<"buy" | "sell">("buy");
+  const [paperBusy, setPaperBusy] = useState(false);
+  const [paperStatus, setPaperStatus] = useState("Browser-local simulated account. Sign in and install migration 0004 on the isolated validation branch to use private cloud storage.");
+  const [localAlerts, setLocalAlerts] = useState<LocalAlert[]>(localInitial.alerts ?? []);
+  const [alertCondition, setAlertCondition] = useState<"above" | "below">("above");
+  const [alertPrice, setAlertPrice] = useState("");
+
+  const [researchTitle, setResearchTitle] = useState("");
+  const [researchUrl, setResearchUrl] = useState("");
+  const [researchNotes, setResearchNotes] = useState("");
+  const [researchStatus, setResearchStatus] = useState("Save only source links and your own notes. DarkFinMo does not scrape or verify the linked page.");
+  const [council, setCouncil] = useState<ReturnType<typeof buildTradingCouncil> | null>(null);
+
+  const selectedBars = useMemo(
+    () => data ? data.bars.filter((bar) => bar.symbol === activeSymbol) : [],
+    [data, activeSymbol],
+  );
+  const lastBar = selectedBars.length ? selectedBars[selectedBars.length - 1] : null;
+  const scanResult = useMemo(() => data ? scanMarket(data.bars) : null, [data]);
+  const markPrices = useMemo(() => {
+    const result: Record<string, number> = {};
+    if (data) {
+      for (const symbol of data.symbols) {
+        const rows = data.bars.filter((bar) => bar.symbol === symbol);
+        const latest = rows[rows.length - 1];
+        if (latest) result[symbol] = latest.close;
+      }
+    }
+    return result;
+  }, [data]);
+  const paperOrders = cloudAccount ? cloudOrders : localOrders;
+  const initialCash = cloudAccount ? Number(cloudAccount.initial_cash) : localInitialCash;
+  const paperPortfolio = useMemo(
+    () => calculatePaperPortfolio(initialCash, paperOrders, markPrices),
+    [initialCash, paperOrders, markPrices],
+  );
+  const riskCheck: RiskCheck | null = useMemo(() => {
+    const e = Number(entry);
+    const s = Number(stop);
+    const t = Number(target);
+    if (!(e > 0 && s > 0 && t > 0)) return null;
+    return validateTradeRisk({
+      entry: e,
+      stop: s,
+      target: t,
+      minimumRewardRisk: 1,
+      dailyLoss: Number(dailyLossSoFar),
+      maxDailyLoss: Number(maxDailyLoss),
+      tradesToday: Number(tradesToday),
+      maxTradesPerDay: Number(maxTradesPerDay),
+      isPaper: true,
+      dataAgeMs: lastBar ? Date.now() - lastBar.time : NaN,
+    });
+  }, [entry, stop, target, maxDailyLoss, dailyLossSoFar, tradesToday, maxTradesPerDay, lastBar]);
+  const sizeResult: PositionSizeResult | null = useMemo(() => {
+    const e = Number(entry);
+    const s = Number(stop);
+    const capital = Number(startingCapital);
+    const risk = Number(maxLoss);
+    if (!(e > 0 && s > 0 && e > s && capital > 0 && risk > 0)) return null;
+    try {
+      return calculatePositionSize({
+        capital,
+        availableCash: paperPortfolio.cash,
+        entry: e,
+        stop: s,
+        maxLoss: risk,
+        maxPositionPct: Number(maxPositionPct),
+        feeBps: Number(feeBps),
+        slippageBps: Number(slippageBps),
+        quantityStep: Number(quantityStep),
+        lotSize: Number(quantityStep),
+      });
+    } catch {
+      return null;
+    }
+  }, [entry, stop, startingCapital, maxLoss, maxPositionPct, feeBps, slippageBps, quantityStep, paperPortfolio.cash]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        initialCash: localInitialCash,
+        orders: localOrders,
+        alerts: localAlerts,
+      }));
+    } catch {
+      setPaperStatus("Browser-local storage is unavailable. This paper session will remain in memory until the page is closed.");
+    }
+  }, [localInitialCash, localOrders, localAlerts]);
+
+  useEffect(() => {
+    if (!lastBar) return;
+    setEntry(String(lastBar.close));
+    const riskDistance = Math.max(lastBar.close * 0.01, lastBar.high - lastBar.low);
+    setStop(String(Math.max(0.01, lastBar.close - riskDistance)));
+    setTarget(String(lastBar.close + riskDistance * 2));
+    setQuantity("1");
+    setBacktest(null);
+    setSimulation(null);
+  }, [activeSymbol, data?.importedAt]);
+
+  useEffect(() => {
+    if (!data || !localAlerts.length) return;
+    const next = localAlerts.map((alert) => {
+      if (alert.triggeredAt) return alert;
+      const latest = data.bars.filter((bar) => bar.symbol === alert.symbol).slice(-1)[0];
+      return latest && checkPriceAlert(alert, latest.close)
+        ? { ...alert, triggeredAt: new Date().toISOString() }
+        : alert;
+    });
+    if (next.some((item, index) => item.triggeredAt !== localAlerts[index]?.triggeredAt)) {
+      setLocalAlerts(next);
+      const newlyTriggered = next.filter((item, index) => item.triggeredAt && !localAlerts[index]?.triggeredAt);
+      if (newlyTriggered.length) setMessage(newlyTriggered.length + " paper alert(s) triggered against the last imported candle. No order was placed.");
+    }
+  }, [data, localAlerts]);
+
+  function chooseTab(next: TradingTab) {
+    setTab(next);
+    setError("");
+  }
+
+  async function importFile(event: ChangeEvent<HTMLInputElement>) {
+    const fileInput = event.currentTarget;
+    const file = fileInput.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    setBacktest(null);
+    setSimulation(null);
+    setCouncil(null);
+    try {
+      const text = await file.text();
+      const parsed = parseOhlcvCsv(text);
+      setData(parsed);
+      setActiveSymbol(parsed.symbols[0] ?? "");
+      setFileName(file.name);
+      setMessage("Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.symbols.length + " instrument(s). Data remains in this browser unless you explicitly save derived research.");
+    } catch (caught) {
+      setData(null);
+      setActiveSymbol("");
+      setFileName("");
+      setError(caught instanceof Error ? caught.message : "The OHLCV file could not be imported.");
+      setMessage("No data was accepted. Correct the file and import again.");
+    } finally {
+      setBusy(false);
+      fileInput.value = "";
+    }
+  }
+
+  function runBacktest() {
+    if (!selectedBars.length) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = backtestStrategy(selectedBars, {
+        strategy,
+        startingCapital: Number(startingCapital),
+        riskPct: Number(riskPct),
+        feeBps: Number(feeBps),
+        slippageBps: Number(slippageBps),
+        targetR: 2,
+        holdBars: 20,
+        maxPositionPct: Number(maxPositionPct),
+      });
+      setBacktest(result);
+      setSimulation(null);
+      setMessage(result.tradeCount
+        ? "Backtest complete. Signals were evaluated at bar close and simulated entries were filled at the next bar open."
+        : "Backtest completed but produced no entries. Try another strategy or a longer dataset.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The strategy backtest failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function runSimulation() {
+    if (!backtest) return;
+    setError("");
+    try {
+      const result = simulateBacktest(backtest, { replays: Number(replays), seed: Number(seed), blockLength: 3 });
+      setSimulation(result);
+      setMessage("Moving-block resampling finished. These are scenario distributions based on historical simulated trades, not future price probabilities.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The simulation could not be completed.");
+    }
+  }
+
+  function applyCalculatedQuantity() {
+    if (!sizeResult || sizeResult.quantity <= 0) return;
+    setQuantity(String(sizeResult.quantity));
+    setMessage("Quantity updated from the selected plan and current paper cash constraints.");
+  }
+
+  async function connectCloudAccount() {
+    if (paperBusy) return;
+    setPaperBusy(true);
+    setPaperStatus("Checking private account storage…");
+    try {
+      const accounts = await listTradingAccounts();
+      if (accounts.length) {
+        const account = accounts[0];
+        const rows = await listTradingOrders(account.id);
+        setCloudAccount(account);
+        setCloudOrders(rows.map(fromCloudOrder));
+        setCurrency(account.currency);
+        setPaperStatus("Loaded private paper account: " + account.account_name + ". All orders remain simulated.");
+      } else {
+        setPaperStatus("No private paper account exists yet. Create one below.");
+      }
+    } catch (caught) {
+      setPaperStatus(caught instanceof Error ? caught.message : "Private account storage could not be loaded.");
+    } finally {
+      setPaperBusy(false);
+    }
+  }
+
+  async function createCloudPaperAccount() {
+    if (paperBusy) return;
+    setPaperBusy(true);
+    try {
+      const account = await createTradingAccount({
+        accountName: "DarkFinMo Paper Portfolio",
+        currency,
+        initialCash: localInitialCash,
+      });
+      setCloudAccount(account);
+      setCloudOrders([]);
+      setPaperStatus("Private paper account created. It belongs to the signed-in account and cannot place real orders.");
+    } catch (caught) {
+      setPaperStatus(caught instanceof Error ? caught.message : "The private paper account could not be created.");
+    } finally {
+      setPaperBusy(false);
+    }
+  }
+
+  function switchToLocalPaperAccount() {
+    setCloudAccount(null);
+    setCloudOrders([]);
+    setPaperStatus("Using this browser's local paper account. Its history is not synced to your private cloud account.");
+  }
+
+  async function submitPaperOrder() {
+    if (!lastBar || paperBusy) return;
+    const orderQuantity = Number(quantity);
+    const referencePrice = lastBar.close;
+    if (!(orderQuantity > 0)) {
+      setError("Enter a positive simulated order quantity.");
+      return;
+    }
+    let exactOrderRisk: RiskCheck | null = null;
+    let exactOrderSize: PositionSizeResult | null = null;
+    if (paperSide === "buy") {
+      try {
+        exactOrderRisk = validateTradeRisk({
+          entry: referencePrice,
+          stop: Number(stop),
+          target: Number(target),
+          minimumRewardRisk: 1,
+          dailyLoss: Number(dailyLossSoFar),
+          maxDailyLoss: Number(maxDailyLoss),
+          tradesToday: Number(tradesToday),
+          maxTradesPerDay: Number(maxTradesPerDay),
+          isPaper: true,
+          dataAgeMs: Date.now() - lastBar.time,
+        });
+        exactOrderSize = calculatePositionSize({
+          capital: Number(startingCapital),
+          availableCash: paperPortfolio.cash,
+          entry: referencePrice,
+          stop: Number(stop),
+          maxLoss: Number(maxLoss),
+          maxPositionPct: Number(maxPositionPct),
+          feeBps: Number(feeBps),
+          slippageBps: Number(slippageBps),
+          quantityStep: Number(quantityStep),
+          lotSize: Number(quantityStep),
+        });
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "The current-price sizing check failed.");
+        return;
+      }
+    }
+    if (paperSide === "buy" && (!exactOrderRisk?.passed || !exactOrderSize || orderQuantity > exactOrderSize.quantity + 1e-8)) {
+      setError("The buy order is blocked by checks on the actual imported reference close or exceeds its recalculated maximum quantity.");
+      return;
+    }
+    const existing = paperPortfolio.positions.find((position) => position.symbol === activeSymbol);
+    if (paperSide === "sell" && (!existing || orderQuantity > existing.quantity + 1e-8)) {
+      setError("A simulated sell can only close an existing paper position. Short selling is disabled.");
+      return;
+    }
+    const fill = simulatePaperFill({
+      side: paperSide,
+      quantity: orderQuantity,
+      referencePrice,
+      feeBps: Number(feeBps),
+      slippageBps: Number(slippageBps),
+    });
+    if (paperSide === "buy" && fill.notional + fill.fees > paperPortfolio.cash + 0.005) {
+      setError("The simulated order exceeds available paper cash.");
+      return;
+    }
+    const orderId = globalThis.crypto?.randomUUID?.();
+    if (cloudAccount && !orderId) {
+      setError("Secure idempotency identifiers are unavailable in this browser. Private order save was not attempted.");
+      return;
+    }
+    const newOrder: PaperOrder = {
+      ...fill,
+      id: orderId ?? ("local-" + Date.now() + "-" + Math.floor(Math.random() * 1_000_000)),
+      symbol: activeSymbol,
+      exchange: lastBar.exchange,
+    };
+    setError("");
+    if (cloudAccount) {
+      setPaperBusy(true);
+      try {
+        const stored = await saveTradingOrder({
+          accountId: cloudAccount.id,
+          clientOrderId: newOrder.id as string,
+          symbol: activeSymbol,
+          exchange: lastBar.exchange,
+          side: paperSide,
+          quantity: fill.quantity,
+          referencePrice: fill.referencePrice,
+          fillPrice: fill.fillPrice,
+          fees: fill.fees,
+          slippageBps: fill.slippageBps,
+          sourceTimestamp: lastBar.timestamp,
+          filledAt: fill.filledAt,
+        });
+        setCloudOrders((current) => [...current, fromCloudOrder(stored)]);
+        setPaperStatus("Simulated order saved to your private account. It did not reach a broker or exchange.");
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "The simulated order was not saved.");
+      } finally {
+        setPaperBusy(false);
+      }
+    } else {
+      setLocalOrders((current) => [...current, newOrder]);
+      setPaperStatus("Simulated order filled in this browser-local paper account. No live order was sent.");
+    }
+  }
+
+  async function saveBacktestToAccount() {
+    if (!backtest || !data) return;
+    setBusy(true);
+    try {
+      const dataHash = await fingerprintBars(selectedBars);
+      const saved = await saveTradingRun({
+        title: fileName + " · " + backtest.strategy + " · " + new Date().toLocaleDateString(),
+        strategy: backtest.strategy,
+        dataHash,
+        metrics: {
+          engine: backtest.engine,
+          version: backtest.version,
+          symbol: activeSymbol,
+          sourceStatus: data.sourceStatus,
+          bars: backtest.bars,
+          firstBar: backtest.firstBar,
+          lastBar: backtest.lastBar,
+          startingCapital: backtest.startingCapital,
+          endingCapital: backtest.endingCapital,
+          netProfit: backtest.netProfit,
+          totalReturnPct: backtest.totalReturnPct,
+          tradeCount: backtest.tradeCount,
+          winRatePct: backtest.winRatePct,
+          profitFactor: backtest.profitFactor,
+          expectancy: backtest.expectancy,
+          maxDrawdownPct: backtest.maxDrawdownPct,
+          simulation,
+        },
+      });
+      setMessage("Strategy run saved to the private account as " + saved.title + ". Raw CSV rows were not uploaded.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The strategy run could not be saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function createLocalAlert() {
+    const price = Number(alertPrice);
+    if (!activeSymbol || !(price > 0)) {
+      setError("Select an imported instrument and enter a positive alert price.");
+      return;
+    }
+    const alert: LocalAlert = {
+      id: globalThis.crypto?.randomUUID?.() ?? ("alert-" + Date.now()),
+      symbol: activeSymbol,
+      condition: alertCondition,
+      targetPrice: price,
+      triggeredAt: lastBar && checkPriceAlert({ condition: alertCondition, targetPrice: price }, lastBar.close)
+        ? new Date().toISOString() : null,
+      createdAt: new Date().toISOString(),
+    };
+    setLocalAlerts((current) => [alert, ...current]);
+    setAlertPrice("");
+    setError("");
+    setMessage("Price alert saved locally. It checks imported reference candles only; it does not monitor a live feed in the background.");
+  }
+
+  async function saveAlertToCloud(alert: LocalAlert) {
+    try {
+      await saveTradingAlert({ symbol: alert.symbol, condition: alert.condition, targetPrice: alert.targetPrice });
+      setMessage("Alert saved to your private account. Background delivery is not configured in this release.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The private alert could not be saved.");
+    }
+  }
+
+  async function saveResearchRecord() {
+    if (!researchUrl.trim() || !researchTitle.trim()) {
+      setError("Enter a source title and HTTPS URL.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const record = await saveTradingEvidence({
+        symbol: activeSymbol || "GENERAL",
+        sourceUrl: researchUrl,
+        title: researchTitle,
+        notes: researchNotes,
+      });
+      setResearchStatus("Saved source record " + record.id + ". Its content and claims remain user-supplied and unverified.");
+      setResearchTitle("");
+      setResearchUrl("");
+      setResearchNotes("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The research record could not be saved.");
+      setResearchStatus("The source was not saved. Confirm sign-in and the migration status.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function runCouncil() {
+    const next = buildTradingCouncil({
+      bars: selectedBars,
+      sourceStatus: data?.sourceStatus,
+      scan: scanResult,
+      backtest,
+      simulation,
+      risk: riskCheck,
+    });
+    setCouncil(next);
+  }
+
+  const tabs: Array<{ id: TradingTab; label: string }> = [
+    { id: "scanner", label: "Scanner" },
+    { id: "strategy", label: "Strategy Lab" },
+    { id: "planner", label: "Planner & Risk" },
+    { id: "paper", label: "Paper Trading" },
+    { id: "research", label: "Research" },
+    { id: "council", label: "Scientist Council" },
+  ];
+
+  return (
+    <section className="trading-intelligence">
+      <header className="ti-header">
+        <div>
+          <div className="eyebrow">Quantitative research · Trading Intelligence v1</div>
+          <h1>Trading Intelligence</h1>
+          <p className="sub">Scan, test, plan and paper-simulate from timestamped OHLCV evidence.</p>
+        </div>
+        <div className="ti-header-status">
+          <StatusTag tone="good">Paper only</StatusTag>
+          <StatusTag tone="warn">No live quotes</StatusTag>
+          <StatusTag>Local-first</StatusTag>
+        </div>
+      </header>
+
+      <div className="ti-disclosure" role="note">
+        <strong>Data and execution status:</strong> imported data is labelled unverified until its origin and rights are checked. This workspace does not provide live market data, financial advice or brokerage execution. Every order here is a simulation.
+      </div>
+
+      <section className="ti-import card" aria-labelledby="ti-import-title">
+        <div className="ti-import-copy">
+          <div className="eyebrow">Start with evidence</div>
+          <h2 id="ti-import-title">Import OHLCV history</h2>
+          <p>CSV columns: timestamp, open, high, low, close; optional symbol, exchange and volume. Date-times need an explicit timezone. Up to 100,000 rows and 2 MiB.</p>
+          <div className="ti-import-status" role="status" aria-live="polite">{message}</div>
+          {error ? <div className="ti-error" role="alert">{error}</div> : null}
+          {data ? (
+            <div className="ti-source-meta">
+              <StatusTag tone="warn">User-supplied / unverified</StatusTag>
+              <span>{fileName}</span>
+              <span>{data.rows.toLocaleString("en-IN")} bars</span>
+              <span>{data.symbols.length} instruments</span>
+            </div>
+          ) : null}
+        </div>
+        <label className="ti-file-button">
+          <input type="file" accept=".csv,text/csv" onChange={(event) => void importFile(event)} disabled={busy}/>
+          {busy ? "Processing…" : "Choose OHLCV CSV"}
+        </label>
+      </section>
+
+      {data ? (
+        <div className="ti-context-row">
+          <label>
+            Active instrument
+            <select value={activeSymbol} onChange={(event) => setActiveSymbol(event.currentTarget.value)}>
+              {data.symbols.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}
+            </select>
+          </label>
+          <div><span>Latest imported bar</span><strong>{lastBar ? dateLabel(lastBar.timestamp) : "—"}</strong></div>
+          <div><span>Reference close</span><strong>{lastBar ? money(lastBar.close, currency) : "—"}</strong></div>
+          <div><span>Exchange</span><strong>{lastBar?.exchange ?? "Not supplied"}</strong></div>
+        </div>
+      ) : null}
+
+      <nav className="ti-tabs" aria-label="Trading Intelligence sections">
+        {tabs.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={tab === item.id ? "active" : ""}
+            aria-current={tab === item.id ? "page" : undefined}
+            onClick={() => chooseTab(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+
+      {!data ? (
+        <div className="ti-empty card">
+          <h2>Waiting for historical data</h2>
+          <p>Import a valid OHLCV CSV to activate the scanner, strategy backtester, Time Machine, position planner and paper portfolio.</p>
+          <p>For initial tests, use synthetic or historical data that you are permitted to use. The app will not silently request unapproved market feeds.</p>
+        </div>
+      ) : null}
+
+      {tab === "scanner" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div><h2>Market scanner</h2><p>Rule-based candidate discovery on the last imported bar for each instrument.</p></div>
+            <StatusTag tone={scanResult?.hitCount ? "good" : "neutral"}>{scanResult?.hitCount ?? 0} current matches</StatusTag>
+          </div>
+          <div className="ti-metrics">
+            <Metric label="Instruments scanned" value={number(scanResult?.scannedSymbols ?? 0, 0)}/>
+            <Metric label="Matching instruments" value={number(scanResult?.hitCount ?? 0, 0)}/>
+            <Metric label="Latest active bars" value={number(data?.bars.length ?? 0, 0)}/>
+            <Metric label="Source status" value="Unverified" detail="No provider identity inferred"/>
+          </div>
+          {scanResult?.hits.length ? (
+            <div className="ti-table-wrap">
+              <table className="ti-table">
+                <thead><tr><th>Instrument</th><th>Last close</th><th>Last bar</th><th>Matched rules</th><th>Source</th></tr></thead>
+                <tbody>
+                  {scanResult.hits.map((hit) => (
+                    <tr key={hit.symbol}>
+                      <td><button className="ti-text-button" type="button" onClick={() => setActiveSymbol(hit.symbol)}>{hit.symbol}</button></td>
+                      <td>{money(hit.close, currency)}</td>
+                      <td>{dateLabel(hit.timestamp)}</td>
+                      <td><div className="ti-chip-list">{hit.signals.map((signal) => <StatusTag key={signal.strategy} tone="good">{signal.label}</StatusTag>)}</div></td>
+                      <td><StatusTag tone="warn">Unverified import</StatusTag></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="ti-empty"><strong>No current rule matches.</strong><p>That is a valid scan result. The scanner does not manufacture candidates.</p></div>
+          )}
+          {scanResult?.skipped.length ? (
+            <details className="ti-details">
+              <summary>{scanResult.skipped.length} instrument(s) have insufficient history for long-lookback rules</summary>
+              <ul>{scanResult.skipped.slice(0, 20).map((item) => <li key={item.symbol}>{item.symbol}: {item.reason}</li>)}</ul>
+            </details>
+          ) : null}
+          <div className="ti-rule-grid">
+            {STRATEGIES.map((item) => <article key={item.id}><strong>{item.label}</strong><span>Minimum history: {item.lookback} bars</span></article>)}
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "strategy" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div><h2>Strategy Lab & Time Machine</h2><p>Chronological historical replay with next-bar entries, fees, slippage and a conservative same-bar stop assumption.</p></div>
+            <StatusTag tone="warn">Historical test only</StatusTag>
+          </div>
+          <div className="ti-form-grid">
+            <label>Strategy
+              <select value={strategy} onChange={(event) => setStrategy(event.currentTarget.value)}>
+                {STRATEGIES.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+              </select>
+            </label>
+            <label>Starting capital
+              <input type="number" min="1" value={startingCapital} onChange={(event) => setStartingCapital(event.currentTarget.value)}/>
+            </label>
+            <label>Risk per trade (%)
+              <input type="number" min="0.1" max="5" step="0.1" value={riskPct} onChange={(event) => setRiskPct(event.currentTarget.value)}/>
+            </label>
+            <label>Max position (%)
+              <input type="number" min="1" max="100" value={maxPositionPct} onChange={(event) => setMaxPositionPct(event.currentTarget.value)}/>
+            </label>
+            <label>Lot / quantity step
+              <input type="number" min="0.000001" step="any" value={quantityStep} onChange={(event) => setQuantityStep(event.currentTarget.value)}/>
+            </label>
+            <label>Fees (bps per side)
+              <input type="number" min="0" max="1000" value={feeBps} onChange={(event) => setFeeBps(event.currentTarget.value)}/>
+            </label>
+            <label>Slippage (bps per side)
+              <input type="number" min="0" max="1000" value={slippageBps} onChange={(event) => setSlippageBps(event.currentTarget.value)}/>
+            </label>
+          </div>
+          <div className="ti-actions">
+            <button className="btn primary" type="button" onClick={runBacktest} disabled={!selectedBars.length || busy}>Run chronological backtest</button>
+            <button className="btn" type="button" onClick={() => backtest && downloadJson("darkfinmo-backtest.json", backtest)} disabled={!backtest}>Export backtest JSON</button>
+            <button className="btn" type="button" onClick={() => void saveBacktestToAccount()} disabled={!backtest || busy}>Save metrics to private account</button>
+          </div>
+          {backtest ? (
+            <>
+              <div className="ti-metrics">
+                <Metric label="Net return" value={backtest.totalReturnPct.toFixed(2) + "%"}/>
+                <Metric label="Win rate" value={backtest.winRatePct.toFixed(1) + "%"}/>
+                <Metric label="Profit factor" value={backtest.profitFactor === null ? "∞" : number(backtest.profitFactor, 2)}/>
+                <Metric label="Maximum drawdown" value={backtest.maxDrawdownPct.toFixed(2) + "%"}/>
+                <Metric label="Completed trades" value={number(backtest.tradeCount, 0)}/>
+                <Metric label="Net P&L" value={money(backtest.netProfit, currency)}/>
+              </div>
+              <div className="ti-simulation-box">
+                <div className="ti-section-head">
+                  <div><h3>Time Machine · moving-block resampling</h3><p>Resamples completed historical trade returns in short blocks. It does not generate future prices.</p></div>
+                  <StatusTag tone="warn">Scenario distribution</StatusTag>
+                </div>
+                <div className="ti-form-grid ti-form-grid-small">
+                  <label>Simulation paths
+                    <input type="number" min="100" max="100000" step="100" value={replays} onChange={(event) => setReplays(event.currentTarget.value)}/>
+                  </label>
+                  <label>Reproducible seed
+                    <input type="number" value={seed} onChange={(event) => setSeed(event.currentTarget.value)}/>
+                  </label>
+                </div>
+                <button className="btn primary" type="button" onClick={runSimulation} disabled={backtest.tradeCount < 5}>Run Time Machine</button>
+                {simulation ? (
+                  <div className="ti-metrics">
+                    <Metric label="Median outcome" value={simulation.medianReturnPct.toFixed(2) + "%"}/>
+                    <Metric label="5th percentile" value={simulation.percentile5ReturnPct.toFixed(2) + "%"}/>
+                    <Metric label="95th percentile" value={simulation.percentile95ReturnPct.toFixed(2) + "%"}/>
+                    <Metric label="Paths ending negative" value={simulation.probabilityOfLossPct.toFixed(2) + "%"}/>
+                    <Metric label="Median drawdown" value={simulation.medianMaxDrawdownPct.toFixed(2) + "%"}/>
+                    <Metric label="95th percentile drawdown" value={simulation.percentile95MaxDrawdownPct.toFixed(2) + "%"}/>
+                  </div>
+                ) : <p className="ti-helper">The Time Machine requires at least five completed historical trades. More paths do not compensate for a small or biased history.</p>}
+              </div>
+              <div className="ti-table-wrap">
+                <table className="ti-table">
+                  <thead><tr><th>Entry</th><th>Exit</th><th>Entry price</th><th>Exit price</th><th>Net P&L</th><th>Exit reason</th></tr></thead>
+                  <tbody>
+                    {backtest.trades.slice(-12).reverse().map((trade, index) => (
+                      <tr key={trade.entryTime + "-" + index}>
+                        <td>{dateLabel(trade.entryTime)}</td><td>{dateLabel(trade.exitTime)}</td>
+                        <td>{money(trade.entryPrice, currency)}</td><td>{money(trade.exitPrice, currency)}</td>
+                        <td className={trade.netPnl >= 0 ? "positive" : "negative"}>{money(trade.netPnl, currency)}</td><td>{trade.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <details className="ti-details"><summary>Backtest limitations and assumptions</summary><ul>{backtest.limitations.map((item) => <li key={item}>{item}</li>)}</ul></details>
+              {simulation ? <details className="ti-details"><summary>Time Machine methodology and limits</summary><ul>{simulation.limitations.map((item) => <li key={item}>{item}</li>)}</ul></details> : null}
+            </>
+          ) : <div className="ti-empty">Run a backtest to view trade statistics. A rule match is not evidence of a profitable strategy.</div>}
+        </div>
+      ) : null}
+
+      {tab === "planner" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div><h2>Trade Planner & Risk Officer</h2><p>Define the entry, protective stop and target before sizing a simulated position.</p></div>
+            <StatusTag tone={riskCheck?.passed ? "good" : "warn"}>{riskCheck ? (riskCheck.passed ? "PASS · paper rules" : "BLOCK · review required") : "Plan incomplete"}</StatusTag>
+          </div>
+          <div className="ti-form-grid">
+            <label>Reference entry price
+              <input type="number" min="0.000001" step="any" value={entry} onChange={(event) => setEntry(event.currentTarget.value)}/>
+            </label>
+            <label>Stop-loss price
+              <input type="number" min="0.000001" step="any" value={stop} onChange={(event) => setStop(event.currentTarget.value)}/>
+            </label>
+            <label>Target price
+              <input type="number" min="0.000001" step="any" value={target} onChange={(event) => setTarget(event.currentTarget.value)}/>
+            </label>
+            <label>Maximum loss per trade
+              <input type="number" min="1" value={maxLoss} onChange={(event) => setMaxLoss(event.currentTarget.value)}/>
+            </label>
+            <label>Maximum daily loss
+              <input type="number" min="1" value={maxDailyLoss} onChange={(event) => setMaxDailyLoss(event.currentTarget.value)}/>
+            </label>
+            <label>Loss booked today
+              <input type="number" min="0" value={dailyLossSoFar} onChange={(event) => setDailyLossSoFar(event.currentTarget.value)}/>
+            </label>
+            <label>Entries already taken today
+              <input type="number" min="0" value={tradesToday} onChange={(event) => setTradesToday(event.currentTarget.value)}/>
+            </label>
+            <label>Maximum entries per day
+              <input type="number" min="1" value={maxTradesPerDay} onChange={(event) => setMaxTradesPerDay(event.currentTarget.value)}/>
+            </label>
+            <label>Account capital
+              <input type="number" min="1" value={startingCapital} onChange={(event) => setStartingCapital(event.currentTarget.value)}/>
+            </label>
+          </div>
+          {sizeResult ? (
+            <div className="ti-size-result">
+              <div><span>Calculated quantity</span><strong>{number(sizeResult.quantity, 4)}</strong></div>
+              <div><span>Estimated maximum loss</span><strong>{money(sizeResult.estimatedMaximumLoss, currency)}</strong></div>
+              <div><span>Estimated notional</span><strong>{money(sizeResult.estimatedNotional, currency)}</strong></div>
+              <div><span>Binding constraint</span><strong>{sizeResult.bindingConstraint}</strong></div>
+              <button className="btn" type="button" onClick={applyCalculatedQuantity} disabled={sizeResult.quantity <= 0}>Use calculated quantity</button>
+            </div>
+          ) : <div className="ti-empty">Enter an entry above a valid stop to calculate position size.</div>}
+          <div className="ti-risk-checks">
+            <h3>Independent risk checks</h3>
+            {riskCheck ? riskCheck.checks.map((check) => (
+              <div className="ti-risk-row" key={check.id}>
+                <StatusTag tone={check.passed ? (check.warning ? "warn" : "good") : "bad"}>{check.passed ? (check.warning ? "WARN" : "PASS") : "BLOCK"}</StatusTag>
+                <span>{check.message}</span>
+              </div>
+            )) : <p className="ti-helper">Complete the entry, stop and target to run checks.</p>}
+          </div>
+          <details className="ti-details"><summary>Position-sizing assumptions</summary><p>Quantity is capped by maximum loss, maximum position value, available paper cash, fee assumptions and slippage assumptions. Exchange lot sizes, taxes, market impact and gap risk must be configured for the instrument before treating this as an operational estimate.</p></details>
+        </div>
+      ) : null}
+
+      {tab === "paper" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div><h2>Paper Trading & Alerts</h2><p>All fills are simulated from the most recent imported close. No broker connector or live order endpoint exists in this module.</p></div>
+            <StatusTag tone="good">Simulated only</StatusTag>
+          </div>
+          <div className="ti-metrics">
+            <Metric label="Available cash" value={money(paperPortfolio.cash, currency)}/>
+            <Metric label="Position value" value={money(paperPortfolio.positionValue, currency)}/>
+            <Metric label="Realized P&L" value={money(paperPortfolio.realizedPnl, currency)}/>
+            <Metric label="Unrealized P&L" value={money(paperPortfolio.unrealizedPnl, currency)}/>
+            <Metric label="Account equity" value={money(paperPortfolio.equity, currency)}/>
+            <Metric label="Simulated orders" value={number(paperPortfolio.orderCount, 0)}/>
+          </div>
+          <div className="ti-paper-mode">
+            <div><strong>{cloudAccount ? "Private account: " + cloudAccount.account_name : "Browser-local paper account"}</strong><p>{paperStatus}</p></div>
+            <div className="ti-actions">
+              <button className="btn" type="button" onClick={() => void connectCloudAccount()} disabled={paperBusy}>Load private account</button>
+              <button className="btn" type="button" onClick={() => void createCloudPaperAccount()} disabled={paperBusy || Boolean(cloudAccount)}>Create private account</button>
+              {cloudAccount ? <button className="btn" type="button" onClick={switchToLocalPaperAccount}>Switch to local</button> : null}
+            </div>
+          </div>
+          {!cloudAccount ? (
+            <div className="ti-form-grid ti-form-grid-small">
+              <label>Browser-local starting cash
+                <input type="number" min="1" value={localInitialCash} onChange={(event) => setLocalInitialCash(Number(event.currentTarget.value))}/>
+              </label>
+              <label>Paper currency
+                <select value={currency} onChange={(event) => setCurrency(event.currentTarget.value)}>
+                  <option value="INR">INR · Indian rupee</option><option value="USD">USD · US dollar</option>
+                </select>
+              </label>
+            </div>
+          ) : null}
+          <div className="ti-order-ticket">
+            <h3>Simulated order ticket · {activeSymbol}</h3>
+            <div className="ti-form-grid ti-form-grid-small">
+              <label>Side
+                <select value={paperSide} onChange={(event) => setPaperSide(event.currentTarget.value as "buy" | "sell")}>
+                  <option value="buy">Buy · open/add long</option><option value="sell">Sell · close existing only</option>
+                </select>
+              </label>
+              <label>Quantity
+                <input type="number" min="0.000001" step="any" value={quantity} onChange={(event) => setQuantity(event.currentTarget.value)}/>
+              </label>
+              <label>Reference price
+                <input value={lastBar ? number(lastBar.close, 6) : "—"} readOnly/>
+              </label>
+              <label>Estimated fill
+                <input value={lastBar ? number(simulatePaperFill({ side: paperSide, quantity: Number(quantity) > 0 ? Number(quantity) : 1, referencePrice: lastBar.close, slippageBps: Number(slippageBps), feeBps: Number(feeBps) }).fillPrice, 6) : "—"} readOnly/>
+              </label>
+            </div>
+            <div className="ti-actions">
+              <button className="btn primary" type="button" onClick={() => void submitPaperOrder()} disabled={!lastBar || paperBusy || (paperSide === "buy" && !riskCheck?.passed)}>Place simulated order</button>
+              {paperSide === "buy" ? <button className="btn" type="button" onClick={applyCalculatedQuantity} disabled={!sizeResult || sizeResult.quantity <= 0}>Use calculated size</button> : null}
+            </div>
+            <p className="ti-helper">Buy entries require a passing risk check, a valid stop/target plan and sufficient cash. Sell orders can only reduce an existing paper position. No short selling.</p>
+          </div>
+          <div className="ti-two-col">
+            <div>
+              <h3>Open paper positions</h3>
+              {paperPortfolio.positions.length ? (
+                <div className="ti-position-list">
+                  {paperPortfolio.positions.map((position) => (
+                    <div className="ti-position-row" key={position.symbol}>
+                      <div><strong>{position.symbol}</strong><small>Avg. {money(position.averageCost, currency)} · Mark {money(position.marketPrice, currency)}</small></div>
+                      <div><strong>{number(position.quantity, 4)}</strong><small className={position.unrealizedPnl >= 0 ? "positive" : "negative"}>{money(position.unrealizedPnl, currency)}</small></div>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="ti-empty">No open paper positions.</div>}
+            </div>
+            <div>
+              <h3>Price alerts</h3>
+              <div className="ti-alert-form">
+                <select value={alertCondition} onChange={(event) => setAlertCondition(event.currentTarget.value as "above" | "below")} aria-label="Alert condition">
+                  <option value="above">Price reaches or exceeds</option><option value="below">Price reaches or falls below</option>
+                </select>
+                <input type="number" min="0.000001" step="any" value={alertPrice} onChange={(event) => setAlertPrice(event.currentTarget.value)} placeholder="Alert price" aria-label="Alert price"/>
+                <button className="btn" type="button" onClick={createLocalAlert} disabled={!lastBar}>Add alert</button>
+              </div>
+              {localAlerts.length ? localAlerts.slice(0, 8).map((alert) => (
+                <div className="ti-risk-row" key={alert.id}>
+                  <StatusTag tone={alert.triggeredAt ? "good" : "neutral"}>{alert.triggeredAt ? "TRIGGERED" : "ARMED"}</StatusTag>
+                  <span>{alert.symbol} {alert.condition} {money(alert.targetPrice, currency)}{alert.triggeredAt ? " · " + dateLabel(alert.triggeredAt) : ""}</span>
+                  <button className="ti-text-button" type="button" onClick={() => void saveAlertToCloud(alert)}>Save privately</button>
+                </div>
+              )) : <p className="ti-helper">No alerts have been created.</p>}
+              <p className="ti-helper">Alerts evaluate imported data when it changes. They do not run in the background or send push notifications in this release.</p>
+            </div>
+          </div>
+          <h3>Simulated order ledger</h3>
+          <div className="ti-table-wrap">
+            <table className="ti-table">
+              <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Quantity</th><th>Reference</th><th>Simulated fill</th><th>Fees</th><th>State</th></tr></thead>
+              <tbody>
+                {[...paperOrders].reverse().slice(0, 30).map((order, index) => (
+                  <tr key={order.id ?? (order.symbol + order.filledAt + index)}>
+                    <td>{dateLabel(order.filledAt)}</td><td>{order.symbol}</td><td>{order.side.toUpperCase()}</td>
+                    <td>{number(order.quantity, 6)}</td><td>{money(order.referencePrice, currency)}</td><td>{money(order.fillPrice, currency)}</td>
+                    <td>{money(order.fees, currency)}</td><td><StatusTag tone="good">SIMULATED</StatusTag></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {tab === "research" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div><h2>News & Company Intelligence</h2><p>Open primary and reputable sources directly; store references and your own notes without scraping or asserting unsupported facts.</p></div>
+            <StatusTag tone="warn">Source verification required</StatusTag>
+          </div>
+          <div className="ti-link-grid">
+            <a href={"https://news.google.com/search?q=" + encodeURIComponent(activeSymbol || "stock market")} target="_blank" rel="noopener noreferrer">Search latest news ↗</a>
+            <a href="https://www.nseindia.com/companies-listing/corporate-filings-announcements" target="_blank" rel="noopener noreferrer">NSE corporate announcements ↗</a>
+            <a href="https://www.bseindia.com/corporates/ann.html" target="_blank" rel="noopener noreferrer">BSE announcements ↗</a>
+            <a href="https://www.sec.gov/edgar/search/" target="_blank" rel="noopener noreferrer">SEC EDGAR filings ↗</a>
+          </div>
+          <div className="ti-disclosure">Search links open external websites in a new tab. DarkFinMo does not claim to have read a headline or filing until you inspect the original source. The source record below is explicitly unverified.</div>
+          <div className="ti-form-grid">
+            <label>Instrument / company
+              <input value={activeSymbol} readOnly/>
+            </label>
+            <label>Source title
+              <input value={researchTitle} maxLength={240} onChange={(event) => setResearchTitle(event.currentTarget.value)} placeholder="Title from the original source"/>
+            </label>
+            <label className="ti-span-all">HTTPS source URL
+              <input type="url" value={researchUrl} onChange={(event) => setResearchUrl(event.currentTarget.value)} placeholder="https://…"/>
+            </label>
+            <label className="ti-span-all">Your own research notes
+              <textarea value={researchNotes} maxLength={3000} rows={4} onChange={(event) => setResearchNotes(event.currentTarget.value)} placeholder="Record what you verified, the publication time, and why it may matter."/>
+            </label>
+          </div>
+          <div className="ti-actions">
+            <button className="btn primary" type="button" onClick={() => void saveResearchRecord()} disabled={busy}>Save research evidence privately</button>
+          </div>
+          <p className="ti-helper" role="status">{researchStatus}</p>
+          <details className="ti-details"><summary>How company fundamentals are handled</summary><p>Financial ratios and company disclosures are not inferred from a ticker alone. Import a permitted, timestamped dataset or inspect the relevant primary filing. A future provider adapter must meet data-use rights, coverage, timestamp, and quality acceptance before these figures appear as verified facts.</p></details>
+        </div>
+      ) : null}
+
+      {tab === "council" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div><h2>Trading Scientist Council</h2><p>Six deterministic reviewers challenge the data, strategy evidence, risk and source quality.</p></div>
+            <StatusTag tone="warn">Rule-based · not an LLM</StatusTag>
+          </div>
+          <button className="btn primary" type="button" onClick={runCouncil} disabled={!data}>Run research council</button>
+          {council ? (
+            <>
+              <div className="ti-council-status">
+                <StatusTag tone={council.status === "review-ready" ? "good" : council.status === "blocked" ? "bad" : "warn"}>{council.status.toUpperCase()}</StatusTag>
+                <span>Generated {dateLabel(council.generatedAt)}</span>
+              </div>
+              <div className="ti-council-grid">
+                {council.findings.map((finding) => (
+                  <article key={finding.id}>
+                    <div><strong>{finding.name}</strong><StatusTag tone={finding.status === "complete" ? "good" : finding.status === "blocked" ? "bad" : "warn"}>{finding.status}</StatusTag></div>
+                    <p>{finding.summary}</p>
+                  </article>
+                ))}
+              </div>
+              <div className="ti-disclosure"><strong>Safeguards</strong><ul>{council.safeguards.map((item) => <li key={item}>{item}</li>)}</ul></div>
+              <button className="btn" type="button" onClick={() => downloadJson("darkfinmo-trading-council.json", council)}>Export council report</button>
+            </>
+          ) : <div className="ti-empty">Run the council to create an evidence-linked research review. It cannot place orders or override the risk engine.</div>}
+        </div>
+      ) : null}
+
+      <footer className="ti-footer">
+        <span>DarkFinMo Trading Engine v1.0.0</span>
+        <span>Live brokerage disabled · No background worker · No guaranteed outcomes</span>
+      </footer>
+    </section>
+  );
+}
