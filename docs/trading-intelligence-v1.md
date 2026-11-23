@@ -57,11 +57,12 @@ The planner calculates quantity subject to:
 - configurable fee and slippage assumptions
 - lot / quantity step
 
-The risk gate checks valid long entry/stop/target geometry, minimum reward/risk, user-entered daily loss and trade count, and simulated-only execution. Historical imported reference data is flagged as not-live rather than treated as a fresh market quote.
+The risk gate checks valid long entry/stop/target geometry, minimum reward/risk, the greater of user-entered and ledger-derived daily realized losses and entry counts, proposed stop risk, and simulated-only execution. Historical imported reference data is flagged as not-live rather than treated as a fresh market quote.
 
 ### Paper Trading
 
 - Browser-local account is clearly labelled and persists only in that browser's local storage.
+- The paper ledger automatically counts current-day simulated buy entries and net realized losses from its own fills. User-entered daily loss/trade counts may add activity outside this paper ledger; they cannot lower the ledger-derived values.
 - Authenticated cloud accounts use the dedicated tables created by migration 0004, with account-owner RLS and an idempotency UUID per order.
 - Simulated buys require a passing risk check, recalculated at the actual imported reference close, and sufficient cash.
 - Sells may only reduce an existing paper position. Short selling is disabled.

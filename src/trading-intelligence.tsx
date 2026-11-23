@@ -249,15 +249,15 @@ export function TradingIntelligence() {
       stop: s,
       target: t,
       minimumRewardRisk: 1,
-      dailyLoss: Number(dailyLossSoFar),
+      dailyLoss: Math.max(Number(dailyLossSoFar), paperPortfolio.dailyLossToday),
       maxDailyLoss: Number(maxDailyLoss),
       proposedRisk: Number(maxLoss) > 0 ? Number(maxLoss) : NaN,
-      tradesToday: Number(tradesToday),
+      tradesToday: Math.max(Number(tradesToday), paperPortfolio.entriesToday),
       maxTradesPerDay: Number(maxTradesPerDay),
       isPaper: true,
       dataAgeMs: lastBar ? Date.now() - lastBar.time : NaN,
     });
-  }, [entry, stop, target, maxDailyLoss, maxLoss, dailyLossSoFar, tradesToday, maxTradesPerDay, lastBar]);
+  }, [entry, stop, target, maxDailyLoss, maxLoss, dailyLossSoFar, tradesToday, maxTradesPerDay, lastBar, paperPortfolio.dailyLossToday, paperPortfolio.entriesToday]);
   const sizeResult: PositionSizeResult | null = useMemo(() => {
     const e = Number(entry);
     const s = Number(stop);
@@ -477,10 +477,10 @@ export function TradingIntelligence() {
           stop: Number(stop),
           target: Number(target),
           minimumRewardRisk: 1,
-          dailyLoss: Number(dailyLossSoFar),
+          dailyLoss: Math.max(Number(dailyLossSoFar), paperPortfolio.dailyLossToday),
           maxDailyLoss: Number(maxDailyLoss),
           proposedRisk: exactOrderSize.estimatedMaximumLoss,
-          tradesToday: Number(tradesToday),
+          tradesToday: Math.max(Number(tradesToday), paperPortfolio.entriesToday),
           maxTradesPerDay: Number(maxTradesPerDay),
           isPaper: true,
           dataAgeMs: Date.now() - lastBar.time,
@@ -954,10 +954,10 @@ export function TradingIntelligence() {
             <label>Maximum daily loss
               <input type="number" min="1" value={maxDailyLoss} onChange={(event) => setMaxDailyLoss(event.currentTarget.value)}/>
             </label>
-            <label>Loss booked today
+            <label>Other losses booked today (manual)
               <input type="number" min="0" value={dailyLossSoFar} onChange={(event) => setDailyLossSoFar(event.currentTarget.value)}/>
             </label>
-            <label>Entries already taken today
+            <label>Other entries today (paper buys auto-counted)
               <input type="number" min="0" value={tradesToday} onChange={(event) => setTradesToday(event.currentTarget.value)}/>
             </label>
             <label>Maximum entries per day
@@ -999,6 +999,7 @@ export function TradingIntelligence() {
             <Metric label="Available cash" value={money(paperPortfolio.cash, currency)}/>
             <Metric label="Position value" value={money(paperPortfolio.positionValue, currency)}/>
             <Metric label="Realized P&L" value={money(paperPortfolio.realizedPnl, currency)}/>
+            <Metric label="Paper losses today" value={money(paperPortfolio.dailyLossToday, currency)} detail={paperPortfolio.entriesToday + " paper buy entries counted"}/>
             <Metric label="Unrealized P&L" value={money(paperPortfolio.unrealizedPnl, currency)}/>
             <Metric label="Account equity" value={money(paperPortfolio.equity, currency)}/>
             <Metric label="Simulated orders" value={number(paperPortfolio.orderCount, 0)}/>

@@ -129,6 +129,9 @@ export interface PaperPortfolio {
   positionValue: number;
   equity: number;
   realizedPnl: number;
+  realizedPnlToday: number;
+  dailyLossToday: number;
+  entriesToday: number;
   unrealizedPnl: number;
   totalPnl: number;
   positions: Array<{ symbol: string; quantity: number; averageCost: number; marketPrice: number; marketValue: number; unrealizedPnl: number }>;
@@ -150,7 +153,7 @@ export function simulateBacktest(backtest: BacktestResult, options?: { replays?:
 export function calculatePositionSize(options: Record<string, number>): PositionSizeResult;
 export function validateTradeRisk(options: Record<string, number | boolean>): RiskCheck;
 export function simulatePaperFill(options: Record<string, number | string>): PaperFill;
-export function calculatePaperPortfolio(initialCash: number, orders: PaperOrder[], markPrices?: Record<string, number>): PaperPortfolio;
+export function calculatePaperPortfolio(initialCash: number, orders: PaperOrder[], markPrices?: Record<string, number>, now?: Date | string | number): PaperPortfolio;
 export function checkPriceAlert(alert: { condition: "above" | "below"; targetPrice: number }, price: number): boolean;
 export function buildTradingCouncil(input?: Record<string, unknown>): { engine: string; version: string; mode: string; status: string; generatedAt: string; findings: Array<{ id: string; name: string; status: string; summary: string }>; safeguards: string[] };
 

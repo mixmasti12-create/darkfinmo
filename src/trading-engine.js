@@ -825,10 +825,15 @@ export function simulatePaperFill(options = {}) {
   };
 }
 
-export function calculatePaperPortfolio(initialCash, orders, markPrices = {}) {
+export function calculatePaperPortfolio(initialCash, orders, markPrices = {}, now = new Date()) {
   const cashStart = finiteNumber(initialCash, "initial paper cash", { allowZero: true });
+  const today = new Date(now);
+  if (!Number.isFinite(today.getTime())) fail("Paper portfolio calculation needs a valid current date.");
+  const todayKey = today.toDateString();
   let cash = cashStart;
   let realizedPnl = 0;
+  let realizedPnlToday = 0;
+  let entriesToday = 0;
   const positions = new Map();
   const sortedOrders = [...(orders || [])].filter((order) => order.state === "simulated_filled")
     .sort((left, right) => String(left.filledAt).localeCompare(String(right.filledAt)));
@@ -838,8 +843,12 @@ export function calculatePaperPortfolio(initialCash, orders, markPrices = {}) {
     const price = Number(order.fillPrice);
     const fees = Number(order.fees || 0);
     if (!symbol || !(quantity > 0 && price > 0 && fees >= 0)) continue;
+    const orderDate = new Date(order.filledAt);
+    if (!Number.isFinite(orderDate.getTime())) continue;
+    const isToday = orderDate.toDateString() === todayKey;
     const position = positions.get(symbol) || { symbol, quantity: 0, averageCost: 0 };
     if (order.side === "buy") {
+      if (isToday) entriesToday += 1;
       const total = quantity * price + fees;
       cash -= total;
       const nextQuantity = position.quantity + quantity;
@@ -849,7 +858,9 @@ export function calculatePaperPortfolio(initialCash, orders, markPrices = {}) {
       position.quantity = nextQuantity;
     } else if (order.side === "sell" && quantity <= position.quantity + 1e-8) {
       cash += quantity * price - fees;
-      realizedPnl += (price - position.averageCost) * quantity - fees;
+      const tradePnl = (price - position.averageCost) * quantity - fees;
+      realizedPnl += tradePnl;
+      if (isToday) realizedPnlToday += tradePnl;
       position.quantity -= quantity;
       if (position.quantity <= 1e-8) {
         positions.delete(symbol);
@@ -878,6 +889,9 @@ export function calculatePaperPortfolio(initialCash, orders, markPrices = {}) {
     positionValue: Number(positionValue.toFixed(2)),
     equity: Number((cash + positionValue).toFixed(2)),
     realizedPnl: Number(realizedPnl.toFixed(2)),
+    realizedPnlToday: Number(realizedPnlToday.toFixed(2)),
+    dailyLossToday: Number(Math.max(0, -realizedPnlToday).toFixed(2)),
+    entriesToday,
     unrealizedPnl: Number(unrealizedPnl.toFixed(2)),
     totalPnl: Number((realizedPnl + unrealizedPnl).toFixed(2)),
     positions: openPositions,

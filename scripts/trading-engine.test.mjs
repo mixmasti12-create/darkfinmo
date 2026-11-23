@@ -254,3 +254,18 @@ test("risk inputs reject invalid basis points and simulation parameters", () => 
     returnSamples: [0.01, -0.01, 0.02, 0.01, -0.005],
   }, { replays: 100, seed: 1, blockLength: NaN }), /block length/i);
 });
+
+test("paper portfolio auto-counts today's entries and realized losses", () => {
+  const today = new Date("2026-11-23T12:00:00Z");
+  const oldBuy = simulatePaperFill({ side: "buy", quantity: 10, referencePrice: 10, feeBps: 0, slippageBps: 0, filledAt: "2026-11-20T12:00:00Z" });
+  const todayBuy = simulatePaperFill({ side: "buy", quantity: 5, referencePrice: 12, feeBps: 0, slippageBps: 0, filledAt: "2026-11-23T09:00:00Z" });
+  const todaySell = simulatePaperFill({ side: "sell", quantity: 5, referencePrice: 9, feeBps: 0, slippageBps: 0, filledAt: "2026-11-23T10:00:00Z" });
+  const result = calculatePaperPortfolio(1000, [
+    { ...oldBuy, symbol: "TEST" },
+    { ...todayBuy, symbol: "TEST" },
+    { ...todaySell, symbol: "TEST" },
+  ], {}, today);
+  assert.equal(result.entriesToday, 1);
+  assert.equal(result.realizedPnlToday, -8.33);
+  assert.equal(result.dailyLossToday, 8.33);
+});
