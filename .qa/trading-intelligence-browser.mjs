@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import AxeBuilder from "@axe-core/playwright";
+
+const baseURL = process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173";
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+const page = await context.newPage();
+const pageErrors = [];
+const postRequests = [];
+
+page.on("pageerror", (error) => pageErrors.push(error.message));
+page.on("request", (request) => {
+  if (request.method() === "POST") postRequests.push(request.url());
+});
+
+function buildSyntheticOhlcvCsv(count = 180) {
+  const rows = ["timestamp,symbol,exchange,open,high,low,close,volume"];
+  for (let index = 0; index < count; index += 1) {
+    const date = new Date(Date.UTC(2025, 0, index + 1)).toISOString().slice(0, 10);
+    const close = 100 + index * 1.2 + Math.sin(index / 3) * 0.4;
+    const open = close - 0.2;
+    const high = close + 1;
+    const low = close - 1;
+    rows.push([
+      date,
+      "TREND",
+      "NSE",
+      open.toFixed(4),
+      high.toFixed(4),
+      low.toFixed(4),
+      close.toFixed(4),
+      10000 + index * 10,
+    ].join(","));
+  }
+  return rows.join("\n");
+}
+
+try {
+  await page.goto(baseURL, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Trading Intelligence", exact: true }).click();
+  await page.locator("#page-trading").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Trading Intelligence", exact: true }).waitFor();
+
+  await page.locator(".ti-file-button input[type=file]").setInputFiles({
+    name: "synthetic-nse-ohlcv.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(buildSyntheticOhlcvCsv(), "utf8"),
+  });
+  await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
+  assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
+  assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
+  assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), "TREND");
+
+  assert.equal(await page.locator(".ti-table-wrap").count(), 1, "scanner should show a real table when the synthetic trend triggers rules");
+  assert.ok(await page.locator(".ti-table-wrap tbody tr").count() >= 1, "synthetic uptrend should trigger the 20-bar breakout rule");
+
+  const tradingAccessibility = await new AxeBuilder({ page })
+    .include(".trading-intelligence")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    tradingAccessibility.violations.map((violation) => ({
+      id: violation.id,
+      impact: violation.impact,
+      description: violation.description,
+      nodes: violation.nodes.map((node) => node.target),
+    })),
+    [],
+    "Trading Intelligence should have no WCAG 2.1 AA axe violations",
+  );
+
+  await page.getByRole("button", { name: "Strategy Lab", exact: true }).click();
+  await page.getByRole("button", { name: "Run chronological backtest", exact: true }).click();
+  await page.getByText("Completed trades", { exact: true }).waitFor({ timeout: 15000 });
+  const backtestRows = await page.locator(".ti-panel .ti-table tbody tr").count();
+  assert.ok(backtestRows >= 1, "strategy backtest should produce historical trades on the deterministic synthetic series");
+  await page.getByRole("heading", { name: "Market regime analysis", exact: true }).waitFor();
+
+  await page.getByRole("button", { name: "Run walk-forward evaluation", exact: true }).first().click();
+  await page.getByText("Forward folds", { exact: true }).waitFor({ timeout: 15000 });
+  assert.ok(await page.getByText("Out-of-sample trades", { exact: true }).count() === 1);
+  assert.ok(await page.locator(".ti-simulation-box .ti-table tbody tr").count() >= 1);
+
+  await page.getByRole("button", { name: "Run Time Machine", exact: true }).click();
+  await page.getByText("Median outcome", { exact: true }).waitFor({ timeout: 15000 });
+  assert.ok(await page.getByText("95th percentile drawdown", { exact: true }).count() === 1);
+
+  await page.getByRole("button", { name: "Planner & Risk", exact: true }).click();
+  await page.getByRole("heading", { name: "Completed-bar entry confirmation", exact: true }).waitFor();
+  await page.getByLabel("Entry setup").selectOption("level");
+  const latestSyntheticClose = 100 + 179 * 1.2 + Math.sin(179 / 3) * 0.4;
+  await page.getByLabel("Trigger level").fill((latestSyntheticClose - 0.25).toFixed(4));
+  await page.getByLabel("Stop calculation").selectOption("atr");
+  await page.getByRole("button", { name: "Use confirmed bar and calculate exits", exact: true }).click();
+  await page.getByText("PASS · paper rules", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByLabel("Other losses booked today (manual)").fill("3000");
+  await page.getByLabel("Maximum daily loss").fill("3000");
+  await page.getByText("BLOCK · review required", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByLabel("Other losses booked today (manual)").fill("0");
+  await page.getByText("PASS · paper rules", { exact: true }).waitFor({ timeout: 10000 });
+
+  await page.getByRole("button", { name: "Paper Trading", exact: true }).click();
+  await page.getByText("Browser-local paper account", { exact: true }).waitFor();
+  const buyButton = page.getByRole("button", { name: "Place simulated order", exact: true });
+  assert.equal(await buyButton.isDisabled(), false, "a valid simulated long entry should be enabled");
+  await buyButton.click();
+  await page.getByText("Simulated order filled in this browser-local paper account. No live order was sent.", { exact: true }).waitFor();
+  assert.equal(await page.locator(".ti-table-wrap tbody tr").count(), 1, "paper buy should append exactly one ledger row");
+  assert.ok(await page.locator(".ti-position-list").getByText("TREND", { exact: true }).count() === 1);
+
+  const side = page.locator(".ti-order-ticket select").first();
+  await side.selectOption("sell");
+  const quantityInput = page.locator(".ti-order-ticket input[type=number]").first();
+  await quantityInput.fill("2");
+  await page.getByRole("button", { name: "Place simulated order", exact: true }).click();
+  await page.getByText("A simulated sell can only close an existing paper position. Short selling is disabled.", { exact: true }).waitFor();
+  assert.equal(await page.locator(".ti-table-wrap tbody tr").count(), 1, "rejected oversell must not create a ledger row");
+
+  await quantityInput.fill("1");
+  await page.getByRole("button", { name: "Place simulated order", exact: true }).click();
+  await page.getByText("No open paper positions.", { exact: true }).waitFor();
+  assert.equal(await page.locator(".ti-table-wrap tbody tr").count(), 2, "valid sell-to-close should append a second paper ledger row");
+
+  await page.getByRole("button", { name: "Scientist Council", exact: true }).click();
+  await page.getByRole("button", { name: "Run research council", exact: true }).click();
+  await page.getByRole("heading", { name: "Trading Scientist Council", exact: true }).waitFor();
+  await page.getByText("Data Quality Auditor", { exact: true }).waitFor();
+  await page.getByText("Independent Evidence Reviewer", { exact: true }).waitFor();
+  assert.equal(await page.getByText("Rule-based · not an LLM", { exact: true }).count(), 1);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.ok(overflow <= 2, "Trading Intelligence should not cause document-level horizontal overflow at 390px");
+  assert.deepEqual(pageErrors, [], "Trading Intelligence browser session should not raise uncaught JavaScript errors");
+  assert.equal(postRequests.length, 0, "The local scan, backtest, simulation and paper flow must not issue network POST requests");
+  console.log("Trading Intelligence synthetic-data browser, paper-ledger, mobile and accessibility checks passed.");
+} finally {
+  await context.close();
+  await browser.close();
+}
