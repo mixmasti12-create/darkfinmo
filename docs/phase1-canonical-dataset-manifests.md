@@ -1,9 +1,9 @@
 # Phase 1 — canonical OHLCV dataset manifests
 
 **Implementation slice:** 2026-11-25  
-**Status:** implemented and tested on the feature branch; awaiting merge and preview deployment.  
+**Status:** SHA-256 manifest v1 is merged and live; adjustment-treatment canonicalization v2 is implemented on a follow-up feature branch pending acceptance.  
 **Module:** `market-dataset.mjs`  
-**Contract version:** 1
+**Contract version:** 2 (v2 includes the user-declared adjustment-treatment field)
 
 ## Purpose
 
@@ -25,6 +25,28 @@ Give imported historical OHLCV data a reproducible content identity before a str
 The canonical payload contains the contract identifier, declared interval and every normalized row's symbol, exchange, timestamp, OHLC and volume. The hash is `sha256:<64 lowercase hexadecimal characters>`.
 
 A missing Web Crypto SHA-256 implementation fails explicitly; there is no compact or weak fallback hash.
+
+## Corporate-action adjustment declaration (manifest contract v2)
+
+Manifest v2 adds an `adjustmentTreatment` input. The selected treatment is included in the canonical payload before SHA-256 calculation, so the same normalized OHLCV values declared under different adjustment treatments produce different dataset hashes.
+
+Supported values:
+- `unknown_unverified` — safe default when the source documentation does not establish the adjustment method.
+- `raw_unadjusted`
+- `split_adjusted`
+- `dividend_adjusted`
+- `split_and_dividend_adjusted`
+- `total_return_adjusted`
+- `provider_adjusted_unspecified`
+- `not_applicable`
+
+The manifest stores the treatment with a separate declaration status:
+- `not_declared` for the default `unknown_unverified`.
+- `user_declared_unverified` for any explicit selection.
+
+The Trading Intelligence import screen exposes the treatment selector after a valid CSV is loaded. The label and helper text make clear that this is a user declaration. It does not change OHLC values, apply corporate-action transformations, validate a provider's adjustment method or upgrade source verification. The default remains unknown; users should only select a specific treatment when the source documentation supports it.
+
+This change versions the canonicalization contract from `darkfinmo-ohlcv-canonical-v1` to `darkfinmo-ohlcv-canonical-v2`. Older saved run manifests remain identifiable by their schema/canonicalization version and are not silently relabelled.
 
 ## Manifest contents
 
@@ -64,5 +86,5 @@ The browser's imported dataset remains in local memory as before. Private cloud 
 
 - The content hash identifies normalized OHLCV content, not the original CSV file bytes. Two source files that normalize to the same canonical bars and interval share the same content hash.
 - No upstream publisher, exchange listing or provider right is verified by hashing.
-- Corporate-action adjustment status, currency validation, exchange calendar eligibility and source licensing are separate data-quality gates.
+- Adjustment treatment is recorded as user-declared/unverified metadata; this does not provide corporate-action data, adjustment calculation, action verification or corporate-action adjustment status from an independent source. Currency validation, exchange calendar eligibility and source licensing remain separate data-quality gates.
 - This does not connect a live market feed or enable broker execution.
