@@ -75,3 +75,21 @@ test("rejects non-chronological rows within an instrument rather than silently r
 test("never falls back to a weak summary hash if Web Crypto is unavailable", async () => {
   await assert.rejects(createMarketDatasetManifest(bars, { crypto: null }), { code: "dataset_hash_unavailable" });
 });
+
+
+test("global manifest date bounds include every instrument, not only the sorted first and last symbols", async () => {
+  const multi = [
+    { symbol: "AAA", exchange: "NSE", timestamp: "2026-01-02T10:00:00Z", open: 10, high: 11, low: 9, close: 10, volume: 1 },
+    { symbol: "ZZZ", exchange: "NSE", timestamp: "2026-01-02T09:00:00Z", open: 20, high: 21, low: 19, close: 20, volume: 1 }
+  ];
+  const manifest = await createMarketDatasetManifest(multi, { crypto: webcrypto });
+  assert.equal(manifest.firstTimestamp, "2026-01-02T09:00:00.000Z");
+  assert.equal(manifest.lastTimestamp, "2026-01-02T10:00:00.000Z");
+});
+
+test("rejects impossible calendar dates even when Date.parse would normalize them", async () => {
+  await assert.rejects(
+    createMarketDatasetManifest([{ ...bars[0], timestamp: "2026-02-30T09:15:00Z" }], { crypto: webcrypto }),
+    { code: "invalid_dataset_timestamp" }
+  );
+});
