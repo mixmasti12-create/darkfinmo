@@ -11,7 +11,7 @@ import { createFreeWebSearchService } from './web-search.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { buildContentSecurityPolicy } from './content-security-policy.mjs';
-import { getRegularSessionContext, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
+import { getExchangeCalendarContext, getRegularSessionContext, listExchangeCalendarCoverage, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_BODY_BYTES = 16 * 1024;
@@ -183,16 +183,30 @@ export function createDarkFinmoServer(options = {}) {
       }
       if (req.method === 'GET' && path === '/api/v1/exchanges') {
         const items = listExchangeMaster();
+        const calendarCoverage = listExchangeCalendarCoverage();
         sendJson(res, 200, {
           schemaVersion: EXCHANGE_MASTER_SCHEMA_VERSION,
           items,
           count: items.length,
-          calendarCoverage: 'weekday_and_regular_hours_only',
-          holidayCalendarsConfigured: false,
-          specialSessionsConfigured: false,
+          calendarCoverage,
+          calendarCoverageStatus: 'partial_by_venue_and_year',
+          holidayCalendarsConfigured: calendarCoverage.length > 0,
+          specialSessionCoverageStatus: 'published_announcements_only_where_times_are_verified',
+          specialSessionsFullyConfigured: false,
           pricesIncluded: false,
           limitations: MARKET_CALENDAR_LIMITATIONS
         });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/exchanges/calendar') {
+        const exchange = requestUrl.searchParams.get('exchange') || requestUrl.searchParams.get('exchangeId') || '';
+        const date = requestUrl.searchParams.get('date') || '';
+        if (!exchange || !date) {
+          const error = new Error('exchange and date query parameters are required.');
+          error.statusCode = 400;
+          throw error;
+        }
+        sendJson(res, 200, getExchangeCalendarContext(exchange, date));
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/exchanges/session') {
@@ -204,10 +218,17 @@ export function createDarkFinmoServer(options = {}) {
           throw error;
         }
         const context = getRegularSessionContext(exchange, timestamp);
+        const decision = context.status === 'official_exchange_holiday'
+          ? 'scheduled_closed_by_published_exchange_calendar'
+          : context.status === 'special_session_schedule_unavailable'
+            ? 'special_session_announced_but_hours_unavailable'
+            : context.holidayCalendarStatus === 'published_official_schedule' && context.scheduledTradingDay === true && context.withinRegularSessionWindow
+              ? 'scheduled_session_window_match_not_market_open_confirmation'
+              : 'schedule_window_only_not_market_open_confirmation';
         sendJson(res, 200, {
           ...context,
           liveMarketConnected: false,
-          decision: 'schedule_window_only_not_market_open_confirmation'
+          decision
         });
         return;
       }
