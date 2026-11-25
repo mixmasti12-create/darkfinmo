@@ -11,20 +11,11 @@ import { createFreeWebSearchService } from './web-search.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { buildContentSecurityPolicy } from './content-security-policy.mjs';
+import { getRegularSessionContext, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_BODY_BYTES = 16 * 1024;
-const INSTRUMENTS = Object.freeze([
-  { symbol: 'NIFTY 50', name: 'NIFTY 50', market: 'India', exchange: 'NSE', currency: 'INR', type: 'index' },
-  { symbol: 'RELIANCE', name: 'Reliance Industries', market: 'India', exchange: 'NSE', currency: 'INR', type: 'equity' },
-  { symbol: 'TCS', name: 'Tata Consultancy Services', market: 'India', exchange: 'NSE', currency: 'INR', type: 'equity' },
-  { symbol: 'INFY', name: 'Infosys', market: 'India', exchange: 'NSE', currency: 'INR', type: 'equity' },
-  { symbol: 'AAPL', name: 'Apple Inc.', market: 'Global', exchange: 'NASDAQ', currency: 'USD', type: 'equity' },
-  { symbol: 'MSFT', name: 'Microsoft', market: 'Global', exchange: 'NASDAQ', currency: 'USD', type: 'equity' },
-  { symbol: 'SPY', name: 'S&P 500 ETF', market: 'Global', exchange: 'NYSE Arca', currency: 'USD', type: 'etf' },
-  { symbol: 'BTC-USD', name: 'Bitcoin', market: 'Crypto', exchange: 'Crypto', currency: 'USD', type: 'crypto' },
-  { symbol: 'ETH-USD', name: 'Ethereum', market: 'Crypto', exchange: 'Crypto', currency: 'USD', type: 'crypto' }
-]);
+
 const SECURITY_HEADERS = Object.freeze({
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
@@ -172,14 +163,52 @@ export function createDarkFinmoServer(options = {}) {
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/instruments') {
-        const q = (requestUrl.searchParams.get('q') || '').trim().toLowerCase();
-        const market = (requestUrl.searchParams.get('market') || '').trim().toLowerCase();
-        const items = INSTRUMENTS.filter((instrument) => {
-          const searchable = [instrument.symbol, instrument.name, instrument.market, instrument.exchange, instrument.type];
-          const matchesQuery = !q || searchable.some((value) => value.toLowerCase().includes(q));
-          return matchesQuery && (!market || instrument.market.toLowerCase() === market);
+        const items = listInstrumentMaster({
+          query: requestUrl.searchParams.get('q') || '',
+          market: requestUrl.searchParams.get('market') || '',
+          exchange: requestUrl.searchParams.get('exchange') || requestUrl.searchParams.get('exchangeId') || '',
+          assetClass: requestUrl.searchParams.get('assetClass') || ''
         });
-        sendJson(res, 200, { items, count: items.length, source: 'static_instrument_catalog', pricesIncluded: false, marketDataConnected: false });
+        sendJson(res, 200, {
+          schemaVersion: 1,
+          items,
+          count: items.length,
+          source: 'darkfinmo-curated-reference-catalog',
+          catalogStatus: 'reference_only_unverified',
+          metadataVerificationRequired: true,
+          pricesIncluded: false,
+          marketDataConnected: false
+        });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/exchanges') {
+        const items = listExchangeMaster();
+        sendJson(res, 200, {
+          schemaVersion: EXCHANGE_MASTER_SCHEMA_VERSION,
+          items,
+          count: items.length,
+          calendarCoverage: 'weekday_and_regular_hours_only',
+          holidayCalendarsConfigured: false,
+          specialSessionsConfigured: false,
+          pricesIncluded: false,
+          limitations: MARKET_CALENDAR_LIMITATIONS
+        });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/exchanges/session') {
+        const exchange = requestUrl.searchParams.get('exchange') || requestUrl.searchParams.get('exchangeId') || '';
+        const timestamp = requestUrl.searchParams.get('timestamp') || '';
+        if (!exchange || !timestamp) {
+          const error = new Error('exchange and timestamp query parameters are required.');
+          error.statusCode = 400;
+          throw error;
+        }
+        const context = getRegularSessionContext(exchange, timestamp);
+        sendJson(res, 200, {
+          ...context,
+          liveMarketConnected: false,
+          decision: 'schedule_window_only_not_market_open_confirmation'
+        });
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/market/sources') {
