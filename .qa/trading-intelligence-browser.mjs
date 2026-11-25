@@ -100,7 +100,7 @@ try {
   await page.getByLabel("Other losses booked today (manual)").fill("0");
   await page.getByText("PASS · paper rules", { exact: true }).waitFor({ timeout: 10000 });
 
-  await page.getByRole("button", { name: "Paper Trading", exact: true }).click();
+  await page.locator(".ti-tabs").getByRole("button", { name: "Paper Trading", exact: true }).click();
   await page.getByText("Browser-local paper account", { exact: true }).waitFor();
   const buyButton = page.getByRole("button", { name: "Place simulated order", exact: true });
   assert.equal(await buyButton.isDisabled(), false, "a valid simulated long entry should be enabled");
