@@ -159,8 +159,11 @@ test('exchange master returns sourced regular-session schedules and calendar cov
   const nse = b.items.find((item) => item.code === 'NSE');
   assert.equal(nse.timeZone, 'Asia/Kolkata');
   assert.deepEqual([nse.regularSession.open, nse.regularSession.close], ['09:15', '15:30']);
-  assert.equal(b.holidayCalendarsConfigured, false);
-  assert.equal(b.specialSessionsConfigured, false);
+  assert.equal(b.holidayCalendarsConfigured, true);
+  assert.equal(b.calendarCoverageStatus, 'partial_by_venue_and_year');
+  assert.ok(b.calendarCoverage.some((item) => item.exchangeId === 'nse-equity' && item.year === 2026));
+  assert.equal(b.specialSessionsFullyConfigured, false);
+  assert.ok(b.limitations.some((item) => /BSE holiday calendars/i.test(item)));
 });
 test('exchange session endpoint returns only a regular-hours window match, not an open-market claim', async () => {
   const r = await fetch(baseUrl + '/api/v1/exchanges/session?exchange=NSE&timestamp=2026-11-25T03:45:00Z');
@@ -169,9 +172,35 @@ test('exchange session endpoint returns only a regular-hours window match, not a
   assert.equal(b.status, 'within_regular_session_window');
   assert.equal(b.withinRegularSessionWindow, true);
   assert.equal(b.tradingDayConfirmed, false);
-  assert.equal(b.holidayCalendarStatus, 'not_configured');
+  assert.equal(b.holidayCalendarStatus, 'published_official_schedule');
+  assert.equal(b.scheduledTradingDay, true);
   assert.equal(b.liveMarketConnected, false);
-  assert.equal(b.decision, 'schedule_window_only_not_market_open_confirmation');
+  assert.equal(b.decision, 'scheduled_session_window_match_not_market_open_confirmation');
+});
+test('exchange calendar endpoint returns a sourced NSE holiday without a session-window false positive', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchanges/calendar?exchange=NSE&date=2026-12-25');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.holidayCalendarStatus, 'published_official_schedule');
+  assert.equal(b.scheduledTradingDay, false);
+  assert.equal(b.holiday.name, 'Christmas');
+  assert.match(b.source.url, /CMTR71775\.pdf$/);
+});
+test('exchange calendar endpoint exposes Nasdaq early-close date and does not claim an open market', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchanges/session?exchange=NASDAQ&timestamp=2026-11-27T18:00:00Z');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.earlyClose.name, 'Day after Thanksgiving');
+  assert.equal(b.session.close, '13:00');
+  assert.equal(b.withinRegularSessionWindow, false);
+  assert.equal(b.reason, 'at_or_after_early_close');
+  assert.equal(b.tradingDayConfirmed, false);
+});
+test('exchange calendar endpoint rejects dates without required query fields', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchanges/calendar?exchange=NSE');
+  const b = await r.json();
+  assert.equal(r.status, 400);
+  assert.equal(b.error, 'invalid_request');
 });
 test('exchange session endpoint rejects missing exchange and timestamp inputs', async () => {
   const r = await fetch(baseUrl + '/api/v1/exchanges/session?exchange=NSE');

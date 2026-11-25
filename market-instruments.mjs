@@ -153,6 +153,214 @@ EXCHANGE_ALIASES.set("nasdaq", "nasdaq-equity");
 EXCHANGE_ALIASES.set("nyse", "nyse-equity");
 EXCHANGE_ALIASES.set("nyse arca", "nyse-arca-equities");
 
+const CALENDAR_SOURCES = Object.freeze({
+  nse2026: {
+    id: "nse-cmtr-71775-2026",
+    name: "NSE Capital Market Segment Circular 172/2025",
+    url: "https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf",
+    checkedOn: "2026-11-26",
+    year: 2026,
+    exchangeIds: ["nse-equity"],
+    holidays: [
+      ["2026-01-26", "Republic Day"],
+      ["2026-03-03", "Holi"],
+      ["2026-03-26", "Shri Ram Navami"],
+      ["2026-03-31", "Shri Mahavir Jayanti"],
+      ["2026-04-03", "Good Friday"],
+      ["2026-04-14", "Dr. Baba Saheb Ambedkar Jayanti"],
+      ["2026-05-01", "Maharashtra Day"],
+      ["2026-05-28", "Bakri Id"],
+      ["2026-06-26", "Muharram"],
+      ["2026-09-14", "Ganesh Chaturthi"],
+      ["2026-10-02", "Mahatma Gandhi Jayanti"],
+      ["2026-10-20", "Dussehra"],
+      ["2026-11-10", "Diwali-Balipratipada"],
+      ["2026-11-24", "Prakash Gurpurb Sri Guru Nanak Dev"],
+      ["2026-12-25", "Christmas"]
+    ],
+    earlyCloses: [],
+    specialSessions: [
+      {
+        date: "2026-11-08",
+        name: "Muhurat Trading / Diwali Laxmi Pujan",
+        open: null,
+        close: null,
+        status: "timings_not_published_in_calendar_circular"
+      }
+    ],
+    notes: [
+      "The circular separately lists weekend holidays; these do not change the weekday regular-session rule.",
+      "Muhurat Trading is announced for 2026-11-08, but the circular says its timings will be notified subsequently. No session time is inferred here."
+    ]
+  },
+  nasdaq2026: {
+    id: "nasdaq-us-holidays-2026",
+    name: "Nasdaq U.S. Market Holiday Schedule 2026",
+    url: "https://www.nasdaq.com/market-activity/stock-market-holiday-schedule",
+    checkedOn: "2026-11-26",
+    year: 2026,
+    exchangeIds: ["nasdaq-equity"],
+    holidays: [
+      ["2026-01-01", "New Year's Day"],
+      ["2026-01-19", "Martin Luther King Jr. Day"],
+      ["2026-02-16", "Presidents Day"],
+      ["2026-04-03", "Good Friday"],
+      ["2026-05-25", "Memorial Day"],
+      ["2026-06-19", "Juneteenth"],
+      ["2026-07-03", "Independence Day (Observed)"],
+      ["2026-09-07", "Labor Day"],
+      ["2026-11-26", "Thanksgiving Day"],
+      ["2026-12-25", "Christmas Day"]
+    ],
+    earlyCloses: [
+      ["2026-11-27", "Day after Thanksgiving", "13:00"],
+      ["2026-12-24", "Christmas Eve", "13:00"]
+    ],
+    specialSessions: [],
+    notes: ["Regular Nasdaq Stock Market session only; extended-hours trading is not modelled."]
+  },
+  nyse2026: {
+    id: "nyse-us-holidays-2026",
+    name: "NYSE Holidays & Trading Hours 2026",
+    url: "https://www.nyse.com/trade/hours-calendars",
+    checkedOn: "2026-11-26",
+    year: 2026,
+    exchangeIds: ["nyse-equity", "nyse-arca-equities"],
+    holidays: [
+      ["2026-01-01", "New Year's Day"],
+      ["2026-01-19", "Martin Luther King Jr. Day"],
+      ["2026-02-16", "Washington's Birthday"],
+      ["2026-04-03", "Good Friday"],
+      ["2026-05-25", "Memorial Day"],
+      ["2026-06-19", "Juneteenth National Independence Day"],
+      ["2026-07-03", "Independence Day (Observed)"],
+      ["2026-09-07", "Labor Day"],
+      ["2026-11-26", "Thanksgiving Day"],
+      ["2026-12-25", "Christmas Day"]
+    ],
+    earlyCloses: [
+      ["2026-11-27", "Day after Thanksgiving", "13:00"],
+      ["2026-12-24", "Christmas Eve", "13:00"]
+    ],
+    specialSessions: [],
+    notes: ["NYSE Arca is modelled as core-session-only; its separate late session is not modelled."]
+  },
+  nyse2027: {
+    id: "nyse-us-holidays-2027",
+    name: "NYSE Holidays & Trading Hours 2027",
+    url: "https://www.nyse.com/trade/hours-calendars",
+    checkedOn: "2026-11-26",
+    year: 2027,
+    exchangeIds: ["nyse-equity", "nyse-arca-equities"],
+    holidays: [
+      ["2027-01-01", "New Year's Day"],
+      ["2027-01-18", "Martin Luther King Jr. Day"],
+      ["2027-02-15", "Washington's Birthday"],
+      ["2027-03-26", "Good Friday"],
+      ["2027-05-31", "Memorial Day"],
+      ["2027-06-18", "Juneteenth National Independence Day (Observed)"],
+      ["2027-07-05", "Independence Day (Observed)"],
+      ["2027-09-06", "Labor Day"],
+      ["2027-11-25", "Thanksgiving Day"],
+      ["2027-12-24", "Christmas Day (Observed)"]
+    ],
+    earlyCloses: [
+      ["2027-11-26", "Day after Thanksgiving", "13:00"]
+    ],
+    specialSessions: [],
+    notes: ["NYSE Arca is modelled as core-session-only; its separate late session is not modelled."]
+  }
+});
+
+const EXCHANGE_CALENDAR_RECORDS = Object.freeze(
+  Object.values(CALENDAR_SOURCES).flatMap((calendar) =>
+    calendar.exchangeIds.map((exchangeId) => Object.freeze({
+      ...calendar,
+      exchangeId,
+      holidays: calendar.holidays.map(([date, name]) => Object.freeze({ date, name })),
+      earlyCloses: calendar.earlyCloses.map(([date, name, close]) => Object.freeze({ date, name, close })),
+      specialSessions: calendar.specialSessions.map((session) => Object.freeze({ ...session }))
+    }))
+  )
+);
+const EXCHANGE_CALENDAR_BY_KEY = new Map(
+  EXCHANGE_CALENDAR_RECORDS.map((calendar) => [calendar.exchangeId + ":" + calendar.year, calendar])
+);
+
+
+function validCalendarDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+export function listExchangeCalendarCoverage(options = {}) {
+  const exchangeFilter = options.exchange ? resolveExchangeId(options.exchange) : null;
+  return EXCHANGE_CALENDAR_RECORDS
+    .filter((calendar) => !exchangeFilter || calendar.exchangeId === exchangeFilter)
+    .map((calendar) => ({
+      exchangeId: calendar.exchangeId,
+      year: calendar.year,
+      calendarId: calendar.id,
+      name: calendar.name,
+      source: { id: calendar.id, name: calendar.name, url: calendar.url, checkedOn: calendar.checkedOn },
+      holidayCount: calendar.holidays.length,
+      earlyCloseCount: calendar.earlyCloses.length,
+      specialSessionCount: calendar.specialSessions.length,
+      coverageStatus: "published_official_schedule",
+      notes: [...calendar.notes]
+    }));
+}
+
+export function getExchangeCalendarContext(exchangeValue, dateValue) {
+  const exchangeId = resolveExchangeId(exchangeValue);
+  if (!exchangeId) throw invalid("A supported exchange is required.");
+  if (!validCalendarDate(dateValue)) {
+    const error = invalid("date must be a valid YYYY-MM-DD calendar date.");
+    error.code = "invalid_market_calendar_date";
+    throw error;
+  }
+  const year = Number(dateValue.slice(0, 4));
+  const calendar = EXCHANGE_CALENDAR_BY_KEY.get(exchangeId + ":" + year);
+  if (!calendar) {
+    const hasAnyCalendar = EXCHANGE_CALENDAR_RECORDS.some((item) => item.exchangeId === exchangeId);
+    return {
+      exchangeId,
+      date: dateValue,
+      year,
+      holidayCalendarStatus: hasAnyCalendar ? "year_not_covered" : "not_configured",
+      scheduledTradingDay: null,
+      holiday: null,
+      earlyClose: null,
+      specialSession: null,
+      source: null,
+      coverage: "no_official_calendar_for_requested_venue_and_year"
+    };
+  }
+  const holiday = calendar.holidays.find((item) => item.date === dateValue) ?? null;
+  const earlyClose = calendar.earlyCloses.find((item) => item.date === dateValue) ?? null;
+  const specialSession = calendar.specialSessions.find((item) => item.date === dateValue) ?? null;
+  const weekday = new Date(dateValue + "T00:00:00.000Z").getUTCDay();
+  const weekend = weekday === 0 || weekday === 6;
+  return {
+    exchangeId,
+    date: dateValue,
+    year,
+    holidayCalendarStatus: "published_official_schedule",
+    scheduledTradingDay: !weekend && !holiday,
+    weekend,
+    holiday,
+    earlyClose,
+    specialSession,
+    specialSessionCalendarStatus: specialSession
+      ? specialSession.status
+      : "exceptional_sessions_not_comprehensively_configured",
+    source: { id: calendar.id, name: calendar.name, url: calendar.url, checkedOn: calendar.checkedOn },
+    coverage: "published_holiday_and_early_close_schedule_only",
+    notes: [...calendar.notes]
+  };
+}
+
 function invalid(message) {
   const error = new Error(message);
   error.code = "invalid_instrument_master_record";
@@ -387,14 +595,26 @@ export function getRegularSessionContext(exchangeValue, timestamp) {
 
   const instant = parseOffsetTimestamp(timestamp);
   const local = localTimeParts(instant, exchange.timeZone);
+  const calendar = getExchangeCalendarContext(exchangeId, local.date);
   const currentMinute = local.hour * 60 + local.minute;
   const openMinute = minuteOfDay(exchange.regularSession.open);
-  const closeMinute = minuteOfDay(exchange.regularSession.close);
+  const nominalCloseMinute = minuteOfDay(exchange.regularSession.close);
+  const closeClock = calendar.earlyClose?.close ?? exchange.regularSession.close;
+  const closeMinute = minuteOfDay(closeClock);
   const weekday = exchange.regularSession.weekdays.includes(local.weekday);
-  const withinRegularSessionWindow = weekday && currentMinute >= openMinute && currentMinute < closeMinute;
-  const reason = !weekday ? "non_trading_weekday" :
-    currentMinute < openMinute ? "before_regular_session" :
-      currentMinute >= closeMinute ? "at_or_after_regular_session_close" : null;
+  const publishedHoliday = calendar.holiday !== null;
+  const specialSessionPending = calendar.specialSession !== null && !calendar.specialSession.open && !calendar.specialSession.close;
+  const withinRegularSessionWindow = weekday && !publishedHoliday && !specialSessionPending &&
+    currentMinute >= openMinute && currentMinute < closeMinute;
+  const reason = specialSessionPending ? "special_session_hours_unavailable" :
+    publishedHoliday ? "official_exchange_holiday" :
+      !weekday ? "non_trading_weekday" :
+        currentMinute < openMinute ? "before_regular_session" :
+          currentMinute >= closeMinute && calendar.earlyClose ? "at_or_after_early_close" :
+            currentMinute >= closeMinute ? "at_or_after_regular_session_close" : null;
+  const status = specialSessionPending ? "special_session_schedule_unavailable" :
+    publishedHoliday ? "official_exchange_holiday" :
+      withinRegularSessionWindow ? "within_regular_session_window" : reason;
 
   return {
     exchangeId,
@@ -409,24 +629,37 @@ export function getRegularSessionContext(exchangeValue, timestamp) {
       name: exchange.regularSession.name,
       segment: exchange.regularSession.segment,
       open: exchange.regularSession.open,
-      close: exchange.regularSession.close,
+      close: closeClock,
+      nominalClose: exchange.regularSession.close,
       closeBoundary: "exclusive",
-      scheduleScope: exchange.regularSession.scheduleScope
+      scheduleScope: exchange.regularSession.scheduleScope,
+      earlyClose: Boolean(calendar.earlyClose)
     },
-    status: withinRegularSessionWindow ? "within_regular_session_window" : reason,
+    status,
     reason,
     withinRegularSessionWindow,
+    scheduledTradingDay: calendar.scheduledTradingDay,
     tradingDayConfirmed: false,
-    holidayCalendarStatus: "not_configured",
-    specialSessionCalendarStatus: "not_configured",
-    coverage: "weekday_and_regular_hours_only",
+    holidayCalendarStatus: calendar.holidayCalendarStatus,
+    specialSessionCalendarStatus: calendar.specialSessionCalendarStatus ?? "not_configured",
+    holiday: calendar.holiday,
+    earlyClose: calendar.earlyClose,
+    specialSession: calendar.specialSession,
+    calendarSource: calendar.source,
+    calendarCoverage: calendar.coverage,
+    coverage: calendar.holidayCalendarStatus === "published_official_schedule"
+      ? "published_holiday_schedule_plus_regular_hours; ad_hoc_closures_not_included"
+      : "weekday_and_regular_hours_only",
     source: { ...exchange.source }
   };
 }
 
 export const MARKET_CALENDAR_LIMITATIONS = Object.freeze([
   "This phase models published regular/core session windows in the exchange timezone; it does not confirm that a venue is open on a specific date.",
-  "Holiday, early-close, special-session, auction, suspension, and ad-hoc closure calendars are not configured.",
+  "Holiday schedules are available only for venue/year combinations published in the exchange calendar registry; early closes are applied only where explicitly sourced.",
+  "BSE holiday calendars and future NSE/Nasdaq calendars are not configured where an official year-specific schedule was not verified.",
+  "Special-session announcements without confirmed hours are surfaced as pending and never treated as a regular-session window.",
+  "Ad-hoc closures, halts, auctions, suspensions and intraday interruptions are not represented by the annual calendar data.",
   "The US exchange model evaluates the regular/core session only. NYSE Arca extended and overnight sessions are not enabled here.",
   "A within-session result is only a schedule-window match, never proof of a live market, tradable instrument, quote availability, or order eligibility."
 ]);

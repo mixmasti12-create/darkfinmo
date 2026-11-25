@@ -3,8 +3,10 @@ import test from "node:test";
 import {
   createInstrumentMasterRecord,
   getExchangeMasterRecord,
+  getExchangeCalendarContext,
   getInstrumentMasterRecord,
   getRegularSessionContext,
+  listExchangeCalendarCoverage,
   listExchangeMaster,
   listInstrumentMaster,
   MARKET_CALENDAR_LIMITATIONS
@@ -78,7 +80,9 @@ test("NSE regular session uses exchange-local time and excludes its closing boun
   assert.equal(open.withinRegularSessionWindow, true);
   assert.equal(open.status, "within_regular_session_window");
   assert.equal(open.tradingDayConfirmed, false);
-  assert.equal(open.holidayCalendarStatus, "not_configured");
+  assert.equal(open.holidayCalendarStatus, "published_official_schedule");
+  assert.equal(open.scheduledTradingDay, true);
+  assert.equal(open.calendarSource.id, "nse-cmtr-71775-2026");
   const close = getRegularSessionContext("NSE", "2026-11-25T10:00:00Z");
   assert.equal(close.localTime, "15:30");
   assert.equal(close.withinRegularSessionWindow, false);
@@ -100,8 +104,98 @@ test("session evaluator identifies weekends but never claims a holiday-aware mar
   assert.equal(saturday.status, "non_trading_weekday");
   assert.equal(saturday.withinRegularSessionWindow, false);
   assert.equal(saturday.tradingDayConfirmed, false);
-  assert.equal(saturday.specialSessionCalendarStatus, "not_configured");
+  assert.equal(saturday.specialSessionCalendarStatus, "exceptional_sessions_not_comprehensively_configured");
   assert.ok(MARKET_CALENDAR_LIMITATIONS.some((item) => /never proof/i.test(item)));
+});
+
+test("NSE official 2026 capital-market holidays block regular session windows", () => {
+  const context = getRegularSessionContext("NSE", "2026-12-25T04:00:00Z");
+  assert.equal(context.localDate, "2026-12-25");
+  assert.equal(context.status, "official_exchange_holiday");
+  assert.equal(context.reason, "official_exchange_holiday");
+  assert.equal(context.withinRegularSessionWindow, false);
+  assert.equal(context.scheduledTradingDay, false);
+  assert.equal(context.holiday.name, "Christmas");
+  assert.equal(context.calendarSource.url, "https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf");
+  assert.equal(context.tradingDayConfirmed, false);
+});
+
+test("NSE Muhurat date is surfaced as an announced special session without invented hours", () => {
+  const context = getRegularSessionContext("NSE", "2026-11-08T05:00:00Z");
+  assert.equal(context.localDate, "2026-11-08");
+  assert.equal(context.status, "special_session_schedule_unavailable");
+  assert.equal(context.withinRegularSessionWindow, false);
+  assert.equal(context.specialSession.name, "Muhurat Trading / Diwali Laxmi Pujan");
+  assert.equal(context.specialSession.open, null);
+  assert.equal(context.specialSession.close, null);
+  assert.equal(context.specialSession.status, "timings_not_published_in_calendar_circular");
+  assert.equal(context.tradingDayConfirmed, false);
+});
+
+test("Nasdaq 2026 holiday and early-close schedule is applied to the regular session", () => {
+  const holiday = getRegularSessionContext("NASDAQ", "2026-11-26T15:00:00Z");
+  assert.equal(holiday.status, "official_exchange_holiday");
+  assert.equal(holiday.holiday.name, "Thanksgiving Day");
+  assert.equal(holiday.withinRegularSessionWindow, false);
+
+  const beforeClose = getRegularSessionContext("NASDAQ", "2026-11-27T17:59:00Z");
+  assert.equal(beforeClose.localTime, "12:59");
+  assert.equal(beforeClose.session.close, "13:00");
+  assert.equal(beforeClose.session.nominalClose, "16:00");
+  assert.equal(beforeClose.earlyClose.name, "Day after Thanksgiving");
+  assert.equal(beforeClose.withinRegularSessionWindow, true);
+
+  const atClose = getRegularSessionContext("NASDAQ", "2026-11-27T18:00:00Z");
+  assert.equal(atClose.localTime, "13:00");
+  assert.equal(atClose.withinRegularSessionWindow, false);
+  assert.equal(atClose.reason, "at_or_after_early_close");
+});
+
+test("NYSE 2027 holidays and early close use the published year-specific schedule", () => {
+  const holiday = getRegularSessionContext("NYSE", "2027-01-18T15:00:00Z");
+  assert.equal(holiday.status, "official_exchange_holiday");
+  assert.equal(holiday.holiday.name, "Martin Luther King Jr. Day");
+  assert.equal(holiday.calendarSource.url, "https://www.nyse.com/trade/hours-calendars");
+
+  const beforeClose = getRegularSessionContext("NYSE_ARCA", "2027-11-26T17:59:00Z");
+  assert.equal(beforeClose.localTime, "12:59");
+  assert.equal(beforeClose.session.close, "13:00");
+  assert.equal(beforeClose.session.earlyClose, true);
+  assert.equal(beforeClose.withinRegularSessionWindow, true);
+  const atClose = getRegularSessionContext("NYSE_ARCA", "2027-11-26T18:00:00Z");
+  assert.equal(atClose.withinRegularSessionWindow, false);
+  assert.equal(atClose.reason, "at_or_after_early_close");
+});
+
+test("unsupported exchange-years remain uncovered instead of borrowing another venue's holiday list", () => {
+  const nse2027 = getExchangeCalendarContext("NSE", "2027-01-01");
+  assert.equal(nse2027.holidayCalendarStatus, "year_not_covered");
+  assert.equal(nse2027.scheduledTradingDay, null);
+  const bse2026 = getExchangeCalendarContext("BSE", "2026-12-25");
+  assert.equal(bse2026.holidayCalendarStatus, "not_configured");
+  assert.equal(bse2026.scheduledTradingDay, null);
+  const nasdaq2027 = getExchangeCalendarContext("NASDAQ", "2027-01-18");
+  assert.equal(nasdaq2027.holidayCalendarStatus, "year_not_covered");
+  assert.equal(nasdaq2027.holiday, null);
+});
+
+test("exchange calendar coverage lists only the official venue/year combinations loaded", () => {
+  const coverage = listExchangeCalendarCoverage();
+  assert.deepEqual(coverage.map((item) => item.exchangeId + ":" + item.year), [
+    "nse-equity:2026",
+    "nasdaq-equity:2026",
+    "nyse-equity:2026",
+    "nyse-arca-equities:2026",
+    "nyse-equity:2027",
+    "nyse-arca-equities:2027"
+  ]);
+  assert.ok(coverage.every((item) => item.source.url.startsWith("https://")));
+  assert.equal(listExchangeCalendarCoverage({ exchange: "BSE" }).length, 0);
+});
+
+test("exchange calendar context rejects invalid date strings", () => {
+  assert.throws(() => getExchangeCalendarContext("NSE", "2026-02-30"), /valid YYYY-MM-DD/i);
+  assert.throws(() => getExchangeCalendarContext("NSE", "2026-11-25T00:00:00Z"), /valid YYYY-MM-DD/i);
 });
 
 test("session evaluator rejects missing or timezone-free timestamps and unsupported venues", () => {
