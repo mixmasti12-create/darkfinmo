@@ -1,0 +1,92 @@
+# Phase 1 — Instrument and exchange data foundation
+
+**Implementation slice:** 2026-11-25  
+**Status:** first deterministic domain/API slice implemented; phase exit criteria remain in progress.  
+**Scope:** instrument identity, exchange reference metadata, regular-session window evaluation, and explicit provenance boundaries.
+
+## What this adds
+
+### Instrument master
+
+`market-instruments.mjs` defines a versioned instrument master and provides:
+
+- Stable `instrumentId` values scoped by venue, asset class and normalized symbol.
+- Canonical symbol, display name, market, exchange ID, exchange display code, asset class, country and currency fields.
+- Separate `tickSize`, `lotSize` and `quantityStep` fields. Unknown values remain `null`; the module does not guess a price increment or lot.
+- A required metadata source and verification state.
+- Filters for query, market, exchange and asset class.
+
+The inherited nine-entry application reference list is retained for compatibility, but each seed is explicitly marked `unverified_reference`, with `source.verified=false`. Those rows are discovery/reference metadata, not proof of current listing, provider symbol mapping, liquidity, tradeability, or data rights. They carry no price fields and no assumed tick/lot sizes.
+
+### Exchange master
+
+The exchange reference list currently includes NSE cash equity, BSE T+1 continuous equity, Nasdaq equities, NYSE core equities and NYSE Arca core equities. Each venue includes:
+
+- Stable internal exchange ID and display code.
+- Country, region, currency and IANA timezone.
+- A sourced regular/core session window.
+- The exact source URL and source review date.
+- An explicit schedule scope to prevent a cash/core window being confused with pre-market, post-market, T+0, derivatives, auctions or other segments.
+
+### Session context API
+
+`GET /api/v1/exchanges/session?exchange=NSE&timestamp=2026-11-25T03:45:00Z` returns exchange-local time and whether the instant falls inside the configured weekday/regular-session window.
+
+The response intentionally returns:
+
+- `withinRegularSessionWindow`
+- `tradingDayConfirmed: false`
+- `holidayCalendarStatus: "not_configured"`
+- `specialSessionCalendarStatus: "not_configured"`
+- `decision: "schedule_window_only_not_market_open_confirmation"`
+
+The evaluator uses the IANA timezone database through `Intl.DateTimeFormat`, so US daylight-saving changes are handled by the runtime rather than by hard-coded UTC offsets.
+
+## Verified regular-session references
+
+The published regular/core hours used in this slice are:
+
+| Venue / segment | Timezone | Regular/core window | Scope |
+|---|---|---|---|
+| NSE cash equity | `Asia/Kolkata` | 09:15–15:30 | Normal/limited physical cash-equity session |
+| BSE equity T+1 continuous | `Asia/Kolkata` | 09:15–15:30 | T+1 continuous trading reference only |
+| Nasdaq Stock Market | `America/New_York` | 09:30–16:00 | Regular market hours |
+| NYSE | `America/New_York` | 09:30–16:00 | Core trading session |
+| NYSE Arca Equities | `America/New_York` | 09:30–16:00 | Core session only |
+
+Sources: [NSE Market Timings & Holidays](https://www.nseindia.com/resources/exchange-communication-holidays), [BSE Equity Segment Master Circular](https://www.bseindia.com/markets/MarketInfo/DownloadAttach.aspx?attachedId=8a7fec3a-95bc-4bd2-82de-76e2a84e2915&id=20250429-51), [Nasdaq Equity 1 Rulebook](https://listingcenter.nasdaq.com/assets/RuleBook/Nasdaq/rules/Nasdaq%20Equity%201.html), [NYSE Trading Information](https://www.nyse.com/trade/trading-information), and [NYSE Hours & Calendars](https://www.nyse.com/trade/hours-calendars).
+
+NSE's published cash-equity timings distinguish pre-open, regular trading, closing auction, closing session and other windows; this slice models only the stated regular cash-equity window. BSE's circular distinguishes T+1 continuous trading from T+0, special pre-open, auctions and other sessions; this slice models only T+1 continuous trading. Nasdaq's Rulebook defines Regular Market Hours as 09:30–16:00 ET. NYSE publishes its Core Trading Session as 09:30–16:00 ET.
+
+NYSE Arca has published an expanded set of Overnight, Early, Core and Late sessions effective 2026-12-06. This implementation remains core-only and does not activate or infer those extended sessions; the schedule must be expanded in a separately tested change before any user-facing session decision relies on it.
+
+## API surface
+
+- `GET /api/v1/instruments?q=&market=&exchange=&assetClass=`
+  - Returns stable IDs and source/metadata verification status.
+  - Preserves the existing `symbol`, `name`, `market`, `exchange` and `type` display fields.
+  - Explicitly states `catalogStatus: "reference_only_unverified"`, `pricesIncluded: false` and `marketDataConnected: false`.
+- `GET /api/v1/exchanges`
+  - Returns sourced exchange metadata and regular-session windows.
+  - Explicitly says holiday and special-session calendars are not configured.
+- `GET /api/v1/exchanges/session?exchange=&timestamp=`
+  - Evaluates an ISO 8601 timestamp with an explicit timezone against the exchange-local weekday/regular-session window only.
+
+## Deliberate limitations
+
+- No official holiday calendar, early-close list, special-session schedule, emergency closure, halt or auction calendar is loaded.
+- A weekday/session-window match is not confirmation that an exchange is open, that an instrument is trading, or that a quote is available.
+- The seed instrument rows remain unverified. No provider/exchange instrument master or current security-listing feed is connected.
+- No corporate-action adjustment state, delisting history or instrument lifecycle ingestion is added in this slice.
+- No live market-data permission, API credential, or broker integration is activated.
+- No Neon migration is required for this reference/domain layer.
+
+## Acceptance covered by tests
+
+- Stable venue-aware IDs and backward-compatible filters.
+- Metadata source verification requirements and HTTPS source URLs.
+- Unknown tick size, lot size and quantity step remain null.
+- NSE session open/close boundaries and weekend handling.
+- Nasdaq daylight-saving conversion in winter and summer.
+- Explicit no-holiday / no-special-session / no-live-market status.
+- HTTP routes for instrument, exchange and session metadata.
