@@ -1,0 +1,100 @@
+# Phase 1 — exchange holiday and early-close calendar coverage
+
+**Implementation slice:** 2026-11-26  
+**Status:** partial official-calendar coverage implemented on the feature branch; Phase 1 remains in progress.  
+**Module:** `market-instruments.mjs`
+
+## Purpose
+
+The earlier session evaluator only compared an instant with an exchange's weekday and regular-hours window. This slice applies year-specific official holiday and early-close entries where an exchange source was found, while preserving explicit uncovered states for other venues and years.
+
+The calendar is versioned in source control. It is not a live calendar synchronisation service.
+
+## Official schedule coverage included
+
+| Exchange | Calendar year | Full-day closures | Early closes | Special-session data |
+|---|---:|---:|---:|---|
+| NSE cash equity | 2026 | 15 weekday holidays from the NSE Capital Market Segment circular | None listed in that circular | Muhurat Trading announced for 2026-11-08; the circular does not contain its session hours |
+| Nasdaq Stock Market | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
+| NYSE | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
+| NYSE | 2027 | 10 U.S. market holidays | 2027-11-26 at 13:00 ET | Not included |
+| NYSE Arca Equities | 2026 | Same NYSE-group calendar | Same NYSE-group core-session early closes | Core session only |
+| NYSE Arca Equities | 2027 | Same NYSE-group calendar | 2027-11-26 at 13:00 ET for the core-session model | Core session only |
+
+### NSE Capital Market Segment — 2026
+
+The official NSE circular (NSE/CMTR/71775, circular 172/2025, dated 2025-12-12) lists these weekday trading holidays:
+
+| Date | Holiday |
+|---|---|
+| 2026-01-26 | Republic Day |
+| 2026-03-03 | Holi |
+| 2026-03-26 | Shri Ram Navami |
+| 2026-03-31 | Shri Mahavir Jayanti |
+| 2026-04-03 | Good Friday |
+| 2026-04-14 | Dr. Baba Saheb Ambedkar Jayanti |
+| 2026-05-01 | Maharashtra Day |
+| 2026-05-28 | Bakri Id |
+| 2026-06-26 | Muharram |
+| 2026-09-14 | Ganesh Chaturthi |
+| 2026-10-02 | Mahatma Gandhi Jayanti |
+| 2026-10-20 | Dussehra |
+| 2026-11-10 | Diwali-Balipratipada |
+| 2026-11-24 | Prakash Gurpurb Sri Guru Nanak Dev |
+| 2026-12-25 | Christmas |
+
+The same circular lists certain holidays falling on weekends. It specifically announces Muhurat Trading for Sunday 2026-11-08 but states that the timings will be notified subsequently. The code therefore surfaces the special-session announcement with null open/close times and status `timings_not_published_in_calendar_circular`. It does not treat that Sunday as a normal session or infer a time.
+
+Source: [NSE Capital Market Segment Circular 172/2025 — Trading holidays for calendar year 2026](https://nsearchives.nseindia.com/content/circulars/CMTR71775.pdf).
+
+### Nasdaq — 2026 U.S. market schedule
+
+The official Nasdaq U.S. market schedule lists 2026 full-day closures on January 1, January 19, February 16, April 3, May 25, June 19, July 3, September 7, November 26 and December 25. It lists early closes at 13:00 ET on November 27 and December 24.
+
+Source: [Nasdaq — U.S. Market Holidays & Trading Hours](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule).
+
+### NYSE / NYSE Arca — 2026 and 2027
+
+The NYSE official calendar publishes its U.S. holiday schedule through 2027. The 2027 full-day closures included here are January 1, January 18, February 15, March 26, May 31, June 18, July 5, September 6, November 25 and December 24. The day after Thanksgiving, November 26, 2027, is an early close at 13:00 ET.
+
+For 2026 the NYSE schedule includes the same 10 U.S. full-day holidays used in this slice and early closes at 13:00 ET on November 27 and December 24.
+
+NYSE's published schedule states the early-close times apply to each NYSE market. The NYSE Arca implementation still models only its core session; it does not add the Arca late session or extended/overnight sessions.
+
+Source: [NYSE — Holidays & Trading Hours](https://www.nyse.com/trade/hours-calendars).
+
+## API behavior
+
+- `GET /api/v1/exchanges` now returns a `calendarCoverage` list with exchange ID, year, source URL, checked date, holiday count, early-close count and special-session count.
+- `GET /api/v1/exchanges/calendar?exchange=NSE&date=2026-12-25` returns the official schedule match for a requested venue/date.
+- `GET /api/v1/exchanges/session?exchange=NASDAQ&timestamp=2026-11-27T18:00:00Z` applies the 13:00 ET early-close boundary to the regular-session window.
+
+Calendar status values distinguish:
+- `published_official_schedule`: a year-specific calendar record exists for that venue.
+- `year_not_covered`: the venue has some calendar data, but not for that year.
+- `not_configured`: no year-specific calendar is loaded for that venue.
+
+A result can include `scheduledTradingDay`, `holiday`, `earlyClose`, `specialSession`, source metadata, and the applicable local session close. The existing `tradingDayConfirmed` remains false: an annual holiday schedule cannot rule out emergency closures, halts, suspensions, exchange-system incidents or later circulars.
+
+The session endpoint uses IANA timezone conversion before matching the date and early-close boundary. US daylight-saving transitions are handled by the timezone database, not hard-coded offsets.
+
+## Deliberate coverage gaps
+
+- No BSE year-specific holiday calendar is included in this slice. BSE does not inherit NSE dates automatically.
+- NSE 2027 and Nasdaq 2027 are not loaded. The implementation does not copy another venue's holiday schedule to fill those gaps.
+- The 2026 NSE Muhurat date is announced but its hours are null in the official circular used here.
+- No comprehensive ad-hoc/special-session ingestion, emergency closure feed, trading halt, auction, settlement calendar or intraday interruption service is included.
+- Calendar entries are version-controlled constants. They require an explicit source review and code update when an exchange publishes a new circular or revision.
+- A scheduled weekday and regular-session match is not proof of a live market, valid listing, quote availability, instrument eligibility or order acceptance.
+- No market data, API credential, broker access or Neon migration is enabled by calendar support.
+
+## Acceptance coverage
+
+Tests cover:
+- NSE 2026 Christmas full-day holiday.
+- NSE Muhurat announcement with no invented session hours.
+- Nasdaq 2026 Thanksgiving and the day-after-Thanksgiving 13:00 ET close boundary.
+- NYSE / NYSE Arca 2027 MLK holiday and day-after-Thanksgiving early-close boundary.
+- Unsupported year and venue status, including no NSE 2027 and no BSE 2026 calendar.
+- Calendar source/coverage listing and invalid date rejection.
+- API response behavior for coverage, holidays and early closes.
