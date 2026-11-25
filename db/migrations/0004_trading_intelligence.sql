@@ -142,6 +142,8 @@ BEGIN
     RAISE EXCEPTION 'Paper account not found or not owned by the authenticated user';
   END IF;
 
+  -- Cash is account-wide because positions across all symbols consume the
+  -- same buying power.
   SELECT
     account_initial_cash
     - COALESCE(SUM(
@@ -149,14 +151,23 @@ BEGIN
           WHEN order_row.side = 'buy' THEN order_row.quantity * order_row.fill_price + order_row.fees
           ELSE -(order_row.quantity * order_row.fill_price - order_row.fees)
         END
-      ), 0),
-    COALESCE(SUM(
-      CASE WHEN order_row.side = 'buy' THEN order_row.quantity ELSE -order_row.quantity END
-    ), 0)
-    INTO available_cash, held_quantity
+      ), 0)
+    INTO available_cash
     FROM public.trading_paper_orders AS order_row
     WHERE order_row.account_id = NEW.account_id
       AND order_row.user_id = NEW.user_id
+      AND order_row.state = 'simulated_filled';
+
+  -- Inventory must be checked for this exact instrument. Aggregate account
+  -- inventory would incorrectly allow selling symbol A against symbol B.
+  SELECT COALESCE(SUM(
+      CASE WHEN order_row.side = 'buy' THEN order_row.quantity ELSE -order_row.quantity END
+    ), 0)
+    INTO held_quantity
+    FROM public.trading_paper_orders AS order_row
+    WHERE order_row.account_id = NEW.account_id
+      AND order_row.user_id = NEW.user_id
+      AND order_row.symbol = NEW.symbol
       AND order_row.state = 'simulated_filled';
 
   IF NEW.side = 'buy' AND NEW.quantity * NEW.fill_price + NEW.fees > available_cash THEN
