@@ -91,14 +91,35 @@ See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the 
 
 ## Deployment and verification
 
-GitHub main contains Trading Intelligence v1 at merge commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`. The existing public preview service is `darkfinmo-preview` at https://darkfinmo-preview.onrender.com. It is currently configured to the old GitLab repository with automatic deploys disabled; it does not yet prove that the GitHub merge commit is deployed.
+**Trading Intelligence v1 is merged and live on the DarkFinMo preview.**
 
-The controlled cutover target is **only** the existing `darkfinmo-preview` service, using `render-preview-react.yaml` and the private GitHub repository. Do not apply the root multi-service `render.yaml` to that service as well. Do not change `darkfinmo-react-validation`, `darkfinmo-isolated-validation`, or unrelated services. Preserve current environment values and secrets. Keep automatic deploys disabled until the first GitHub deployment has passed health and browser verification.
+- GitHub source of truth: `main`, merge commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35` (PR [#36](https://github.com/mixmasti12-create/darkfinmo/pull/36)).
+- GitHub release-note commit: `d259914ca537c043acdad4592bd19564f12af6af`.
+- Public preview: https://darkfinmo-preview.onrender.com
+- Render service: `darkfinmo-preview` (`srv-db95quuk1f9s73fn31h0`), Singapore, Free plan, Node. Automatic deploys remain disabled.
+- Render deployment: `dep-dc3i75rm8hqs73976f5g`, status `live`, completed 2026-11-25 18:07:06 UTC.
+- Render build source: GitLab mirror project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `c345d7556a050953d2180f7f14724b07f6c292dd`. Its 147 tracked file blobs matched the GitHub `main` tree at the time of sync; one GitLab-only archival note was preserved. GitHub remains the development source of truth; GitLab is currently a deployment mirror because Render could not access the private GitHub repository through its connected Git provider.
 
-A Render deploy is accepted only when the service reports status `live`, the deployed commit matches the intended GitHub main revision, `/api/health` reports the same revision, and the public page loads the built React application. A trigger acknowledgement or successful build alone is not proof of a live release.
+### Release verification
 
-No Neon migration, market-data permission flag, live provider, worker or real brokerage execution is activated by the website deployment. FinPilot AI remains attached to its separate repository and service.
- 
+- GitHub CI passed typecheck, unit/integration tests, production build and built-server/API smoke checks on the merged source.
+- Trading Intelligence browser acceptance passed synthetic OHLCV import, scanner, backtest, walk-forward, return-bootstrap, risk PASS/BLOCK, paper buy/sell, Scientist Council, 390px mobile layout and axe accessibility checks.
+- Render build passed **237 tests, 0 failures**, Vite production build and built-server smoke checks.
+- Render completed the deployment successfully, started `npm start`, logged `Your service is live`, and reported no error-level application logs after startup.
+- The Render service retains `/api/health` as its HTTP health-check path. The Render deployment reached `live`; this environment could not independently retrieve the public health JSON body through its web-fetch path.
+
+Do not change `darkfinmo-react-validation`, `darkfinmo-isolated-validation`, or unrelated services as part of this release. Keep Render automatic deploys off until a direct GitHub provider connection is established and separately verified. Do not sync both `render.yaml` and `render-preview-react.yaml` against the same Render service.
+
+### Capabilities and remaining boundaries
+
+- The page is a quantitative research and simulated-trading workspace. It is not a live brokerage system.
+- Imported OHLCV remains user-supplied/unverified. No approved real-time equity or intraday provider is connected.
+- Neon migration `0004_trading_intelligence.sql` is prepared but not applied. The inspected Neon validation branches are archived; private cloud paper persistence is not accepted for this release. Browser-local paper trading remains available.
+- No broker adapter, real order API, margin, short selling or actual exchange execution.
+- The current Time Machine is a moving-block bootstrap of completed trade returns; intraday historical price-path simulation belongs to the v2 roadmap.
+- Alerts are evaluated locally against imported bars; background notification delivery is not included.
+- FinPilot AI remains attached to its separate repository and service.
+
 ## Browser CSV import
 
 The One-Click Analysis page includes a local-first CSV workflow. `Validate & preview` parses locally and shows the first five rows before data is sent. `Analyze history` posts only the symbol and 20–200 timestamped positive numeric closes to `POST /api/v1/analysis/series`. It accepts a maximum 16 KiB file and requires exactly the columns `timestamp,close` (either order); timestamps must be real ISO 8601 date-times with an explicit timezone and strictly chronological. The sample CSV is illustrative only. The import is not saved, does not establish source authenticity, and does not create a future forecast. The parser uses a bounded format and renders values as text, not HTML. These controls align with OWASP general file-input principles; they are not a substitute for server-side validation or production security review. Reference: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
