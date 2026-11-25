@@ -41,6 +41,12 @@ const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "u
 const tradingSource = await readFile(new URL("./src/trading-intelligence.tsx", import.meta.url), "utf8");
 const tradingEngineSource = await readFile(new URL("./src/trading-engine.js", import.meta.url), "utf8");
 const tradingStoreSource = await readFile(new URL("./src/trading-store.ts", import.meta.url), "utf8");
+const marketDatasetSource = await readFile(new URL("./market-dataset.mjs", import.meta.url), "utf8");
+assert.ok(marketDatasetSource.includes("MARKET_DATASET_CANONICALIZATION") && marketDatasetSource.includes('hashAlgorithm: "SHA-256"'), "Canonical OHLCV dataset manifests use a versioned SHA-256 hash");
+assert.ok(marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("reference_match_unverified"), "Dataset manifests preserve unverified source and instrument-reference states");
+assert.ok(tradingSource.includes("createMarketDatasetManifest(selectedBars)") && tradingSource.includes("datasetManifest"), "Saved backtests use a full content-addressed manifest for the selected instrument series");
+assert.ok(!tradingSource.includes("fingerprintBars"), "The former compact first/last-bar fingerprint is not used");
+
 assert.ok(tradingSource.includes("Trading Intelligence v1"), "Trading Intelligence workspace is present");
 assert.ok(tradingSource.includes("No live quotes"), "Trading Intelligence discloses that live quotes are unavailable");
 assert.ok(tradingSource.includes("No broker connector or live order endpoint exists"), "Paper trading discloses simulated-only execution");

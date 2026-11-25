@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { createMarketDatasetManifest } from "../market-dataset.mjs";
 import {
   STRATEGIES,
   backtestStrategy,
@@ -119,23 +120,6 @@ function fromCloudOrder(row: TradingOrderRecord): PaperOrder {
   };
 }
 
-async function fingerprintBars(bars: ImportedTradingData["bars"]) {
-  const first = bars[0];
-  const last = bars[bars.length - 1];
-  const compact = [
-    first?.symbol ?? "",
-    bars.length,
-    first?.timestamp ?? "",
-    last?.timestamp ?? "",
-    first?.close ?? "",
-    last?.close ?? "",
-  ].join("|");
-  if (globalThis.crypto?.subtle) {
-    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(compact));
-    return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  }
-  return "summary-" + compact.length + "-" + bars.length;
-}
 
 function Metric({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
@@ -594,12 +578,14 @@ export function TradingIntelligence() {
     if (!backtest || !data) return;
     setBusy(true);
     try {
-      const dataHash = await fingerprintBars(selectedBars);
+      const datasetManifest = await createMarketDatasetManifest(selectedBars);
+      const dataHash = datasetManifest.contentHash;
       const saved = await saveTradingRun({
         title: fileName + " · " + backtest.strategy + " · " + new Date().toLocaleDateString(),
         strategy: backtest.strategy,
         dataHash,
         metrics: {
+          datasetManifest,
           engine: backtest.engine,
           version: backtest.version,
           symbol: activeSymbol,
@@ -621,7 +607,7 @@ export function TradingIntelligence() {
           regimeAnalysis,
         },
       });
-      setMessage("Strategy run saved to the private account as " + saved.title + ". Raw CSV rows were not uploaded.");
+      setMessage("Strategy run saved to the private account as " + saved.title + ". Canonical SHA-256: " + dataHash + ". Raw CSV rows were not uploaded.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The strategy run could not be saved.");
     } finally {

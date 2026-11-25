@@ -1,0 +1,230 @@
+import { listInstrumentMaster } from "./market-instruments.mjs";
+
+export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION = 1;
+export const MARKET_DATASET_CANONICALIZATION = "darkfinmo-ohlcv-canonical-v1";
+export const MAX_DATASET_ROWS = 100_000;
+
+function invalid(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = 400;
+  return error;
+}
+
+function normalizeSymbol(value) {
+  const symbol = typeof value === "string" ? value.trim().toUpperCase() : "";
+  if (!/^[A-Z0-9][A-Z0-9 .:_-]{0,39}$/.test(symbol)) {
+    throw invalid("invalid_dataset_symbol", "Every dataset bar must have a valid instrument symbol.");
+  }
+  return symbol;
+}
+
+function normalizeExchange(value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string" || value.trim().length > 80) {
+    throw invalid("invalid_dataset_exchange", "exchange must be a short string or null.");
+  }
+  return value.trim().toUpperCase();
+}
+
+function normalizeTimestamp(value) {
+  const match = typeof value === "string" && value.length <= 80
+    ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|([+-])(\d{2}):(\d{2}))$/i.exec(value)
+    : null;
+  if (!match) {
+    throw invalid("invalid_dataset_timestamp", "Dataset timestamps must be ISO 8601 date-times with explicit timezones.");
+  }
+  const dateOnly = match[1] + "-" + match[2] + "-" + match[3];
+  const dateCheck = new Date(dateOnly + "T00:00:00.000Z");
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] || 0);
+  const offsetHour = Number(match[10] || 0);
+  const offsetMinute = Number(match[11] || 0);
+  if (!Number.isFinite(dateCheck.getTime()) || dateCheck.toISOString().slice(0, 10) !== dateOnly ||
+      hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) {
+    throw invalid("invalid_dataset_timestamp", "A dataset timestamp is not a valid ISO 8601 date-time.");
+  }
+  const milliseconds = Date.parse(value);
+  if (!Number.isFinite(milliseconds)) {
+    throw invalid("invalid_dataset_timestamp", "A dataset timestamp is invalid.");
+  }
+  return { milliseconds, timestamp: new Date(milliseconds).toISOString() };
+}
+
+function finitePrice(value, field) {
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(number) || number <= 0) {
+    throw invalid("invalid_dataset_ohlc", field + " must be a positive finite number.");
+  }
+  return Object.is(number, -0) ? 0 : number;
+}
+
+function normalizeVolume(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(number) || number < 0) {
+    throw invalid("invalid_dataset_volume", "volume must be a non-negative finite number or null.");
+  }
+  return Object.is(number, -0) ? 0 : number;
+}
+
+function mapInstrumentReference(symbol, exchange) {
+  let candidates = [];
+  if (exchange) {
+    try {
+      candidates = listInstrumentMaster({ query: symbol, exchange });
+    } catch {
+      candidates = [];
+    }
+  } else {
+    candidates = listInstrumentMaster({ query: symbol, assetClass: "crypto" });
+  }
+  const exact = candidates.filter((item) => item.symbol === symbol &&
+    (exchange ? item.exchangeId !== null : item.assetClass === "crypto" && item.exchangeId === null));
+  if (exact.length !== 1) {
+    return {
+      instrumentId: null,
+      mappingStatus: "unresolved",
+      metadataStatus: "not_matched",
+      sourceVerified: false
+    };
+  }
+  return {
+    instrumentId: exact[0].instrumentId,
+    mappingStatus: "reference_match_unverified",
+    metadataStatus: exact[0].metadataStatus,
+    sourceVerified: exact[0].source.verified === true
+  };
+}
+
+function normalizeInterval(value) {
+  if (value === null || value === undefined || value === "") {
+    return { value: null, status: "not_declared" };
+  }
+  if (typeof value !== "string" || value.trim().length > 32) {
+    throw invalid("invalid_dataset_interval", "interval must be a short string or null.");
+  }
+  return { value: value.trim().toLowerCase(), status: "user_declared_unverified" };
+}
+
+function compareText(left, right) {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+/**
+ * Create a reproducible, content-addressed manifest for normalized OHLCV bars.
+ * Raw rows are hashed but are not copied into the returned manifest.
+ */
+export async function createMarketDatasetManifest(bars, options = {}) {
+  if (!Array.isArray(bars) || bars.length < 1 || bars.length > MAX_DATASET_ROWS) {
+    throw invalid("invalid_dataset_size", "A dataset must contain 1 to " + MAX_DATASET_ROWS + " OHLCV bars.");
+  }
+
+  const interval = normalizeInterval(options.interval);
+  const lastByInstrument = new Map();
+  const duplicateKeys = new Set();
+  const canonicalRows = bars.map((bar, index) => {
+    if (!bar || typeof bar !== "object" || Array.isArray(bar)) {
+      throw invalid("invalid_dataset_bar", "Dataset row " + (index + 1) + " must be an OHLCV object.");
+    }
+    const symbol = normalizeSymbol(bar.symbol);
+    const exchange = normalizeExchange(bar.exchange ?? null);
+    const parsedTime = normalizeTimestamp(bar.timestamp);
+    const instrumentKey = symbol + "\u0000" + (exchange ?? "");
+    const duplicateKey = [symbol, exchange ?? "", parsedTime.timestamp].join("\u0000");
+    if (duplicateKeys.has(duplicateKey)) {
+      throw invalid("duplicate_dataset_bar", "A dataset cannot contain duplicate symbol/exchange/timestamp bars.");
+    }
+    const previous = lastByInstrument.get(instrumentKey);
+    if (previous !== undefined && parsedTime.milliseconds <= previous) {
+      throw invalid("invalid_dataset_chronology", "Timestamps must be strictly increasing for each symbol and exchange.");
+    }
+    lastByInstrument.set(instrumentKey, parsedTime.milliseconds);
+    duplicateKeys.add(duplicateKey);
+
+    const open = finitePrice(bar.open, "open");
+    const high = finitePrice(bar.high, "high");
+    const low = finitePrice(bar.low, "low");
+    const close = finitePrice(bar.close, "close");
+    if (high < Math.max(open, close) || low > Math.min(open, close) || high < low) {
+      throw invalid("invalid_dataset_ohlc", "OHLC values are inconsistent for " + symbol + " at " + parsedTime.timestamp + ".");
+    }
+    const volume = normalizeVolume(bar.volume ?? null);
+
+
+    return { symbol, exchange, timestamp: parsedTime.timestamp, open, high, low, close, volume };
+  });
+
+  canonicalRows.sort((left, right) =>
+    compareText(left.symbol, right.symbol) ||
+    compareText(left.exchange ?? "", right.exchange ?? "") ||
+    compareText(left.timestamp, right.timestamp)
+  );
+
+  const canonicalPayload = JSON.stringify({
+    canonicalization: MARKET_DATASET_CANONICALIZATION,
+    interval: interval.value,
+    rows: canonicalRows
+  });
+  const cryptoProvider = Object.hasOwn(options, "crypto") ? options.crypto : globalThis.crypto;
+  if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
+    const error = new Error("Web Crypto SHA-256 is unavailable; a reproducible dataset hash was not created.");
+    error.code = "dataset_hash_unavailable";
+    error.statusCode = 503;
+    throw error;
+  }
+
+  const digest = await cryptoProvider.subtle.digest("SHA-256", new TextEncoder().encode(canonicalPayload));
+  const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const groups = new Map();
+  for (const row of canonicalRows) {
+    const key = row.symbol + "\u0000" + (row.exchange ?? "");
+    const group = groups.get(key) ?? { symbol: row.symbol, exchange: row.exchange, count: 0, firstTimestamp: row.timestamp, lastTimestamp: row.timestamp };
+    group.count += 1;
+    group.lastTimestamp = row.timestamp;
+    groups.set(key, group);
+  }
+
+  const allInstrumentSummaries = [...groups.values()].map((group) => ({
+    ...group,
+    ...mapInstrumentReference(group.symbol, group.exchange)
+  }));
+  const MAX_INSTRUMENT_SUMMARIES = 250;
+  const instruments = allInstrumentSummaries.slice(0, MAX_INSTRUMENT_SUMMARIES);
+  const allTimes = canonicalRows.map((row) => row.timestamp).sort(compareText);
+
+  return Object.freeze({
+    schemaVersion: MARKET_DATASET_MANIFEST_SCHEMA_VERSION,
+    canonicalization: MARKET_DATASET_CANONICALIZATION,
+    hashAlgorithm: "SHA-256",
+    contentHash: "sha256:" + hash,
+    rowCount: canonicalRows.length,
+    instrumentCount: allInstrumentSummaries.length,
+    instrumentSummariesIncluded: instruments.length,
+    instrumentSummaryTruncated: allInstrumentSummaries.length > instruments.length,
+    firstTimestamp: allTimes[0],
+    lastTimestamp: allTimes[allTimes.length - 1],
+    interval,
+    instruments,
+    source: {
+      type: "user_supplied_csv",
+      verificationStatus: "user_supplied_unverified",
+      sourceVerified: false,
+      rightsStatus: "user_supplied_rights_unverified"
+    },
+    quality: {
+      ohlcValidation: "passed",
+      chronologicalValidation: "passed_per_symbol_and_exchange",
+      duplicateBarCount: 0,
+      timestamps: "normalized_to_utc_from_explicit_timezones",
+      volume: "validated_non_negative_or_null",
+      actionability: "descriptive_only"
+    },
+    limitations: [
+      "The hash identifies the canonical OHLCV rows and declared interval; it does not verify the file publisher, exchange listing, provider rights, corporate actions, or the truth of the supplied prices.",
+      "Instrument reference matches are explicitly unverified until an independent exchange or provider source confirms them.",
+      "The manifest contains summary metadata only and does not retain or upload raw OHLCV rows."
+    ]
+  });
+}
