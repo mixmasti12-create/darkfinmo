@@ -93,22 +93,24 @@ See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the 
 
 **Trading Intelligence v1 is merged and live on the DarkFinMo preview.**
 
-- GitHub source of truth: `main`, merge commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35` (PR [#36](https://github.com/mixmasti12-create/darkfinmo/pull/36)).
-- GitHub release-note commit: `d259914ca537c043acdad4592bd19564f12af6af`.
+- GitHub source of truth: `main`.
+- Trading Intelligence v1 merge: [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36), commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`.
+- Lazy-load performance improvement: [PR #38](https://github.com/mixmasti12-create/darkfinmo/pull/38), commit `7b3218f2e2ef87da7e87652394faf3cd763321d0`.
 - Public preview: https://darkfinmo-preview.onrender.com
 - Render service: `darkfinmo-preview` (`srv-db95quuk1f9s73fn31h0`), Singapore, Free plan, Node. Automatic deploys remain disabled.
-- Render deployment: `dep-dc3i75rm8hqs73976f5g`, status `live`, completed 2026-11-25 18:07:06 UTC.
-- Render build source: GitLab mirror project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `c345d7556a050953d2180f7f14724b07f6c292dd`. Its 147 tracked file blobs matched the GitHub `main` tree at the time of sync; one GitLab-only archival note was preserved. GitHub remains the development source of truth; GitLab is currently a deployment mirror because Render could not access the private GitHub repository through its connected Git provider.
+- Latest Render deployment: `dep-dc3ic0s0916s738sdogg`, status `live`, completed 2026-11-25 18:17:30 UTC.
+- Deployment mirror: GitLab project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `1c783d450caf02778d584b5c6ed10d2a53d813f0`. Its 147 tracked file blobs match the GitHub `main` tree; one GitLab-only archival note is preserved. GitHub remains the development source of truth. The GitLab mirror is used because Render could not access the private GitHub repository through its connected Git provider.
 
 ### Release verification
 
-- GitHub CI passed typecheck, unit/integration tests, production build and built-server/API smoke checks on the merged source.
-- Trading Intelligence browser acceptance passed synthetic OHLCV import, scanner, backtest, walk-forward, return-bootstrap, risk PASS/BLOCK, paper buy/sell, Scientist Council, 390px mobile layout and axe accessibility checks.
-- Render build passed **237 tests, 0 failures**, Vite production build and built-server smoke checks.
-- Render completed the deployment successfully, started `npm start`, logged `Your service is live`, and reported no error-level application logs after startup.
-- The Render service retains `/api/health` as its HTTP health-check path. The Render deployment reached `live`; this environment could not independently retrieve the public health JSON body through its web-fetch path.
+- GitHub typecheck, 237 unit/integration tests, production build and built-server/API smoke checks passed on the lazy-load PR: [CI run 45673058811](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45673058811).
+- The dedicated browser workflow passed the full Trading Intelligence journey, initial unloaded-state/deferred-script checks, 390px mobile layout, axe accessibility and mocked account-isolation tests: [browser run 45673058843](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45673058843).
+- Render build passed **237 tests, 0 failures**, production build and built-server smoke checks.
+- Render deployment completed successfully, started `npm start`, logged `Your service is live` and `Available at your primary URL`; no error-level app logs were returned.
+- Render retains `/api/health` as the service health-check path. The deployment reached Render status `live`; this environment could not independently retrieve the health JSON body through its web-fetch path.
+- The Trading Intelligence workspace is loaded on first navigation, not in the initial dashboard bundle. Render build assets: initial entry `579.80 KB` (169.14 KB gzip), deferred Trading Intelligence `84.16 KB` (24.37 KB gzip). Before this split the initial entry was `661.88 KB` (192.05 KB gzip). A generic Vite warning remains because the rest of the application entry still exceeds 500 KB.
 
-Do not change `darkfinmo-react-validation`, `darkfinmo-isolated-validation`, or unrelated services as part of this release. Keep Render automatic deploys off until a direct GitHub provider connection is established and separately verified. Do not sync both `render.yaml` and `render-preview-react.yaml` against the same Render service.
+Do not change `darkfinmo-react-validation`, `darkfinmo-isolated-validation` or unrelated services as part of this release. Keep Render automatic deploys off until a direct GitHub provider connection is established and separately verified. Do not sync both `render.yaml` and `render-preview-react.yaml` against the same Render service.
 
 ### Capabilities and remaining boundaries
 
