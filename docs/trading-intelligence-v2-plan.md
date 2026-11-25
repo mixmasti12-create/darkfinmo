@@ -131,6 +131,8 @@ Still required before Phase 1 can be accepted:
 - Holiday, early-close, special-session and ad-hoc closure calendars with source/version coverage.
 - Corporate-action adjustment state and auditable adjustment provenance.
 - Dataset content hashing and reproducible dataset manifests.
+
+**Additional implementation slice — canonical dataset manifests:** `market-dataset.mjs` computes a versioned SHA-256 hash across every normalized OHLCV row and the declared interval. It rejects duplicate/non-chronological rows and invalid timestamps/OHLC/volume, requires strong Web Crypto SHA-256, and attaches bounded metadata with explicit user-supplied/unverified provenance. Saved strategy runs use the full content hash for the exact selected instrument series and store a summary manifest without raw bars. See [Phase 1 canonical dataset manifest details](phase1-canonical-dataset-manifests.md). Reference matches do not verify a listing, provider or data-use rights.
 - Fixture coverage for missing/duplicate/invalid bars, adjusted/unadjusted data, and session/calendar boundaries.
 
 Exit: fixture coverage for timezone/DST/session boundaries, missing/duplicate/invalid bars, adjustment status and reproducible import hashes; source and calendar coverage must be explicit and tested.
