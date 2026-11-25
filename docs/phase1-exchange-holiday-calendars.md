@@ -95,7 +95,7 @@ Sources:
 
 ## Deliberate coverage gaps
 
-- No BSE year-specific holiday calendar is included in this slice. BSE does not inherit NSE dates automatically.
+- BSE equity/equity-derivatives 2026 calendar is now included independently; BSE other segments and 2027 remain uncovered.
 - NSE 2027 and Nasdaq 2027 are not loaded. The implementation does not copy another venue's holiday schedule to fill those gaps.
 - The 2026 NSE Muhurat date is announced but its hours are null in the official circular used here.
 - No comprehensive ad-hoc/special-session ingestion, emergency closure feed, trading halt, auction, settlement calendar or intraday interruption service is included.
@@ -106,7 +106,8 @@ Sources:
 ## Acceptance coverage
 
 Tests cover:
-- NSE 2026 Christmas full-day holiday.
+- NSE 2026 Christmas and the additional 15 January municipal-election closure.
+- BSE 2026 Christmas and the additional 15 January municipal-election closure, with separate per-notice source provenance.
 - NSE Muhurat announcement with no invented session hours.
 - Nasdaq 2026 Thanksgiving and the day-after-Thanksgiving 13:00 ET close boundary.
 - NYSE / NYSE Arca 2027 MLK holiday and day-after-Thanksgiving early-close boundary.
