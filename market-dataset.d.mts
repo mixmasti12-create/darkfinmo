@@ -30,6 +30,8 @@ export interface MarketDatasetManifest {
   lastTimestamp: string;
   interval: { value: string | null; status: "not_declared" | "user_declared_unverified" };
   instruments: DatasetManifestInstrument[];
+  instrumentSummariesIncluded: number;
+  instrumentSummaryTruncated: boolean;
   source: {
     type: "user_supplied_csv";
     verificationStatus: "user_supplied_unverified";
