@@ -1,4 +1,5 @@
 import { flushSync } from "react-dom";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BreadcrumbTitle } from "./breadcrumb-title";
 import { GlobalSearchFields } from "./global-search";
@@ -10,7 +11,35 @@ import { DataStudio } from "./data-studio";
 import { MLWorkbench } from "./ml-workbench";
 import { ScientistLab } from "./scientist-lab";
 import { ResearchDesk } from "./research-desk";
-import { TradingIntelligence } from "./trading-intelligence";
+const TradingIntelligence = lazy(() =>
+  import("./trading-intelligence").then((module) => ({
+    default: module.TradingIntelligence,
+  })),
+);
+
+function TradingIntelligenceGate() {
+  const [opened, setOpened] = useState(false);
+
+  useEffect(() => {
+    const onPageChanged = (event: Event) => {
+      if ((event as CustomEvent<unknown>).detail === "trading") {
+        setOpened(true);
+      }
+    };
+    document.addEventListener("darkfinmo:page-changed", onPageChanged);
+    return () => document.removeEventListener("darkfinmo:page-changed", onPageChanged);
+  }, []);
+
+  if (!opened) {
+    return <div className="notice" role="status">Open Trading Intelligence to load its research workspace.</div>;
+  }
+
+  return (
+    <Suspense fallback={<div className="notice" role="status" aria-live="polite">Loading Trading Intelligence…</div>}>
+      <TradingIntelligence />
+    </Suspense>
+  );
+}
 
 const navigationHost = document.querySelector<HTMLElement>("#sidebar");
 if (!navigationHost) throw new Error("DarkFinmo navigation mount point #sidebar is missing.");
@@ -69,6 +98,6 @@ flushSync(() => accountWatchlistRoot.render(<AccountWatchlist />));
 const tradingHost = document.querySelector<HTMLElement>("#tradingIntelligenceMount");
 if (!tradingHost) throw new Error("DarkFinmo Trading Intelligence mount point is missing.");
 const tradingRoot = createRoot(tradingHost);
-flushSync(() => tradingRoot.render(<TradingIntelligence />));
+flushSync(() => tradingRoot.render(<TradingIntelligenceGate />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
