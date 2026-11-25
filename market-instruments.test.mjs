@@ -204,7 +204,7 @@ test("unsupported exchange-years remain uncovered instead of borrowing another v
   assert.equal(bse2026.holidayCalendarStatus, "published_official_schedule");
   assert.equal(bse2026.scheduledTradingDay, false);
   assert.equal(bse2026.holiday.name, "Christmas");
-  assert.equal(bse2026.calendarSource.id, "bse-notice-20251212-8-2026");
+  assert.equal(bse2026.source.id, "bse-notice-20251212-8-2026");
   const bseMunicipalElection = getRegularSessionContext("BSE", "2026-01-15T04:00:00Z");
   assert.equal(bseMunicipalElection.status, "official_exchange_holiday");
   assert.match(bseMunicipalElection.holiday.name, /Municipal Corporation Elections/);
@@ -226,7 +226,7 @@ test("exchange calendar coverage lists only the official venue/year combinations
     "nyse-arca-equities:2027"
   ]);
   assert.ok(coverage.every((item) => item.source.url.startsWith("https://")));
-  assert.equal(listExchangeCalendarCoverage({ exchange: "BSE" }).length, 0);
+  assert.equal(listExchangeCalendarCoverage({ exchange: "BSE" }).length, 1);
 });
 
 test("exchange calendar context rejects invalid date strings", () => {
