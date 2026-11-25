@@ -35,7 +35,7 @@ test("creates a SHA-256 content hash over all normalized OHLCV rows", async () =
 
 test("hash is deterministic across equivalent input offsets and row ordering", async () => {
   const first = await createMarketDatasetManifest(bars, { crypto: webcrypto });
-  const reordered = [bars[2], { ...bars[1], timestamp: "2026-01-02T03:50:00Z" }, { ...bars[0], timestamp: "2026-01-02T03:45:00Z" }];
+  const reordered = [bars[2], { ...bars[0], timestamp: "2026-01-02T03:45:00Z" }, { ...bars[1], timestamp: "2026-01-02T03:50:00Z" }];
   const second = await createMarketDatasetManifest(reordered, { crypto: webcrypto });
   assert.equal(first.contentHash, second.contentHash);
 });
