@@ -54,7 +54,7 @@ assert.ok(tradingEngineSource.includes("export function analyzeRegimePerformance
 assert.ok(tradingStoreSource.includes("trading_paper_orders"), "Trading persistence uses its dedicated paper-only ledger");
 const tradingMigrationSource = await readFile(new URL("./db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
 assert.ok(tradingMigrationSource.includes("enforce_trading_paper_order_limits"), "Database migration guards paper cash and long-only inventory");
-assert.ok(mainSource.includes('import { TradingIntelligence } from "./trading-intelligence";'), "Trading Intelligence is included in the React build");
+assert.ok(mainSource.includes('const TradingIntelligence = lazy(() =>') && mainSource.includes('import("./trading-intelligence")') && mainSource.includes("function TradingIntelligenceGate()"), "Trading Intelligence is lazy-loaded when its page is opened");
 assert.ok(mainSource.includes('createRoot(tradingHost)'), "Trading Intelligence mounts into the existing app shell");
 const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");
