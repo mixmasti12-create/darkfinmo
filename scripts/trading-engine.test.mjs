@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   backtestStrategy,
@@ -311,6 +312,7 @@ test("walk-forward evaluation uses chronological forward folds and compounds fol
   assert.equal(result.folds[1].startingCapital, result.folds[0].endingCapital);
   assert.ok(result.folds.every((fold) => fold.tradeCount >= 0));
   assert.match(result.method, /out-of-sample/i);
+  assert.throws(() => runWalkForwardEvaluation(makeTrendingBars(180), { warmupBars: 60, testBars: 30, stepBars: 15 }), /step bars must be at least test bars/i);
   assert.throws(() => runWalkForwardEvaluation(makeTrendingBars(40)), /at least 50 chronological/i);
 });
 
@@ -327,4 +329,12 @@ test("market regime analysis groups trades by entry-time trend and trailing vola
   assert.equal(report.results.reduce((sum, item) => sum + item.tradeCount, 0), backtest.tradeCount);
   assert.ok(report.results.every((item) => ["descriptive_sample", "small_sample"].includes(item.sampleStatus)));
   assert.match(report.method, /descriptive grouping/i);
+});
+
+
+test("paper ledger database trigger checks sell inventory per symbol, not account-wide", async () => {
+  const migration = await readFile(new URL("../db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
+  const trigger = migration.split("CREATE OR REPLACE FUNCTION public.enforce_trading_paper_order_limits()")[1]?.split("END;")[0] ?? "";
+  assert.match(trigger, /INTO available_cash[\s\S]*?WHERE order_row\.account_id = NEW\.account_id[\s\S]*?AND order_row\.user_id = NEW\.user_id[\s\S]*?AND order_row\.state = 'simulated_filled'/);
+  assert.match(trigger, /INTO held_quantity[\s\S]*?WHERE order_row\.account_id = NEW\.account_id[\s\S]*?AND order_row\.user_id = NEW\.user_id[\s\S]*?AND order_row\.symbol = NEW\.symbol[\s\S]*?AND order_row\.state = 'simulated_filled'/);
 });
