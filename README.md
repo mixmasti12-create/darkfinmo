@@ -91,36 +91,43 @@ See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the 
 
 ## Deployment and verification
 
-**Trading Intelligence v1 is merged and live on the DarkFinMo preview.**
+**Trading Intelligence v1 and the first Phase 1 instrument/exchange foundation slice are merged and live on the DarkFinMo preview.**
 
-- GitHub source of truth: `main`.
-- Trading Intelligence v1 merge: [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36), commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`.
-- Lazy-load performance improvement: [PR #38](https://github.com/mixmasti12-create/darkfinmo/pull/38), commit `7b3218f2e2ef87da7e87652394faf3cd763321d0`.
+- GitHub source of truth: `main`, latest feature merge `3d708ba7a2ec5520c476d403274a3b9ac78ad9fd` (PR [#39](https://github.com/mixmasti12-create/darkfinmo/pull/39)).
+- Trading Intelligence v1: [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36); lazy loading: [PR #38](https://github.com/mixmasti12-create/darkfinmo/pull/38).
 - Public preview: https://darkfinmo-preview.onrender.com
 - Render service: `darkfinmo-preview` (`srv-db95quuk1f9s73fn31h0`), Singapore, Free plan, Node. Automatic deploys remain disabled.
-- Latest Render deployment: `dep-dc3ic0s0916s738sdogg`, status `live`, completed 2026-11-25 18:17:30 UTC.
-- Deployment mirror: GitLab project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `1c783d450caf02778d584b5c6ed10d2a53d813f0`. Its 147 tracked file blobs match the GitHub `main` tree; one GitLab-only archival note is preserved. GitHub remains the development source of truth. The GitLab mirror is used because Render could not access the private GitHub repository through its connected Git provider.
+- Latest Render deployment: `dep-dc3igsa9lscs73b1bb8g`, status `live`, completed 2026-11-25 18:27:45 UTC.
+- Deployment mirror: GitLab project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `849132e40aaeba29646bee14ea0945ba63678d0b`. The 150 tracked file blobs matched GitHub `main`; one GitLab-only archival note is preserved. GitHub remains the development source of truth because Render cannot currently access the private GitHub repo through its connected provider.
 
 ### Release verification
 
-- GitHub typecheck, 237 unit/integration tests, production build and built-server/API smoke checks passed on the lazy-load PR: [CI run 45673058811](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45673058811).
-- The dedicated browser workflow passed the full Trading Intelligence journey, initial unloaded-state/deferred-script checks, 390px mobile layout, axe accessibility and mocked account-isolation tests: [browser run 45673058843](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45673058843).
-- Render build passed **237 tests, 0 failures**, production build and built-server smoke checks.
-- Render deployment completed successfully, started `npm start`, logged `Your service is live` and `Available at your primary URL`; no error-level app logs were returned.
-- Render retains `/api/health` as the service health-check path. The deployment reached Render status `live`; this environment could not independently retrieve the health JSON body through its web-fetch path.
-- The Trading Intelligence workspace is loaded on first navigation, not in the initial dashboard bundle. Render build assets: initial entry `579.80 KB` (169.14 KB gzip), deferred Trading Intelligence `84.16 KB` (24.37 KB gzip). Before this split the initial entry was `661.88 KB` (192.05 KB gzip). A generic Vite warning remains because the rest of the application entry still exceeds 500 KB.
+- GitHub CI passed typecheck, **248 tests, zero failures**, production build and built-server/API smoke checks on PR #39: [branch run 45674866209](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45674866209) and [PR run 45675025415](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45675025415).
+- Render's configured build command completed successfully; production build uploaded, built-server smoke passed, and Render recorded deployment status `live`. The new instance started `npm start`, logged `Your service is live` and `Available at your primary URL`. No error-level app logs were returned after deployment.
+- The Render service retains `/api/health` as its health-check path. Deployment reached Render's `live` status; this environment could not independently retrieve the public health JSON body.
+- Trading Intelligence remains lazy-loaded on first navigation. The last verified bundle output before this Phase 1 server-only change was 579.80 KB initial entry (169.14 KB gzip) and 84.16 KB deferred Trading Intelligence (24.37 KB gzip).
 
-Do not change `darkfinmo-react-validation`, `darkfinmo-isolated-validation` or unrelated services as part of this release. Keep Render automatic deploys off until a direct GitHub provider connection is established and separately verified. Do not sync both `render.yaml` and `render-preview-react.yaml` against the same Render service.
+### Phase 1 instrument and exchange foundation
 
-### Capabilities and remaining boundaries
+The first deterministic domain/API slice is now available:
+- `GET /api/v1/instruments?q=&market=&exchange=&assetClass=` returns stable venue-aware IDs and explicit metadata verification status.
+- `GET /api/v1/exchanges` returns sourced exchange reference records and regular/core session definitions.
+- `GET /api/v1/exchanges/session?exchange=&timestamp=` evaluates exchange-local weekday and regular-session windows using IANA timezones.
+- Unknown tick size, lot size and quantity step remain null. The inherited nine-item reference catalogue stays `unverified_reference`.
+- Holiday, early-close, special-session, auction and ad-hoc closure calendars are not configured. A session-window match is not confirmation that a market is open. NYSE Arca's extended/overnight sessions effective 2026-12-06 are not enabled.
 
-- The page is a quantitative research and simulated-trading workspace. It is not a live brokerage system.
-- Imported OHLCV remains user-supplied/unverified. No approved real-time equity or intraday provider is connected.
-- Neon migration `0004_trading_intelligence.sql` is prepared but not applied. The inspected Neon validation branches are archived; private cloud paper persistence is not accepted for this release. Browser-local paper trading remains available.
+See [Phase 1 implementation details](docs/phase1-instrument-exchange-foundation.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md). **Phase 1 remains in progress** until provider/exchange instrument metadata, canonical OHLCV integration, holiday/special session calendars, corporate-action state and reproducible dataset hashing are complete.
+
+### Remaining release boundaries
+
+- No approved real-time equity/intraday provider is connected. Imported OHLCV and reference instrument entries remain clearly labelled as user-supplied or unverified where appropriate.
+- Neon migration `0004_trading_intelligence.sql` is prepared but not applied. The inspected Neon validation branches are archived; private cloud paper persistence is not accepted. Browser-local paper trading remains available.
 - No broker adapter, real order API, margin, short selling or actual exchange execution.
-- The current Time Machine is a moving-block bootstrap of completed trade returns; intraday historical price-path simulation belongs to the v2 roadmap.
+- The current Time Machine is a moving-block bootstrap of completed trade returns; intraday historical price-path simulation remains on the v2 roadmap.
 - Alerts are evaluated locally against imported bars; background notification delivery is not included.
 - FinPilot AI remains attached to its separate repository and service.
+
+Do not change `darkfinmo-react-validation`, `darkfinmo-isolated-validation` or unrelated services as part of this release. Keep Render automatic deploys off until a direct GitHub provider connection is established and separately verified. Do not sync both `render.yaml` and `render-preview-react.yaml` against the same Render service.
 
 ## Browser CSV import
 
