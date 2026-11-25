@@ -686,6 +686,7 @@ export function getRegularSessionContext(exchangeValue, timestamp) {
     earlyClose: calendar.earlyClose,
     specialSession: calendar.specialSession,
     calendarSource: calendar.source,
+    supplementalSources: calendar.supplementalSources ? [...calendar.supplementalSources] : [],
     calendarCoverage: calendar.coverage,
     coverage: calendar.holidayCalendarStatus === "published_official_schedule"
       ? "published_holiday_schedule_plus_regular_hours; ad_hoc_closures_not_included"
