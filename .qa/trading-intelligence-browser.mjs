@@ -42,6 +42,11 @@ try {
   await page.goto(baseURL, { waitUntil: "networkidle" });
   const initialScriptRequests = new Set(scriptRequests);
   assert.ok(initialScriptRequests.size >= 1, "the initial application scripts should load");
+  assert.match(
+    await page.locator("#tradingIntelligenceMount").textContent(),
+    /Open Trading Intelligence to load its research workspace/,
+    "the trading workspace should remain a lightweight placeholder before navigation",
+  );
 
   await page.getByRole("button", { name: "Trading Intelligence", exact: true }).click();
   await page.locator("#page-trading").waitFor({ state: "visible" });
