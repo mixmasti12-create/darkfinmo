@@ -1,21 +1,22 @@
 # DarkFinmo product roadmap
 
 
-## Trading Intelligence v1 release — 2026-11-25
+## Trading Intelligence v1 + Phase 1 foundation release — 2026-11-25
 
-Trading Intelligence v1 is merged to GitHub `main` (PR #36, merge commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`) and deployed to the existing preview at https://darkfinmo-preview.onrender.com.
+Trading Intelligence v1 and the first deterministic instrument/exchange foundation slice are merged to GitHub `main` and deployed to the existing preview at https://darkfinmo-preview.onrender.com.
 
-- Trading Intelligence v1 merged via PR #36 (`2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`); lazy-load performance improvement merged via PR #38 (`7b3218f2e2ef87da7e87652394faf3cd763321d0`).
-- Render service: `darkfinmo-preview`; latest deployment `dep-dc3ic0s0916s738sdogg` completed with status `live` on 2026-11-25 18:17:30 UTC.
-- Deploy source: GitLab deployment mirror branch `deploy/github-main-snapshot-2026-11-11`, commit `1c783d450caf02778d584b5c6ed10d2a53d813f0`. All 147 tracked file blobs match GitHub main; a GitLab-only historical snapshot note was preserved. GitHub remains the source of truth because Render's provider connection cannot access the private GitHub repository.
-- Render build: 237 tests passed, zero failed; production build and built-server smoke passed. The browser suite validated the initial unloaded placeholder and deferred chunk request, full Trading Intelligence flow, mobile/accessibility and mocked account isolation.
-- Render bundle output: 579.80 KB initial entry / 169.14 KB gzip, down from 661.88 KB / 192.05 KB; Trading Intelligence is deferred in its own 84.16 KB / 24.37 KB gzip chunk. Other app entry remains above the generic 500 KB warning threshold.
+- Trading Intelligence v1: PR #36, merge `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`. Lazy loading: PR #38, merge `7b3218f2e2ef87da7e87652394faf3cd763321d0`. Phase 1 instrument/exchange slice: PR #39, merge `3d708ba7a2ec5520c476d403274a3b9ac78ad9fd`.
+- Render service: `darkfinmo-preview`; latest deployment `dep-dc3igsa9lscs73b1bb8g` completed with status `live` on 2026-11-25 18:27:45 UTC.
+- Deploy source: GitLab deployment mirror branch `deploy/github-main-snapshot-2026-11-11`, commit `849132e40aaeba29646bee14ea0945ba63678d0b`. All 150 tracked file blobs matched GitHub main; one GitLab-only historical snapshot note was preserved. GitHub remains the source of truth because Render's provider connection cannot access the private GitHub repository.
+- GitHub CI on PR #39: typecheck, 248 tests, production build and built-server smoke all passed. Render build and built-server smoke passed; Render recorded the deploy as live and the new instance started successfully.
+- New APIs expose instrument search/filtering, exchange master metadata and exchange-local regular-session context.
+- The inherited reference catalogue is explicitly unverified. Tick/lot/quantity increments remain unknown rather than guessed.
+- Session evaluation uses IANA timezones and regular/core windows only. Holiday, early-close, special-session, auction and ad-hoc closure calendars are not loaded, and the API never claims a weekday window match proves that a market is open.
+- NYSE Arca remains core-session-only in this implementation; its published extended sessions effective 2026-12-06 are not enabled.
 - Auto-deploy remains disabled. The GitHub-to-Render provider connection is still an infrastructure follow-up.
-- Neon migration 0004 remains unapplied. The available DarkFinMo Neon validation branches are archived, so private cloud paper persistence is not accepted; browser-local paper trading remains the supported v1 path.
-- Live equity/intraday data and broker execution remain disabled. This release does not enable real trades.
+- Neon migration 0004 remains unapplied; private cloud paper persistence is not accepted. Live provider data and broker execution remain disabled.
 
-The detailed next-generation architecture and 13-phase dependency plan are maintained in [docs/trading-intelligence-v2-plan.md](docs/trading-intelligence-v2-plan.md). This release record supersedes the earlier feature-branch-pending status in the 2026-11-23 Trading Intelligence roadmap section below.
-
+Phase 1 is **in progress**, not complete. Remaining work includes provider/exchange-verified instrument reference ingestion, canonical OHLCV integration, holiday/special-session calendars, corporate-action status and reproducible dataset hashes. See [the Phase 1 implementation slice](docs/phase1-instrument-exchange-foundation.md) and [the 13-phase v2 master plan](docs/trading-intelligence-v2-plan.md).
 Last updated: 2026-10-18
 Product: DarkFinmo — independent from FinPilot AI and DarkLight.
 Current preview: https://darkfinmo-preview.onrender.com
