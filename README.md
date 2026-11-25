@@ -62,6 +62,23 @@ No upstream market-data provider is connected. Do not scrape exchange websites o
 
 The safe next step is an adapter for a provider/source whose documented terms permit the intended use, or a user-supplied data import with provenance and timestamps. Live prices must not be shown unless the source, timestamp, currency and freshness have been verified.
 
+## Trading Intelligence upgrade — feature branch
+
+The Trading Intelligence v1 implementation is being developed on `feat/trading-intelligence-v1` and is not part of the deployed `main` application until reviewed and merged.
+
+- Import chronological OHLCV CSV with explicit timestamp timezones, symbol and optional exchange/volume.
+- Scan the latest imported bar for 20-bar breakouts, moving-average reclaim, RSI bounce, bull-flag consolidation and opening-range breakouts.
+- Run a chronological long-only backtest with next-bar entries, estimated fees/slippage, conservative same-bar stop handling and drawdown statistics.
+- Run reproducible moving-block bootstrap scenarios over historical backtest trade returns, sequential fixed-rule walk-forward folds and entry-time trend/volatility regime summaries. These are return-sequence resamples, not simulated prices or forecasts.
+- Confirm historical opening-range and explicit-level entries from the first qualifying imported candle close, expire stale setups and calculate ATR/opening-range/percentage stops and target levels.
+- Plan position quantities against configurable risk and remaining daily-loss capacity.
+- Run a local/browser or private-account paper ledger, with sell-to-close only and explicit simulated fills. Real brokerage execution is not available.
+- Create user-supplied source notes, locally checked alerts and a deterministic research council. Background alert delivery and AI news retrieval are not claimed.
+
+The imported CSV and price bars remain in the browser. Explicit cloud saves store aggregated strategy metrics, paper-order ledger entries, alert rules and unverified source metadata—not the raw CSV. Private cloud paper storage requires migration `0004_trading_intelligence.sql` to be applied to the isolated Neon validation branch first. The production/default Neon branch must remain untouched until separately approved.
+
+This feature deliberately does not enable unlicensed providers, scrape exchange pages, invent live prices, or execute real trades. All research and paper outputs retain source and simulation limitations.
+
 ## Deployment and verification
 
 Source of truth: private GitHub repository https://github.com/mixmasti12-create/darkfinmo, branch `main`. The Phase 1–11 merge commit is `23940e7c28c7d7408159f65f80cf7b952a642a4f`. GitHub Actions run [43060355622](https://github.com/mixmasti12-create/darkfinmo/actions/runs/43060355622) passed typecheck, tests, production build and built-server/API smoke checks on that exact commit.

@@ -10,6 +10,7 @@ import { DataStudio } from "./data-studio";
 import { MLWorkbench } from "./ml-workbench";
 import { ScientistLab } from "./scientist-lab";
 import { ResearchDesk } from "./research-desk";
+import { TradingIntelligence } from "./trading-intelligence";
 
 const navigationHost = document.querySelector<HTMLElement>("#sidebar");
 if (!navigationHost) throw new Error("DarkFinmo navigation mount point #sidebar is missing.");
@@ -64,5 +65,10 @@ const accountWatchlistHost = document.querySelector<HTMLElement>("#accountWatchl
 if (!accountWatchlistHost) throw new Error("DarkFinmo account watchlist mount point is missing.");
 const accountWatchlistRoot = createRoot(accountWatchlistHost);
 flushSync(() => accountWatchlistRoot.render(<AccountWatchlist />));
+
+const tradingHost = document.querySelector<HTMLElement>("#tradingIntelligenceMount");
+if (!tradingHost) throw new Error("DarkFinmo Trading Intelligence mount point is missing.");
+const tradingRoot = createRoot(tradingHost);
+flushSync(() => tradingRoot.render(<TradingIntelligence />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
