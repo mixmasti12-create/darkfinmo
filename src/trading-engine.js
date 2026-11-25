@@ -723,10 +723,10 @@ export function runWalkForwardEvaluation(bars, options = {}) {
   }
   const warmupBars = Math.max(50, Math.floor(Number(options.warmupBars ?? 60)));
   const testBars = Math.max(10, Math.floor(Number(options.testBars ?? 30)));
-  const stepBars = Math.max(1, Math.floor(Number(options.stepBars ?? testBars)));
+  const stepBars = Math.floor(Number(options.stepBars ?? testBars));
   if (!Number.isInteger(warmupBars) || !Number.isInteger(testBars) || !Number.isInteger(stepBars) ||
-      warmupBars < 50 || testBars < 10 || stepBars < 1) {
-    fail("Walk-forward warmup/test/step lengths are invalid.");
+      warmupBars < 50 || testBars < 10 || stepBars < testBars) {
+    fail("Walk-forward step bars must be at least test bars to prevent overlapping test windows and double-counted returns.");
   }
   const strategy = options.strategy || "breakout_20d";
   let equity = finiteNumber(options.startingCapital ?? 100_000, "starting capital");
@@ -778,7 +778,7 @@ export function runWalkForwardEvaluation(bars, options = {}) {
       "The warmup period provides indicator history; it is not used to optimize parameters in this implementation.",
       "Strategy rules and parameters are fixed before all forward folds. This is a walk-forward evaluation, not an automated strategy optimizer.",
       "Fold metrics compound the prior fold ending equity; each fold's risk limits apply to that fold's starting equity.",
-      "Overlapping test folds can occur when stepBars is smaller than testBars; choose stepBars equal to testBars for non-overlapping evaluation.",
+      "Step bars must be at least test bars; equal values produce contiguous non-overlapping folds, while larger values leave gaps between test windows.",
       "Historical data quality, corporate actions, survivorship bias, exchange sessions and realistic execution costs still limit inference.",
     ],
   };
