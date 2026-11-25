@@ -1,6 +1,6 @@
 # Trading Intelligence v1 — implementation and acceptance
 
-Status: feature-branch implementation in progress; not merged or deployed.
+Status: feature-branch implementation; not merged or deployed. Browser acceptance is being repaired before review.
 
 Branch: feat/trading-intelligence-v1  
 Base commit: 1ff616899e7380cf89680afbd8e230660bab4f99
@@ -97,13 +97,19 @@ Apply and inspect migration 0004 only on the isolated Neon validation branch. Do
 
 - No approved real-time equity or intraday provider. Existing display-rights checks remain unchanged.
 - No automated news feed. Only direct source links and user-saved evidence.
-- No exchange-calendars integration in this first batch. Intraday session boundaries depend on the timestamps supplied in the CSV.
-- No walk-forward test harness or market-regime classifier yet.
+- No exchange-calendar integration in v1. Intraday session boundaries still depend on supplied timestamps, so live exchange-session claims are not supported.
+- Walk-forward evaluation and descriptive regime grouping are implemented with fixed strategy parameters; there is no parameter optimizer, statistical regime-significance claim or continuous-mark-to-market drawdown engine.
 - No background alert worker or push/email notifications.
 - No actual brokerage integration, real orders, margin, short selling or options.
 - No production/default Neon migration.
 - No Render deployment or service-setting modification.
 - No physical-device browser acceptance.
+
+## Version 1 scope boundary
+
+The current Time Machine is a deterministic moving-block bootstrap of completed historical trade returns. It is not an intraday price-path simulator and must not be described as one. The v2 roadmap proposes a separately named historical price-path simulator, exchange-calendar service, event-driven portfolio backtester, multi-asset portfolio risk, and lifecycle paper execution. Those are future milestones, not v1 capabilities.
+
+See [Trading Intelligence v2 master plan](trading-intelligence-v2-plan.md) for the dependency-ordered expansion roadmap.
 
 ## Validation
 
