@@ -1,9 +1,23 @@
 # Trading Intelligence v1 — implementation and acceptance
 
-Status: feature-branch implementation; not merged or deployed. Browser acceptance is being repaired before review.
+Status: merged into GitHub `main` and deployed to the existing DarkFinMo preview on 2026-11-25. This is the v1 research and paper-trading release; it does not enable live market data or brokerage execution.
 
-Branch: feat/trading-intelligence-v1  
-Base commit: 1ff616899e7380cf89680afbd8e230660bab4f99
+GitHub merge commit: `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35` (PR [#36](https://github.com/mixmasti12-create/darkfinmo/pull/36))  
+Render preview: https://darkfinmo-preview.onrender.com  
+Render deploy: `dep-dc3i75rm8hqs73976f5g` — `live`  
+Deployment mirror commit: `c345d7556a050953d2180f7f14724b07f6c292dd` on GitLab branch `deploy/github-main-snapshot-2026-11-11`.
+
+The GitHub-to-GitLab source sync matched all 147 tracked GitHub main file blobs; a GitLab-only historical snapshot note was preserved. GitHub remains the source of truth.
+
+## Deployment acceptance — 2026-11-25
+
+- GitHub main merge: PR #36, commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`.
+- GitHub typecheck/tests/build/built-server smoke: passed. Trading Intelligence browser acceptance: passed on the latest UI/engine code-changing commit.
+- Render build: 237 tests passed, zero failed; Vite production build and built-server smoke passed.
+- Render deploy: `dep-dc3i75rm8hqs73976f5g`, status `live`, completed 2026-11-25 18:07:06 UTC. App startup logs confirm the service is live; no error-level app logs were returned.
+- The HTTP health-check path remains `/api/health`; the Render successful live deployment is the platform-level health acceptance. This environment could not independently fetch the health JSON body.
+- The preview is deployed from the GitLab mirror branch because Render could not access the private GitHub repository through its Git-provider connection. The mirror content tree matched GitHub main at sync time. Automatic deploy remains disabled.
+- Neon migration 0004 remains unapplied; available validation branches were archived. Use browser-local paper mode until a dedicated active isolated Neon branch is accepted.
 
 ## Product scope
 
