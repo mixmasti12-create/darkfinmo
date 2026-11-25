@@ -3,11 +3,14 @@
 Status: merged into GitHub `main` and deployed to the existing DarkFinMo preview on 2026-11-25. This is the v1 research and paper-trading release; it does not enable live market data or brokerage execution.
 
 GitHub merge commit: `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35` (PR [#36](https://github.com/mixmasti12-create/darkfinmo/pull/36))  
+Lazy-load performance merge: `7b3218f2e2ef87da7e87652394faf3cd763321d0` (PR [#38](https://github.com/mixmasti12-create/darkfinmo/pull/38))  
 Render preview: https://darkfinmo-preview.onrender.com  
-Render deploy: `dep-dc3i75rm8hqs73976f5g` — `live`  
-Deployment mirror commit: `c345d7556a050953d2180f7f14724b07f6c292dd` on GitLab branch `deploy/github-main-snapshot-2026-11-11`.
+Latest Render deploy: `dep-dc3ic0s0916s738sdogg` — `live`, completed 2026-11-25 18:17:30 UTC  
+Deployment mirror commit: `1c783d450caf02778d584b5c6ed10d2a53d813f0` on GitLab branch `deploy/github-main-snapshot-2026-11-11`.
 
-The GitHub-to-GitLab source sync matched all 147 tracked GitHub main file blobs; a GitLab-only historical snapshot note was preserved. GitHub remains the source of truth.
+The latest GitHub-to-GitLab source sync matched all 147 tracked GitHub main file blobs; a GitLab-only historical snapshot note was preserved. GitHub remains the source of truth.
+
+PR #38 defers the Trading Intelligence workspace until first navigation. Browser acceptance verifies the initial placeholder and a deferred JavaScript request on navigation. Render's measured initial entry is 579.80 KB (169.14 KB gzip), down from 661.88 KB (192.05 KB gzip); the separate Trading Intelligence asset is 84.16 KB (24.37 KB gzip). The generic app entry still triggers the Vite 500 KB warning.
 
 ## Deployment acceptance — 2026-11-25
 
