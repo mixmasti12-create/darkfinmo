@@ -1,5 +1,19 @@
 # DarkFinmo product roadmap
 
+
+## Trading Intelligence v1 release — 2026-11-25
+
+Trading Intelligence v1 is merged to GitHub `main` (PR #36, merge commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`) and deployed to the existing preview at https://darkfinmo-preview.onrender.com.
+
+- Render service: `darkfinmo-preview`; deployment `dep-dc3i75rm8hqs73976f5g` completed with status `live` on 2026-11-25 18:07:06 UTC.
+- Deploy source: GitLab deployment mirror branch `deploy/github-main-snapshot-2026-11-11`, commit `c345d7556a050953d2180f7f14724b07f6c292dd`. All 147 tracked file blobs matched GitHub main at sync time; a GitLab-only historical snapshot note was preserved. GitHub remains the source of truth because Render's GitHub provider connection could not access the private repository.
+- Render build: 237 tests passed, zero failed; production build and built-server smoke passed. Browser acceptance passed for the Trading Intelligence workflow, mobile layout and accessibility. Render's deployment reached `live` and the app logged a successful startup.
+- Auto-deploy remains disabled. The GitHub-to-Render provider connection is still an infrastructure follow-up.
+- Neon migration 0004 remains unapplied. The available DarkFinMo Neon validation branches are archived, so private cloud paper persistence is not accepted; browser-local paper trading remains the supported v1 path.
+- Live equity/intraday data and broker execution remain disabled. This release does not enable real trades.
+
+The detailed next-generation architecture and 13-phase dependency plan are maintained in [docs/trading-intelligence-v2-plan.md](docs/trading-intelligence-v2-plan.md). This release record supersedes the earlier feature-branch-pending status in the 2026-11-23 Trading Intelligence roadmap section below.
+
 Last updated: 2026-10-18
 Product: DarkFinmo — independent from FinPilot AI and DarkLight.
 Current preview: https://darkfinmo-preview.onrender.com
