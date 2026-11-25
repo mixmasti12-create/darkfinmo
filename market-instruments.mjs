@@ -112,6 +112,7 @@ const EXCHANGE_DEFINITIONS = [
   {
     id: "nyse-arca-equities",
     code: "NYSE_ARCA",
+    displayCode: "NYSE Arca",
     name: "NYSE Arca Equities",
     country: "US",
     region: "United States",
@@ -223,10 +224,14 @@ export function createInstrumentMasterRecord(input) {
   const tickSize = positiveOrNull(input.tickSize, "tickSize");
   const lotSize = positiveOrNull(input.lotSize, "lotSize");
   const quantityStep = positiveOrNull(input.quantityStep, "quantityStep");
+  const status = input.status ?? "unknown";
+  if (!new Set(["active", "inactive", "delisted", "unknown"]).has(status)) {
+    throw invalid("status must be active, inactive, delisted, or unknown.");
+  }
   const market = typeof input.market === "string" && input.market.trim()
     ? input.market.trim()
     : exchange?.region ?? (assetClass === "crypto" ? "Crypto" : "Unknown");
-  const displayExchange = exchange?.name ?? (assetClass === "crypto" ? "Crypto (venue not specified)" : "Unknown");
+  const displayExchange = exchange?.displayCode ?? exchange?.code ?? (assetClass === "crypto" ? "Crypto" : "Unknown");
 
   return Object.freeze({
     schemaVersion: INSTRUMENT_MASTER_SCHEMA_VERSION,
@@ -235,6 +240,7 @@ export function createInstrumentMasterRecord(input) {
     name,
     market,
     exchange: displayExchange,
+    exchangeName: exchange?.name ?? null,
     exchangeId,
     assetClass,
     type: assetClass,
@@ -243,7 +249,7 @@ export function createInstrumentMasterRecord(input) {
     tickSize,
     lotSize,
     quantityStep,
-    status: input.status ?? "unknown",
+    status,
     metadataStatus,
     source: Object.freeze({ id: sourceId, name: sourceName, url: sourceUrl, verified: sourceInput.verified })
   });
