@@ -162,6 +162,7 @@ const CALENDAR_SOURCES = Object.freeze({
     year: 2026,
     exchangeIds: ["nse-equity"],
     holidays: [
+      ["2026-01-15", "Municipal Corporation Election in Maharashtra (additional circular 07/2026)"],
       ["2026-01-26", "Republic Day"],
       ["2026-03-03", "Holi"],
       ["2026-03-26", "Shri Ram Navami"],
@@ -191,6 +192,44 @@ const CALENDAR_SOURCES = Object.freeze({
     notes: [
       "The circular separately lists weekend holidays; these do not change the weekday regular-session rule.",
       "Muhurat Trading is announced for 2026-11-08, but the circular says its timings will be notified subsequently. No session time is inferred here."
+    ]
+  },
+  bse2026: {
+    id: "bse-notice-20251212-8-2026",
+    name: "BSE Trading Holidays 2026 — Equity and Equity Derivatives",
+    url: "https://ebs.publicnow.com/view/D4BE5C5CC7A53646FD58A2FB3A2C7ABA58C8CFC9",
+    checkedOn: "2026-11-26",
+    year: 2026,
+    exchangeIds: ["bse-equity"],
+    holidays: [
+      ["2026-01-15", "Municipal Corporation Elections in Maharashtra (Notice 20260112-8)"],
+      ["2026-01-26", "Republic Day"],
+      ["2026-03-03", "Holi"],
+      ["2026-03-26", "Shri Ram Navami"],
+      ["2026-03-31", "Shri Mahavir Jayanti"],
+      ["2026-04-03", "Good Friday"],
+      ["2026-04-14", "Dr. Baba Saheb Ambedkar Jayanti"],
+      ["2026-05-01", "Maharashtra Day"],
+      ["2026-05-28", "Bakri Id"],
+      ["2026-06-26", "Muharram"],
+      ["2026-09-14", "Ganesh Chaturthi"],
+      ["2026-10-02", "Mahatma Gandhi Jayanti"],
+      ["2026-10-20", "Dussehra"],
+      ["2026-11-10", "Diwali Balipratipada"],
+      ["2026-11-24", "Prakash Gurpurb Sri Guru Nanak Dev"],
+      ["2026-12-25", "Christmas"]
+    ],
+    earlyCloses: [],
+    specialSessions: [
+      { date: "2026-11-08", name: "Muhurat Trading / Diwali Laxmi Pujan", open: null, close: null, status: "timings_not_verified_in_available_notice" }
+    ],
+    supplementalSources: [
+      { id: "bse-notice-20260112-8", name: "BSE Notice 20260112-8 — Municipal Corporation Elections in Maharashtra", url: "https://bigul.co/pdf/20260112-8%201.pdf", issuedOn: "2026-01-12" }
+    ],
+    notes: [
+      "BSE Notice 20251212-8 lists the annual schedule; Notice 20260112-8 adds January 15, 2026 as an equity-segment trading holiday.",
+      "BSE Muhurat Trading is announced for 2026-11-08, but exact session hours are not encoded because the available notice says timings will be notified separately.",
+      "This calendar is for BSE equity and equity derivatives only; it must not be reused for commodity, currency, debt or mutual-fund segments."
     ]
   },
   nasdaq2026: {
