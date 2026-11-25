@@ -91,37 +91,41 @@ See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the 
 
 ## Deployment and verification
 
-**Trading Intelligence v1 and the first Phase 1 instrument/exchange foundation slice are merged and live on the DarkFinMo preview.**
+**Trading Intelligence v1 and three Phase 1 data-foundation slices are merged and live on the DarkFinMo preview.**
 
-- GitHub source of truth: `main`, latest feature merge `3d708ba7a2ec5520c476d403274a3b9ac78ad9fd` (PR [#39](https://github.com/mixmasti12-create/darkfinmo/pull/39)).
-- Trading Intelligence v1: [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36); lazy loading: [PR #38](https://github.com/mixmasti12-create/darkfinmo/pull/38).
+- GitHub source of truth: `main`. Latest Phase 1 merge: [PR #41](https://github.com/mixmasti12-create/darkfinmo/pull/41), commit `d55bc0dff49be2a8cdf32fc57ecff105bfc41498`.
+- Trading Intelligence v1: [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36); lazy loading: [PR #38](https://github.com/mixmasti12-create/darkfinmo/pull/38); instrument/exchange foundation: [PR #39](https://github.com/mixmasti12-create/darkfinmo/pull/39); SHA-256 dataset manifests: [PR #40](https://github.com/mixmasti12-create/darkfinmo/pull/40); adjustment provenance v2: [PR #41](https://github.com/mixmasti12-create/darkfinmo/pull/41).
 - Public preview: https://darkfinmo-preview.onrender.com
 - Render service: `darkfinmo-preview` (`srv-db95quuk1f9s73fn31h0`), Singapore, Free plan, Node. Automatic deploys remain disabled.
-- Latest Render deployment: `dep-dc3igsa9lscs73b1bb8g`, status `live`, completed 2026-11-25 18:27:45 UTC.
-- Deployment mirror: GitLab project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `849132e40aaeba29646bee14ea0945ba63678d0b`. The 150 tracked file blobs matched GitHub `main`; one GitLab-only archival note is preserved. GitHub remains the development source of truth because Render cannot currently access the private GitHub repo through its connected provider.
+- Latest Render deployment: `dep-dc3iq9mk1f9s73b0qk1g`, status `live`, completed 2026-11-25 18:48:03 UTC.
+- Deployment mirror: GitLab project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `fb5a5f43cc880e9b79c403ad92c88fd6ccf7a905`. All 154 tracked file blobs match GitHub `main`; one GitLab-only archival note is preserved. GitHub remains the development source of truth because Render cannot currently access the private GitHub repo through its connected provider.
 
 ### Release verification
 
-- GitHub CI passed typecheck, **248 tests, zero failures**, production build and built-server/API smoke checks on PR #39: [branch run 45674866209](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45674866209) and [PR run 45675025415](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45675025415).
-- Render's configured build command completed successfully; production build uploaded, built-server smoke passed, and Render recorded deployment status `live`. The new instance started `npm start`, logged `Your service is live` and `Available at your primary URL`. No error-level app logs were returned after deployment.
-- The Render service retains `/api/health` as its health-check path. Deployment reached Render's `live` status; this environment could not independently retrieve the public health JSON body.
-- Trading Intelligence remains lazy-loaded on first navigation. The last verified bundle output before this Phase 1 server-only change was 579.80 KB initial entry (169.14 KB gzip) and 84.16 KB deferred Trading Intelligence (24.37 KB gzip).
+- GitHub branch CI passed typecheck, **258 tests, zero failures**, production build and built-server smoke: [run 45678303394](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45678303394).
+- Separate PR validation passed: [run 45678393046](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45678393046).
+- Browser acceptance passed the Trading Intelligence import, adjustment selector default/selection, strategy/risk/paper journey, mobile/accessibility and mocked account-isolation checks: [run 45678212946](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45678212946).
+- Render build passed **258 tests, zero failures**, typecheck, production Vite build and built-server smoke. The new instance started `npm start`, Render recorded the deployment as `live`, and the error-level application-log query returned no errors.
+- Render retains `/api/health` as its service health-check path. This environment could not independently retrieve the public health JSON body.
+- Trading Intelligence remains lazy-loaded on first navigation. Render bundle: 579.80 KB initial entry (169.14 KB gzip); deferred Trading Intelligence 100.53 KB (29.23 KB gzip) after the adjustment control was added.
 
-### Phase 1 instrument and exchange foundation
+### Phase 1 instrument, exchange and dataset foundation
 
-The first deterministic domain/API slice is now available:
 - `GET /api/v1/instruments?q=&market=&exchange=&assetClass=` returns stable venue-aware IDs and explicit metadata verification status.
 - `GET /api/v1/exchanges` returns sourced exchange reference records and regular/core session definitions.
 - `GET /api/v1/exchanges/session?exchange=&timestamp=` evaluates exchange-local weekday and regular-session windows using IANA timezones.
 - Unknown tick size, lot size and quantity step remain null. The inherited nine-item reference catalogue stays `unverified_reference`.
 - Holiday, early-close, special-session, auction and ad-hoc closure calendars are not configured. A session-window match is not confirmation that a market is open. NYSE Arca's extended/overnight sessions effective 2026-12-06 are not enabled.
+- `market-dataset.mjs` generates a canonical SHA-256 manifest for every normalized OHLCV row used in a saved backtest. The declared interval and adjustment treatment are part of the content hash. Raw CSV rows are not uploaded in the manifest; saved runs retain summary metadata and the full dataset hash.
+- The new corporate-action treatment selector defaults to `unknown_unverified`. Explicit values are stored only as `user_declared_unverified`. This is disclosure metadata: it does not transform OHLC bars, confirm an adjustment method, verify corporate-action events or establish source authenticity. Historical manifest v1 records keep their original version identifiers.
 
-See [Phase 1 implementation details](docs/phase1-instrument-exchange-foundation.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md). **Phase 1 remains in progress** until provider/exchange instrument metadata, canonical OHLCV integration, holiday/special session calendars, corporate-action state and reproducible dataset hashing are complete.
+See [Phase 1 instrument/exchange implementation](docs/phase1-instrument-exchange-foundation.md), [canonical dataset manifest details](docs/phase1-canonical-dataset-manifests.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md). **Phase 1 remains in progress** until provider/exchange instrument metadata, verified corporate-action data and calculation, holiday/special-session calendars, canonical OHLCV quality integration and remaining fixtures are complete.
 
 ### Remaining release boundaries
 
-- No approved real-time equity/intraday provider is connected. Imported OHLCV and reference instrument entries remain clearly labelled as user-supplied or unverified where appropriate.
-- Neon migration `0004_trading_intelligence.sql` is prepared but not applied. The inspected Neon validation branches are archived; private cloud paper persistence is not accepted. Browser-local paper trading remains available.
+- No approved real-time equity/intraday provider is connected. Imported OHLCV and reference instrument entries remain user-supplied or unverified where appropriate.
+- No corporate-action event feed or automatic split/dividend adjustment engine is connected. Adjustment labels are user-declared only.
+- Neon migration `0004_trading_intelligence.sql` is prepared but not applied. Private cloud paper persistence is not accepted; browser-local paper trading remains available.
 - No broker adapter, real order API, margin, short selling or actual exchange execution.
 - The current Time Machine is a moving-block bootstrap of completed trade returns; intraday historical price-path simulation remains on the v2 roadmap.
 - Alerts are evaluated locally against imported bars; background notification delivery is not included.
