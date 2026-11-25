@@ -3,22 +3,23 @@
 
 ## Trading Intelligence v1 + Phase 1 data-foundation release — 2026-11-25
 
-Trading Intelligence v1 and three bounded Phase 1 data-foundation slices are merged to GitHub `main` and deployed to the existing preview at https://darkfinmo-preview.onrender.com.
+Trading Intelligence v1 and four bounded Phase 1 data-foundation slices are merged to GitHub `main` and deployed to the existing preview at https://darkfinmo-preview.onrender.com.
 
-- Trading Intelligence v1: PR #36 (`2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`). Lazy loading: PR #38 (`7b3218f2e2ef87da7e87652394faf3cd763321d0`). Instrument/exchange master: PR #39 (`3d708ba7a2ec5520c476d403274a3b9ac78ad9fd`). Canonical SHA-256 dataset manifests: PR #40 (`1658241ccec2dd3177ed275cc8437d4d1021781f`). Corporate-action adjustment declaration: PR #41 (`d55bc0dff49be2a8cdf32fc57ecff105bfc41498`).
-- Render service: `darkfinmo-preview`; latest deployment `dep-dc3iq9mk1f9s73b0qk1g` completed with status `live` on 2026-11-25 18:48:03 UTC.
-- Deploy source: GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`, commit `fb5a5f43cc880e9b79c403ad92c88fd6ccf7a905`. All 154 tracked file blobs matched GitHub main; one GitLab-only historical snapshot note was preserved. GitHub remains the source of truth because Render's provider connection cannot access the private GitHub repository.
-- GitHub CI: 258 tests passed, zero failed; typecheck, production build and built-server smoke passed. Browser acceptance passed the adjustment selector, Trading Intelligence workflow, mobile/accessibility and mocked account-isolation tests. Render build passed the same 258 tests, production build and built-server smoke; Render reports the deployment as live.
-- New APIs expose filtered venue-aware instrument reference metadata, exchange master metadata and exchange-local regular-session window context.
+- Trading Intelligence v1: PR #36 (`2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`). Lazy loading: PR #38 (`7b3218f2e2ef87da7e87652394faf3cd763321d0`). Instrument/exchange master: PR #39 (`3d708ba7a2ec5520c476d403274a3b9ac78ad9fd`). Canonical SHA-256 dataset manifests: PR #40 (`1658241ccec2dd3177ed275cc8437d4d1021781f`). Corporate-action adjustment declaration: PR #41 (`d55bc0dff49be2a8cdf32fc57ecff105bfc41498`). Exchange holiday/early-close calendars: PR #42 (`523654d4f066118216c0cc904b7eb48f835b7b1c`).
+- Render service: `darkfinmo-preview`; latest deployment `dep-dc3j08rrjlhs738040cg` completed with status `live` on 2026-11-25 19:00:41 UTC.
+- Deploy source: GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`, commit `a472793f07187f0665977b3a150eb13ae4e9ce64`. All 155 tracked file blobs matched GitHub main; one GitLab-only historical snapshot note was preserved. GitHub remains the source of truth because Render's provider connection cannot access the private GitHub repository.
+- GitHub CI on PR #42: 268 tests passed, zero failed; typecheck, production build and built-server/API smoke passed. The separate PR validation completed successfully. Render built the app, passed built-server smoke, started the new instance and recorded the deployment as live; no error-level application logs were returned.
+- Calendar coverage now includes NSE cash equity 2026, Nasdaq 2026, and NYSE/NYSE Arca 2026–2027. The calendar API reports official source metadata and uncovered venue/year combinations.
+- NSE Muhurat Trading on 2026-11-08 is represented as a special-session announcement with unknown hours; no time was invented. No BSE calendar, NSE 2027 calendar or Nasdaq 2027 calendar is inferred.
+- Explicit early-close boundaries are applied for the calendar dates in the official source schedules. NYSE Arca remains core-session-only; extended/overnight sessions are not enabled.
+- The session API still returns `tradingDayConfirmed: false`; annual schedules cannot rule out ad-hoc closures, halts, suspensions, auctions or operational interruptions.
 - Canonical SHA-256 manifests hash every normalized OHLCV row, interval and declared corporate-action adjustment treatment. Saved runs retain the full hash and summary manifest, not raw CSV rows.
 - The adjustment treatment control defaults to `unknown_unverified`; explicit values remain `user_declared_unverified`. It does not apply transformations, verify provider methodology or supply corporate-action event data.
 - The inherited instrument list stays reference-only/unverified; unknown tick/lot sizes remain null.
-- Session evaluation uses IANA timezones and regular/core windows only. Holiday, early-close, special-session, auction and ad-hoc closure calendars are not loaded. A weekday window match is not confirmation that a market is open.
-- NYSE Arca remains core-session-only; its published extended sessions effective 2026-12-06 are not enabled.
 - Auto-deploy remains disabled. The GitHub-to-Render provider connection is still an infrastructure follow-up.
 - Neon migration 0004 remains unapplied; private cloud paper persistence is not accepted. Live provider data and broker execution remain disabled.
 
-Phase 1 is **in progress**, not complete. Remaining work includes provider/exchange-verified instrument ingestion, verified corporate-action event metadata and adjustment calculations, holiday/special-session calendars, canonical OHLCV quality gates and remaining fixtures. See [the instrument/exchange slice](docs/phase1-instrument-exchange-foundation.md), [canonical dataset manifests](docs/phase1-canonical-dataset-manifests.md) and [the 13-phase v2 master plan](docs/trading-intelligence-v2-plan.md).
+Phase 1 is **in progress**, not complete. Remaining work includes provider/exchange-verified instrument ingestion, BSE and uncovered-year official calendars, verified corporate-action event metadata and adjustment calculations, comprehensive special-session/ad-hoc closure coverage, canonical OHLCV quality gates and remaining fixtures. See [the instrument/exchange slice](docs/phase1-instrument-exchange-foundation.md), [exchange holiday calendar coverage](docs/phase1-exchange-holiday-calendars.md), [canonical dataset manifests](docs/phase1-canonical-dataset-manifests.md) and [the 13-phase v2 master plan](docs/trading-intelligence-v2-plan.md).
 Last updated: 2026-10-18
 Product: DarkFinmo — independent from FinPilot AI and DarkLight.
 Current preview: https://darkfinmo-preview.onrender.com
