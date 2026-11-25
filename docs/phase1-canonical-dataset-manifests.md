@@ -1,9 +1,9 @@
 # Phase 1 — canonical OHLCV dataset manifests
 
 **Implementation slice:** 2026-11-25  
-**Status:** SHA-256 manifest v1 is merged and live; adjustment-treatment canonicalization v2 is implemented on a follow-up feature branch pending acceptance.  
+**Status:** SHA-256 manifest schema v2 is merged and live. Earlier schema-v1 saved manifests remain versioned historical records.  
 **Module:** `market-dataset.mjs`  
-**Contract version:** 2 (v2 includes the user-declared adjustment-treatment field)
+**Contract version:** 2 (`darkfinmo-ohlcv-canonical-v2` includes the user-declared adjustment-treatment field)
 
 ## Purpose
 
