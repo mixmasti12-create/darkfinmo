@@ -119,11 +119,16 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     const exchange = normalizeExchange(bar.exchange ?? null);
     const parsedTime = normalizeTimestamp(bar.timestamp);
     const instrumentKey = symbol + "\u0000" + (exchange ?? "");
+    const duplicateKey = [symbol, exchange ?? "", parsedTime.timestamp].join("\u0000");
+    if (duplicateKeys.has(duplicateKey)) {
+      throw invalid("duplicate_dataset_bar", "A dataset cannot contain duplicate symbol/exchange/timestamp bars.");
+    }
     const previous = lastByInstrument.get(instrumentKey);
     if (previous !== undefined && parsedTime.milliseconds <= previous) {
       throw invalid("invalid_dataset_chronology", "Timestamps must be strictly increasing for each symbol and exchange.");
     }
     lastByInstrument.set(instrumentKey, parsedTime.milliseconds);
+    duplicateKeys.add(duplicateKey);
 
     const open = finitePrice(bar.open, "open");
     const high = finitePrice(bar.high, "high");
@@ -133,11 +138,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
       throw invalid("invalid_dataset_ohlc", "OHLC values are inconsistent for " + symbol + " at " + parsedTime.timestamp + ".");
     }
     const volume = normalizeVolume(bar.volume ?? null);
-    const duplicateKey = [symbol, exchange ?? "", parsedTime.timestamp].join("\u0000");
-    if (duplicateKeys.has(duplicateKey)) {
-      throw invalid("duplicate_dataset_bar", "A dataset cannot contain duplicate symbol/exchange/timestamp bars.");
-    }
-    duplicateKeys.add(duplicateKey);
+
 
     return { symbol, exchange, timestamp: parsedTime.timestamp, open, high, low, close, volume };
   });
@@ -153,7 +154,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     interval: interval.value,
     rows: canonicalRows
   });
-  const cryptoProvider = options.crypto ?? globalThis.crypto;
+  const cryptoProvider = Object.hasOwn(options, "crypto") ? options.crypto : globalThis.crypto;
   if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
     const error = new Error("Web Crypto SHA-256 is unavailable; a reproducible dataset hash was not created.");
     error.code = "dataset_hash_unavailable";
@@ -176,6 +177,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     ...group,
     ...mapInstrumentReference(group.symbol, group.exchange)
   }));
+  const allTimes = canonicalRows.map((row) => row.timestamp).sort(compareText);
 
   return Object.freeze({
     schemaVersion: MARKET_DATASET_MANIFEST_SCHEMA_VERSION,
@@ -184,8 +186,8 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     contentHash: "sha256:" + hash,
     rowCount: canonicalRows.length,
     instrumentCount: instruments.length,
-    firstTimestamp: canonicalRows[0].timestamp,
-    lastTimestamp: canonicalRows[canonicalRows.length - 1].timestamp,
+    firstTimestamp: allTimes[0],
+    lastTimestamp: allTimes[allTimes.length - 1],
     interval,
     instruments,
     source: {
