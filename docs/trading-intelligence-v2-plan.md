@@ -113,8 +113,27 @@ Deliver: fix browser selector/acceptance issues, reconcile docs, audit calculati
 Exit: typecheck, complete unit tests, build, built-server smoke, full browser workflow, no uncaught errors and no serious accessibility violations.
 
 ### Phase 1 — Data foundation
-Deliver: instrument master, canonical data contracts, exchange/timezone/session model, data-quality checks, dataset hashing, corporate-action handling design and source-rights registry.
-Exit: fixture coverage for timezone/DST/session boundaries, missing/duplicate/invalid bars, adjustment status and reproducible import hashes.
+
+**Status: first instrument/exchange/session slice implemented; phase exit remains in progress.**
+
+Implemented in this slice:
+- Versioned instrument master with venue-scoped stable IDs, explicit metadata provenance and nullable tick/lot/quantity increments.
+- Reference exchange master for NSE/BSE cash equity and Nasdaq/NYSE/NYSE Arca core-equity sessions with source URLs and IANA timezones.
+- Weekday/regular-session window evaluator with IANA daylight-saving support.
+- API routes for filtered instrument reference data, exchange metadata and exchange-local session context.
+- Explicit safeguards: no current listing/provider verification implied, no holiday/special-session calendar claim, no fabricated prices, and no live-open inference.
+
+See [Phase 1 implementation details](phase1-instrument-exchange-foundation.md).
+
+Still required before Phase 1 can be accepted:
+- Provider/exchange source ingestion and independently verified instrument reference data.
+- Canonical OHLCV contracts integrated with instrument IDs and data-quality provenance.
+- Holiday, early-close, special-session and ad-hoc closure calendars with source/version coverage.
+- Corporate-action adjustment state and auditable adjustment provenance.
+- Dataset content hashing and reproducible dataset manifests.
+- Fixture coverage for missing/duplicate/invalid bars, adjusted/unadjusted data, and session/calendar boundaries.
+
+Exit: fixture coverage for timezone/DST/session boundaries, missing/duplicate/invalid bars, adjustment status and reproducible import hashes; source and calendar coverage must be explicit and tested.
 
 ### Phase 2 — Scanner 2.0
 Deliver: strategy registry, multi-market candidate scans, configurable parameters, quality gates and explainable findings.
