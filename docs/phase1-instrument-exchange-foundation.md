@@ -1,8 +1,8 @@
 # Phase 1 — Instrument and exchange data foundation
 
-**Implementation slice:** 2026-11-25  
-**Status:** first deterministic domain/API slice implemented; phase exit criteria remain in progress.  
-**Scope:** instrument identity, exchange reference metadata, regular-session window evaluation, and explicit provenance boundaries.
+**Implementation slice:** 2026-11-25 to 2026-11-26  
+**Status:** instrument/exchange/session foundation and partial official holiday-calendar coverage implemented; Phase 1 exit criteria remain in progress.  
+**Scope:** instrument identity, exchange reference metadata, IANA session evaluation, year-specific official holiday/early-close schedules where verified, and explicit calendar coverage boundaries.
 
 ## What this adds
 
@@ -30,15 +30,16 @@ The exchange reference list currently includes NSE cash equity, BSE T+1 continuo
 
 ### Session context API
 
-`GET /api/v1/exchanges/session?exchange=NSE&timestamp=2026-11-25T03:45:00Z` returns exchange-local time and whether the instant falls inside the configured weekday/regular-session window.
+`GET /api/v1/exchanges/session?exchange=NSE&timestamp=2026-11-25T03:45:00Z` returns exchange-local time and whether the instant falls inside the configured weekday/regular-session window, now adjusted for a listed holiday or early-close boundary when a verified calendar exists.
 
 The response intentionally returns:
 
 - `withinRegularSessionWindow`
 - `tradingDayConfirmed: false`
-- `holidayCalendarStatus: "not_configured"`
-- `specialSessionCalendarStatus: "not_configured"`
-- `decision: "schedule_window_only_not_market_open_confirmation"`
+- `holidayCalendarStatus` identifies a published year schedule, an uncovered year, or a venue without a configured calendar.
+- `scheduledTradingDay` and `holiday` / `earlyClose` metadata reflect the loaded venue/year calendar.
+- `specialSession` is surfaced separately; a published date without verified hours remains unavailable.
+- `tradingDayConfirmed: false` and a decision that never states the market is open.
 
 The evaluator uses the IANA timezone database through `Intl.DateTimeFormat`, so US daylight-saving changes are handled by the runtime rather than by hard-coded UTC offsets.
 
@@ -72,10 +73,20 @@ NYSE Arca has published an expanded set of Overnight, Early, Core and Late sessi
 - `GET /api/v1/exchanges/session?exchange=&timestamp=`
   - Evaluates an ISO 8601 timestamp with an explicit timezone against the exchange-local weekday/regular-session window only.
 
+## Official exchange calendar coverage
+
+A partial official holiday and early-close calendar has now been added. Coverage is intentionally restricted to source-backed venue/year combinations:
+
+- NSE cash equity: 2026 weekday holidays from NSE Capital Market Segment Circular 172/2025, plus the Sunday 2026-11-08 Muhurat announcement. The circular leaves Muhurat hours to a later notification, so the implementation stores null open/close times.
+- Nasdaq Stock Market: 2026 U.S. market holidays and early closes.
+- NYSE and NYSE Arca Equities: 2026 and 2027 holiday schedules and the published 13:00 ET early closes. NYSE Arca is still modelled core-session-only.
+
+BSE has no calendar in this registry. NSE 2027 and Nasdaq 2027 are not inferred or borrowed from another venue. See [Phase 1 exchange holiday calendar coverage](phase1-exchange-holiday-calendars.md) for exact dates, sources, API fields and acceptance details.
+
 ## Deliberate limitations
 
-- No official holiday calendar, early-close list, special-session schedule, emergency closure, halt or auction calendar is loaded.
-- A weekday/session-window match is not confirmation that an exchange is open, that an instrument is trading, or that a quote is available.
+- Official holiday and early-close schedules are loaded only for the venue/year combinations in the calendar coverage document. BSE, NSE 2027 and Nasdaq 2027 remain uncovered. Emergency closures, halts, suspensions, auctions and intraday interruptions are not ingested.
+- A scheduled trading day and weekday/session-window match are not confirmation that an exchange is actually open, that an instrument is trading, or that a quote is available.
 - The seed instrument rows remain unverified. No provider/exchange instrument master or current security-listing feed is connected.
 - No corporate-action adjustment state, delisting history or instrument lifecycle ingestion is added in this slice.
 - No live market-data permission, API credential, or broker integration is activated.
@@ -88,5 +99,5 @@ NYSE Arca has published an expanded set of Overnight, Early, Core and Late sessi
 - Unknown tick size, lot size and quantity step remain null.
 - NSE session open/close boundaries and weekend handling.
 - Nasdaq daylight-saving conversion in winter and summer.
-- Explicit no-holiday / no-special-session / no-live-market status.
-- HTTP routes for instrument, exchange and session metadata.
+- Explicit supported/uncovered calendar years, official holiday, early-close, Muhurat-hours-unavailable and no-live-market status.
+- HTTP routes for instrument, exchange, calendar coverage, date lookup and session metadata.
