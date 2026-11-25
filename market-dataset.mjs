@@ -1,7 +1,18 @@
 import { listInstrumentMaster } from "./market-instruments.mjs";
 
-export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION = 1;
-export const MARKET_DATASET_CANONICALIZATION = "darkfinmo-ohlcv-canonical-v1";
+export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION = 2;
+export const MARKET_DATASET_CANONICALIZATION = "darkfinmo-ohlcv-canonical-v2";
+export const MARKET_DATASET_ADJUSTMENT_TREATMENTS = Object.freeze([
+  "unknown_unverified",
+  "raw_unadjusted",
+  "split_adjusted",
+  "dividend_adjusted",
+  "split_and_dividend_adjusted",
+  "total_return_adjusted",
+  "provider_adjusted_unspecified",
+  "not_applicable"
+]);
+const ADJUSTMENT_TREATMENT_SET = new Set(MARKET_DATASET_ADJUSTMENT_TREATMENTS);
 export const MAX_DATASET_ROWS = 100_000;
 
 function invalid(code, message) {
@@ -98,6 +109,17 @@ function mapInstrumentReference(symbol, exchange) {
   };
 }
 
+function normalizeAdjustmentTreatment(value) {
+  const treatment = value ?? "unknown_unverified";
+  if (typeof treatment !== "string" || !ADJUSTMENT_TREATMENT_SET.has(treatment)) {
+    throw invalid("invalid_dataset_adjustment_treatment", "adjustmentTreatment must be one of the declared dataset adjustment states.");
+  }
+  return {
+    treatment,
+    declarationStatus: treatment === "unknown_unverified" ? "not_declared" : "user_declared_unverified"
+  };
+}
+
 function normalizeInterval(value) {
   if (value === null || value === undefined || value === "") {
     return { value: null, status: "not_declared" };
@@ -122,6 +144,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
   }
 
   const interval = normalizeInterval(options.interval);
+  const adjustment = normalizeAdjustmentTreatment(options.adjustmentTreatment);
   const lastByInstrument = new Map();
   const duplicateKeys = new Set();
   const canonicalRows = bars.map((bar, index) => {
@@ -165,6 +188,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
   const canonicalPayload = JSON.stringify({
     canonicalization: MARKET_DATASET_CANONICALIZATION,
     interval: interval.value,
+    adjustmentTreatment: adjustment.treatment,
     rows: canonicalRows
   });
   const cryptoProvider = Object.hasOwn(options, "crypto") ? options.crypto : globalThis.crypto;
@@ -206,6 +230,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     firstTimestamp: allTimes[0],
     lastTimestamp: allTimes[allTimes.length - 1],
     interval,
+    adjustment,
     instruments,
     source: {
       type: "user_supplied_csv",
@@ -222,7 +247,9 @@ export async function createMarketDatasetManifest(bars, options = {}) {
       actionability: "descriptive_only"
     },
     limitations: [
-      "The hash identifies the canonical OHLCV rows and declared interval; it does not verify the file publisher, exchange listing, provider rights, corporate actions, or the truth of the supplied prices.",
+      "The hash identifies canonical OHLCV rows, declared interval, and the declared adjustment treatment; it does not verify the file publisher, exchange listing, provider rights, corporate actions, or the truth of the supplied prices.",
+      "Adjustment treatment is user-declared metadata only. DarkFinMo does not verify provider adjustment methods or apply corporate-action transformations to imported bars.",
+      "Unknown adjustment treatment is the default. A user selection does not make raw, split-adjusted, dividend-adjusted, or total-return data independently verified.",
       "Instrument reference matches are explicitly unverified until an independent exchange or provider source confirms them.",
       "The manifest contains summary metadata only and does not retain or upload raw OHLCV rows."
     ]

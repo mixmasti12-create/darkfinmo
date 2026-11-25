@@ -1,3 +1,12 @@
+export type DatasetAdjustmentTreatment =
+  | "unknown_unverified"
+  | "raw_unadjusted"
+  | "split_adjusted"
+  | "dividend_adjusted"
+  | "split_and_dividend_adjusted"
+  | "total_return_adjusted"
+  | "provider_adjusted_unspecified"
+  | "not_applicable";
 export interface DatasetOhlcvBar {
   symbol: string;
   exchange: string | null;
@@ -29,6 +38,10 @@ export interface MarketDatasetManifest {
   firstTimestamp: string;
   lastTimestamp: string;
   interval: { value: string | null; status: "not_declared" | "user_declared_unverified" };
+  adjustment: {
+    treatment: DatasetAdjustmentTreatment;
+    declarationStatus: "not_declared" | "user_declared_unverified";
+  };
   instruments: DatasetManifestInstrument[];
   instrumentSummariesIncluded: number;
   instrumentSummaryTruncated: boolean;
@@ -55,8 +68,9 @@ export interface DatasetCryptoProvider {
 }
 export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION: number;
 export const MARKET_DATASET_CANONICALIZATION: string;
+export const MARKET_DATASET_ADJUSTMENT_TREATMENTS: readonly DatasetAdjustmentTreatment[];
 export const MAX_DATASET_ROWS: number;
 export function createMarketDatasetManifest(
   bars: readonly DatasetOhlcvBar[],
-  options?: { interval?: string | null; crypto?: DatasetCryptoProvider | null }
+  options?: { interval?: string | null; adjustmentTreatment?: DatasetAdjustmentTreatment; crypto?: DatasetCryptoProvider | null }
 ): Promise<MarketDatasetManifest>;

@@ -16,6 +16,7 @@ const bars = [
 test("creates a SHA-256 content hash over all normalized OHLCV rows", async () => {
   const manifest = await createMarketDatasetManifest(bars, { crypto: webcrypto, interval: "5m" });
   assert.equal(manifest.schemaVersion, MARKET_DATASET_MANIFEST_SCHEMA_VERSION);
+  assert.deepEqual(manifest.adjustment, { treatment: "unknown_unverified", declarationStatus: "not_declared" });
   assert.equal(manifest.canonicalization, MARKET_DATASET_CANONICALIZATION);
   assert.match(manifest.contentHash, /^sha256:[a-f0-9]{64}$/);
   assert.equal(manifest.hashAlgorithm, "SHA-256");
@@ -47,8 +48,16 @@ test("hash changes when any OHLCV value changes or the declared interval changes
     { crypto: webcrypto, interval: "5m" }
   );
   const changedInterval = await createMarketDatasetManifest(bars, { crypto: webcrypto, interval: "1d" });
+  const splitAdjustedDeclaration = await createMarketDatasetManifest(bars, {
+    crypto: webcrypto,
+    interval: "5m",
+    adjustmentTreatment: "split_adjusted"
+  });
   assert.notEqual(baseline.contentHash, changedClose.contentHash);
   assert.notEqual(baseline.contentHash, changedInterval.contentHash);
+  assert.notEqual(baseline.contentHash, splitAdjustedDeclaration.contentHash);
+  assert.equal(splitAdjustedDeclaration.adjustment.treatment, "split_adjusted");
+  assert.equal(splitAdjustedDeclaration.adjustment.declarationStatus, "user_declared_unverified");
 });
 
 test("manifest does not expose raw rows or make a verified-source claim", async () => {
@@ -70,6 +79,13 @@ test("validates input size, required OHLCV fields, timezones, OHLC and duplicate
 
 test("rejects non-chronological rows within an instrument rather than silently reordering them", async () => {
   await assert.rejects(createMarketDatasetManifest([bars[1], bars[0]], { crypto: webcrypto }), { code: "invalid_dataset_chronology" });
+});
+
+test("rejects unsupported adjustment declarations rather than silently accepting them", async () => {
+  await assert.rejects(
+    createMarketDatasetManifest(bars, { crypto: webcrypto, adjustmentTreatment: "verified_split_adjusted" }),
+    { code: "invalid_dataset_adjustment_treatment" }
+  );
 });
 
 test("never falls back to a weak summary hash if Web Crypto is unavailable", async () => {

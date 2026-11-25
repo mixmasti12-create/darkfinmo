@@ -63,6 +63,10 @@ try {
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
   assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), "TREND");
+  const adjustmentSelector = page.getByRole("combobox", { name: "Corporate-action treatment (self-declared)" });
+  assert.equal(await adjustmentSelector.inputValue(), "unknown_unverified");
+  await adjustmentSelector.selectOption("split_adjusted");
+  assert.equal(await adjustmentSelector.inputValue(), "split_adjusted");
 
   assert.equal(await page.locator(".ti-table-wrap").count(), 1, "scanner should show a real table when the synthetic trend triggers rules");
   assert.ok(await page.locator(".ti-table-wrap tbody tr").count() >= 1, "synthetic uptrend should trigger the 20-bar breakout rule");

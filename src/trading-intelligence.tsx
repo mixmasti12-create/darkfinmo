@@ -37,6 +37,15 @@ import {
 } from "./trading-store";
 import "./trading-intelligence.css";
 
+type DatasetAdjustmentTreatment =
+  | "unknown_unverified"
+  | "raw_unadjusted"
+  | "split_adjusted"
+  | "dividend_adjusted"
+  | "split_and_dividend_adjusted"
+  | "total_return_adjusted"
+  | "provider_adjusted_unspecified"
+  | "not_applicable";
 type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "council";
 type LocalAlert = {
   id: string;
@@ -141,6 +150,7 @@ export function TradingIntelligence() {
   const [data, setData] = useState<ImportedTradingData | null>(null);
   const [activeSymbol, setActiveSymbol] = useState("");
   const [fileName, setFileName] = useState("");
+  const [adjustmentTreatment, setAdjustmentTreatment] = useState<DatasetAdjustmentTreatment>("unknown_unverified");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("Import chronological OHLCV candles to start. No market prices are fabricated.");
   const [busy, setBusy] = useState(false);
@@ -333,6 +343,7 @@ export function TradingIntelligence() {
       const text = await file.text();
       const parsed = parseOhlcvCsv(text);
       setData(parsed);
+      setAdjustmentTreatment("unknown_unverified");
       setActiveSymbol(parsed.symbols[0] ?? "");
       setFileName(file.name);
       setMessage("Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.symbols.length + " instrument(s). Data remains in this browser unless you explicitly save derived research.");
@@ -578,7 +589,7 @@ export function TradingIntelligence() {
     if (!backtest || !data) return;
     setBusy(true);
     try {
-      const datasetManifest = await createMarketDatasetManifest(selectedBars);
+      const datasetManifest = await createMarketDatasetManifest(selectedBars, { adjustmentTreatment });
       const dataHash = datasetManifest.contentHash;
       const saved = await saveTradingRun({
         title: fileName + " · " + backtest.strategy + " · " + new Date().toLocaleDateString(),
@@ -607,7 +618,7 @@ export function TradingIntelligence() {
           regimeAnalysis,
         },
       });
-      setMessage("Strategy run saved to the private account as " + saved.title + ". Canonical SHA-256: " + dataHash + ". Raw CSV rows were not uploaded.");
+      setMessage("Strategy run saved to the private account as " + saved.title + ". Canonical SHA-256: " + dataHash + ". Adjustment treatment: " + datasetManifest.adjustment.treatment + " (" + datasetManifest.adjustment.declarationStatus + "). Raw CSV rows were not uploaded.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The strategy run could not be saved.");
     } finally {
@@ -719,12 +730,28 @@ export function TradingIntelligence() {
           <div className="ti-import-status" role="status" aria-live="polite">{message}</div>
           {error ? <div className="ti-error" role="alert">{error}</div> : null}
           {data ? (
-            <div className="ti-source-meta">
-              <StatusTag tone="warn">User-supplied / unverified</StatusTag>
-              <span>{fileName}</span>
-              <span>{data.rows.toLocaleString("en-IN")} bars</span>
-              <span>{data.symbols.length} instruments</span>
-            </div>
+            <>
+              <div className="ti-source-meta">
+                <StatusTag tone="warn">User-supplied / unverified</StatusTag>
+                <span>{fileName}</span>
+                <span>{data.rows.toLocaleString("en-IN")} bars</span>
+                <span>{data.symbols.length} instruments</span>
+              </div>
+              <label className="ti-adjustment-field">
+                Corporate-action treatment (self-declared)
+                <select value={adjustmentTreatment} onChange={(event) => setAdjustmentTreatment(event.currentTarget.value as DatasetAdjustmentTreatment)}>
+                  <option value="unknown_unverified">Unknown / not verified (default)</option>
+                  <option value="raw_unadjusted">Raw / unadjusted as supplied</option>
+                  <option value="split_adjusted">Split-adjusted</option>
+                  <option value="dividend_adjusted">Dividend-adjusted</option>
+                  <option value="split_and_dividend_adjusted">Split and dividend-adjusted</option>
+                  <option value="total_return_adjusted">Total-return adjusted</option>
+                  <option value="provider_adjusted_unspecified">Provider-adjusted (method unspecified)</option>
+                  <option value="not_applicable">Not applicable</option>
+                </select>
+                <small>This does not change OHLC values or verify the provider's method. Your declaration is included in the dataset hash; leave it unknown unless the source documentation supports a choice.</small>
+              </label>
+            </>
           ) : null}
         </div>
         <label className="ti-file-button">
