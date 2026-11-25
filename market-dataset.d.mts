@@ -1,0 +1,60 @@
+export interface DatasetOhlcvBar {
+  symbol: string;
+  exchange: string | null;
+  timestamp: string;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number | null;
+}
+export interface DatasetManifestInstrument {
+  symbol: string;
+  exchange: string | null;
+  count: number;
+  firstTimestamp: string;
+  lastTimestamp: string;
+  instrumentId: string | null;
+  mappingStatus: "reference_match_unverified" | "unresolved";
+  metadataStatus: string;
+  sourceVerified: false;
+}
+export interface MarketDatasetManifest {
+  schemaVersion: number;
+  canonicalization: string;
+  hashAlgorithm: "SHA-256";
+  contentHash: string;
+  rowCount: number;
+  instrumentCount: number;
+  firstTimestamp: string;
+  lastTimestamp: string;
+  interval: { value: string | null; status: "not_declared" | "user_declared_unverified" };
+  instruments: DatasetManifestInstrument[];
+  source: {
+    type: "user_supplied_csv";
+    verificationStatus: "user_supplied_unverified";
+    sourceVerified: false;
+    rightsStatus: "user_supplied_rights_unverified";
+  };
+  quality: {
+    ohlcValidation: "passed";
+    chronologicalValidation: "passed_per_symbol_and_exchange";
+    duplicateBarCount: 0;
+    timestamps: "normalized_to_utc_from_explicit_timezones";
+    volume: "validated_non_negative_or_null";
+    actionability: "descriptive_only";
+  };
+  limitations: string[];
+}
+export interface DatasetCryptoProvider {
+  subtle?: {
+    digest(algorithm: string, data: Uint8Array): Promise<ArrayBuffer>;
+  };
+}
+export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION: number;
+export const MARKET_DATASET_CANONICALIZATION: string;
+export const MAX_DATASET_ROWS: number;
+export function createMarketDatasetManifest(
+  bars: readonly DatasetOhlcvBar[],
+  options?: { interval?: string | null; crypto?: DatasetCryptoProvider | null }
+): Promise<MarketDatasetManifest>;
