@@ -134,14 +134,50 @@ test('local CSV import modules are served from the same origin', async () => {
     assert.match(r.headers.get('x-content-type-options'), /nosniff/); assert.ok(b.length > 100);
   }
 });
-test('instrument catalogue returns metadata and no fake prices', async () => {
+test('instrument catalogue returns stable identity and explicit unverified metadata without prices', async () => {
   const r = await fetch(baseUrl + '/api/v1/instruments?q=nifty'); const b = await r.json();
   assert.equal(r.status, 200); assert.equal(b.count, 1); assert.equal(b.items[0].symbol, 'NIFTY 50');
+  assert.equal(b.items[0].instrumentId, 'nse-equity:index:nifty-50');
+  assert.equal(b.items[0].exchangeId, 'nse-equity');
+  assert.equal(b.items[0].metadataStatus, 'unverified_reference');
+  assert.equal(b.items[0].source.verified, false);
+  assert.equal(b.catalogStatus, 'reference_only_unverified');
+  assert.equal(b.metadataVerificationRequired, true);
   assert.equal(b.pricesIncluded, false); assert.equal(b.marketDataConnected, false); assert.equal('price' in b.items[0], false);
 });
-test('instrument catalogue filters by market', async () => {
-  const r = await fetch(baseUrl + '/api/v1/instruments?market=India'); const b = await r.json();
-  assert.equal(r.status, 200); assert.ok(b.count >= 3); assert.ok(b.items.every((item) => item.market === 'India'));
+test('instrument catalogue filters by market, exchange and asset class', async () => {
+  const india = await fetch(baseUrl + '/api/v1/instruments?market=India'); const indiaBody = await india.json();
+  assert.equal(india.status, 200); assert.equal(indiaBody.count, 4); assert.ok(indiaBody.items.every((item) => item.market === 'India'));
+  const nasdaq = await fetch(baseUrl + '/api/v1/instruments?exchange=NASDAQ'); const nasdaqBody = await nasdaq.json();
+  assert.equal(nasdaqBody.count, 2); assert.ok(nasdaqBody.items.every((item) => item.exchangeId === 'nasdaq-equity'));
+  const crypto = await fetch(baseUrl + '/api/v1/instruments?assetClass=crypto'); const cryptoBody = await crypto.json();
+  assert.equal(cryptoBody.count, 2);
+});
+test('exchange master returns sourced regular-session schedules and calendar coverage limits', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchanges'); const b = await r.json();
+  assert.equal(r.status, 200); assert.ok(b.count >= 5);
+  const nse = b.items.find((item) => item.code === 'NSE');
+  assert.equal(nse.timeZone, 'Asia/Kolkata');
+  assert.deepEqual([nse.regularSession.open, nse.regularSession.close], ['09:15', '15:30']);
+  assert.equal(b.holidayCalendarsConfigured, false);
+  assert.equal(b.specialSessionsConfigured, false);
+});
+test('exchange session endpoint returns only a regular-hours window match, not an open-market claim', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchanges/session?exchange=NSE&timestamp=2026-11-25T03:45:00Z');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.status, 'within_regular_session_window');
+  assert.equal(b.withinRegularSessionWindow, true);
+  assert.equal(b.tradingDayConfirmed, false);
+  assert.equal(b.holidayCalendarStatus, 'not_configured');
+  assert.equal(b.liveMarketConnected, false);
+  assert.equal(b.decision, 'schedule_window_only_not_market_open_confirmation');
+});
+test('exchange session endpoint rejects missing exchange and timestamp inputs', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchanges/session?exchange=NSE');
+  const b = await r.json();
+  assert.equal(r.status, 400);
+  assert.equal(b.error, 'invalid_request');
 });
 test('analysis abstains instead of inventing a forecast', async () => {
   const r = await fetch(baseUrl + '/api/v1/analysis', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ symbol: 'NIFTY 50', horizon: '5 trading days' }) });
