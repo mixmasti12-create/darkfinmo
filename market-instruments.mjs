@@ -162,7 +162,7 @@ const CALENDAR_SOURCES = Object.freeze({
     year: 2026,
     exchangeIds: ["nse-equity"],
     holidays: [
-      ["2026-01-15", "Municipal Corporation Election in Maharashtra (additional circular 07/2026)"],
+      ["2026-01-15", "Municipal Corporation Election in Maharashtra (additional circular 07/2026)", { id: "nse-cmtr-72260-2026", name: "NSE Circular 07/2026", url: "https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf" }],
       ["2026-01-26", "Republic Day"],
       ["2026-03-03", "Holi"],
       ["2026-03-26", "Shri Ram Navami"],
@@ -202,7 +202,7 @@ const CALENDAR_SOURCES = Object.freeze({
     year: 2026,
     exchangeIds: ["bse-equity"],
     holidays: [
-      ["2026-01-15", "Municipal Corporation Elections in Maharashtra (Notice 20260112-8)"],
+      ["2026-01-15", "Municipal Corporation Elections in Maharashtra (Notice 20260112-8)", { id: "bse-notice-20260112-8", name: "BSE Notice 20260112-8", url: "https://bigul.co/pdf/20260112-8%201.pdf" }],
       ["2026-01-26", "Republic Day"],
       ["2026-03-03", "Holi"],
       ["2026-03-26", "Shri Ram Navami"],
@@ -316,7 +316,7 @@ const EXCHANGE_CALENDAR_RECORDS = Object.freeze(
     calendar.exchangeIds.map((exchangeId) => Object.freeze({
       ...calendar,
       exchangeId,
-      holidays: calendar.holidays.map(([date, name]) => Object.freeze({ date, name })),
+      holidays: calendar.holidays.map(([date, name, source = null]) => Object.freeze({ date, name, source })),
       earlyCloses: calendar.earlyCloses.map(([date, name, close]) => Object.freeze({ date, name, close })),
       specialSessions: calendar.specialSessions.map((session) => Object.freeze({ ...session }))
     }))
@@ -395,6 +395,7 @@ export function getExchangeCalendarContext(exchangeValue, dateValue) {
       ? specialSession.status
       : "exceptional_sessions_not_comprehensively_configured",
     source: { id: calendar.id, name: calendar.name, url: calendar.url, checkedOn: calendar.checkedOn },
+    supplementalSources: calendar.supplementalSources ? [...calendar.supplementalSources] : [],
     coverage: "published_holiday_and_early_close_schedule_only",
     notes: [...calendar.notes]
   };
