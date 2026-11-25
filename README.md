@@ -62,45 +62,43 @@ No upstream market-data provider is connected. Do not scrape exchange websites o
 
 The safe next step is an adapter for a provider/source whose documented terms permit the intended use, or a user-supplied data import with provenance and timestamps. Live prices must not be shown unless the source, timestamp, currency and freshness have been verified.
 
-## Trading Intelligence upgrade — feature branch
+## Trading Intelligence — merged on GitHub main
 
-The Trading Intelligence v1 implementation is being developed on `feat/trading-intelligence-v1` and is not part of the deployed `main` application until reviewed and merged.
+Trading Intelligence v1 was merged through [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36) on 2026-11-25. Merge commit: `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`.
 
-- Import chronological OHLCV CSV with explicit timestamp timezones, symbol and optional exchange/volume.
-- Scan the latest imported bar for 20-bar breakouts, moving-average reclaim, RSI bounce, bull-flag consolidation and opening-range breakouts.
-- Run a chronological long-only backtest with next-bar entries, estimated fees/slippage, conservative same-bar stop handling and drawdown statistics.
-- Run reproducible moving-block bootstrap scenarios over historical backtest trade returns, sequential fixed-rule walk-forward folds and entry-time trend/volatility regime summaries. These are return-sequence resamples, not simulated prices or forecasts.
-- Confirm historical opening-range and explicit-level entries from the first qualifying imported candle close, expire stale setups and calculate ATR/opening-range/percentage stops and target levels.
-- Plan position quantities against configurable risk and remaining daily-loss capacity.
-- Run a local/browser or private-account paper ledger, with sell-to-close only and explicit simulated fills. Real brokerage execution is not available.
-- Create user-supplied source notes, locally checked alerts and a deterministic research council. Background alert delivery and AI news retrieval are not claimed.
+### Available capabilities
+- Import chronological OHLCV CSV with explicit timezones and source provenance.
+- Scan 20-bar breakouts, moving-average reclaim, RSI oversold bounce, bull-flag consolidation and opening-range breakouts.
+- Confirm historical completed-bar entry conditions and calculate stop/target levels.
+- Run chronological long-only backtests with next-bar entries, estimated fees/slippage, gap-aware stops and conservative same-bar handling.
+- Evaluate fixed strategy rules on non-overlapping chronological walk-forward folds and group results by descriptive entry-time trend/volatility regimes.
+- Run reproducible moving-block bootstrap simulations over completed historical trade returns. These are return-sequence resamples, not synthetic price paths or forecasts.
+- Calculate position size and enforce deterministic paper-trading risk checks.
+- Use a browser-local simulated ledger with buy/sell-to-close flows, fees and slippage.
+- Save permitted aggregate strategy metrics, paper orders, alert rules and user-supplied research metadata to private cloud storage only when the required Neon migration is installed on an active isolated validation branch.
+- Review evidence and limitations through the deterministic Trading Scientist Council.
 
-The imported CSV and price bars remain in the browser. Explicit cloud saves store aggregated strategy metrics, paper-order ledger entries, alert rules and unverified source metadata—not the raw CSV. Private cloud paper storage requires migration `0004_trading_intelligence.sql` to be applied to the isolated Neon validation branch first. The production/default Neon branch must remain untouched until separately approved.
+### Current boundaries
+- Imported price history remains user-supplied and unverified unless independently validated. No approved live equity/intraday provider is connected.
+- Alerts evaluate imported data locally; no continuous background polling or push/email delivery is included.
+- The council is deterministic rule-based software, not a connected multi-agent LLM.
+- Paper fills are simulations. There is no broker adapter, live order API, margin, short selling or real exchange execution.
+- The current Time Machine bootstraps completed trade returns; historical intraday price-path simulation is a separate v2 roadmap item.
+- Neon migration `0004_trading_intelligence.sql` is prepared but not applied. The inspected DarkFinMo Neon validation branches are archived. Private cloud paper persistence is therefore not accepted for this release; browser-local paper trading remains the available path.
+- No Neon default/production migration has been applied.
 
-This feature deliberately does not enable unlicensed providers, scrape exchange pages, invent live prices, or execute real trades. All research and paper outputs retain source and simulation limitations.
+See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md).
 
 ## Deployment and verification
 
-Source of truth: private GitHub repository https://github.com/mixmasti12-create/darkfinmo, branch `main`. The Phase 1–11 merge commit is `23940e7c28c7d7408159f65f80cf7b952a642a4f`. GitHub Actions run [43060355622](https://github.com/mixmasti12-create/darkfinmo/actions/runs/43060355622) passed typecheck, tests, production build and built-server/API smoke checks on that exact commit.
+GitHub main contains Trading Intelligence v1 at merge commit `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`. The existing public preview service is `darkfinmo-preview` at https://darkfinmo-preview.onrender.com. It is currently configured to the old GitLab repository with automatic deploys disabled; it does not yet prove that the GitHub merge commit is deployed.
 
-### Render state observed 2026-11-11
+The controlled cutover target is **only** the existing `darkfinmo-preview` service, using `render-preview-react.yaml` and the private GitHub repository. Do not apply the root multi-service `render.yaml` to that service as well. Do not change `darkfinmo-react-validation`, `darkfinmo-isolated-validation`, or unrelated services. Preserve current environment values and secrets. Keep automatic deploys disabled until the first GitHub deployment has passed health and browser verification.
 
-- `darkfinmo-preview` — https://darkfinmo-preview.onrender.com; currently configured to the old GitLab repository and `feat/phase1-react-vite-nav-shell`; automatic deploys are off. Its latest recorded live source commit is `4c31f0d4ec83124c99c2919c501c95a2a006708d` (2026-11-08).
-- `darkfinmo-react-validation` — https://darkfinmo-react-validation.onrender.com; also points to the old GitLab repository and Phase 1 feature branch; automatic deploys are off. Its latest recorded live source commit is `af87339fbd06c1a20772ec49e3e243d4db77691c` (2026-11-08).
-- `darkfinmo-isolated-validation` — https://darkfinmo-isolated-validation.onrender.com; points to the old GitLab repository on `main`, but its build command is only `npm test` and its latest recorded live source commit is from 2026-10-17.
+A Render deploy is accepted only when the service reports status `live`, the deployed commit matches the intended GitHub main revision, `/api/health` reports the same revision, and the public page loads the built React application. A trigger acknowledgement or successful build alone is not proof of a live release.
 
-None of these recorded live deployments matches the current GitHub `main` merge commit. Treat these URLs as old previews/validation instances, not as the Phase 1–11 production release.
-
-### Prepared GitHub cutover configuration
-
-`render.yaml` is the canonical multi-service Blueprint for the preview and isolated validation services. `render-preview-react.yaml` is an alternative single-service Blueprint only for use when the preview is not managed by the root Blueprint. **Do not sync both Blueprints against the same Render service**; Render recommends managing each resource with at most one Blueprint. Both now specify the private GitHub repository, branch `main`, the full typecheck/test/build/built-server validation command, `/api/health` health checks, free Singapore instances, and automatic deploys disabled for the first cutover. The changes are prepared in a GitHub pull request; they do not change Render service settings by themselves.
-
-Before syncing this blueprint, Render must be authorized to clone the private GitHub repository. Review the exact Render plan and ensure it adopts the existing preview service rather than creating an unintended duplicate. Do not approve any plan that changes pricing, secrets, databases, or unrelated services. After an approved sync, deploy manually and verify that Render reports the exact GitHub `main` commit, the health response reports that same commit, and the built React assets and API smoke tests pass. Keep the previous validation service available as rollback until acceptance is complete.
-
-No Neon migrations, authentication activation, provider permission flags, model downloads, workers, real trades, or paper trades are enabled by this deployment configuration. Market-data rights and the real forecasting/authentication/persistence release gates remain separate work.
-
-FinPilot AI production remains attached to its own original GitHub repository and `main`; no DarkFinMo source is deployed to it.
-
+No Neon migration, market-data permission flag, live provider, worker or real brokerage execution is activated by the website deployment. FinPilot AI remains attached to its separate repository and service.
+ 
 ## Browser CSV import
 
 The One-Click Analysis page includes a local-first CSV workflow. `Validate & preview` parses locally and shows the first five rows before data is sent. `Analyze history` posts only the symbol and 20–200 timestamped positive numeric closes to `POST /api/v1/analysis/series`. It accepts a maximum 16 KiB file and requires exactly the columns `timestamp,close` (either order); timestamps must be real ISO 8601 date-times with an explicit timezone and strictly chronological. The sample CSV is illustrative only. The import is not saved, does not establish source authenticity, and does not create a future forecast. The parser uses a bounded format and renders values as text, not HTML. These controls align with OWASP general file-input principles; they are not a substitute for server-side validation or production security review. Reference: https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
