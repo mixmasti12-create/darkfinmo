@@ -120,8 +120,10 @@ Implemented in this slice:
 - Versioned instrument master with venue-scoped stable IDs, explicit metadata provenance and nullable tick/lot/quantity increments.
 - Reference exchange master for NSE/BSE cash equity and Nasdaq/NYSE/NYSE Arca core-equity sessions with source URLs and IANA timezones.
 - Weekday/regular-session window evaluator with IANA daylight-saving support.
-- API routes for filtered instrument reference data, exchange metadata and exchange-local session context.
-- Explicit safeguards: no current listing/provider verification implied, no holiday/special-session calendar claim, no fabricated prices, and no live-open inference.
+- Partial official holiday/early-close calendars for NSE 2026, Nasdaq 2026, and NYSE/NYSE Arca 2026–2027, with exact source metadata and explicit uncovered venue/year states.
+- A special-session date for NSE Muhurat 2026-11-08 is surfaced with unknown hours; it is not treated as a regular session.
+- API routes for filtered instrument reference data, exchange metadata, calendar coverage/date lookup and exchange-local session context.
+- Explicit safeguards: no current listing/provider verification implied, no calendar borrowing between venues, no fabricated prices, and no inference that a regular-hours match proves the market is open.
 
 See [Phase 1 implementation details](phase1-instrument-exchange-foundation.md).
 
@@ -129,10 +131,12 @@ See [Phase 1 implementation details](phase1-instrument-exchange-foundation.md).
 
 **Implemented adjustment treatment extension (PR #41, merged and live):** Manifest canonicalization v2 includes a user-declared corporate-action treatment in the SHA-256 input, defaulting to `unknown_unverified`. The control is available in the Trading Intelligence CSV import workspace. Explicit labels (`raw_unadjusted`, `split_adjusted`, `dividend_adjusted`, `split_and_dividend_adjusted`, `total_return_adjusted`, `provider_adjusted_unspecified`, `not_applicable`) are retained as `user_declared_unverified`; they do not transform bars or verify corporate-action treatment. See [manifest adjustment metadata](phase1-canonical-dataset-manifests.md#corporate-action-adjustment-declaration-manifest-contract-v2).
 
+See [partial official exchange calendar coverage](phase1-exchange-holiday-calendars.md).
+
 Still required before Phase 1 can be accepted:
 - Provider/exchange source ingestion and independently verified instrument reference data.
 - Canonical OHLCV contracts integrated with instrument IDs and data-quality provenance.
-- Holiday, early-close, special-session and ad-hoc closure calendars with source/version coverage.
+- Remaining official holiday calendars for BSE and uncovered years, verified special-session hours, ad-hoc closure notices, halts, suspensions and auction calendars with source/version coverage.
 - Corporate-action adjustment state and auditable adjustment provenance.
 - Fixture coverage for missing/duplicate/invalid bars, adjusted/unadjusted data, and session/calendar boundaries.
 
