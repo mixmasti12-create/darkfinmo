@@ -127,6 +127,8 @@ test("NSE additional January 15 circular overrides the original annual weekday s
   assert.equal(context.withinRegularSessionWindow, false);
   assert.match(context.holiday.name, /Municipal Corporation Election/);
   assert.equal(context.calendarSource.id, "nse-cmtr-71775-2026");
+  assert.equal(context.holiday.source.id, "nse-cmtr-72260-2026");
+  assert.equal(context.holiday.source.url, "https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf");
 });
 
 test("BSE 2026 equity calendar is venue-specific and includes its additional election closure", () => {
@@ -136,6 +138,9 @@ test("BSE 2026 equity calendar is venue-specific and includes its additional ele
   assert.equal(context.withinRegularSessionWindow, false);
   assert.match(context.holiday.name, /Municipal Corporation Elections/);
   assert.equal(context.calendarSource.id, "bse-notice-20251212-8-2026");
+  assert.equal(context.holiday.source.id, "bse-notice-20260112-8");
+  assert.equal(context.holiday.source.url, "https://bigul.co/pdf/20260112-8%201.pdf");
+  assert.equal(context.supplementalSources[0].id, "bse-notice-20260112-8");
   const christmas = getRegularSessionContext("BSE", "2026-12-25T04:00:00Z");
   assert.equal(christmas.status, "official_exchange_holiday");
   const muhurat = getRegularSessionContext("BSE", "2026-11-08T05:00:00Z");
