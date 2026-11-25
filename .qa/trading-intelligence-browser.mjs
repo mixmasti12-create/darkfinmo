@@ -8,10 +8,12 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 900 
 const page = await context.newPage();
 const pageErrors = [];
 const postRequests = [];
+const scriptRequests = new Set();
 
 page.on("pageerror", (error) => pageErrors.push(error.message));
 page.on("request", (request) => {
   if (request.method() === "POST") postRequests.push(request.url());
+  if (request.method() === "GET" && request.resourceType() === "script") scriptRequests.add(request.url());
 });
 
 function buildSyntheticOhlcvCsv(count = 180) {
@@ -38,9 +40,14 @@ function buildSyntheticOhlcvCsv(count = 180) {
 
 try {
   await page.goto(baseURL, { waitUntil: "networkidle" });
+  const initialScriptRequests = new Set(scriptRequests);
+  assert.ok(initialScriptRequests.size >= 1, "the initial application scripts should load");
+
   await page.getByRole("button", { name: "Trading Intelligence", exact: true }).click();
   await page.locator("#page-trading").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Trading Intelligence", exact: true }).waitFor();
+  const deferredScripts = [...scriptRequests].filter((url) => !initialScriptRequests.has(url));
+  assert.ok(deferredScripts.length >= 1, "Trading Intelligence should load a deferred script chunk only after its page is opened");
 
   await page.locator(".ti-file-button input[type=file]").setInputFiles({
     name: "synthetic-nse-ohlcv.csv",
