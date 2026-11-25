@@ -1,0 +1,77 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { webcrypto } from "node:crypto";
+import {
+  createMarketDatasetManifest,
+  MARKET_DATASET_CANONICALIZATION,
+  MARKET_DATASET_MANIFEST_SCHEMA_VERSION
+} from "./market-dataset.mjs";
+
+const bars = [
+  { symbol: "RELIANCE", exchange: "NSE", timestamp: "2026-01-02T09:15:00+05:30", open: 100, high: 103, low: 99, close: 102, volume: 1000 },
+  { symbol: "RELIANCE", exchange: "NSE", timestamp: "2026-01-02T09:20:00+05:30", open: 102, high: 104, low: 101, close: 103, volume: 1200 },
+  { symbol: "CUSTOM", exchange: "NSE", timestamp: "2026-01-02T09:15:00+05:30", open: 20, high: 21, low: 19, close: 20.5, volume: null }
+];
+
+test("creates a SHA-256 content hash over all normalized OHLCV rows", async () => {
+  const manifest = await createMarketDatasetManifest(bars, { crypto: webcrypto, interval: "5m" });
+  assert.equal(manifest.schemaVersion, MARKET_DATASET_MANIFEST_SCHEMA_VERSION);
+  assert.equal(manifest.canonicalization, MARKET_DATASET_CANONICALIZATION);
+  assert.match(manifest.contentHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(manifest.hashAlgorithm, "SHA-256");
+  assert.equal(manifest.rowCount, 3);
+  assert.equal(manifest.instrumentCount, 2);
+  assert.equal(manifest.firstTimestamp, "2026-01-02T03:45:00.000Z");
+  assert.equal(manifest.lastTimestamp, "2026-01-02T03:50:00.000Z");
+  assert.deepEqual(manifest.interval, { value: "5m", status: "user_declared_unverified" });
+  assert.equal(manifest.source.sourceVerified, false);
+  assert.equal(manifest.source.rightsStatus, "user_supplied_rights_unverified");
+  assert.equal(manifest.instruments.find((item) => item.symbol === "RELIANCE").instrumentId, "nse-equity:equity:reliance");
+  assert.equal(manifest.instruments.find((item) => item.symbol === "RELIANCE").mappingStatus, "reference_match_unverified");
+  assert.equal(manifest.instruments.find((item) => item.symbol === "CUSTOM").instrumentId, null);
+  assert.equal(manifest.instruments.find((item) => item.symbol === "CUSTOM").mappingStatus, "unresolved");
+  assert.equal(manifest.quality.duplicateBarCount, 0);
+});
+
+test("hash is deterministic across equivalent input offsets and row ordering", async () => {
+  const first = await createMarketDatasetManifest(bars, { crypto: webcrypto });
+  const reordered = [bars[2], { ...bars[1], timestamp: "2026-01-02T03:50:00Z" }, { ...bars[0], timestamp: "2026-01-02T03:45:00Z" }];
+  const second = await createMarketDatasetManifest(reordered, { crypto: webcrypto });
+  assert.equal(first.contentHash, second.contentHash);
+});
+
+test("hash changes when any OHLCV value changes or the declared interval changes", async () => {
+  const baseline = await createMarketDatasetManifest(bars, { crypto: webcrypto, interval: "5m" });
+  const changedClose = await createMarketDatasetManifest(
+    bars.map((bar, index) => index === 1 ? { ...bar, close: 103.25, high: 104.25 } : bar),
+    { crypto: webcrypto, interval: "5m" }
+  );
+  const changedInterval = await createMarketDatasetManifest(bars, { crypto: webcrypto, interval: "1d" });
+  assert.notEqual(baseline.contentHash, changedClose.contentHash);
+  assert.notEqual(baseline.contentHash, changedInterval.contentHash);
+});
+
+test("manifest does not expose raw rows or make a verified-source claim", async () => {
+  const manifest = await createMarketDatasetManifest(bars, { crypto: webcrypto });
+  assert.equal("rows" in manifest, false);
+  assert.equal("observations" in manifest, false);
+  assert.equal(manifest.source.verificationStatus, "user_supplied_unverified");
+  assert.equal(manifest.source.sourceVerified, false);
+  assert.ok(manifest.limitations.some((item) => /does not verify/i.test(item)));
+});
+
+test("validates input size, required OHLCV fields, timezones, OHLC and duplicate bars", async () => {
+  await assert.rejects(createMarketDatasetManifest([], { crypto: webcrypto }), { code: "invalid_dataset_size" });
+  await assert.rejects(createMarketDatasetManifest([{ ...bars[0], timestamp: "2026-01-02T09:15:00" }], { crypto: webcrypto }), { code: "invalid_dataset_timestamp" });
+  await assert.rejects(createMarketDatasetManifest([{ ...bars[0], high: 98 }], { crypto: webcrypto }), { code: "invalid_dataset_ohlc" });
+  await assert.rejects(createMarketDatasetManifest([{ ...bars[0], volume: -1 }], { crypto: webcrypto }), { code: "invalid_dataset_volume" });
+  await assert.rejects(createMarketDatasetManifest([bars[0], bars[0]], { crypto: webcrypto }), { code: "duplicate_dataset_bar" });
+});
+
+test("rejects non-chronological rows within an instrument rather than silently reordering them", async () => {
+  await assert.rejects(createMarketDatasetManifest([bars[1], bars[0]], { crypto: webcrypto }), { code: "invalid_dataset_chronology" });
+});
+
+test("never falls back to a weak summary hash if Web Crypto is unavailable", async () => {
+  await assert.rejects(createMarketDatasetManifest(bars, { crypto: null }), { code: "dataset_hash_unavailable" });
+});
