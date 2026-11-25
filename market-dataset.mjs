@@ -28,9 +28,22 @@ function normalizeExchange(value) {
 }
 
 function normalizeTimestamp(value) {
-  if (typeof value !== "string" || value.length > 80 ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) {
+  const match = typeof value === "string" && value.length <= 80
+    ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|([+-])(\d{2}):(\d{2}))$/i.exec(value)
+    : null;
+  if (!match) {
     throw invalid("invalid_dataset_timestamp", "Dataset timestamps must be ISO 8601 date-times with explicit timezones.");
+  }
+  const dateOnly = match[1] + "-" + match[2] + "-" + match[3];
+  const dateCheck = new Date(dateOnly + "T00:00:00.000Z");
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6] || 0);
+  const offsetHour = Number(match[10] || 0);
+  const offsetMinute = Number(match[11] || 0);
+  if (!Number.isFinite(dateCheck.getTime()) || dateCheck.toISOString().slice(0, 10) !== dateOnly ||
+      hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) {
+    throw invalid("invalid_dataset_timestamp", "A dataset timestamp is not a valid ISO 8601 date-time.");
   }
   const milliseconds = Date.parse(value);
   if (!Number.isFinite(milliseconds)) {
@@ -173,10 +186,12 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     groups.set(key, group);
   }
 
-  const instruments = [...groups.values()].map((group) => ({
+  const allInstrumentSummaries = [...groups.values()].map((group) => ({
     ...group,
     ...mapInstrumentReference(group.symbol, group.exchange)
   }));
+  const MAX_INSTRUMENT_SUMMARIES = 250;
+  const instruments = allInstrumentSummaries.slice(0, MAX_INSTRUMENT_SUMMARIES);
   const allTimes = canonicalRows.map((row) => row.timestamp).sort(compareText);
 
   return Object.freeze({
@@ -185,7 +200,9 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     hashAlgorithm: "SHA-256",
     contentHash: "sha256:" + hash,
     rowCount: canonicalRows.length,
-    instrumentCount: instruments.length,
+    instrumentCount: allInstrumentSummaries.length,
+    instrumentSummariesIncluded: instruments.length,
+    instrumentSummaryTruncated: allInstrumentSummaries.length > instruments.length,
     firstTimestamp: allTimes[0],
     lastTimestamp: allTimes[allTimes.length - 1],
     interval,
