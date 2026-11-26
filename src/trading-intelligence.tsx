@@ -41,7 +41,7 @@ import {
   type TradingAccountRecord,
   type TradingOrderRecord,
 } from "./trading-store";
-import { saveWorkspaceRecord } from "./workspace-store";
+import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from "./workspace-store";
 import { buildMultiHorizonDecision } from "./multi-horizon-decision.js";
 import "./trading-intelligence.css";
 
@@ -54,7 +54,8 @@ type DatasetAdjustmentTreatment =
   | "total_return_adjusted"
   | "provider_adjusted_unspecified"
   | "not_applicable";
-type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "decision" | "council";
+type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "decision" | "library" | "council";
+type SavedDecisionReport = WorkspaceRecord<ReturnType<typeof buildMultiHorizonDecision>>;
 type LocalAlert = {
   id: string;
   symbol: string;
@@ -152,6 +153,15 @@ function StatusTag({ children, tone = "neutral" }: { children: ReactNode; tone?:
   return <span className={"ti-tag ti-tag-" + tone}>{children}</span>;
 }
 
+function isDecisionResearchReport(value: unknown): value is ReturnType<typeof buildMultiHorizonDecision> {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return candidate.engine === "DarkFinMo multi-horizon decision research" &&
+    typeof candidate.modelVersion === "string" &&
+    (candidate.asOf === null || typeof candidate.asOf === "string") &&
+    Array.isArray(candidate.horizons);
+}
+
 export function TradingIntelligence() {
   const localInitial = loadLocalState();
   const [tab, setTab] = useState<TradingTab>("scanner");
@@ -219,6 +229,9 @@ export function TradingIntelligence() {
   const [decisionReport, setDecisionReport] =
     useState<ReturnType<typeof buildMultiHorizonDecision> | null>(null);
   const [decisionSaveStatus, setDecisionSaveStatus] = useState("");
+  const [savedDecisionReports, setSavedDecisionReports] = useState<SavedDecisionReport[]>([]);
+  const [libraryStatus, setLibraryStatus] = useState("Saved decision reports are private to your signed-in account.");
+  const [libraryBusy, setLibraryBusy] = useState(false);
 
   const selectedBars = useMemo(
     () => data ? data.bars.filter((bar) => bar.symbol === activeSymbol) : [],
@@ -795,6 +808,36 @@ export function TradingIntelligence() {
     }
   }
 
+  async function loadSavedDecisionReports() {
+    setLibraryBusy(true);
+    setLibraryStatus("");
+    try {
+      const records = await listWorkspaceRecords<unknown>("experiment", 50);
+      const matches: SavedDecisionReport[] = [];
+      for (const record of records) {
+        if (isDecisionResearchReport(record.payload)) {
+          matches.push({ ...record, payload: record.payload });
+        }
+      }
+      setSavedDecisionReports(matches);
+      setLibraryStatus(matches.length
+        ? "Loaded " + matches.length + " private decision report(s) for this account."
+        : "No saved decision reports were found in this account. Save one from the Decision Research tab first.");
+    } catch (caught) {
+      setSavedDecisionReports([]);
+      setLibraryStatus(caught instanceof Error ? caught.message : "Saved decision reports could not be loaded.");
+    } finally {
+      setLibraryBusy(false);
+    }
+  }
+
+  function openSavedDecisionReport(record: SavedDecisionReport) {
+    setDecisionReport(record.payload);
+    setDecisionSaveStatus("Opened saved report from " + dateLabel(record.created_at) + ".");
+    setTab("decision");
+    setError("");
+  }
+
   function runCouncil() {
     const next = buildTradingCouncil({
       bars: selectedBars,
@@ -814,6 +857,7 @@ export function TradingIntelligence() {
     { id: "paper", label: "Paper Trading" },
     { id: "research", label: "Research" },
     { id: "decision", label: "Decision Research" },
+    { id: "library", label: "Research Library" },
     { id: "council", label: "Scientist Council" },
   ];
 
@@ -1486,6 +1530,53 @@ export function TradingIntelligence() {
           )}
           <div className="ti-disclosure">
             <strong>Research-only:</strong> These are empirical historical frequencies and conditional return ranges, not guaranteed forecasts. Imported prices are not independently verified or live. A BUY or SELL view never places an order and cannot bypass the separate position-risk checks.
+          </div>
+        </div>
+      ) : null}
+
+
+      {tab === "library" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div>
+              <h2>Private research library</h2>
+              <p>Reopen decision reports that you explicitly saved to your account cloud workspace.</p>
+            </div>
+            <StatusTag tone="neutral">Account-scoped storage</StatusTag>
+          </div>
+          <div className="ti-actions">
+            <button className="btn primary" type="button" onClick={() => void loadSavedDecisionReports()} disabled={libraryBusy}>
+              {libraryBusy ? "Loading saved reports…" : "Load saved reports"}
+            </button>
+          </div>
+          <p className="ti-helper" role="status">{libraryStatus}</p>
+          {savedDecisionReports.length ? (
+            <div className="ti-table-wrap">
+              <table className="ti-table">
+                <thead>
+                  <tr><th>Saved report</th><th>Data cutoff</th><th>Saved at</th><th>Model status</th><th>Action</th></tr>
+                </thead>
+                <tbody>
+                  {savedDecisionReports.map((record) => (
+                    <tr key={record.id}>
+                      <td>{record.title}</td>
+                      <td>{dateLabel(record.payload.asOf)}</td>
+                      <td>{dateLabel(record.created_at)}</td>
+                      <td>{record.payload.status.replaceAll("_", " ")}</td>
+                      <td><button className="btn" type="button" onClick={() => openSavedDecisionReport(record)}>Open report</button></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="ti-empty">
+              <strong>No decision reports loaded.</strong>
+              <p>Load your private cloud records above. If account storage is not configured or the workspace migration is unavailable, the exact storage error will appear here.</p>
+            </div>
+          )}
+          <div className="ti-disclosure">
+            <strong>Privacy and scope:</strong> The library reads only experiment records visible to the currently signed-in account through database row-level security. Decision reports store compact derived metrics and timestamps, not the original CSV rows or a claim that the source is live. The production database migration remains separately approval-gated.
           </div>
         </div>
       ) : null}

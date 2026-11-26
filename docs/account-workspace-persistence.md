@@ -2,11 +2,12 @@
 
 ## Scope
 
-The account workspace adds explicit cloud saves for Data Studio datasets and ML Workbench experiment summaries, saved Research Desk source metadata, and an account-owned watchlist.
+The account workspace adds explicit cloud saves for Data Studio datasets and ML Workbench experiment summaries, Trading Intelligence decision research reports, saved Research Desk source metadata, and an account-owned watchlist.
 
 - Dataset saves include the parsed table values and analysis output. They happen only after the user presses **Save current dataset to account**.
 - A workspace record is limited to 800 KB in the browser and 1 MiB at the database constraint.
 - Experiment saves contain metrics, baseline comparisons, split/configuration metadata and aggregate diagnostics. They do not include raw CSV rows, per-row predictions or forecast interval prediction traces.
+- Trading Intelligence can save the compact multi-horizon decision report as an experiment record. The Private Research Library lists and reopens only records with the DarkFinMo decision-research engine marker; the saved report contains timestamps, horizon summaries, analogue counts and validation diagnostics, not the original OHLCV CSV.
 - Research Desk saves HTTPS source URL, title and compact Crossref metadata into the existing `research_evidence` table. Its database default and constraint keep the evidence status `user_supplied_unverified`.
 - Portfolio Studio can load, add and remove symbols in the existing `user_watchlist_items` table. The browser-local list remains separate, and no prices or orders are stored by this watchlist UI.
 - Signing out clears account-only records from the visible React panels without discarding the current browser-local dataset.
@@ -24,7 +25,7 @@ Migration 0003 creates `public.workspace_records` for dataset and experiment JSO
 
 Migration 0003 is applied only on the isolated DarkFinMo validation branch. Its schema, current-user default, foreign key and three owner-only RLS policies were inspected there. The expanded real Neon browser acceptance (GitHub Actions run [44524194415](https://github.com/mixmasti12-create/darkfinmo/actions/runs/44524194415)) saved and reopened a 60-row Data Studio dataset and an ML Workbench experiment summary, verified Account B received no records from Account A, and then verified Account A could read its own records again. The synthetic accounts were deleted and aggregate counts returned to baseline.
 
-The default Neon `main` branch has not received migration 0003, was not used for test writes and remains a separate, approval-gated production change.
+The default Neon `main` branch has not received migration 0003, was not used for test writes and remains a separate, approval-gated production change. The Research Library reuses this same owner-scoped table and does not apply or bypass any production migration.
 
 ## Runtime configuration
 
