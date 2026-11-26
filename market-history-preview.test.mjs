@@ -137,7 +137,7 @@ test("source registry describes the free dataset, delay and derived-only terms",
   assert.equal(sources.derivedWorksPermitted, true);
   assert.equal(sources.rightsStatus, "terms_permitted_derived_outputs");
   assert.match(sources.coverage, /OTC is excluded/);
-  assert.match(sources.coverage, /India\\/NSE\\/BSE coverage is not provided/);
+  assert.match(sources.coverage, /India\/NSE\/BSE coverage is not provided/);
   assert.match(sources.limitations.join(" "), /raw OHLCV bars/);
   assert.match(sources.terms, /docs\\/terms/);
 });
@@ -226,7 +226,7 @@ test("rejects invalid JSON and inconsistent OHLC values without returning a part
 });
 
 test("NDJSON samples are normalized without returning raw bars", async () => {
-  const ndjson = sampleBars().map((bar) => JSON.stringify(bar)).join("\\n");
+  const ndjson = sampleBars().map((bar) => JSON.stringify(bar)).join("\n");
   const service = createMarketHistoryPreviewService({
     enabled: true,
     now: () => NOW,
