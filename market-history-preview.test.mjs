@@ -215,7 +215,7 @@ test("accepts a valid recent daily bar and reports its actual age instead of inv
   });
   const result = await service.getSummary("AAPL");
   assert.equal(result.status, "available");
-  assert.equal(result.sample.freshnessStatus, "recent");
+  assert.equal(result.sample.freshnessStatus, "fresh");
   assert.ok(result.sample.latestBarAgeHours < 48);
   assert.equal("sourceDelay" in result, false);
   assert.equal(result.rawBarsReturnedToClient, false);
@@ -223,7 +223,7 @@ test("accepts a valid recent daily bar and reports its actual age instead of inv
 });
 
 
-test("marks history older than seven days as stale rather than recent", async () => {
+test("marks history older than seven days as stale rather than fresh", async () => {
   const stale = sampleBars().map((bar, index) => ({ ...bar, timestamp: "2026-11-" + String(1 + index).padStart(2, "0") + "T14:30:00.000Z" }));
   const service = createTestService({
     enabled: true,
