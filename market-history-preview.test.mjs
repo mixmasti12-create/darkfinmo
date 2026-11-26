@@ -139,9 +139,10 @@ test("source registry describes the free dataset, delay and derived-only terms",
   assert.equal(sources.rawRedistributionAllowed, false);
   assert.equal(sources.derivedWorksPermitted, true);
   assert.equal(sources.rightsStatus, "terms_permitted_derived_outputs");
-  assert.match(sources.coverage, /OTC is excluded/);
+  assert.match(sources.coverage, /individual ticker/);
   assert.match(sources.coverage, /India\/NSE\/BSE coverage is not provided/);
   assert.match(sources.limitations.join(" "), /raw OHLCV bars/);
+  assert.match(sources.limitations.join(" "), /not split- or dividend-adjusted/);
   assert.match(sources.limitations.join(" "), /one request per IP address every 30 seconds/);
   assert.match(sources.limitations.join(" "), /do not horizontally scale/);
   assert.match(sources.terms, /docs\\/terms/);
