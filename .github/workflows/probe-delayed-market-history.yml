@@ -1,0 +1,25 @@
+name: Probe delayed Market History provider
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Verify keyless US daily sample and 48-hour delay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Check probe script syntax
+        run: node --check scripts/probe-market-history-provider.mjs
+      - name: Request one no-key daily sample
+        run: node scripts/probe-market-history-provider.mjs
