@@ -135,7 +135,7 @@ function normalizedProbabilities(bucket) {
 function evaluateHorizon(bars, regimes, horizon, options) {
   const costPct = options.transactionCostBps / 100;
   const records = new Map();
-  for (let origin = 70; origin + horizon < bars.length; origin += 1) {
+  for (let origin = 70; origin + horizon < bars.length; origin += horizon) {
     const regime = regimes[origin]?.regime;
     if (!regime || regime === "insufficient_history") continue;
     const returnPct = (bars[origin + horizon].close / bars[origin].close - 1) * 100;
@@ -162,10 +162,13 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     ? null : summarize(currentBucket, costPct);
 
   // The first validation prediction is made only after a fixed initial training history.
-  const validationStart = Math.max(
+  const requestedValidationStart = Math.max(
     70 + horizon + options.minAnalogueSamples,
     Math.floor(bars.length * options.validationFraction),
   );
+  // Align training and validation origins to the same horizon stride. This makes
+  // the forward-return windows non-overlapping in both datasets, not just OOS.
+  const validationStart = 70 + Math.ceil((requestedValidationStart - 70) / horizon) * horizon;
   const validationEnd = bars.length - horizon - 1;
   const trainingAll = newBucket();
   const trainingByRegime = new Map();
@@ -341,9 +344,9 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
   const generatedAt = new Date().toISOString();
   const limitations = [
     "Research candidate from historical regime analogues; not a production forecast or investment recommendation.",
-    "Validation origins are spaced by the requested horizon. Scored forward-return windows do not overlap, but serial dependence means they are not guaranteed to be statistically independent.",
+    "Both training and validation origins are spaced by the requested horizon. Their scored forward-return windows do not overlap, but serial dependence means they are not guaranteed to be statistically independent.",
     "Every scored validation prediction uses only training outcomes whose target bar had fully closed by that prediction origin.",
-    "At least 20 settled training outcomes and 20 non-overlapping validation outcomes are required separately for UP, DOWN and HOLD; the minimum cannot be lowered by caller options.",
+    "At least 20 non-overlapping, fully settled training outcomes and 20 non-overlapping validation outcomes are required separately for UP, DOWN and HOLD; the minimum cannot be lowered by caller options.",
     "The regime-analogue candidate must beat both uniform-probability and rolling-prior baselines on both multiclass Brier score and log loss before a directional stance is eligible.",
     "Class-level calibration gaps are descriptive diagnostics. Proper scoring rules jointly reflect calibration, discrimination and outcome uncertainty; no score alone certifies calibration.",
     "Input OHLCV source, exchange identity, completeness, corporate actions and data-use rights are not independently verified.",
