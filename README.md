@@ -114,7 +114,7 @@ See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the 
 ### Phase 1 instrument, exchange, dataset and corporate-action foundation
 
 - `GET /api/v1/instruments?q=&market=&exchange=&assetClass=` returns stable venue-aware IDs and explicit metadata verification status.
-- `GET /api/v1/exchanges` returns exchange metadata and per-venue/year holiday calendar coverage with source, checked date and date counts.
+- `GET /api/v1/exchanges` returns exchange metadata and per-venue/year holiday calendar coverage with source, checked date and date counts. NYSE Arca also exposes its published 23/5 session schedule effective 2026-12-06 as reference metadata; the session evaluator remains core-only and does not calculate extended-session availability or order eligibility.
 - `GET /api/v1/exchanges/calendar?exchange=&date=` returns the published holiday, early-close or special-session entry for a requested date.
 - `GET /api/v1/exchanges/session?exchange=&timestamp=` evaluates exchange-local regular-session windows using IANA timezones and applies explicit holiday, early-close and timed special-session records. Special Sunday windows remain separate from regular weekdays and `tradingDayConfirmed` remains false.
 - `GET /api/v1/exchange-segments` returns configured market-segment calendar coverage.
