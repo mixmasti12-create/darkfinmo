@@ -410,7 +410,7 @@ export function createDarkFinmoServer(options = {}) {
               error: error.code,
               message: String(error.message || 'Free historical summary is unavailable.').slice(0, 220),
               provider: 'GetMarketHistory',
-              dataMode: 'delayed_historical_daily_derived_summary',
+              dataMode: 'historical_daily_derived_summary',
               rawSeriesIncluded: false,
               rawBarsReturnedToClient: false,
               forecastGenerated: false,
