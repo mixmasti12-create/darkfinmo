@@ -110,3 +110,31 @@ test("retains observation range separately from retrieval and validation time", 
   assert.equal(record.timestamps.observedFrom, "2026-10-15T03:30:00.000Z");
   assert.equal(record.timestamps.observedThrough, "2026-10-17T11:30:00.000Z");
 });
+
+
+test("supports delayed daily-bar provenance and terms-permitted derived outputs", () => {
+  const record = createMarketRecord({
+    ...base,
+    assetClass: "equity",
+    exchange: "US consolidated tape",
+    currency: "USD",
+    interval: "1d",
+    providerId: "getmarkethistory-stocks-us",
+    providerName: "GetMarketHistory · US consolidated tape",
+    sourceTime: "2026-11-24T00:00:00Z",
+    sourceTimeType: "bar_open_timestamp",
+    retrievedAt: "2026-11-26T12:00:00Z",
+    checkedAt: "2026-11-26T12:00:01Z",
+    observedFrom: "2026-11-10",
+    observedThrough: "2026-11-24",
+    freshnessStatus: "delayed",
+    ageSeconds: 216000,
+    ageDays: 2.5,
+    rightsStatus: "terms_permitted_derived_outputs",
+    sourceVerified: true,
+    qualityFlags: ["raw_bars_not_disclosed", "provider_minimum_delay_48h"]
+  });
+  assert.equal(record.timestamps.sourceTimeType, "bar_open_timestamp");
+  assert.equal(record.freshness.status, "delayed");
+  assert.equal(record.source.rightsStatus, "terms_permitted_derived_outputs");
+});
