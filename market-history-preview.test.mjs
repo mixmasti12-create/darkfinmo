@@ -167,7 +167,7 @@ test("source registry describes the free dataset, rate limits and derived-only t
   assert.equal(sources.rightsStatus, "terms_permitted_derived_outputs");
   assert.match(sources.coverage, /individual ticker/);
   assert.match(sources.coverage, /OTC is excluded/);
-  assert.match(sources.coverage, /India\/NSE\/BSE coverage is not provided/);
+  assert.ok(sources.coverage.includes("India/NSE/BSE datasets are not used"));
   assert.match(sources.limitations.join(" "), /raw OHLCV bars/);
   assert.match(sources.limitations.join(" "), /not split- or dividend-adjusted/);
   assert.match(sources.limitations.join(" "), /one request per IP address every 30 seconds/);
