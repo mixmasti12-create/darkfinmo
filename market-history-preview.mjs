@@ -271,7 +271,6 @@ export function createMarketHistoryPreviewService(options = {}) {
         "Only derived statistics are returned. Raw OHLCV bars, individual closes and volume are not republished.",
         "Provider bars are raw/as-traded, not split- or dividend-adjusted; corporate-action discontinuities may affect derived returns and drawdown.",
         "The provider response is schema-checked but not independently cross-checked against a second data provider.",
-        "The provider response is schema-checked but not independently cross-checked against a second data provider.",
         "Provider terms permit derived works that do not allow recipients to reconstruct the raw bars in bulk; raw data redistribution is prohibited.",
         "Provider availability and freshness can change without notice; there is no service-level agreement.",
         "No forecast or buy/sell decision is generated."
