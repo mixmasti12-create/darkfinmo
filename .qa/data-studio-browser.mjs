@@ -99,8 +99,8 @@ try {
   await page.getByText("+2.50%", { exact: true }).waitFor();
   assert.equal(await page.getByText("No live quote", { exact: true }).count(), 0, "the workspace must not label historical data as a live quote");
   assert.equal(await page.getByRole("link", { name: "Provider terms" }).getAttribute("href"), "https://getmarkethistory.com/docs/terms");
-  await page.getByRole("button", { name: "Open Data Studio", exact: true }).click();
-  await page.locator("#page-data-studio").waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Open Trading Intelligence", exact: true }).click();
+  await page.locator("#page-trading").waitFor({ state: "visible" });
 
   await page.getByRole("button", { name: "Data Studio" }).click();
   await page.locator("#page-data-studio").waitFor({ state: "visible" });

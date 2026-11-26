@@ -786,3 +786,61 @@
 .ti-entry-result span {
   overflow-wrap: anywhere;
 }
+
+.ti-source-declaration {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+}
+.ti-source-declaration h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+.ti-source-declaration p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.ti-source-declaration-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.ti-source-declaration-grid label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+.ti-source-declaration-grid input,
+.ti-source-declaration-grid select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+.ti-source-declaration > small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.ti-source-declaration > small strong {
+  color: var(--warning, #c99c43);
+}
+@media(max-width:600px) {
+  .ti-source-declaration-grid { grid-template-columns: 1fr; }
+}

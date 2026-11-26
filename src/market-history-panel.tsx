@@ -144,7 +144,7 @@ export function MarketHistoryPanel() {
       return;
     }
     if (source?.enabled !== true) {
-      setError("The historical provider is not enabled here. Use your own timestamped CSV in Data Studio instead.");
+      setError("The historical provider is not enabled here. Import a permitted timestamped OHLCV CSV in Trading Intelligence instead.");
       return;
     }
     setBusy(true);
@@ -276,8 +276,8 @@ export function MarketHistoryPanel() {
         <div><strong>Data boundary:</strong> The provider supplies historical daily data, not streaming or intraday prices. Its guide describes publication at least 48 hours after a session, but its terms do not guarantee latency; use the actual timestamp and age shown in each result. Bars are not split/dividend adjusted. No buy/sell probability, target, expected profit, trade recommendation or forecast is produced.</div>
       </section>
       <section className="mh-next card">
-        <div><h2>Research your own exchange data</h2><p className="tiny muted">For NSE/BSE, crypto, intraday or other markets, import a timestamped CSV into Data Studio or Trading Intelligence. The source and adjustment declaration remain yours to verify.</p></div>
-        <button className="btn" type="button" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "data-studio" }))}>Open Data Studio</button>
+        <div><h2>Research your own exchange data</h2><p className="tiny muted">For NSE/BSE, crypto, intraday or other markets, import a permitted timestamped OHLCV CSV into Trading Intelligence. The source, agreement reference and usage-rights declaration are recorded but never independently verified.</p></div>
+        <button className="btn" type="button" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "trading" }))}>Open Trading Intelligence</button>
       </section>
     </div>
   );

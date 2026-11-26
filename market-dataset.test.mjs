@@ -131,7 +131,7 @@ test("manifest hashes corporate-action event provenance and formula metadata", a
     adjustmentTreatment: applied.adjustmentTreatment,
     adjustmentEvents: applied.events
   });
-  assert.equal(first.schemaVersion, 3);
+  assert.equal(first.schemaVersion, MARKET_DATASET_MANIFEST_SCHEMA_VERSION);
   assert.equal(first.adjustmentEvents.length, 1);
   assert.equal(first.adjustmentEvents[0].sourceStatus, "user_supplied_unverified");
   assert.equal(first.adjustmentEvents[0].source.reference, "Filing page 12");
@@ -144,6 +144,93 @@ test("manifest hashes corporate-action event provenance and formula metadata", a
     adjustmentEvents: [{ ...applied.events[0], source: { ...applied.events[0].source, reference: "Filing page 13" } }]
   });
   assert.notEqual(first.contentHash, differentSource.contentHash);
+});
+
+
+test("hash includes user-declared source and rights provenance without verifying either", async () => {
+  const base = await createMarketDatasetManifest(bars, { crypto: webcrypto });
+  const declared = await createMarketDatasetManifest(bars, {
+    crypto: webcrypto,
+    sourceDeclaration: {
+      name: "Example exchange data export",
+      reference: "https://data.example.test/export/RELIANCE",
+      rightsClaim: "internal_research_declared",
+      rightsEvidenceReference: "Agreement reference RF-2026-01"
+    }
+  });
+  const changedSource = await createMarketDatasetManifest(bars, {
+    crypto: webcrypto,
+    sourceDeclaration: {
+      name: "Different provider",
+      reference: "https://data.example.test/export/RELIANCE",
+      rightsClaim: "internal_research_declared",
+      rightsEvidenceReference: "Agreement reference RF-2026-01"
+    }
+  });
+  const changedRightsClaim = await createMarketDatasetManifest(bars, {
+    crypto: webcrypto,
+    sourceDeclaration: {
+      name: "Example exchange data export",
+      reference: "https://data.example.test/export/RELIANCE",
+      rightsClaim: "derived_outputs_declared",
+      rightsEvidenceReference: "Agreement reference RF-2026-01"
+    }
+  });
+  assert.notEqual(base.contentHash, declared.contentHash);
+  assert.notEqual(declared.contentHash, changedSource.contentHash);
+  assert.notEqual(declared.contentHash, changedRightsClaim.contentHash);
+  assert.equal(declared.source.declaration.name, "Example exchange data export");
+  assert.equal(declared.source.declaration.rightsClaim, "internal_research_declared");
+  assert.equal(declared.source.declaration.declarationStatus, "user_declared_unverified");
+  assert.equal(declared.source.declaration.rightsStatus, "user_supplied_rights_unverified");
+  assert.equal(declared.source.sourceVerified, false);
+  assert.equal(declared.source.rightsStatus, "user_supplied_rights_unverified");
+  assert.ok(declared.limitations.some((item) => /user declarations only/i.test(item)));
+});
+
+test("public display and redistribution claims require an evidence reference but remain unverified", async () => {
+  await assert.rejects(
+    createMarketDatasetManifest(bars, {
+      crypto: webcrypto,
+      sourceDeclaration: { name: "Provider", rightsClaim: "public_display_permission_claimed" }
+    }),
+    { code: "dataset_public_rights_evidence_required" }
+  );
+  const manifest = await createMarketDatasetManifest(bars, {
+    crypto: webcrypto,
+    sourceDeclaration: {
+      name: "Provider",
+      rightsClaim: "public_redistribution_permission_claimed",
+      rightsEvidenceReference: "Written agreement section 4.2"
+    }
+  });
+  assert.equal(manifest.source.declaration.rightsClaim, "public_redistribution_permission_claimed");
+  assert.equal(manifest.source.declaration.rightsStatus, "user_supplied_rights_unverified");
+  assert.equal(manifest.source.sourceVerified, false);
+});
+
+test("rejects unsafe or unsupported source-declaration values", async () => {
+  await assert.rejects(
+    createMarketDatasetManifest(bars, {
+      crypto: webcrypto,
+      sourceDeclaration: { name: "Provider", reference: "http://insecure.example.test" }
+    }),
+    { code: "invalid_dataset_source_reference" }
+  );
+  await assert.rejects(
+    createMarketDatasetManifest(bars, {
+      crypto: webcrypto,
+      sourceDeclaration: { name: "Provider", rightsClaim: "licensed_and_verified" }
+    }),
+    { code: "invalid_dataset_source_rights_claim" }
+  );
+  await assert.rejects(
+    createMarketDatasetManifest(bars, {
+      crypto: webcrypto,
+      sourceDeclaration: { name: " ".repeat(4) }
+    }),
+    { code: "invalid_dataset_source_name" }
+  );
 });
 
 test("manifest rejects adjustment events that claim verification or inconsistent factors", async () => {

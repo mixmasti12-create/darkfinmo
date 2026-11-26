@@ -1,3 +1,19 @@
+export type DatasetRightsClaim =
+  | "unknown_unverified"
+  | "personal_noncommercial_declared"
+  | "internal_research_declared"
+  | "derived_outputs_declared"
+  | "public_display_permission_claimed"
+  | "public_redistribution_permission_claimed";
+export interface DatasetSourceDeclaration {
+  name: string;
+  reference: string | null;
+  rightsClaim: DatasetRightsClaim;
+  rightsEvidenceReference: string | null;
+  declarationStatus: "not_declared" | "user_declared_unverified";
+  rightsStatus: "user_supplied_rights_unverified";
+  sourceVerified: false;
+}
 export type DatasetAdjustmentTreatment =
   | "unknown_unverified"
   | "raw_unadjusted"
@@ -51,6 +67,7 @@ export interface MarketDatasetManifest {
     verificationStatus: "user_supplied_unverified";
     sourceVerified: false;
     rightsStatus: "user_supplied_rights_unverified";
+    declaration: DatasetSourceDeclaration;
   };
   quality: {
     ohlcValidation: "passed";
@@ -70,6 +87,7 @@ export interface DatasetCryptoProvider {
 export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION: number;
 export const MARKET_DATASET_CANONICALIZATION: string;
 export const MARKET_DATASET_ADJUSTMENT_TREATMENTS: readonly DatasetAdjustmentTreatment[];
+export const MARKET_DATASET_SOURCE_RIGHTS_CLAIMS: readonly DatasetRightsClaim[];
 export const MAX_DATASET_ROWS: number;
 export interface DatasetAdjustmentEvent {
   eventId: string;
@@ -92,5 +110,5 @@ export interface DatasetAdjustmentEvent {
 }
 export function createMarketDatasetManifest(
   bars: readonly DatasetOhlcvBar[],
-  options?: { interval?: string | null; adjustmentTreatment?: DatasetAdjustmentTreatment; adjustmentEvents?: readonly DatasetAdjustmentEvent[]; crypto?: DatasetCryptoProvider | null }
+  options?: { interval?: string | null; adjustmentTreatment?: DatasetAdjustmentTreatment; adjustmentEvents?: readonly DatasetAdjustmentEvent[]; sourceDeclaration?: Partial<Pick<DatasetSourceDeclaration, "name" | "reference" | "rightsClaim" | "rightsEvidenceReference">>; crypto?: DatasetCryptoProvider | null }
 ): Promise<MarketDatasetManifest>;
