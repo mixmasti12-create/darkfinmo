@@ -1,3 +1,5 @@
+import type { MarketDatasetManifest } from "../market-dataset.mjs";
+
 export type ResearchStance = "BUY" | "HOLD" | "SELL" | "ABSTAIN";
 export type HorizonValidationStatus =
   | "insufficient_history"
@@ -36,6 +38,7 @@ export interface MultiHorizonDecisionOptions {
   transactionCostBps?: number;
   validationFraction?: number;
   directionThreshold?: number;
+  datasetManifest?: MarketDatasetManifest;
 }
 export interface MultiHorizonHorizonResult {
   horizonBars: number;
@@ -79,6 +82,7 @@ export interface MultiHorizonDecisionReport {
   modelVersion: string;
   status: "insufficient_history" | "insufficient_evidence" | "no_benchmark_edge" | "research_candidate_has_benchmark_edge";
   sourceStatus: string;
+  datasetManifest: MarketDatasetManifest | null;
   asOf: string | null;
   generatedAt: string;
   horizons: MultiHorizonHorizonResult[];
