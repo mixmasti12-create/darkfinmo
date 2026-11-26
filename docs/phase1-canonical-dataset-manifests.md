@@ -1,7 +1,7 @@
 # Phase 1 — canonical OHLCV dataset manifests
 
 **Implementation slice:** 2026-11-25  
-**Status:** Manifest schema v3 and the user-supplied corporate-action transformation slice are implemented on a feature branch; PR merge and preview deployment are pending. Earlier schema-v1/v2 saved manifests remain versioned historical records.  
+**Status:** Manifest schema v3 and user-supplied corporate-action transformations are merged and live on the preview in PR #45. Earlier schema-v1/v2 saved manifests remain versioned historical records.  
 **Module:** `market-dataset.mjs`  
 **Contract version:** 3 (`darkfinmo-ohlcv-canonical-v3` includes user-supplied corporate-action event declarations and applied-event audit metadata)
 
