@@ -268,6 +268,9 @@ assert.ok(historyPreviewSource.includes("MIN_SOURCE_DELAY_HOURS = 48"), "Histori
 assert.ok(historyPreviewSource.includes("terms_permitted_derived_outputs"), "Historical adapter records the documented derived-output licence status");
 assert.ok(historyPreviewSource.includes("rawBarsReturnedToClient: false"), "Historical adapter never returns raw provider bars");
 assert.ok(historyPreviewSource.includes("provider_delay_contract_violation"), "Historical adapter fails closed if the source returns data newer than its terms permit");
+assert.ok(historyPreviewSource.includes("MIN_PROVIDER_REQUEST_INTERVAL_MS = 30_000"), "Historical adapter enforces the provider's per-IP 30-second request interval");
+assert.ok(historyPreviewSource.includes("sourceVerified: false"), "Historical provider rows are not claimed to be independently verified");
+assert.ok(historyPreviewSource.includes("not_independently_cross_checked"), "Historical provenance explicitly discloses the absence of an independent second source");
 assert.ok(html.includes("rawSeriesIncluded") && html.includes("forecastGenerated"), "Historical summary verifies the no-raw-series and no-forecast contract");
 assert.ok(marketHistorySource.includes("DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED") && marketHistorySource.includes("disabled_by_deployment_config"), "Free historical provider requires explicit deployment opt-in");
 assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
