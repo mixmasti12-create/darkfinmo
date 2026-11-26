@@ -61,7 +61,9 @@ test("parses daily OHLCV, provenance, freshness, and abstains from forecasting",
   assert.equal(result.provenance.timestamps.sourceTime, result.latestBarDate);
   assert.equal(result.provenance.timestamps.sourceTimeType, "daily_bar_date");
   assert.equal(result.provenance.instrument.currency, null);
-  assert.equal(result.provenance.source.rightsStatus, "license_reviewed");
+  assert.equal(result.provenance.source.rightsStatus, "operator_declared_permission");
+  assert.equal(service.getSources().displayRightsVerified, false);
+  assert.equal(service.getSources().operatorDeclarationPresent, true);
   assert.equal(result.checkedAt, new Date(NOW).toISOString());
   assert.equal(Date.parse(result.retrievedAt) <= Date.parse(result.checkedAt), true);
   assert.equal(result.observationCount, 2);
