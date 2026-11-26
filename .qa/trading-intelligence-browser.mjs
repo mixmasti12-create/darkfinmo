@@ -132,6 +132,11 @@ try {
   assert.match(await page.locator(".ti-council-status").innerText(), /Last imported bar:/, "decision research should expose the source cutoff timestamp");
   assert.ok(await page.getByRole("button", { name: "Export report", exact: true }).isEnabled(), "the computed decision research should be exportable");
 
+  await page.locator(".ti-tabs").getByRole("button", { name: "Research Library", exact: true }).click();
+  await page.getByRole("button", { name: "Load saved reports", exact: true }).click();
+  await page.getByText("Account storage is not configured on this deployment.", { exact: true }).waitFor({ timeout: 10000 });
+  assert.equal(await page.locator(".ti-panel .ti-table tbody tr").count(), 0, "the cloud library must not invent or expose saved records when account storage is unavailable");
+
   await page.getByRole("button", { name: "Planner & Risk", exact: true }).click();
   await page.getByRole("heading", { name: "Completed-bar entry confirmation", exact: true }).waitFor();
   await page.getByLabel("Entry setup").selectOption("level");
