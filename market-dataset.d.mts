@@ -42,6 +42,7 @@ export interface MarketDatasetManifest {
     treatment: DatasetAdjustmentTreatment;
     declarationStatus: "not_declared" | "user_declared_unverified";
   };
+  adjustmentEvents: DatasetAdjustmentEvent[];
   instruments: DatasetManifestInstrument[];
   instrumentSummariesIncluded: number;
   instrumentSummaryTruncated: boolean;
