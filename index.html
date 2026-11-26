@@ -264,7 +264,7 @@ body.light .footer{color:#40515b!important}
     <div><h2>Free historical daily research summary</h2><p class="tiny muted">GetMarketHistory · no API key · US-listed stocks and ETFs · derived metrics only</p></div>
     <span class="badge amber" id="historySummaryStatus">Not checked</span>
   </div>
-  <p class="tiny muted">This is historical daily data, not a live quote. The provider does not promise a fixed publication delay; the result shows the actual latest-bar timestamp and age. DarkFinMo returns derived summary statistics only and never republishes raw price bars. This route does not cover Indian NSE/BSE instruments or OTC securities.</p>
+  <p class="tiny muted">This is historical daily data, not a live quote. The provider does not promise a fixed publication delay; the result shows the actual latest-bar timestamp and age. DarkFinMo returns derived summary statistics only and never republishes raw price bars. This route does not use Indian NSE/BSE datasets. Whether a specific US ticker is present must be confirmed by the provider response; no listing-status inference is made.</p>
   <form id="historySummaryForm" class="formrow" style="align-items:end;margin-top:12px">
     <div class="field" style="max-width:230px">
       <label for="historySummarySymbol">US stock / ETF ticker</label>
@@ -1020,7 +1020,7 @@ async function loadFreeHistorySummary(){
     const note=document.createElement("p");
     note.className="history-summary-meta";
     note.style.marginTop="10px";
-    note.textContent="Derived research statistics only; raw candles, exact prices and volume are not returned. Not a live quote, price path, investment recommendation, broker price, or forecast. "+String(result.disclaimer||"");
+    note.textContent="Derived research statistics only; raw candles, exact prices and volume are not returned. Provider bars are raw/as-traded and are not split- or dividend-adjusted. Not a live quote, price path, investment recommendation, broker price, or forecast. "+String(result.disclaimer||"");
     output.appendChild(note);
   }catch{
     badge.textContent="Unavailable";
