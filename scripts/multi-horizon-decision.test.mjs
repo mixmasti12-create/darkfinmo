@@ -161,6 +161,35 @@ test("as-of replay is unchanged by bars after the requested decision timestamp",
   );
 });
 
+test("decision reports retain the canonical dataset hash without accepting verified or raw-row claims", () => {
+  const bars = makeBars(240);
+  const manifest = {
+    schemaVersion: 4,
+    canonicalization: "darkfinmo-ohlcv-canonical-v4",
+    contentHash: "sha256:" + "a".repeat(64),
+    source: {
+      sourceVerified: false,
+      rightsStatus: "user_supplied_rights_unverified",
+    },
+  };
+  const report = buildMultiHorizonDecision(bars, {
+    horizons: [5],
+    minAnalogueSamples: 1,
+    minValidationPredictions: 1,
+    datasetManifest: manifest,
+  });
+  assert.equal(report.datasetManifest.contentHash, manifest.contentHash);
+  assert.equal(report.datasetManifest.source.sourceVerified, false);
+  assert.throws(() => buildMultiHorizonDecision(bars, {
+    horizons: [5],
+    datasetManifest: { ...manifest, source: { ...manifest.source, sourceVerified: true } },
+  }), /canonical dataset manifest summary/i);
+  assert.throws(() => buildMultiHorizonDecision(bars, {
+    horizons: [5],
+    datasetManifest: { ...manifest, rows: bars },
+  }), /raw market rows/i);
+});
+
 test("invalid prices, timestamps and options are rejected", () => {
   const bars = makeBars(200);
   const badPrice = bars.map((bar) => ({ ...bar }));
