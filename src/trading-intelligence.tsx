@@ -1554,7 +1554,7 @@ export function TradingIntelligence() {
           <div className="ti-section-head">
             <div>
               <h2>Multi-horizon decision research</h2>
-              <p>Compare 1-, 5- and 20-bar historical regime analogues. Training and validation windows do not overlap; every UP, DOWN and HOLD class needs at least 20 settled outcomes before a directional stance is eligible.</p>
+              <p>Compare 1-, 5- and 20-bar historical regime analogues. Training and validation windows do not overlap; each UP, DOWN and HOLD class requires at least 20 settled training and out-of-sample outcomes before a directional stance is eligible.</p>
             </div>
             <StatusTag tone="warn">Research candidate · imported data</StatusTag>
           </div>
