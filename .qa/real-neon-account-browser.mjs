@@ -427,6 +427,7 @@ async function runBrowserTest() {
   assert.equal(await page.locator(".accountSignedIn").count(), 0, "The account panel must not restore a session after browser credentials are cleared.");
   const remainingCookieCount = (await context.cookies()).length;
   assert.equal(remainingCookieCount, 0, "The disposable browser must have no remaining Auth cookies after credentials are cleared.");
+  await ensurePortfolio(page);
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
   await page.getByText("Sign in to save or load private account data.", { exact: true }).waitFor({ timeout: 20_000 });
   console.log("SESSION_LOSS_RECHECK=" + JSON.stringify({
