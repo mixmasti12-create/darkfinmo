@@ -61,7 +61,9 @@ test("parses daily OHLCV, provenance, freshness, and abstains from forecasting",
   assert.equal(result.provenance.timestamps.sourceTime, result.latestBarDate);
   assert.equal(result.provenance.timestamps.sourceTimeType, "daily_bar_date");
   assert.equal(result.provenance.instrument.currency, null);
-  assert.equal(result.provenance.source.rightsStatus, "license_reviewed");
+  assert.equal(result.provenance.source.rightsStatus, "operator_declared_permission");
+  assert.equal(service.getSources().displayRightsVerified, false);
+  assert.equal(service.getSources().operatorDeclarationPresent, true);
   assert.equal(result.checkedAt, new Date(NOW).toISOString());
   assert.equal(Date.parse(result.retrievedAt) <= Date.parse(result.checkedAt), true);
   assert.equal(result.observationCount, 2);
@@ -145,6 +147,7 @@ test("source registry discloses daily-only mode and data licensing limits", () =
   assert.equal(sources.status, "api_key_required");
   assert.equal(sources.displayEnabled, false);
   assert.equal(sources.displayRightsVerified, false);
+  assert.equal(sources.operatorDeclarationPresent, false);
   assert.equal(sources.accessStatus, "blocked_pending_written_permission");
   assert.equal(sources.provider.apiKeyRequired, true);
   assert.equal(sources.provider.freeTier.apiRequestsPerDay, 25);

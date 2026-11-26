@@ -1,9 +1,9 @@
 export const MARKET_RECORD_SCHEMA_VERSION = 1;
 
 const ASSET_CLASSES = new Set(["crypto", "equity", "unknown", "mixed"]);
-const FRESHNESS_STATUSES = new Set(["fresh", "stale", "unavailable", "unverified", "unknown"]);
-const SOURCE_TIME_TYPES = new Set(["trade_timestamp", "daily_bar_date", "observation_timestamp_range_end", "none"]);
-const RIGHTS_STATUSES = new Set(["unreviewed_for_display", "user_supplied_rights_unverified", "license_reviewed", "not_applicable"]);
+const FRESHNESS_STATUSES = new Set(["fresh", "delayed", "stale", "unavailable", "unverified", "unknown"]);
+const SOURCE_TIME_TYPES = new Set(["trade_timestamp", "bar_open_timestamp", "daily_bar_date", "observation_timestamp_range_end", "none"]);
+const RIGHTS_STATUSES = new Set(["unreviewed_for_display", "user_supplied_rights_unverified", "operator_declared_permission", "terms_permitted_derived_outputs", "license_reviewed", "not_applicable"]);
 const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9 ._:-]{0,39}$/;
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const FLAG_PATTERN = /^[a-z0-9][a-z0-9_.:-]{0,79}$/;

@@ -143,7 +143,8 @@ function buildSourceRecord(source, symbol, cacheInfo, rightsStatus) {
   let freshnessStatus = source.status === "ok" ? "fresh" : source.status === "stale" ? "stale" : "unavailable";
   if (ageSeconds !== null && ageSeconds > MAX_TRADE_AGE_MS / 1000) freshnessStatus = "stale";
   const flags = ["exchange_specific_snapshot", "not_a_consolidated_quote"];
-  if (rightsStatus !== "license_reviewed") flags.push("display_rights_unreviewed");
+  if (rightsStatus === "unreviewed_for_display") flags.push("display_rights_unreviewed");
+  if (rightsStatus === "operator_declared_permission") flags.push("operator_permission_declaration_not_independently_verified");
   if (source.status !== "ok") flags.push(source.reason || "source_unavailable");
   if (cacheInfo.hit) flags.push("cache_hit");
   return createMarketRecord({
@@ -171,11 +172,12 @@ export const marketDataPolicy = Object.freeze({
 
 export function getMarketDataSources(options = {}) {
   const rights = resolveDisplayRights(options);
-  const accessStatus = rights.displayEnabled ? "enabled_after_explicit_provider_permission" : "blocked_pending_written_permission";
+  const accessStatus = rights.displayEnabled ? "operator_declared_permission_not_independently_verified" : "blocked_pending_written_permission";
   return {
     recordSchemaVersion: MARKET_RECORD_SCHEMA_VERSION,
     displayEnabled: rights.displayEnabled,
-    displayRightsVerified: rights.displayEnabled,
+    displayRightsVerified: false,
+    operatorDeclarationPresent: rights.displayEnabled,
     accessStatus,
     requiredApprovalSettings: [
       "DARKFINMO_COINBASE_PUBLIC_DISPLAY_APPROVED",
@@ -195,7 +197,7 @@ export function getMarketDataSources(options = {}) {
         type: "public_exchange_api",
         authentication: "not_required_for_public_ticker",
         quoteTimestamp: "exchange trade timestamp",
-        rightsStatus: rights.coinbaseApproved ? "license_reviewed" : "unreviewed_for_display",
+        rightsStatus: rights.coinbaseApproved ? "operator_declared_permission" : "unreviewed_for_display",
         displayEnabled: rights.displayEnabled,
         documentation: "https://www.coinbase.com/legal/market_data"
       },
@@ -205,7 +207,7 @@ export function getMarketDataSources(options = {}) {
         type: "public_exchange_api",
         authentication: "not_required_for_public_ticker",
         quoteTimestamp: "exchange trade timestamp",
-        rightsStatus: rights.krakenApproved ? "license_reviewed" : "unreviewed_for_display",
+        rightsStatus: rights.krakenApproved ? "operator_declared_permission" : "unreviewed_for_display",
         displayEnabled: rights.displayEnabled,
         documentation: "https://docs-legacy.kraken.com/api/docs/guides/global-intro/"
       }
@@ -215,7 +217,7 @@ export function getMarketDataSources(options = {}) {
       "Equity and index price feeds are not configured.",
       "Source agreement is a guardrail, not proof that a price is suitable for trading or forecasting.",
       rights.displayEnabled
-        ? "Public provider display was explicitly enabled by the operator after reviewing the required provider permissions; this application does not independently validate the permission contract."
+        ? "The operator approval flags are declarations only; DarkFinMo has not independently verified written display or redistribution permission."
         : "Public crypto retrieval/display is disabled. Obtain required written permission and then deliberately set both provider approval variables in the service environment.",
       "Each source response carries canonical provenance schema version 1; all data remains descriptive-only."
     ]
@@ -249,7 +251,7 @@ export function createMarketDataService(options = {}) {
       const cacheInfo = { hit: true, ageSeconds: Math.max(0, Math.floor((currentMs - cached.cachedAtMs) / 1000)), ttlSeconds: Math.floor(cacheTtlMs / 1000) };
       return {
         ...cached.payload,
-        sources: cached.payload.sources.map((source) => ({ ...source, record: buildSourceRecord(source, symbol, cacheInfo, "license_reviewed") })),
+        sources: cached.payload.sources.map((source) => ({ ...source, record: buildSourceRecord(source, symbol, cacheInfo, "operator_declared_permission") })),
         cache: cacheInfo
       };
     }
@@ -281,7 +283,7 @@ export function createMarketDataService(options = {}) {
       }
     }
     const cacheInfo = { hit: false, ageSeconds: 0, ttlSeconds: Math.floor(cacheTtlMs / 1000) };
-    const sourceRecords = sources.map((source) => ({ ...source, record: buildSourceRecord(source, symbol, cacheInfo, "license_reviewed") }));
+    const sourceRecords = sources.map((source) => ({ ...source, record: buildSourceRecord(source, symbol, cacheInfo, "operator_declared_permission") }));
     const payload = {
       symbol,
       currency: "USD",

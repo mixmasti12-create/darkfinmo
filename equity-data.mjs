@@ -96,7 +96,8 @@ export function createEquityDataService(options = {}) {
       provider: "Alpha Vantage",
       configured: Boolean(apiKey),
       displayEnabled: Boolean(apiKey) && publicDisplayApproved,
-      rightsStatus: publicDisplayApproved ? "license_reviewed" : "unreviewed_for_display",
+      rightsStatus: publicDisplayApproved ? "operator_declared_permission" : "unreviewed_for_display",
+      operatorDeclarationPresent: publicDisplayApproved,
       dataMode: "end_of_day_daily_bars",
       realtimeConfigured: false,
       apiKeyRequired: true,
@@ -110,10 +111,11 @@ export function createEquityDataService(options = {}) {
     const status = getStatus();
     return {
       recordSchemaVersion: MARKET_RECORD_SCHEMA_VERSION,
-      displayRightsVerified: publicDisplayApproved,
+      displayRightsVerified: false,
+      operatorDeclarationPresent: publicDisplayApproved,
       displayEnabled: status.displayEnabled,
-      accessStatus: status.displayEnabled ? "enabled_after_explicit_provider_permission" : "blocked_pending_written_permission",
-      status: !status.configured ? "api_key_required" : !publicDisplayApproved ? "display_permission_required" : "configured_but_not_yet_live_verified",
+      accessStatus: status.displayEnabled ? "operator_declared_permission_not_independently_verified" : "blocked_pending_written_permission",
+      status: !status.configured ? "api_key_required" : !publicDisplayApproved ? "display_permission_required" : "operator_declared_not_independently_verified",
       coverage: "Global equity daily OHLCV; exact symbol/exchange support must be confirmed by provider response",
       provider: {
         id: "alpha-vantage-daily",
@@ -121,7 +123,7 @@ export function createEquityDataService(options = {}) {
         endpoint: "TIME_SERIES_DAILY",
         authentication: "server_side_api_key",
         apiKeyRequired: true,
-        rightsStatus: publicDisplayApproved ? "license_reviewed" : "unreviewed_for_display",
+        rightsStatus: publicDisplayApproved ? "operator_declared_permission" : "unreviewed_for_display",
         displayEnabled: status.displayEnabled,
         requiredApprovalSetting: "DARKFINMO_ALPHA_VANTAGE_PUBLIC_DISPLAY_APPROVED",
         documentation: "https://www.alphavantage.co/documentation/#daily",
@@ -136,6 +138,7 @@ export function createEquityDataService(options = {}) {
         "The standard daily endpoint returns up to the latest 100 bars; this adapter requests compact history only.",
         "Bars are raw/as-traded and may contain corporate-action discontinuities.",
         "An API key alone does not grant public display or redistribution rights. Alpha Vantage's terms must permit this application use.",
+        "The approval flag is an operator declaration, not independent proof of display or redistribution rights.",
         "Public retrieval/display stays disabled unless provider terms or written permission allow this use and DARKFINMO_ALPHA_VANTAGE_PUBLIC_DISPLAY_APPROVED=true is deliberately set.",
         "The canonical provenance record leaves listing currency and exchange unverified until confirmed.",
         "No forecast or trading signal is created from these observations."
@@ -148,6 +151,7 @@ export function createEquityDataService(options = {}) {
     const cache = { hit: Boolean(cacheInfo.hit), ageSeconds: Number.isFinite(cacheInfo.ageSeconds) ? cacheInfo.ageSeconds : 0, ttlSeconds: Math.floor(cacheTtlMs / 1000) };
     const flags = ["end_of_day_daily_bars", "listing_currency_not_normalized", "listing_exchange_unverified"];
     if (!publicDisplayApproved) flags.push("display_rights_unreviewed");
+    else flags.push("operator_permission_declaration_not_independently_verified");
     if (payload.status === "stale") flags.push("stale_observations");
     if (cache.hit) flags.push("cache_hit");
     return {
@@ -161,7 +165,7 @@ export function createEquityDataService(options = {}) {
         freshnessStatus: payload.status === "available" ? "fresh" : payload.status === "stale" ? "stale" : "unknown",
         ageSeconds: null, ageDays: Number.isFinite(payload.latestBarAgeDays) ? payload.latestBarAgeDays : null,
         cacheHit: cache.hit, cacheAgeSeconds: cache.ageSeconds, cacheTtlSeconds: cache.ttlSeconds,
-        rightsStatus: publicDisplayApproved ? "license_reviewed" : "unreviewed_for_display",
+        rightsStatus: publicDisplayApproved ? "operator_declared_permission" : "unreviewed_for_display",
         sourceVerified: Boolean(payload.retrievedAt && payload.latestBarDate && Array.isArray(payload.observations) && payload.observations.length),
         qualityFlags: flags
       })

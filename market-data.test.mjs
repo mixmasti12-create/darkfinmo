@@ -74,7 +74,7 @@ test("corroborates fresh trades from two independent public venues and returns t
   assert.ok(quote.sources.every((source) => source.record.schemaVersion === 1));
   assert.ok(quote.sources.every((source) => source.record.instrument.assetClass === "crypto"));
   assert.ok(quote.sources.every((source) => source.record.timestamps.sourceTimeType === "trade_timestamp"));
-  assert.ok(quote.sources.every((source) => source.record.source.rightsStatus === "license_reviewed"));
+  assert.ok(quote.sources.every((source) => source.record.source.rightsStatus === "operator_declared_permission"));
   assert.ok(quote.sources.every((source) => source.retrievedAt === new Date(fixedNow).toISOString()));
   assert.ok(quote.sources.every((source) => source.checkedAt === new Date(fixedNow).toISOString()));
   assert.notEqual(quote.sources[0].quotedAt, quote.sources[0].retrievedAt, "trade and retrieval timestamps are separate concepts");
@@ -155,5 +155,7 @@ test("source registry explicitly discloses lack of stock coverage and limitation
   assert.match(registry.limitations.join(" "), /written permission/);
   const approved = getMarketDataSources({ coinbaseDisplayApproved: true, krakenDisplayApproved: true });
   assert.equal(approved.displayEnabled, true);
-  assert.equal(approved.accessStatus, "enabled_after_explicit_provider_permission");
+  assert.equal(approved.accessStatus, "operator_declared_permission_not_independently_verified");
+  assert.equal(approved.displayRightsVerified, false);
+  assert.equal(approved.operatorDeclarationPresent, true);
 });
