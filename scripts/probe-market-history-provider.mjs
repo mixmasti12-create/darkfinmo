@@ -49,7 +49,11 @@ try {
     if (row.is_gap === true || (Number(row.gap_fill_method) || 0) !== 0) {
       throw new Error("provider returned a synthetic gap-filled bar");
     }
-    const timestamp = Date.parse(row.timestamp ?? row.time ?? row.datetime ?? row.date);
+    const rawTimestamp = row.timestamp ?? row.time ?? row.datetime ?? row.date;
+    if (typeof rawTimestamp !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:\\d{2})$/.test(rawTimestamp)) {
+      throw new Error("sample timestamp was not an RFC 3339 timestamp with an explicit timezone");
+    }
+    const timestamp = Date.parse(rawTimestamp);
     const open = Number(row.open);
     const high = Number(row.high);
     const low = Number(row.low);
@@ -60,10 +64,14 @@ try {
     if (low > Math.min(open, close) || high < Math.max(open, close) || high < low) {
       throw new Error("sample contained inconsistent OHLC values");
     }
+    if (row.volume !== undefined && (!Number.isFinite(Number(row.volume)) || Number(row.volume) < 0)) {
+      throw new Error("sample contained an invalid volume value");
+    }
     return { timestamp };
   }).sort((a, b) => a.timestamp - b.timestamp);
 
   const unique = bars.filter((bar, index) => index === 0 || bars[index - 1].timestamp !== bar.timestamp);
+  if (unique.length !== bars.length) throw new Error("sample contained duplicate daily bar timestamps");
   if (unique.length < 2) throw new Error("sample did not contain two distinct daily observations");
   const now = Date.now();
   const newest = unique.at(-1).timestamp;
