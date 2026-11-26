@@ -44,8 +44,10 @@ const tradingStoreSource = await readFile(new URL("./src/trading-store.ts", impo
 const marketDatasetSource = await readFile(new URL("./market-dataset.mjs", import.meta.url), "utf8");
 assert.ok(marketDatasetSource.includes("MARKET_DATASET_CANONICALIZATION") && marketDatasetSource.includes('hashAlgorithm: "SHA-256"'), "Canonical OHLCV dataset manifests use a versioned SHA-256 hash");
 assert.ok(marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("reference_match_unverified"), "Dataset manifests preserve unverified source and instrument-reference states");
-assert.ok(tradingSource.includes("createMarketDatasetManifest(selectedBars, { adjustmentTreatment })") && tradingSource.includes("datasetManifest"), "Saved backtests hash the selected series and its declared adjustment treatment");
+assert.ok(tradingSource.includes("createMarketDatasetManifest(selectedBars, {") && tradingSource.includes("adjustmentEvents: instrumentAdjustmentEvents") && tradingSource.includes("datasetManifest"), "Saved backtests hash the selected adjusted series, treatment and source-event manifest");
 assert.ok(tradingSource.includes("Corporate-action treatment (self-declared)") && tradingSource.includes("unknown_unverified"), "The UI discloses unknown adjustment state as the safe default");
+assert.ok(tradingSource.includes("applyImportedCorporateActions") && tradingSource.includes("resetCorporateActionAdjustments"), "The Trading Intelligence UI applies user-supplied corporate actions and can restore raw CSV bars");
+assert.ok(tradingSource.includes("sourceUrl is optional and must be HTTPS") && tradingSource.includes("Cash dividends are price-adjusted only"), "The UI discloses user-provided source references and the no-total-return limitation");
 assert.ok(marketDatasetSource.includes("split_adjusted") && marketDatasetSource.includes("dividend_adjusted") && marketDatasetSource.includes("total_return_adjusted"), "Dataset manifests enumerate adjustment states without claiming verification");
 assert.ok(!tradingSource.includes("fingerprintBars"), "The former compact first/last-bar fingerprint is not used");
 
