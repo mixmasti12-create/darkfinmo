@@ -68,7 +68,14 @@ function summarize(bucket, costPct) {
   };
 }
 function brierScore(pairs) {
-  return pairs.length ? pairs.reduce((sum, pair) => sum + (pair.probability - pair.actual) ** 2, 0) / pairs.length : null;
+  if (!pairs.length) return null;
+  return pairs.reduce((sum, pair) => {
+    const classLoss = pair.probabilities.reduce(
+      (classSum, probability, index) => classSum + (probability - pair.actual[index]) ** 2,
+      0,
+    );
+    return sum + classLoss / 3;
+  }, 0) / pairs.length;
 }
 
 function evaluateHorizon(bars, regimes, horizon, options) {
@@ -110,8 +117,16 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     const actual = records.get(origin);
     const group = trainingByRegime.get(regimes[origin]?.regime);
     if (actual && group?.count >= options.minAnalogueSamples && trainingAll.count >= options.minAnalogueSamples) {
-      modelPairs.push({ probability: group.up / group.count, actual: actual.returnPct > costPct ? 1 : 0 });
-      basePairs.push({ probability: trainingAll.up / trainingAll.count, actual: actual.returnPct > costPct ? 1 : 0 });
+      const actualClass = actual.returnPct > costPct ? [1, 0, 0]
+        : actual.returnPct < -costPct ? [0, 1, 0] : [0, 0, 1];
+      modelPairs.push({
+        probabilities: [group.up / group.count, group.down / group.count, group.flat / group.count],
+        actual: actualClass,
+      });
+      basePairs.push({
+        probabilities: [trainingAll.up / trainingAll.count, trainingAll.down / trainingAll.count, trainingAll.flat / trainingAll.count],
+        actual: actualClass,
+      });
     }
     // Add only after the forward label has fully elapsed at the next origin.
     const matured = records.get(origin + 1 - horizon);
