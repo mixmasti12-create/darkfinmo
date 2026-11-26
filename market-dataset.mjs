@@ -132,7 +132,7 @@ function normalizeAdjustmentEvents(value) {
     const symbol = normalizeSymbol(event.symbol);
     const exchange = normalizeExchange(event.exchange ?? null);
     const exDate = event.exDate;
-    if (typeof exDate !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(exDate)) {
+    if (typeof exDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(exDate)) {
       throw invalid("invalid_dataset_adjustment_event_date", "Every adjustment event requires a YYYY-MM-DD exDate.");
     }
     const date = new Date(exDate + "T00:00:00.000Z");
@@ -196,7 +196,7 @@ function normalizeAdjustmentEvents(value) {
     if (!Number.isFinite(cashDividendPerShare) || cashDividendPerShare <= 0 ||
         !Number.isFinite(referenceClose) || referenceClose <= cashDividendPerShare ||
         !/^[A-Z]{3}$/.test(currency) ||
-        !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?(?:Z|[+-]\\d{2}:\\d{2})$/i.test(referenceCloseTimestamp) ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(referenceCloseTimestamp) ||
         !Number.isFinite(Date.parse(referenceCloseTimestamp))) {
       throw invalid("invalid_dataset_adjustment_event_dividend", "Cash-dividend events require a positive amount, currency, reference close and reference-close timestamp.");
     }
