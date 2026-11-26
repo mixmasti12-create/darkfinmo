@@ -12,6 +12,7 @@ import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 import { getExchangeCalendarContext, getRegularSessionContext, listExchangeCalendarCoverage, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
+import { getMarketSegmentCalendarContext, listMarketSegmentCalendarCoverage } from './market-segment-calendars.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MAX_BODY_BYTES = 16 * 1024;
@@ -207,6 +208,33 @@ export function createDarkFinmoServer(options = {}) {
           throw error;
         }
         sendJson(res, 200, getExchangeCalendarContext(exchange, date));
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/exchange-segments') {
+        const items = listMarketSegmentCalendarCoverage();
+        sendJson(res, 200, {
+          schemaVersion: 1,
+          items,
+          count: items.length,
+          calendarCoverageStatus: 'partial_by_segment_and_year',
+          liveMarketConnected: false,
+          pricesIncluded: false
+        });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/exchange-segments/calendar') {
+        const segment = requestUrl.searchParams.get('segment') || '';
+        const date = requestUrl.searchParams.get('date') || '';
+        const commodityCategory = requestUrl.searchParams.get('commodityCategory') || null;
+        if (!segment || !date) {
+          const error = new Error('segment and date query parameters are required.');
+          error.statusCode = 400;
+          throw error;
+        }
+        sendJson(res, 200, {
+          ...getMarketSegmentCalendarContext(segment, date, commodityCategory),
+          liveMarketConnected: false
+        });
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/exchanges/session') {

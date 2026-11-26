@@ -121,13 +121,14 @@ Implemented:
 - Reference exchange master for NSE/BSE cash equity and Nasdaq/NYSE/NYSE Arca core-equity sessions with source URLs and IANA timezones.
 - Weekday/regular-session window evaluator with IANA daylight-saving support.
 - Version-controlled holiday/early-close calendars for NSE Capital Market 2026, BSE equity/equity-derivatives 2026, Nasdaq 2026 and NYSE/NYSE Arca 2026–2027, with per-venue/year source metadata and explicit uncovered states.
+- Separate NSE Commodity Derivatives 2026 session calendar with morning/evening holiday status, the 15 January morning-only election amendment, category-dependent evening closes, and a Muhurat-hours-pending state.
 - Additional 15 January 2026 Maharashtra municipal-election closures recorded independently for NSE and BSE, with per-notice source provenance.
 - Later NSE CMTR/76941 and BSE Notice 20261019-9 Muhurat 2026 cash-equity schedules represented as special Sunday sessions: 14:20–15:30 IST for non-CAS continuous trading; separate CAS closing-auction metadata is retained. NSE F&O's later 15:40 close is not applied to cash equity.
 - Session API distinguishes regular weekday hours from timed special sessions and still does not claim live market confirmation.
-- API routes for filtered instrument reference data, exchange metadata, calendar coverage/date lookup and exchange-local session context.
+- API routes for filtered instrument reference data, exchange metadata, calendar coverage/date lookup, exchange-local session context and a separate exchange-segment session calendar API.
 - Explicit safeguards: no current listing/provider verification implied, no calendar borrowing between venues, no fabricated prices, and no inference that a schedule-window match proves the market is open.
 
-See [Phase 1 instrument/exchange implementation details](phase1-instrument-exchange-foundation.md) and [partial official calendar coverage](phase1-exchange-holiday-calendars.md).
+See [Phase 1 instrument/exchange implementation details](phase1-instrument-exchange-foundation.md), [equity exchange calendar coverage](phase1-exchange-holiday-calendars.md) and [NSE Commodity Derivatives session calendar](phase1-nse-commodity-session-calendar.md).
 
 **Implemented data-manifest slice:** `market-dataset.mjs` computes a versioned SHA-256 hash across every normalized OHLCV row, declared interval and declared adjustment treatment. It rejects duplicate/non-chronological rows and invalid timestamps/OHLC/volume, requires strong Web Crypto SHA-256, and attaches bounded metadata with explicit user-supplied/unverified provenance. Saved strategy runs use the full content hash for the exact selected instrument series and store a summary manifest without raw bars. See [Phase 1 canonical dataset manifest details](phase1-canonical-dataset-manifests.md). Reference matches do not verify a listing, provider or data-use rights.
 
@@ -139,6 +140,7 @@ Still required before Phase 1 can be accepted:
 - Provider/exchange source ingestion and independently verified instrument reference data.
 - Canonical OHLCV contracts integrated end-to-end with instrument IDs and data-quality provenance, including import/backtest status and quality checks.
 - Additional official calendar years and segments: BSE non-equity segments, BSE 2027, NSE 2027 and Nasdaq 2027 only when their official source schedules are published and verified. No inferred calendar dates.
+- Official commodity-session year coverage beyond NSE Commodity Derivatives 2026, including BSE commodity and other NSE/BSE derivatives segments; session schedules must remain segment-specific.
 - Comprehensive special-session hours, ad-hoc closure notices, halts, suspensions and auction eligibility/calendar data with source/version coverage.
 - Independently verified issuer/exchange corporate-action event data and audited source verification; the current split/dividend calculator only transforms explicit user-supplied/unverified inputs. Additional corporate-action types, same-day multi-event sequencing, tick/lot rounding and portfolio dividend cash accounting remain unimplemented.
 - Fixture coverage for missing/duplicate/invalid bars, adjusted/unadjusted source states, all supported calendar/special-session boundaries and reproducible dataset hashes.

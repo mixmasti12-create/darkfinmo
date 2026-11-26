@@ -202,6 +202,47 @@ test('exchange calendar endpoint rejects dates without required query fields', a
   assert.equal(r.status, 400);
   assert.equal(b.error, 'invalid_request');
 });
+test('exchange segment catalogue lists NSE Commodity Derivatives as a separate calendar', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchange-segments');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.count, 1);
+  assert.equal(b.items[0].segmentId, 'nse-commodity-derivatives');
+  assert.equal(b.items[0].annualSource.id, 'nse-com-71784-2026');
+  assert.equal(b.items[0].year, 2026);
+  assert.equal(b.liveMarketConnected, false);
+  assert.equal(b.pricesIncluded, false);
+});
+test('NSE Commodity calendar API returns session-specific statuses and category-specific evening hours', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchange-segments/calendar?segment=nse-commodity-derivatives&date=2026-03-03&commodityCategory=internationally_referenceable_non_agri');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.calendarStatus, 'published_official_schedule');
+  assert.equal(b.holiday.name, 'Holi');
+  assert.equal(b.sessions.morning.status, 'closed');
+  assert.equal(b.sessions.evening.status, 'open');
+  assert.equal(b.sessions.evening.opensAt, '17:00');
+  assert.equal(b.sessions.evening.closesAt, '23:55');
+  assert.equal(b.tradingDayConfirmed, false);
+  assert.equal(b.liveMarketConnected, false);
+});
+test('NSE Commodity calendar API applies the 15 January election-session amendment', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchange-segments/calendar?segment=nse-commodity-derivatives&date=2026-01-15');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  assert.equal(b.sessions.morning.status, 'closed');
+  assert.equal(b.sessions.morning.source.id, 'nse-com-72263-2026');
+  assert.equal(b.sessions.evening.status, 'open');
+  assert.equal(b.sessions.evening.closesAt, '23:55');
+});
+test('NSE Commodity calendar API leaves 2027 uncovered and rejects missing query fields', async () => {
+  const year = await fetch(baseUrl + '/api/v1/exchange-segments/calendar?segment=nse-commodity-derivatives&date=2027-01-01');
+  assert.equal(year.status, 200);
+  assert.equal((await year.json()).calendarStatus, 'year_not_covered');
+  const missing = await fetch(baseUrl + '/api/v1/exchange-segments/calendar?date=2026-01-01');
+  assert.equal(missing.status, 400);
+});
+
 test('exchange session endpoint rejects missing exchange and timestamp inputs', async () => {
   const r = await fetch(baseUrl + '/api/v1/exchanges/session?exchange=NSE');
   const b = await r.json();

@@ -78,6 +78,12 @@ A result can include `scheduledTradingDay`, `holiday`, `earlyClose`, `specialSes
 
 The session endpoint uses IANA timezone conversion before matching the date and early-close boundary. US daylight-saving transitions are handled by the timezone database, not hard-coded offsets.
 
+## Separate NSE Commodity Derivatives session calendar
+
+The Commodity Derivatives segment is maintained in a separate calendar/API because its holiday circular can close only the morning or only the evening session. Do not apply NSE cash-equity holidays or session hours to this segment.
+
+See [NSE Commodity Derivatives 2026 session calendar](phase1-nse-commodity-session-calendar.md). It records annual Circular COM/71784, the 15 January morning-session election amendment in COM/72263, and category-specific evening trading hours. The commodity Muhurat date (8 November 2026) remains announced with hours pending in the annual commodity circular and must not inherit cash-equity Muhurat timing.
+
 ## BSE and additional Indian exchange holiday updates — 2026-11-26
 
 The BSE equity and equity-derivatives calendar for 2026 is now loaded independently from the NSE calendar.
