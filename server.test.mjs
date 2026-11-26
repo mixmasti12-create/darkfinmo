@@ -51,6 +51,7 @@ test.before(async () => {
       getSources: () => ({
         provider: 'GetMarketHistory', status: 'enabled_pending_live_provider_probe', enabled: true,
         apiKeyRequired: false, dataset: 'stocks/us', maximumBars: 100,
+        providerAddressLimitSeconds: 30, singleInstanceRateLimiter: true,
         rawBarsReturnedToClient: false, rawRedistributionAllowed: false, derivedWorksPermitted: true,
         rightsStatus: 'terms_permitted_derived_outputs', forecastGenerated: false
       }),
