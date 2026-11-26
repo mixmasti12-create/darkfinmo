@@ -800,8 +800,8 @@ export function TradingIntelligence() {
     try {
       const report = buildMultiHorizonDecision(selectedBars, {
         horizons: [1, 5, 20],
-        minAnalogueSamples: 20,
-        minValidationPredictions: 30,
+        minAnalogueSamples: 60,
+        minValidationPredictions: 60,
         transactionCostBps: 2 * (Number(feeBps) + Number(slippageBps)),
       });
       setDecisionReport(report);
@@ -1533,7 +1533,7 @@ export function TradingIntelligence() {
           <div className="ti-section-head">
             <div>
               <h2>Multi-horizon decision research</h2>
-              <p>Compare 1-, 5- and 20-bar historical regime analogues. Decisions remain research-only and require out-of-sample evidence before a directional stance is shown.</p>
+              <p>Compare 1-, 5- and 20-bar historical regime analogues. Training and validation windows do not overlap; every UP, DOWN and HOLD class needs at least 20 settled outcomes before a directional stance is eligible.</p>
             </div>
             <StatusTag tone="warn">Research candidate · imported data</StatusTag>
           </div>
@@ -1555,8 +1555,8 @@ export function TradingIntelligence() {
                   <thead>
                     <tr>
                       <th>Horizon</th><th>View</th><th>Up</th><th>Down</th><th>Flat</th>
-                      <th>Mean net</th><th>5th–95th net</th><th>Analogue n</th>
-                      <th>OOS n</th><th>Model Brier</th><th>Base Brier</th><th>Validation</th>
+                      <th>Mean net</th><th>5th–95th net</th><th>Analogue n</th><th>Analogue UP/DOWN/HOLD</th>
+                      <th>OOS UP/DOWN/HOLD</th><th>Model Brier</th><th>Rolling prior</th><th>Uniform</th><th>Model log loss</th><th>Validation</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1570,31 +1570,41 @@ export function TradingIntelligence() {
                         <td>{item.meanNetReturnPct === null ? "—" : item.meanNetReturnPct.toFixed(2) + "%"}</td>
                         <td>{item.percentile5NetReturnPct === null || item.percentile95NetReturnPct === null ? "—" : item.percentile5NetReturnPct.toFixed(2) + "% to " + item.percentile95NetReturnPct.toFixed(2) + "%"}</td>
                         <td>{item.sampleCount.toLocaleString("en-IN")}</td>
-                        <td>{item.validationPredictionCount.toLocaleString("en-IN")}</td>
+                        <td>{item.currentClassCounts.up}/{item.currentClassCounts.down}/{item.currentClassCounts.hold}</td>
+                        <td>{item.validationClassCounts.up}/{item.validationClassCounts.down}/{item.validationClassCounts.hold}</td>
                         <td>{item.modelBrierScore === null ? "—" : item.modelBrierScore.toFixed(4)}</td>
-                        <td>{item.baseRateBrierScore === null ? "—" : item.baseRateBrierScore.toFixed(4)}</td>
+                        <td>{item.rollingPriorBrierScore === null ? "—" : item.rollingPriorBrierScore.toFixed(4)}</td>
+                        <td>{item.uniformBrierScore === null ? "—" : item.uniformBrierScore.toFixed(4)}</td>
+                        <td>{item.modelLogLossScore === null ? "—" : item.modelLogLossScore.toFixed(4)}</td>
                         <td>{item.validationStatus.replaceAll("_", " ")}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <p className="ti-helper" role="status">{decisionSaveStatus || "Cost assumption: " + (2 * (Number(feeBps) + Number(slippageBps))).toFixed(1) + " bps round trip, derived from the Strategy Lab fee and slippage inputs."}</p>
+              <p className="ti-helper" role="status">{decisionSaveStatus || "Cost assumption: " + (2 * (Number(feeBps) + Number(slippageBps))).toFixed(1) + " bps round trip. Validation is sampled once per horizon; UP/DOWN/HOLD each require at least 20 settled training and out-of-sample outcomes."}</p>
               <details className="ti-details">
                 <summary>Method, validation windows and limitations</summary>
                 <ul>{decisionReport.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
                 {decisionReport.horizons.map((item) => (
                   <p key={item.horizonBars}>
                     {item.horizonBars}-bar validation: {dateLabel(item.validationStart)} to {dateLabel(item.validationEnd)}.
-                    Model Brier improvement: {item.brierImprovementPct === null ? "not available" : item.brierImprovementPct.toFixed(2) + "%"}.
+                    Non-overlapping validation stride: {item.validationStrideBars} bars; considered origins: {item.validationOriginsConsidered}; scored outcomes: {item.validationPredictionCount}.
+                    Model Brier improvement vs best baseline: {item.brierImprovementPct === null ? "not available" : item.brierImprovementPct.toFixed(2) + "%"}; log-loss improvement: {item.logLossImprovementPct === null ? "not available" : item.logLossImprovementPct.toFixed(2) + "%"}.
                   </p>
+                ))}
+                {decisionReport.horizons.map((item) => (
+                  <div key={item.horizonBars + "-class-calibration"}>
+                    <strong>{item.horizonBars}-bar class calibration gaps</strong>
+                    <p>{item.classCalibrationDiagnostics.map((entry) => entry.className.toUpperCase() + ": " + (entry.absoluteGapPct === null ? "not available" : entry.absoluteGapPct.toFixed(1) + " pp")).join(" · ")}</p>
+                  </div>
                 ))}
               </details>
             </>
           ) : (
             <div className="ti-empty">
               <strong>Waiting for an imported dataset.</strong>
-              <p>Import valid OHLCV history, select an instrument, then run decision research. Short or weak histories will return ABSTAIN rather than invented probabilities.</p>
+              <p>Import valid OHLCV history, select an instrument, then run decision research. Short histories or fewer than 20 settled non-overlapping outcomes in any UP/DOWN/HOLD class return ABSTAIN.</p>
             </div>
           )}
           <div className="ti-disclosure">
