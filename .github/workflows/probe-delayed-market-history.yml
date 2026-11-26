@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   probe:
-    name: Verify keyless US daily sample and 48-hour delay
+    name: Verify keyless US daily sample and actual timestamp
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
