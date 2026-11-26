@@ -15,11 +15,11 @@ const targets = [
 
 const endpointHosts = {
   auth: {
-    validation: process.env.NEON_VALIDATION_AUTH_HOST,
+    preview: process.env.NEON_PREVIEW_AUTH_HOST,
     main: process.env.NEON_MAIN_AUTH_HOST,
   },
   dataApi: {
-    validation: process.env.NEON_VALIDATION_DATA_API_HOST,
+    preview: process.env.NEON_PREVIEW_DATA_API_HOST,
     main: process.env.NEON_MAIN_DATA_API_HOST,
   },
 };
@@ -125,8 +125,8 @@ if (validationService.branch === "main") {
 
 assert.equal(
   preview.branch,
-  "validation",
-  "The DarkFinMo preview deployment must point to the isolated Neon validation branch before real write tests.",
+  "preview",
+  "The DarkFinMo preview deployment must point to its dedicated isolated Neon preview branch before real write tests.",
 );
-console.log("Preview mapping: Neon validation branch; safe target for isolated write testing.");
+console.log("Preview mapping: Neon preview branch; safe target for isolated write testing.");
 console.log("No credentials, tokens, user identities, or endpoint URLs were printed.");
