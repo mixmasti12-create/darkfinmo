@@ -68,6 +68,29 @@ try {
   await adjustmentSelector.selectOption("split_adjusted");
   assert.equal(await adjustmentSelector.inputValue(), "split_adjusted");
 
+  const corporateActionEditor = page.getByRole("textbox", { name: "Corporate-action event JSON" });
+  await corporateActionEditor.fill(JSON.stringify([{
+    type: "split",
+    symbol: "TREND",
+    exchange: "NSE",
+    exDate: "2025-02-15",
+    newShares: 2,
+    oldShares: 1,
+    sourceName: "Browser fixture issuer notice",
+    sourceReference: "QA fixture only"
+  }]));
+  await page.getByRole("button", { name: "Apply events from original CSV", exact: true }).click();
+  const corporateActionResult = page.locator(".ti-corporate-action-result");
+  await corporateActionResult.waitFor();
+  assert.match(await corporateActionResult.innerText(), /User-supplied \/ unverified/);
+  assert.match(await corporateActionResult.innerText(), /1 event\(s\) applied/);
+  assert.match(await corporateActionResult.innerText(), /0\.50000000/);
+  assert.match(await corporateActionResult.innerText(), /45 pre-ex-date bar\(s\)/);
+  await page.getByRole("button", { name: "Reset to raw CSV", exact: true }).click();
+  await corporateActionResult.waitFor({ state: "detached" });
+  assert.equal(await adjustmentSelector.inputValue(), "unknown_unverified");
+  assert.match(await page.locator(".ti-import-status").innerText(), /Restored all imported OHLCV bars to their original CSV values/);
+
   assert.equal(await page.locator(".ti-table-wrap").count(), 1, "scanner should show a real table when the synthetic trend triggers rules");
   assert.ok(await page.locator(".ti-table-wrap tbody tr").count() >= 1, "synthetic uptrend should trigger the 20-bar breakout rule");
 
