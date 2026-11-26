@@ -165,7 +165,7 @@ export function createEquityDataService(options = {}) {
         freshnessStatus: payload.status === "available" ? "fresh" : payload.status === "stale" ? "stale" : "unknown",
         ageSeconds: null, ageDays: Number.isFinite(payload.latestBarAgeDays) ? payload.latestBarAgeDays : null,
         cacheHit: cache.hit, cacheAgeSeconds: cache.ageSeconds, cacheTtlSeconds: cache.ttlSeconds,
-        rightsStatus: publicDisplayApproved ? "license_reviewed" : "unreviewed_for_display",
+        rightsStatus: publicDisplayApproved ? "operator_declared_permission" : "unreviewed_for_display",
         sourceVerified: Boolean(payload.retrievedAt && payload.latestBarDate && Array.isArray(payload.observations) && payload.observations.length),
         qualityFlags: flags
       })
