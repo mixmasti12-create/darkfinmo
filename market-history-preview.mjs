@@ -214,7 +214,7 @@ function summarize(symbol, bars, options) {
     rawBarsReturnedToClient: false,
     forecastGenerated: false,
     decision: "abstain",
-    disclaimer: "Historical US-listed stock and ETF daily bars only; the provider does not promise a fixed publication delay. Check the actual latest-bar timestamp and age shown above. This is not a streaming or live quote, India/NSE/BSE data, broker execution data, investment advice, or a forecast. Only derived statistics are returned; raw bars and exact price levels are withheld."
+    disclaimer: "Historical US stocks/ETF daily bars only; the provider does not promise a fixed publication delay, so check the actual latest-bar timestamp and age shown above. Bars are raw/as-traded and not adjusted for splits or dividends. The provider response is schema-checked but not independently cross-checked against a second source. This is not a streaming/live quote, India/NSE/BSE data, broker execution data, investment advice, or a forecast. Only derived statistics are returned; raw bars and exact price levels are withheld."
   };
 }
 
@@ -269,6 +269,8 @@ export function createMarketHistoryPreviewService(options = {}) {
         "The limiter is process-local; do not horizontally scale this adapter without replacing it with a shared per-egress-IP limiter.",
         "Indian NSE/BSE datasets are not provided by this adapter; individual US ticker coverage must be confirmed by the provider response.",
         "Only derived statistics are returned. Raw OHLCV bars, individual closes and volume are not republished.",
+        "Provider bars are raw/as-traded, not split- or dividend-adjusted; corporate-action discontinuities may affect derived returns and drawdown.",
+        "The provider response is schema-checked but not independently cross-checked against a second data provider.",
         "Provider terms permit derived works that do not allow recipients to reconstruct the raw bars in bulk; raw data redistribution is prohibited.",
         "Provider availability and freshness can change without notice; there is no service-level agreement.",
         "No forecast or buy/sell decision is generated."
