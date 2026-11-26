@@ -103,7 +103,8 @@ assert.ok(breadcrumbSource.includes('document.addEventListener("darkfinmo:page-c
 assert.ok(!match[1].includes('$("#crumbTitle").textContent'), "Legacy router does not write into React-managed breadcrumb DOM");
 assert.ok(mainSource.includes('import { GlobalSearchFields } from "./global-search";'), "Global search component is included in the React build");
 assert.ok(mainSource.includes('createRoot(searchHost)'), "React mounts into the existing global search form without replacing its submit listener");
-assert.ok(match[1].includes('$("#globalSearch").addEventListener("submit"') && searchSource.includes("stopImmediatePropagation"), "Global ticker search intercepts the legacy synthetic-analysis submit route");
+assert.ok(!match[1].includes('$("#globalSearch").addEventListener("submit"'), "Legacy synthetic-analysis submit route is removed from global search");
+assert.ok(!match[1].includes('if(page==="markets")renderMarkets();') && !match[1].includes("renderWatchlist();renderMarkets();renderPaper();renderLearning();"), "Legacy router and startup do not call the removed fictional Market Explorer renderer");
 
 assert.ok(mainSource.includes('new CustomEvent("darkfinmo:navigation-mounted")'), "React navigation signals when sidebar status targets are mounted");
 assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mounted"'), "Sidebar health checks wait until React has mounted status targets");
