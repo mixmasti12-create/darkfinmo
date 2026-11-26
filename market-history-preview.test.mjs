@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createMarketHistoryPreviewService } from "./market-history-preview.mjs";
 
-const NOW = Date.parse("2026-10-21T12:00:00.000Z");
+const NOW = Date.parse("2026-11-26T12:00:00.000Z");
 function sampleBars() {
   return [
-    { timestamp: "2026-10-21T08:00:00.000Z", open: 100, high: 101, low: 99, close: 100, volume: 1000 },
-    { timestamp: "2026-10-21T09:00:00.000Z", open: 100, high: 103, low: 100, close: 102, volume: 1100 },
-    { timestamp: "2026-10-21T10:00:00.000Z", open: 102, high: 103, low: 100, close: 101, volume: 1200 },
-    { timestamp: "2026-10-21T11:00:00.000Z", open: 101, high: 104, low: 101, close: 103, volume: 1300 }
+    { timestamp: "2026-11-18T14:30:00.000Z", symbol: "AAPL", open: 100, high: 103, low: 99, close: 100, volume: 1000, is_gap: false, gap_fill_method: 0 },
+    { timestamp: "2026-11-19T14:30:00.000Z", symbol: "AAPL", open: 100, high: 104, low: 99, close: 102, volume: 1100, is_gap: false, gap_fill_method: 0 },
+    { timestamp: "2026-11-20T14:30:00.000Z", symbol: "AAPL", open: 102, high: 104, low: 100, close: 101, volume: 1200, is_gap: false, gap_fill_method: 0 },
+    { timestamp: "2026-11-23T14:30:00.000Z", symbol: "AAPL", open: 101, high: 110, low: 101, close: 109, volume: 1300, is_gap: false, gap_fill_method: 0 }
   ];
 }
 function response(body, status = 200) {
@@ -18,7 +18,7 @@ function response(body, status = 200) {
   });
 }
 
-test("historical preview stays disabled by default until a deployment explicitly enables it", async () => {
+test("delayed history is disabled by default and makes no upstream request", async () => {
   let requests = 0;
   const service = createMarketHistoryPreviewService({
     now: () => NOW,
@@ -30,96 +30,203 @@ test("historical preview stays disabled by default until a deployment explicitly
   assert.equal(requests, 0);
 });
 
-test("free hourly preview returns only derived summary metrics, not raw OHLC bars", async () => {
+test("fetches the documented keyless daily US-stock sample and returns derived-only output", async () => {
   let calledUrl = "";
   let calledHeaders;
-  const service = createMarketHistoryPreviewService({ enabled: true,
+  let calledInit;
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
     now: () => NOW,
     fetchImpl: async (url, init) => {
       calledUrl = url;
       calledHeaders = init.headers;
+      calledInit = init;
       return response(sampleBars());
     }
   });
   const result = await service.getSummary("aapl");
-  assert.equal(calledUrl, "https://getmarkethistory.com/api/v1/bars/stocks/AAPL/1h?format=json");
+  assert.equal(calledUrl, "https://getmarkethistory.com/api/v1/bars/stocks/us/AAPL/1d?format=json");
   assert.equal(calledHeaders.accept, "application/json");
   assert.equal("authorization" in calledHeaders, false);
-  assert.equal(result.provider, "Market History");
+  assert.equal(calledInit.method, "GET");
+  assert.equal(result.provider, "GetMarketHistory");
   assert.equal(result.symbol, "AAPL");
+  assert.equal(result.dataset, "stocks/us");
   assert.equal(result.status, "available");
-  assert.equal(result.dataMode, "historical_hourly_derived_summary");
-  assert.equal(result.interval, "1h");
+  assert.equal(result.dataMode, "delayed_historical_daily_derived_summary");
+  assert.equal(result.interval, "1d");
+  assert.equal(result.sourceVenue, "US consolidated tape");
+  assert.equal(result.sourceDelay.minimumHours, 48);
+  assert.equal(result.retrievedAt, new Date(NOW).toISOString());
+  assert.equal(result.checkedAt, new Date(NOW).toISOString());
   assert.equal(result.sample.barsAnalyzed, 4);
-  assert.equal(result.sample.windowStart, "2026-10-21T08:00:00.000Z");
-  assert.equal(result.sample.windowEnd, "2026-10-21T11:00:00.000Z");
-  assert.equal(result.metrics.windowReturnPct, 3);
-  assert.ok(result.metrics.hourlyReturnStdDevPct > 0);
+  assert.equal(result.sample.windowStart, "2026-11-18T14:30:00.000Z");
+  assert.equal(result.sample.windowEnd, "2026-11-23T14:30:00.000Z");
+  assert.ok(result.sample.latestBarAgeHours >= 48);
+  assert.equal(result.sample.freshnessStatus, "delayed");
+  assert.equal(result.metrics.windowReturnPct, 9);
+  assert.ok(result.metrics.dailyReturnStdDevPct > 0);
   assert.ok(result.metrics.maxDrawdownPct < 0);
-  assert.ok(result.metrics.windowRangePct > 0);
+  assert.equal(result.metrics.windowRangePct, 11);
+  assert.equal(result.metrics.positiveDays, 2);
+  assert.equal(result.metrics.negativeDays, 1);
+  assert.equal(result.metrics.unchangedDays, 0);
+  assert.equal(result.provenance.schemaVersion, 1);
+  assert.equal(result.provenance.instrument.assetClass, "equity");
+  assert.equal(result.provenance.instrument.exchange, "US consolidated tape");
+  assert.equal(result.provenance.timestamps.sourceTimeType, "bar_open_timestamp");
+  assert.equal(result.provenance.timestamps.sourceTime, "2026-11-23T14:30:00.000Z");
+  assert.equal(result.provenance.timestamps.retrievedAt, new Date(NOW).toISOString());
+  assert.equal(result.provenance.source.rightsStatus, "terms_permitted_derived_outputs");
+  assert.equal(result.provenance.freshness.status, "delayed");
   assert.equal(result.rawSeriesIncluded, false);
+  assert.equal(result.rawBarsReturnedToClient, false);
   assert.equal(result.forecastGenerated, false);
   assert.equal(result.decision, "abstain");
   assert.equal("bars" in result, false);
   assert.equal("observations" in result, false);
-  assert.equal("lastClose" in result, false);
   assert.equal("close" in result, false);
+  assert.equal("lastClose" in result, false);
+  assert.equal("volume" in result, false);
 });
 
-test("repeat request uses in-memory summary cache and does not fetch again", async () => {
+test("repeated ticker requests use a six-hour in-memory cache without losing provider retrieval time", async () => {
+  let clock = NOW;
   let requests = 0;
-  const service = createMarketHistoryPreviewService({ enabled: true,
-    now: () => NOW,
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    now: () => clock,
     fetchImpl: async () => { requests += 1; return response(sampleBars()); }
   });
-  await service.getSummary("AAPL");
-  const cached = await service.getSummary("AAPL");
+  const first = await service.getSummary("AAPL");
+  clock += 10_000;
+  const second = await service.getSummary("AAPL");
   assert.equal(requests, 1);
-  assert.equal(cached.cache.hit, true);
-  assert.equal(cached.cache.ageSeconds, 0);
+  assert.equal(second.cache.hit, true);
+  assert.equal(second.cache.ageSeconds, 10);
+  assert.equal(second.retrievedAt, first.retrievedAt);
+  assert.equal(second.checkedAt, new Date(clock).toISOString());
+  assert.equal(second.provenance.timestamps.retrievedAt, first.provenance.timestamps.retrievedAt);
+  assert.equal(second.provenance.freshness.cacheHit, true);
 });
 
-test("source status advertises the free preview limits and raw-series restriction", () => {
-  const service = createMarketHistoryPreviewService({ enabled: true, fetchImpl: async () => response(sampleBars()) });
-  const sources = service.getSources();
-  assert.equal(sources.apiKeyRequired, false);
-  assert.equal(sources.maximumBars, 100);
-  assert.equal(sources.rawBarsReturnedToClient, false);
-  assert.match(sources.coverage, /Indian NSE\/BSE coverage is not confirmed/);
-});
-
-test("rejects malformed symbols before contacting the provider", async () => {
+test("coalesces concurrent requests for the same ticker", async () => {
   let requests = 0;
-  const service = createMarketHistoryPreviewService({ enabled: true, fetchImpl: async () => { requests += 1; return response(sampleBars()); } });
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    now: () => NOW,
+    fetchImpl: async () => {
+      requests += 1;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return response(sampleBars());
+    }
+  });
+  const [first, second] = await Promise.all([service.getSummary("AAPL"), service.getSummary("AAPL")]);
+  assert.equal(requests, 1);
+  assert.equal(first.metrics.windowReturnPct, second.metrics.windowReturnPct);
+});
+
+test("source registry describes the free dataset, delay and derived-only terms", () => {
+  const sources = createMarketHistoryPreviewService({ enabled: true }).getSources();
+  assert.equal(sources.apiKeyRequired, false);
+  assert.equal(sources.dataset, "stocks/us");
+  assert.equal(sources.maximumBars, 100);
+  assert.equal(sources.minimumSourceDelayHours, 48);
+  assert.equal(sources.rawBarsReturnedToClient, false);
+  assert.equal(sources.rawRedistributionAllowed, false);
+  assert.equal(sources.derivedWorksPermitted, true);
+  assert.equal(sources.rightsStatus, "terms_permitted_derived_outputs");
+  assert.match(sources.coverage, /OTC is excluded/);
+  assert.match(sources.coverage, /India\\/NSE\\/BSE coverage is not provided/);
+  assert.match(sources.limitations.join(" "), /raw OHLCV bars/);
+  assert.match(sources.terms, /docs\\/terms/);
+});
+
+test("rejects malformed symbols before making a provider request", async () => {
+  let requests = 0;
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    fetchImpl: async () => { requests += 1; return response(sampleBars()); }
+  });
   await assert.rejects(service.getSummary("../admin"), (error) => error.code === "invalid_symbol" && error.statusCode === 400);
   assert.equal(requests, 0);
 });
 
-test("provider unsupported symbol is returned as controlled unavailable response", async () => {
-  const service = createMarketHistoryPreviewService({ enabled: true, fetchImpl: async () => response({ error: "unknown ticker" }, 404) });
-  await assert.rejects(service.getSummary("NOTREAL"), (error) => error.code === "unsupported_symbol" && error.statusCode === 404);
+test("returns a controlled unavailable response for symbols outside the US dataset", async () => {
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    fetchImpl: async () => response({ error: "unknown ticker" }, 404)
+  });
+  await assert.rejects(service.getSummary("TCS"), (error) => error.code === "unsupported_symbol" && error.statusCode === 404);
 });
 
-test("upstream throttling degrades to controlled 503", async () => {
-  const service = createMarketHistoryPreviewService({ enabled: true, fetchImpl: async () => response({ error: "rate limit" }, 429) });
+test("provider throttling is returned as a controlled unavailable response", async () => {
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    fetchImpl: async () => response({ error: "rate limit" }, 429)
+  });
   await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "provider_rate_limited" && error.statusCode === 503);
 });
 
-test("NDJSON preview is accepted and normalized without exposing bars", async () => {
-  const ndjson = sampleBars().map((bar) => JSON.stringify(bar)).join("\n");
-  const service = createMarketHistoryPreviewService({ enabled: true, now: () => NOW, fetchImpl: async () => response(ndjson) });
-  const result = await service.getSummary("AAPL");
-  assert.equal(result.metrics.windowReturnPct, 3);
-  assert.equal(result.rawSeriesIncluded, false);
+test("rejects a provider response that violates the documented 48-hour minimum delay", async () => {
+  const fresh = sampleBars().map((bar) => ({ ...bar, timestamp: "2026-11-25T15:00:00.000Z" }));
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    now: () => NOW,
+    fetchImpl: async () => response(fresh)
+  });
+  await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "provider_delay_contract_violation" && error.statusCode === 502);
 });
 
-test("stale preview is clearly marked rather than presented as recent", async () => {
-  const staleBars = sampleBars().map((bar) => ({ ...bar, timestamp: "2026-10-17T00:00:00.000Z" }));
-  staleBars[1].timestamp = "2026-10-17T01:00:00.000Z";
-  staleBars[2].timestamp = "2026-10-17T02:00:00.000Z";
-  staleBars[3].timestamp = "2026-10-17T03:00:00.000Z";
-  const service = createMarketHistoryPreviewService({ enabled: true, now: () => NOW, fetchImpl: async () => response(staleBars) });
+test("marks history older than seven days as stale rather than recent", async () => {
+  const stale = sampleBars().map((bar, index) => ({ ...bar, timestamp: "2026-11-" + String(1 + index).padStart(2, "0") + "T14:30:00.000Z" }));
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    now: () => NOW,
+    fetchImpl: async () => response(stale)
+  });
   const result = await service.getSummary("AAPL");
   assert.equal(result.status, "stale");
   assert.equal(result.sample.freshnessStatus, "stale");
+  assert.equal(result.provenance.freshness.status, "stale");
+});
+
+test("enforces a conservative local rolling-hour request limit", async () => {
+  let requests = 0;
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    requestsPerHour: 1,
+    now: () => NOW,
+    fetchImpl: async () => { requests += 1; return response(sampleBars().map((bar) => ({ ...bar, symbol: undefined }))); }
+  });
+  await service.getSummary("AAPL");
+  await assert.rejects(service.getSummary("MSFT"), (error) => error.code === "local_request_limit" && error.statusCode === 429);
+  assert.equal(requests, 1);
+});
+
+test("rejects invalid JSON and inconsistent OHLC values without returning a partial result", async () => {
+  const invalidJson = createMarketHistoryPreviewService({
+    enabled: true,
+    fetchImpl: async () => response("{not json")
+  });
+  await assert.rejects(invalidJson.getSummary("AAPL"), (error) => error.code === "invalid_upstream_json");
+  const malformed = sampleBars().map((bar) => ({ ...bar }));
+  malformed[0].low = 150;
+  const badBars = createMarketHistoryPreviewService({
+    enabled: true,
+    fetchImpl: async () => response(malformed)
+  });
+  await assert.rejects(badBars.getSummary("AAPL"), (error) => error.code === "invalid_upstream_payload");
+});
+
+test("NDJSON samples are normalized without returning raw bars", async () => {
+  const ndjson = sampleBars().map((bar) => JSON.stringify(bar)).join("\\n");
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    now: () => NOW,
+    fetchImpl: async () => response(ndjson)
+  });
+  const result = await service.getSummary("AAPL");
+  assert.equal(result.metrics.windowReturnPct, 9);
+  assert.equal(result.rawBarsReturnedToClient, false);
 });
