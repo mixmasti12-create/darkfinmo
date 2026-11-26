@@ -195,7 +195,8 @@ function normalizeAdjustmentEvents(value) {
     const referenceCloseTimestamp = typeof event.referenceCloseTimestamp === "string" ? event.referenceCloseTimestamp : "";
     if (!Number.isFinite(cashDividendPerShare) || cashDividendPerShare <= 0 ||
         !Number.isFinite(referenceClose) || referenceClose <= cashDividendPerShare ||
-        !/^[A-Z]{3}$/.test(currency) || !referenceCloseTimestamp ||
+        !/^[A-Z]{3}$/.test(currency) ||
+        !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?(?:Z|[+-]\\d{2}:\\d{2})$/i.test(referenceCloseTimestamp) ||
         !Number.isFinite(Date.parse(referenceCloseTimestamp))) {
       throw invalid("invalid_dataset_adjustment_event_dividend", "Cash-dividend events require a positive amount, currency, reference close and reference-close timestamp.");
     }
@@ -246,6 +247,13 @@ export async function createMarketDatasetManifest(bars, options = {}) {
 
   const interval = normalizeInterval(options.interval);
   const adjustment = normalizeAdjustmentTreatment(options.adjustmentTreatment);\n  const adjustmentEvents = normalizeAdjustmentEvents(options.adjustmentEvents);
+  const eventTypes = new Set(adjustmentEvents.map((event) => event.type));
+  const expectedTreatment = eventTypes.size === 0 ? adjustment.treatment :
+    eventTypes.has("split") && eventTypes.has("cash_dividend") ? "split_and_dividend_adjusted" :
+      eventTypes.has("split") ? "split_adjusted" : "dividend_adjusted";
+  if (adjustmentEvents.length && adjustment.treatment !== expectedTreatment) {
+    throw invalid("adjustment_treatment_event_mismatch", "adjustmentTreatment must match the applied corporate-action event types.");
+  }
   const lastByInstrument = new Map();
   const duplicateKeys = new Set();
   const canonicalRows = bars.map((bar, index) => {
