@@ -246,7 +246,8 @@ export async function createMarketDatasetManifest(bars, options = {}) {
   }
 
   const interval = normalizeInterval(options.interval);
-  const adjustment = normalizeAdjustmentTreatment(options.adjustmentTreatment);\n  const adjustmentEvents = normalizeAdjustmentEvents(options.adjustmentEvents);
+  const adjustment = normalizeAdjustmentTreatment(options.adjustmentTreatment);
+  const adjustmentEvents = normalizeAdjustmentEvents(options.adjustmentEvents);
   const eventTypes = new Set(adjustmentEvents.map((event) => event.type));
   const expectedTreatment = eventTypes.size === 0 ? adjustment.treatment :
     eventTypes.has("split") && eventTypes.has("cash_dividend") ? "split_and_dividend_adjusted" :
