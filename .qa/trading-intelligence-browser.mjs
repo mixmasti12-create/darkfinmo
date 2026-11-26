@@ -136,6 +136,12 @@ try {
   await page.getByRole("button", { name: "Run decision research", exact: true }).click();
   await page.locator(".ti-panel .ti-table tbody tr").first().waitFor({ timeout: 15000 });
   assert.equal(await page.locator(".ti-panel .ti-table tbody tr").count(), 3, "decision research should show separate 1-, 5- and 20-bar assessments");
+  assert.match(await page.locator(".ti-panel").innerText(), /OOS UP\/DOWN\/HOLD/, "the decision report should show per-class out-of-sample counts");
+  assert.match(await page.locator(".ti-panel").innerText(), /at least 20 settled training and out-of-sample outcomes/i, "the UI should disclose the hard per-class evidence floor");
+  assert.equal(await page.locator(".ti-panel .ti-table tbody tr").getByText("ABSTAIN", { exact: true }).count(), 3, "one-directional synthetic data must not bypass the UP/DOWN/HOLD evidence gate");
+  await page.locator(".ti-details summary").filter({ hasText: "Method, validation windows and limitations" }).click();
+  assert.match(await page.locator(".ti-details").innerText(), /Non-overlapping validation stride/, "the report should explain the horizon-spaced evaluation protocol");
+  assert.match(await page.locator(".ti-details").innerText(), /class calibration gaps/, "the report should expose class-wise calibration diagnostics");
   assert.match(await page.locator(".ti-council-status").innerText(), /Last imported bar:/, "decision research should expose the source cutoff timestamp");
   assert.ok(await page.getByRole("button", { name: "Export report", exact: true }).isEnabled(), "the computed decision research should be exportable");
 

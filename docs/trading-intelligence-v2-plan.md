@@ -163,6 +163,10 @@ Exit: accounting reconciliation, realistic costs, look-ahead/leakage tests, cash
 Deliver: walk-forward and final holdout, return bootstrap, intraday path simulation and stress scenarios.
 Exit: reproducibility, correct separation of observed/simulated data, sample-size disclosures, seed stability and no future-data leakage.
 
+**Implemented research-validation slice (v2):** the regime-analogue multi-horizon evaluator now advances both training and out-of-sample origins by the forecast horizon, so its forward-return outcome windows do not overlap. Training labels are admitted only after the target bar closes. Each class (UP/DOWN/HOLD) requires at least 20 settled non-overlapping training outcomes and 20 non-overlapping out-of-sample outcomes; the caller cannot lower the threshold. The candidate must beat both uniform and rolling-prior probability baselines on Brier score and log loss. Decision reports are tied to the canonical dataset v4 SHA-256 manifest and retain source/rights declarations while keeping them unverified.
+
+This is not Phase 5 completion. The final untouched holdout, parameter-selection/multiple-testing accounting, event-driven portfolio backtester, realistic cost/market-impact model, independent trade-sequence bootstrap, intraday path simulation and stress scenarios remain outstanding. See [multi-horizon decision research v2](multi-horizon-decision-research-v2.md).
+
 ### Phase 6 — Portfolio risk
 Deliver: account/position/sector/correlation/exposure/drawdown rules and server-side risk decisions.
 Exit: adversarial and concurrent-order tests proving hard limits cannot be bypassed and exits remain possible.
