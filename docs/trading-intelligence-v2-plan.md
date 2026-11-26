@@ -114,33 +114,34 @@ Exit: typecheck, complete unit tests, build, built-server smoke, full browser wo
 
 ### Phase 1 — Data foundation
 
-**Status: first instrument/exchange/session slice implemented; phase exit remains in progress.**
+**Status: instrument/exchange master, canonical dataset manifests, adjustment-declaration hashing, partial holiday calendars and published special-session windows are implemented; Phase 1 exit remains in progress.**
 
-Implemented in this slice:
+Implemented:
 - Versioned instrument master with venue-scoped stable IDs, explicit metadata provenance and nullable tick/lot/quantity increments.
 - Reference exchange master for NSE/BSE cash equity and Nasdaq/NYSE/NYSE Arca core-equity sessions with source URLs and IANA timezones.
 - Weekday/regular-session window evaluator with IANA daylight-saving support.
-- Partial official holiday/early-close calendars for NSE 2026, Nasdaq 2026, and NYSE/NYSE Arca 2026–2027, with exact source metadata and explicit uncovered venue/year states.
-- A special-session date for NSE Muhurat 2026-11-08 is surfaced with unknown hours; it is not treated as a regular session.
+- Version-controlled holiday/early-close calendars for NSE Capital Market 2026, BSE equity/equity-derivatives 2026, Nasdaq 2026 and NYSE/NYSE Arca 2026–2027, with per-venue/year source metadata and explicit uncovered states.
+- Additional 15 January 2026 Maharashtra municipal-election closures recorded independently for NSE and BSE, with per-notice source provenance.
+- Later NSE CMTR/76941 and BSE Notice 20261019-9 Muhurat 2026 cash-equity schedules represented as special Sunday sessions: 14:20–15:30 IST for non-CAS continuous trading; separate CAS closing-auction metadata is retained. NSE F&O's later 15:40 close is not applied to cash equity.
+- Session API distinguishes regular weekday hours from timed special sessions and still does not claim live market confirmation.
 - API routes for filtered instrument reference data, exchange metadata, calendar coverage/date lookup and exchange-local session context.
-- Explicit safeguards: no current listing/provider verification implied, no calendar borrowing between venues, no fabricated prices, and no inference that a regular-hours match proves the market is open.
+- Explicit safeguards: no current listing/provider verification implied, no calendar borrowing between venues, no fabricated prices, and no inference that a schedule-window match proves the market is open.
 
-See [Phase 1 implementation details](phase1-instrument-exchange-foundation.md).
+See [Phase 1 instrument/exchange implementation details](phase1-instrument-exchange-foundation.md) and [partial official calendar coverage](phase1-exchange-holiday-calendars.md).
 
-**Implemented data-manifest slice:** `market-dataset.mjs` computes a versioned SHA-256 hash across every normalized OHLCV row and the declared interval. It rejects duplicate/non-chronological rows and invalid timestamps/OHLC/volume, requires strong Web Crypto SHA-256, and attaches bounded metadata with explicit user-supplied/unverified provenance. Saved strategy runs use the full content hash for the exact selected instrument series and store a summary manifest without raw bars. See [Phase 1 canonical dataset manifest details](phase1-canonical-dataset-manifests.md). Reference matches do not verify a listing, provider or data-use rights.
+**Implemented data-manifest slice:** `market-dataset.mjs` computes a versioned SHA-256 hash across every normalized OHLCV row, declared interval and declared adjustment treatment. It rejects duplicate/non-chronological rows and invalid timestamps/OHLC/volume, requires strong Web Crypto SHA-256, and attaches bounded metadata with explicit user-supplied/unverified provenance. Saved strategy runs use the full content hash for the exact selected instrument series and store a summary manifest without raw bars. See [Phase 1 canonical dataset manifest details](phase1-canonical-dataset-manifests.md). Reference matches do not verify a listing, provider or data-use rights.
 
-**Implemented adjustment treatment extension (PR #41, merged and live):** Manifest canonicalization v2 includes a user-declared corporate-action treatment in the SHA-256 input, defaulting to `unknown_unverified`. The control is available in the Trading Intelligence CSV import workspace. Explicit labels (`raw_unadjusted`, `split_adjusted`, `dividend_adjusted`, `split_and_dividend_adjusted`, `total_return_adjusted`, `provider_adjusted_unspecified`, `not_applicable`) are retained as `user_declared_unverified`; they do not transform bars or verify corporate-action treatment. See [manifest adjustment metadata](phase1-canonical-dataset-manifests.md#corporate-action-adjustment-declaration-manifest-contract-v2).
-
-See [partial official exchange calendar coverage](phase1-exchange-holiday-calendars.md).
+**Implemented adjustment treatment extension (PR #41):** Manifest canonicalization v2 includes a user-declared corporate-action treatment in the SHA-256 input, defaulting to `unknown_unverified`. Explicit labels are retained as `user_declared_unverified`; they do not transform bars or verify corporate-action treatment.
 
 Still required before Phase 1 can be accepted:
 - Provider/exchange source ingestion and independently verified instrument reference data.
-- Canonical OHLCV contracts integrated with instrument IDs and data-quality provenance.
-- Remaining official holiday calendars for BSE and uncovered years, verified special-session hours, ad-hoc closure notices, halts, suspensions and auction calendars with source/version coverage.
-- Corporate-action adjustment state and auditable adjustment provenance.
-- Fixture coverage for missing/duplicate/invalid bars, adjusted/unadjusted data, and session/calendar boundaries.
+- Canonical OHLCV contracts integrated end-to-end with instrument IDs and data-quality provenance, including import/backtest status and quality checks.
+- Additional official calendar years and segments: BSE non-equity segments, BSE 2027, NSE 2027 and Nasdaq 2027 only when their official source schedules are published and verified. No inferred calendar dates.
+- Comprehensive special-session hours, ad-hoc closure notices, halts, suspensions and auction eligibility/calendar data with source/version coverage.
+- Verified corporate-action event data and auditable split/dividend adjustment calculations; user-declared manifest labels alone do not satisfy this requirement.
+- Fixture coverage for missing/duplicate/invalid bars, adjusted/unadjusted source states, all supported calendar/special-session boundaries and reproducible dataset hashes.
 
-Exit: fixture coverage for timezone/DST/session boundaries, missing/duplicate/invalid bars, adjustment status and canonical import hashes across declared adjustment states; source and calendar coverage must be explicit and tested.
+Exit: tests must cover timezone/DST/session boundaries, holiday and early-close closures, special sessions, missing/duplicate/invalid bars, adjustment status and canonical import hashes across declared adjustment states; every source and coverage gap must be explicit.
 
 ### Phase 2 — Scanner 2.0
 Deliver: strategy registry, multi-market candidate scans, configurable parameters, quality gates and explainable findings.
