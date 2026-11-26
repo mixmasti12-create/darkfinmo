@@ -1,16 +1,11 @@
 import { useEffect, useState } from "react";
 
 type PageId =
-  | "overview"
-  | "analysis"
   | "data-studio"
   | "ml-workbench"
   | "scientist-lab"
   | "markets"
   | "trading"
-  | "council"
-  | "paper"
-  | "learning"
   | "portfolio"
   | "research"
   | "risk"
@@ -23,18 +18,13 @@ const workspaceItems: NavigationItem[] = [
   { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
   { page: "scientist-lab", icon: "✧", label: "Scientist Lab" },
   { page: "research", icon: "⌘", label: "Research Desk" },
-  { page: "analysis", icon: "⌕", label: "One-Click Analysis" },
-  { page: "markets", icon: "⌁", label: "Market Explorer" },
+  { page: "markets", icon: "↗", label: "Market Research" },
   { page: "trading", icon: "▥", label: "Trading Intelligence" },
-  { page: "overview", icon: "◫", label: "Finance Overview" },
-  { page: "council", icon: "◎", label: "Agent Council Preview" },
-  { page: "paper", icon: "▤", label: "Paper Trading" },
-  { page: "learning", icon: "⟳", label: "Learning Lab" },
 ];
 
 const manageItems: NavigationItem[] = [
-  { page: "portfolio", icon: "▦", label: "Portfolio Studio" },
-  { page: "risk", icon: "◈", label: "Risk Center" },
+  { page: "portfolio", icon: "▦", label: "Account Watchlist" },
+  { page: "risk", icon: "◈", label: "Risk Calculator" },
   { page: "settings", icon: "⚙", label: "Settings" },
 ];
 
@@ -82,18 +72,18 @@ export function Navigation() {
     <>
       <div className="brand">
         <div className="brandmark">D</div>
-        <div><div className="brandname">DarkFinmo</div><div className="brandtag">AI scientist workspace</div></div>
+        <div><div className="brandname">DarkFinMo</div><div className="brandtag">Research workspace</div></div>
       </div>
       <NavigationGroup title="Workspace" items={workspaceItems} activePage={activePage} />
       <NavigationGroup title="Manage" items={manageItems} activePage={activePage} />
       <div className="sidefoot">
         <div className="health">
-          <div className="healthtop"><span className="dot" />Data connectors</div>
+          <div className="healthtop"><span className="dot" />Data &amp; research status</div>
           <small id="apiHealthStatus">API status: checking…</small>
-          <small id="marketApiStatus">Catalog: checking…</small>
-          <small>Local data tools are available. Finance feeds require approval.</small>
+          <small id="marketApiStatus">Market source: checking…</small>
+          <small>Historical US daily research only; no live quotes.</small>
         </div>
-        <div className="tiny muted" style={{ padding: "0 9px" }}>Build 0.2 · Separate DarkFinmo workspace</div>
+        <div className="tiny muted" style={{ padding: "0 9px" }}>DarkFinMo · Product preview</div>
       </div>
     </>
   );
