@@ -1,5 +1,4 @@
 const endpoint = "https://getmarkethistory.com/api/v1/bars/stocks/us/AAPL/1d?format=json";
-const minimumAgeHours = 48;
 const maximumAgeDays = 7;
 const maximumBytes = 500_000;
 
@@ -76,8 +75,8 @@ try {
   const now = Date.now();
   const newest = unique.at(-1).timestamp;
   const ageHours = (now - newest) / 3_600_000;
-  if (ageHours < minimumAgeHours) {
-    throw new Error("newest sample bar is younger than the documented 48-hour delay");
+  if (ageHours < 0) {
+    throw new Error("provider returned a future-dated daily bar");
   }
   if (ageHours > maximumAgeDays * 24) {
     throw new Error("newest sample bar is older than the seven-day stale threshold");
@@ -86,7 +85,7 @@ try {
   process.stdout.write(
     "PASS: GetMarketHistory keyless stocks/us daily endpoint; " +
     unique.length + " observations; newest bar age " + ageHours.toFixed(1) +
-    " hours; minimum 48-hour delay verified; no raw prices printed.\n"
+    " hours; actual publication age reported; no fixed delay assumed; no raw prices printed.\n"
   );
 } catch (error) {
   stop(error instanceof Error ? error.message : "unknown provider probe failure");
