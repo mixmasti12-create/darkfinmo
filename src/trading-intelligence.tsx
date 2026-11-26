@@ -794,21 +794,42 @@ export function TradingIntelligence() {
     }
   }
 
-  function runDecisionResearch() {
+  async function runDecisionResearch() {
     if (!selectedBars.length) return;
+    setBusy(true);
     setError("");
+    setDecisionSaveStatus("");
     try {
+      const selectedExchange = selectedBars[0]?.exchange ?? null;
+      const instrumentAdjustmentEvents = (appliedCorporateActions?.events ?? []).filter(
+        (event) => event.symbol === activeSymbol && event.exchange === selectedExchange,
+      );
+      const effectiveAdjustmentTreatment = instrumentAdjustmentEvents.length
+        ? summarizeCorporateActionTreatment(instrumentAdjustmentEvents)
+        : adjustmentTreatment;
+      const datasetManifest = await createMarketDatasetManifest(selectedBars, {
+        adjustmentTreatment: effectiveAdjustmentTreatment,
+        adjustmentEvents: instrumentAdjustmentEvents,
+        sourceDeclaration: {
+          name: sourceName,
+          reference: sourceReference,
+          rightsClaim,
+          rightsEvidenceReference,
+        },
+      });
       const report = buildMultiHorizonDecision(selectedBars, {
         horizons: [1, 5, 20],
         minAnalogueSamples: 60,
         minValidationPredictions: 60,
         transactionCostBps: 2 * (Number(feeBps) + Number(slippageBps)),
+        datasetManifest,
       });
       setDecisionReport(report);
-      setDecisionSaveStatus("");
     } catch (caught) {
       setDecisionReport(null);
       setError(caught instanceof Error ? caught.message : "Decision research could not be completed.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1582,7 +1603,7 @@ export function TradingIntelligence() {
                   </tbody>
                 </table>
               </div>
-              <p className="ti-helper" role="status">{decisionSaveStatus || "Cost assumption: " + (2 * (Number(feeBps) + Number(slippageBps))).toFixed(1) + " bps round trip. Validation is sampled once per horizon; UP/DOWN/HOLD each require at least 20 settled training and out-of-sample outcomes."}</p>
+              <p className="ti-helper" role="status">{decisionSaveStatus || "Dataset hash: " + (decisionReport.datasetManifest?.contentHash ?? "unavailable") + ". Source and usage rights remain unverified. Cost assumption: " + (2 * (Number(feeBps) + Number(slippageBps))).toFixed(1) + " bps round trip; each UP/DOWN/HOLD class requires 20 settled training and out-of-sample outcomes."}</p>
               <details className="ti-details">
                 <summary>Method, validation windows and limitations</summary>
                 <ul>{decisionReport.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
