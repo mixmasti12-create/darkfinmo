@@ -12,12 +12,13 @@ assert.equal(new Set(ids).size, ids.length, "HTML IDs are unique");
 const navigationSource = await readFile(new URL("./src/navigation.tsx", import.meta.url), "utf8");
 const navigationIds = [...navigationSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 const searchSource = await readFile(new URL("./src/global-search.tsx", import.meta.url), "utf8");
+assert.ok(searchSource.includes("darkfinmo:market-search") && searchSource.includes("Search a US ticker"), "Global search routes a ticker to the real Market Research workflow");
 const searchIds = [...searchSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 const idSet = new Set([...ids, ...navigationIds, ...searchIds]);
 const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
 for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element referenced by selector: #" + id);
 
-const requiredPages = ["data-studio", "ml-workbench", "scientist-lab", "overview", "analysis", "markets", "council", "paper", "learning", "portfolio", "research", "risk", "settings", "trading"];
+const requiredPages = ["data-studio", "ml-workbench", "scientist-lab", "markets", "trading", "portfolio", "research", "risk", "settings"];
 assert.ok(html.includes('<aside class="side" id="sidebar"></aside>'), "React navigation has a stable mount point");
 assert.ok(html.includes('src="/src/main.tsx"'), "Vite entry point is wired");
 assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
@@ -25,7 +26,7 @@ assert.ok(html.includes('<section class="page active" id="page-data-studio">'), 
 assert.ok(!html.includes('<section class="page active" id="page-overview">'), "Fictional finance overview is not the default landing page");
 assert.ok(match[1].includes('const state={page:"data-studio",'), "Legacy route state starts on Data Studio");
 assert.ok(navigationSource.includes('useState<PageId>("data-studio")'), "React navigation starts on Data Studio");
-assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "overview"'), "Primary data-science tools appear before the finance overview");
+assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "ml-workbench"'), "Data Studio is the first workspace navigation item");
 const breadcrumbSourceForLanding = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
 for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Trading Intelligence"]]) {
   const pageKey = page.includes("-") ? '"' + page + '"' : page;
@@ -36,7 +37,10 @@ for (const page of requiredPages) {
   assert.ok(navigationSource.includes('page: "' + page + '"'), "Missing React navigation item: " + page);
 }
 assert.ok(navigationSource.includes('darkfinmo:navigate'), "React navigation delegates page transitions to the existing application");
-assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation retains the catalog status target used by the legacy health checker");
+assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation retains the instrument catalog status target used by the app");
+for (const retired of ["overview", "analysis", "council", "paper", "learning"]) {
+  assert.ok(!navigationSource.includes('page: "' + retired + '"'), "Legacy demo route is not offered in navigation: " + retired);
+}
 const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
 const tradingSource = await readFile(new URL("./src/trading-intelligence.tsx", import.meta.url), "utf8");
 const tradingEngineSource = await readFile(new URL("./src/trading-engine.js", import.meta.url), "utf8");
@@ -99,14 +103,15 @@ assert.ok(breadcrumbSource.includes('document.addEventListener("darkfinmo:page-c
 assert.ok(!match[1].includes('$("#crumbTitle").textContent'), "Legacy router does not write into React-managed breadcrumb DOM");
 assert.ok(mainSource.includes('import { GlobalSearchFields } from "./global-search";'), "Global search component is included in the React build");
 assert.ok(mainSource.includes('createRoot(searchHost)'), "React mounts into the existing global search form without replacing its submit listener");
-assert.ok(match[1].includes('$("#globalSearch").addEventListener("submit"'), "Legacy analysis handler remains wired to global search form submission");
+assert.ok(!match[1].includes('$("#globalSearch").addEventListener("submit"'), "Legacy synthetic-analysis submit route is removed from global search");
+assert.ok(!match[1].includes('if(page==="markets")renderMarkets();') && !match[1].includes("renderWatchlist();renderMarkets();renderPaper();renderLearning();"), "Legacy router and startup do not call the removed fictional Market Explorer renderer");
 
 assert.ok(mainSource.includes('new CustomEvent("darkfinmo:navigation-mounted")'), "React navigation signals when sidebar status targets are mounted");
 assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mounted"'), "Sidebar health checks wait until React has mounted status targets");
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
 assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
-for (const phrase of ["FINANCE FEEDS OFFLINE", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
+for (const phrase of ["US DAILY · HISTORICAL", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
 for (const id of ["connectionOverallStatus", "connectionAuthStatus", "connectionPersistenceStatus"]) {
@@ -256,15 +261,16 @@ assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("R
 assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
-assert.ok(html.includes('id="historySummaryForm"') && html.includes('id="historySummaryOutput"'), "Market Explorer exposes the optional free historical summary workflow");
-assert.ok(html.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinMo same-origin backend route");
-assert.ok(html.includes("Free historical daily research summary"), "Historical summary is labelled as daily historical research, not live");
-assert.ok(html.includes("actual latest-bar timestamp and age"), "Historical summary UI discloses the actual bar timestamp and age");
-assert.ok(html.includes("Daily return volatility"), "Historical summary displays daily-derived statistics");
-assert.ok(html.includes("Maximum closing drawdown"), "Historical summary distinguishes close-based drawdown from intraday drawdown");
-assert.ok(html.includes("not independently cross-checked against a second provider"), "Historical UI discloses missing independent price-source corroboration");
-assert.ok(html.includes("not split- or dividend-adjusted"), "Historical UI discloses raw as-traded corporate-action treatment");
-assert.ok(html.includes("raw candles"), "Historical summary discloses that raw prices are withheld");
+const marketPanelSource = await readFile(new URL("./src/market-history-panel.tsx", import.meta.url), "utf8");
+assert.ok(mainSource.includes('querySelector<HTMLElement>("#page-markets")') && mainSource.includes("<MarketHistoryPanel />"), "Market Research React panel is mounted into the existing page route");
+assert.ok(marketPanelSource.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinMo same-origin backend route");
+assert.ok(marketPanelSource.includes("delayed daily data") && marketPanelSource.includes("not a live quote"), "Historical summary is labelled as delayed daily research, not live");
+assert.ok(marketPanelSource.includes("Latest source bar") && marketPanelSource.includes("Latest bar age"), "Historical summary UI discloses the actual bar timestamp and age");
+assert.ok(marketPanelSource.includes("Daily return volatility"), "Historical summary displays daily-derived statistics");
+assert.ok(marketPanelSource.includes("Maximum drawdown") && marketPanelSource.includes("Within the returned sample"), "Historical summary discloses sample-based drawdown scope");
+assert.ok(marketPanelSource.includes("not independently cross-checked against a second provider"), "Historical UI discloses missing independent price-source corroboration");
+assert.ok(marketPanelSource.includes("not split/dividend adjusted"), "Historical UI discloses raw as-traded corporate-action treatment");
+assert.ok(marketPanelSource.includes("Never returned to the browser") && marketPanelSource.includes("raw prices"), "Historical summary discloses that raw prices are withheld");
 const historyPreviewSource = await readFile(new URL("./market-history-preview.mjs", import.meta.url), "utf8");
 assert.ok(historyPreviewSource.includes("/api/v1/bars/stocks/us/"), "Free historical route uses the documented US daily-bar endpoint");
 assert.ok(!historyPreviewSource.includes("MIN_SOURCE_DELAY_HOURS"), "Historical adapter does not invent a fixed provider delay");
@@ -274,7 +280,7 @@ assert.ok(historyPreviewSource.includes("future_upstream_timestamp"), "Historica
 assert.ok(historyPreviewSource.includes("MIN_PROVIDER_REQUEST_INTERVAL_MS = 30_000"), "Historical adapter enforces the provider's per-IP 30-second request interval");
 assert.ok(historyPreviewSource.includes("sourceVerified: false"), "Historical provider rows are not claimed to be independently verified");
 assert.ok(historyPreviewSource.includes("not_independently_cross_checked"), "Historical provenance explicitly discloses the absence of an independent second source");
-assert.ok(html.includes("rawSeriesIncluded") && html.includes("forecastGenerated"), "Historical summary verifies the no-raw-series and no-forecast contract");
+assert.ok(marketPanelSource.includes("rawSeriesIncluded: false") && marketPanelSource.includes("rawBarsReturnedToClient: false") && marketPanelSource.includes("forecastGenerated: false"), "Historical UI enforces the no-raw-series and no-forecast contract");
 assert.ok(marketHistorySource.includes("DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED") && marketHistorySource.includes("disabled_by_deployment_config"), "Free historical provider requires explicit deployment opt-in");
 assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
 assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveName+"\\n"],{type:"text/plain;charset=utf-8"});'), "Checksum sidecar uses sha256sum-compatible digest, two-space filename separator, and trailing newline");
