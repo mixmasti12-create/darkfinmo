@@ -54,7 +54,7 @@ type DatasetAdjustmentTreatment =
   | "total_return_adjusted"
   | "provider_adjusted_unspecified"
   | "not_applicable";
-type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "decision" | "council";
+type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "decision" | "library" | "council";
 type SavedDecisionReport = WorkspaceRecord<ReturnType<typeof buildMultiHorizonDecision>>;
 type LocalAlert = {
   id: string;
