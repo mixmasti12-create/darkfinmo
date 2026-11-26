@@ -32,7 +32,7 @@ const HOURS_SOURCE = Object.freeze({
 const MARKET_TIMINGS_SOURCE = Object.freeze({
   id: "nse-market-timings-commodity",
   name: "NSE Market Timings — Commodity Derivatives",
-  url: "https://www.nseindia.com/market-data/market-timings",
+  url: "https://betanseapi.nseindia.com/static/market-data/market-timings",
   checkedOn: "2026-11-26"
 });
 
@@ -264,6 +264,16 @@ export function getMarketSegmentCalendarContext(segmentValue, dateValue, categor
   const specialSession = dateValue === MUHURAT_SPECIAL_SESSION.date
     ? { ...MUHURAT_SPECIAL_SESSION, source: { ...MUHURAT_SPECIAL_SESSION.source }, notes: [...MUHURAT_SPECIAL_SESSION.notes] }
     : null;
+  if (evening.status === "open") {
+    evening.closeRuleSources = explicitEveningClose
+      ? [{ ...ELECTION_SOURCE }]
+      : [
+          ...(dateValue >= "2026-03-09" && dateValue <= "2026-10-30" ? [{ ...HOURS_SOURCE }] : []),
+          { ...MARKET_TIMINGS_SOURCE }
+        ];
+  } else {
+    evening.closeRuleSources = [];
+  }
 
   return {
     schemaVersion: MARKET_SEGMENT_CALENDAR_SCHEMA_VERSION,
