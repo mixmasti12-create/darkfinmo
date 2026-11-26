@@ -18,8 +18,10 @@ The calendar is versioned in source control. It is not a live calendar synchroni
 | Nasdaq Stock Market | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
 | NYSE | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
 | NYSE | 2027 | 10 U.S. market holidays | 2027-11-26 at 13:00 ET | Not included |
+| NYSE | 2028 | 9 U.S. market holidays | 2028-07-03 and 2028-11-24 at 13:00 ET | Not included |
 | NYSE Arca Equities | 2026 | Same NYSE-group calendar | Same NYSE-group core-session early closes | Core evaluator; separate 23/5 schedule reference effective 2026-12-06 |
 | NYSE Arca Equities | 2027 | Same NYSE-group calendar | 2027-11-26 at 13:00 ET for the core-session model | Core evaluator; 23/5 schedule reference only |
+| NYSE Arca Equities | 2028 | Same NYSE-group calendar | 2028-07-03 and 2028-11-24 at 13:00 ET for the core-session model | Core evaluator; 23/5 schedule reference only |
 
 ### NSE Capital Market Segment — 2026
 
@@ -53,13 +55,13 @@ The official Nasdaq U.S. market schedule lists 2026 full-day closures on January
 
 Source: [Nasdaq — U.S. Market Holidays & Trading Hours](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule).
 
-### NYSE / NYSE Arca — 2026 and 2027
+### NYSE / NYSE Arca — 2026 through 2028
 
-The NYSE official calendar publishes its U.S. holiday schedule through 2027. The 2027 full-day closures included here are January 1, January 18, February 15, March 26, May 31, June 18, July 5, September 6, November 25 and December 24. The day after Thanksgiving, November 26, 2027, is an early close at 13:00 ET.
+The NYSE official calendar now publishes its U.S. holiday schedule through 2028. The 2028 full-day closures included here are January 17, February 21, April 14, May 29, June 19, July 4, September 4, November 23 and December 25. January 1, 2028 falls on Saturday and is not observed as an additional weekday holiday. The published 2028 early closes are July 3 (Independence Day Eve) and November 24 (the day after Thanksgiving), both at 13:00 ET for the core session.
 
-For 2026 the NYSE schedule includes the same 10 U.S. full-day holidays used in this slice and early closes at 13:00 ET on November 27 and December 24.
+The 2027 full-day closures are January 1, January 18, February 15, March 26, May 31, June 18, July 5, September 6, November 25 and December 24. November 26, 2027, the day after Thanksgiving, is an early close at 13:00 ET. For 2026 the schedule includes the 10 U.S. full-day holidays used in this slice and early closes at 13:00 ET on November 27 and December 24.
 
-The NYSE published schedule states the early-close times apply to each NYSE market. The regular-session evaluator continues to model NYSE Arca core hours only; the extended hours are recorded separately as a sourced reference.
+The NYSE published schedule states the core early-close times apply to each NYSE market. Its 2028 footnotes separately state that NYSE Arca's late session closes at 17:00 ET on July 3 and November 24. The current regular-session evaluator applies only the 13:00 ET core close; it does not evaluate late or extended session closures. NYSE Arca's separately sourced 23/5 schedule remains reference metadata only.
 
 Source: [NYSE — Holidays & Trading Hours](https://www.nyse.com/trade/hours-calendars).
 
@@ -140,7 +142,7 @@ The session evaluator now keeps these special windows distinct from regular Mond
 ## Deliberate coverage gaps
 
 - BSE equity/equity-derivatives 2026 calendar is now included independently; BSE other segments and 2027 remain uncovered.
-- NSE 2027 and Nasdaq 2027 are not loaded. The implementation does not copy another venue's holiday schedule to fill those gaps.
+- NSE 2027 and Nasdaq 2027 are not loaded. The implementation does not copy another venue's holiday schedule to fill those gaps. NYSE and NYSE Arca are covered through 2028.
 - The 2026 NSE and BSE Muhurat cash-equity continuous-trading windows are published in later segment-specific notices and are now represented separately from regular sessions.
 - No comprehensive ad-hoc/special-session ingestion, emergency closure feed, trading halt, auction, settlement calendar or intraday interruption service is included.
 - Calendar entries are version-controlled constants. They require an explicit source review and code update when an exchange publishes a new circular or revision.
@@ -155,6 +157,7 @@ Tests cover:
 - NSE Muhurat announcement with no invented session hours.
 - Nasdaq 2026 Thanksgiving and the day-after-Thanksgiving 13:00 ET close boundary.
 - NYSE / NYSE Arca 2027 MLK holiday and day-after-Thanksgiving early-close boundary.
+- NYSE / NYSE Arca 2028 Juneteenth holiday, January 1 weekend non-observation, July 3 and November 24 core early-close boundaries.
 - Unsupported year and venue status, including no NSE 2027 and no BSE 2026 calendar.
 - Calendar source/coverage listing and invalid date rejection.
 - API response behavior for coverage, holidays and early closes.
