@@ -124,9 +124,20 @@ export function MarketHistoryPanel() {
     return () => controller.abort();
   }, []);
 
-  async function runResearch(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const cleanSymbol = symbol.trim().toUpperCase();
+  useEffect(() => {
+    const onMarketSearch = (event: Event) => {
+      const value = (event as CustomEvent<unknown>).detail;
+      if (typeof value === "string") {
+        setSymbol(value.toUpperCase());
+        void runResearch(value);
+      }
+    };
+    document.addEventListener("darkfinmo:market-search", onMarketSearch);
+    return () => document.removeEventListener("darkfinmo:market-search", onMarketSearch);
+  }, [source]);
+
+  async function runResearch(rawSymbol: string) {
+    const cleanSymbol = rawSymbol.trim().toUpperCase();
     if (!/^[A-Z0-9][A-Z0-9.^-]{0,15}$/.test(cleanSymbol)) {
       setError("Enter a valid US ticker symbol using 1–16 letters, numbers, dots, hyphens, or a leading caret.");
       setSummary(null);
@@ -210,7 +221,7 @@ export function MarketHistoryPanel() {
             <p className="tiny muted">One user-triggered request. Results are cached for up to six hours.</p>
           </div>
         </div>
-        <form className="mh-form" onSubmit={(event) => void runResearch(event)}>
+        <form className="mh-form" onSubmit={(event) => { event.preventDefault(); void runResearch(symbol); }}>
           <label htmlFor="mh-symbol">Ticker symbol</label>
           <div className="mh-input-row">
             <input id="mh-symbol" name="symbol" autoCapitalize="characters" autoComplete="off" spellCheck={false}
