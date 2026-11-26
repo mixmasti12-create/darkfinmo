@@ -429,7 +429,39 @@ const CALENDAR_SOURCES = Object.freeze({
       ["2027-11-26", "Day after Thanksgiving", "13:00"]
     ],
     specialSessions: [],
-    notes: ["NYSE Arca is modelled as core-session-only; its separate late session is not modelled."]
+    notes: [
+      "NYSE Arca remains core-session-only in the regular-session evaluator; the separate 23/5 schedule is reference metadata only.",
+      "The 2028 July 3 and November 24 early-close entries describe the core-session close; late-session closure is not evaluated."
+    ]
+  },
+  nyse2028: {
+    id: "nyse-us-holidays-2028",
+    name: "NYSE Holidays & Trading Hours 2028",
+    url: "https://www.nyse.com/trade/hours-calendars",
+    checkedOn: "2026-11-26",
+    year: 2028,
+    exchangeIds: ["nyse-equity", "nyse-arca-equities"],
+    holidays: [
+      ["2028-01-17", "Martin Luther King Jr. Day"],
+      ["2028-02-21", "Washington's Birthday"],
+      ["2028-04-14", "Good Friday"],
+      ["2028-05-29", "Memorial Day"],
+      ["2028-06-19", "Juneteenth National Independence Day"],
+      ["2028-07-04", "Independence Day"],
+      ["2028-09-04", "Labor Day"],
+      ["2028-11-23", "Thanksgiving Day"],
+      ["2028-12-25", "Christmas Day"]
+    ],
+    earlyCloses: [
+      ["2028-07-03", "Independence Day Eve", "13:00"],
+      ["2028-11-24", "Day after Thanksgiving", "13:00"]
+    ],
+    specialSessions: [],
+    notes: [
+      "The official schedule states that January 1, 2028 falls on Saturday and no New Year's Day holiday is observed.",
+      "NYSE Arca remains core-session-only in the regular-session evaluator; its separate 23/5 schedule is reference metadata only.",
+      "The July 3 and November 24 entries apply the published 13:00 ET core-session close. NYSE Arca late-session closure at 17:00 ET is not evaluated."
+    ]
   }
 });
 
