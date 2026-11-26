@@ -71,6 +71,24 @@ The real Neon browser workflow `.github/workflows/real-neon-account-e2e.yml` now
 
 The two disposable `example.test` accounts created by the passing run were deleted from the isolated preview branch. A read-only cleanup query confirmed zero orphaned workspace records, profiles, watchlist items, paper accounts or paper orders. Earlier failed runs were also cleaned up; no real user accounts were used or altered.
 
+## Historical US market-summary adapter (implemented, deployment-disabled)
+
+A no-key adapter is implemented in `market-history-preview.mjs` for the provider's `stocks/us` daily-bars dataset. It uses the documented `/api/v1/bars/stocks/us/{ticker}/1d?format=json` endpoint. The provider's US stock guide describes exchange-listed stocks and ETFs on the consolidated tape, excludes OTC, and says normal sessions are published at least 48 hours after the session. The Terms of Service effective 2026-11-23 also state that no service-level/latency guarantee is offered and data can be late, gapped, revised or wrong. DarkFinMo therefore shows the exact latest bar-open timestamp and age per response rather than hard-coding a minimum age or claiming live data.
+
+The keyless API license allows internal research and the distribution of derived works that cannot be used to reconstruct raw bars in bulk; raw-data redistribution is prohibited. DarkFinMo keeps OHLCV rows server-side and returns only percentage-derived statistics, counts and timestamps. It explicitly marks source data as not independently cross-checked, and provider bars are raw/as-traded rather than split/dividend adjusted.
+
+The adapter is protected by:
+- `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false` by default;
+- one outbound request per address every 30 seconds, plus 30 upstream requests/hour per process;
+- a 30-second cold-start cooldown and single-instance restriction while the limiter is process-local;
+- six-hour in-memory ticker cache, same-symbol request coalescing, 500 KB body cap and six-second timeout;
+- future timestamp rejection and a seven-day stale threshold;
+- raw bars, exact close prices, volume and forecast values excluded from the client response.
+
+The provider probe workflow `.github/workflows/probe-delayed-market-history.yml` runs on qualifying pushes to GitHub `main` and can be run manually. It validates the keyless response, RFC 3339 timestamps, OHLC consistency, duplicate/future bars and actual sample age without printing prices. A passing probe does not enable the Render environment flag. The preview flag remains off until the live probe and a terms review pass; the Render preview has not been switched to this route.
+
+See [the historical market summary adapter specification](market-history-derived-summary.md).
+
 ## Explicitly not yet production-ready
 
 - The public finance dashboard still has illustrative/demo instrument prices and local-only paper trading.
@@ -82,8 +100,8 @@ The two disposable `example.test` accounts created by the passing run were delet
 
 ## Next release priorities
 
-1. Merge and deploy the preview-status UI update so Settings accurately reports the verified account backend and the still-disabled finance services.
-2. Finish an approved, timestamped market-data route with documented display rights and robust provider fallback.
-3. Build and benchmark a real forecasting/evaluation pipeline before activating any forecast UI or autonomous learning.
-4. Add persistent outcome settlement and measured learning only after the forecast engine is independently validated.
+1. Complete GitHub CI for the historical summary adapter and inspect the automatic live-provider probe after merge. Keep `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false` unless both checks pass and the current provider terms are reviewed.
+2. Decide separately whether to enable the historical-summary preview on Render; do not treat a successful source probe as authorization to turn on finance forecasts.
+3. Build and benchmark a real forecasting/evaluation pipeline on source-provenance data before activating any forecast UI or autonomous model promotion.
+4. Add frozen forecast records, later outcome settlement and measured learning only after the model beats chronological baselines.
 5. Only then prepare a separately reviewed production service and release cutover.
