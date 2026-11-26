@@ -8,7 +8,6 @@ import {
 } from "../market-corporate-actions.mjs";
 import {
   STRATEGIES,
-  buildMultiHorizonDecision,
   backtestStrategy,
   analyzeRegimePerformance,
   buildTradingCouncil,
@@ -43,6 +42,7 @@ import {
   type TradingOrderRecord,
 } from "./trading-store";
 import { saveWorkspaceRecord } from "./workspace-store";
+import { buildMultiHorizonDecision } from "./multi-horizon-decision.js";
 import "./trading-intelligence.css";
 
 type DatasetAdjustmentTreatment =
