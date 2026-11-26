@@ -1,6 +1,12 @@
 name: Probe delayed Market History provider
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/probe-delayed-market-history.yml"
+      - "scripts/probe-market-history-provider.mjs"
   workflow_dispatch:
 
 permissions:
