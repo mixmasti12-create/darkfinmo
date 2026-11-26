@@ -1,7 +1,16 @@
 import { listInstrumentMaster } from "./market-instruments.mjs";
 
-export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION = 3;
-export const MARKET_DATASET_CANONICALIZATION = "darkfinmo-ohlcv-canonical-v3";
+export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION = 4;
+export const MARKET_DATASET_CANONICALIZATION = "darkfinmo-ohlcv-canonical-v4";
+export const MARKET_DATASET_SOURCE_RIGHTS_CLAIMS = Object.freeze([
+  "unknown_unverified",
+  "personal_noncommercial_declared",
+  "internal_research_declared",
+  "derived_outputs_declared",
+  "public_display_permission_claimed",
+  "public_redistribution_permission_claimed"
+]);
+const SOURCE_RIGHTS_CLAIM_SET = new Set(MARKET_DATASET_SOURCE_RIGHTS_CLAIMS);
 export const MARKET_DATASET_ADJUSTMENT_TREATMENTS = Object.freeze([
   "unknown_unverified",
   "raw_unadjusted",
@@ -222,6 +231,54 @@ function normalizeAdjustmentEvents(value) {
   return normalized;
 }
 
+function normalizeSourceDeclaration(value) {
+  const input = value ?? {};
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw invalid("invalid_dataset_source_declaration", "sourceDeclaration must be an object.");
+  }
+  const name = typeof input.name === "string" ? input.name.trim() : "User-supplied source";
+  const reference = typeof input.reference === "string" ? input.reference.trim() : "";
+  const rightsEvidenceReference = typeof input.rightsEvidenceReference === "string"
+    ? input.rightsEvidenceReference.trim() : "";
+  const rightsClaim = input.rightsClaim ?? "unknown_unverified";
+  if (!name || name.length > 160) {
+    throw invalid("invalid_dataset_source_name", "Source name must contain 1 to 160 characters.");
+  }
+  if (reference.length > 500 || rightsEvidenceReference.length > 500) {
+    throw invalid("invalid_dataset_source_reference", "Source and rights-evidence references must be 500 characters or fewer.");
+  }
+  for (const [field, raw] of [["reference", reference], ["rightsEvidenceReference", rightsEvidenceReference]]) {
+    if (!raw) continue;
+    if (/^https?:/i.test(raw)) {
+      let url;
+      try { url = new URL(raw); }
+      catch { throw invalid("invalid_dataset_source_reference", field + " must be a valid HTTPS URL or a short agreement reference."); }
+      if (url.protocol !== "https:") {
+        throw invalid("invalid_dataset_source_reference", field + " URLs must use HTTPS.");
+      }
+    }
+  }
+  if (typeof rightsClaim !== "string" || !SOURCE_RIGHTS_CLAIM_SET.has(rightsClaim)) {
+    throw invalid("invalid_dataset_source_rights_claim", "rightsClaim must use a supported user-declared rights label.");
+  }
+  if ((rightsClaim === "public_display_permission_claimed" ||
+       rightsClaim === "public_redistribution_permission_claimed") && !rightsEvidenceReference) {
+    throw invalid("dataset_public_rights_evidence_required", "A public display or redistribution claim requires a source link or written-agreement reference. The claim will still remain unverified.");
+  }
+  const declarationStatus = name !== "User-supplied source" || reference || rightsEvidenceReference ||
+      rightsClaim !== "unknown_unverified"
+    ? "user_declared_unverified" : "not_declared";
+  return {
+    name,
+    reference: reference || null,
+    rightsClaim,
+    rightsEvidenceReference: rightsEvidenceReference || null,
+    declarationStatus,
+    rightsStatus: "user_supplied_rights_unverified",
+    sourceVerified: false
+  };
+}
+
 function normalizeInterval(value) {
   if (value === null || value === undefined || value === "") {
     return { value: null, status: "not_declared" };
@@ -248,6 +305,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
   const interval = normalizeInterval(options.interval);
   const adjustment = normalizeAdjustmentTreatment(options.adjustmentTreatment);
   const adjustmentEvents = normalizeAdjustmentEvents(options.adjustmentEvents);
+  const sourceDeclaration = normalizeSourceDeclaration(options.sourceDeclaration);
   const eventTypes = new Set(adjustmentEvents.map((event) => event.type));
   const expectedTreatment = eventTypes.size === 0 ? adjustment.treatment :
     eventTypes.has("split") && eventTypes.has("cash_dividend") ? "split_and_dividend_adjusted" :
@@ -300,6 +358,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     interval: interval.value,
     adjustmentTreatment: adjustment.treatment,
     adjustmentEvents,
+    sourceDeclaration,
     rows: canonicalRows
   });
   const cryptoProvider = Object.hasOwn(options, "crypto") ? options.crypto : globalThis.crypto;
@@ -348,7 +407,8 @@ export async function createMarketDatasetManifest(bars, options = {}) {
       type: "user_supplied_csv",
       verificationStatus: "user_supplied_unverified",
       sourceVerified: false,
-      rightsStatus: "user_supplied_rights_unverified"
+      rightsStatus: "user_supplied_rights_unverified",
+      declaration: sourceDeclaration
     },
     quality: {
       ohlcValidation: "passed",
@@ -359,7 +419,8 @@ export async function createMarketDatasetManifest(bars, options = {}) {
       actionability: "descriptive_only"
     },
     limitations: [
-      "The hash identifies canonical OHLCV rows, declared interval, adjustment treatment and supplied adjustment-event declarations; it does not verify the file publisher, exchange listing, provider rights, corporate actions, or the truth of the supplied prices.",
+      "The hash identifies canonical OHLCV rows, declared interval, adjustment treatment, supplied adjustment-event declarations, and the user-declared source/rights references; it does not verify the file publisher, exchange listing, provider rights, corporate actions, or the truth of the supplied prices.",
+      "Source identity, evidence references, and rights labels are user declarations only. A public display or redistribution claim is never treated as licensed or independently verified by this manifest.",
       "Corporate-action events and adjustment treatment are user-supplied declarations. Deterministic transformations do not verify provider methodology or corporate-action source authenticity.",
       "Unknown adjustment treatment is the default. A user selection does not make raw, split-adjusted, dividend-adjusted, or total-return data independently verified.",
       "Instrument reference matches are explicitly unverified until an independent exchange or provider source confirms them.",
