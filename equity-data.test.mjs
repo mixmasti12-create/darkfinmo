@@ -145,6 +145,7 @@ test("source registry discloses daily-only mode and data licensing limits", () =
   assert.equal(sources.status, "api_key_required");
   assert.equal(sources.displayEnabled, false);
   assert.equal(sources.displayRightsVerified, false);
+  assert.equal(sources.operatorDeclarationPresent, false);
   assert.equal(sources.accessStatus, "blocked_pending_written_permission");
   assert.equal(sources.provider.apiKeyRequired, true);
   assert.equal(sources.provider.freeTier.apiRequestsPerDay, 25);
