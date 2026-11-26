@@ -11,7 +11,7 @@ const pageErrors = [];
 const postRequests = [];
 const modelHostRequests = [];
 
-page.on("pageerror", (error) => pageErrors.push(error.message));
+page.on("pageerror", (error) => pageErrors.push(error.stack || error.message));
 page.on("request", (request) => {
   if (request.method() === "POST") postRequests.push(request.url());
   const hostname = new URL(request.url()).hostname;
