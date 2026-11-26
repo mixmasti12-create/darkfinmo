@@ -46,17 +46,24 @@ The source response is schema-checked, but not independently cross-checked again
 - Stale rule: actual latest bar age greater than seven days.
 - The request limiter is process-local. Keep the Render service single-instance; do not horizontally scale this adapter until a shared per-egress-IP limiter is implemented.
 
-## Deployment gate
+## Deployment and live acceptance
 
-The adapter is disabled by default in `.env.example` and must remain disabled in Render until:
+The adapter remains disabled by default in `.env.example`:
 
-1. the provider probe in `.github/workflows/probe-delayed-market-history.yml` passes against the actual no-key endpoint;
-2. the current provider Terms and intended public derived-output use are reviewed;
-3. an operator deliberately enables `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=true`.
+`DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false`
 
-The workflow runs automatically on a qualifying push to GitHub `main`, and can also be run manually. It checks endpoint reachability, response shape, RFC 3339 bar timestamps, OHLC consistency, duplicate timestamps, future data and whether the latest sample is older than the seven-day stale threshold. It prints only sample count and actual age; it never prints raw prices.
+The DarkFinMo Render **preview** service currently has this flag set to `true` following the provider terms review, a successful live-source sample check, and a successful public HTTP acceptance run. This is a preview-only, single-instance deployment; it is not the separate production release.
 
-A successful probe does **not** automatically change Render environment variables and does not authorize forecasts or model training.
+Acceptance evidence:
+- Provider live sample: GitHub Actions [run 45850200406](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45850200406) passed on 2026-11-26. It verified the no-key US daily endpoint, 100 observations, latest sample age 58.6 hours, valid timestamps/OHLC and did not print raw prices.
+- Public preview API: GitHub Actions [run 45852867972](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45852867972) passed against `https://darkfinmo-preview.onrender.com`. It verified the Render release metadata and enabled source registry, then retrieved an AAPL derived summary with 100 daily observations and actual latest-bar age 58.8 hours; the response contained derived metrics/provenance and no raw prices or forecast.
+- Render deployment: `dep-dc456ejl550s7387m96g`, status `live`, GitLab mirror commit `8f963e42b0a96ddd5cec2da660c610adf57f6f5e`.
+- Current Render topology: one instance on the Free plan. The adapter's process-local per-egress limiter is therefore aligned with this preview service; do not scale it horizontally without replacing that limiter with shared state.
+- Full GitHub CI passed after merge: [run 45852868022](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45852868022).
+
+The provider probe workflow `.github/workflows/probe-delayed-market-history.yml` continues to run on qualifying pushes to GitHub `main` and can also be run manually. The separate public API acceptance `.github/workflows/verify-public-preview-market-history.yml` checks the currently deployed public URL and the raw-data/forecast abstention contract.
+
+A successful provider probe or public summary response does **not** activate the forecast engine, autonomous model training, crypto or Alpha Vantage permissions, India market data, or broker execution. Those remain independent release gates. New environments still default to disabled; the flag was enabled only on the existing preview after explicit terms and endpoint review.
 
 ## Coverage boundaries
 
