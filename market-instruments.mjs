@@ -133,9 +133,89 @@ const EXCHANGE_DEFINITIONS = [
       url: "https://www.nyse.com/trade/hours-calendars",
       checkedOn: "2026-11-25"
     },
+    extendedSessionSchedule: {
+      id: "nyse-arca-extended-hours-2026-12-06",
+      effectiveFrom: "2026-12-06",
+      status: "published_schedule_reference_only",
+      schedule: "23_hours_per_day_5_days_per_week",
+      timeZone: "America/New_York",
+      weeklyWindow: {
+        opens: { weekday: 0, time: "21:00" },
+        closes: { weekday: 5, time: "20:00" },
+        resumeAfterWeekend: { weekday: 0, time: "21:00" },
+        description: "Trading begins Sunday at 21:00 ET, continues through Friday at 20:00 ET, and resumes Sunday at 21:00 ET."
+      },
+      sessions: [
+        {
+          id: "overnight",
+          name: "Overnight Trading Session",
+          opensAt: "21:00",
+          closesAt: "04:00",
+          startWeekdays: [0, 1, 2, 3, 4],
+          endsNextCalendarDay: true,
+          tradeDateRule: "Executions from 21:00 until before midnight ET carry the following calendar day's trade date; executions from 00:00 to 04:00 ET carry the same calendar day's trade date."
+        },
+        {
+          id: "early",
+          name: "Early Trading Session",
+          opensAt: "04:00",
+          closesAt: "09:30",
+          weekdays: [1, 2, 3, 4, 5]
+        },
+        {
+          id: "core",
+          name: "Core Trading Session",
+          opensAt: "09:30",
+          closesAt: "16:00",
+          weekdays: [1, 2, 3, 4, 5]
+        },
+        {
+          id: "late",
+          name: "Late Trading Session",
+          opensAt: "16:00",
+          closesAt: "20:00",
+          weekdays: [1, 2, 3, 4, 5]
+        }
+      ],
+      dailyPause: {
+        opensAt: "20:00",
+        resumesAt: "21:00",
+        weekdays: [1, 2, 3, 4],
+        description: "One-hour trading pause Monday through Thursday."
+      },
+      weekdayHolidayRule: "When the Exchange is closed for a Monday-Friday holiday, the Late Trading Session concludes the evening before the holiday; the next Overnight Trading Session begins at 21:00 ET on the holiday evening.",
+      orderControls: {
+        sessionDesignationRequired: true,
+        ordersWithoutSessionDesignation: "rejected",
+        restrictedDuringOvernightAndEarly: [
+          "Market Orders",
+          "Pegged Orders",
+          "Market-on-Open Orders",
+          "Directed Orders"
+        ],
+        restrictionNote: "The source memo describes these as examples and references additional rule-based restrictions; this list is not a complete order-eligibility engine."
+      },
+      riskDisclosure: [
+        "Extended sessions may have lower liquidity, higher volatility, changing prices, greater news sensitivity and wider spreads.",
+        "Exchange-member disclosures are required before accepting customer orders for extended-hours execution."
+      ],
+      source: {
+        id: "nyse-arca-rm-26-08",
+        name: "NYSE Arca Regulatory Memo RM-26-08 — Extended Hours Trading for Equities",
+        url: "https://www.nyse.com/publicdocs/nyse/markets/nyse-arca/rule-interpretations/2026/Extended_Hours_Trading_%28Arca_Equities%29_%2811.10.2026%29.pdf",
+        issuedOn: "2026-11-10",
+        checkedOn: "2026-11-26"
+      },
+      limitations: [
+        "This is a published schedule reference, not a live market-status feed or confirmation that any security is accepting orders.",
+        "The regular-session evaluator remains core-session-only; it does not evaluate Overnight, Early or Late windows or assign overnight trade dates.",
+        "Holiday transitions, order-session designations, order-type eligibility, halts, price protections and corporate-action restrictions are not implemented as executable decisions.",
+        "Do not use this reference alone to create, route or validate orders."
+      ]
+    },
     notes: [
-      "Only the core session is modelled in this version.",
-      "NYSE Arca has published extended/overnight session changes effective 2026-12-06; those sessions are intentionally not inferred or enabled by this core-session model."
+      "The regular-session evaluator intentionally remains core-session-only.",
+      "A separately sourced extended-session schedule reference is exposed for the published 2026-12-06 NYSE Arca 23/5 schedule; no extended-session status or order-eligibility decision is made."
     ]
   }
 ];
@@ -576,10 +656,39 @@ const REFERENCE_INSTRUMENTS = Object.freeze(REFERENCE_ROWS.map((row) => createIn
   source: LEGACY_REFERENCE_SOURCE
 })));
 
+function copyExtendedSessionSchedule(schedule) {
+  if (!schedule) return undefined;
+  return {
+    ...schedule,
+    weeklyWindow: {
+      ...schedule.weeklyWindow,
+      opens: { ...schedule.weeklyWindow.opens },
+      closes: { ...schedule.weeklyWindow.closes },
+      resumeAfterWeekend: { ...schedule.weeklyWindow.resumeAfterWeekend }
+    },
+    sessions: schedule.sessions.map((session) => ({
+      ...session,
+      ...(session.startWeekdays ? { startWeekdays: [...session.startWeekdays] } : {}),
+      ...(session.weekdays ? { weekdays: [...session.weekdays] } : {})
+    })),
+    dailyPause: { ...schedule.dailyPause, weekdays: [...schedule.dailyPause.weekdays] },
+    orderControls: {
+      ...schedule.orderControls,
+      restrictedDuringOvernightAndEarly: [...schedule.orderControls.restrictedDuringOvernightAndEarly]
+    },
+    riskDisclosure: [...schedule.riskDisclosure],
+    source: { ...schedule.source },
+    limitations: [...schedule.limitations]
+  };
+}
+
 function copyExchange(exchange) {
   return {
     ...exchange,
     regularSession: { ...exchange.regularSession, weekdays: [...exchange.regularSession.weekdays] },
+    ...(exchange.extendedSessionSchedule
+      ? { extendedSessionSchedule: copyExtendedSessionSchedule(exchange.extendedSessionSchedule) }
+      : {}),
     source: { ...exchange.source },
     notes: Array.isArray(exchange.notes) ? [...exchange.notes] : []
   };

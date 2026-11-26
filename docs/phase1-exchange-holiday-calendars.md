@@ -1,7 +1,7 @@
 # Phase 1 — exchange holiday and early-close calendar coverage
 
 **Implementation slice:** 2026-11-26  
-**Status:** partial official-calendar coverage implemented on the feature branch; Phase 1 remains in progress.  
+**Status:** partial official-calendar coverage merged to `main`; Phase 1 remains in progress.  
 **Module:** `market-instruments.mjs`
 
 ## Purpose
@@ -18,8 +18,8 @@ The calendar is versioned in source control. It is not a live calendar synchroni
 | Nasdaq Stock Market | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
 | NYSE | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
 | NYSE | 2027 | 10 U.S. market holidays | 2027-11-26 at 13:00 ET | Not included |
-| NYSE Arca Equities | 2026 | Same NYSE-group calendar | Same NYSE-group core-session early closes | Core session only |
-| NYSE Arca Equities | 2027 | Same NYSE-group calendar | 2027-11-26 at 13:00 ET for the core-session model | Core session only |
+| NYSE Arca Equities | 2026 | Same NYSE-group calendar | Same NYSE-group core-session early closes | Core evaluator; separate 23/5 schedule reference effective 2026-12-06 |
+| NYSE Arca Equities | 2027 | Same NYSE-group calendar | 2027-11-26 at 13:00 ET for the core-session model | Core evaluator; 23/5 schedule reference only |
 
 ### NSE Capital Market Segment — 2026
 
@@ -59,9 +59,28 @@ The NYSE official calendar publishes its U.S. holiday schedule through 2027. The
 
 For 2026 the NYSE schedule includes the same 10 U.S. full-day holidays used in this slice and early closes at 13:00 ET on November 27 and December 24.
 
-NYSE's published schedule states the early-close times apply to each NYSE market. The NYSE Arca implementation still models only its core session; it does not add the Arca late session or extended/overnight sessions.
+The NYSE published schedule states the early-close times apply to each NYSE market. The regular-session evaluator continues to model NYSE Arca core hours only; the extended hours are recorded separately as a sourced reference.
 
 Source: [NYSE — Holidays & Trading Hours](https://www.nyse.com/trade/hours-calendars).
+
+### NYSE Arca 23/5 schedule reference — 2026-11-26
+
+NYSE Arca Regulatory Memo **RM-26-08**, issued 2026-11-10, states that expanded trading begins Sunday 2026-12-06. The exchange master exposes this schedule in `extendedSessionSchedule`:
+
+| Session | Eastern Time |
+|---|---|
+| Overnight | 21:00–04:00, Sunday through Thursday start; ends the following calendar day |
+| Early | 04:00–09:30, Monday–Friday |
+| Core | 09:30–16:00, Monday–Friday |
+| Late | 16:00–20:00, Monday–Friday |
+
+The weekly window starts Sunday at 21:00 ET and stops Friday at 20:00 ET. A one-hour 20:00–21:00 pause applies Monday through Thursday. When a weekday holiday closes the Exchange, the Late session ends the prior evening and the next Overnight session begins at 21:00 ET on the holiday evening.
+
+The memo distinguishes execution date from trade date in the Overnight session: 21:00 until before midnight ET carries the following calendar day's trade date; midnight to 04:00 ET carries the same calendar day's trade date. It also requires session designations for orders and restricts certain order types in Overnight and Early sessions. Extended-hours participation has additional disclosure requirements for lower liquidity, higher volatility, price changes, news sensitivity and wider spreads.
+
+**Important implementation boundary:** this release exposes the published schedule, holiday rule, trade-date description and order-control notes as reference metadata only. The existing session evaluator remains core-only. It does not determine whether an extended session is currently open, calculate overnight trade dates, validate order-session designations, enforce restricted order types, incorporate halts or produce an order-eligibility decision.
+
+Source: [NYSE Arca Regulatory Memo RM-26-08 — Extended Hours Trading for Equities (2026-11-10)](https://www.nyse.com/publicdocs/nyse/markets/nyse-arca/rule-interpretations/2026/Extended_Hours_Trading_%28Arca_Equities%29_%2811.10.2026%29.pdf).
 
 ## API behavior
 

@@ -118,9 +118,9 @@ Exit: typecheck, complete unit tests, build, built-server smoke, full browser wo
 
 Implemented:
 - Versioned instrument master with venue-scoped stable IDs, explicit metadata provenance and nullable tick/lot/quantity increments.
-- Reference exchange master for NSE/BSE cash equity and Nasdaq/NYSE/NYSE Arca core-equity sessions with source URLs and IANA timezones.
+- Reference exchange master for NSE/BSE cash equity and Nasdaq/NYSE/NYSE Arca core-equity sessions with source URLs and IANA timezones. NYSE Arca additionally exposes the published 23/5 schedule reference effective 2026-12-06; the core-session evaluator is unchanged.
 - Weekday/regular-session window evaluator with IANA daylight-saving support.
-- Version-controlled holiday/early-close calendars for NSE Capital Market 2026, BSE equity/equity-derivatives 2026, Nasdaq 2026 and NYSE/NYSE Arca 2026–2027, with per-venue/year source metadata and explicit uncovered states.
+- Version-controlled holiday/early-close calendars for NSE Capital Market 2026, BSE equity/equity-derivatives 2026, Nasdaq 2026 and NYSE/NYSE Arca 2026–2027, with per-venue/year source metadata and explicit uncovered states. NYSE Arca's RM-26-08 extended-hours timetable is a separate dated reference, not part of executable session evaluation.
 - Separate NSE Commodity Derivatives 2026 session calendar with morning/evening holiday status, the 15 January morning-only election amendment, category-dependent evening closes, and a Muhurat-hours-pending state.
 - Additional 15 January 2026 Maharashtra municipal-election closures recorded independently for NSE and BSE, with per-notice source provenance.
 - Later NSE CMTR/76941 and BSE Notice 20261019-9 Muhurat 2026 cash-equity schedules represented as special Sunday sessions: 14:20–15:30 IST for non-CAS continuous trading; separate CAS closing-auction metadata is retained. NSE F&O's later 15:40 close is not applied to cash equity.

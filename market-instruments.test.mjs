@@ -270,3 +270,52 @@ test("session evaluator rejects missing or timezone-free timestamps and unsuppor
   assert.throws(() => getRegularSessionContext("NSE", "2026-11-25T09:30:00"), /explicit timezone/i);
   assert.throws(() => getRegularSessionContext("NO-SUCH-EXCHANGE", "2026-11-25T09:30:00Z"), /supported exchange/i);
 });
+
+
+test("NYSE Arca publishes a separately scoped 23/5 extended-session reference effective 2026-12-06", () => {
+  const arca = getExchangeMasterRecord("NYSE_ARCA");
+  const schedule = arca.extendedSessionSchedule;
+  assert.equal(schedule.id, "nyse-arca-extended-hours-2026-12-06");
+  assert.equal(schedule.effectiveFrom, "2026-12-06");
+  assert.equal(schedule.status, "published_schedule_reference_only");
+  assert.equal(schedule.timeZone, "America/New_York");
+  assert.deepEqual(
+    schedule.sessions.map((session) => [session.id, session.opensAt, session.closesAt]),
+    [
+      ["overnight", "21:00", "04:00"],
+      ["early", "04:00", "09:30"],
+      ["core", "09:30", "16:00"],
+      ["late", "16:00", "20:00"]
+    ]
+  );
+  assert.deepEqual(schedule.sessions[0].startWeekdays, [0, 1, 2, 3, 4]);
+  assert.equal(schedule.sessions[0].endsNextCalendarDay, true);
+  assert.deepEqual(schedule.dailyPause.weekdays, [1, 2, 3, 4]);
+  assert.equal(schedule.dailyPause.opensAt, "20:00");
+  assert.equal(schedule.dailyPause.resumesAt, "21:00");
+  assert.equal(schedule.orderControls.sessionDesignationRequired, true);
+  assert.match(schedule.source.url, /^https:\/\//);
+  assert.equal(schedule.source.id, "nyse-arca-rm-26-08");
+});
+
+test("NYSE Arca extended schedule metadata is defensively copied and does not change the core-only evaluator", () => {
+  const first = getExchangeMasterRecord("NYSE_ARCA");
+  first.extendedSessionSchedule.sessions[0].startWeekdays.push(6);
+  first.extendedSessionSchedule.dailyPause.weekdays.push(5);
+  first.extendedSessionSchedule.riskDisclosure[0] = "mutated";
+  const second = getExchangeMasterRecord("NYSE_ARCA");
+  assert.deepEqual(second.extendedSessionSchedule.sessions[0].startWeekdays, [0, 1, 2, 3, 4]);
+  assert.deepEqual(second.extendedSessionSchedule.dailyPause.weekdays, [1, 2, 3, 4]);
+  assert.match(second.extendedSessionSchedule.riskDisclosure[0], /lower liquidity/i);
+
+  const overnight = getRegularSessionContext("NYSE_ARCA", "2026-12-07T02:00:00Z");
+  assert.equal(overnight.localDate, "2026-12-06");
+  assert.equal(overnight.localTime, "21:00");
+  assert.equal(overnight.withinRegularSessionWindow, false);
+  assert.equal(overnight.tradingDayConfirmed, false);
+
+  const core = getRegularSessionContext("NYSE_ARCA", "2026-12-07T14:30:00Z");
+  assert.equal(core.localTime, "09:30");
+  assert.equal(core.withinRegularSessionWindow, true);
+  assert.equal(core.tradingDayConfirmed, false);
+});
