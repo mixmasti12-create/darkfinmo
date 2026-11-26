@@ -45,6 +45,14 @@ import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from 
 import { buildMultiHorizonDecision } from "./multi-horizon-decision.js";
 import "./trading-intelligence.css";
 
+type DatasetRightsClaim =
+  | "unknown_unverified"
+  | "personal_noncommercial_declared"
+  | "internal_research_declared"
+  | "derived_outputs_declared"
+  | "public_display_permission_claimed"
+  | "public_redistribution_permission_claimed";
+
 type DatasetAdjustmentTreatment =
   | "unknown_unverified"
   | "raw_unadjusted"
@@ -169,6 +177,10 @@ export function TradingIntelligence() {
   const [activeSymbol, setActiveSymbol] = useState("");
   const [fileName, setFileName] = useState("");
   const [adjustmentTreatment, setAdjustmentTreatment] = useState<DatasetAdjustmentTreatment>("unknown_unverified");
+  const [sourceName, setSourceName] = useState("User-supplied source");
+  const [sourceReference, setSourceReference] = useState("");
+  const [rightsClaim, setRightsClaim] = useState<DatasetRightsClaim>("unknown_unverified");
+  const [rightsEvidenceReference, setRightsEvidenceReference] = useState("");
   const [rawBars, setRawBars] = useState<ImportedTradingData["bars"]>([]);
   const [corporateActionJson, setCorporateActionJson] = useState("[]");
   const [appliedCorporateActions, setAppliedCorporateActions] =
@@ -377,6 +389,10 @@ export function TradingIntelligence() {
       setAppliedCorporateActions(null);
       setCorporateActionJson("[]");
       setAdjustmentTreatment("unknown_unverified");
+      setSourceName("User-supplied source");
+      setSourceReference("");
+      setRightsClaim("unknown_unverified");
+      setRightsEvidenceReference("");
       setActiveSymbol(parsed.symbols[0] ?? "");
       setFileName(file.name);
       setMessage("Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.symbols.length + " instrument(s). Data remains in this browser unless you explicitly save derived research.");
@@ -679,6 +695,12 @@ export function TradingIntelligence() {
       const datasetManifest = await createMarketDatasetManifest(selectedBars, {
         adjustmentTreatment: effectiveAdjustmentTreatment,
         adjustmentEvents: instrumentAdjustmentEvents,
+        sourceDeclaration: {
+          name: sourceName,
+          reference: sourceReference,
+          rightsClaim,
+          rightsEvidenceReference,
+        },
       });
       const dataHash = datasetManifest.contentHash;
       const saved = await saveTradingRun({
@@ -708,7 +730,7 @@ export function TradingIntelligence() {
           regimeAnalysis,
         },
       });
-      setMessage("Strategy run saved to the private account as " + saved.title + ". Canonical SHA-256: " + dataHash + ". Adjustment treatment: " + datasetManifest.adjustment.treatment + " (" + datasetManifest.adjustment.declarationStatus + "). Raw CSV rows were not uploaded.");
+      setMessage("Strategy run saved to the private account as " + saved.title + ". Canonical SHA-256 includes the source and rights declarations. Source and rights status remain user-declared / unverified; raw CSV rows were not uploaded.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The strategy run could not be saved.");
     } finally {
@@ -895,6 +917,53 @@ export function TradingIntelligence() {
                 <span>{data.rows.toLocaleString("en-IN")} bars</span>
                 <span>{data.symbols.length} instruments</span>
               </div>
+              <section className="ti-source-declaration" aria-labelledby="ti-source-declaration-title">
+                <div>
+                  <h3 id="ti-source-declaration-title">Data source and usage-rights declaration</h3>
+                  <p>Record where this file came from and what your agreement allows. These fields are user assertions only: DarkFinMo does not authenticate the publisher, validate a licence, or enable public redistribution.</p>
+                </div>
+                <div className="ti-source-declaration-grid">
+                  <label>
+                    Data source / publisher
+                    <input
+                      maxLength={160}
+                      value={sourceName}
+                      onChange={(event) => setSourceName(event.currentTarget.value)}
+                      placeholder="Provider, exchange, broker, or your own records"
+                    />
+                  </label>
+                  <label>
+                    Source URL or document reference
+                    <input
+                      maxLength={500}
+                      value={sourceReference}
+                      onChange={(event) => setSourceReference(event.currentTarget.value)}
+                      placeholder="https://… or a document/agreement reference"
+                    />
+                  </label>
+                  <label>
+                    Your declared usage basis
+                    <select value={rightsClaim} onChange={(event) => setRightsClaim(event.currentTarget.value as DatasetRightsClaim)}>
+                      <option value="unknown_unverified">Unknown / not checked</option>
+                      <option value="personal_noncommercial_declared">Personal / non-commercial use declared</option>
+                      <option value="internal_research_declared">Internal research use declared</option>
+                      <option value="derived_outputs_declared">Derived outputs only declared</option>
+                      <option value="public_display_permission_claimed">Public display permission claimed</option>
+                      <option value="public_redistribution_permission_claimed">Public redistribution permission claimed</option>
+                    </select>
+                  </label>
+                  <label>
+                    Agreement or rights-evidence reference
+                    <input
+                      maxLength={500}
+                      value={rightsEvidenceReference}
+                      onChange={(event) => setRightsEvidenceReference(event.currentTarget.value)}
+                      placeholder="HTTPS link, agreement ID, clause or licence reference"
+                    />
+                  </label>
+                </div>
+                <small>Public display and redistribution claims require an evidence reference when the manifest is created. Even then, the manifest remains <strong>unverified</strong>; do not upload data unless your provider agreement allows this use.</small>
+              </section>
               <label className="ti-adjustment-field">
                 Corporate-action treatment (self-declared)
                 <select value={adjustmentTreatment} onChange={(event) => setAdjustmentTreatment(event.currentTarget.value as DatasetAdjustmentTreatment)}>
