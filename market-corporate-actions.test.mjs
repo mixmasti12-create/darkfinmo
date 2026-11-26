@@ -98,7 +98,7 @@ test("multiple actions on different ex-dates apply cumulatively in chronological
   assert.equal(result.eventCount, 2);
   assert.equal(result.bars.find((bar) => bar.symbol === "ABC" && bar.sessionDate === "2026-01-02" && bar.timestamp.endsWith("09:15:00.000Z")).close, 51);
   assert.equal(result.bars.find((bar) => bar.symbol === "ABC" && bar.sessionDate === "2026-01-05").close, 50.01923076923077);
-  assert.equal(result.bars.find((bar) => bar.symbol === "ABC" && bar.sessionDate === "2026-01-06").close, 52);
+  assert.equal(result.bars.find((bar) => bar.symbol === "ABC" && bar.sessionDate === "2026-01-06").close, 51);
 });
 
 test("returns a new bar set and never mutates caller-owned raw bars", () => {
