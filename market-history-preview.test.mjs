@@ -153,7 +153,7 @@ test("coalesces concurrent requests for the same ticker", async () => {
   assert.equal(first.metrics.windowReturnPct, second.metrics.windowReturnPct);
 });
 
-test("source registry describes the free dataset, delay and derived-only terms", () => {
+test("source registry describes the free dataset, rate limits and derived-only terms", () => {
   const sources = createTestService({ enabled: true }).getSources();
   assert.equal(sources.apiKeyRequired, false);
   assert.equal(sources.dataset, "stocks/us");
