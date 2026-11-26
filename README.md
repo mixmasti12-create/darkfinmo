@@ -91,37 +91,37 @@ See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the 
 
 ## Deployment and verification
 
-**Trading Intelligence v1 and four Phase 1 data-foundation slices are merged and live on the DarkFinMo preview.**
+**Trading Intelligence v1 and six bounded Phase 1 data-foundation changes are merged and live on the DarkFinMo preview.**
 
-- GitHub source of truth: `main`. Latest Phase 1 merge: [PR #42](https://github.com/mixmasti12-create/darkfinmo/pull/42), commit `523654d4f066118216c0cc904b7eb48f835b7b1c`.
-- Trading Intelligence v1: [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36); lazy loading: [PR #38](https://github.com/mixmasti12-create/darkfinmo/pull/38); instrument/exchange foundation: [PR #39](https://github.com/mixmasti12-create/darkfinmo/pull/39); SHA-256 dataset manifests: [PR #40](https://github.com/mixmasti12-create/darkfinmo/pull/40); adjustment provenance v2: [PR #41](https://github.com/mixmasti12-create/darkfinmo/pull/41); sourced holiday/early-close calendars: [PR #42](https://github.com/mixmasti12-create/darkfinmo/pull/42).
+- GitHub source of truth: `main`. Latest Phase 1 merge: [PR #44](https://github.com/mixmasti12-create/darkfinmo/pull/44), commit `24fe23978f844f92d3416aee1bf9a01b30d47307`.
+- Trading Intelligence v1: [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36); lazy loading: [PR #38](https://github.com/mixmasti12-create/darkfinmo/pull/38); instrument/exchange foundation: [PR #39](https://github.com/mixmasti12-create/darkfinmo/pull/39); SHA-256 dataset manifests: [PR #40](https://github.com/mixmasti12-create/darkfinmo/pull/40); adjustment provenance v2: [PR #41](https://github.com/mixmasti12-create/darkfinmo/pull/41); sourced holiday calendars: [PR #42](https://github.com/mixmasti12-create/darkfinmo/pull/42); BSE/revised NSE 2026 holidays: [PR #43](https://github.com/mixmasti12-create/darkfinmo/pull/43); published Muhurat cash-equity session hours: [PR #44](https://github.com/mixmasti12-create/darkfinmo/pull/44).
 - Public preview: https://darkfinmo-preview.onrender.com
 - Render service: `darkfinmo-preview` (`srv-db95quuk1f9s73fn31h0`), Singapore, Free plan, Node. Automatic deploys remain disabled.
-- Latest Render deployment: `dep-dc3j08rrjlhs738040cg`, status `live`, completed 2026-11-25 19:00:41 UTC.
-- Deployment mirror: GitLab project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `a472793f07187f0665977b3a150eb13ae4e9ce64`. All 155 tracked file blobs matched GitHub `main`; one GitLab-only archival note is preserved. GitHub remains the development source of truth because Render cannot currently access the private GitHub repo through its connected provider.
+- Latest Render deployment: `dep-dc420jh5efls73cr86jg`, status `live`, completed 2026-11-26 12:05:37 UTC.
+- Deployment mirror: GitLab project `darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, commit `c27fee2ed545e45eaccf36bb4782b2cc4f6ae718`. All 155 tracked file blobs matched GitHub `main`; one GitLab-only archival note is preserved. GitHub remains the development source of truth because Render cannot currently access the private GitHub repo through its connected provider.
 
 ### Release verification
 
-- GitHub branch CI passed typecheck, **268 tests, zero failures**, production build and built-server/API smoke: [run 45680228241](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45680228241).
-- Separate PR validation passed: [run 45680452121](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45680452121).
-- Render's configured build completed successfully, the production client was built/uploaded, built-server smoke passed, the instance started `npm start`, and Render marked the deploy `live`. The error-level application log query returned no errors.
-- Render retains `/api/health` as its health-check path. This environment could not independently retrieve the public health JSON body.
-- Trading Intelligence remains lazy-loaded on first navigation. Last measured bundle: 579.80 KB initial entry (169.14 KB gzip); deferred Trading Intelligence 104.88 KB (30.48 KB gzip) after the adjustment and calendar code additions.
+- GitHub CI on PR #44 passed typecheck, **271 tests, zero failures**, production build and built-server/API smoke: [branch run 45815986561](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45815986561) and [PR validation run 45816043251](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45816043251).
+- Render's configured build completed successfully with 271 tests and zero failures; Vite production build and built-server smoke passed; Render marked the new instance `live`. The instance started `npm start` and reported the primary URL. No error-level application logs were returned.
+- Render retains `/api/health` as its health-check path. The deployment passed Render's live gate; this environment could not independently retrieve the public health JSON body or make a direct external API-body verification.
+- Trading Intelligence remains lazy-loaded on first navigation. Latest bundle output: 579.80 KB initial entry (169.14 KB gzip) and 108.24 KB deferred Trading Intelligence chunk (31.18 KB gzip). The generic Vite warning for the >500 KB main entry remains.
 
 ### Phase 1 instrument, exchange and dataset foundation
 
 - `GET /api/v1/instruments?q=&market=&exchange=&assetClass=` returns stable venue-aware IDs and explicit metadata verification status.
 - `GET /api/v1/exchanges` returns exchange metadata and per-venue/year holiday calendar coverage with source, checked date and date counts.
 - `GET /api/v1/exchanges/calendar?exchange=&date=` returns the published holiday, early-close or special-session entry for a requested date.
-- `GET /api/v1/exchanges/session?exchange=&timestamp=` evaluates exchange-local regular-session windows using IANA timezones and applies a listed holiday/early-close boundary when a verified calendar exists. `tradingDayConfirmed` remains false; this is not a live-market confirmation.
-- Calendar coverage is partial: NSE cash equity 2026; Nasdaq 2026; NYSE and NYSE Arca 2026–2027. BSE, NSE 2027 and Nasdaq 2027 remain uncovered. No dates are borrowed from other venues.
-- NSE's 2026 circular announces Muhurat Trading on 2026-11-08 but does not include its session times. The app surfaces the special-session announcement with null hours instead of inferring a time.
-- The NYSE/NYSE Arca model remains core-session-only. Extended/overnight sessions are not enabled. No ad-hoc closures, halts, auctions or intraday interruptions are represented.
+- `GET /api/v1/exchanges/session?exchange=&timestamp=` evaluates exchange-local regular-session windows using IANA timezones and applies explicit holiday, early-close and timed special-session records. Special Sunday windows are represented separately using `withinSpecialSessionWindow` / `withinScheduledSessionWindow`; `tradingDayConfirmed` remains false.
+- Calendar coverage includes NSE Capital Market 2026; BSE equity/equity-derivatives 2026; Nasdaq 2026; and NYSE/NYSE Arca 2026–2027. BSE other segments, BSE 2027, NSE 2027 and Nasdaq 2027 remain uncovered. No dates are borrowed between venues.
+- NSE Circular CMTR/76941 and BSE Notice 20261019-9 publish the 2026-11-08 Muhurat cash-equity special-session continuous-trading window as 14:20–15:30 IST for non-CAS securities. CAS securities have a separate closing-auction path; the NSE continuous-trading cut-off for CAS securities is 15:15. The NSE F&O 15:40 close is not applied to cash equities.
+- The 15 January 2026 Maharashtra municipal-election closure is covered independently for NSE and BSE, with per-notice provenance.
+- The NYSE/NYSE Arca model remains core-session-only. Extended/overnight sessions are not enabled. No ad-hoc closures, halts, settlement calendars or intraday interruptions are represented.
 - Unknown tick size, lot size and quantity step remain null. The inherited nine-item reference catalogue stays `unverified_reference`.
 - `market-dataset.mjs` generates a canonical SHA-256 manifest for every normalized OHLCV row used in a saved backtest. The declared interval and adjustment treatment are part of the content hash. Raw CSV rows are not uploaded in the manifest; saved runs retain summary metadata and the full dataset hash.
 - The corporate-action treatment selector defaults to `unknown_unverified`. Explicit values are stored only as `user_declared_unverified`; they do not transform OHLC bars, verify corporate-action events or establish source authenticity.
 
-See [Phase 1 instrument/exchange implementation](docs/phase1-instrument-exchange-foundation.md), [official calendar coverage](docs/phase1-exchange-holiday-calendars.md), [canonical dataset manifest details](docs/phase1-canonical-dataset-manifests.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md). **Phase 1 remains in progress** until provider/exchange instrument metadata, BSE and uncovered-year calendars, independently verified corporate-action data/calculations, comprehensive special-session calendars and canonical OHLCV quality integration are complete.
+See [Phase 1 instrument/exchange implementation](docs/phase1-instrument-exchange-foundation.md), [official calendar coverage](docs/phase1-exchange-holiday-calendars.md), [canonical dataset manifest details](docs/phase1-canonical-dataset-manifests.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md). **Phase 1 remains in progress** until provider/exchange instrument metadata, uncovered venue/year calendars, independently verified corporate-action data/calculations, comprehensive exceptional-session coverage and canonical OHLCV quality integration are complete.
 
 ### Remaining release boundaries
 
