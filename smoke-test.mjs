@@ -262,6 +262,8 @@ assert.ok(html.includes("Free historical daily research summary"), "Historical s
 assert.ok(html.includes("actual latest-bar timestamp and age"), "Historical summary UI discloses the actual bar timestamp and age");
 assert.ok(html.includes("Daily return volatility"), "Historical summary displays daily-derived statistics");
 assert.ok(html.includes("Maximum closing drawdown"), "Historical summary distinguishes close-based drawdown from intraday drawdown");
+assert.ok(html.includes("not independently cross-checked against a second provider"), "Historical UI discloses missing independent price-source corroboration");
+assert.ok(html.includes("not split- or dividend-adjusted"), "Historical UI discloses raw as-traded corporate-action treatment");
 assert.ok(html.includes("raw candles"), "Historical summary discloses that raw prices are withheld");
 const historyPreviewSource = await readFile(new URL("./market-history-preview.mjs", import.meta.url), "utf8");
 assert.ok(historyPreviewSource.includes("/api/v1/bars/stocks/us/"), "Free historical route uses the documented US daily-bar endpoint");
