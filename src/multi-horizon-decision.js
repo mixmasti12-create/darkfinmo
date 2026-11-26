@@ -310,11 +310,25 @@ function evaluateHorizon(bars, regimes, horizon, options) {
   };
 }
 
+function validateDatasetManifest(value) {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      typeof value.contentHash !== "string" || !/^sha256:[a-f0-9]{64}$/.test(value.contentHash) ||
+      typeof value.canonicalization !== "string" ||
+      value.source?.sourceVerified !== false ||
+      value.source?.rightsStatus !== "user_supplied_rights_unverified" ||
+      Object.hasOwn(value, "rows") || Object.hasOwn(value, "observations")) {
+    fail("Decision research requires a canonical dataset manifest summary; raw market rows and verified-source claims are not accepted.");
+  }
+  return value;
+}
+
 export function buildMultiHorizonDecision(inputBars, options = {}) {
   if (!Array.isArray(inputBars) || !inputBars.length) fail("Import a chronological OHLCV dataset before running decision research.");
   const asOfIndex = options.asOfIndex === undefined ? inputBars.length - 1 : Number(options.asOfIndex);
   if (!Number.isInteger(asOfIndex) || asOfIndex < 0 || asOfIndex >= inputBars.length) fail("The as-of bar index is outside the supplied dataset.");
   const bars = validateBars(inputBars, asOfIndex);
+  const datasetManifest = validateDatasetManifest(options.datasetManifest);
   const horizons = options.horizons ?? [1, 5, 20];
   if (!Array.isArray(horizons) || !horizons.length || horizons.length > MULTI_HORIZON_LIMITS.maxHorizons) {
     fail("Choose between 1 and " + MULTI_HORIZON_LIMITS.maxHorizons + " forecast horizons.");
@@ -361,6 +375,7 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
       modelVersion: MULTI_HORIZON_MODEL_VERSION,
       status: "insufficient_history",
       sourceStatus: bars[bars.length - 1]?.sourceStatus ?? "unknown_unverified",
+      datasetManifest,
       asOf: bars[bars.length - 1]?.timestamp ?? null,
       generatedAt,
       horizons: normalizedHorizons.map((horizonBars) => ({
@@ -397,6 +412,7 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
     modelVersion: MULTI_HORIZON_MODEL_VERSION,
     status: allInsufficient ? "insufficient_evidence" : hasCandidate ? "research_candidate_has_benchmark_edge" : "no_benchmark_edge",
     sourceStatus: bars[bars.length - 1]?.sourceStatus ?? "unknown_unverified",
+    datasetManifest,
     asOf: bars[bars.length - 1].timestamp,
     generatedAt,
     horizons: horizonResults,
