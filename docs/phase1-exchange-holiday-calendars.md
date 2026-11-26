@@ -78,9 +78,24 @@ A result can include `scheduledTradingDay`, `holiday`, `earlyClose`, `specialSes
 
 The session endpoint uses IANA timezone conversion before matching the date and early-close boundary. US daylight-saving transitions are handled by the timezone database, not hard-coded offsets.
 
+## BSE and additional Indian exchange holiday updates — 2026-11-26
+
+The BSE equity and equity-derivatives calendar for 2026 is now loaded independently from the NSE calendar.
+
+- BSE Notice 20251212-8 lists the annual weekday holiday schedule and identifies Diwali / Laxmi Pujan on Sunday 2026-11-08 as a Muhurat Trading date with timings to be notified separately.
+- BSE Notice 20260112-8 adds Thursday 2026-01-15 as a trading holiday for equity and equity-derivatives segments due to Maharashtra municipal corporation elections.
+- NSE Circular NSE/CMTR/72260 (Circular Ref. 07/2026, 2026-01-12) independently adds the same 2026-01-15 date as a Capital Market Segment holiday, partially modifying its original annual circular.
+- The BSE calendar is restricted to BSE equity/equity-derivatives coverage. No dates are copied from NSE to BSE or vice versa.
+- BSE Muhurat hours remain null; the code surfaces the special-session date but does not infer hours.
+
+Sources:
+- [BSE Notice 20251212-8 — 2026 equity/equity-derivatives holidays](https://ebs.publicnow.com/view/D4BE5C5CC7A53646FD58A2FB3A2C7ABA58C8CFC9) (BSE Limited notice, distributed by Publicnow).
+- [BSE Notice 20260112-8 — Maharashtra municipal corporation election closure](https://bigul.co/pdf/20260112-8%201.pdf) (copy of BSE notice).
+- [NSE Circular NSE/CMTR/72260 — 15 January 2026 Capital Market holiday](https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf).
+
 ## Deliberate coverage gaps
 
-- No BSE year-specific holiday calendar is included in this slice. BSE does not inherit NSE dates automatically.
+- BSE equity/equity-derivatives 2026 calendar is now included independently; BSE other segments and 2027 remain uncovered.
 - NSE 2027 and Nasdaq 2027 are not loaded. The implementation does not copy another venue's holiday schedule to fill those gaps.
 - The 2026 NSE Muhurat date is announced but its hours are null in the official circular used here.
 - No comprehensive ad-hoc/special-session ingestion, emergency closure feed, trading halt, auction, settlement calendar or intraday interruption service is included.
@@ -91,7 +106,8 @@ The session endpoint uses IANA timezone conversion before matching the date and 
 ## Acceptance coverage
 
 Tests cover:
-- NSE 2026 Christmas full-day holiday.
+- NSE 2026 Christmas and the additional 15 January municipal-election closure.
+- BSE 2026 Christmas and the additional 15 January municipal-election closure, with separate per-notice source provenance.
 - NSE Muhurat announcement with no invented session hours.
 - Nasdaq 2026 Thanksgiving and the day-after-Thanksgiving 13:00 ET close boundary.
 - NYSE / NYSE Arca 2027 MLK holiday and day-after-Thanksgiving early-close boundary.

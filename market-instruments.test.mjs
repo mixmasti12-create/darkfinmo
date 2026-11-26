@@ -120,6 +120,35 @@ test("NSE official 2026 capital-market holidays block regular session windows", 
   assert.equal(context.tradingDayConfirmed, false);
 });
 
+test("NSE additional January 15 circular overrides the original annual weekday schedule", () => {
+  const context = getRegularSessionContext("NSE", "2026-01-15T04:00:00Z");
+  assert.equal(context.status, "official_exchange_holiday");
+  assert.equal(context.scheduledTradingDay, false);
+  assert.equal(context.withinRegularSessionWindow, false);
+  assert.match(context.holiday.name, /Municipal Corporation Election/);
+  assert.equal(context.calendarSource.id, "nse-cmtr-71775-2026");
+  assert.equal(context.holiday.source.id, "nse-cmtr-72260-2026");
+  assert.equal(context.holiday.source.url, "https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf");
+});
+
+test("BSE 2026 equity calendar is venue-specific and includes its additional election closure", () => {
+  const context = getRegularSessionContext("BSE", "2026-01-15T04:00:00Z");
+  assert.equal(context.status, "official_exchange_holiday");
+  assert.equal(context.scheduledTradingDay, false);
+  assert.equal(context.withinRegularSessionWindow, false);
+  assert.match(context.holiday.name, /Municipal Corporation Elections/);
+  assert.equal(context.calendarSource.id, "bse-notice-20251212-8-2026");
+  assert.equal(context.holiday.source.id, "bse-notice-20260112-8");
+  assert.equal(context.holiday.source.url, "https://bigul.co/pdf/20260112-8%201.pdf");
+  assert.equal(context.supplementalSources[0].id, "bse-notice-20260112-8");
+  const christmas = getRegularSessionContext("BSE", "2026-12-25T04:00:00Z");
+  assert.equal(christmas.status, "official_exchange_holiday");
+  const muhurat = getRegularSessionContext("BSE", "2026-11-08T05:00:00Z");
+  assert.equal(muhurat.status, "special_session_schedule_unavailable");
+  assert.equal(muhurat.specialSession.open, null);
+  assert.equal(muhurat.specialSession.close, null);
+});
+
 test("NSE Muhurat date is surfaced as an announced special session without invented hours", () => {
   const context = getRegularSessionContext("NSE", "2026-11-08T05:00:00Z");
   assert.equal(context.localDate, "2026-11-08");
@@ -172,8 +201,14 @@ test("unsupported exchange-years remain uncovered instead of borrowing another v
   assert.equal(nse2027.holidayCalendarStatus, "year_not_covered");
   assert.equal(nse2027.scheduledTradingDay, null);
   const bse2026 = getExchangeCalendarContext("BSE", "2026-12-25");
-  assert.equal(bse2026.holidayCalendarStatus, "not_configured");
-  assert.equal(bse2026.scheduledTradingDay, null);
+  assert.equal(bse2026.holidayCalendarStatus, "published_official_schedule");
+  assert.equal(bse2026.scheduledTradingDay, false);
+  assert.equal(bse2026.holiday.name, "Christmas");
+  assert.equal(bse2026.source.id, "bse-notice-20251212-8-2026");
+  const bseMunicipalElection = getRegularSessionContext("BSE", "2026-01-15T04:00:00Z");
+  assert.equal(bseMunicipalElection.status, "official_exchange_holiday");
+  assert.match(bseMunicipalElection.holiday.name, /Municipal Corporation Elections/);
+  assert.equal(bseMunicipalElection.withinRegularSessionWindow, false);
   const nasdaq2027 = getExchangeCalendarContext("NASDAQ", "2027-01-18");
   assert.equal(nasdaq2027.holidayCalendarStatus, "year_not_covered");
   assert.equal(nasdaq2027.holiday, null);
@@ -183,6 +218,7 @@ test("exchange calendar coverage lists only the official venue/year combinations
   const coverage = listExchangeCalendarCoverage();
   assert.deepEqual(coverage.map((item) => item.exchangeId + ":" + item.year), [
     "nse-equity:2026",
+    "bse-equity:2026",
     "nasdaq-equity:2026",
     "nyse-equity:2026",
     "nyse-arca-equities:2026",
@@ -190,7 +226,7 @@ test("exchange calendar coverage lists only the official venue/year combinations
     "nyse-arca-equities:2027"
   ]);
   assert.ok(coverage.every((item) => item.source.url.startsWith("https://")));
-  assert.equal(listExchangeCalendarCoverage({ exchange: "BSE" }).length, 0);
+  assert.equal(listExchangeCalendarCoverage({ exchange: "BSE" }).length, 1);
 });
 
 test("exchange calendar context rejects invalid date strings", () => {
