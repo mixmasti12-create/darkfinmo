@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import "./market-history-panel.css";
 
 type SourceInfo = {
@@ -196,7 +196,7 @@ export function MarketHistoryPanel() {
           </div>
           <span className={"badge " + (source?.enabled ? "" : "amber")}>{source?.enabled ? "Enabled" : source ? "Offline" : "Checking"}</span>
         </div>
-        <p className="mh-status" role="status" aria-live="polite">{status}</p>
+        <p className="mh-status" role="status" aria-live="polite">{source ? (source.enabled ? "Historical US daily summaries are enabled on this deployment." : "Historical US daily summaries are not enabled on this deployment.") : "Checking market source status…"}</p>
         {sourceError ? <p className="mh-error" role="alert">{sourceError}</p> : null}
         <div className="mh-source-grid">
           <div><span>Coverage</span><strong>Eligible US-listed stocks and ETFs</strong></div>
