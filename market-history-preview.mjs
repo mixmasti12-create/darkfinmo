@@ -8,6 +8,7 @@ const MAX_PREVIEW_BARS = 100;
 const MAX_BAR_AGE_HOURS = 24 * 7;
 const MIN_SOURCE_DELAY_HOURS = 48;
 const DEFAULT_REQUESTS_PER_HOUR = 30;
+const MIN_PROVIDER_REQUEST_INTERVAL_MS = 30_000;
 const MAX_CACHE_ENTRIES = 250;
 const MAX_SYMBOL_LENGTH = 16;
 
@@ -170,7 +171,7 @@ function summarize(symbol, bars, options) {
     cacheAgeSeconds,
     cacheTtlSeconds,
     rightsStatus: "terms_permitted_derived_outputs",
-    sourceVerified: Boolean(retrievedAt && bars.length >= 2),
+    sourceVerified: false,
     qualityFlags: [
       "daily_historical_bars",
       "provider_minimum_delay_48h",
@@ -178,6 +179,9 @@ function summarize(symbol, bars, options) {
       "us_consolidated_tape",
       "derived_summary_only",
       "raw_bars_not_disclosed",
+      "provider_response_received",
+      "ohlc_payload_validated",
+      "not_independently_cross_checked",
       "not_a_live_quote",
       ...(stale ? ["source_data_stale"] : [])
     ]
@@ -239,6 +243,7 @@ export function createMarketHistoryPreviewService(options = {}) {
   const cache = new Map();
   const inFlight = new Map();
   const requestTimes = [];
+  let lastProviderRequestAt = null;
 
   function getSources() {
     return {
@@ -255,6 +260,9 @@ export function createMarketHistoryPreviewService(options = {}) {
       minimumSourceDelayHours: MIN_SOURCE_DELAY_HOURS,
       cacheTtlSeconds: Math.floor(cacheTtlMs / 1000),
       localRequestLimitPerHour: requestsPerHour,
+      localRequestIntervalSeconds: MIN_PROVIDER_REQUEST_INTERVAL_MS / 1000,
+      providerAddressLimitSeconds: 30,
+      singleInstanceRateLimiter: true,
       rawBarsReturnedToClient: false,
       rawRedistributionAllowed: false,
       derivedWorksPermitted: true,
@@ -263,6 +271,8 @@ export function createMarketHistoryPreviewService(options = {}) {
       limitations: [
         "Historical daily bars only; not streaming, live, intraday, broker or execution prices.",
         "The provider publishes US session days only after at least 48 hours; the latest bar is normally one to two session days behind.",
+        "The keyless provider endpoint allows at most one request per IP address every 30 seconds; DarkFinMo enforces the same spacing plus a stricter 30-request rolling-hour budget per process.",
+        "The limiter is process-local; do not horizontally scale this adapter without replacing it with a shared per-egress-IP limiter.",
         "OTC securities and Indian NSE/BSE instruments are not supported by this dataset.",
         "Only derived statistics are returned. Raw OHLCV bars, individual closes and volume are not republished.",
         "Provider terms permit derived works that do not allow recipients to reconstruct the raw bars in bulk; raw data redistribution is prohibited.",
@@ -284,12 +294,17 @@ export function createMarketHistoryPreviewService(options = {}) {
   }
 
   function enforceLocalRequestLimit(currentMs) {
+    if (lastProviderRequestAt !== null && currentMs - lastProviderRequestAt < MIN_PROVIDER_REQUEST_INTERVAL_MS) {
+      const retryAfterSeconds = Math.ceil((MIN_PROVIDER_REQUEST_INTERVAL_MS - (currentMs - lastProviderRequestAt)) / 1000);
+      throw fail("local_request_interval", "The provider permits only one keyless request per IP every 30 seconds. Retry in about " + retryAfterSeconds + " seconds or use the cached result.", 429);
+    }
     const cutoff = currentMs - 60 * 60 * 1000;
     while (requestTimes.length && requestTimes[0] <= cutoff) requestTimes.shift();
     if (requestTimes.length >= requestsPerHour) {
       throw fail("local_request_limit", "DarkFinMo reached its conservative hourly limit for free historical requests. Use CSV import or retry after the rolling hour resets.", 429);
     }
     requestTimes.push(currentMs);
+    lastProviderRequestAt = currentMs;
   }
 
   async function retrieveBars(symbol) {
