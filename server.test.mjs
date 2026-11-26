@@ -49,7 +49,7 @@ test.before(async () => {
     },
     marketHistory: {
       getSources: () => ({
-        provider: 'GetMarketHistory', status: 'enabled_pending_live_provider_probe', enabled: true,
+        provider: 'GetMarketHistory', status: 'enabled_historical_daily_summary', enabled: true,
         apiKeyRequired: false, dataset: 'stocks/us', maximumBars: 100,
         providerAddressLimitSeconds: 30, singleInstanceRateLimiter: true,
         rawBarsReturnedToClient: false, rawRedistributionAllowed: false, derivedWorksPermitted: true,
