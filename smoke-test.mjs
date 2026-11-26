@@ -48,7 +48,9 @@ const tradingStoreSource = await readFile(new URL("./src/trading-store.ts", impo
 const marketDatasetSource = await readFile(new URL("./market-dataset.mjs", import.meta.url), "utf8");
 assert.ok(marketDatasetSource.includes("MARKET_DATASET_CANONICALIZATION") && marketDatasetSource.includes('hashAlgorithm: "SHA-256"'), "Canonical OHLCV dataset manifests use a versioned SHA-256 hash");
 assert.ok(marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("reference_match_unverified"), "Dataset manifests preserve unverified source and instrument-reference states");
-assert.ok(tradingSource.includes("createMarketDatasetManifest(selectedBars, {") && tradingSource.includes("adjustmentEvents: instrumentAdjustmentEvents") && tradingSource.includes("datasetManifest"), "Saved backtests hash the selected adjusted series, treatment and source-event manifest");
+assert.ok(tradingSource.includes("createMarketDatasetManifest(selectedBars, {") && tradingSource.includes("adjustmentEvents: instrumentAdjustmentEvents") && tradingSource.includes("sourceDeclaration:") && tradingSource.includes("datasetManifest"), "Saved backtests hash the selected OHLCV series, corporate actions, source and rights declarations");
+assert.ok(tradingSource.includes("Data source and usage-rights declaration") && tradingSource.includes("public_display_permission_claimed") && tradingSource.includes("does not authenticate the publisher"), "OHLCV import captures explicit but unverified source and rights declarations");
+assert.ok(marketDatasetSource.includes("sourceDeclaration,") && marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("SOURCE_RIGHTS_CLAIM_SET"), "Canonical dataset v4 hashes provenance declarations while retaining unverified rights status");
 assert.ok(tradingSource.includes("Corporate-action treatment (self-declared)") && tradingSource.includes("unknown_unverified"), "The UI discloses unknown adjustment state as the safe default");
 assert.ok(tradingSource.includes("applyImportedCorporateActions") && tradingSource.includes("resetCorporateActionAdjustments"), "The Trading Intelligence UI applies user-supplied corporate actions and can restore raw CSV bars");
 assert.ok(tradingSource.includes("sourceUrl is optional and must be HTTPS") && tradingSource.includes("Cash dividends are price-adjusted only"), "The UI discloses user-provided source references and the no-total-return limitation");
@@ -287,4 +289,4 @@ assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveNam
 assert.ok(match[1].includes('archiveName+".sha256"'), "Source recovery downloader exports a checksum sidecar");
 assert.ok(match[1].includes("A checksum match verifies file integrity, not a successful restore"), "Source recovery discloses what checksum verification does and does not prove");
 
-console.log("DarkFinmo smoke checks passed: UI, free web search, direct-engine fallbacks, data quality checks, and demo disclosures.");
+console.log("DarkFinmo smoke checks passed: UI, search, market-source disclosures, canonical OHLCV provenance and deployment boundaries.");
