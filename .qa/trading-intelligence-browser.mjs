@@ -125,6 +125,13 @@ try {
   await page.getByText("Median outcome", { exact: true }).waitFor({ timeout: 15000 });
   assert.ok(await page.getByText("95th percentile drawdown", { exact: true }).count() === 1);
 
+  await page.locator(".ti-tabs").getByRole("button", { name: "Decision Research", exact: true }).click();
+  await page.getByRole("button", { name: "Run decision research", exact: true }).click();
+  await page.locator(".ti-panel .ti-table tbody tr").first().waitFor({ timeout: 15000 });
+  assert.equal(await page.locator(".ti-panel .ti-table tbody tr").count(), 3, "decision research should show separate 1-, 5- and 20-bar assessments");
+  assert.match(await page.locator(".ti-council-status").innerText(), /Last imported bar:/, "decision research should expose the source cutoff timestamp");
+  assert.ok(await page.getByRole("button", { name: "Export report", exact: true }).isEnabled(), "the computed decision research should be exportable");
+
   await page.getByRole("button", { name: "Planner & Risk", exact: true }).click();
   await page.getByRole("heading", { name: "Completed-bar entry confirmation", exact: true }).waitFor();
   await page.getByLabel("Entry setup").selectOption("level");
