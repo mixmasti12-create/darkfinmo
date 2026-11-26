@@ -79,6 +79,8 @@ test("fetches the documented keyless daily US-stock sample and returns derived-o
   assert.equal(result.provenance.timestamps.retrievedAt, new Date(NOW).toISOString());
   assert.equal(result.provenance.source.rightsStatus, "terms_permitted_derived_outputs");
   assert.equal(result.provenance.freshness.status, "delayed");
+  assert.equal(result.provenance.quality.sourceVerified, false);
+  assert.ok(result.provenance.quality.flags.includes("not_independently_cross_checked"));
   assert.equal(result.rawSeriesIncluded, false);
   assert.equal(result.rawBarsReturnedToClient, false);
   assert.equal(result.forecastGenerated, false);
@@ -132,6 +134,9 @@ test("source registry describes the free dataset, delay and derived-only terms",
   assert.equal(sources.dataset, "stocks/us");
   assert.equal(sources.maximumBars, 100);
   assert.equal(sources.minimumSourceDelayHours, 48);
+  assert.equal(sources.localRequestIntervalSeconds, 30);
+  assert.equal(sources.providerAddressLimitSeconds, 30);
+  assert.equal(sources.singleInstanceRateLimiter, true);
   assert.equal(sources.rawBarsReturnedToClient, false);
   assert.equal(sources.rawRedistributionAllowed, false);
   assert.equal(sources.derivedWorksPermitted, true);
@@ -139,6 +144,8 @@ test("source registry describes the free dataset, delay and derived-only terms",
   assert.match(sources.coverage, /OTC is excluded/);
   assert.match(sources.coverage, /India\/NSE\/BSE coverage is not provided/);
   assert.match(sources.limitations.join(" "), /raw OHLCV bars/);
+  assert.match(sources.limitations.join(" "), /one request per IP address every 30 seconds/);
+  assert.match(sources.limitations.join(" "), /do not horizontally scale/);
   assert.match(sources.terms, /docs\\/terms/);
 });
 
@@ -197,15 +204,35 @@ test("marks history older than seven days as stale rather than recent", async ()
   assert.equal(result.provenance.freshness.status, "stale");
 });
 
-test("enforces a conservative local rolling-hour request limit", async () => {
+test("enforces the provider's one-request-per-30-second address limit", async () => {
+  let clock = NOW;
+  let requests = 0;
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    now: () => clock,
+    fetchImpl: async () => { requests += 1; return response(sampleBars()); }
+  });
+  await service.getSummary("AAPL");
+  clock += 29_999;
+  await assert.rejects(service.getSummary("MSFT"), (error) => error.code === "local_request_interval" && error.statusCode === 429);
+  assert.equal(requests, 1);
+  clock += 1;
+  const next = await service.getSummary("MSFT");
+  assert.equal(next.symbol, "MSFT");
+  assert.equal(requests, 2);
+});
+
+test("enforces a conservative local rolling-hour request limit independently of the 30-second spacing", async () => {
+  let clock = NOW;
   let requests = 0;
   const service = createMarketHistoryPreviewService({
     enabled: true,
     requestsPerHour: 1,
-    now: () => NOW,
-    fetchImpl: async () => { requests += 1; return response(sampleBars().map((bar) => ({ ...bar, symbol: undefined }))); }
+    now: () => clock,
+    fetchImpl: async () => { requests += 1; return response(sampleBars()); }
   });
   await service.getSummary("AAPL");
+  clock += 30_000;
   await assert.rejects(service.getSummary("MSFT"), (error) => error.code === "local_request_limit" && error.statusCode === 429);
   assert.equal(requests, 1);
 });
