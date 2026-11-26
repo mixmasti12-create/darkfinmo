@@ -210,7 +210,7 @@ test("enforces the provider's one-request-per-30-second address limit", async ()
   const service = createMarketHistoryPreviewService({
     enabled: true,
     now: () => clock,
-    fetchImpl: async () => { requests += 1; return response(sampleBars()); }
+    fetchImpl: async () => { requests += 1; return response(sampleBars().map(({ symbol, ...bar }) => bar)); }
   });
   await service.getSummary("AAPL");
   clock += 29_999;
