@@ -46,6 +46,10 @@ test("models a partial morning closure with an evening session retained", () => 
   assert.equal(context.sessions.evening.closeByCategory.internationallyReferenceableNonAgri, "23:55");
   assert.equal(context.sessions.evening.closeByCategory.internationallyReferenceableAgri, "21:00");
   assert.equal(context.sessions.evening.closesAt, null);
+  assert.deepEqual(context.sessions.evening.closeRuleSources.map((source) => source.id), [
+    "nse-com-72699-2026",
+    "nse-market-timings-commodity"
+  ]);
   assert.equal(context.limitations.some((item) => /category differs/i.test(item)), false);
 });
 
@@ -86,6 +90,7 @@ test("applies the January 15 2026 commodity election notice over the annual cale
   assert.equal(context.sessions.evening.opensAt, "17:00");
   assert.equal(context.sessions.evening.closesAt, "23:55");
   assert.equal(context.sessions.evening.closeBasis, "explicit_segment_circular");
+  assert.deepEqual(context.sessions.evening.closeRuleSources.map((source) => source.id), ["nse-com-72263-2026"]);
 });
 
 test("does not guess or borrow equity Muhurat hours for NSE Commodity Derivatives", () => {
