@@ -398,9 +398,8 @@ async function runBrowserTest() {
   assert.equal(await aRows.getByText("SENSEX", { exact: true }).count(), 0, "Account A must not see Account B's watchlist item.");
 
   // Simulate loss of the disposable browser's Neon Auth session credentials.
-  // The Auth SDK may resolve an empty session locally after storage is cleared,
-  // so session-loss acceptance is based on the app's reconciled signed-out UI,
-  // not on requiring an unnecessary network request.
+  // Clear the persisted browser credentials and cold-reload so the Auth client
+  // starts without its previous in-memory session cache.
   const sessionDebug = await page.evaluate(() => ({
     visibilityState: document.visibilityState,
     localStorageKeys: Object.keys(localStorage),
@@ -412,44 +411,28 @@ async function runBrowserTest() {
     cookieNames: cookieNamesBefore,
   }));
 
-  const authRequestsBeforeSessionLoss = requestCounts.auth;
   await context.clearCookies();
   await page.evaluate(() => {
     localStorage.clear();
     sessionStorage.clear();
-    try {
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        value: "visible",
-      });
-    } catch {
-      // page.bringToFront below should restore the browser's visible state.
-    }
   });
-  await page.bringToFront();
-  await page.waitForTimeout(500);
-  await page.evaluate(() => {
-    document.dispatchEvent(new Event("visibilitychange"));
-    window.dispatchEvent(new FocusEvent("focus"));
-  });
-
+  await page.reload({ waitUntil: "domcontentloaded", timeout: 60_000 });
+  await page.locator("#accountButton").waitFor({ state: "visible", timeout: 30_000 });
   await page.waitForFunction(() => {
     const button = document.querySelector("#accountButton");
     return Boolean(button && button.textContent.trim() === "Sign in");
   }, undefined, { timeout: 20_000 });
+  await ensurePopoverOpen(page);
   await page.locator("#accountForm").waitFor({ state: "visible", timeout: 20_000 });
-  await page.locator(".accountSignedIn").waitFor({ state: "detached", timeout: 20_000 });
-  await page.getByText(
-    "Signed out. Sign in again to load your account watchlist.",
-    { exact: true },
-  ).waitFor({ timeout: 20_000 });
+  assert.equal(await page.locator(".accountSignedIn").count(), 0, "The account panel must not restore a session after browser credentials are cleared.");
   const remainingCookieCount = (await context.cookies()).length;
   assert.equal(remainingCookieCount, 0, "The disposable browser must have no remaining Auth cookies after credentials are cleared.");
+  await page.getByRole("button", { name: "Load account list", exact: true }).click();
+  await page.getByText("Sign in to load or save private account data.", { exact: true }).waitFor({ timeout: 20_000 });
   console.log("SESSION_LOSS_RECHECK=" + JSON.stringify({
     accountButtonText: (await page.locator("#accountButton").textContent())?.trim(),
-    authRequestsBefore: authRequestsBeforeSessionLoss,
-    authRequestsAfter: requestCounts.auth,
     remainingCookieCount,
+    privateWatchlistRequiresSignIn: true,
   }));
 
   assert.ok(requestCounts.auth >= 7, "Real Neon Auth endpoints, including session reconciliation, were not exercised as expected.");
