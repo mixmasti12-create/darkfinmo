@@ -171,7 +171,7 @@ test("source registry describes the free dataset, delay and derived-only terms",
   assert.match(sources.limitations.join(" "), /not split- or dividend-adjusted/);
   assert.match(sources.limitations.join(" "), /one request per IP address every 30 seconds/);
   assert.match(sources.limitations.join(" "), /do not horizontally scale/);
-  assert.match(sources.terms, /docs\\/terms/);
+  assert.ok(sources.terms.includes("docs/terms"));
 });
 
 test("rejects malformed symbols before making a provider request", async () => {
