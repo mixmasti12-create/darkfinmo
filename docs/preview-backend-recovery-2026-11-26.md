@@ -67,7 +67,9 @@ The real Neon browser workflow `.github/workflows/real-neon-account-e2e.yml` now
 - separate owner watchlists and two-user RLS isolation;
 - session-loss reconciliation after clearing disposable browser credentials.
 
-This browser acceptance is the remaining gate for calling preview account persistence end-to-end verified. Synthetic test users must be deleted from the isolated branch after the run using the emitted disposable user IDs.
+**Passed on 2026-11-26:** GitHub Actions run [45842198696](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45842198696) completed successfully against the public preview. The run verified preview health, Render release identity and the isolated Neon Auth/Data API branch, then passed two synthetic sign-ups/sign-ins, private profile creation, dataset and experiment save/reload, separate owner watchlists, two-user RLS isolation, and cold-reload session-loss recovery. After clearing browser Auth cookies and storage, a fresh page boot returned the account UI to **Sign in**, kept the cookie count at zero, and rejected private watchlist loading without authentication.
+
+The two disposable `example.test` accounts created by the passing run were deleted from the isolated preview branch. A read-only cleanup query confirmed zero orphaned workspace records, profiles, watchlist items, paper accounts or paper orders. Earlier failed runs were also cleaned up; no real user accounts were used or altered.
 
 ## Explicitly not yet production-ready
 
@@ -80,8 +82,8 @@ This browser acceptance is the remaining gate for calling preview account persis
 
 ## Next release priorities
 
-1. Complete the real-Neon browser acceptance and clean up its disposable test accounts.
-2. Update the visible product status so available local Data Studio/ML/Scientist modules are distinguished from unavailable finance/AI services without hiding limitations.
-3. Finish an approved, timestamped market-data route with documented display rights and robust provider fallback.
-4. Build and benchmark a real forecasting/evaluation pipeline before activating any forecast UI or autonomous learning.
+1. Merge and deploy the preview-status UI update so Settings accurately reports the verified account backend and the still-disabled finance services.
+2. Finish an approved, timestamped market-data route with documented display rights and robust provider fallback.
+3. Build and benchmark a real forecasting/evaluation pipeline before activating any forecast UI or autonomous learning.
+4. Add persistent outcome settlement and measured learning only after the forecast engine is independently validated.
 5. Only then prepare a separately reviewed production service and release cutover.
