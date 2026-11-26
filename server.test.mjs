@@ -165,6 +165,19 @@ test('exchange master returns sourced regular-session schedules and calendar cov
   assert.equal(b.specialSessionsFullyConfigured, false);
   assert.ok(b.limitations.some((item) => /BSE holiday calendars/i.test(item)));
 });
+test('exchange API exposes NYSE Arca extended hours as dated reference metadata only', async () => {
+  const r = await fetch(baseUrl + '/api/v1/exchanges');
+  const b = await r.json();
+  assert.equal(r.status, 200);
+  const arca = b.items.find((item) => item.code === 'NYSE_ARCA');
+  assert.ok(arca);
+  assert.deepEqual([arca.regularSession.open, arca.regularSession.close], ['09:30', '16:00']);
+  assert.equal(arca.extendedSessionSchedule.effectiveFrom, '2026-12-06');
+  assert.equal(arca.extendedSessionSchedule.status, 'published_schedule_reference_only');
+  assert.equal(arca.extendedSessionSchedule.source.id, 'nyse-arca-rm-26-08');
+  assert.equal(arca.extendedSessionSchedule.sessions.length, 4);
+});
+
 test('exchange session endpoint returns only a regular-hours window match, not an open-market claim', async () => {
   const r = await fetch(baseUrl + '/api/v1/exchanges/session?exchange=NSE&timestamp=2026-11-25T03:45:00Z');
   const b = await r.json();
