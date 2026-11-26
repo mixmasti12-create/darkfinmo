@@ -261,21 +261,21 @@ body.light .footer{color:#40515b!important}
 
 <div class="card history-summary-card" id="historySummaryCard" style="margin-bottom:15px">
   <div class="cardhead">
-    <div><h2>Free hourly history summary</h2><p class="tiny muted">Market History · no API key · one listed US ticker · derived metrics only</p></div>
+    <div><h2>Free delayed daily research summary</h2><p class="tiny muted">GetMarketHistory · no API key · US-listed stocks and ETFs · derived metrics only</p></div>
     <span class="badge amber" id="historySummaryStatus">Not checked</span>
   </div>
-  <p class="tiny muted">This is historical hourly data, not a real-time quote. DarkFinmo displays calculated summary metrics, not the provider's raw candles. NSE/BSE coverage is not confirmed.</p>
+  <p class="tiny muted">This is historical daily data, not a live quote. The provider publishes US sessions at least 48 hours late; DarkFinMo returns derived summary statistics only and never republishes raw price bars. This route does not cover Indian NSE/BSE instruments or OTC securities.</p>
   <form id="historySummaryForm" class="formrow" style="align-items:end;margin-top:12px">
     <div class="field" style="max-width:230px">
       <label for="historySummarySymbol">US stock / ETF ticker</label>
-      <input id="historySummarySymbol" name="symbol" value="AAPL" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" pattern="[A-Za-z0-9.^-]{1,16}" required>
+      <input id="historySummarySymbol" name="symbol" value="AAPL" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" pattern="[A-Za-z0-9][A-Za-z0-9.-]{0,14}" required>
     </div>
     <div class="field" style="flex:0 0 auto">
-      <button class="btn primary" id="runHistorySummary" type="submit">Get hourly summary</button>
+      <button class="btn primary" id="runHistorySummary" type="submit">Get daily summary</button>
     </div>
   </form>
   <div id="historySummaryOutput" class="history-summary-output" role="status" aria-live="polite" style="margin-top:12px">
-    <div class="empty">Enter a ticker and request a free historical summary. No forecast is generated.</div>
+    <div class="empty">Enter a US-listed stock or ETF ticker for a delayed historical summary. No raw prices or forecast are returned.</div>
   </div>
 </div>
 
@@ -957,10 +957,10 @@ async function loadFreeHistorySummary(){
   const input=$("#historySummarySymbol");
   if(!form||!output||!badge||!button||!input)return;
   const symbol=String(input.value||"").trim().toUpperCase();
-  if(!/^[A-Z0-9][A-Z0-9.^-]{0,15}$/.test(symbol)){
+  if(!/^[A-Z0-9][A-Z0-9.-]{0,14}$/.test(symbol)){
     badge.textContent="Invalid ticker";
     badge.className="badge red";
-    output.textContent="Enter a valid ticker using letters, numbers, dots, hyphens, or an index caret.";
+    output.textContent="Enter a valid US-listed ticker using letters, numbers, dots, or hyphens.";
     input.focus();
     return;
   }
@@ -968,33 +968,37 @@ async function loadFreeHistorySummary(){
   badge.className="badge amber";
   button.disabled=true;
   button.textContent="Loading…";
-  output.textContent="Requesting the no-key historical preview. No live quote or forecast will be created.";
+  output.textContent="Requesting delayed daily history from the server. The provider enforces a 48-hour minimum delay; no live quote or forecast will be created.";
   try{
     const response=await fetch("/api/v1/market/history-summary?symbol="+encodeURIComponent(symbol),{
       method:"GET",cache:"no-store",headers:{accept:"application/json"}
     });
     const result=await response.json();
     if(!response.ok){
-      badge.textContent=response.status===404?"Ticker not covered":"Unavailable";
+      badge.textContent=response.status===404?"Ticker not covered":response.status===429?"Request limit":"Unavailable";
       badge.className="badge amber";
-      output.textContent=String(result.message||"The free historical preview is not available for this ticker right now.")+" No values were fabricated.";
+      output.textContent=String(result.message||"The free delayed US historical route is not available for this ticker right now.")+" No values were fabricated.";
       return;
     }
-    if(result.rawSeriesIncluded!==false||result.forecastGenerated!==false||!result.metrics||!result.sample){
-      throw new Error("The historical API returned an unexpected response contract.");
+    if(result.rawSeriesIncluded!==false||result.rawBarsReturnedToClient!==false||result.forecastGenerated!==false||!result.metrics||!result.sample||!result.provenance){
+      throw new Error("The historical API returned an unexpected derived-only response contract.");
     }
-    badge.textContent=result.status==="stale"?"Stale sample":"Historical summary";
+    badge.textContent=result.status==="stale"?"Stale history":"Delayed history · not live";
     badge.className=result.status==="stale"?"badge amber":"badge";
     output.replaceChildren();
     const meta=document.createElement("p");
     meta.className="history-summary-meta";
-    meta.textContent=result.symbol+" · 1-hour bars · "+result.sample.barsAnalyzed+" observations · "+result.sample.windowStart+" through "+result.sample.windowEnd+" · last bar age "+result.sample.latestBarAgeHours+" hours";
+    meta.textContent=result.symbol+" · Daily bars · "+String(result.sourceVenue||"US consolidated tape")+" · "+result.sample.barsAnalyzed+" sessions · "+String(result.sample.windowStart||"").slice(0,10)+" through "+String(result.sample.windowEnd||"").slice(0,10)+" · latest bar age "+result.sample.latestBarAgeHours+" hours (minimum source delay 48 hours)";
     output.appendChild(meta);
+    const provenance=document.createElement("p");
+    provenance.className="history-summary-meta";
+    provenance.textContent="Latest bar open (UTC): "+String(result.provenance.timestamps?.sourceTime||"not supplied")+" · Retrieved by DarkFinMo (UTC): "+String(result.retrievedAt||"not recorded");
+    output.appendChild(provenance);
     const grid=document.createElement("div");
     grid.className="history-summary-grid";
     const metrics=[
       ["Window return",result.metrics.windowReturnPct],
-      ["Hourly return volatility",result.metrics.hourlyReturnStdDevPct],
+      ["Daily return volatility",result.metrics.dailyReturnStdDevPct],
       ["Maximum drawdown",result.metrics.maxDrawdownPct],
       ["Window high–low range",result.metrics.windowRangePct]
     ];
@@ -1004,23 +1008,27 @@ async function loadFreeHistorySummary(){
       const caption=document.createElement("span");
       caption.textContent=label;
       const value=document.createElement("strong");
-      value.textContent=(Number(raw)>=0&&label!=="Hourly return volatility"?"+":"")+Number(raw).toFixed(4)+"%";
+      value.textContent=(Number(raw)>=0&&label!=="Daily return volatility"?"+":"")+Number(raw).toFixed(4)+"%";
       stat.append(caption,value);
       grid.appendChild(stat);
     }
     output.appendChild(grid);
+    const count=document.createElement("p");
+    count.className="history-summary-meta";
+    count.textContent=String(result.metrics.positiveDays||0)+" positive days · "+String(result.metrics.negativeDays||0)+" negative days · "+String(result.metrics.unchangedDays||0)+" unchanged days";
+    output.appendChild(count);
     const note=document.createElement("p");
     note.className="history-summary-meta";
     note.style.marginTop="10px";
-    note.textContent="Derived historical statistics only; not a live price, price path, investment recommendation, or forecast. "+String(result.disclaimer||"");
+    note.textContent="Derived research statistics only; raw candles, exact prices and volume are not returned. Not a live quote, price path, investment recommendation, broker price, or forecast. "+String(result.disclaimer||"");
     output.appendChild(note);
   }catch{
     badge.textContent="Unavailable";
     badge.className="badge amber";
-    output.textContent="DarkFinmo could not verify the free historical response. Retry later or use the existing CSV history import. No forecast was generated.";
+    output.textContent="DarkFinMo could not verify the free delayed-history response. Retry later or use the CSV history import. No raw prices or forecasts were returned.";
   }finally{
     button.disabled=false;
-    button.textContent="Get hourly summary";
+    button.textContent="Get daily summary";
   }
 }
 $("#historySummaryForm")?.addEventListener("submit",(event)=>{
