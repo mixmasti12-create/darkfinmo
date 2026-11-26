@@ -14,7 +14,7 @@ The annual holiday circular records:
 - Evening session: 17:00 onwards, with the end time depending on commodity category and the published US-DST period.
 - Individual holiday dates with separate Morning and Evening `Open` / `Closed` statuses.
 
-The API therefore returns morning and evening status independently, with separate sources and schedule-basis fields.
+The API therefore returns morning and evening status independently, with separate status sources, evening close-rule sources and schedule-basis fields.
 
 ## Official sources
 
