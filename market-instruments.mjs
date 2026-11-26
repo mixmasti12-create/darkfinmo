@@ -184,14 +184,33 @@ const CALENDAR_SOURCES = Object.freeze({
       {
         date: "2026-11-08",
         name: "Muhurat Trading / Diwali Laxmi Pujan",
-        open: null,
-        close: null,
-        status: "timings_not_published_in_calendar_circular"
+        open: "14:20",
+        close: "15:30",
+        status: "published_special_session_schedule",
+        segment: "capital_market_equity_cash_non_cas_continuous_trading",
+        closeAuction: {
+          continuousTradingEnd: "15:15",
+          orderEntryStart: "15:20",
+          orderEntryEnd: "15:30",
+          matchingEnd: "15:35",
+          postCloseEnd: "16:00",
+          appliesTo: "closing_auction_session_securities"
+        },
+        source: {
+          id: "nse-cmtr-76941-2026",
+          name: "NSE Circular 149/2026 — Muhurat Trading session on account of Diwali",
+          url: "https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf",
+          issuedOn: "2026-10-19"
+        },
+        notes: [
+          "The 14:20–15:30 window is continuous trading for non-CAS securities.",
+          "CAS securities stop continuous trading at 15:15 and follow the separately published closing-auction sequence."
+        ]
       }
     ],
     notes: [
       "The circular separately lists weekend holidays; these do not change the weekday regular-session rule.",
-      "Muhurat Trading is announced for 2026-11-08, but the circular says its timings will be notified subsequently. No session time is inferred here."
+      "NSE Circular CMTR/76941 dated 2026-10-19 later published the 2026-11-08 cash-equity special-session timetable; the separate CAS close and auction window are retained as metadata."
     ]
   },
   bse2026: {
@@ -221,14 +240,37 @@ const CALENDAR_SOURCES = Object.freeze({
     ],
     earlyCloses: [],
     specialSessions: [
-      { date: "2026-11-08", name: "Muhurat Trading / Diwali Laxmi Pujan", open: null, close: null, status: "timings_not_verified_in_available_notice" }
+      {
+        date: "2026-11-08",
+        name: "Muhurat Trading / Diwali Laxmi Pujan",
+        open: "14:20",
+        close: "15:30",
+        status: "published_special_session_schedule",
+        segment: "equity_cash_continuous_trading_non_cas",
+        closeAuction: {
+          continuousTradingEnd: "15:15",
+          closingAuctionOrderEntryStart: "15:20",
+          closingAuctionOrderEntryEnd: "15:30",
+          appliesTo: "closing_auction_session_securities"
+        },
+        source: {
+          id: "bse-notice-20261019-9",
+          name: "BSE Notice 20261019-9 — Muhurat Trading Session for Equity Segment",
+          url: "https://www.bseindia.com/downloads/UploadDocs/Notices/20261019-9/20261019-9.pdf",
+          issuedOn: "2026-10-19"
+        },
+        notes: [
+          "The 14:20–15:30 window is continuous trading for non-CAS securities.",
+          "CAS securities stop continuous trading at 15:15 and follow the separately published closing-auction sequence."
+        ]
+      }
     ],
     supplementalSources: [
       { id: "bse-notice-20260112-8", name: "BSE Notice 20260112-8 — Municipal Corporation Elections in Maharashtra", url: "https://bigul.co/pdf/20260112-8%201.pdf", issuedOn: "2026-01-12" }
     ],
     notes: [
       "BSE Notice 20251212-8 lists the annual schedule; Notice 20260112-8 adds January 15, 2026 as an equity-segment trading holiday.",
-      "BSE Muhurat Trading is announced for 2026-11-08, but exact session hours are not encoded because the available notice says timings will be notified separately.",
+      "BSE Notice 20261019-9 later published the 2026-11-08 equity special-session timetable; 14:20–15:30 continuous trading applies to non-CAS securities, with a separate CAS sequence.",
       "This calendar is for BSE equity and equity derivatives only; it must not be reused for commodity, currency, debt or mutual-fund segments."
     ]
   },
@@ -369,6 +411,7 @@ export function getExchangeCalendarContext(exchangeValue, dateValue) {
       year,
       holidayCalendarStatus: hasAnyCalendar ? "year_not_covered" : "not_configured",
       scheduledTradingDay: null,
+      scheduledSpecialSession: false,
       holiday: null,
       earlyClose: null,
       specialSession: null,
@@ -387,6 +430,7 @@ export function getExchangeCalendarContext(exchangeValue, dateValue) {
     year,
     holidayCalendarStatus: "published_official_schedule",
     scheduledTradingDay: !weekend && !holiday,
+    scheduledSpecialSession: specialSession !== null,
     weekend,
     holiday,
     earlyClose,
@@ -628,6 +672,8 @@ export function getRegularSessionContext(exchangeValue, timestamp) {
       exchangeId,
       status: "session_schedule_not_configured",
       withinRegularSessionWindow: false,
+      withinSpecialSessionWindow: false,
+      withinScheduledSessionWindow: false,
       holidayCalendarStatus: "not_configured",
       tradingDayConfirmed: false
     };
@@ -637,24 +683,61 @@ export function getRegularSessionContext(exchangeValue, timestamp) {
   const local = localTimeParts(instant, exchange.timeZone);
   const calendar = getExchangeCalendarContext(exchangeId, local.date);
   const currentMinute = local.hour * 60 + local.minute;
-  const openMinute = minuteOfDay(exchange.regularSession.open);
-  const nominalCloseMinute = minuteOfDay(exchange.regularSession.close);
-  const closeClock = calendar.earlyClose?.close ?? exchange.regularSession.close;
-  const closeMinute = minuteOfDay(closeClock);
+  const regularOpenMinute = minuteOfDay(exchange.regularSession.open);
+  const regularCloseClock = calendar.earlyClose?.close ?? exchange.regularSession.close;
+  const regularCloseMinute = minuteOfDay(regularCloseClock);
   const weekday = exchange.regularSession.weekdays.includes(local.weekday);
   const publishedHoliday = calendar.holiday !== null;
-  const specialSessionPending = calendar.specialSession !== null && !calendar.specialSession.open && !calendar.specialSession.close;
-  const withinRegularSessionWindow = weekday && !publishedHoliday && !specialSessionPending &&
-    currentMinute >= openMinute && currentMinute < closeMinute;
-  const reason = specialSessionPending ? "special_session_hours_unavailable" :
-    publishedHoliday ? "official_exchange_holiday" :
-      !weekday ? "non_trading_weekday" :
-        currentMinute < openMinute ? "before_regular_session" :
-          currentMinute >= closeMinute && calendar.earlyClose ? "at_or_after_early_close" :
-            currentMinute >= closeMinute ? "at_or_after_regular_session_close" : null;
-  const status = specialSessionPending ? "special_session_schedule_unavailable" :
-    publishedHoliday ? "official_exchange_holiday" :
-      withinRegularSessionWindow ? "within_regular_session_window" : reason;
+  const specialSession = calendar.specialSession;
+  const specialSessionPending = specialSession !== null && (!specialSession.open || !specialSession.close);
+  const hasTimedSpecialSession = specialSession !== null && !specialSessionPending;
+  const specialOpenMinute = hasTimedSpecialSession ? minuteOfDay(specialSession.open) : null;
+  const specialCloseMinute = hasTimedSpecialSession ? minuteOfDay(specialSession.close) : null;
+
+  const withinSpecialSessionWindow = hasTimedSpecialSession &&
+    currentMinute >= specialOpenMinute && currentMinute < specialCloseMinute;
+  const withinRegularSessionWindow = !hasTimedSpecialSession && weekday && !publishedHoliday && !specialSessionPending &&
+    currentMinute >= regularOpenMinute && currentMinute < regularCloseMinute;
+  const withinScheduledSessionWindow = withinRegularSessionWindow || withinSpecialSessionWindow;
+
+  let reason = null;
+  if (specialSessionPending) reason = "special_session_hours_unavailable";
+  else if (publishedHoliday && !hasTimedSpecialSession) reason = "official_exchange_holiday";
+  else if (hasTimedSpecialSession && currentMinute < specialOpenMinute) reason = "before_special_session";
+  else if (hasTimedSpecialSession && currentMinute >= specialCloseMinute) reason = "at_or_after_special_session_close";
+  else if (withinSpecialSessionWindow) reason = null;
+  else if (!weekday) reason = "non_trading_weekday";
+  else if (currentMinute < regularOpenMinute) reason = "before_regular_session";
+  else if (currentMinute >= regularCloseMinute && calendar.earlyClose) reason = "at_or_after_early_close";
+  else if (currentMinute >= regularCloseMinute) reason = "at_or_after_regular_session_close";
+
+  let status = reason;
+  if (specialSessionPending) status = "special_session_schedule_unavailable";
+  else if (publishedHoliday && !hasTimedSpecialSession) status = "official_exchange_holiday";
+  else if (withinSpecialSessionWindow) status = "within_special_session_window";
+  else if (withinRegularSessionWindow) status = "within_regular_session_window";
+
+  const activeSession = hasTimedSpecialSession
+    ? {
+        name: specialSession.name,
+        segment: specialSession.segment ?? exchange.regularSession.segment,
+        type: "special",
+        open: specialSession.open,
+        close: specialSession.close,
+        closeBoundary: "exclusive",
+        scheduleScope: specialSession.segment ?? "published_special_session_segment_only"
+      }
+    : {
+        name: exchange.regularSession.name,
+        segment: exchange.regularSession.segment,
+        type: "regular",
+        open: exchange.regularSession.open,
+        close: regularCloseClock,
+        nominalClose: exchange.regularSession.close,
+        closeBoundary: "exclusive",
+        scheduleScope: exchange.regularSession.scheduleScope,
+        earlyClose: Boolean(calendar.earlyClose)
+      };
 
   return {
     exchangeId,
@@ -665,20 +748,14 @@ export function getRegularSessionContext(exchangeValue, timestamp) {
     localTime: String(local.hour).padStart(2, "0") + ":" + String(local.minute).padStart(2, "0"),
     localWeekday: local.weekdayName,
     timeZone: exchange.timeZone,
-    session: {
-      name: exchange.regularSession.name,
-      segment: exchange.regularSession.segment,
-      open: exchange.regularSession.open,
-      close: closeClock,
-      nominalClose: exchange.regularSession.close,
-      closeBoundary: "exclusive",
-      scheduleScope: exchange.regularSession.scheduleScope,
-      earlyClose: Boolean(calendar.earlyClose)
-    },
+    session: activeSession,
     status,
     reason,
     withinRegularSessionWindow,
+    withinSpecialSessionWindow,
+    withinScheduledSessionWindow,
     scheduledTradingDay: calendar.scheduledTradingDay,
+    scheduledSpecialSession: calendar.scheduledSpecialSession,
     tradingDayConfirmed: false,
     holidayCalendarStatus: calendar.holidayCalendarStatus,
     specialSessionCalendarStatus: calendar.specialSessionCalendarStatus ?? "not_configured",
@@ -689,7 +766,7 @@ export function getRegularSessionContext(exchangeValue, timestamp) {
     supplementalSources: calendar.supplementalSources ? [...calendar.supplementalSources] : [],
     calendarCoverage: calendar.coverage,
     coverage: calendar.holidayCalendarStatus === "published_official_schedule"
-      ? "published_holiday_schedule_plus_regular_hours; ad_hoc_closures_not_included"
+      ? "published_holiday_schedule_plus_regular_and_explicit_special_session_windows; ad_hoc_closures_not_included"
       : "weekday_and_regular_hours_only",
     source: { ...exchange.source }
   };
@@ -699,7 +776,7 @@ export const MARKET_CALENDAR_LIMITATIONS = Object.freeze([
   "This phase models published regular/core session windows in the exchange timezone; it does not confirm that a venue is open on a specific date.",
   "Holiday schedules are available only for venue/year combinations published in the exchange calendar registry; early closes are applied only where explicitly sourced.",
   "BSE holiday calendars and future NSE/Nasdaq calendars are not configured where an official year-specific schedule was not verified.",
-  "Special-session announcements without confirmed hours are surfaced as pending and never treated as a regular-session window.",
+  "Special-session windows are evaluated only when an explicit segment-specific exchange notice supplies start/end times; their hours remain separate from regular weekday sessions.",
   "Ad-hoc closures, halts, auctions, suspensions and intraday interruptions are not represented by the annual calendar data.",
   "The US exchange model evaluates the regular/core session only. NYSE Arca extended and overnight sessions are not enabled here.",
   "A within-session result is only a schedule-window match, never proof of a live market, tradable instrument, quote availability, or order eligibility."
