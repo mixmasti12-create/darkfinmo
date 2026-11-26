@@ -236,7 +236,8 @@ export function createMarketHistoryPreviewService(options = {}) {
   const cache = new Map();
   const inFlight = new Map();
   const requestTimes = [];
-  let lastProviderRequestAt = null;
+  const testOnlyInitialCooldownMs = options.testOnlyInitialCooldownMs === 0 ? 0 : MIN_PROVIDER_REQUEST_INTERVAL_MS;
+  let lastProviderRequestAt = now() - (MIN_PROVIDER_REQUEST_INTERVAL_MS - testOnlyInitialCooldownMs);
 
   function getSources() {
     return {
@@ -254,6 +255,7 @@ export function createMarketHistoryPreviewService(options = {}) {
       localRequestLimitPerHour: requestsPerHour,
       localRequestIntervalSeconds: MIN_PROVIDER_REQUEST_INTERVAL_MS / 1000,
       providerAddressLimitSeconds: 30,
+      startupCooldownSeconds: MIN_PROVIDER_REQUEST_INTERVAL_MS / 1000,
       singleInstanceRateLimiter: true,
       rawBarsReturnedToClient: false,
       rawRedistributionAllowed: false,
@@ -263,7 +265,7 @@ export function createMarketHistoryPreviewService(options = {}) {
       limitations: [
         "Historical daily bars only; not streaming, live, intraday, broker or execution prices.",
         "The provider does not promise a fixed publication delay; each result exposes the actual latest bar timestamp and age, and is never labelled a live quote.",
-        "The keyless provider endpoint allows at most one request per IP address every 30 seconds; DarkFinMo enforces the same spacing plus a stricter 30-request rolling-hour budget per process.",
+        "The keyless provider endpoint allows at most one request per IP address every 30 seconds; DarkFinMo enforces the same spacing plus a stricter 30-request rolling-hour budget per process. A fresh process waits 30 seconds before its first upstream request so a restart cannot reset the provider-address cooldown.",
         "The limiter is process-local; do not horizontally scale this adapter without replacing it with a shared per-egress-IP limiter.",
         "Indian NSE/BSE datasets are not provided by this adapter; individual US ticker coverage must be confirmed by the provider response.",
         "Only derived statistics are returned. Raw OHLCV bars, individual closes and volume are not republished.",
