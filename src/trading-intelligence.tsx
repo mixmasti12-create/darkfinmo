@@ -8,6 +8,7 @@ import {
 } from "../market-corporate-actions.mjs";
 import {
   STRATEGIES,
+  buildMultiHorizonDecision,
   backtestStrategy,
   analyzeRegimePerformance,
   buildTradingCouncil,
@@ -41,6 +42,7 @@ import {
   type TradingAccountRecord,
   type TradingOrderRecord,
 } from "./trading-store";
+import { saveWorkspaceRecord } from "./workspace-store";
 import "./trading-intelligence.css";
 
 type DatasetAdjustmentTreatment =
@@ -52,7 +54,7 @@ type DatasetAdjustmentTreatment =
   | "total_return_adjusted"
   | "provider_adjusted_unspecified"
   | "not_applicable";
-type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "council";
+type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "decision" | "council";
 type LocalAlert = {
   id: string;
   symbol: string;
@@ -214,6 +216,9 @@ export function TradingIntelligence() {
   const [researchNotes, setResearchNotes] = useState("");
   const [researchStatus, setResearchStatus] = useState("Save only source links and your own notes. DarkFinMo does not scrape or verify the linked page.");
   const [council, setCouncil] = useState<ReturnType<typeof buildTradingCouncil> | null>(null);
+  const [decisionReport, setDecisionReport] =
+    useState<ReturnType<typeof buildMultiHorizonDecision> | null>(null);
+  const [decisionSaveStatus, setDecisionSaveStatus] = useState("");
 
   const selectedBars = useMemo(
     () => data ? data.bars.filter((bar) => bar.symbol === activeSymbol) : [],
@@ -349,6 +354,8 @@ export function TradingIntelligence() {
     setBacktest(null);
     setSimulation(null);
     setCouncil(null);
+    setDecisionReport(null);
+    setDecisionSaveStatus("");
     try {
       const text = await file.text();
       const parsed = parseOhlcvCsv(text);
@@ -752,6 +759,42 @@ export function TradingIntelligence() {
     }
   }
 
+  function runDecisionResearch() {
+    if (!selectedBars.length) return;
+    setError("");
+    try {
+      const report = buildMultiHorizonDecision(selectedBars, {
+        horizons: [1, 5, 20],
+        minAnalogueSamples: 20,
+        minValidationPredictions: 30,
+        transactionCostBps: 2 * (Number(feeBps) + Number(slippageBps)),
+      });
+      setDecisionReport(report);
+      setDecisionSaveStatus("");
+    } catch (caught) {
+      setDecisionReport(null);
+      setError(caught instanceof Error ? caught.message : "Decision research could not be completed.");
+    }
+  }
+
+  async function saveDecisionResearch() {
+    if (!decisionReport) return;
+    setBusy(true);
+    setDecisionSaveStatus("");
+    try {
+      const record = await saveWorkspaceRecord(
+        "experiment",
+        ("Decision research · " + activeSymbol + " · " + (decisionReport.asOf ?? "undated")).slice(0, 120),
+        decisionReport,
+      );
+      setDecisionSaveStatus("Saved to your private cloud workspace. Record " + record.id + ".");
+    } catch (caught) {
+      setDecisionSaveStatus(caught instanceof Error ? caught.message : "The report was not saved.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function runCouncil() {
     const next = buildTradingCouncil({
       bars: selectedBars,
@@ -770,6 +813,7 @@ export function TradingIntelligence() {
     { id: "planner", label: "Planner & Risk" },
     { id: "paper", label: "Paper Trading" },
     { id: "research", label: "Research" },
+    { id: "decision", label: "Decision Research" },
     { id: "council", label: "Scientist Council" },
   ];
 
@@ -1367,6 +1411,82 @@ export function TradingIntelligence() {
           </div>
           <p className="ti-helper" role="status">{researchStatus}</p>
           <details className="ti-details"><summary>How company fundamentals are handled</summary><p>Financial ratios and company disclosures are not inferred from a ticker alone. Import a permitted, timestamped dataset or inspect the relevant primary filing. A future provider adapter must meet data-use rights, coverage, timestamp, and quality acceptance before these figures appear as verified facts.</p></details>
+        </div>
+      ) : null}
+
+
+      {tab === "decision" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div>
+              <h2>Multi-horizon decision research</h2>
+              <p>Compare 1-, 5- and 20-bar historical regime analogues. Decisions remain research-only and require out-of-sample evidence before a directional stance is shown.</p>
+            </div>
+            <StatusTag tone="warn">Research candidate · imported data</StatusTag>
+          </div>
+          <div className="ti-actions">
+            <button className="btn primary" type="button" onClick={runDecisionResearch} disabled={!selectedBars.length || busy}>Run decision research</button>
+            <button className="btn" type="button" onClick={() => decisionReport && downloadJson("darkfinmo-decision-research-" + activeSymbol + ".json", decisionReport)} disabled={!decisionReport}>Export report</button>
+            <button className="btn" type="button" onClick={() => void saveDecisionResearch()} disabled={!decisionReport || busy}>Save to private cloud</button>
+          </div>
+          {decisionReport ? (
+            <>
+              <div className="ti-council-status">
+                <StatusTag tone={decisionReport.status === "research_candidate_has_benchmark_edge" ? "good" : decisionReport.status === "no_benchmark_edge" ? "bad" : "warn"}>
+                  {decisionReport.status.replaceAll("_", " ").toUpperCase()}
+                </StatusTag>
+                <span>Last imported bar: {dateLabel(decisionReport.asOf)} · Calculated: {dateLabel(decisionReport.generatedAt)}</span>
+              </div>
+              <div className="ti-table-wrap">
+                <table className="ti-table">
+                  <thead>
+                    <tr>
+                      <th>Horizon</th><th>View</th><th>Up</th><th>Down</th><th>Flat</th>
+                      <th>Mean net</th><th>5th–95th net</th><th>Analogue n</th>
+                      <th>OOS n</th><th>Model Brier</th><th>Base Brier</th><th>Validation</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {decisionReport.horizons.map((item) => (
+                      <tr key={item.horizonBars}>
+                        <td>{item.horizonBars} bars</td>
+                        <td><StatusTag tone={item.stance === "BUY" ? "good" : item.stance === "SELL" ? "bad" : "warn"}>{item.stance}</StatusTag></td>
+                        <td>{item.probabilityUpPct === null ? "—" : item.probabilityUpPct.toFixed(1) + "%"}</td>
+                        <td>{item.probabilityDownPct === null ? "—" : item.probabilityDownPct.toFixed(1) + "%"}</td>
+                        <td>{item.probabilityFlatPct === null ? "—" : item.probabilityFlatPct.toFixed(1) + "%"}</td>
+                        <td>{item.meanNetReturnPct === null ? "—" : item.meanNetReturnPct.toFixed(2) + "%"}</td>
+                        <td>{item.percentile5NetReturnPct === null || item.percentile95NetReturnPct === null ? "—" : item.percentile5NetReturnPct.toFixed(2) + "% to " + item.percentile95NetReturnPct.toFixed(2) + "%"}</td>
+                        <td>{item.sampleCount.toLocaleString("en-IN")}</td>
+                        <td>{item.validationPredictionCount.toLocaleString("en-IN")}</td>
+                        <td>{item.modelBrierScore === null ? "—" : item.modelBrierScore.toFixed(4)}</td>
+                        <td>{item.baseRateBrierScore === null ? "—" : item.baseRateBrierScore.toFixed(4)}</td>
+                        <td>{item.validationStatus.replaceAll("_", " ")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="ti-helper" role="status">{decisionSaveStatus || "Cost assumption: " + (2 * (Number(feeBps) + Number(slippageBps))).toFixed(1) + " bps round trip, derived from the Strategy Lab fee and slippage inputs."}</p>
+              <details className="ti-details">
+                <summary>Method, validation windows and limitations</summary>
+                <ul>{decisionReport.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
+                {decisionReport.horizons.map((item) => (
+                  <p key={item.horizonBars}>
+                    {item.horizonBars}-bar validation: {dateLabel(item.validationStart)} to {dateLabel(item.validationEnd)}.
+                    Model Brier improvement: {item.brierImprovementPct === null ? "not available" : item.brierImprovementPct.toFixed(2) + "%"}.
+                  </p>
+                ))}
+              </details>
+            </>
+          ) : (
+            <div className="ti-empty">
+              <strong>Waiting for an imported dataset.</strong>
+              <p>Import valid OHLCV history, select an instrument, then run decision research. Short or weak histories will return ABSTAIN rather than invented probabilities.</p>
+            </div>
+          )}
+          <div className="ti-disclosure">
+            <strong>Research-only:</strong> These are empirical historical frequencies and conditional return ranges, not guaranteed forecasts. Imported prices are not independently verified or live. A BUY or SELL view never places an order and cannot bypass the separate position-risk checks.
+          </div>
         </div>
       ) : null}
 
