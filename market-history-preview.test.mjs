@@ -56,7 +56,6 @@ test("fetches the documented keyless daily US-stock sample and returns derived-o
   assert.equal(result.dataMode, "delayed_historical_daily_derived_summary");
   assert.equal(result.interval, "1d");
   assert.equal(result.sourceVenue, "US consolidated tape");
-  assert.equal(result.sourceDelay.minimumHours, 48);
   assert.equal(result.retrievedAt, new Date(NOW).toISOString());
   assert.equal(result.checkedAt, new Date(NOW).toISOString());
   assert.equal(result.sample.barsAnalyzed, 4);
@@ -133,7 +132,6 @@ test("source registry describes the free dataset, delay and derived-only terms",
   assert.equal(sources.apiKeyRequired, false);
   assert.equal(sources.dataset, "stocks/us");
   assert.equal(sources.maximumBars, 100);
-  assert.equal(sources.minimumSourceDelayHours, 48);
   assert.equal(sources.localRequestIntervalSeconds, 30);
   assert.equal(sources.providerAddressLimitSeconds, 30);
   assert.equal(sources.singleInstanceRateLimiter, true);
@@ -175,21 +173,28 @@ test("provider throttling is returned as a controlled unavailable response", asy
   await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "provider_rate_limited" && error.statusCode === 503);
 });
 
-test("rejects a provider response that violates the documented 48-hour minimum delay", async () => {
-  const freshTimes = [
+test("accepts a valid recent daily bar and reports its actual age instead of inventing a provider delay", async () => {
+  const recentTimes = [
     "2026-11-25T10:00:00.000Z",
     "2026-11-25T11:00:00.000Z",
     "2026-11-25T12:00:00.000Z",
     "2026-11-25T13:00:00.000Z"
   ];
-  const fresh = sampleBars().map((bar, index) => ({ ...bar, timestamp: freshTimes[index] }));
+  const recent = sampleBars().map((bar, index) => ({ ...bar, timestamp: recentTimes[index] }));
   const service = createMarketHistoryPreviewService({
     enabled: true,
     now: () => NOW,
-    fetchImpl: async () => response(fresh)
+    fetchImpl: async () => response(recent)
   });
-  await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "provider_delay_contract_violation" && error.statusCode === 502);
+  const result = await service.getSummary("AAPL");
+  assert.equal(result.status, "available");
+  assert.equal(result.sample.freshnessStatus, "recent");
+  assert.ok(result.sample.latestBarAgeHours < 48);
+  assert.equal("sourceDelay" in result, false);
+  assert.equal(result.rawBarsReturnedToClient, false);
+  assert.equal(result.forecastGenerated, false);
 });
+
 
 test("marks history older than seven days as stale rather than recent", async () => {
   const stale = sampleBars().map((bar, index) => ({ ...bar, timestamp: "2026-11-" + String(1 + index).padStart(2, "0") + "T14:30:00.000Z" }));
