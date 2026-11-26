@@ -91,8 +91,8 @@ try {
   await page.locator("#page-markets").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Market Research", exact: true }).waitFor();
   await page.locator(".mh-source").getByText("Historical US daily summaries are enabled on this deployment.", { exact: true }).waitFor();
-  await page.getByLabel("Ticker symbol").fill("AAPL");
-  await page.getByRole("button", { name: "Run historical research", exact: true }).click();
+  await page.getByLabel("Search a US ticker").fill("AAPL");
+  await page.getByRole("button", { name: "Research", exact: true }).click();
   await page.getByRole("heading", { name: "AAPL · historical summary", exact: true }).waitFor();
   await page.getByText("68.4 hours (delayed)", { exact: true }).waitFor();
   await page.getByText("+2.50%", { exact: true }).waitFor();
