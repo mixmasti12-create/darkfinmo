@@ -109,6 +109,15 @@ assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an 
 for (const phrase of ["FINANCE FEEDS OFFLINE", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
+for (const id of ["connectionOverallStatus", "connectionAuthStatus", "connectionPersistenceStatus"]) {
+  assert.ok(html.includes('id="' + id + '"'), "Settings must show dynamic connection status for " + id);
+}
+assert.ok(html.includes('startsWith("neon_auth_configured")'), "Authentication status is derived from the backend health response");
+assert.ok(html.includes('startsWith("neon_data_api_configured")'), "Private workspace status is derived from the backend health response");
+assert.ok(html.includes("Neon Auth and the owner-scoped private workspace are connected"), "About text must describe the verified preview backend");
+assert.ok(html.includes("Approved provider display is not enabled"), "Finance-data permission gate stays visible");
+assert.ok(html.includes("No promoted finance forecasting model"), "Unvalidated finance forecasts remain explicitly disabled");
+assert.ok(html.includes("A configured account backend does not imply live market prices"), "Backend readiness must not be mistaken for finance readiness");
 assert.ok(html.includes('value="DARKFINMO-DEMO"'), "INR demo instrument is present");
 assert.ok(!html.includes('value="AAPL">AAPL · NASDAQ (demo)'), "USD assets cannot be ordered from the INR-only paper account");
 assert.ok(html.includes("Math.pow(f.p-(f.direction===f.outcome?1:0),2)"), "Selected-class outcome score is used");
