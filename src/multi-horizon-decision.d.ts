@@ -2,10 +2,24 @@ export type ResearchStance = "BUY" | "HOLD" | "SELL" | "ABSTAIN";
 export type HorizonValidationStatus =
   | "insufficient_history"
   | "insufficient_current_regime_history"
+  | "insufficient_training_class_history"
   | "insufficient_validation"
-  | "not_better_than_base_rate"
-  | "candidate_beats_base_rate";
+  | "insufficient_class_coverage"
+  | "not_better_than_benchmarks"
+  | "candidate_beats_benchmarks";
 
+export interface DecisionClassCounts {
+  up: number;
+  down: number;
+  hold: number;
+}
+export interface ClassCalibrationDiagnostic {
+  className: "up" | "down" | "hold";
+  sampleCount: number;
+  meanPredictedProbabilityPct: number | null;
+  observedFrequencyPct: number | null;
+  absoluteGapPct: number | null;
+}
 export interface MultiHorizonDecisionInputBar {
   timestamp: string;
   open: number;
@@ -28,8 +42,9 @@ export interface MultiHorizonHorizonResult {
   asOf: string | null;
   currentRegime: string;
   stance: ResearchStance;
-  validationStatus: HorizonValidationStatus | "insufficient_history";
+  validationStatus: HorizonValidationStatus;
   sampleCount: number;
+  currentClassCounts: DecisionClassCounts;
   probabilityUpPct: number | null;
   probabilityDownPct: number | null;
   probabilityFlatPct: number | null;
@@ -40,11 +55,24 @@ export interface MultiHorizonHorizonResult {
   percentile95NetReturnPct: number | null;
   transactionCostAssumptionBpsRoundTrip: number;
   validationPredictionCount: number;
+  validationOriginsConsidered: number;
+  validationStrideBars: number;
+  validationNonOverlapping: true;
+  minimumSettledOutcomesPerClass: number;
+  validationClassCounts: DecisionClassCounts;
+  trainingClassCounts: DecisionClassCounts;
   validationStart: string | null;
   validationEnd: string | null;
   modelBrierScore: number | null;
   baseRateBrierScore: number | null;
+  rollingPriorBrierScore: number | null;
+  uniformBrierScore: number | null;
+  modelLogLossScore: number | null;
+  rollingPriorLogLossScore: number | null;
+  uniformLogLossScore: number | null;
   brierImprovementPct: number | null;
+  logLossImprovementPct: number | null;
+  classCalibrationDiagnostics: ClassCalibrationDiagnostic[];
 }
 export interface MultiHorizonDecisionReport {
   engine: string;
@@ -57,6 +85,7 @@ export interface MultiHorizonDecisionReport {
   limitations: string[];
 }
 export const MULTI_HORIZON_MODEL_VERSION: string;
+export const MIN_SETTLED_OUTCOMES_PER_CLASS: number;
 export const MULTI_HORIZON_LIMITS: Readonly<{
   minBars: number; maxBars: number; maxHorizons: number; maxHorizonBars: number;
   maxAnalogueSamples: number; maxValidationPredictions: number;
