@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { webcrypto } from "node:crypto";
+import { applyCorporateActions } from "./market-corporate-actions.mjs";
 import {
   createMarketDatasetManifest,
   MARKET_DATASET_CANONICALIZATION,
@@ -107,5 +108,70 @@ test("rejects impossible calendar dates even when Date.parse would normalize the
   await assert.rejects(
     createMarketDatasetManifest([{ ...bars[0], timestamp: "2026-02-30T09:15:00Z" }], { crypto: webcrypto }),
     { code: "invalid_dataset_timestamp" }
+  );
+});
+
+test("manifest hashes corporate-action event provenance and formula metadata", async () => {
+  const rawBars = [
+    { symbol: "RELIANCE", exchange: "NSE", timestamp: "2026-01-02T09:15:00Z", open: 100, high: 105, low: 99, close: 104, volume: 1000 },
+    { symbol: "RELIANCE", exchange: "NSE", timestamp: "2026-01-05T09:15:00Z", open: 50, high: 52, low: 49, close: 51, volume: 2000 }
+  ];
+  const applied = applyCorporateActions(rawBars.map((bar, index) => ({
+    ...bar, sessionDate: index === 0 ? "2026-01-02" : "2026-01-05", time: Date.parse(bar.timestamp)
+  })), [{
+    type: "split", symbol: "RELIANCE", exchange: "NSE", exDate: "2026-01-05",
+    newShares: 2, oldShares: 1,
+    sourceName: "User supplied issuer notice",
+    sourceReference: "Filing page 12",
+    sourceUrl: "https://example.test/issuer/filing.pdf"
+  }]);
+  const first = await createMarketDatasetManifest(applied.bars, {
+    crypto: webcrypto,
+    interval: "1d",
+    adjustmentTreatment: applied.adjustmentTreatment,
+    adjustmentEvents: applied.events
+  });
+  assert.equal(first.schemaVersion, 3);
+  assert.equal(first.adjustmentEvents.length, 1);
+  assert.equal(first.adjustmentEvents[0].sourceStatus, "user_supplied_unverified");
+  assert.equal(first.adjustmentEvents[0].source.reference, "Filing page 12");
+  assert.ok(first.limitations.some((item) => /does not verify/i.test(item)));
+
+  const differentSource = await createMarketDatasetManifest(applied.bars, {
+    crypto: webcrypto,
+    interval: "1d",
+    adjustmentTreatment: applied.adjustmentTreatment,
+    adjustmentEvents: [{ ...applied.events[0], source: { ...applied.events[0].source, reference: "Filing page 13" } }]
+  });
+  assert.notEqual(first.contentHash, differentSource.contentHash);
+});
+
+test("manifest rejects adjustment events that claim verification or inconsistent factors", async () => {
+  const event = {
+    eventId: "RELIANCE:NSE:2026-01-05:split",
+    symbol: "RELIANCE",
+    exchange: "NSE",
+    exDate: "2026-01-05",
+    type: "split",
+    newShares: 2,
+    oldShares: 1,
+    priceFactor: 0.5,
+    quantityFactor: 2,
+    affectedRows: 10,
+    formula: "price divided by split ratio",
+    sourceStatus: "user_supplied_unverified",
+    source: { name: "User input", reference: "Notice text", url: null, verificationStatus: "user_supplied_unverified" }
+  };
+  await assert.rejects(
+    createMarketDatasetManifest(bars, { crypto: webcrypto, adjustmentTreatment: "split_adjusted", adjustmentEvents: [{ ...event, sourceStatus: "exchange_verified" }] }),
+    { code: "invalid_dataset_adjustment_event_provenance" }
+  );
+  await assert.rejects(
+    createMarketDatasetManifest(bars, { crypto: webcrypto, adjustmentTreatment: "split_adjusted", adjustmentEvents: [{ ...event, priceFactor: 0.6 }] }),
+    { code: "invalid_dataset_adjustment_event_ratio" }
+  );
+  await assert.rejects(
+    createMarketDatasetManifest(bars, { crypto: webcrypto, adjustmentTreatment: "dividend_adjusted", adjustmentEvents: [event] }),
+    { code: "adjustment_treatment_event_mismatch" }
   );
 });
