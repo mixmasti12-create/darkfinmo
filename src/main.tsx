@@ -11,6 +11,7 @@ import { DataStudio } from "./data-studio";
 import { MLWorkbench } from "./ml-workbench";
 import { ScientistLab } from "./scientist-lab";
 import { ResearchDesk } from "./research-desk";
+import { MarketHistoryPanel } from "./market-history-panel";
 const TradingIntelligence = lazy(() =>
   import("./trading-intelligence").then((module) => ({
     default: module.TradingIntelligence,
@@ -99,5 +100,10 @@ const tradingHost = document.querySelector<HTMLElement>("#tradingIntelligenceMou
 if (!tradingHost) throw new Error("DarkFinmo Trading Intelligence mount point is missing.");
 const tradingRoot = createRoot(tradingHost);
 flushSync(() => tradingRoot.render(<TradingIntelligenceGate />));
+
+const marketResearchHost = document.querySelector<HTMLElement>("#page-markets");
+if (!marketResearchHost) throw new Error("DarkFinMo Market Research mount point #page-markets is missing.");
+const marketResearchRoot = createRoot(marketResearchHost);
+flushSync(() => marketResearchRoot.render(<MarketHistoryPanel />));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
