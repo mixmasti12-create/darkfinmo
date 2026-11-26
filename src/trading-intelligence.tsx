@@ -1,6 +1,12 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { createMarketDatasetManifest } from "../market-dataset.mjs";
 import {
+  applyCorporateActions,
+  summarizeCorporateActionTreatment,
+  type CorporateActionApplication,
+  type CorporateActionInput,
+} from "../market-corporate-actions.mjs";
+import {
   STRATEGIES,
   backtestStrategy,
   analyzeRegimePerformance,
@@ -151,6 +157,10 @@ export function TradingIntelligence() {
   const [activeSymbol, setActiveSymbol] = useState("");
   const [fileName, setFileName] = useState("");
   const [adjustmentTreatment, setAdjustmentTreatment] = useState<DatasetAdjustmentTreatment>("unknown_unverified");
+  const [rawBars, setRawBars] = useState<ImportedTradingData["bars"]>([]);
+  const [corporateActionJson, setCorporateActionJson] = useState("[]");
+  const [appliedCorporateActions, setAppliedCorporateActions] =
+    useState<CorporateActionApplication<ImportedTradingData["bars"][number]> | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("Import chronological OHLCV candles to start. No market prices are fabricated.");
   const [busy, setBusy] = useState(false);
@@ -342,13 +352,18 @@ export function TradingIntelligence() {
     try {
       const text = await file.text();
       const parsed = parseOhlcvCsv(text);
+      setRawBars(parsed.bars);
       setData(parsed);
+      setAppliedCorporateActions(null);
+      setCorporateActionJson("[]");
       setAdjustmentTreatment("unknown_unverified");
       setActiveSymbol(parsed.symbols[0] ?? "");
       setFileName(file.name);
       setMessage("Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.symbols.length + " instrument(s). Data remains in this browser unless you explicitly save derived research.");
     } catch (caught) {
       setData(null);
+      setRawBars([]);
+      setAppliedCorporateActions(null);
       setActiveSymbol("");
       setFileName("");
       setError(caught instanceof Error ? caught.message : "The OHLCV file could not be imported.");
@@ -357,6 +372,51 @@ export function TradingIntelligence() {
       setBusy(false);
       fileInput.value = "";
     }
+  }
+
+  function applyImportedCorporateActions() {
+    if (!data || !rawBars.length) return;
+    setError("");
+    setBusy(true);
+    try {
+      if (corporateActionJson.length > 80_000) {
+        throw new Error("Corporate-action JSON exceeds the 80 KiB input limit.");
+      }
+      const parsed: unknown = JSON.parse(corporateActionJson);
+      if (!Array.isArray(parsed)) {
+        throw new Error("Corporate-action input must be a JSON array of event objects.");
+      }
+      const result = applyCorporateActions(rawBars, parsed as CorporateActionInput[]);
+      setData({ ...data, bars: result.bars });
+      setAppliedCorporateActions(result);
+      setBacktest(null);
+      setSimulation(null);
+      setWalkForward(null);
+      setRegimeAnalysis(null);
+      const adjustedRows = result.events.reduce((total, event) => total + event.affectedRows, 0);
+      setMessage(
+        "Applied " + result.eventCount + " user-supplied corporate-action event(s) to " +
+        adjustedRows + " historical bar rows. Source events remain unverified; this is a backward price-adjusted series, not a total-return portfolio simulation.",
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Corporate-action events could not be applied.");
+      setMessage("The currently displayed bars were not changed. Correct the event data or reset to the original CSV.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function resetCorporateActionAdjustments() {
+    if (!data || !rawBars.length) return;
+    setData({ ...data, bars: rawBars });
+    setAppliedCorporateActions(null);
+    setAdjustmentTreatment("unknown_unverified");
+    setBacktest(null);
+    setSimulation(null);
+    setWalkForward(null);
+    setRegimeAnalysis(null);
+    setError("");
+    setMessage("Restored all imported OHLCV bars to their original CSV values. No corporate-action transformation is applied.");
   }
 
   function runBacktest() {
@@ -589,7 +649,17 @@ export function TradingIntelligence() {
     if (!backtest || !data) return;
     setBusy(true);
     try {
-      const datasetManifest = await createMarketDatasetManifest(selectedBars, { adjustmentTreatment });
+      const selectedExchange = selectedBars[0]?.exchange ?? null;
+      const instrumentAdjustmentEvents = (appliedCorporateActions?.events ?? []).filter(
+        (event) => event.symbol === activeSymbol && event.exchange === selectedExchange,
+      );
+      const effectiveAdjustmentTreatment = instrumentAdjustmentEvents.length
+        ? summarizeCorporateActionTreatment(instrumentAdjustmentEvents)
+        : adjustmentTreatment;
+      const datasetManifest = await createMarketDatasetManifest(selectedBars, {
+        adjustmentTreatment: effectiveAdjustmentTreatment,
+        adjustmentEvents: instrumentAdjustmentEvents,
+      });
       const dataHash = datasetManifest.contentHash;
       const saved = await saveTradingRun({
         title: fileName + " · " + backtest.strategy + " · " + new Date().toLocaleDateString(),
@@ -749,8 +819,49 @@ export function TradingIntelligence() {
                   <option value="provider_adjusted_unspecified">Provider-adjusted (method unspecified)</option>
                   <option value="not_applicable">Not applicable</option>
                 </select>
-                <small>This does not change OHLC values or verify the provider's method. Your declaration is included in the dataset hash; leave it unknown unless the source documentation supports a choice.</small>
+                <small>This is a declaration about the file, not a transformation. Any events applied below take precedence for that instrument's saved manifest. Leave this unknown unless source documentation supports a choice.</small>
               </label>
+              <section className="ti-corporate-actions" aria-labelledby="ti-corporate-actions-title">
+                <div>
+                  <h3 id="ti-corporate-actions-title">Apply supplied split / cash-dividend events</h3>
+                  <p>Enter event facts from an issuer filing or exchange notice. DarkFinMo will not look up or infer missing ratios, amounts, ex-dates or previous closes.</p>
+                </div>
+                <label>
+                  Corporate-action event JSON
+                  <textarea
+                    className="ti-corporate-action-json"
+                    rows={6}
+                    maxLength={80_000}
+                    spellCheck={false}
+                    value={corporateActionJson}
+                    onChange={(event) => setCorporateActionJson(event.currentTarget.value)}
+                    aria-describedby="ti-corporate-action-help"
+                  />
+                </label>
+                <div className="ti-corporate-action-help" id="ti-corporate-action-help">
+                  <small>
+                    Split fields: type, symbol, exchange, exDate, newShares, oldShares, sourceName and sourceReference.
+                    Cash-dividend fields: type, symbol, exchange, exDate, cashDividendPerShare, currency, referenceClose and referenceCloseTimestamp (an exact bar in this CSV).
+                    sourceUrl is optional and must be HTTPS.
+                  </small>
+                  <small>Example split: {'[{"type":"split","symbol":"RELIANCE","exchange":"NSE","exDate":"2026-01-05","newShares":2,"oldShares":1,"sourceName":"Issuer notice","sourceReference":"Filing page 4"}]'}</small>
+                </div>
+                <div className="ti-actions">
+                  <button type="button" className="btn" onClick={applyImportedCorporateActions} disabled={busy || !data}>Apply events from original CSV</button>
+                  <button type="button" className="btn secondary" onClick={resetCorporateActionAdjustments} disabled={busy || !appliedCorporateActions}>Reset to raw CSV</button>
+                </div>
+                {appliedCorporateActions ? (
+                  <div className="ti-corporate-action-result" role="status" aria-live="polite">
+                    <div><StatusTag tone="warn">User-supplied / unverified</StatusTag><strong>{appliedCorporateActions.eventCount} event(s) applied</strong></div>
+                    {appliedCorporateActions.events.map((event) => (
+                      <p key={event.eventId}>
+                        {event.symbol} · {event.type === "split" ? event.newShares + ":" + event.oldShares + " split" : event.cashDividendPerShare + " " + event.currency + " cash dividend"} · ex-date {event.exDate} · price factor {event.priceFactor.toFixed(8)} · {event.affectedRows.toLocaleString("en-IN")} pre-ex-date bar(s)
+                      </p>
+                    ))}
+                    <small>Applied values remain derived from unverified user input. The manifest hashes the adjusted OHLCV bars and each supplied event's factors and source reference. Cash dividends are price-adjusted only; no dividend cash or reinvestment is simulated.</small>
+                  </div>
+                ) : null}
+              </section>
             </>
           ) : null}
         </div>
