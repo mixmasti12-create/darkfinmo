@@ -283,7 +283,7 @@ export function createMarketDataService(options = {}) {
       }
     }
     const cacheInfo = { hit: false, ageSeconds: 0, ttlSeconds: Math.floor(cacheTtlMs / 1000) };
-    const sourceRecords = sources.map((source) => ({ ...source, record: buildSourceRecord(source, symbol, cacheInfo, "license_reviewed") }));
+    const sourceRecords = sources.map((source) => ({ ...source, record: buildSourceRecord(source, symbol, cacheInfo, "operator_declared_permission") }));
     const payload = {
       symbol,
       currency: "USD",
