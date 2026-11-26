@@ -97,7 +97,7 @@ export function MarketHistoryPanel() {
   const [summary, setSummary] = useState<HistorySummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("Check the provider status before requesting a historical summary.");
+  const [status, setStatus] = useState("Choose a US ticker and run historical research to view a derived summary.");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -113,13 +113,11 @@ export function MarketHistoryPanel() {
           throw new Error("The market-history source registry is unavailable.");
         }
         setSource(payload);
-        setStatus(payload.enabled === true
-          ? "Historical US daily summaries are enabled on this deployment."
-          : "Historical US daily summaries are not enabled on this deployment.");
+
       } catch (caught) {
         if (controller.signal.aborted) return;
         setSourceError(caught instanceof Error ? caught.message : "Could not read market source status.");
-        setStatus("Market source status could not be verified.");
+
       }
     }
     void loadSource();
