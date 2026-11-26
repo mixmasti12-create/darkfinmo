@@ -1,7 +1,7 @@
 # Phase 1 — user-supplied corporate-action adjustments
 
 **Implementation slice:** 2026-11-26  
-**Status:** deterministic split and cash-dividend adjustment engine implemented on a feature branch; merge and preview deployment are pending.  
+**Status:** deterministic split and cash-dividend adjustment engine merged in PR #45 and deployed to the DarkFinMo preview on 2026-11-26.  
 **Engine:** `market-corporate-actions.mjs`  
 **Dataset manifest:** schema v3, `darkfinmo-ohlcv-canonical-v3`
 
