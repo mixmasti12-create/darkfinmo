@@ -261,6 +261,7 @@ assert.ok(html.includes('/api/v1/market/history-summary?symbol='), "Historical s
 assert.ok(html.includes("Free delayed daily research summary"), "Historical summary is labelled as delayed daily research, not hourly or live");
 assert.ok(html.includes("minimum source delay 48 hours"), "Historical summary UI discloses the provider minimum delay");
 assert.ok(html.includes("Daily return volatility"), "Historical summary displays daily-derived statistics");
+assert.ok(html.includes("Maximum closing drawdown"), "Historical summary distinguishes close-based drawdown from intraday drawdown");
 assert.ok(html.includes("raw candles"), "Historical summary discloses that raw prices are withheld");
 const historyPreviewSource = await readFile(new URL("./market-history-preview.mjs", import.meta.url), "utf8");
 assert.ok(historyPreviewSource.includes("/api/v1/bars/stocks/us/"), "Free historical route uses the documented US daily-bar endpoint");
