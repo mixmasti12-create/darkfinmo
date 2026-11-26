@@ -299,6 +299,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     canonicalization: MARKET_DATASET_CANONICALIZATION,
     interval: interval.value,
     adjustmentTreatment: adjustment.treatment,
+    adjustmentEvents,
     rows: canonicalRows
   });
   const cryptoProvider = Object.hasOwn(options, "crypto") ? options.crypto : globalThis.crypto;
@@ -341,6 +342,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     lastTimestamp: allTimes[allTimes.length - 1],
     interval,
     adjustment,
+    adjustmentEvents,
     instruments,
     source: {
       type: "user_supplied_csv",
