@@ -53,7 +53,7 @@ test("fetches the documented keyless daily US-stock sample and returns derived-o
   assert.equal(result.symbol, "AAPL");
   assert.equal(result.dataset, "stocks/us");
   assert.equal(result.status, "available");
-  assert.equal(result.dataMode, "delayed_historical_daily_derived_summary");
+  assert.equal(result.dataMode, "historical_daily_derived_summary");
   assert.equal(result.interval, "1d");
   assert.equal(result.sourceVenue, "US consolidated tape");
   assert.equal(result.retrievedAt, new Date(NOW).toISOString());
