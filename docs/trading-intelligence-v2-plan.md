@@ -114,7 +114,7 @@ Exit: typecheck, complete unit tests, build, built-server smoke, full browser wo
 
 ### Phase 1 — Data foundation
 
-**Status: instrument/exchange master, canonical dataset manifests, adjustment-declaration hashing, partial holiday calendars and published special-session windows are implemented; Phase 1 exit remains in progress.**
+**Status: instrument/exchange master, canonical dataset manifests, declaration hashing, user-supplied split/dividend transformations, partial holiday calendars and published special-session windows are implemented; Phase 1 exit remains in progress.**
 
 Implemented:
 - Versioned instrument master with venue-scoped stable IDs, explicit metadata provenance and nullable tick/lot/quantity increments.
@@ -133,12 +133,14 @@ See [Phase 1 instrument/exchange implementation details](phase1-instrument-excha
 
 **Implemented adjustment treatment extension (PR #41):** Manifest canonicalization v2 includes a user-declared corporate-action treatment in the SHA-256 input, defaulting to `unknown_unverified`. Explicit labels are retained as `user_declared_unverified`; they do not transform bars or verify corporate-action treatment.
 
+**Implemented user-supplied transformation slice (PR pending):** `market-corporate-actions.mjs` applies explicit split and cash-dividend events to raw imported bars. Split adjustment scales pre-ex-date OHLC and volume using the declared share ratio; cash-dividend adjustment scales pre-ex-date OHLC by `(previousClose - dividendPerShare) / previousClose`, requiring an exact latest previous close from the imported series. Event source name/reference, factors, affected row count and formula are retained as `user_supplied_unverified`; no source is fetched or verified. Multiple events on one instrument/ex-date are rejected. Cash-dividend price adjustment is not a total-return portfolio simulation and does not book dividend cash. Manifest v3 hashes the adjusted bars together with the event declarations. See [corporate-action adjustment details](phase1-corporate-action-adjustments.md).
+
 Still required before Phase 1 can be accepted:
 - Provider/exchange source ingestion and independently verified instrument reference data.
 - Canonical OHLCV contracts integrated end-to-end with instrument IDs and data-quality provenance, including import/backtest status and quality checks.
 - Additional official calendar years and segments: BSE non-equity segments, BSE 2027, NSE 2027 and Nasdaq 2027 only when their official source schedules are published and verified. No inferred calendar dates.
 - Comprehensive special-session hours, ad-hoc closure notices, halts, suspensions and auction eligibility/calendar data with source/version coverage.
-- Verified corporate-action event data and auditable split/dividend adjustment calculations; user-declared manifest labels alone do not satisfy this requirement.
+- Independently verified issuer/exchange corporate-action event data and audited source verification; the current split/dividend calculator only transforms explicit user-supplied/unverified inputs. Additional corporate-action types, same-day multi-event sequencing, tick/lot rounding and portfolio dividend cash accounting remain unimplemented.
 - Fixture coverage for missing/duplicate/invalid bars, adjusted/unadjusted source states, all supported calendar/special-session boundaries and reproducible dataset hashes.
 
 Exit: tests must cover timezone/DST/session boundaries, holiday and early-close closures, special sessions, missing/duplicate/invalid bars, adjustment status and canonical import hashes across declared adjustment states; every source and coverage gap must be explicit.
