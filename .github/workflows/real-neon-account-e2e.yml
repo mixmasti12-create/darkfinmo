@@ -44,7 +44,7 @@ jobs:
         env:
           DARKFINMO_VALIDATION_URL: https://darkfinmo-preview.onrender.com/
           DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
-          DARKFINMO_EXPECTED_RENDER_COMMIT: 04544b142e0c1b05157e62b521f6a32903110e7a
+          DARKFINMO_EXPECTED_RENDER_COMMIT: e7f37989ea93f90e66cd4a6bb21d39e092f73aa4
           NEON_VALIDATION_AUTH_HOST: ep-winter-resonance-aody3srj.neonauth.c-2.ap-southeast-1.aws.neon.tech
           NEON_VALIDATION_DATA_API_HOST: ep-winter-resonance-aody3srj.apirest.c-2.ap-southeast-1.aws.neon.tech
           NEON_MAIN_AUTH_HOST: ep-winter-cherry-aogvb36x.neonauth.c-2.ap-southeast-1.aws.neon.tech
