@@ -247,7 +247,7 @@ export function createMarketHistoryPreviewService(options = {}) {
       apiKeyRequired: false,
       dataset: "stocks/us",
       endpoint: "https://getmarkethistory.com/api/v1/bars/stocks/us/{ticker}/1d?format=json",
-      coverage: "US stocks/ETF instruments present in the provider's stocks/us dataset. Coverage for an individual ticker is confirmed only by the provider response; India/NSE/BSE datasets are not used.",
+      coverage: "US exchange-listed stocks and ETFs in the provider's stocks/us dataset; OTC is excluded. India/NSE/BSE datasets are not used. Coverage for an individual ticker is confirmed by the provider response.",
       sourceVenue: "US consolidated tape (all US exchanges)",
       interval: "1d",
       maximumBars: MAX_PREVIEW_BARS,
