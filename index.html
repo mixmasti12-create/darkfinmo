@@ -1020,7 +1020,7 @@ async function loadFreeHistorySummary(){
     const note=document.createElement("p");
     note.className="history-summary-meta";
     note.style.marginTop="10px";
-    note.textContent="Derived research statistics only; raw candles, exact prices and volume are not returned. Provider bars are raw/as-traded and are not split- or dividend-adjusted. Not a live quote, price path, investment recommendation, broker price, or forecast. "+String(result.disclaimer||"");
+    note.textContent="Derived research statistics only; raw candles, exact prices and volume are not returned. Provider bars are raw/as-traded, not split- or dividend-adjusted, and are not independently cross-checked against a second provider. Not a live quote, price path, investment recommendation, broker price, or forecast. "+String(result.disclaimer||"");
     output.appendChild(note);
   }catch{
     badge.textContent="Unavailable";
