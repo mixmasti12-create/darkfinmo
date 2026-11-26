@@ -123,7 +123,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = pg_catalog, public
-AS $
+AS $$
 DECLARE
   account_initial_cash numeric(18,2);
   available_cash numeric(20,2);
@@ -180,7 +180,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS trading_paper_order_limits ON public.trading_paper_orders;
 CREATE TRIGGER trading_paper_order_limits
