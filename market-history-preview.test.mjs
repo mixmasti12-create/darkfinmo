@@ -157,6 +157,8 @@ test("coalesces concurrent requests for the same ticker", async () => {
 test("source registry describes the free dataset, rate limits and derived-only terms", () => {
   const sources = createTestService({ enabled: true }).getSources();
   assert.equal(sources.apiKeyRequired, false);
+  assert.equal(sources.enabled, true);
+  assert.equal(sources.status, "enabled_historical_daily_summary");
   assert.equal(sources.dataset, "stocks/us");
   assert.equal(sources.maximumBars, 100);
   assert.equal(sources.localRequestIntervalSeconds, 30);

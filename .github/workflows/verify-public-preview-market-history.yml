@@ -1,0 +1,38 @@
+name: Verify public preview historical market summary
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/verify-public-preview-market-history.yml"
+      - "scripts/probe-public-preview-market-history.mjs"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-public-market-history-acceptance
+  cancel-in-progress: false
+
+jobs:
+  public-preview:
+    name: Verify public Render summary API and privacy contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout merged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Syntax-check public preview probe
+        run: node --check scripts/probe-public-preview-market-history.mjs
+      - name: Verify deployed public API
+        run: node scripts/probe-public-preview-market-history.mjs
+        env:
+          DARKFINMO_PREVIEW_URL: https://darkfinmo-preview.onrender.com
+          DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
