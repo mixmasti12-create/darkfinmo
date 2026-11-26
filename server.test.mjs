@@ -50,7 +50,7 @@ test.before(async () => {
     marketHistory: {
       getSources: () => ({
         provider: 'GetMarketHistory', status: 'enabled_pending_live_provider_probe', enabled: true,
-        apiKeyRequired: false, dataset: 'stocks/us', maximumBars: 100, minimumSourceDelayHours: 48,
+        apiKeyRequired: false, dataset: 'stocks/us', maximumBars: 100,
         rawBarsReturnedToClient: false, rawRedistributionAllowed: false, derivedWorksPermitted: true,
         rightsStatus: 'terms_permitted_derived_outputs', forecastGenerated: false
       }),
@@ -59,9 +59,9 @@ test.before(async () => {
           const error = new Error('The provider address request interval has not elapsed.');
           error.statusCode = 429; error.code = 'local_request_interval'; throw error;
         }
-        if (String(symbol).toUpperCase() === 'DELAY') {
-          const error = new Error('The provider returned a bar newer than its documented delay.');
-          error.statusCode = 502; error.code = 'provider_delay_contract_violation'; throw error;
+        if (String(symbol).toUpperCase() === 'FUTURE') {
+          const error = new Error('The provider returned a future-dated daily bar.');
+          error.statusCode = 502; error.code = 'future_upstream_timestamp'; throw error;
         }
         if (String(symbol).toUpperCase() !== 'AAPL') {
           const error = new Error('The free US historical dataset does not include this ticker.');
@@ -69,8 +69,8 @@ test.before(async () => {
         }
         return {
           provider: 'GetMarketHistory', symbol: 'AAPL', dataset: 'stocks/us', status: 'available',
-          dataMode: 'delayed_historical_daily_derived_summary', interval: '1d',
-          sourceVenue: 'US consolidated tape', sourceDelay: { minimumHours: 48 },
+          dataMode: 'historical_daily_derived_summary', interval: '1d',
+          sourceVenue: 'US consolidated tape',
           retrievedAt: '2026-11-26T12:00:00.000Z', checkedAt: '2026-11-26T12:00:00.000Z',
           sample: { barsAnalyzed: 100, windowStart: '2026-07-01T13:30:00.000Z', windowEnd: '2026-11-23T14:30:00.000Z', latestBarAgeHours: 69.5, freshnessStatus: 'delayed' },
           metrics: { windowReturnPct: 2.5, dailyReturnStdDevPct: 0.23, maxDrawdownPct: -1.2, windowRangePct: 4.1, positiveDays: 55, negativeDays: 43, unchangedDays: 1 },
@@ -387,9 +387,8 @@ test('free delayed US market-history route returns derived metrics, provenance a
   assert.equal(b.provider, 'GetMarketHistory');
   assert.equal(b.symbol, 'AAPL');
   assert.equal(b.dataset, 'stocks/us');
-  assert.equal(b.dataMode, 'delayed_historical_daily_derived_summary');
+  assert.equal(b.dataMode, 'historical_daily_derived_summary');
   assert.equal(b.interval, '1d');
-  assert.equal(b.sourceDelay.minimumHours, 48);
   assert.equal(b.sample.freshnessStatus, 'delayed');
   assert.equal(b.metrics.windowReturnPct, 2.5);
   assert.equal(b.metrics.dailyReturnStdDevPct, 0.23);
@@ -412,11 +411,11 @@ test('free market-history route returns a controlled rate-limit response', async
   assert.equal(b.rawBarsReturnedToClient, false);
   assert.equal(b.forecastGenerated, false);
 });
-test('free market-history route withholds a provider delay-contract violation', async () => {
-  const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=DELAY');
+test('free market-history route withholds a future-dated provider response', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=FUTURE');
   const b = await r.json();
   assert.equal(r.status, 502);
-  assert.equal(b.error, 'provider_delay_contract_violation');
+  assert.equal(b.error, 'future_upstream_timestamp');
   assert.equal(b.rawSeriesIncluded, false);
   assert.equal(b.rawBarsReturnedToClient, false);
   assert.equal(b.forecastGenerated, false);
