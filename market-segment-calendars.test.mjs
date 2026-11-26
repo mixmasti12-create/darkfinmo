@@ -47,7 +47,6 @@ test("models a partial morning closure with an evening session retained", () => 
   assert.equal(context.sessions.evening.closeByCategory.internationallyReferenceableAgri, "21:00");
   assert.equal(context.sessions.evening.closesAt, null);
   assert.deepEqual(context.sessions.evening.closeRuleSources.map((source) => source.id), [
-    "nse-com-72699-2026",
     "nse-market-timings-commodity"
   ]);
   assert.equal(context.limitations.some((item) => /category differs/i.test(item)), false);
@@ -78,6 +77,20 @@ test("resolves category-specific evening hours and non-agri seasonal close", () 
     "internationally_referenceable_agri"
   );
   assert.equal(agri.sessions.evening.closesAt, "21:00");
+});
+
+test("cites the seasonal non-agri hours circular inside its 9 March to 30 October window", () => {
+  const context = getMarketSegmentCalendarContext(
+    "nse-commodity-derivatives",
+    "2026-07-10",
+    "internationally_referenceable_non_agri"
+  );
+  assert.equal(context.sessions.evening.status, "open");
+  assert.equal(context.sessions.evening.closesAt, "23:30");
+  assert.deepEqual(context.sessions.evening.closeRuleSources.map((source) => source.id), [
+    "nse-com-72699-2026",
+    "nse-market-timings-commodity"
+  ]);
 });
 
 test("applies the January 15 2026 commodity election notice over the annual calendar", () => {
