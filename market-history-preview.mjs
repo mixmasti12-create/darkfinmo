@@ -242,7 +242,7 @@ export function createMarketHistoryPreviewService(options = {}) {
   function getSources() {
     return {
       provider: "GetMarketHistory",
-      status: enabled ? "enabled_pending_live_provider_probe" : "disabled_by_deployment_config",
+      status: enabled ? "enabled_historical_daily_summary" : "disabled_by_deployment_config",
       enabled,
       apiKeyRequired: false,
       dataset: "stocks/us",
