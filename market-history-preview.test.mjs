@@ -169,7 +169,13 @@ test("provider throttling is returned as a controlled unavailable response", asy
 });
 
 test("rejects a provider response that violates the documented 48-hour minimum delay", async () => {
-  const fresh = sampleBars().map((bar) => ({ ...bar, timestamp: "2026-11-25T15:00:00.000Z" }));
+  const freshTimes = [
+    "2026-11-25T10:00:00.000Z",
+    "2026-11-25T11:00:00.000Z",
+    "2026-11-25T12:00:00.000Z",
+    "2026-11-25T13:00:00.000Z"
+  ];
+  const fresh = sampleBars().map((bar, index) => ({ ...bar, timestamp: freshTimes[index] }));
   const service = createMarketHistoryPreviewService({
     enabled: true,
     now: () => NOW,
