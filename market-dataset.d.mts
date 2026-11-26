@@ -42,6 +42,7 @@ export interface MarketDatasetManifest {
     treatment: DatasetAdjustmentTreatment;
     declarationStatus: "not_declared" | "user_declared_unverified";
   };
+  adjustmentEvents: DatasetAdjustmentEvent[];
   instruments: DatasetManifestInstrument[];
   instrumentSummariesIncluded: number;
   instrumentSummaryTruncated: boolean;
@@ -70,7 +71,26 @@ export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION: number;
 export const MARKET_DATASET_CANONICALIZATION: string;
 export const MARKET_DATASET_ADJUSTMENT_TREATMENTS: readonly DatasetAdjustmentTreatment[];
 export const MAX_DATASET_ROWS: number;
+export interface DatasetAdjustmentEvent {
+  eventId: string;
+  symbol: string;
+  exchange: string | null;
+  exDate: string;
+  type: "split" | "cash_dividend";
+  priceFactor: number;
+  quantityFactor: number;
+  affectedRows: number;
+  sourceStatus: "user_supplied_unverified";
+  formula: string;
+  source: { name: string; reference: string; url: string | null; verificationStatus: "user_supplied_unverified" };
+  newShares?: number;
+  oldShares?: number;
+  cashDividendPerShare?: number;
+  currency?: string;
+  referenceClose?: number;
+  referenceCloseTimestamp?: string;
+}
 export function createMarketDatasetManifest(
   bars: readonly DatasetOhlcvBar[],
-  options?: { interval?: string | null; adjustmentTreatment?: DatasetAdjustmentTreatment; crypto?: DatasetCryptoProvider | null }
+  options?: { interval?: string | null; adjustmentTreatment?: DatasetAdjustmentTreatment; adjustmentEvents?: readonly DatasetAdjustmentEvent[]; crypto?: DatasetCryptoProvider | null }
 ): Promise<MarketDatasetManifest>;

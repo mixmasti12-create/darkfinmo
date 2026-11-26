@@ -118,15 +118,15 @@ See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the 
 - The 15 January 2026 Maharashtra municipal-election closure is covered independently for NSE and BSE, with per-notice provenance.
 - The NYSE/NYSE Arca model remains core-session-only. Extended/overnight sessions are not enabled. No ad-hoc closures, halts, settlement calendars or intraday interruptions are represented.
 - Unknown tick size, lot size and quantity step remain null. The inherited nine-item reference catalogue stays `unverified_reference`.
-- `market-dataset.mjs` generates a canonical SHA-256 manifest for every normalized OHLCV row used in a saved backtest. The declared interval and adjustment treatment are part of the content hash. Raw CSV rows are not uploaded in the manifest; saved runs retain summary metadata and the full dataset hash.
-- The corporate-action treatment selector defaults to `unknown_unverified`. Explicit values are stored only as `user_declared_unverified`; they do not transform OHLC bars, verify corporate-action events or establish source authenticity.
+- `market-dataset.mjs` generates version 3 canonical SHA-256 manifests for normalized OHLCV rows, the adjustment treatment and user-supplied corporate-action event declarations. Raw CSV rows are not uploaded in the manifest.
+- Trading Intelligence can apply explicit user-entered split ratios and cash-dividend amounts to pre-ex-date historical OHLCV. Each event requires a source name/reference, remains `user_supplied_unverified`, and its factors/formula/affected rows are audited. Cash-dividend adjustment is price-only, not total-return cash accounting. Users can reset the data to the original CSV.
 
-See [Phase 1 instrument/exchange implementation](docs/phase1-instrument-exchange-foundation.md), [official calendar coverage](docs/phase1-exchange-holiday-calendars.md), [canonical dataset manifest details](docs/phase1-canonical-dataset-manifests.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md). **Phase 1 remains in progress** until provider/exchange instrument metadata, uncovered venue/year calendars, independently verified corporate-action data/calculations, comprehensive exceptional-session coverage and canonical OHLCV quality integration are complete.
+See [Phase 1 instrument/exchange implementation](docs/phase1-instrument-exchange-foundation.md), [official calendar coverage](docs/phase1-exchange-holiday-calendars.md), [canonical dataset manifest details](docs/phase1-canonical-dataset-manifests.md), [corporate-action adjustment details](docs/phase1-corporate-action-adjustments.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md). **Phase 1 remains in progress** until provider/exchange instrument metadata, uncovered venue/year calendars, independently verified corporate-action data/calculations, comprehensive exceptional-session coverage and canonical OHLCV quality integration are complete.
 
 ### Remaining release boundaries
 
 - No approved real-time equity/intraday provider is connected. Imported OHLCV and reference instrument entries remain user-supplied or unverified where appropriate.
-- No corporate-action event feed or automatic split/dividend adjustment engine is connected. Adjustment labels are user-declared only.
+- No corporate-action event feed or independently verified issuer/exchange actions are connected. Split/dividend transformation inputs remain user-supplied and unverified; no cash dividends are posted to the paper ledger.
 - Calendar data is source-backed but version-controlled; no dynamic exchange-circular ingestion, ad-hoc closure or halt feed is connected.
 - Neon migration `0004_trading_intelligence.sql` is prepared but not applied. Private cloud paper persistence is not accepted; browser-local paper trading remains available.
 - No broker adapter, real order API, margin, short selling or actual exchange execution.

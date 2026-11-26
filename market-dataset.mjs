@@ -1,7 +1,7 @@
 import { listInstrumentMaster } from "./market-instruments.mjs";
 
-export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION = 2;
-export const MARKET_DATASET_CANONICALIZATION = "darkfinmo-ohlcv-canonical-v2";
+export const MARKET_DATASET_MANIFEST_SCHEMA_VERSION = 3;
+export const MARKET_DATASET_CANONICALIZATION = "darkfinmo-ohlcv-canonical-v3";
 export const MARKET_DATASET_ADJUSTMENT_TREATMENTS = Object.freeze([
   "unknown_unverified",
   "raw_unadjusted",
@@ -120,6 +120,108 @@ function normalizeAdjustmentTreatment(value) {
   };
 }
 
+function normalizeAdjustmentEvents(value) {
+  const events = value ?? [];
+  if (!Array.isArray(events) || events.length > 1_000) {
+    throw invalid("invalid_dataset_adjustment_events", "adjustmentEvents must be an array of at most 1,000 user-supplied corporate-action events.");
+  }
+  const normalized = events.map((event, index) => {
+    if (!event || typeof event !== "object" || Array.isArray(event)) {
+      throw invalid("invalid_dataset_adjustment_event", "Adjustment event " + (index + 1) + " must be an object.");
+    }
+    const symbol = normalizeSymbol(event.symbol);
+    const exchange = normalizeExchange(event.exchange ?? null);
+    const exDate = event.exDate;
+    if (typeof exDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(exDate)) {
+      throw invalid("invalid_dataset_adjustment_event_date", "Every adjustment event requires a YYYY-MM-DD exDate.");
+    }
+    const date = new Date(exDate + "T00:00:00.000Z");
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== exDate) {
+      throw invalid("invalid_dataset_adjustment_event_date", "An adjustment event exDate is not a valid calendar date.");
+    }
+    if (event.type !== "split" && event.type !== "cash_dividend") {
+      throw invalid("invalid_dataset_adjustment_event_type", "Only split and cash_dividend events can enter the canonical dataset manifest.");
+    }
+    if (event.sourceStatus !== "user_supplied_unverified" || event.source?.verificationStatus !== "user_supplied_unverified") {
+      throw invalid("invalid_dataset_adjustment_event_provenance", "Corporate-action event provenance must remain user_supplied_unverified.");
+    }
+    const sourceName = typeof event.source?.name === "string" ? event.source.name.trim() : "";
+    const sourceReference = typeof event.source?.reference === "string" ? event.source.reference.trim() : "";
+    if (!sourceName || !sourceReference) {
+      throw invalid("invalid_dataset_adjustment_event_source", "Every corporate-action event must preserve its source name and reference.");
+    }
+    let sourceUrl = null;
+    if (event.source?.url !== null && event.source?.url !== undefined && event.source?.url !== "") {
+      try { sourceUrl = new URL(String(event.source.url)).toString(); }
+      catch { throw invalid("invalid_dataset_adjustment_event_source_url", "Corporate-action sourceUrl must be a valid HTTPS URL."); }
+      if (!sourceUrl.startsWith("https://")) {
+        throw invalid("invalid_dataset_adjustment_event_source_url", "Corporate-action sourceUrl must use HTTPS.");
+      }
+    }
+    const priceFactor = Number(event.priceFactor);
+    const quantityFactor = Number(event.quantityFactor);
+    const affectedRows = Number(event.affectedRows);
+    if (!Number.isFinite(priceFactor) || priceFactor <= 0 ||
+        !Number.isFinite(quantityFactor) || quantityFactor <= 0 ||
+        !Number.isInteger(affectedRows) || affectedRows < 1) {
+      throw invalid("invalid_dataset_adjustment_event_factor", "Corporate-action factors must be positive and affectedRows must be a positive integer.");
+    }
+    const base = {
+      eventId: typeof event.eventId === "string" ? event.eventId : [symbol, exchange ?? "UNQUALIFIED", exDate, event.type].join(":"),
+      symbol, exchange, exDate, type: event.type, priceFactor, quantityFactor, affectedRows,
+      sourceStatus: "user_supplied_unverified",
+      formula: typeof event.formula === "string" ? event.formula : "",
+      source: { name: sourceName, reference: sourceReference, url: sourceUrl, verificationStatus: "user_supplied_unverified" }
+    };
+    if (!base.formula) {
+      throw invalid("invalid_dataset_adjustment_event_formula", "Every corporate-action event must preserve its formula description.");
+    }
+    if (event.type === "split") {
+      const newShares = Number(event.newShares);
+      const oldShares = Number(event.oldShares);
+      if (!Number.isInteger(newShares) || newShares <= 0 || !Number.isInteger(oldShares) || oldShares <= 0) {
+        throw invalid("invalid_dataset_adjustment_event_ratio", "Split events require positive integer newShares and oldShares.");
+      }
+      const expectedPriceFactor = oldShares / newShares;
+      const expectedQuantityFactor = newShares / oldShares;
+      if (Math.abs(priceFactor - expectedPriceFactor) > 1e-12 || Math.abs(quantityFactor - expectedQuantityFactor) > 1e-12) {
+        throw invalid("invalid_dataset_adjustment_event_ratio", "Split event factors do not match its declared share ratio.");
+      }
+      return { ...base, newShares, oldShares };
+    }
+    const cashDividendPerShare = Number(event.cashDividendPerShare);
+    const referenceClose = Number(event.referenceClose);
+    const currency = typeof event.currency === "string" ? event.currency.trim().toUpperCase() : "";
+    const referenceCloseTimestamp = typeof event.referenceCloseTimestamp === "string" ? event.referenceCloseTimestamp : "";
+    if (!Number.isFinite(cashDividendPerShare) || cashDividendPerShare <= 0 ||
+        !Number.isFinite(referenceClose) || referenceClose <= cashDividendPerShare ||
+        !/^[A-Z]{3}$/.test(currency) ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i.test(referenceCloseTimestamp) ||
+        !Number.isFinite(Date.parse(referenceCloseTimestamp))) {
+      throw invalid("invalid_dataset_adjustment_event_dividend", "Cash-dividend events require a positive amount, currency, reference close and reference-close timestamp.");
+    }
+    const expectedPriceFactor = (referenceClose - cashDividendPerShare) / referenceClose;
+    if (Math.abs(priceFactor - expectedPriceFactor) > 1e-12 || Math.abs(quantityFactor - 1) > 1e-12) {
+      throw invalid("invalid_dataset_adjustment_event_dividend", "Cash-dividend event factors do not match the declared previous-close calculation.");
+    }
+    return { ...base, cashDividendPerShare, currency, referenceClose, referenceCloseTimestamp };
+  });
+  normalized.sort((left, right) =>
+    left.exDate.localeCompare(right.exDate) ||
+    left.symbol.localeCompare(right.symbol) ||
+    (left.exchange ?? "").localeCompare(right.exchange ?? "") ||
+    left.type.localeCompare(right.type)
+  );
+  const keys = new Set();
+  for (const event of normalized) {
+    if (keys.has(event.eventId)) {
+      throw invalid("duplicate_dataset_adjustment_event", "The dataset manifest cannot contain duplicate adjustment event identifiers.");
+    }
+    keys.add(event.eventId);
+  }
+  return normalized;
+}
+
 function normalizeInterval(value) {
   if (value === null || value === undefined || value === "") {
     return { value: null, status: "not_declared" };
@@ -145,6 +247,14 @@ export async function createMarketDatasetManifest(bars, options = {}) {
 
   const interval = normalizeInterval(options.interval);
   const adjustment = normalizeAdjustmentTreatment(options.adjustmentTreatment);
+  const adjustmentEvents = normalizeAdjustmentEvents(options.adjustmentEvents);
+  const eventTypes = new Set(adjustmentEvents.map((event) => event.type));
+  const expectedTreatment = eventTypes.size === 0 ? adjustment.treatment :
+    eventTypes.has("split") && eventTypes.has("cash_dividend") ? "split_and_dividend_adjusted" :
+      eventTypes.has("split") ? "split_adjusted" : "dividend_adjusted";
+  if (adjustmentEvents.length && adjustment.treatment !== expectedTreatment) {
+    throw invalid("adjustment_treatment_event_mismatch", "adjustmentTreatment must match the applied corporate-action event types.");
+  }
   const lastByInstrument = new Map();
   const duplicateKeys = new Set();
   const canonicalRows = bars.map((bar, index) => {
@@ -189,6 +299,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     canonicalization: MARKET_DATASET_CANONICALIZATION,
     interval: interval.value,
     adjustmentTreatment: adjustment.treatment,
+    adjustmentEvents,
     rows: canonicalRows
   });
   const cryptoProvider = Object.hasOwn(options, "crypto") ? options.crypto : globalThis.crypto;
@@ -231,6 +342,7 @@ export async function createMarketDatasetManifest(bars, options = {}) {
     lastTimestamp: allTimes[allTimes.length - 1],
     interval,
     adjustment,
+    adjustmentEvents,
     instruments,
     source: {
       type: "user_supplied_csv",
@@ -247,8 +359,8 @@ export async function createMarketDatasetManifest(bars, options = {}) {
       actionability: "descriptive_only"
     },
     limitations: [
-      "The hash identifies canonical OHLCV rows, declared interval, and the declared adjustment treatment; it does not verify the file publisher, exchange listing, provider rights, corporate actions, or the truth of the supplied prices.",
-      "Adjustment treatment is user-declared metadata only. DarkFinMo does not verify provider adjustment methods or apply corporate-action transformations to imported bars.",
+      "The hash identifies canonical OHLCV rows, declared interval, adjustment treatment and supplied adjustment-event declarations; it does not verify the file publisher, exchange listing, provider rights, corporate actions, or the truth of the supplied prices.",
+      "Corporate-action events and adjustment treatment are user-supplied declarations. Deterministic transformations do not verify provider methodology or corporate-action source authenticity.",
       "Unknown adjustment treatment is the default. A user selection does not make raw, split-adjusted, dividend-adjusted, or total-return data independently verified.",
       "Instrument reference matches are explicitly unverified until an independent exchange or provider source confirms them.",
       "The manifest contains summary metadata only and does not retain or upload raw OHLCV rows."
