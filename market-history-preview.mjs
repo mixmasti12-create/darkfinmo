@@ -186,7 +186,7 @@ function summarize(symbol, bars, options) {
     symbol,
     dataset: "stocks/us",
     status: stale ? "stale" : "available",
-    dataMode: "delayed_historical_daily_derived_summary",
+    dataMode: "historical_daily_derived_summary",
     interval: "1d",
     currency: "USD",
     sourceVenue: "US consolidated tape",
