@@ -81,8 +81,8 @@ try {
   });
 
   await page.goto(baseURL, { waitUntil: "networkidle" });
-  const navigationLabels = await page.locator("#sidebar .nav button").allTextContents();
-  assert.deepEqual(navigationLabels.map((label) => label.trim()), [
+  const navigationLabels = await page.locator("#sidebar .nav button").evaluateAll((buttons) => buttons.map((button) => button.textContent?.replace(button.querySelector(".ico")?.textContent ?? "", "").trim() ?? ""));
+  assert.deepEqual(navigationLabels, [
     "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
     "Market Research", "Trading Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
   ], "the sidebar should contain only implemented workspaces and tools");
