@@ -143,23 +143,55 @@ test("BSE 2026 equity calendar is venue-specific and includes its additional ele
   assert.equal(context.supplementalSources[0].id, "bse-notice-20260112-8");
   const christmas = getRegularSessionContext("BSE", "2026-12-25T04:00:00Z");
   assert.equal(christmas.status, "official_exchange_holiday");
-  const muhurat = getRegularSessionContext("BSE", "2026-11-08T05:00:00Z");
-  assert.equal(muhurat.status, "special_session_schedule_unavailable");
-  assert.equal(muhurat.specialSession.open, null);
-  assert.equal(muhurat.specialSession.close, null);
+  const muhurat = getRegularSessionContext("BSE", "2026-11-08T09:00:00Z");
+  assert.equal(muhurat.status, "within_special_session_window");
+  assert.equal(muhurat.withinRegularSessionWindow, false);
+  assert.equal(muhurat.withinSpecialSessionWindow, true);
+  assert.equal(muhurat.withinScheduledSessionWindow, true);
+  assert.equal(muhurat.scheduledTradingDay, false);
+  assert.equal(muhurat.scheduledSpecialSession, true);
+  assert.equal(muhurat.session.open, "14:20");
+  assert.equal(muhurat.session.close, "15:30");
+  assert.equal(muhurat.specialSession.segment, "equity_cash_continuous_trading_non_cas");
+  assert.equal(muhurat.specialSession.source.id, "bse-notice-20261019-9");
+  assert.equal(muhurat.specialSession.source.url, "https://www.bseindia.com/downloads/UploadDocs/Notices/20261019-9/20261019-9.pdf");
+  assert.equal(muhurat.tradingDayConfirmed, false);
+  const close = getRegularSessionContext("BSE", "2026-11-08T10:00:00Z");
+  assert.equal(close.status, "at_or_after_special_session_close");
+  assert.equal(close.withinSpecialSessionWindow, false);
 });
 
-test("NSE Muhurat date is surfaced as an announced special session without invented hours", () => {
-  const context = getRegularSessionContext("NSE", "2026-11-08T05:00:00Z");
+test("NSE Muhurat 2026 cash-equity continuous session uses the later published special timetable", () => {
+  const context = getRegularSessionContext("NSE", "2026-11-08T09:00:00Z");
   assert.equal(context.localDate, "2026-11-08");
-  assert.equal(context.status, "special_session_schedule_unavailable");
+  assert.equal(context.localTime, "14:30");
+  assert.equal(context.status, "within_special_session_window");
   assert.equal(context.withinRegularSessionWindow, false);
-  assert.equal(context.specialSession.name, "Muhurat Trading / Diwali Laxmi Pujan");
-  assert.equal(context.specialSession.open, null);
-  assert.equal(context.specialSession.close, null);
-  assert.equal(context.specialSession.status, "timings_not_published_in_calendar_circular");
+  assert.equal(context.withinSpecialSessionWindow, true);
+  assert.equal(context.withinScheduledSessionWindow, true);
+  assert.equal(context.scheduledTradingDay, false);
+  assert.equal(context.scheduledSpecialSession, true);
+  assert.equal(context.session.type, "special");
+  assert.equal(context.session.open, "14:20");
+  assert.equal(context.session.close, "15:30");
+  assert.equal(context.specialSession.segment, "capital_market_equity_cash_non_cas_continuous_trading");
+  assert.equal(context.specialSession.source.id, "nse-cmtr-76941-2026");
+  assert.equal(context.specialSession.source.url, "https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf");
   assert.equal(context.tradingDayConfirmed, false);
+
+  const close = getRegularSessionContext("NSE", "2026-11-08T10:00:00Z");
+  assert.equal(close.localTime, "15:30");
+  assert.equal(close.withinSpecialSessionWindow, false);
+  assert.equal(close.status, "at_or_after_special_session_close");
 });
+
+test("NSE Muhurat CAS securities retain their shorter continuous-trading boundary as metadata", () => {
+  const context = getExchangeCalendarContext("NSE", "2026-11-08");
+  assert.equal(context.specialSession.closeAuction.continuousTradingEnd, "15:15");
+  assert.equal(context.specialSession.closeAuction.orderEntryStart, "15:20");
+  assert.equal(context.specialSession.closeAuction.matchingEnd, "15:35");
+});
+
 
 test("Nasdaq 2026 holiday and early-close schedule is applied to the regular session", () => {
   const holiday = getRegularSessionContext("NASDAQ", "2026-11-26T15:00:00Z");

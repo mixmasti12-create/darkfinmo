@@ -93,11 +93,30 @@ Sources:
 - [BSE Notice 20260112-8 — Maharashtra municipal corporation election closure](https://bigul.co/pdf/20260112-8%201.pdf) (copy of BSE notice).
 - [NSE Circular NSE/CMTR/72260 — 15 January 2026 Capital Market holiday](https://nsearchives.nseindia.com/content/circulars/CMTR72260.pdf).
 
+## Published Muhurat session hours — 2026-11-26 update
+
+The annual holiday notices initially announced the Sunday 2026-11-08 Muhurat session with timings to follow. Later exchange notices published segment-specific session hours on 2026-10-19. This calendar now represents the **cash-equity continuous-trading window only** for each venue:
+
+| Venue / segment | Continuous trading | Additional schedule detail |
+|---|---|---|
+| NSE Capital Market, non-CAS equity | 14:20–15:30 IST | CAS continuous trading ends 15:15; the circular then specifies auction entry 15:20–15:30, matching through 15:35 and post-close through 16:00 |
+| BSE Equity, non-CAS | 14:20–15:30 IST | CAS securities follow their separate closing-auction path; the BSE notice also specifies trade modification through 16:15 |
+
+Sources:
+- [NSE Circular CMTR/76941 — 19 October 2026](https://nsearchives.nseindia.com/content/circulars/CMTR76941.pdf). The separate [NSE F&O circular FAOP/76940](https://archives.nseindia.com/content/circulars/FAOP76940.pdf) gives the derivatives continuous-trading window through 15:40; this equity calendar does not apply that F&O time to cash equities.
+- [BSE Notice 20261019-9 — Equity segment Muhurat trading](https://www.bseindia.com/downloads/UploadDocs/Notices/20261019-9/20261019-9.pdf).
+
+The session evaluator now keeps these special windows distinct from regular Monday–Friday hours:
+- A timed Sunday special session can produce `withinSpecialSessionWindow: true` and `withinScheduledSessionWindow: true`.
+- `withinRegularSessionWindow` remains false because this is not a normal weekday session.
+- `scheduledTradingDay` remains false for the Sunday calendar date, while `scheduledSpecialSession` is true.
+- `tradingDayConfirmed` remains false. This is an exchange-schedule match, not proof of current market connectivity, quote availability, or instrument eligibility.
+
 ## Deliberate coverage gaps
 
 - BSE equity/equity-derivatives 2026 calendar is now included independently; BSE other segments and 2027 remain uncovered.
 - NSE 2027 and Nasdaq 2027 are not loaded. The implementation does not copy another venue's holiday schedule to fill those gaps.
-- The 2026 NSE Muhurat date is announced but its hours are null in the official circular used here.
+- The 2026 NSE and BSE Muhurat cash-equity continuous-trading windows are published in later segment-specific notices and are now represented separately from regular sessions.
 - No comprehensive ad-hoc/special-session ingestion, emergency closure feed, trading halt, auction, settlement calendar or intraday interruption service is included.
 - Calendar entries are version-controlled constants. They require an explicit source review and code update when an exchange publishes a new circular or revision.
 - A scheduled weekday and regular-session match is not proof of a live market, valid listing, quote availability, instrument eligibility or order acceptance.
