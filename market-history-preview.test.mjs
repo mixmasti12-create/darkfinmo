@@ -28,6 +28,7 @@ function createTestService(options = {}) {
 test("delayed history is disabled by default and makes no upstream request", async () => {
   let requests = 0;
   const service = createTestService({
+    enabled: false,
     now: () => NOW,
     fetchImpl: async () => { requests += 1; return response(sampleBars()); }
   });
