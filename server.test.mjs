@@ -429,14 +429,16 @@ test('free delayed market-history route rejects Indian tickers outside the US da
   assert.equal(b.rawSeriesIncluded, false);
   assert.equal(b.rawBarsReturnedToClient, false);
 });
-test('free market-history source registry documents dataset, delay and derived-only rights', async () => {
+test('free market-history source registry documents dataset, actual freshness and derived-only rights', async () => {
   const r = await fetch(baseUrl + '/api/v1/market/history-sources');
   const b = await r.json();
   assert.equal(r.status, 200);
   assert.equal(b.apiKeyRequired, false);
   assert.equal(b.dataset, 'stocks/us');
   assert.equal(b.maximumBars, 100);
-  assert.equal(b.minimumSourceDelayHours, 48);
+  assert.equal(b.providerAddressLimitSeconds, 30);
+  assert.equal(b.singleInstanceRateLimiter, true);
+  assert.equal('minimumSourceDelayHours' in b, false);
   assert.equal(b.rawBarsReturnedToClient, false);
   assert.equal(b.rawRedistributionAllowed, false);
   assert.equal(b.derivedWorksPermitted, true);
