@@ -63,6 +63,13 @@ try {
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
   assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), "TREND");
+  await page.getByLabel("Data source / publisher").fill("Browser fixture provider");
+  await page.getByLabel("Source URL or document reference").fill("https://provider.example.test/download/market-data");
+  await page.getByLabel("Your declared usage basis").selectOption("public_display_permission_claimed");
+  await page.getByLabel("Agreement or rights-evidence reference").fill("Licence schedule section 3.1");
+  assert.equal(await page.getByLabel("Your declared usage basis").inputValue(), "public_display_permission_claimed");
+  assert.match(await page.locator(".ti-source-declaration").innerText(), /user assertions only/i);
+  assert.match(await page.locator(".ti-source-declaration").innerText(), /does not authenticate the publisher/i);
   const adjustmentSelector = page.getByRole("combobox", { name: "Corporate-action treatment (self-declared)" });
   assert.equal(await adjustmentSelector.inputValue(), "unknown_unverified");
   await adjustmentSelector.selectOption("split_adjusted");
