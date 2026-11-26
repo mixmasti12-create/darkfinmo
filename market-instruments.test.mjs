@@ -255,7 +255,9 @@ test("exchange calendar coverage lists only the official venue/year combinations
     "nyse-equity:2026",
     "nyse-arca-equities:2026",
     "nyse-equity:2027",
-    "nyse-arca-equities:2027"
+    "nyse-arca-equities:2027",
+    "nyse-equity:2028",
+    "nyse-arca-equities:2028"
   ]);
   assert.ok(coverage.every((item) => item.source.url.startsWith("https://")));
   assert.equal(listExchangeCalendarCoverage({ exchange: "BSE" }).length, 1);
@@ -318,4 +320,33 @@ test("NYSE Arca extended schedule metadata is defensively copied and does not ch
   assert.equal(core.localTime, "09:30");
   assert.equal(core.withinRegularSessionWindow, true);
   assert.equal(core.tradingDayConfirmed, false);
+});
+
+
+test("NYSE and NYSE Arca 2028 holidays and core early closes use the published schedule", () => {
+  const holiday = getRegularSessionContext("NYSE", "2028-06-19T14:00:00Z");
+  assert.equal(holiday.status, "official_exchange_holiday");
+  assert.equal(holiday.holiday.name, "Juneteenth National Independence Day");
+  assert.equal(holiday.calendarSource.url, "https://www.nyse.com/trade/hours-calendars");
+
+  const newYearsDay = getExchangeCalendarContext("NYSE", "2028-01-01");
+  assert.equal(newYearsDay.holidayCalendarStatus, "published_official_schedule");
+  assert.equal(newYearsDay.weekend, true);
+  assert.equal(newYearsDay.holiday, null);
+  assert.equal(newYearsDay.scheduledTradingDay, false);
+
+  const beforeIndependenceEveClose = getRegularSessionContext("NYSE_ARCA", "2028-07-03T16:59:00Z");
+  assert.equal(beforeIndependenceEveClose.localTime, "12:59");
+  assert.equal(beforeIndependenceEveClose.session.close, "13:00");
+  assert.equal(beforeIndependenceEveClose.session.earlyClose, true);
+  assert.equal(beforeIndependenceEveClose.withinRegularSessionWindow, true);
+
+  const atIndependenceEveClose = getRegularSessionContext("NYSE_ARCA", "2028-07-03T17:00:00Z");
+  assert.equal(atIndependenceEveClose.withinRegularSessionWindow, false);
+  assert.equal(atIndependenceEveClose.reason, "at_or_after_early_close");
+
+  const afterThanksgivingClose = getRegularSessionContext("NYSE", "2028-11-24T18:00:00Z");
+  assert.equal(afterThanksgivingClose.localTime, "13:00");
+  assert.equal(afterThanksgivingClose.withinRegularSessionWindow, false);
+  assert.equal(afterThanksgivingClose.reason, "at_or_after_early_close");
 });

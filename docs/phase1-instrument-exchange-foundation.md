@@ -81,7 +81,7 @@ A partial official holiday and early-close calendar has now been added. Coverage
 - NSE cash equity: 2026 weekday holidays from NSE Capital Market Segment Circular 172/2025, plus the Sunday 2026-11-08 Muhurat special session.
 - BSE equity/equity derivatives: 2026 weekday holidays and published Muhurat cash-equity hours, with independent notice provenance.
 - Nasdaq Stock Market: 2026 U.S. market holidays and early closes.
-- NYSE and NYSE Arca Equities: 2026 and 2027 holiday schedules and the published 13:00 ET early closes. NYSE Arca remains core-only in the evaluator; a separate 23/5 schedule reference is exposed effective 2026-12-06.
+- NYSE and NYSE Arca Equities: 2026 through 2028 holiday schedules and published core-session early closes. NYSE Arca remains core-only in the evaluator; a separate 23/5 schedule reference is exposed effective 2026-12-06.
 
 BSE other segments, BSE 2027, NSE 2027 and Nasdaq 2027 are not inferred or borrowed from another venue. See [Phase 1 exchange holiday calendar coverage](phase1-exchange-holiday-calendars.md) for exact dates, sources, API fields and acceptance details.
 
