@@ -50,7 +50,7 @@ try {
       throw new Error("provider returned a synthetic gap-filled bar");
     }
     const rawTimestamp = row.timestamp ?? row.time ?? row.datetime ?? row.date;
-    if (typeof rawTimestamp !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T.*(?:Z|[+-]\\d{2}:\\d{2})$/.test(rawTimestamp)) {
+    if (typeof rawTimestamp !== "string" || !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(rawTimestamp)) {
       throw new Error("sample timestamp was not an RFC 3339 timestamp with an explicit timezone");
     }
     const timestamp = Date.parse(rawTimestamp);
