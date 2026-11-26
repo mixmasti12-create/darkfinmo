@@ -55,4 +55,4 @@ export interface CorporateActionApplication {
   limitations: string[];
 }
 export function applyCorporateActions(bars: readonly CorporateActionBar[], events: readonly CorporateActionInput[]): CorporateActionApplication;
-export function summarizeCorporateActionTreatment(events: readonly Array<{ type?: string }>): "unknown_unverified" | "split_adjusted" | "dividend_adjusted" | "split_and_dividend_adjusted";
+export function summarizeCorporateActionTreatment(events: ReadonlyArray<{ type?: string }>): "unknown_unverified" | "split_adjusted" | "dividend_adjusted" | "split_and_dividend_adjusted";
