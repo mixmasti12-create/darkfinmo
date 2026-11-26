@@ -372,7 +372,7 @@ try {
   }
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
-  await page.getByRole("button", { name: "Portfolio Studio", exact: true }).click();
+  await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
   await page.getByText("Your account watchlist is empty.", { exact: true }).waitFor();
@@ -417,7 +417,7 @@ try {
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
   // The watchlist remains attached to account A after reload.
-  await page.getByRole("button", { name: "Portfolio Studio", exact: true }).click();
+  await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
   await page.getByLabel("Private account watchlist").getByText("NIFTY 50", { exact: true }).waitFor();
