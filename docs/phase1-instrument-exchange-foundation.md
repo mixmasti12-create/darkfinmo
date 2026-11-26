@@ -27,6 +27,7 @@ The exchange reference list currently includes NSE cash equity, BSE T+1 continuo
 - A sourced regular/core session window.
 - The exact source URL and source review date.
 - An explicit schedule scope to prevent a cash/core window being confused with pre-market, post-market, T+0, derivatives, auctions or other segments.
+- Where officially published, a separate `extendedSessionSchedule` reference with an effective date and source. This is descriptive metadata and does not make extended sessions executable in the regular-session evaluator.
 
 ### Session context API
 
@@ -59,7 +60,7 @@ Sources: [NSE Market Timings & Holidays](https://www.nseindia.com/resources/exch
 
 NSE's published cash-equity timings distinguish pre-open, regular trading, closing auction, closing session and other windows; this slice models only the stated regular cash-equity window. BSE's circular distinguishes T+1 continuous trading from T+0, special pre-open, auctions and other sessions; this slice models only T+1 continuous trading. Nasdaq's Rulebook defines Regular Market Hours as 09:30–16:00 ET. NYSE publishes its Core Trading Session as 09:30–16:00 ET.
 
-NYSE Arca has published an expanded set of Overnight, Early, Core and Late sessions effective 2026-12-06. This implementation remains core-only and does not activate or infer those extended sessions; the schedule must be expanded in a separately tested change before any user-facing session decision relies on it.
+NYSE Arca Regulatory Memo RM-26-08 (2026-11-10) publishes a 23/5 schedule effective 2026-12-06. The exchange master now exposes the four session windows, Sunday-to-Friday weekly span, Monday-Thursday 20:00-21:00 pause, weekday-holiday transition rule, overnight trade-date distinction, session-designation requirement and order/disclosure limitations as a separate `extendedSessionSchedule` reference. The established `regularSession` remains 09:30-16:00 ET and `getRegularSessionContext()` remains core-only. No overnight, early or late session status, trade-date allocation, order eligibility or live market status is calculated by this release.
 
 ## API surface
 
@@ -68,8 +69,8 @@ NYSE Arca has published an expanded set of Overnight, Early, Core and Late sessi
   - Preserves the existing `symbol`, `name`, `market`, `exchange` and `type` display fields.
   - Explicitly states `catalogStatus: "reference_only_unverified"`, `pricesIncluded: false` and `marketDataConnected: false`.
 - `GET /api/v1/exchanges`
-  - Returns sourced exchange metadata and regular-session windows.
-  - Explicitly says holiday and special-session calendars are not configured.
+  - Returns sourced exchange metadata, regular-session windows, calendar coverage and available schedule references.
+  - NYSE Arca includes `extendedSessionSchedule` with source and effective date; this is reference metadata only and does not expand `/api/v1/exchanges/session` beyond the core session.
 - `GET /api/v1/exchanges/session?exchange=&timestamp=`
   - Evaluates an ISO 8601 timestamp with an explicit timezone against the exchange-local weekday/regular-session window only.
 
@@ -77,15 +78,17 @@ NYSE Arca has published an expanded set of Overnight, Early, Core and Late sessi
 
 A partial official holiday and early-close calendar has now been added. Coverage is intentionally restricted to source-backed venue/year combinations:
 
-- NSE cash equity: 2026 weekday holidays from NSE Capital Market Segment Circular 172/2025, plus the Sunday 2026-11-08 Muhurat announcement. The circular leaves Muhurat hours to a later notification, so the implementation stores null open/close times.
+- NSE cash equity: 2026 weekday holidays from NSE Capital Market Segment Circular 172/2025, plus the Sunday 2026-11-08 Muhurat special session.
+- BSE equity/equity derivatives: 2026 weekday holidays and published Muhurat cash-equity hours, with independent notice provenance.
 - Nasdaq Stock Market: 2026 U.S. market holidays and early closes.
-- NYSE and NYSE Arca Equities: 2026 and 2027 holiday schedules and the published 13:00 ET early closes. NYSE Arca is still modelled core-session-only.
+- NYSE and NYSE Arca Equities: 2026 and 2027 holiday schedules and the published 13:00 ET early closes. NYSE Arca remains core-only in the evaluator; a separate 23/5 schedule reference is exposed effective 2026-12-06.
 
-BSE has no calendar in this registry. NSE 2027 and Nasdaq 2027 are not inferred or borrowed from another venue. See [Phase 1 exchange holiday calendar coverage](phase1-exchange-holiday-calendars.md) for exact dates, sources, API fields and acceptance details.
+BSE other segments, BSE 2027, NSE 2027 and Nasdaq 2027 are not inferred or borrowed from another venue. See [Phase 1 exchange holiday calendar coverage](phase1-exchange-holiday-calendars.md) for exact dates, sources, API fields and acceptance details.
 
 ## Deliberate limitations
 
-- Official holiday and early-close schedules are loaded only for the venue/year combinations in the calendar coverage document. BSE, NSE 2027 and Nasdaq 2027 remain uncovered. Emergency closures, halts, suspensions, auctions and intraday interruptions are not ingested.
+- Official holiday and early-close schedules are loaded only for the venue/year combinations in the calendar coverage document. BSE non-equity segments, BSE 2027, NSE 2027 and Nasdaq 2027 remain uncovered. Emergency closures, halts, suspensions, auctions and intraday interruptions are not comprehensively ingested.
+- NYSE Arca extended-session metadata is not a live status or executable schedule evaluator; the regular-session endpoint remains core-only until overnight trade-date, holiday, order-designation and interruption logic is separately implemented and tested.
 - A scheduled trading day and weekday/session-window match are not confirmation that an exchange is actually open, that an instrument is trading, or that a quote is available.
 - The seed instrument rows remain unverified. No provider/exchange instrument master or current security-listing feed is connected.
 - No corporate-action adjustment state, delisting history or instrument lifecycle ingestion is added in this slice.
