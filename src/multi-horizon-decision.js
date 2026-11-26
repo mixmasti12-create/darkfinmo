@@ -1,6 +1,6 @@
 import { classifyMarketRegimes } from "./trading-engine.js";
 
-export const MULTI_HORIZON_MODEL_VERSION = "regime-analogue-research-v2";
+export const MULTI_HORIZON_MODEL_VERSION = "regime-analogue-research-v3";
 export const MIN_SETTLED_OUTCOMES_PER_CLASS = 20;
 export const MULTI_HORIZON_LIMITS = Object.freeze({
   minBars: 80, maxBars: 100_000, maxHorizons: 5, maxHorizonBars: 252,
@@ -139,17 +139,12 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     const regime = regimes[origin]?.regime;
     if (!regime || regime === "insufficient_history") continue;
     const returnPct = (bars[origin + horizon].close / bars[origin].close - 1) * 100;
-    records.set(origin, {
-      originIndex: origin,
-      targetIndex: origin + horizon,
-      regime,
-      returnPct,
-    });
+    records.set(origin, { originIndex: origin, targetIndex: origin + horizon, regime, returnPct });
   }
   const orderedRecords = [...records.values()];
-
   const currentIndex = bars.length - 1;
   const currentRegime = regimes[currentIndex]?.regime ?? "insufficient_history";
+
   const currentBucket = newBucket();
   for (const record of orderedRecords) {
     if (record.targetIndex <= currentIndex && record.regime === currentRegime) {
@@ -161,29 +156,36 @@ function evaluateHorizon(bars, regimes, horizon, options) {
   const currentSummary = currentRegime === "insufficient_history" || !currentHasClassSupport
     ? null : summarize(currentBucket, costPct);
 
-  // The first validation prediction is made only after a fixed initial training history.
+  // Split the chronological data into development/validation and a final holdout.
+  // All boundaries are aligned to the same horizon-spaced origin grid.
+  const rawHoldoutStart = Math.floor(bars.length * (1 - options.holdoutFraction));
+  const holdoutStart = 70 + Math.ceil((rawHoldoutStart - 70) / horizon) * horizon;
+  const holdoutEnd = bars.length - horizon - 1;
   const requestedValidationStart = Math.max(
     70 + horizon + options.minAnalogueSamples,
     Math.floor(bars.length * options.validationFraction),
   );
-  // Align training and validation origins to the same horizon stride. This makes
-  // the forward-return windows non-overlapping in both datasets, not just OOS.
   const validationStart = 70 + Math.ceil((requestedValidationStart - 70) / horizon) * horizon;
-  const validationEnd = bars.length - horizon - 1;
+  // The last validation label may finish at the first holdout decision bar, but
+  // no validation outcome may extend into a holdout forward-return interval.
+  const validationEnd = holdoutStart - horizon;
+
+  // Expanding walk-forward validation. A label enters training only after its
+  // target bar has closed; validation ends before the untouched holdout begins.
   const trainingAll = newBucket();
   const trainingByRegime = new Map();
-  const addTraining = (record) => {
-    add(trainingAll, record, costPct);
-    const grouped = trainingByRegime.get(record.regime) ?? newBucket();
+  const addTraining = (bucket, byRegime, record) => {
+    add(bucket, record, costPct);
+    const grouped = byRegime.get(record.regime) ?? newBucket();
     add(grouped, record, costPct);
-    trainingByRegime.set(record.regime, grouped);
+    byRegime.set(record.regime, grouped);
   };
-
   let nextMaturedRecord = 0;
   const addMaturedThrough = (predictionOrigin) => {
     while (nextMaturedRecord < orderedRecords.length &&
-      orderedRecords[nextMaturedRecord].targetIndex <= predictionOrigin) {
-      addTraining(orderedRecords[nextMaturedRecord]);
+      orderedRecords[nextMaturedRecord].targetIndex <= predictionOrigin &&
+      orderedRecords[nextMaturedRecord].originIndex < holdoutStart) {
+      addTraining(trainingAll, trainingByRegime, orderedRecords[nextMaturedRecord]);
       nextMaturedRecord += 1;
     }
   };
@@ -194,9 +196,6 @@ function evaluateHorizon(bars, regimes, horizon, options) {
   const uniformPairs = [];
   const validationClassCounts = { up: 0, down: 0, hold: 0 };
   let validationOriginsConsidered = 0;
-
-  // Step by the forecast horizon so scored forward-return windows do not overlap.
-  // At each origin, add only training labels whose target bars have already closed.
   for (let origin = validationStart; origin <= validationEnd; origin += horizon) {
     if (origin > validationStart) addMaturedThrough(origin);
     validationOriginsConsidered += 1;
@@ -205,18 +204,13 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     if (!actual || !hasMinimumClassCoverage(trainingAll) ||
         trainingAll.count < options.minAnalogueSamples ||
         !group || group.count < options.minAnalogueSamples ||
-        !hasMinimumClassCoverage(group)) {
-      continue;
-    }
+        !hasMinimumClassCoverage(group)) continue;
 
     const actualClassIndex = classIndexForReturn(actual.returnPct, costPct);
     const actualVector = toOneHot(actualClassIndex);
-    const modelProbabilities = normalizedProbabilities(group);
-    const priorProbabilities = normalizedProbabilities(trainingAll);
-    const uniformProbabilities = [1 / 3, 1 / 3, 1 / 3];
-    modelPairs.push({ probabilities: modelProbabilities, actual: actualVector });
-    rollingPriorPairs.push({ probabilities: priorProbabilities, actual: actualVector });
-    uniformPairs.push({ probabilities: uniformProbabilities, actual: actualVector });
+    modelPairs.push({ probabilities: normalizedProbabilities(group), actual: actualVector });
+    rollingPriorPairs.push({ probabilities: normalizedProbabilities(trainingAll), actual: actualVector });
+    uniformPairs.push({ probabilities: [1 / 3, 1 / 3, 1 / 3], actual: actualVector });
     if (actualClassIndex === 0) validationClassCounts.up += 1;
     else if (actualClassIndex === 1) validationClassCounts.down += 1;
     else validationClassCounts.hold += 1;
@@ -228,10 +222,10 @@ function evaluateHorizon(bars, regimes, horizon, options) {
   const modelLoss = logLoss(modelPairs);
   const rollingPriorLoss = logLoss(rollingPriorPairs);
   const uniformLoss = logLoss(uniformPairs);
-  const classCoverageComplete = CLASS_NAMES.every(
+  const trainingClassCounts = getClassCounts(trainingAll);
+  const validationClassCoverageComplete = CLASS_NAMES.every(
     (name) => validationClassCounts[name] >= MIN_SETTLED_OUTCOMES_PER_CLASS,
   );
-  const trainingClassCounts = getClassCounts(trainingAll);
 
   let validationStatus = "insufficient_validation";
   if (currentRegime === "insufficient_history" || !currentHasClassSupport ||
@@ -242,7 +236,7 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     validationStatus = "insufficient_training_class_history";
   } else if (modelPairs.length < options.minValidationPredictions) {
     validationStatus = "insufficient_validation";
-  } else if (!classCoverageComplete) {
+  } else if (!validationClassCoverageComplete) {
     validationStatus = "insufficient_class_coverage";
   } else if (modelBrier !== null && rollingPriorBrier !== null && uniformBrier !== null &&
       modelLoss !== null && rollingPriorLoss !== null && uniformLoss !== null &&
@@ -255,8 +249,84 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     validationStatus = "not_better_than_benchmarks";
   }
 
+  // Freeze the final-holdout training pool at the first holdout decision bar.
+  // No outcome whose origin is inside the holdout can be admitted to this pool.
+  const holdoutTrainingAll = newBucket();
+  const holdoutTrainingByRegime = new Map();
+  let holdoutTrainingMaxTargetIndex = null;
+  for (const record of orderedRecords) {
+    if (record.originIndex < holdoutStart && record.targetIndex <= holdoutStart) {
+      addTraining(holdoutTrainingAll, holdoutTrainingByRegime, record);
+      holdoutTrainingMaxTargetIndex = record.targetIndex;
+    }
+  }
+  const holdoutTrainingClassCounts = getClassCounts(holdoutTrainingAll);
+  const holdoutModelPairs = [];
+  const holdoutPriorPairs = [];
+  const holdoutUniformPairs = [];
+  const holdoutClassCounts = { up: 0, down: 0, hold: 0 };
+  let holdoutOriginsConsidered = 0;
+
+  // The holdout model and baselines remain frozen for the entire holdout. Each
+  // scored origin advances by h bars, so forward outcome windows do not overlap.
+  for (let origin = holdoutStart; origin <= holdoutEnd; origin += horizon) {
+    holdoutOriginsConsidered += 1;
+    const actual = records.get(origin);
+    const group = holdoutTrainingByRegime.get(regimes[origin]?.regime);
+    if (!actual || !hasMinimumClassCoverage(holdoutTrainingAll) ||
+        holdoutTrainingAll.count < options.minAnalogueSamples ||
+        !group || group.count < options.minAnalogueSamples ||
+        !hasMinimumClassCoverage(group)) continue;
+
+    const actualClassIndex = classIndexForReturn(actual.returnPct, costPct);
+    const actualVector = toOneHot(actualClassIndex);
+    holdoutModelPairs.push({ probabilities: normalizedProbabilities(group), actual: actualVector });
+    holdoutPriorPairs.push({ probabilities: normalizedProbabilities(holdoutTrainingAll), actual: actualVector });
+    holdoutUniformPairs.push({ probabilities: [1 / 3, 1 / 3, 1 / 3], actual: actualVector });
+    if (actualClassIndex === 0) holdoutClassCounts.up += 1;
+    else if (actualClassIndex === 1) holdoutClassCounts.down += 1;
+    else holdoutClassCounts.hold += 1;
+  }
+
+  const holdoutModelBrier = brierScore(holdoutModelPairs);
+  const holdoutPriorBrier = brierScore(holdoutPriorPairs);
+  const holdoutUniformBrier = brierScore(holdoutUniformPairs);
+  const holdoutModelLoss = logLoss(holdoutModelPairs);
+  const holdoutPriorLoss = logLoss(holdoutPriorPairs);
+  const holdoutUniformLoss = logLoss(holdoutUniformPairs);
+  const holdoutClassCoverageComplete = CLASS_NAMES.every(
+    (name) => holdoutClassCounts[name] >= MIN_SETTLED_OUTCOMES_PER_CLASS,
+  );
+
+  let holdoutStatus = "insufficient_holdout_validation";
+  if (!hasMinimumClassCoverage(holdoutTrainingAll) ||
+      holdoutTrainingAll.count < options.minAnalogueSamples) {
+    holdoutStatus = "insufficient_holdout_training_history";
+  } else if (holdoutModelPairs.length < options.minValidationPredictions) {
+    holdoutStatus = "insufficient_holdout_validation";
+  } else if (!holdoutClassCoverageComplete) {
+    holdoutStatus = "insufficient_holdout_class_coverage";
+  } else if (holdoutModelBrier !== null && holdoutPriorBrier !== null && holdoutUniformBrier !== null &&
+      holdoutModelLoss !== null && holdoutPriorLoss !== null && holdoutUniformLoss !== null &&
+      holdoutModelBrier + 1e-12 < holdoutPriorBrier &&
+      holdoutModelBrier + 1e-12 < holdoutUniformBrier &&
+      holdoutModelLoss + 1e-12 < holdoutPriorLoss &&
+      holdoutModelLoss + 1e-12 < holdoutUniformLoss) {
+    holdoutStatus = "candidate_beats_benchmarks";
+  } else {
+    holdoutStatus = "not_better_than_benchmarks";
+  }
+
+  const validationPass = validationStatus === "candidate_beats_benchmarks";
+  const holdoutPass = holdoutStatus === "candidate_beats_benchmarks";
+  const selectionBiasPass = options.declaredTrialCount !== null && options.trialInventoryComplete;
+  let decisionEligibilityStatus = "blocked_validation";
+  if (validationPass && !holdoutPass) decisionEligibilityStatus = "blocked_final_holdout";
+  if (validationPass && holdoutPass && !selectionBiasPass) decisionEligibilityStatus = "blocked_incomplete_trial_inventory";
+  if (validationPass && holdoutPass && selectionBiasPass) decisionEligibilityStatus = "eligible_research_candidate";
+
   let stance = "ABSTAIN";
-  if (validationStatus === "candidate_beats_benchmarks" && currentSummary) {
+  if (decisionEligibilityStatus === "eligible_research_candidate" && currentSummary) {
     if (currentSummary.probabilityUpPct / 100 >= options.directionThreshold && currentSummary.meanNetReturnPct > 0) stance = "BUY";
     else if (currentSummary.probabilityDownPct / 100 >= options.directionThreshold && currentSummary.meanGrossReturnPct < -costPct) stance = "SELL";
     else stance = "HOLD";
@@ -270,6 +340,14 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     ? (bestBaselineBrier - modelBrier) / bestBaselineBrier * 100 : null;
   const modelLogLossImprovementPct = modelLoss !== null && bestBaselineLoss > 0
     ? (bestBaselineLoss - modelLoss) / bestBaselineLoss * 100 : null;
+  const bestHoldoutBaselineBrier = holdoutPriorBrier === null || holdoutUniformBrier === null
+    ? null : Math.min(holdoutPriorBrier, holdoutUniformBrier);
+  const bestHoldoutBaselineLoss = holdoutPriorLoss === null || holdoutUniformLoss === null
+    ? null : Math.min(holdoutPriorLoss, holdoutUniformLoss);
+  const holdoutBrierImprovementPct = holdoutModelBrier !== null && bestHoldoutBaselineBrier > 0
+    ? (bestHoldoutBaselineBrier - holdoutModelBrier) / bestHoldoutBaselineBrier * 100 : null;
+  const holdoutLogLossImprovementPct = holdoutModelLoss !== null && bestHoldoutBaselineLoss > 0
+    ? (bestHoldoutBaselineLoss - holdoutModelLoss) / bestHoldoutBaselineLoss * 100 : null;
 
   return {
     horizonBars: horizon,
@@ -277,6 +355,8 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     currentRegime,
     stance,
     validationStatus,
+    holdoutStatus,
+    decisionEligibilityStatus,
     sampleCount: currentSummary?.sampleCount ?? 0,
     currentClassCounts,
     probabilityUpPct: currentSummary?.probabilityUpPct ?? null,
@@ -295,8 +375,10 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     minimumSettledOutcomesPerClass: MIN_SETTLED_OUTCOMES_PER_CLASS,
     validationClassCounts,
     trainingClassCounts,
+    validationStartIndex: validationStart,
+    validationEndIndex: validationEnd,
     validationStart: validationStart < bars.length ? bars[validationStart].timestamp : null,
-    validationEnd: validationEnd >= validationStart ? bars[validationEnd].timestamp : null,
+    validationEnd: validationEnd >= validationStart && validationEnd < bars.length ? bars[validationEnd].timestamp : null,
     modelBrierScore: modelBrier,
     baseRateBrierScore: rollingPriorBrier,
     rollingPriorBrierScore: rollingPriorBrier,
@@ -307,6 +389,26 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     brierImprovementPct: modelBrierImprovementPct,
     logLossImprovementPct: modelLogLossImprovementPct,
     classCalibrationDiagnostics: classCalibrationDiagnostics(modelPairs),
+    holdoutStartIndex: holdoutStart,
+    holdoutEndIndex: holdoutEnd,
+    holdoutStart: holdoutStart < bars.length ? bars[holdoutStart].timestamp : null,
+    holdoutEnd: holdoutEnd >= holdoutStart && holdoutEnd < bars.length ? bars[holdoutEnd].timestamp : null,
+    holdoutStrideBars: horizon,
+    holdoutNonOverlapping: true,
+    holdoutTrainingMaxTargetIndex,
+    holdoutTrainingClassCounts,
+    holdoutPredictionCount: holdoutModelPairs.length,
+    holdoutOriginsConsidered,
+    holdoutClassCounts,
+    holdoutModelBrierScore: holdoutModelBrier,
+    holdoutRollingPriorBrierScore: holdoutPriorBrier,
+    holdoutUniformBrierScore: holdoutUniformBrier,
+    holdoutModelLogLossScore: holdoutModelLoss,
+    holdoutRollingPriorLogLossScore: holdoutPriorLoss,
+    holdoutUniformLogLossScore: holdoutUniformLoss,
+    holdoutBrierImprovementPct,
+    holdoutLogLossImprovementPct,
+    holdoutClassCalibrationDiagnostics: classCalibrationDiagnostics(holdoutModelPairs),
   };
 }
 
