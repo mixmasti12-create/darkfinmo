@@ -1,10 +1,14 @@
 import { classifyMarketRegimes } from "./trading-engine.js";
 
-export const MULTI_HORIZON_MODEL_VERSION = "regime-analogue-research-v1";
+export const MULTI_HORIZON_MODEL_VERSION = "regime-analogue-research-v2";
+export const MIN_SETTLED_OUTCOMES_PER_CLASS = 20;
 export const MULTI_HORIZON_LIMITS = Object.freeze({
   minBars: 80, maxBars: 100_000, maxHorizons: 5, maxHorizonBars: 252,
   maxAnalogueSamples: 10_000, maxValidationPredictions: 10_000,
 });
+const CLASS_NAMES = Object.freeze(["up", "down", "hold"]);
+const CLASS_COUNT = 3;
+const MIN_CLASS_SUPPORTED_SAMPLES = MIN_SETTLED_OUTCOMES_PER_CLASS * CLASS_COUNT;
 
 function fail(message) { throw new Error(message); }
 function wholeNumber(value, field, min, max) {
@@ -37,12 +41,29 @@ function validateBars(input, asOfIndex) {
   return bars;
 }
 function newBucket() { return { count: 0, up: 0, down: 0, flat: 0, returns: [] }; }
+function classIndexForReturn(returnPct, costPct) {
+  if (returnPct > costPct) return 0;
+  if (returnPct < -costPct) return 1;
+  return 2;
+}
 function add(bucket, record, costPct) {
   bucket.count += 1;
   bucket.returns.push(record.returnPct);
-  if (record.returnPct > costPct) bucket.up += 1;
-  else if (record.returnPct < -costPct) bucket.down += 1;
+  const classIndex = classIndexForReturn(record.returnPct, costPct);
+  if (classIndex === 0) bucket.up += 1;
+  else if (classIndex === 1) bucket.down += 1;
   else bucket.flat += 1;
+}
+function getClassCounts(bucket) {
+  return {
+    up: bucket?.up ?? 0,
+    down: bucket?.down ?? 0,
+    hold: bucket?.flat ?? 0,
+  };
+}
+function hasMinimumClassCoverage(bucket) {
+  const counts = getClassCounts(bucket);
+  return CLASS_NAMES.every((name) => counts[name] >= MIN_SETTLED_OUTCOMES_PER_CLASS);
 }
 function quantile(sorted, fraction) {
   if (!sorted.length) return null;
@@ -67,6 +88,9 @@ function summarize(bucket, costPct) {
     percentile95NetReturnPct: quantile(sorted, 0.95) - costPct,
   };
 }
+function toOneHot(classIndex) {
+  return [0, 1, 2].map((index) => index === classIndex ? 1 : 0);
+}
 function brierScore(pairs) {
   if (!pairs.length) return null;
   return pairs.reduce((sum, pair) => {
@@ -74,8 +98,38 @@ function brierScore(pairs) {
       (classSum, probability, index) => classSum + (probability - pair.actual[index]) ** 2,
       0,
     );
-    return sum + classLoss / 3;
+    return sum + classLoss / CLASS_COUNT;
   }, 0) / pairs.length;
+}
+function logLoss(pairs) {
+  if (!pairs.length) return null;
+  const epsilon = 1e-12;
+  return pairs.reduce((sum, pair) => {
+    const actualIndex = pair.actual.findIndex((value) => value === 1);
+    return sum - Math.log(Math.max(epsilon, Math.min(1, pair.probabilities[actualIndex])));
+  }, 0) / pairs.length;
+}
+function classCalibrationDiagnostics(pairs) {
+  if (!pairs.length) return CLASS_NAMES.map((className) => ({
+    className, sampleCount: 0, meanPredictedProbabilityPct: null,
+    observedFrequencyPct: null, absoluteGapPct: null,
+  }));
+  return CLASS_NAMES.map((className, classIndex) => {
+    const meanProbability = pairs.reduce((sum, pair) => sum + pair.probabilities[classIndex], 0) / pairs.length;
+    const observedCount = pairs.reduce((sum, pair) => sum + pair.actual[classIndex], 0);
+    const observedFrequency = observedCount / pairs.length;
+    return {
+      className,
+      sampleCount: observedCount,
+      meanPredictedProbabilityPct: meanProbability * 100,
+      observedFrequencyPct: observedFrequency * 100,
+      absoluteGapPct: Math.abs(meanProbability - observedFrequency) * 100,
+    };
+  });
+}
+function normalizedProbabilities(bucket) {
+  if (!bucket?.count) return null;
+  return [bucket.up, bucket.down, bucket.flat].map((count) => count / bucket.count);
 }
 
 function evaluateHorizon(bars, regimes, horizon, options) {
@@ -84,22 +138,35 @@ function evaluateHorizon(bars, regimes, horizon, options) {
   for (let origin = 70; origin + horizon < bars.length; origin += 1) {
     const regime = regimes[origin]?.regime;
     if (!regime || regime === "insufficient_history") continue;
+    const returnPct = (bars[origin + horizon].close / bars[origin].close - 1) * 100;
     records.set(origin, {
       originIndex: origin,
       targetIndex: origin + horizon,
       regime,
-      returnPct: (bars[origin + horizon].close / bars[origin].close - 1) * 100,
+      returnPct,
     });
   }
+  const orderedRecords = [...records.values()];
 
   const currentIndex = bars.length - 1;
   const currentRegime = regimes[currentIndex]?.regime ?? "insufficient_history";
   const currentBucket = newBucket();
-  for (const record of records.values()) {
-    if (record.targetIndex <= currentIndex && record.regime === currentRegime) add(currentBucket, record, costPct);
+  for (const record of orderedRecords) {
+    if (record.targetIndex <= currentIndex && record.regime === currentRegime) {
+      add(currentBucket, record, costPct);
+    }
   }
-  const currentSummary = currentRegime === "insufficient_history" ? null : summarize(currentBucket, costPct);
-  const validationStart = Math.max(70 + horizon + options.minAnalogueSamples, Math.floor(bars.length * options.validationFraction));
+  const currentClassCounts = getClassCounts(currentBucket);
+  const currentHasClassSupport = hasMinimumClassCoverage(currentBucket);
+  const currentSummary = currentRegime === "insufficient_history" || !currentHasClassSupport
+    ? null : summarize(currentBucket, costPct);
+
+  // The first validation prediction is made only after a fixed initial training history.
+  const validationStart = Math.max(
+    70 + horizon + options.minAnalogueSamples,
+    Math.floor(bars.length * options.validationFraction),
+  );
+  const validationEnd = bars.length - horizon - 1;
   const trainingAll = newBucket();
   const trainingByRegime = new Map();
   const addTraining = (record) => {
@@ -108,50 +175,99 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     add(grouped, record, costPct);
     trainingByRegime.set(record.regime, grouped);
   };
-  for (const record of records.values()) if (record.targetIndex <= validationStart) addTraining(record);
+
+  let nextMaturedRecord = 0;
+  const addMaturedThrough = (predictionOrigin) => {
+    while (nextMaturedRecord < orderedRecords.length &&
+      orderedRecords[nextMaturedRecord].targetIndex <= predictionOrigin) {
+      addTraining(orderedRecords[nextMaturedRecord]);
+      nextMaturedRecord += 1;
+    }
+  };
+  addMaturedThrough(validationStart);
 
   const modelPairs = [];
-  const basePairs = [];
-  const validationEnd = bars.length - horizon - 1;
-  for (let origin = validationStart; origin <= validationEnd; origin += 1) {
+  const rollingPriorPairs = [];
+  const uniformPairs = [];
+  const validationClassCounts = { up: 0, down: 0, hold: 0 };
+  let validationOriginsConsidered = 0;
+
+  // Step by the forecast horizon so scored forward-return windows do not overlap.
+  // At each origin, add only training labels whose target bars have already closed.
+  for (let origin = validationStart; origin <= validationEnd; origin += horizon) {
+    if (origin > validationStart) addMaturedThrough(origin);
+    validationOriginsConsidered += 1;
     const actual = records.get(origin);
     const group = trainingByRegime.get(regimes[origin]?.regime);
-    if (actual && group?.count >= options.minAnalogueSamples && trainingAll.count >= options.minAnalogueSamples) {
-      const actualClass = actual.returnPct > costPct ? [1, 0, 0]
-        : actual.returnPct < -costPct ? [0, 1, 0] : [0, 0, 1];
-      modelPairs.push({
-        probabilities: [group.up / group.count, group.down / group.count, group.flat / group.count],
-        actual: actualClass,
-      });
-      basePairs.push({
-        probabilities: [trainingAll.up / trainingAll.count, trainingAll.down / trainingAll.count, trainingAll.flat / trainingAll.count],
-        actual: actualClass,
-      });
+    if (!actual || !hasMinimumClassCoverage(trainingAll) ||
+        trainingAll.count < options.minAnalogueSamples ||
+        !group || group.count < options.minAnalogueSamples ||
+        !hasMinimumClassCoverage(group)) {
+      continue;
     }
-    // Add only after the forward label has fully elapsed at the next origin.
-    const matured = records.get(origin + 1 - horizon);
-    if (matured && matured.targetIndex === origin + 1) addTraining(matured);
+
+    const actualClassIndex = classIndexForReturn(actual.returnPct, costPct);
+    const actualVector = toOneHot(actualClassIndex);
+    const modelProbabilities = normalizedProbabilities(group);
+    const priorProbabilities = normalizedProbabilities(trainingAll);
+    const uniformProbabilities = [1 / 3, 1 / 3, 1 / 3];
+    modelPairs.push({ probabilities: modelProbabilities, actual: actualVector });
+    rollingPriorPairs.push({ probabilities: priorProbabilities, actual: actualVector });
+    uniformPairs.push({ probabilities: uniformProbabilities, actual: actualVector });
+    if (actualClassIndex === 0) validationClassCounts.up += 1;
+    else if (actualClassIndex === 1) validationClassCounts.down += 1;
+    else validationClassCounts.hold += 1;
   }
 
   const modelBrier = brierScore(modelPairs);
-  const baseBrier = brierScore(basePairs);
+  const rollingPriorBrier = brierScore(rollingPriorPairs);
+  const uniformBrier = brierScore(uniformPairs);
+  const modelLoss = logLoss(modelPairs);
+  const rollingPriorLoss = logLoss(rollingPriorPairs);
+  const uniformLoss = logLoss(uniformPairs);
+  const classCoverageComplete = CLASS_NAMES.every(
+    (name) => validationClassCounts[name] >= MIN_SETTLED_OUTCOMES_PER_CLASS,
+  );
+  const trainingClassCounts = getClassCounts(trainingAll);
+
   let validationStatus = "insufficient_validation";
-  if (currentRegime === "insufficient_history" || currentBucket.count < options.minAnalogueSamples) {
+  if (currentRegime === "insufficient_history" || !currentHasClassSupport ||
+      currentBucket.count < options.minAnalogueSamples) {
     validationStatus = "insufficient_current_regime_history";
+  } else if (!hasMinimumClassCoverage(trainingAll) ||
+      trainingAll.count < options.minAnalogueSamples) {
+    validationStatus = "insufficient_training_class_history";
   } else if (modelPairs.length < options.minValidationPredictions) {
     validationStatus = "insufficient_validation";
-  } else if (modelBrier !== null && baseBrier !== null && modelBrier + 1e-12 < baseBrier) {
-    validationStatus = "candidate_beats_base_rate";
+  } else if (!classCoverageComplete) {
+    validationStatus = "insufficient_class_coverage";
+  } else if (modelBrier !== null && rollingPriorBrier !== null && uniformBrier !== null &&
+      modelLoss !== null && rollingPriorLoss !== null && uniformLoss !== null &&
+      modelBrier + 1e-12 < rollingPriorBrier &&
+      modelBrier + 1e-12 < uniformBrier &&
+      modelLoss + 1e-12 < rollingPriorLoss &&
+      modelLoss + 1e-12 < uniformLoss) {
+    validationStatus = "candidate_beats_benchmarks";
   } else {
-    validationStatus = "not_better_than_base_rate";
+    validationStatus = "not_better_than_benchmarks";
   }
 
   let stance = "ABSTAIN";
-  if (validationStatus === "candidate_beats_base_rate" && currentSummary) {
+  if (validationStatus === "candidate_beats_benchmarks" && currentSummary) {
     if (currentSummary.probabilityUpPct / 100 >= options.directionThreshold && currentSummary.meanNetReturnPct > 0) stance = "BUY";
     else if (currentSummary.probabilityDownPct / 100 >= options.directionThreshold && currentSummary.meanGrossReturnPct < -costPct) stance = "SELL";
     else stance = "HOLD";
   }
+
+  const bestBaselineBrier = rollingPriorBrier === null || uniformBrier === null
+    ? null : Math.min(rollingPriorBrier, uniformBrier);
+  const bestBaselineLoss = rollingPriorLoss === null || uniformLoss === null
+    ? null : Math.min(rollingPriorLoss, uniformLoss);
+  const modelBrierImprovementPct = modelBrier !== null && bestBaselineBrier > 0
+    ? (bestBaselineBrier - modelBrier) / bestBaselineBrier * 100 : null;
+  const modelLogLossImprovementPct = modelLoss !== null && bestBaselineLoss > 0
+    ? (bestBaselineLoss - modelLoss) / bestBaselineLoss * 100 : null;
+
   return {
     horizonBars: horizon,
     asOf: bars[currentIndex].timestamp,
@@ -159,6 +275,7 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     stance,
     validationStatus,
     sampleCount: currentSummary?.sampleCount ?? 0,
+    currentClassCounts,
     probabilityUpPct: currentSummary?.probabilityUpPct ?? null,
     probabilityDownPct: currentSummary?.probabilityDownPct ?? null,
     probabilityFlatPct: currentSummary?.probabilityFlatPct ?? null,
@@ -169,11 +286,24 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     percentile95NetReturnPct: currentSummary?.percentile95NetReturnPct ?? null,
     transactionCostAssumptionBpsRoundTrip: options.transactionCostBps,
     validationPredictionCount: modelPairs.length,
+    validationOriginsConsidered,
+    validationStrideBars: horizon,
+    validationNonOverlapping: true,
+    minimumSettledOutcomesPerClass: MIN_SETTLED_OUTCOMES_PER_CLASS,
+    validationClassCounts,
+    trainingClassCounts,
     validationStart: validationStart < bars.length ? bars[validationStart].timestamp : null,
     validationEnd: validationEnd >= validationStart ? bars[validationEnd].timestamp : null,
     modelBrierScore: modelBrier,
-    baseRateBrierScore: baseBrier,
-    brierImprovementPct: modelBrier !== null && baseBrier > 0 ? (baseBrier - modelBrier) / baseBrier * 100 : null,
+    baseRateBrierScore: rollingPriorBrier,
+    rollingPriorBrierScore: rollingPriorBrier,
+    uniformBrierScore: uniformBrier,
+    modelLogLossScore: modelLoss,
+    rollingPriorLogLossScore: rollingPriorLoss,
+    uniformLogLossScore: uniformLoss,
+    brierImprovementPct: modelBrierImprovementPct,
+    logLossImprovementPct: modelLogLossImprovementPct,
+    classCalibrationDiagnostics: classCalibrationDiagnostics(modelPairs),
   };
 }
 
@@ -189,9 +319,17 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
   const normalizedHorizons = horizons.map((value) => wholeNumber(value, "Each horizon", 1, MULTI_HORIZON_LIMITS.maxHorizonBars));
   if (new Set(normalizedHorizons).size !== normalizedHorizons.length) fail("Forecast horizons must be unique.");
   normalizedHorizons.sort((a, b) => a - b);
+  const requestedAnalogueSamples = wholeNumber(
+    options.minAnalogueSamples ?? MIN_CLASS_SUPPORTED_SAMPLES,
+    "Minimum analogue samples", 1, MULTI_HORIZON_LIMITS.maxAnalogueSamples,
+  );
+  const requestedValidationPredictions = wholeNumber(
+    options.minValidationPredictions ?? MIN_CLASS_SUPPORTED_SAMPLES,
+    "Minimum validation predictions", 1, MULTI_HORIZON_LIMITS.maxValidationPredictions,
+  );
   const normalized = {
-    minAnalogueSamples: wholeNumber(options.minAnalogueSamples ?? 20, "Minimum analogue samples", 5, MULTI_HORIZON_LIMITS.maxAnalogueSamples),
-    minValidationPredictions: wholeNumber(options.minValidationPredictions ?? 30, "Minimum validation predictions", 5, MULTI_HORIZON_LIMITS.maxValidationPredictions),
+    minAnalogueSamples: Math.max(MIN_CLASS_SUPPORTED_SAMPLES, requestedAnalogueSamples),
+    minValidationPredictions: Math.max(MIN_CLASS_SUPPORTED_SAMPLES, requestedValidationPredictions),
     transactionCostBps: Number(options.transactionCostBps ?? 30),
     validationFraction: Number(options.validationFraction ?? 0.65),
     directionThreshold: Number(options.directionThreshold ?? 0.6),
@@ -203,12 +341,15 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
   const generatedAt = new Date().toISOString();
   const limitations = [
     "Research candidate from historical regime analogues; not a production forecast or investment recommendation.",
-    "Rolling validation uses only outcomes whose forward horizon had fully elapsed before each prediction origin.",
-    "Brier score is compared with an unconditional prior base-rate benchmark; one result does not prove stable calibration or profitability.",
+    "Validation origins are spaced by the requested horizon. Scored forward-return windows do not overlap, but serial dependence means they are not guaranteed to be statistically independent.",
+    "Every scored validation prediction uses only training outcomes whose target bar had fully closed by that prediction origin.",
+    "At least 20 settled training outcomes and 20 non-overlapping validation outcomes are required separately for UP, DOWN and HOLD; the minimum cannot be lowered by caller options.",
+    "The regime-analogue candidate must beat both uniform-probability and rolling-prior baselines on both multiclass Brier score and log loss before a directional stance is eligible.",
+    "Class-level calibration gaps are descriptive diagnostics. Proper scoring rules jointly reflect calibration, discrimination and outcome uncertainty; no score alone certifies calibration.",
     "Input OHLCV source, exchange identity, completeness, corporate actions and data-use rights are not independently verified.",
     "Horizons are imported bar counts, not calendar days; duration depends on the dataset interval.",
     "Historical analogues may fail after structural breaks, news shocks, gaps, changing costs or liquidity conditions.",
-    "Transaction costs are assumed, not observed; taxes, market impact and variable slippage are not fully modeled.",
+    "Transaction costs are assumed; taxes, market impact, variable slippage, gaps and liquidity are not fully modeled.",
     "No current quote is fetched, no raw external price feed is inferred, and no trade is placed.",
   ];
   if (bars.length < MULTI_HORIZON_LIMITS.minBars) {
@@ -222,24 +363,34 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
       horizons: normalizedHorizons.map((horizonBars) => ({
         horizonBars, asOf: bars[bars.length - 1]?.timestamp ?? null,
         currentRegime: "insufficient_history", stance: "ABSTAIN", validationStatus: "insufficient_history",
-        sampleCount: 0, probabilityUpPct: null, probabilityDownPct: null, probabilityFlatPct: null,
+        sampleCount: 0, currentClassCounts: { up: 0, down: 0, hold: 0 },
+        probabilityUpPct: null, probabilityDownPct: null, probabilityFlatPct: null,
         meanGrossReturnPct: null, meanNetReturnPct: null, medianNetReturnPct: null,
         percentile5NetReturnPct: null, percentile95NetReturnPct: null,
         transactionCostAssumptionBpsRoundTrip: normalized.transactionCostBps,
-        validationPredictionCount: 0, validationStart: null, validationEnd: null,
-        modelBrierScore: null, baseRateBrierScore: null, brierImprovementPct: null,
+        validationPredictionCount: 0, validationOriginsConsidered: 0,
+        validationStrideBars: horizonBars, validationNonOverlapping: true,
+        minimumSettledOutcomesPerClass: MIN_SETTLED_OUTCOMES_PER_CLASS,
+        validationClassCounts: { up: 0, down: 0, hold: 0 },
+        trainingClassCounts: { up: 0, down: 0, hold: 0 },
+        validationStart: null, validationEnd: null,
+        modelBrierScore: null, baseRateBrierScore: null, rollingPriorBrierScore: null,
+        uniformBrierScore: null, modelLogLossScore: null, rollingPriorLogLossScore: null,
+        uniformLogLossScore: null, brierImprovementPct: null, logLossImprovementPct: null,
+        classCalibrationDiagnostics: classCalibrationDiagnostics([]),
       })),
       limitations,
     };
   }
   const regimes = classifyMarketRegimes(bars);
   const horizonResults = normalizedHorizons.map((horizon) => evaluateHorizon(bars, regimes, horizon, normalized));
-  const hasCandidate = horizonResults.some((result) => result.validationStatus === "candidate_beats_base_rate");
+  const hasCandidate = horizonResults.some((result) => result.validationStatus === "candidate_beats_benchmarks");
   const allInsufficient = horizonResults.every((result) =>
-    ["insufficient_history", "insufficient_current_regime_history", "insufficient_validation"].includes(result.validationStatus),
+    ["insufficient_history", "insufficient_current_regime_history", "insufficient_training_class_history",
+      "insufficient_validation", "insufficient_class_coverage"].includes(result.validationStatus),
   );
   return {
-    engine: "DarkFinMo multi-horizon decision research",
+    engine: "DarkFinmo multi-horizon decision research",
     modelVersion: MULTI_HORIZON_MODEL_VERSION,
     status: allInsufficient ? "insufficient_evidence" : hasCandidate ? "research_candidate_has_benchmark_edge" : "no_benchmark_edge",
     sourceStatus: bars[bars.length - 1]?.sourceStatus ?? "unknown_unverified",
