@@ -55,6 +55,14 @@ test.before(async () => {
         rightsStatus: 'terms_permitted_derived_outputs', forecastGenerated: false
       }),
       getSummary: async (symbol) => {
+        if (String(symbol).toUpperCase() === 'RATE') {
+          const error = new Error('The provider address request interval has not elapsed.');
+          error.statusCode = 429; error.code = 'local_request_interval'; throw error;
+        }
+        if (String(symbol).toUpperCase() === 'DELAY') {
+          const error = new Error('The provider returned a bar newer than its documented delay.');
+          error.statusCode = 502; error.code = 'provider_delay_contract_violation'; throw error;
+        }
         if (String(symbol).toUpperCase() !== 'AAPL') {
           const error = new Error('The free US historical dataset does not include this ticker.');
           error.statusCode = 404; error.code = 'unsupported_symbol'; throw error;
@@ -394,6 +402,24 @@ test('free delayed US market-history route returns derived metrics, provenance a
   assert.equal('observations' in b, false);
   assert.equal('close' in b, false);
   assert.equal('volume' in b, false);
+});
+test('free market-history route returns a controlled rate-limit response', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=RATE');
+  const b = await r.json();
+  assert.equal(r.status, 429);
+  assert.equal(b.error, 'local_request_interval');
+  assert.equal(b.rawSeriesIncluded, false);
+  assert.equal(b.rawBarsReturnedToClient, false);
+  assert.equal(b.forecastGenerated, false);
+});
+test('free market-history route withholds a provider delay-contract violation', async () => {
+  const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=DELAY');
+  const b = await r.json();
+  assert.equal(r.status, 502);
+  assert.equal(b.error, 'provider_delay_contract_violation');
+  assert.equal(b.rawSeriesIncluded, false);
+  assert.equal(b.rawBarsReturnedToClient, false);
+  assert.equal(b.forecastGenerated, false);
 });
 test('free delayed market-history route rejects Indian tickers outside the US dataset', async () => {
   const r = await fetch(baseUrl + '/api/v1/market/history-summary?symbol=TCS');
