@@ -999,7 +999,7 @@ async function loadFreeHistorySummary(){
     const metrics=[
       ["Window return",result.metrics.windowReturnPct],
       ["Daily return volatility",result.metrics.dailyReturnStdDevPct],
-      ["Maximum drawdown",result.metrics.maxDrawdownPct],
+      ["Maximum closing drawdown",result.metrics.maxDrawdownPct],
       ["Window high–low range",result.metrics.windowRangePct]
     ];
     for(const [label,raw] of metrics){
