@@ -13,7 +13,6 @@ export interface MultiHorizonDecisionInputBar {
   low: number;
   close: number;
   sourceStatus?: string;
-  [key: string]: unknown;
 }
 export interface MultiHorizonDecisionOptions {
   horizons?: number[];
