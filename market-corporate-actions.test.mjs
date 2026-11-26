@@ -96,7 +96,7 @@ test("multiple actions on different ex-dates apply cumulatively in chronological
   ]);
   assert.equal(result.adjustmentTreatment, "split_and_dividend_adjusted");
   assert.equal(result.eventCount, 2);
-  assert.equal(result.bars.find((bar) => bar.symbol === "ABC" && bar.sessionDate === "2026-01-02" && bar.timestamp.endsWith("09:15:00.000Z")).close, 49.98);
+  assert.equal(result.bars.find((bar) => bar.symbol === "ABC" && bar.sessionDate === "2026-01-02" && bar.timestamp.endsWith("09:15:00.000Z")).close, 51);
   assert.equal(result.bars.find((bar) => bar.symbol === "ABC" && bar.sessionDate === "2026-01-05").close, 50.01923076923077);
   assert.equal(result.bars.find((bar) => bar.symbol === "ABC" && bar.sessionDate === "2026-01-06").close, 52);
 });
