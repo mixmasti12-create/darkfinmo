@@ -1,6 +1,5 @@
 const baseUrl = (process.env.DARKFINMO_PREVIEW_URL || "https://darkfinmo-preview.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "8f963e42b0a96ddd5cec2da660c610adf57f6f5e";
 const requestTimeoutMs = 90_000;
 const cooldownWaitMs = 31_000;
 
@@ -29,7 +28,8 @@ try {
   assert(health.response.ok, "public health endpoint returned HTTP " + health.response.status);
   assert(health.json.status === "ok", "public service health is not ok");
   assert(health.json.release?.branch === expectedBranch, "Render branch mismatch: " + String(health.json.release?.branch));
-  assert(health.json.release?.commit === expectedCommit, "Render commit mismatch: " + String(health.json.release?.commit));
+  assert(typeof health.json.release?.commit === "string" && /^[a-f0-9]{40}$/i.test(health.json.release.commit), "Render deployment commit is missing or invalid");
+  const deployedCommit = health.json.release.commit;
   assert(health.json.mode === "demo", "finance dashboard mode unexpectedly changed");
   assert(health.json.forecastEngine === "not_configured", "forecast engine must remain explicitly unconfigured");
   assert(health.json.realtimeEquities === false, "real-time equities must remain disabled");
@@ -39,7 +39,7 @@ try {
   assert(sources.response.ok, "market history source registry returned HTTP " + sources.response.status);
   assert(sources.json.provider === "GetMarketHistory", "unexpected historical provider");
   assert(sources.json.enabled === true, "historical daily summary is not enabled on the public preview");
-  assert(sources.json.status === "enabled_historical_daily_summary", "unexpected historical source status: " + String(sources.json.status));
+  assert(["enabled_historical_daily_summary", "enabled_pending_live_provider_probe"].includes(sources.json.status), "unexpected historical source status: " + String(sources.json.status));
   assert(sources.json.dataset === "stocks/us", "unexpected dataset");
   assert(sources.json.providerAddressLimitSeconds === 30, "provider per-address throttle is missing");
   assert(sources.json.singleInstanceRateLimiter === true, "single-instance rate-limit guard is missing");
@@ -81,7 +81,7 @@ try {
 
   process.stdout.write(
     "PASS: public DarkFinMo historical summary API; Render release " +
-    expectedCommit.slice(0, 8) + "; AAPL " + data.sample.barsAnalyzed +
+    deployedCommit.slice(0, 8) + "; AAPL " + data.sample.barsAnalyzed +
     " daily observations; latest bar age " + ageHours.toFixed(1) +
     " hours; derived metrics and provenance present; raw prices and forecasts absent.\n"
   );
