@@ -103,14 +103,14 @@ assert.ok(breadcrumbSource.includes('document.addEventListener("darkfinmo:page-c
 assert.ok(!match[1].includes('$("#crumbTitle").textContent'), "Legacy router does not write into React-managed breadcrumb DOM");
 assert.ok(mainSource.includes('import { GlobalSearchFields } from "./global-search";'), "Global search component is included in the React build");
 assert.ok(mainSource.includes('createRoot(searchHost)'), "React mounts into the existing global search form without replacing its submit listener");
-assert.ok(match[1].includes('$("#globalSearch").addEventListener("submit"'), "Legacy analysis handler remains wired to global search form submission");
+assert.ok(match[1].includes('$("#globalSearch").addEventListener("submit"') && searchSource.includes("stopImmediatePropagation"), "Global ticker search intercepts the legacy synthetic-analysis submit route");
 
 assert.ok(mainSource.includes('new CustomEvent("darkfinmo:navigation-mounted")'), "React navigation signals when sidebar status targets are mounted");
 assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mounted"'), "Sidebar health checks wait until React has mounted status targets");
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
 assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
-for (const phrase of ["FINANCE FEEDS OFFLINE", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
+for (const phrase of ["US DAILY · HISTORICAL", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
 for (const id of ["connectionOverallStatus", "connectionAuthStatus", "connectionPersistenceStatus"]) {
