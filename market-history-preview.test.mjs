@@ -18,9 +18,16 @@ function response(body, status = 200) {
   });
 }
 
+function createTestService(options = {}) {
+  return createMarketHistoryPreviewService({
+    testOnlyInitialCooldownMs: 0,
+    ...options
+  });
+}
+
 test("delayed history is disabled by default and makes no upstream request", async () => {
   let requests = 0;
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     now: () => NOW,
     fetchImpl: async () => { requests += 1; return response(sampleBars()); }
   });
@@ -30,11 +37,30 @@ test("delayed history is disabled by default and makes no upstream request", asy
   assert.equal(requests, 0);
 });
 
+test("cold process startup waits 30 seconds before first upstream request", async () => {
+  let clock = NOW;
+  let requests = 0;
+  const service = createMarketHistoryPreviewService({
+    enabled: true,
+    now: () => clock,
+    fetchImpl: async () => { requests += 1; return response(sampleBars()); }
+  });
+  await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "local_request_interval" && error.statusCode === 429);
+  assert.equal(requests, 0);
+  clock += 29_999;
+  await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "local_request_interval" && error.statusCode === 429);
+  assert.equal(requests, 0);
+  clock += 1;
+  const result = await service.getSummary("AAPL");
+  assert.equal(result.symbol, "AAPL");
+  assert.equal(requests, 1);
+});
+
 test("fetches the documented keyless daily US-stock sample and returns derived-only output", async () => {
   let calledUrl = "";
   let calledHeaders;
   let calledInit;
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     now: () => NOW,
     fetchImpl: async (url, init) => {
@@ -94,7 +120,7 @@ test("fetches the documented keyless daily US-stock sample and returns derived-o
 test("repeated ticker requests use a six-hour in-memory cache without losing provider retrieval time", async () => {
   let clock = NOW;
   let requests = 0;
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     now: () => clock,
     fetchImpl: async () => { requests += 1; return response(sampleBars()); }
@@ -113,7 +139,7 @@ test("repeated ticker requests use a six-hour in-memory cache without losing pro
 
 test("coalesces concurrent requests for the same ticker", async () => {
   let requests = 0;
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     now: () => NOW,
     fetchImpl: async () => {
@@ -128,7 +154,7 @@ test("coalesces concurrent requests for the same ticker", async () => {
 });
 
 test("source registry describes the free dataset, delay and derived-only terms", () => {
-  const sources = createMarketHistoryPreviewService({ enabled: true }).getSources();
+  const sources = createTestService({ enabled: true }).getSources();
   assert.equal(sources.apiKeyRequired, false);
   assert.equal(sources.dataset, "stocks/us");
   assert.equal(sources.maximumBars, 100);
@@ -150,7 +176,7 @@ test("source registry describes the free dataset, delay and derived-only terms",
 
 test("rejects malformed symbols before making a provider request", async () => {
   let requests = 0;
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     fetchImpl: async () => { requests += 1; return response(sampleBars()); }
   });
@@ -159,7 +185,7 @@ test("rejects malformed symbols before making a provider request", async () => {
 });
 
 test("returns a controlled unavailable response for symbols outside the US dataset", async () => {
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     fetchImpl: async () => response({ error: "unknown ticker" }, 404)
   });
@@ -167,7 +193,7 @@ test("returns a controlled unavailable response for symbols outside the US datas
 });
 
 test("provider throttling is returned as a controlled unavailable response", async () => {
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     fetchImpl: async () => response({ error: "rate limit" }, 429)
   });
@@ -182,7 +208,7 @@ test("accepts a valid recent daily bar and reports its actual age instead of inv
     "2026-11-25T13:00:00.000Z"
   ];
   const recent = sampleBars().map((bar, index) => ({ ...bar, timestamp: recentTimes[index] }));
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     now: () => NOW,
     fetchImpl: async () => response(recent)
@@ -199,7 +225,7 @@ test("accepts a valid recent daily bar and reports its actual age instead of inv
 
 test("marks history older than seven days as stale rather than recent", async () => {
   const stale = sampleBars().map((bar, index) => ({ ...bar, timestamp: "2026-11-" + String(1 + index).padStart(2, "0") + "T14:30:00.000Z" }));
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     now: () => NOW,
     fetchImpl: async () => response(stale)
@@ -213,7 +239,7 @@ test("marks history older than seven days as stale rather than recent", async ()
 test("enforces the provider's one-request-per-30-second address limit", async () => {
   let clock = NOW;
   let requests = 0;
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     now: () => clock,
     fetchImpl: async () => { requests += 1; return response(sampleBars().map(({ symbol, ...bar }) => bar)); }
@@ -231,7 +257,7 @@ test("enforces the provider's one-request-per-30-second address limit", async ()
 test("enforces a conservative local rolling-hour request limit independently of the 30-second spacing", async () => {
   let clock = NOW;
   let requests = 0;
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     requestsPerHour: 1,
     now: () => clock,
@@ -244,14 +270,14 @@ test("enforces a conservative local rolling-hour request limit independently of 
 });
 
 test("rejects invalid JSON and inconsistent OHLC values without returning a partial result", async () => {
-  const invalidJson = createMarketHistoryPreviewService({
+  const invalidJson = createTestService({
     enabled: true,
     fetchImpl: async () => response("{not json")
   });
   await assert.rejects(invalidJson.getSummary("AAPL"), (error) => error.code === "invalid_upstream_json");
   const malformed = sampleBars().map((bar) => ({ ...bar }));
   malformed[0].low = 150;
-  const badBars = createMarketHistoryPreviewService({
+  const badBars = createTestService({
     enabled: true,
     fetchImpl: async () => response(malformed)
   });
@@ -260,7 +286,7 @@ test("rejects invalid JSON and inconsistent OHLC values without returning a part
 
 test("NDJSON samples are normalized without returning raw bars", async () => {
   const ndjson = sampleBars().map((bar) => JSON.stringify(bar)).join("\n");
-  const service = createMarketHistoryPreviewService({
+  const service = createTestService({
     enabled: true,
     now: () => NOW,
     fetchImpl: async () => response(ndjson)
