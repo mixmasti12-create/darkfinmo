@@ -143,7 +143,7 @@ function summarize(symbol, bars, options) {
   const sourceTime = new Date(last.time).toISOString();
   const observedFrom = new Date(first.time).toISOString().slice(0, 10);
   const observedThrough = new Date(last.time).toISOString().slice(0, 10);
-  const freshnessStatus = stale ? "stale" : ageHours < 24 ? "recent" : "delayed";
+  const freshnessStatus = stale ? "stale" : ageHours < 24 ? "fresh" : "delayed";
   const provenance = createMarketRecord({
     symbol,
     assetClass: "equity",
