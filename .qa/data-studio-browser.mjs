@@ -21,7 +21,86 @@ page.on("request", (request) => {
 });
 
 try {
+  await page.route("**/api/v1/market/history-sources", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        provider: "GetMarketHistory",
+        status: "enabled_historical_daily_summary",
+        enabled: true,
+        apiKeyRequired: false,
+        dataset: "stocks/us",
+        coverage: "US exchange-listed stocks and ETFs only.",
+        interval: "1d",
+        documentation: "https://getmarkethistory.com/docs/quickstart",
+        terms: "https://getmarkethistory.com/docs/terms"
+      })
+    })
+  });
+  await page.route("**/api/v1/market/history-summary*", async (route) => {
+    const url = new URL(route.request().url());
+    assert.equal(url.searchParams.get("symbol"), "AAPL");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        provider: "GetMarketHistory",
+        symbol: "AAPL",
+        dataset: "stocks/us",
+        status: "available",
+        dataMode: "historical_daily_derived_summary",
+        interval: "1d",
+        currency: "USD",
+        retrievedAt: "2026-11-26T15:49:31.000Z",
+        checkedAt: "2026-11-26T15:49:31.000Z",
+        sample: {
+          barsAnalyzed: 100,
+          windowStart: "2026-07-01T13:30:00.000Z",
+          windowEnd: "2026-11-24T14:30:00.000Z",
+          latestBarAgeHours: 68.4,
+          freshnessStatus: "delayed"
+        },
+        metrics: {
+          windowReturnPct: 2.5,
+          dailyReturnStdDevPct: 0.23,
+          maxDrawdownPct: -1.2,
+          windowRangePct: 4.1,
+          positiveDays: 55,
+          negativeDays: 43,
+          unchangedDays: 1
+        },
+        cache: { hit: false, ageSeconds: 0, ttlSeconds: 21600 },
+        rawSeriesIncluded: false,
+        rawBarsReturnedToClient: false,
+        forecastGenerated: false,
+        decision: "abstain",
+        disclaimer: "Derived historical statistics only. No raw prices or forecasts."
+      })
+    });
+  });
+
   await page.goto(baseURL, { waitUntil: "networkidle" });
+  const navigationLabels = await page.locator("#sidebar .nav button").allTextContents();
+  assert.deepEqual(navigationLabels.map((label) => label.trim()), [
+    "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
+    "Market Research", "Trading Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
+  ], "the sidebar should contain only implemented workspaces and tools");
+
+  await page.getByRole("button", { name: "Market Research", exact: true }).click();
+  await page.locator("#page-markets").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Market Research", exact: true }).waitFor();
+  await page.getByText("Historical US daily summaries are enabled on this deployment.", { exact: true }).waitFor();
+  await page.getByLabel("Ticker symbol").fill("AAPL");
+  await page.getByRole("button", { name: "Run historical research", exact: true }).click();
+  await page.getByRole("heading", { name: "AAPL · historical summary", exact: true }).waitFor();
+  await page.getByText("68.4 hours (delayed)", { exact: true }).waitFor();
+  await page.getByText("+2.50%", { exact: true }).waitFor();
+  assert.equal(await page.getByText("No live quote", { exact: true }).count(), 0, "the workspace must not label historical data as a live quote");
+  assert.equal(await page.getByRole("link", { name: "Provider terms" }).getAttribute("href"), "https://getmarkethistory.com/docs/terms");
+  await page.getByRole("button", { name: "Open Data Studio", exact: true }).click();
+  await page.locator("#page-data-studio").waitFor({ state: "visible" });
+
   await page.getByRole("button", { name: "Data Studio" }).click();
   await page.locator("#page-data-studio").waitFor({ state: "visible" });
 
@@ -59,7 +138,7 @@ try {
   ]);
   assert.match(summaryDownload.suggestedFilename(), /sample-summary\.csv$/);
 
-  await page.getByRole("button", { name: "Portfolio Studio" }).click();
+  await page.getByRole("button", { name: "Account Watchlist" }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Private account watchlist" }).waitFor();
   assert.equal(await page.locator("#accountWatchlistMount .account-watchlist-form").count(), 1);
