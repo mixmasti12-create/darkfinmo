@@ -257,7 +257,17 @@ assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
 assert.ok(html.includes('id="historySummaryForm"') && html.includes('id="historySummaryOutput"'), "Market Explorer exposes the optional free historical summary workflow");
-assert.ok(html.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinmo same-origin backend route");
+assert.ok(html.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinMo same-origin backend route");
+assert.ok(html.includes("Free delayed daily research summary"), "Historical summary is labelled as delayed daily research, not hourly or live");
+assert.ok(html.includes("minimum source delay 48 hours"), "Historical summary UI discloses the provider minimum delay");
+assert.ok(html.includes("Daily return volatility"), "Historical summary displays daily-derived statistics");
+assert.ok(html.includes("raw candles"), "Historical summary discloses that raw prices are withheld");
+const historyPreviewSource = await readFile(new URL("./market-history-preview.mjs", import.meta.url), "utf8");
+assert.ok(historyPreviewSource.includes("/api/v1/bars/stocks/us/"), "Free historical route uses the documented US daily-bar endpoint");
+assert.ok(historyPreviewSource.includes("MIN_SOURCE_DELAY_HOURS = 48"), "Historical adapter enforces the 48-hour minimum delay");
+assert.ok(historyPreviewSource.includes("terms_permitted_derived_outputs"), "Historical adapter records the documented derived-output licence status");
+assert.ok(historyPreviewSource.includes("rawBarsReturnedToClient: false"), "Historical adapter never returns raw provider bars");
+assert.ok(historyPreviewSource.includes("provider_delay_contract_violation"), "Historical adapter fails closed if the source returns data newer than its terms permit");
 assert.ok(html.includes("rawSeriesIncluded") && html.includes("forecastGenerated"), "Historical summary verifies the no-raw-series and no-forecast contract");
 assert.ok(marketHistorySource.includes("DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED") && marketHistorySource.includes("disabled_by_deployment_config"), "Free historical provider requires explicit deployment opt-in");
 assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
