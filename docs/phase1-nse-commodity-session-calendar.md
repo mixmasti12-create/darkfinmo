@@ -1,7 +1,7 @@
 # Phase 1 — NSE Commodity Derivatives session calendar (2026)
 
 **Implementation slice:** 2026-11-26  
-**Status:** implemented on feature branch; merge and preview deployment are pending.  
+**Status:** merged into GitHub `main` by [PR #46](https://github.com/mixmasti12-create/darkfinmo/pull/46) and deployed to the Render preview in `dep-dc42j5bl550s7380jnd0` on 2026-11-26 12:45:14 UTC. GitHub main CI passed; Render's build ran 298 tests with 0 failures and the deployment completed successfully.  
 **Segment ID:** `nse-commodity-derivatives`  
 **Coverage:** NSE Commodity Derivatives annual holiday schedule for 2026, plus the published 15 January 2026 morning-session amendment.
 
