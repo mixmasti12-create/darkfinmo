@@ -7,6 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "benchmark_private"))
 
+import run_sweep
 from run_sweep import (
     append_checkpoint,
     build_cases,
@@ -67,3 +68,32 @@ def test_summary_is_rewritten_after_each_checkpoint(tmp_path):
     assert second_summary["attempt_count"] == 2
     assert saved["completed_runs"] == 1
     assert saved["failed_attempt_count"] == 1
+
+
+def test_main_runs_in_chunks_and_resumes_without_repeating_completed_slices(tmp_path, monkeypatch):
+    calls = []
+
+    def fake_run_one(case, output_dir, timeout_seconds=120):
+        key = case_key(case)
+        calls.append(key)
+        return {"key": key, "status": "complete", "task": case["task"], "seed": case["seed"]}
+
+    monkeypatch.setattr(run_sweep, "run_one", fake_run_one)
+    common = [
+        "run_sweep.py", "--tasks", "1B", "--seeds", "17", "42",
+        "--noises", "0.05", "--chunk-size", "1", "--output-dir", str(tmp_path),
+    ]
+    monkeypatch.setattr(sys, "argv", common)
+    run_sweep.main()
+    first = json.loads((tmp_path / "sweep_summary.json").read_text(encoding="utf-8"))
+    assert first["completed_runs"] == 1 and first["remaining_runs"] == 1
+    assert len(calls) == 1
+
+    monkeypatch.setattr(sys, "argv", common + ["--resume"])
+    run_sweep.main()
+    second = json.loads((tmp_path / "sweep_summary.json").read_text(encoding="utf-8"))
+    assert second["completed_runs"] == 2 and second["remaining_runs"] == 0
+    assert len(calls) == 2 and len(set(calls)) == 2
+
+    run_sweep.main()
+    assert len(calls) == 2
