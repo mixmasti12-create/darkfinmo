@@ -42,26 +42,29 @@ def to_sympy(node: ASTNode) -> sp.Expr:
     return {"add": lambda: a[0] + a[1], "sub": lambda: a[0] - a[1], "mul": lambda: a[0] * a[1], "div": lambda: a[0] / a[1], "sin": lambda: sp.sin(a[0]), "cos": lambda: sp.cos(a[0]), "exp": lambda: sp.exp(a[0]), "pow2": lambda: a[0] ** 2}[node.op]()
 
 
-def canonical(node: ASTNode) -> str:
-    """Return an AST-structure key that preserves the restricted evaluator semantics.
+def _validate_canonicalization_ops(node: ASTNode) -> None:
+    """Keep operators with evaluator-specific semantics out of SymPy archive keys."""
+    if node.op in {"div", "exp"}:
+        raise ValueError(
+            f"{node.op} requires evaluator-aware canonicalization before archive insertion"
+        )
+    allowed = {"add", "sub", "mul", "sin", "cos", "pow2", "var", "const"}
+    if node.op not in allowed:
+        raise ValueError(f"Unsupported operation for canonicalization: {node.op}")
+    for child in node.children:
+        _validate_canonicalization_ops(child)
 
-    Algebraic simplification is unsafe for archive identity: x/x simplifies to 1
-    symbolically, while this evaluator returns NaN at x=0. Structural keys also
-    retain protected-division and clipped-exponential operations.
+
+def canonical(node: ASTNode) -> str:
+    """Canonicalize only the active grammar supported by the archive's semantics.
+
+    Protected division and clipped exponential are deliberately rejected: SymPy's
+    ordinary algebra does not model the evaluator's zero-denominator threshold or
+    exponential input clipping. Add either operator only after evaluator-aware
+    canonicalization has been designed and tested.
     """
-    if node.op == "var":
-        return "x"
-    if node.op == "const":
-        return repr(float(node.value))
-    children = [canonical(child) for child in node.children]
-    if node.op in {"add", "sub", "mul", "div"}:
-        symbols = {"add": "+", "sub": "-", "mul": "*", "div": "/"}
-        return f"({children[0]}{symbols[node.op]}{children[1]})"
-    if node.op == "pow2":
-        return f"({children[0]}**2)"
-    if node.op in {"sin", "cos", "exp"}:
-        return f"{node.op}({children[0]})"
-    raise ValueError(f"Unsupported operation for canonical key: {node.op}")
+    _validate_canonicalization_ops(node)
+    return str(sp.simplify(to_sympy(node)))
 
 
 def constants(node: ASTNode) -> list[float]:

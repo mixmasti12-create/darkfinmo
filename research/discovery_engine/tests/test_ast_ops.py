@@ -12,20 +12,21 @@ def test_typed_ast_evaluates_and_canonicalizes():
     assert node_count(tree) == 5
 
 
-def test_canonical_key_preserves_protected_evaluator_structure():
+def test_archive_canonicalization_rejects_evaluator_specific_operators():
     x = ASTNode("var", "x")
     quotient = ASTNode("div", children=(x, x))
-    constant_one = ASTNode("const", 1.0)
+    clipped_exp = ASTNode("exp", children=(x,))
 
-    # Symbolic simplification would turn x/x into 1, but evaluation differs at zero.
-    assert canonical(quotient) != canonical(constant_one)
+    # x/x has a protected zero-denominator behavior that SymPy simplification erases.
     assert np.isnan(evaluate(quotient, np.array([0.0]))[0])
-    assert evaluate(constant_one, np.array([0.0]))[0] == 1.0
+    with pytest.raises(ValueError, match="evaluator-aware canonicalization"):
+        canonical(quotient)
+    with pytest.raises(ValueError, match="evaluator-aware canonicalization"):
+        canonical(clipped_exp)
 
-    # Preserve operation order rather than applying commutative rewrites.
-    left = ASTNode("add", children=(x, constant_one))
-    right = ASTNode("add", children=(constant_one, x))
-    assert canonical(left) != canonical(right)
+    # The current active grammar remains canonicalizable.
+    assert canonical(x) == "x"
+    assert "sin" in canonical(ASTNode("sin", children=(x,)))
 
 
 def test_constant_polishing_reduces_training_error():
