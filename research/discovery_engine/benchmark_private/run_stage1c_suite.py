@@ -26,13 +26,13 @@ from stage1c_config import (
     NOISE_TRACKS,
     PROTOCOL_ID,
     QUERY_BUDGET,
-    TARGETS,
+    TARGET_IDS,
     TRAIN_DOMAIN,
 )
 
 
 def run_target(target_id: str, seed: int, noise: float, output: Path, budget: int) -> dict:
-    if target_id not in TARGETS:
+    if target_id not in TARGET_IDS:
         raise ValueError(f"Unknown registered target: {target_id}")
     if noise not in NOISE_TRACKS:
         raise ValueError(f"Noise must be one of the pre-registered tracks: {NOISE_TRACKS}")
@@ -75,7 +75,6 @@ def run_target(target_id: str, seed: int, noise: float, output: Path, budget: in
     report["benchmark"] = {
         "protocol_id": PROTOCOL_ID,
         "target_id": target_id,
-        "family": TARGETS[target_id]["family"],
         "noise_sigma": noise,
         "training_domain": list(TRAIN_DOMAIN),
         "initial_observations": INITIAL_OBSERVATIONS,
@@ -96,7 +95,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Run one pre-registered Stage 1C out-of-grammar active trajectory"
     )
-    parser.add_argument("--target", choices=tuple(TARGETS), required=True)
+    parser.add_argument("--target", choices=TARGET_IDS, required=True)
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--noise", type=float, choices=NOISE_TRACKS, required=True)
     parser.add_argument("--budget", type=int, default=QUERY_BUDGET)
