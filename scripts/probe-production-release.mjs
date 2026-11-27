@@ -100,6 +100,15 @@ assert.equal(intelligenceStatus.value.apiKeyRequired, false, "The core search wo
 assert.equal(intelligenceStatus.value.rawCandleHistory, "not_connected");
 assert.equal(intelligenceStatus.value.validatedForecasts, "not_generated");
 assert.equal(intelligenceStatus.value.liveQuotes, "not_connected");
+const companyFundamentalsStatus = intelligenceStatus.value.companyFundamentals;
+assert.equal(companyFundamentalsStatus?.provider, "SEC EDGAR CompanyFacts");
+assert.equal(companyFundamentalsStatus?.apiKeyRequired, false);
+assert.ok(Array.isArray(companyFundamentalsStatus?.coveredExchanges));
+assert.equal(typeof companyFundamentalsStatus?.enabled, "boolean");
+assert.equal(typeof companyFundamentalsStatus?.userAgentContactConfigured, "boolean");
+if (!companyFundamentalsStatus.userAgentContactConfigured) {
+  assert.equal(companyFundamentalsStatus.enabled, false, "SEC access must stay disabled without its contact identity.");
+}
 
 const stockResearch = await json("/api/v1/intelligence/search?q=AAPL");
 assert.equal(stockResearch.response.status, 200, "AAPL Stock Intelligence query must return a report.");
@@ -117,6 +126,18 @@ assert.equal(stockResearch.value.scenarios?.status, "not_generated");
 assert.equal(stockResearch.value.investmentPlan?.status, "not_generated");
 assert.equal(stockResearch.value.forecast?.status, "abstain");
 assert.equal(stockResearch.value.forecast?.generated, false);
+assert.equal(typeof stockResearch.value.fundamentals?.status, "string");
+assert.equal(typeof stockResearch.value.fundamentals?.message, "string");
+if (!companyFundamentalsStatus.userAgentContactConfigured) {
+  assert.equal(stockResearch.value.fundamentals.status, "configuration_required");
+  assert.equal(stockResearch.value.fundamentals.data, null, "Missing SEC contact must fail closed without inferred fundamentals.");
+}
+if (stockResearch.value.fundamentals.status === "available") {
+  assert.equal(stockResearch.value.fundamentals.data?.source?.name, "SEC EDGAR CompanyFacts");
+  assert.equal(stockResearch.value.fundamentals.data?.company?.ticker, "AAPL");
+  assert.ok(Array.isArray(stockResearch.value.fundamentals.data?.annualPeriods));
+  assert.ok(stockResearch.value.fundamentals.data.annualPeriods.length > 0);
+}
 
 const moneyTopic = await json("/api/v1/intelligence/search?q=RBI%20repo%20rate");
 assert.equal(moneyTopic.response.status, 200, "General financial-topic search must return a report.");
@@ -176,5 +197,7 @@ process.stdout.write(
   "PASS: DarkFinMo production " + expectedCommit.slice(0, 8) +
   "; homepage and " + assets.size + " built assets returned HTTP 200; " +
   "release identity, isolated Neon Auth/Data API bundle, instrument and exchange metadata verified; " +
-  "live data, historical provider, forecasts and broker execution remain disabled. No user data was written.\n"
+  "live quotes, validated forecasts and broker execution remain disabled; SEC fundamentals " +
+  (companyFundamentalsStatus.enabled ? "provider is configured" : "provider is gated pending its contact identity") +
+  ". No user data was written.\n"
 );
