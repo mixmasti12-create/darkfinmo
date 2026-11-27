@@ -1,0 +1,271 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from evaluate_stage1c_suite import summarize_track
+from run_sweep import (
+    append_checkpoint,
+    atomic_write_json,
+    read_checkpoint,
+    sha256_file,
+    verified_completed_keys,
+)
+from stage1c_registry import (
+    EXPANSION_SEEDS,
+    INITIAL_SEEDS,
+    NOISE_TRACKS,
+    PROTOCOL_ID,
+    TARGETS,
+)
+
+
+def build_cases(seeds: tuple[int, ...]) -> list[dict]:
+    return [
+        {"target_id": target_id, "seed": seed, "noise": float(noise)}
+        for target_id in TARGETS
+        for noise in NOISE_TRACKS
+        for seed in seeds
+    ]
+
+
+def case_key(case: dict) -> str:
+    return (
+        f"{case['target_id']}|seed={int(case['seed'])}|"
+        f"noise={float(case['noise']):.2f}"
+    )
+
+
+def run_one(case: dict, output_dir: Path, timeout_seconds: int) -> dict:
+    runs_dir = output_dir / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"{case['target_id'].lower()}_seed{case['seed']}_noise{case['noise']:.2f}"
+    artifact = runs_dir / f"{stem}.json"
+    evaluation = runs_dir / f"{stem}_evaluation.json"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join([
+        str(ROOT / "src"), str(ROOT / "benchmark_private"),
+        env.get("PYTHONPATH", ""),
+    ]).rstrip(os.pathsep)
+    command = [
+        sys.executable, str(ROOT / "benchmark_private" / "run_stage1c_suite.py"),
+        "--target", case["target_id"], "--seed", str(case["seed"]),
+        "--noise", str(case["noise"]), "--output", str(artifact),
+    ]
+    subprocess.run(command, cwd=ROOT, env=env, check=True, capture_output=True,
+                   text=True, timeout=timeout_seconds)
+    score = [
+        sys.executable, str(ROOT / "benchmark_private" / "evaluate_stage1c_suite.py"),
+        str(artifact), "--output", str(evaluation),
+    ]
+    subprocess.run(score, cwd=ROOT, env=env, check=True, capture_output=True,
+                   text=True, timeout=timeout_seconds)
+    report = json.loads(evaluation.read_text(encoding="utf-8"))
+    return {
+        "key": case_key(case),
+        "status": "complete",
+        "target_id": case["target_id"],
+        "seed": int(case["seed"]),
+        "noise_sigma": float(case["noise"]),
+        "artifact": str(artifact.relative_to(output_dir)),
+        "evaluation": str(evaluation.relative_to(output_dir)),
+        "artifact_sha256": sha256_file(artifact, sync=True),
+        "evaluation_sha256": sha256_file(evaluation, sync=True),
+        "active_ood_mse": report["active_ood"]["mse"],
+        "random_ood_mse": report["random_ood"]["mse"],
+        "paired_outcome": report["paired_result"]["outcome"],
+        "strict_prediction_evaluation_count_match": report["acquisition_compute"]["strict_prediction_evaluation_count_match"],
+    }
+
+
+def _verified_rows(records: list[dict], output_dir: Path) -> tuple[dict[str, dict], list[dict]]:
+    keys, failures = verified_completed_keys(records, output_dir)
+    return (
+        {str(row["key"]): row for row in records
+         if row.get("status") == "complete" and row.get("key") in keys},
+        failures,
+    )
+
+
+def _track_evaluations(target_id: str, noise: float, cases: list[dict],
+                       verified: dict[str, dict], output_dir: Path) -> list[dict]:
+    selected = []
+    for case in cases:
+        if case["target_id"] != target_id or float(case["noise"]) != float(noise):
+            continue
+        record = verified.get(case_key(case))
+        if record is None:
+            raise ValueError("Cannot summarize a track with an incomplete or unverified slice")
+        selected.append(json.loads((output_dir / record["evaluation"]).read_text(encoding="utf-8")))
+    selected.sort(key=lambda row: int(row["seed"]))
+    return selected
+
+
+def _expansion_decision(initial_cases: list[dict], verified: dict[str, dict],
+                        output_dir: Path) -> dict:
+    track_decisions = {}
+    expansion_cases = []
+    for target_id in TARGETS:
+        for noise in NOISE_TRACKS:
+            rows = _track_evaluations(target_id, noise, initial_cases, verified, output_dir)
+            summary = summarize_track(rows)
+            key = f"{target_id}|noise={noise:.2f}"
+            track_decisions[key] = summary
+            for seed in summary["expansion_seeds"]:
+                expansion_cases.append({
+                    "target_id": target_id, "seed": int(seed), "noise": float(noise),
+                })
+    return {
+        "protocol_id": PROTOCOL_ID,
+        "initial_seed_count": len(INITIAL_SEEDS),
+        "track_decisions": track_decisions,
+        "expansion_cases": expansion_cases,
+        "rule": "Expand only the individual target/noise tracks whose 30-seed paired-bootstrap 95% CI includes zero.",
+    }
+
+
+def _final_track_summaries(initial_cases: list[dict], expansion_cases: list[dict],
+                           verified: dict[str, dict], output_dir: Path) -> dict:
+    summaries = {}
+    all_cases = initial_cases + expansion_cases
+    for target_id in TARGETS:
+        for noise in NOISE_TRACKS:
+            rows = _track_evaluations(target_id, noise, all_cases, verified, output_dir)
+            key = f"{target_id}|noise={noise:.2f}"
+            summaries[key] = summarize_track(rows)
+    return summaries
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Resumable, hash-verified Stage 1C out-of-grammar sweep"
+    )
+    parser.add_argument("--chunk-size", type=int, default=1)
+    parser.add_argument("--timeout-seconds", type=int, default=300)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args()
+    if args.chunk_size < 1 or args.timeout_seconds < 1:
+        parser.error("chunk-size and timeout-seconds must be positive")
+
+    output_dir = args.output_dir.resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = output_dir / "sweep_manifest.json"
+    checkpoint_path = output_dir / "checkpoint.jsonl"
+    config = {
+        "protocol_id": PROTOCOL_ID,
+        "targets": list(TARGETS),
+        "noise_tracks": list(NOISE_TRACKS),
+        "initial_seeds": list(INITIAL_SEEDS),
+        "expansion_seeds": list(EXPANSION_SEEDS),
+        "query_budget": 23,
+        "candidate_grid_points": 1201,
+        "candidate_pool_size": 96,
+    }
+    if args.resume:
+        if not manifest_path.exists():
+            parser.error("Cannot resume: Stage 1C manifest is missing")
+        existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if existing.get("config") != config:
+            parser.error("Saved Stage 1C manifest does not match the registered protocol")
+    else:
+        if manifest_path.exists() or checkpoint_path.exists():
+            parser.error("Sweep output already exists; use --resume")
+        atomic_write_json(manifest_path, {
+            "schema_version": "1.0.0",
+            "protocol_id": PROTOCOL_ID,
+            "config": config,
+        })
+
+    records = read_checkpoint(checkpoint_path)
+    verified, integrity_failures = _verified_rows(records, output_dir)
+    initial_cases = build_cases(INITIAL_SEEDS)
+    initial_keys = {case_key(case) for case in initial_cases}
+    initial_complete = initial_keys.issubset(verified)
+    decision_path = output_dir / "stage1c_expansion_decision.json"
+    expansion_cases: list[dict] = []
+    if initial_complete:
+        if decision_path.exists():
+            decision = json.loads(decision_path.read_text(encoding="utf-8"))
+            if decision.get("protocol_id") != PROTOCOL_ID:
+                parser.error("Expansion decision belongs to another protocol")
+        else:
+            decision = _expansion_decision(initial_cases, verified, output_dir)
+            atomic_write_json(decision_path, decision)
+        expansion_cases = decision["expansion_cases"]
+
+    all_cases = initial_cases + expansion_cases
+    pending = [case for case in all_cases if case_key(case) not in verified]
+    chunk = pending[:args.chunk_size]
+    for case in chunk:
+        key = case_key(case)
+        attempt = 1 + sum(1 for row in records if row.get("key") == key)
+        try:
+            row = run_one(case, output_dir, args.timeout_seconds)
+            row["attempt"] = attempt
+        except Exception as exc:
+            row = {
+                "key": key, "status": "failed", "attempt": attempt,
+                "target_id": case["target_id"], "seed": case["seed"],
+                "noise_sigma": case["noise"],
+                "error_type": type(exc).__name__, "error": str(exc)[:1200],
+            }
+        append_checkpoint(checkpoint_path, row)
+        records.append(row)
+        verified, integrity_failures = _verified_rows(records, output_dir)
+
+    initial_complete = initial_keys.issubset(verified)
+    if initial_complete and not decision_path.exists():
+        decision = _expansion_decision(initial_cases, verified, output_dir)
+        atomic_write_json(decision_path, decision)
+        expansion_cases = decision["expansion_cases"]
+        all_cases = initial_cases + expansion_cases
+    elif decision_path.exists():
+        decision = json.loads(decision_path.read_text(encoding="utf-8"))
+        expansion_cases = decision["expansion_cases"]
+        all_cases = initial_cases + expansion_cases
+    else:
+        decision = None
+
+    verified, integrity_failures = _verified_rows(records, output_dir)
+    remaining = [case for case in all_cases if case_key(case) not in verified]
+    summary = {
+        "protocol_id": PROTOCOL_ID,
+        "expected_initial_runs": len(initial_cases),
+        "expected_expansion_runs": len(expansion_cases),
+        "expected_total_runs": len(all_cases),
+        "verified_completed_runs": len(verified),
+        "remaining_runs": len(remaining),
+        "failed_attempts": sum(row.get("status") == "failed" for row in records),
+        "integrity_failures": integrity_failures,
+        "expansion_decision_recorded": decision is not None,
+        "expansion_decision": decision,
+        "track_summaries": (
+            _final_track_summaries(initial_cases, expansion_cases, verified, output_dir)
+            if not remaining else None
+        ),
+        "note": (
+            "A result is reused only when its solver artifact and frozen evaluator report exist "
+            "and match their checkpoint SHA-256 digests. Expansion is decided independently per "
+            "target/noise track after all initial 30-seed slices are verified."
+        ),
+    }
+    atomic_write_json(output_dir / "sweep_summary.json", summary)
+    print(json.dumps({
+        "attempted_this_chunk": len(chunk),
+        "verified_completed_runs": summary["verified_completed_runs"],
+        "remaining_runs": summary["remaining_runs"],
+        "expansion_decision_recorded": summary["expansion_decision_recorded"],
+        "summary": str(output_dir / "sweep_summary.json"),
+    }))
+
+
+if __name__ == "__main__":
+    main()
