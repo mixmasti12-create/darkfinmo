@@ -89,7 +89,7 @@ try {
   // Backdrop tap also closes the drawer and restores focus.
   await menu.click();
   await backdrop.waitFor({ state: "visible" });
-  await backdrop.click({ position: { x: 24, y: 24 } });
+  await backdrop.click({ position: { x: 365, y: 420 } });
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "menuBtn");
 
