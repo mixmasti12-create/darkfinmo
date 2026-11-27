@@ -48,15 +48,16 @@ The source response is schema-checked, but not independently cross-checked again
 
 ## Deployment gate
 
-The adapter is disabled by default in `.env.example` and must remain disabled in Render until:
+The adapter is disabled by default in `.env.example`. The public Render preview currently has an explicit deployment override with `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=true`; this override applies only to `darkfinmo-preview`, not to new or other environments. The feature remains a historical US daily research summary, not a live feed or forecast.
 
-1. the provider probe in `.github/workflows/probe-delayed-market-history.yml` passes against the actual no-key endpoint;
-2. the current provider Terms and intended public derived-output use are reviewed;
-3. an operator deliberately enables `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=true`.
+The provider's no-key endpoint and derived-output terms were reviewed in the implementation work. The public preview release workflow [run 45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396) passed on 2026-11-27 against the actual Render deployment. It verified the exact release identity and public homepage/assets, then fetched the AAPL summary and confirmed:
+- finite derived return, volatility, drawdown and range metrics;
+- source bar timestamp, provider retrieval time and actual latest-bar age;
+- `terms_permitted_derived_outputs` provenance and `sourceVerified=false`;
+- no raw OHLCV, exact close prices, volume, forecast or buy/sell decision in the response;
+- the provider address cooldown and single-instance rate-limit metadata.
 
-The workflow runs automatically on a qualifying push to GitHub `main`, and can also be run manually. It checks endpoint reachability, response shape, RFC 3339 bar timestamps, OHLC consistency, duplicate timestamps, future data and whether the latest sample is older than the seven-day stale threshold. It prints only sample count and actual age; it never prints raw prices.
-
-A successful probe does **not** automatically change Render environment variables and does not authorize forecasts or model training.
+The successful probe does **not** authorize forecasts, model training, live quotes, redistribution of raw data or any use on NSE/BSE. New deployments must keep the environment default false until their own terms, provider and public-response review is complete.
 
 ## Coverage boundaries
 
@@ -67,7 +68,14 @@ A successful probe does **not** automatically change Render environment variable
 
 ## Remaining work
 
-1. Merge the implementation only after GitHub CI passes.
-2. Review the automatic live-provider probe result. Keep the Render flag disabled if it fails.
-3. If the probe passes, decide separately whether to enable the historical-summary UI on the preview service.
+1. Keep the successful derived-summary feature enabled only on the existing preview while monitoring actual provider age, errors and the 30-second per-IP cooldown.
+2. Keep `.env.example` false and require a separate explicit terms/configuration review before enabling any other environment.
+3. Do not interpret a valid historical summary as a live quote, forecast, training dataset authorization or permission to redistribute raw data.
 4. Keep validated forecasting, autonomous model promotion, live market feeds and broker execution as separate later phases.
+
+
+## Verified preview override — 2026-11-27
+
+The live preview's deployment flag is true, despite the global `.env.example` default remaining false. This was verified by the public API in hosted workflow [45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396). The workflow fetched AAPL's current summary and passed all derived-only response, provenance, timestamp and freshness assertions. It printed no raw prices and made no user/database writes. No Render environment variable was changed during that verification; the preview override pre-existed.
+
+Do not copy the preview's enabled flag into production, another preview or a multi-instance service without a separate provider-terms and rate-limit review. The limiter is process-local and the provider permits only one keyless request per egress IP every 30 seconds.
