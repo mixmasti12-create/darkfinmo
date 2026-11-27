@@ -52,7 +52,7 @@ The `main` commit's full CI passed: [run 46002855676](https://github.com/mixmast
 ## Next engineering work
 
 1. Secure a permitted five-year OHLCV source for each intended market, with source event time, retrieval time, exchange identity, currency, split/dividend adjustment and clear display/training rights.
-2. Configure a monitored SEC contact email in Render's `DARKFINMO_SEC_USER_AGENT` setting and confirm the public capability probe reports the provider enabled; then extend fundamental coverage to Indian issuer filings through official company/exchange sources where permitted.
+2. Configure a monitored SEC contact email in Render's `DARKFINMO_SEC_USER_AGENT` setting and confirm the public capability probe reports the provider enabled. The Indian NSE/BSE issuer-filing import preview is now available; see [Issuer filing import v1](issuer-filing-import-v1.md) for its limitations and verification boundary.
 3. Run the existing chronological quant research engine directly from a verified data source, preserving separate model/evaluation/holdout windows.
 4. Generate bull/base/bear conditional scenarios only after the data-quality and model-evaluation gates pass.
 5. Link the resulting evidence-backed scenarios to the investment risk planner. A personalised commercial recommendation requires jurisdictional/legal review.
@@ -68,7 +68,7 @@ When a resolved NSE or BSE equity has no automated fundamentals adapter, Stock I
 
 This path requires no API key and does not scrape exchange pages or bypass access controls. It returns navigation links and instructions only: it does **not** download, parse or import filing values. Users must verify issuer identity, reporting period, original/revised status, audit status, and standalone/consolidated basis in the source document. No unverified values flow into scenarios, forecasts or investment plans.
 
-The next implementation step is a user-controlled import of issuer-provided XBRL/CSV documents with currency, period, units, consolidated/standalone basis and filing URL preserved as provenance. Imported facts must pass schema and reconciliation checks before any model can consume them.
+Stock Intelligence now provides a browser-local issuer-filing import preview for resolved NSE/BSE equities. It preserves source and filing metadata, XBRL contexts, units, taxonomy tags and a SHA-256 fingerprint; imported values remain unmapped, user-supplied and ineligible for forecasts. It is not a verified fundamentals feed. See [Issuer filing import v1](issuer-filing-import-v1.md).
 
 ## Research workspace homepage and search fallback
 
@@ -82,3 +82,16 @@ The homepage labels live quotes, validated forecasts and broker execution as una
 
 The public entry page is now the Overview/Research Workspace page, not the imported-data workspace. It states the current capability boundaries and links to Stock Intelligence, Research Desk, Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence. The sidebar exposes Overview as its first navigation item; Data Studio remains available as a separate workspace.
 
+
+
+## User-controlled NSE/BSE issuer-filing import v1
+
+The Stock Intelligence report for a resolved NSE/BSE equity now provides a browser-local filing importer. It accepts an XBRL instance XML file or the documented DarkFinMo normalized facts CSV template. It does not download filings, call a market-data API, upload the source document, or save extracted values to an account.
+
+The importer preserves the issuer symbol/name and exchange reference, declared currency, filing URL, filing date, reporting-period end, original/revised status, audit status, standalone/consolidated basis, original filename, byte length and SHA-256 fingerprint where Web Crypto is available. XBRL contexts, periods, units, dimensions, raw taxonomy tags, reported numeric values and decimals metadata remain visible in the exported JSON.
+
+Validation is intentionally conservative. The parser rejects XML DTD/custom entities, over-deep or oversized documents, unknown contexts/units, non-numeric values, malformed periods, conflicting duplicate facts, unsupported CSV columns, invalid currencies and missing user review. Comparative periods, multiple currencies and unknown audit/basis metadata produce review warnings. Tags are not automatically mapped into financial metrics and no facts are forecast eligible.
+
+This version supports XBRL instance XML and a DarkFinMo normalized facts CSV only. Inline XBRL HTML, ZIP filing packages, PDF extraction and arbitrary exchange-export CSV formats are explicitly unsupported; use the official portal to select the XBRL instance attachment or manually transform figures into the documented template while preserving the original filing link. The importer is a review/export path, not verified fundamentals ingestion, and it does not establish listing identity, filing authenticity, audit status, data-use rights or accounting comparability.
+
+The importer currently creates a downloadable review bundle only. Persistent private filing storage, taxonomy mappings, cross-period reconciliation and model ingestion are separate future tasks and must not be enabled until they receive their own provenance and evaluation tests.

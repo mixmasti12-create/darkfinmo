@@ -1,0 +1,31 @@
+.ifi-shell{display:grid;gap:13px;min-width:0}
+.ifi-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px}
+.ifi-heading h3{font-size:15px;margin:5px 0}
+.ifi-heading p{font-size:11px;color:var(--muted);margin:0}
+.ifi-disclosure{padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-size:11px;line-height:1.55;color:var(--muted)}
+.ifi-form{display:grid;gap:11px}
+.ifi-form label{display:grid;gap:6px;font-size:11px;color:var(--muted);min-width:0}
+.ifi-form input,.ifi-form select{width:100%;min-width:0;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:10px}
+.ifi-file input{font-size:11px}
+.ifi-file small{font-size:10px;color:var(--muted)}
+.ifi-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.ifi-confirm{display:flex!important;align-items:flex-start;gap:8px!important;line-height:1.5}
+.ifi-confirm input{width:16px;height:16px;flex:0 0 auto;margin:1px 0 0;accent-color:var(--mint)}
+.ifi-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ifi-actions button{font-size:11px}
+.ifi-status{margin:0;font-size:11px;color:var(--muted);line-height:1.5}
+.ifi-results{display:grid;gap:10px;min-width:0}
+.ifi-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.ifi-summary>div{display:grid;gap:5px;padding:10px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;min-width:0}
+.ifi-summary span{font-size:10px;color:var(--muted)}
+.ifi-summary strong{font-size:12px;overflow-wrap:anywhere}
+.ifi-warning{margin:0;padding:9px 11px;border-left:2px solid var(--amber);background:#2c281e;color:#e4cd9d;border-radius:0 8px 8px 0;font-size:11px;line-height:1.5}
+.ifi-facts-table{min-width:720px}
+.ifi-facts-table td strong,.ifi-facts-table td small{display:block}
+.ifi-facts-table td small{margin-top:3px;font-size:10px;color:var(--muted)}
+.ifi-facts-table .right{text-align:right}
+.ifi-source-links{display:flex;flex-wrap:wrap;gap:10px 16px;font-size:11px}
+@media(max-width:760px){.ifi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ifi-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.ifi-heading{flex-direction:column}.ifi-grid{grid-template-columns:1fr}.ifi-actions{display:grid;grid-template-columns:1fr}.ifi-actions button{width:100%}}
+
+.ifi-help{display:block;font-size:10px;color:var(--muted);line-height:1.45}

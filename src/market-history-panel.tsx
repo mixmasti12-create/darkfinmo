@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import "./market-history-panel.css";
+import { IssuerFilingImporter } from "./issuer-filing-importer";
 import {
   parseInstrumentReferenceFile,
   SUPPORTED_REFERENCE_EXCHANGES,
@@ -515,6 +516,19 @@ export function MarketHistoryPanel() {
                 {report.officialFilings.evidenceNote} No statement values have been imported, so this panel does not feed the forecast or investment-plan engine.
               </p>
             </section>
+          ) : null}
+
+          {report.officialFilings && report.resolution.instrument ? (
+            <IssuerFilingImporter
+              key={report.resolution.instrument.instrumentId ?? report.resolution.instrument.symbol + "-" + report.resolution.instrument.exchangeId}
+              instrument={{
+                symbol: report.resolution.instrument.symbol,
+                name: report.resolution.instrument.name,
+                exchangeId: report.resolution.instrument.exchangeId as "nse-equity" | "bse-equity",
+                exchange: report.resolution.instrument.exchange ?? report.officialFilings.exchange,
+                currency: report.resolution.instrument.currency ?? null,
+              }}
+            />
           ) : null}
 
           {secFundamentals && secFundamentals.annualPeriods.length > 0 ? (

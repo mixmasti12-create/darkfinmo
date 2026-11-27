@@ -114,6 +114,7 @@ const report = {
 };
 
 
+
 const indiaReport = {
   ...report,
   query: "TCS",
@@ -245,11 +246,53 @@ try {
   assert.match(await googleSearch.getAttribute("href"), /google\.com\/search\?q=TCS/);
   const braveSearch = page.getByRole("link", { name: "Brave Search", exact: true });
   assert.match(await braveSearch.getAttribute("href"), /search\.brave\.com\/search\?q=TCS/);
+
+  const importer = page.locator(".ifi-shell");
+  await importer.waitFor();
+  assert.match(await importer.innerText(), /Import issuer filing facts/);
+  assert.match(await importer.innerText(), /browser-local review/);
+  await importer.locator('input[type="file"]').setInputFiles({
+    name: "tcs-mini-instance.xml",
+    mimeType: "application/xml",
+    buffer: Buffer.from(`<?xml version="1.0"?>
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:in-ci="https://example.test/taxonomy" xmlns:iso4217="http://www.xbrl.org/2003/iso4217">
+  <xbrli:context id="duration"><xbrli:entity><xbrli:identifier scheme="https://example.test/CIN">L12345MH2000PLC123456</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:startDate>2026-07-01</xbrli:startDate><xbrli:endDate>2026-09-30</xbrli:endDate></xbrli:period></xbrli:context>
+  <xbrli:context id="instant"><xbrli:entity><xbrli:identifier scheme="https://example.test/CIN">L12345MH2000PLC123456</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2026-09-30</xbrli:instant></xbrli:period></xbrli:context>
+  <xbrli:unit id="INR"><xbrli:measure>iso4217:INR</xbrli:measure></xbrli:unit>
+  <in-ci:RevenueFromOperations contextRef="duration" unitRef="INR" decimals="-3">1234567</in-ci:RevenueFromOperations>
+  <in-ci:Assets contextRef="instant" unitRef="INR" decimals="-3">9876543</in-ci:Assets>
+</xbrli:xbrl>`)
+  });
+  await importer.getByLabel("Filing source URL (exchange or issuer document)").fill("https://www.nseindia.com/companies-listing/corporate-integrated-filing");
+  await importer.getByLabel("Filing date").fill("2026-11-14");
+  await importer.getByLabel("Reporting period end").fill("2026-09-30");
+  await importer.getByLabel("Declared currency").fill("INR");
+  await importer.locator('.ifi-grid label:has-text("Audit status") select').selectOption("unaudited");
+  await importer.getByLabel("Statement basis").selectOption("consolidated");
+  await importer.getByRole("checkbox").check();
+  await importer.getByRole("button", { name: "Validate filing locally" }).click();
+  await importer.getByText(/2 numeric fact\(s\) parsed locally/).waitFor();
+  assert.equal(await importer.locator(".ifi-facts-table tbody tr").count(), 2);
+  assert.match(await importer.locator(".ifi-facts-table").innerText(), /RevenueFromOperations/);
+  assert.match(await importer.innerText(), /raw tag not mapped/);
+  assert.equal(await importer.getByRole("button", { name: "Export reviewed JSON" }).count(), 1);
+  await importer.getByLabel("Declared currency").fill("USD");
+  assert.equal(await importer.getByRole("checkbox").isChecked(), false, "editing filing metadata must clear the user review confirmation");
+  assert.equal(await importer.getByRole("button", { name: "Export reviewed JSON" }).count(), 0, "an edited filing must not retain a stale export");
+  await importer.getByLabel("Declared currency").fill("INR");
+  await importer.getByRole("checkbox").check();
+  await importer.getByRole("button", { name: "Validate filing locally" }).click();
+  await importer.getByText(/2 numeric fact\(s\) parsed locally/).waitFor();
+  const exportWait = page.waitForEvent("download");
+  await importer.getByRole("button", { name: "Export reviewed JSON" }).click();
+  const exportFile = await exportWait;
+  assert.equal(exportFile.suggestedFilename(), "darkfinmo-tcs-issuer-filing-facts.json");
+
   const finalBodyOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   assert.equal(finalBodyOverflow, false, "the official filing guide should remain within the mobile viewport");
   assert.deepEqual(pageErrors, [], "the Stock Intelligence page should not throw browser errors");
 
-  console.log("PASS: Stock Intelligence SEC fundamentals, official NSE filing fallback and 390px responsive layouts.");
+  console.log("PASS: Stock Intelligence SEC fundamentals, official NSE filing fallback, local XBRL import/export and mobile layout.");
 } finally {
   await context.close();
   await browser.close();
