@@ -95,6 +95,15 @@ In prototype 0.2 at noise σ=0.05, seeds 1, 17, 42 and 99 selected boundary 2.0 
 
 The discontinuous target is 0 for x ≤ 2 and 1 for x > 2. It is deliberately outside the smooth Stage 1A grammar and the continuous Stage 1C model class. The frozen check uses 80 points split across [-5, -3.1] and [3.1, 5], after the solver exits.
 
+Reproduce the explicit Stage 1C boundary miss:
+
+```bash
+PYTHONPATH=src python -m darkfinmo_discovery.runner --task 1C-step --seed 17 --budget 40 --noise 0.05 --output artifacts/step_probe.json
+PYTHONPATH=src python benchmark_private/evaluate_frozen.py artifacts/step_probe.json --task 1C-step
+PYTHONPATH=src pytest -q tests/test_step_generalization.py
+```
+
+
 - **Stage 1A:** with 40 noisy observations (seed 17, σ=0.05), the best retained smooth-expression hypothesis scores **0.12285 OOD MSE**. It partially approximates the target but does not recover the step.
 - **Stage 1B:** the archive-backed committee starts with eight observations entirely to the left of the threshold, then spends 15 active queries. The selected three hypotheses are near-constant fits; their best frozen step MSE is **0.49337**. High disagreement is not useful when the candidate archive does not represent the target structure.
 - **Stage 1C:** the continuous-kink detector estimates boundary **2.61538**, an error of **0.61538** against the **0.12** tolerance. BIC still favors its piecewise model by **11.08**; frozen holdout MSE is **0.49609** versus **2.07776** for the global cubic. The fit improves prediction relative to the cubic, but its boundary estimate fails.
