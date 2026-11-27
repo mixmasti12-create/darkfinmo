@@ -137,7 +137,7 @@ assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mou
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
 assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
-for (const phrase of ["LOCAL RESEARCH · MARKET DATA LIMITED", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
+for (const phrase of ["LOCAL RESEARCH · MARKET DATA LIMITED", "not connected to live markets", "No real orders or connected broker account", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
 for (const id of ["connectionOverallStatus", "connectionAuthStatus", "connectionPersistenceStatus"]) {
@@ -271,7 +271,7 @@ assert.ok(html.includes("Publication date: not provided by search source"), "Mis
 assert.ok(html.includes('id="researchEngineLinks"'), "Direct public search engine links are rendered");
 assert.ok(!html.includes('id="page-paper"') && !html.includes('id="paperForm"'), "Simulated paper trading page and order ticket are removed");
 assert.ok(html.includes('id="forecastRows"'), "Outcome-evaluation journal remains available");
-assert.ok((html.match(/class="tablewrap" tabindex="0" role="region" aria-label=/g)||[]).length >= 2, "Remaining scrollable research tables have keyboard focus and accessible region names");
+assert.ok((html.match(/class="tablewrap" tabindex="0" role="region" aria-label=/g)||[]).length >= 1, "Remaining scrollable forecast journal table has keyboard focus and an accessible region name");
 assert.ok(html.includes('id="researchEngineLinks" role="navigation" aria-label="Direct search engine links"'), "Search-engine links expose a named navigation landmark");
 assert.ok(html.includes('id="optionalMetasearch"'), "Community metasearch is opt-in rather than the default");
 assert.ok(html.includes('id="researchEvidenceForm"') && html.includes('id="researchEvidenceList"'), "Local source-note capture and listing exist");
