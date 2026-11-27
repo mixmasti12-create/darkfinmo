@@ -8,7 +8,8 @@ import sys
 
 
 def truth(task: str, x: float) -> float:
-    if task in {"1A", "1B"}: return 2.5 * math.sin(1.5 * x) + 0.4 * x * x
+    if task == "1A": return 2.5 * math.sin(1.5 * x) + 0.4 * x * x
+    if task == "1B": return math.sin(x)
     if task == "1C": return x * x if x <= 2.0 else 4.0 + 3.0 * (x - 2.0)
     raise ValueError(f"Unknown task: {task}")
 
