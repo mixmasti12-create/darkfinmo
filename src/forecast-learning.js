@@ -272,7 +272,6 @@ export function reconcileShadowForecasts(records, bars, identity, options = {}) 
 
 const ROLLING_PRIOR_WINDOW = 50;
 const CALIBRATION_BIN_COUNT = 10;
-const MIN_CALIBRATION_PROBABILITY = EPSILON;
 
 /**
  * The rolling-prior cohort deliberately excludes modelVersion. It represents
@@ -310,18 +309,18 @@ function rollingPriorProbabilities(record, cohort) {
       continue;
     }
 
-    if (!byOrigin.has(candidate.asOf)) byOrigin.set(candidate.asOf, new Set());
-    byOrigin.get(candidate.asOf).add(candidate.outcome.actualClass);
+    if (!byOrigin.has(candidateAsOf)) byOrigin.set(candidateAsOf, new Set());
+    byOrigin.get(candidateAsOf).add(candidate.outcome.actualClass);
   }
 
   // Different model versions may have forecast the same candle. Count that
   // realised market observation once; discard conflicting labels for an
   // identical origin rather than allowing duplicates to bias the baseline.
   const priorClasses = [];
-  for (const [asOf, classes] of byOrigin.entries()) {
-    if (classes.size === 1) priorClasses.push({ asOf, actualClass: [...classes][0] });
+  for (const [asOfTime, classes] of byOrigin.entries()) {
+    if (classes.size === 1) priorClasses.push({ asOfTime, actualClass: [...classes][0] });
   }
-  priorClasses.sort((left, right) => Date.parse(left.asOf) - Date.parse(right.asOf));
+  priorClasses.sort((left, right) => left.asOfTime - right.asOfTime);
   const recent = priorClasses.slice(-ROLLING_PRIOR_WINDOW);
   const counts = { up: 0, down: 0, hold: 0 };
   for (const item of recent) counts[item.actualClass] += 1;
