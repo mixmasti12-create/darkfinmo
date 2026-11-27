@@ -71,21 +71,21 @@ The real Neon browser workflow `.github/workflows/real-neon-account-e2e.yml` now
 
 The two disposable `example.test` accounts created by the passing run were deleted from the isolated preview branch. A read-only cleanup query confirmed zero orphaned workspace records, profiles, watchlist items, paper accounts or paper orders. Earlier failed runs were also cleaned up; no real user accounts were used or altered.
 
-## Historical US market-summary adapter (implemented, deployment-disabled)
+## Historical US market-summary adapter (enabled on preview only)
 
 A no-key adapter is implemented in `market-history-preview.mjs` for the provider's `stocks/us` daily-bars dataset. It uses the documented `/api/v1/bars/stocks/us/{ticker}/1d?format=json` endpoint. The provider's US stock guide describes exchange-listed stocks and ETFs on the consolidated tape, excludes OTC, and says normal sessions are published at least 48 hours after the session. The Terms of Service effective 2026-11-23 also state that no service-level/latency guarantee is offered and data can be late, gapped, revised or wrong. DarkFinMo therefore shows the exact latest bar-open timestamp and age per response rather than hard-coding a minimum age or claiming live data.
 
 The keyless API license allows internal research and the distribution of derived works that cannot be used to reconstruct raw bars in bulk; raw-data redistribution is prohibited. DarkFinMo keeps OHLCV rows server-side and returns only percentage-derived statistics, counts and timestamps. It explicitly marks source data as not independently cross-checked, and provider bars are raw/as-traded rather than split/dividend adjusted.
 
 The adapter is protected by:
-- `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false` by default;
+- `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false` remains the default in `.env.example`; the existing `darkfinmo-preview` Render service has a pre-existing `true` override, while no other environment is enabled by this task;
 - one outbound request per address every 30 seconds, plus 30 upstream requests/hour per process;
 - a 30-second cold-start cooldown and single-instance restriction while the limiter is process-local;
 - six-hour in-memory ticker cache, same-symbol request coalescing, 500 KB body cap and six-second timeout;
 - future timestamp rejection and a seven-day stale threshold;
 - raw bars, exact close prices, volume and forecast values excluded from the client response.
 
-The provider probe workflow `.github/workflows/probe-delayed-market-history.yml` runs on qualifying pushes to GitHub `main` and can be run manually. It validates the keyless response, RFC 3339 timestamps, OHLC consistency, duplicate/future bars and actual sample age without printing prices. A passing probe does not enable the Render environment flag. The preview flag remains off until the live probe and a terms review pass; the Render preview has not been switched to this route.
+The provider-source probe workflow `.github/workflows/probe-delayed-market-history.yml` checks the keyless provider contract. Separately, the public Render release probe [run 45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396) passed on 2026-11-27 against the actual preview. It confirmed the flag is enabled, fetched an AAPL daily summary, checked derived metrics and timestamp provenance, confirmed the seven-day freshness boundary, and asserted raw bars/exact closes/volume and forecast fields are absent. The hosted probe did not change Render environment variables or write user/database records. This confirms the existing preview override; it does not authorize enabling the adapter on production or another environment.
 
 See [the historical market summary adapter specification](market-history-derived-summary.md).
 
@@ -100,8 +100,8 @@ See [the historical market summary adapter specification](market-history-derived
 
 ## Next release priorities
 
-1. Complete GitHub CI for the historical summary adapter and inspect the automatic live-provider probe after merge. Keep `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false` unless both checks pass and the current provider terms are reviewed.
-2. Decide separately whether to enable the historical-summary preview on Render; do not treat a successful source probe as authorization to turn on finance forecasts.
+1. Keep the existing historical-summary flag true on `darkfinmo-preview` only; monitor actual provider age, failures, and per-egress-IP request spacing. Keep `.env.example` false for new environments.
+2. Do not enable this adapter on a future production service until its provider terms, rate limiter, service instance count and public derived-output contract are independently reviewed.
 3. Build and benchmark a real forecasting/evaluation pipeline on source-provenance data before activating any forecast UI or autonomous model promotion.
 4. Add frozen forecast records, later outcome settlement and measured learning only after the model beats chronological baselines.
 5. Only then prepare a separately reviewed production service and release cutover.
@@ -115,3 +115,8 @@ See [the historical market summary adapter specification](market-history-derived
 - Source migration `0005_paper_ledger_exchange_identity.sql` exists in GitHub `main`, but a read-only inspection found that its new exchange-specific index is absent on the active preview branch. Migration 0005 is therefore not proven applied. Do not rely on the new exact-symbol/exchange paper-sell trigger protection until the migration is reviewed, applied to the preview child, and verified.
 - The real Neon browser E2E workflow is now manual-only because it writes two synthetic accounts and user workspace records. Its release commit pin is updated to the current Render mirror snapshot, and its preflight now requires a non-missing exact Render commit.
 - This follow-up did not modify the Neon default branch, the preview database schema, any Render environment variables, or secrets.
+
+
+## Public preview derived-summary verification — 2026-11-27
+
+The hosted public release probe [45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396) passed. It observed the preview's GetMarketHistory source flag as enabled and received a valid AAPL summary. The response included derived percentage metrics, source/retrieval timestamps, actual sample age and `terms_permitted_derived_outputs` provenance; it did not contain raw bars, exact closes or volume, and explicitly abstained from forecasting. The service is still a preview and no NSE/BSE data is supplied by this adapter. No Render environment variable was changed and no database rows or user records were written during this verification.
