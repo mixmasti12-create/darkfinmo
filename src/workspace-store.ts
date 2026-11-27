@@ -48,6 +48,114 @@ function messageFrom(error: unknown, fallback: string) {
   return fallback;
 }
 
+export const PRIVATE_ACCOUNT_EXPORT_TABLES = [
+  { table: "forecast_outcomes", sortColumn: "recorded_at", tieBreakColumn: "id" },
+  { table: "forecast_snapshots", sortColumn: "created_at", tieBreakColumn: "id" },
+  { table: "paper_accounts", sortColumn: "created_at", tieBreakColumn: "id" },
+  { table: "paper_orders", sortColumn: "created_at", tieBreakColumn: "id" },
+  { table: "research_evidence", sortColumn: "captured_at", tieBreakColumn: "id" },
+  { table: "trading_alerts", sortColumn: "created_at", tieBreakColumn: "id" },
+  { table: "trading_paper_accounts", sortColumn: "created_at", tieBreakColumn: "id" },
+  { table: "trading_paper_orders", sortColumn: "filled_at", tieBreakColumn: "id" },
+  { table: "trading_research_evidence", sortColumn: "captured_at", tieBreakColumn: "id" },
+  { table: "trading_strategy_runs", sortColumn: "created_at", tieBreakColumn: "id" },
+  { table: "user_profiles", sortColumn: "created_at", tieBreakColumn: "user_id" },
+  { table: "user_watchlist_items", sortColumn: "added_at", tieBreakColumn: "id" },
+  { table: "workspace_records", sortColumn: "created_at", tieBreakColumn: "id" },
+] as const;
+
+export interface PrivateAccountDataExport {
+  format: "darkfinmo-account-data-export";
+  formatVersion: 1;
+  exportedAt: string;
+  source: "authenticated-neon-data-api";
+  recordCounts: Record<string, number>;
+  data: Record<string, Array<Record<string, unknown>>>;
+  exclusions: string[];
+  restoreNotice: string;
+}
+
+const ACCOUNT_EXPORT_PAGE_SIZE = 250;
+const ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE = 2_000;
+const ACCOUNT_EXPORT_MAX_BYTES = 20 * 1024 * 1024;
+
+/**
+ * Creates a portable, read-only export of every account-owned public table.
+ * All requests use the current signed-in session; Neon RLS remains the owner
+ * boundary. Auth credentials, Auth sessions, secrets and browser-local files
+ * are deliberately excluded. This is not a Neon database backup or restore.
+ */
+export async function exportPrivateAccountData(): Promise<PrivateAccountDataExport> {
+  const client = await authenticatedClient();
+  const data: PrivateAccountDataExport["data"] = {};
+  const recordCounts: Record<string, number> = {};
+
+  for (const definition of PRIVATE_ACCOUNT_EXPORT_TABLES) {
+    const records: Array<Record<string, unknown>> = [];
+    let offset = 0;
+
+    while (true) {
+      const response = await client.from(definition.table)
+        .select("*")
+        .order(definition.sortColumn, { ascending: true })
+        .order(definition.tieBreakColumn, { ascending: true })
+        .range(offset, offset + ACCOUNT_EXPORT_PAGE_SIZE - 1);
+
+      if (response.error) {
+        throw new Error(
+          messageFrom(response.error, "Private account data could not be exported from " + definition.table + "."),
+        );
+      }
+
+      const rows = (response.data ?? []) as Array<Record<string, unknown>>;
+      if (records.length + rows.length > ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE) {
+        throw new Error(
+          "The " + definition.table + " table exceeds the safe one-file export limit of " +
+          ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE + " records. No partial export was downloaded.",
+        );
+      }
+
+      for (const row of rows) {
+        // The authenticated owner ID is used by RLS but is not needed in a
+        // portable copy and should not be included in the downloaded file.
+        records.push(
+          Object.fromEntries(Object.entries(row).filter(([key]) => key !== "user_id")),
+        );
+      }
+
+      if (rows.length < ACCOUNT_EXPORT_PAGE_SIZE) break;
+      offset += ACCOUNT_EXPORT_PAGE_SIZE;
+    }
+
+    data[definition.table] = records;
+    recordCounts[definition.table] = records.length;
+  }
+
+  const exported: PrivateAccountDataExport = {
+    format: "darkfinmo-account-data-export",
+    formatVersion: 1,
+    exportedAt: new Date().toISOString(),
+    source: "authenticated-neon-data-api",
+    recordCounts,
+    data,
+    exclusions: [
+      "Neon Auth credentials, password hashes, verification tokens and active sessions",
+      "Render/Neon secrets, environment variables and provider credentials",
+      "Browser-local files, localStorage and unsaved in-memory analysis sessions",
+    ],
+    restoreNotice: "Portable account-data export only. It is not a Neon database backup and cannot restore authentication or be imported back into DarkFinMo yet.",
+  };
+
+  const byteLength = new TextEncoder().encode(JSON.stringify(exported)).byteLength;
+  if (byteLength > ACCOUNT_EXPORT_MAX_BYTES) {
+    throw new Error(
+      "This account export exceeds the 20 MiB safe download limit. No partial file was created.",
+    );
+  }
+
+  return exported;
+}
+
 export async function saveWorkspaceRecord<T>(
   recordType: WorkspaceRecordType,
   title: string,
