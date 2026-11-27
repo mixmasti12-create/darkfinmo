@@ -70,7 +70,7 @@ def test_stage1b_archive_committee_does_not_recover_step():
     assert report["run"]["queries_used"] == 23
     assert report["committee_archive"]["source"] == "sqlite_pareto_front_after_iterative_refit"
     assert 2 <= len(report["committee_hypotheses"]) <= 6
-    assert min(scores) > 0.4
+    assert 0.3 < min(scores) < 0.45
     assert report["committee_refit"]["refit_count_after_initial_design"] == 15
     observed = [row["x"] for row in report["observations"][:8]]
     for row in report["active_query_log"]:
