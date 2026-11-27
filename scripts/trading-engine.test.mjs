@@ -13,6 +13,7 @@ import {
   planExitLevels,
   checkPriceAlert,
   parseOhlcvCsv,
+  getInstrumentKey,
   scanMarket,
   simulateBacktest,
   simulatePaperFill,
@@ -51,6 +52,7 @@ test("OHLCV CSV import validates required columns, timezones, chronology and OHL
   const result = parseOhlcvCsv(input);
   assert.equal(result.rows, 2);
   assert.deepEqual(result.symbols, ["RELIANCE"]);
+  assert.deepEqual(result.instruments, [{ key: getInstrumentKey("RELIANCE", "NSE"), symbol: "RELIANCE", exchange: "NSE" }]);
   assert.equal(result.bars[0].sourceStatus, "user_supplied_unverified");
   assert.equal(result.bars[0].exchange, "NSE");
   assert.throws(() => parseOhlcvCsv("timestamp,open,high,low,close\n2026-01-01T09:15:00,1,2,0.5,1.5"), /explicit timezone/i);
@@ -162,6 +164,61 @@ test("risk gate blocks invalid stops, poor reward/risk and daily loss breaches",
     tradesToday: 0, maxTradesPerDay: 3, isPaper: true,
   });
   assert.equal(oversized.passed, false, "Booked loss plus proposed stop risk cannot exceed the daily cap.");
+});
+
+test("OHLCV import keeps the same ticker separate across exchanges and validates chronology per listing", () => {
+  const input = [
+    "timestamp,symbol,exchange,open,high,low,close,volume",
+    "2026-01-01T09:15:00+05:30,ABC,NSE,100,102,99,101,1000",
+    "2026-01-01T09:15:00+05:30,ABC,BSE,200,202,199,201,1000",
+    "2026-01-01T09:20:00+05:30,ABC,NSE,101,103,100,102,1100",
+    "2026-01-01T09:20:00+05:30,ABC,BSE,201,203,200,202,1100",
+  ].join("\n");
+  const result = parseOhlcvCsv(input);
+  assert.equal(result.rows, 4);
+  assert.deepEqual(result.symbols, ["ABC"]);
+  assert.deepEqual(result.instruments, [
+    { key: getInstrumentKey("ABC", "BSE"), symbol: "ABC", exchange: "BSE" },
+    { key: getInstrumentKey("ABC", "NSE"), symbol: "ABC", exchange: "NSE" },
+  ]);
+  assert.equal(result.bars[0].exchange, "NSE");
+  assert.throws(() => parseOhlcvCsv([
+    "timestamp,symbol,exchange,open,high,low,close",
+    "2026-01-02T00:00:00Z,ABC,NSE,1,2,0.5,1.5",
+    "2026-01-01T00:00:00Z,ABC,NSE,1,2,0.5,1.5",
+  ].join("\n")), /symbol and exchange/i);
+});
+
+test("scanner treats identical tickers on two exchanges as separate instruments", () => {
+  const nse = makeBars(24, { 23: { open: 100.5, close: 102, high: 102.5, low: 100 } });
+  const bse = makeBars(24, { 23: { open: 200.5, close: 202, high: 202.5, low: 200 } })
+    .map((bar) => ({ ...bar, exchange: "BSE" }));
+  const result = scanMarket([...nse, ...bse]);
+  assert.equal(result.scannedSymbols, 2);
+  assert.equal(result.hitCount, 2);
+  assert.deepEqual(result.hits.map((hit) => hit.exchange).sort(), ["BSE", "NSE"]);
+  assert.equal(new Set(result.hits.map((hit) => hit.instrumentKey)).size, 2);
+});
+
+test("paper portfolio separates the same ticker across exchanges and applies venue-specific marks", () => {
+  const nseBuy = simulatePaperFill({ side: "buy", quantity: 2, referencePrice: 10, feeBps: 0, slippageBps: 0, filledAt: "2026-01-01T00:00:00Z" });
+  const bseBuy = simulatePaperFill({ side: "buy", quantity: 3, referencePrice: 20, feeBps: 0, slippageBps: 0, filledAt: "2026-01-01T00:01:00Z" });
+  const result = calculatePaperPortfolio(1000, [
+    { ...nseBuy, symbol: "ABC", exchange: "NSE" },
+    { ...bseBuy, symbol: "ABC", exchange: "BSE" },
+  ], {
+    [getInstrumentKey("ABC", "NSE")]: 12,
+    [getInstrumentKey("ABC", "BSE")]: 18,
+  });
+  assert.equal(result.positions.length, 2);
+  const nse = result.positions.find((position) => position.exchange === "NSE");
+  const bse = result.positions.find((position) => position.exchange === "BSE");
+  assert.equal(nse.quantity, 2);
+  assert.equal(nse.marketPrice, 12);
+  assert.equal(nse.marketValue, 24);
+  assert.equal(bse.quantity, 3);
+  assert.equal(bse.marketPrice, 18);
+  assert.equal(bse.marketValue, 54);
 });
 
 test("paper fill uses explicit slippage and fees, and portfolio refuses implicit short positions", () => {
