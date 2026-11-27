@@ -119,7 +119,7 @@ test("ambiguous exact matches are returned as candidates and do not trigger inst
 
 test("suggestions-only fuzzy matches do not choose a symbol or request market data", async () => {
   const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
-  const result = await service.research("apple");
+  const result = await service.research("appl");
   assert.equal(result.resolution.status, "suggestions_only");
   assert.equal(result.resolution.instrument, null);
   assert.equal(result.marketData.status, "not_requested");
