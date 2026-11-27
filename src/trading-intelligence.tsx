@@ -249,7 +249,7 @@ export function TradingIntelligence() {
       proposedRisk: Number(maxLoss) > 0 ? Number(maxLoss) : NaN,
       tradesToday: Number(tradesToday),
       maxTradesPerDay: Number(maxTradesPerDay),
-      isPaper: true,
+      analysisOnly: true,
       dataAgeMs: lastBar ? Date.now() - lastBar.time : NaN,
     });
   }, [entry, stop, target, maxDailyLoss, maxLoss, dailyLossSoFar, tradesToday, maxTradesPerDay, lastBar]);
