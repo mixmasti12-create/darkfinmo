@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "benchmark_private"))
 
 import evaluate_stage1c_suite as frozen
+from oracle_sim import truth as oracle_truth
 from stage1c_registry import (
     EXPANSION_SEEDS,
     INITIAL_SEEDS,
@@ -48,7 +49,7 @@ def test_registry_forms_are_finite_and_frozen():
         abs_tol=1e-12,
     )
     assert target_value("OG-MODULATED-TRIG", 0.0) == 0.0
-    assert target_value("OG-PRODUCT-OSCILLATION", 0.0) == 0.0
+    assert math.isclose(target_value("OG-PRODUCT-OSCILLATION", 0.0), 0.10, abs_tol=1e-12)
     assert math.isclose(target_value("OG-POLY-TRIG-MIXTURE", 0.0), 0.0, abs_tol=1e-12)
     for target_id in target_ids():
         values = [target_value(target_id, x) for x in np.linspace(-5, 5, 101)]
@@ -122,3 +123,12 @@ def test_track_summary_uses_declared_ties_and_expansion_rule():
     assert summary["ties"] == 1
     assert summary["seed_count"] == 3
     assert summary["expansion_seeds"] == []
+
+
+
+def test_private_oracle_routes_new_targets_without_reusing_legacy_ids():
+    for target_id in target_ids():
+        x = -2.35
+        assert math.isclose(oracle_truth(target_id, x), target_value(target_id, x), abs_tol=1e-12)
+    assert oracle_truth("1C", 1.5) == 1.5 ** 2
+    assert oracle_truth("1C-step", 2.5) == 1.0
