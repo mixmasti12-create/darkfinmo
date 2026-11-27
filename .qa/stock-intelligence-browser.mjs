@@ -213,10 +213,10 @@ try {
     buffer: Buffer.from([
       "SYMBOL,NAME OF COMPANY,SERIES,ISIN NUMBER,MARKET LOT,TICK SIZE",
       "HDFCBANK,HDFC Bank Limited,EQ,INE040A01034,1,0.05",
-    ].join("\\n"), "utf8"),
+     ].join("\n"), "utf8"),
   });
   await stockPicker.getByRole("button", { name: "Use HDFCBANK" }).waitFor({ timeout: 10000 });
-  assert.match(await stockPicker.getByRole("button", { name: "Use HDFCBANK" }).locator("..").innerText(), /Local import/);
+  assert.match(await stockPicker.getByRole("button", { name: "Use HDFCBANK" }).locator("xpath=../..").innerText(), /Local import/);
   await stockPicker.getByRole("button", { name: "Use HDFCBANK" }).click();
   assert.equal(await page.locator("#si-query").inputValue(), "HDFCBANK", "selecting a local import should fill the research search");
   await page.locator("#si-query").fill("AAPL");

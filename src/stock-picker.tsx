@@ -77,7 +77,7 @@ function catalogInstrument(item: NonNullable<InstrumentPayload["items"]>[number]
     instrumentId: item.instrumentId,
     symbol: item.symbol,
     name: item.name,
-    market: item.market ?? "Unknown",
+    market: marketForExchange(item.exchange ?? "", item.market ?? "Unknown"),
     exchange: item.exchange ?? "Unknown",
     exchangeId: item.exchangeId ?? null,
     currency: item.currency ?? null,
@@ -123,8 +123,9 @@ export function StockPicker({
           throw new Error("The starter instrument catalogue returned an unsupported format.");
         }
         const value = payload as InstrumentPayload;
-        setCatalog(value.items.map(catalogInstrument).filter((item): item is Instrument => item !== null));
-        setCatalogCount(Number.isInteger(value.count) ? Number(value.count) : value.items.length);
+        const items = value.items ?? [];
+        setCatalog(items.map(catalogInstrument).filter((item): item is Instrument => item !== null));
+        setCatalogCount(Number.isInteger(value.count) ? Number(value.count) : items.length);
         setCatalogError("");
       } catch (error) {
         if (controller.signal.aborted) return;
