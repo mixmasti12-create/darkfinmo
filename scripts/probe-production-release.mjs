@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 const baseUrl = (process.env.DARKFINMO_PRODUCTION_URL || "https://darkfinmo-production.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "9a50920cf5e39662c999da3c9c3a67f40c9cba5a";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "a88c80cd77dab4ea01ce4c58b7016c8660eae8d7";
 const expectedAuthUrl = "https://ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
 const expectedDataApiUrl = "https://ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1";
 
@@ -83,7 +83,16 @@ assert.ok(jsBundle.includes("Download private account data"), "Signed-in account
 assert.ok(jsBundle.includes("darkfinmo-account-data-export"), "The account export must use the versioned DarkFinMo data format.");
 assert.ok(jsBundle.includes("not a Neon database backup"), "The account export must disclose that it is not a database backup.");
 
-const health = await json("/api/health");
+assert.ok(jsBundle.includes("not a Neon database backup"), "The account export must disclose that it is not a database backup.");
+
+const importerChunk = jsBundle.match(/market-history-panel-[A-Za-z0-9_-]+[.]js/);
+assert.ok(importerChunk, "The production client must reference the Stock Intelligence panel chunk.");
+const importerBundle = new TextDecoder().decode(await asset("/assets/" + importerChunk[0]));
+assert.ok(importerBundle.includes("Import issuer filing facts"), "The production Stock Intelligence bundle must include the issuer filing importer UI.");
+assert.ok(importerBundle.includes("Validate filing locally"), "The production bundle must include the local filing validation action.");
+assert.ok(importerBundle.includes("darkfinmo-issuer-facts-template.csv"), "The production bundle must include the normalized filing CSV template.");
+
+const health
 assert.equal(health.response.status, 200, "Production health endpoint must return HTTP 200.");
 assert.equal(health.value.service, "darkfinmo-web");
 assert.equal(health.value.status, "ok");
