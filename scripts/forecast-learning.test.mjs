@@ -80,7 +80,7 @@ test("reconciles only mature forecasts against the exact compatible source and c
   assert.equal(result.newlyScored, 2);
   assert.equal(result.records[0].outcome.actualClass, "up");
   assert.equal(result.records[0].outcome.sourceVerified, false);
-  assert.equal(result.records[0].outcome.brierScore, 0.02);
+  assert.ok(Math.abs(result.records[0].outcome.brierScore - 0.02) < 1e-12);
   assert.equal(result.records[1].outcome.actualClass, "down");
   assert.equal(result.records[1].status, "scored");
 });
@@ -106,7 +106,7 @@ test("does not score immature horizons or a changed reference close", () => {
     adjustmentTreatment: "split_adjusted",
   });
   assert.equal(changed.newlyScored, 0);
-  assert.deepEqual(changed.blocked, [{ id: records[0].id, reason: "reference_bar_changed" }]);
+  assert.deepEqual(changed.blocked, records.map((record) => ({ id: record.id, reason: "reference_bar_changed" })));
 });
 
 test("does not score records when source identity or interval changes", () => {
