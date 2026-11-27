@@ -162,7 +162,12 @@ def summarize_track(rows: list[dict]) -> dict:
         for row in rows
     ]
     deltas = [item["random_minus_active_mse"] for item in paired]
+    nmse_deltas = [
+        float(row["random_ood"]["nmse"]) - float(row["active_ood"]["nmse"])
+        for row in rows
+    ]
     ci = bootstrap_mean_ci(deltas)
+    nmse_ci = bootstrap_mean_ci(nmse_deltas, seed=BOOTSTRAP_SEED + 1)
     counts = {
         "active_wins": sum(item["outcome"] == "active_win" for item in paired),
         "random_wins": sum(item["outcome"] == "random_win" for item in paired),
@@ -175,6 +180,10 @@ def summarize_track(rows: list[dict]) -> dict:
         "mean_random_ood_mse": float(np.mean([row["random_ood"]["mse"] for row in rows])),
         "mean_random_minus_active_mse": float(np.mean(deltas)),
         "paired_improvement_bootstrap_95_ci": ci,
+        "mean_active_ood_nmse": float(np.mean([row["active_ood"]["nmse"] for row in rows])),
+        "mean_random_ood_nmse": float(np.mean([row["random_ood"]["nmse"] for row in rows])),
+        "mean_random_minus_active_nmse": float(np.mean(nmse_deltas)),
+        "paired_nmse_improvement_bootstrap_95_ci": nmse_ci,
         "expansion_required": bool(expansion_seeds(len(rows), ci)),
         "expansion_seeds": expansion_seeds(len(rows), ci),
         "tie_rule": {
