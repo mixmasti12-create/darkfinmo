@@ -64,8 +64,8 @@ export function validateStrategyTrialLedger(input) {
       if (!isRecord(entry) || !validTimestamp(entry.timestamp)) {
         fail("Trial " + trialId + " return " + (returnIndex + 1) + " needs a valid UTC timestamp.");
       }
-      const netReturnPct = Number(entry.netReturnPct);
-      if (!Number.isFinite(netReturnPct) || Math.abs(netReturnPct) > 100_000) {
+      const netReturnPct = entry.netReturnPct;
+      if (typeof netReturnPct !== "number" || !Number.isFinite(netReturnPct) || Math.abs(netReturnPct) > 100_000) {
         fail("Trial " + trialId + " contains an invalid net percentage return.");
       }
       return { timestamp: entry.timestamp, netReturnPct };
@@ -105,5 +105,70 @@ export function validateStrategyTrialLedger(input) {
       "A comparable return matrix does not establish predictive edge, statistical independence, or future profitability.",
     ],
     trials,
+  };
+}
+
+/**
+ * Validates a complete set of return matrices for the horizons currently
+ * assessed by Trading Intelligence. The same configurations must appear
+ * in every horizon, while each horizon has its own aligned return timestamps.
+ */
+export function validateStrategyTrialLedgerSet(input) {
+  if (!isRecord(input)) fail("Import a JSON object containing a strategy trial matrix set.");
+  if (input.schemaVersion !== STRATEGY_TRIAL_LEDGER_SCHEMA_VERSION) {
+    fail("Unsupported strategy trial matrix set schema version.");
+  }
+  const datasetHash = normalizedText(input.datasetHash, "Dataset SHA-256");
+  if (!/^[a-f0-9]{64}$/i.test(datasetHash)) fail("Dataset SHA-256 must be 64 hexadecimal characters.");
+  const requiredHorizons = [1, 5, 20];
+  if (!Array.isArray(input.ledgers) || input.ledgers.length !== requiredHorizons.length) {
+    fail("Provide separate comparable trial-return matrices for 1-, 5- and 20-bar horizons.");
+  }
+  const seenHorizons = new Set();
+  const ledgers = input.ledgers.map((ledger) => {
+    if (!isRecord(ledger)) fail("Each horizon ledger must be an object.");
+    const horizonBars = Number(ledger.horizonBars);
+    if (!requiredHorizons.includes(horizonBars) || seenHorizons.has(horizonBars)) {
+      fail("Provide each of the 1-, 5- and 20-bar horizon matrices exactly once.");
+    }
+    seenHorizons.add(horizonBars);
+    return validateStrategyTrialLedger({
+      schemaVersion: input.schemaVersion,
+      datasetHash,
+      horizonBars,
+      returnUnit: ledger.returnUnit,
+      trials: ledger.trials,
+    });
+  }).sort((a, b) => a.horizonBars - b.horizonBars);
+
+  const reference = ledgers[0];
+  for (const ledger of ledgers.slice(1)) {
+    if (ledger.trialCount !== reference.trialCount) {
+      fail("Every horizon must include the same strategy trial inventory.");
+    }
+    const referenceKeys = reference.trials.map((trial) => trial.trialId + "::" + trial.configFingerprint).sort();
+    const ledgerKeys = ledger.trials.map((trial) => trial.trialId + "::" + trial.configFingerprint).sort();
+    if (referenceKeys.some((key, index) => key !== ledgerKeys[index])) {
+      fail("Every horizon must include the same trial IDs and configuration fingerprints.");
+    }
+  }
+  return {
+    schemaVersion: STRATEGY_TRIAL_LEDGER_SCHEMA_VERSION,
+    status: "comparable_horizon_matrices_validated",
+    datasetHash: datasetHash.toLowerCase(),
+    trialCount: reference.trialCount,
+    horizons: ledgers,
+    horizonBars: requiredHorizons,
+    trialInventoryCompleteness: "user_attested_not_independently_verified",
+    datasetAndStrategyProvenance: "user_supplied_not_independently_verified",
+    deflatedSharpeRatio: "not_computed",
+    probabilityOfBacktestOverfitting: "not_computed",
+    limitations: [
+      "Each horizon has aligned return dates across trials; return dates need not match across different horizons.",
+      "The same configuration inventory is required at every horizon, but configuration fingerprints are user-supplied and not recomputed.",
+      "The user must attest that every attempted configuration, including discarded trials, is included; this validator cannot discover omitted experiments.",
+      "Dataset identity, costs, source permissions and reported returns are not independently authenticated.",
+      "No Deflated Sharpe Ratio or Probability of Backtest Overfitting is computed by this intake validator.",
+    ],
   };
 }
