@@ -99,7 +99,7 @@ The underlying Trading Intelligence v1 analysis engine was merged through [PR #3
 - Record the existing multi-horizon research engine's UP/DOWN/HOLD probabilities at a specific instrument, exchange, interval and candle close.
 - Keep each forecast immutable and tied to its model version, source declaration, corporate-action treatment, timestamp, reference close and horizon.
 - Reconcile only after the exact future horizon has elapsed and a later import matches the same source, interval, adjustment treatment and original reference close.
-- Score settled probabilities with multiclass Brier score and log loss; compare with a uniform baseline and keep scorecards separate by model, instrument and horizon.
+- Score settled probabilities with multiclass Brier score and log loss; compare with uniform and time-safe rolling-prior baselines, and display 10-bin per-class calibration diagnostics. Scorecards stay separate by model, instrument, source/data identity, horizon and transaction-cost assumption.
 - Export the journal as JSON; explicit Sync private account writes forecasts and scored outcomes to a private Neon table using the signed-in account's RLS identity. Raw candle rows are not uploaded.
 - Anonymous and account-specific local journals use separate browser-local storage keys; cloud records remain separate from localStorage and are hidden on sign-out.
 

@@ -1422,19 +1422,31 @@ export function TradingIntelligence() {
           {forecastScorecards.length ? (
             <div className="ti-table-wrap">
               <table className="ti-table">
-                <thead><tr><th>Instrument</th><th>Model</th><th>Horizon</th><th>Scored</th><th>Source / adjustment / dataset</th><th>Brier · model / uniform</th><th>Log loss · model / uniform</th><th>Outcome mix</th><th>Diagnostic</th></tr></thead>
+                <thead><tr><th>Instrument</th><th>Model</th><th>Horizon</th><th>Scored</th><th>Source / adjustment / dataset</th><th>Brier · model / uniform / rolling prior</th><th>Log loss · model / uniform / rolling prior</th><th>Outcome mix</th><th>Calibration / diagnostic</th></tr></thead>
                 <tbody>
                   {forecastScorecards.map((score) => (
-                    <tr key={[score.modelVersion, score.instrument, score.exchange ?? "", score.interval, score.sourceName, score.sourceReference, score.adjustmentTreatment, score.datasetFingerprint ?? "", score.horizonBars].join("|")}>
+                    <tr key={[score.modelVersion, score.instrument, score.exchange ?? "", score.interval, score.sourceName, score.sourceReference, score.adjustmentTreatment, score.datasetFingerprint ?? "", score.horizonBars, score.transactionCostAssumptionBpsRoundTrip].join("|")}>
                       <td>{score.instrument}{score.exchange ? " · " + score.exchange : ""}</td>
                       <td>{score.modelVersion}</td>
                       <td>{score.horizonBars} bars</td>
                       <td>{number(score.count, 0)}</td>
                       <td>{score.sourceName} · {score.adjustmentTreatment}{score.datasetFingerprint ? " · " + score.datasetFingerprint.slice(0, 10) : ""}</td>
-                      <td>{score.meanBrierScore.toFixed(4)} / {score.uniformBrierScore.toFixed(4)}</td>
-                      <td>{score.meanLogLossScore.toFixed(4)} / {score.uniformLogLossScore.toFixed(4)}</td>
+                      <td>{score.meanBrierScore.toFixed(4)} / {score.uniformBrierScore.toFixed(4)} / {score.rollingPriorBrierScore.toFixed(4)}</td>
+                      <td>{score.meanLogLossScore.toFixed(4)} / {score.uniformLogLossScore.toFixed(4)} / {score.rollingPriorLogLossScore.toFixed(4)}</td>
                       <td>UP {score.classCounts.up} · DOWN {score.classCounts.down} · HOLD {score.classCounts.hold}</td>
-                      <td><StatusTag tone={score.beatsUniformBaseline ? "good" : "warn"}>{score.beatsUniformBaseline ? "Below uniform loss" : "No uniform edge yet"}</StatusTag></td>
+                      <td>
+                        <StatusTag tone={score.beatsRollingPriorBaseline && score.beatsUniformBaseline ? "good" : "warn"}>
+                          {score.rollingPriorForecastsWithHistory === 0
+                            ? "No matured prior history"
+                            : score.beatsRollingPriorBaseline
+                              ? "Lower loss than rolling prior"
+                              : "No rolling-prior edge yet"}
+                        </StatusTag>
+                        <div className="ti-helper">
+                          Prior history avg {score.rollingPriorMeanHistoryCount.toFixed(1)}/{score.rollingPriorWindow}
+                          {" · "}10-bin ECE {score.calibration.expectedCalibrationError.toFixed(3)}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -1455,7 +1467,7 @@ export function TradingIntelligence() {
               </table>
             </div>
           ) : null}
-          <div className="ti-disclosure"><strong>Learning boundary:</strong> this journal measures prospective model performance; it does not itself train or change model weights. Unsynced forecasts and outcomes stay in this browser. Explicit private sync stores forecast records and score outcomes in your signed-in account using owner-scoped database policies. Every imported source remains unverified. Scores are diagnostics, not evidence of profitability or permission to promote a model. Model changes still require fresh chronological validation, holdout testing and the existing 20-per-class evidence floor.</div>
+          <div className="ti-disclosure"><strong>Learning boundary:</strong> this journal measures prospective model performance; it does not itself train or change model weights. The rolling-prior baseline uses up to 50 unique, already-matured outcomes from the same instrument, exchange, interval, source, dataset, horizon and cost assumption; outcomes settled after a forecast was recorded are excluded. Calibration uses ten probability bins per class, with ECE shown only as a descriptive diagnostic. Unsynced forecasts and outcomes stay in this browser until explicitly synced to the signed-in account. Every imported source remains unverified. Scores are not evidence of profitability or permission to promote a model. Model changes still require fresh chronological validation, holdout testing and the existing 20-per-class evidence floor.</div>
         </div>
       ) : null}
 
