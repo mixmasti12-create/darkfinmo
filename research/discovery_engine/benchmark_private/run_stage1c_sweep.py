@@ -294,6 +294,7 @@ def main() -> None:
             "remaining_registered_runs": len(pending),
             "failed_attempts": sum(row.get("status") == "failed" for row in records),
             "integrity_failures": integrity_failures,
+            "integrity_ok": not integrity_failures,
             "validation_test_sources_changed_since_manifest": validation_sources_changed,
             "validation_test_source_sha256_at_manifest": validation_hash_at_start,
             "validation_test_source_sha256_current": validation_hash_current,
@@ -305,6 +306,8 @@ def main() -> None:
         }
         atomic_write_json(output_dir / "sweep_verification.json", verification)
         print(json.dumps(verification, sort_keys=True))
+        if integrity_failures:
+            raise RuntimeError("Checkpoint verification found SHA-256 integrity failures")
         return
 
     chunk = pending[:args.chunk_size]
