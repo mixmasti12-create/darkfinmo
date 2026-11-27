@@ -1,4 +1,4 @@
-name: DarkFinmo CI
+name: DarkFinMo CI
 
 on:
   push:
@@ -36,14 +36,21 @@ jobs:
           npm --version
       - name: Syntax-check browser and CI diagnostic scripts
         run: |
-          node --check .qa/real-neon-account-browser.mjs
-          node --check scripts/publish-ci-diagnostic.mjs
+          set -o pipefail
+          node --check .qa/real-neon-account-browser.mjs 2>&1 | tee /tmp/darkfinmo-syntax.log
+          node --check scripts/publish-ci-diagnostic.mjs 2>&1 | tee -a /tmp/darkfinmo-syntax.log
       - name: Generate or verify dependency lockfile
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+        run: |
+          set -o pipefail
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund 2>&1 | tee /tmp/darkfinmo-lockfile.log
       - name: Install locked dependencies
-        run: npm ci --include=dev --no-audit --no-fund
+        run: |
+          set -o pipefail
+          npm ci --include=dev --no-audit --no-fund 2>&1 | tee /tmp/darkfinmo-install.log
       - name: Typecheck React and TypeScript
-        run: npm run typecheck
+        run: |
+          set -o pipefail
+          npm run typecheck 2>&1 | tee /tmp/darkfinmo-typecheck.log
       - name: Run existing tests and smoke checks
         run: |
           set -o pipefail
@@ -61,9 +68,21 @@ jobs:
           DIAGNOSTIC_TITLE: DarkFinMo test suite failure
         run: node scripts/publish-ci-diagnostic.mjs
       - name: Build production client
-        run: npm run build
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee /tmp/darkfinmo-build.log
       - name: Verify Node serves the built client and existing APIs
-        run: npm run test:built
+        run: |
+          set -o pipefail
+          npm run test:built 2>&1 | tee /tmp/darkfinmo-built-server.log
+      - name: Preserve failure logs for diagnosis
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: darkfinmo-ci-failure-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/darkfinmo-*.log
+          if-no-files-found: ignore
+          retention-days: 3
 
   persist-migration-lockfile:
     name: Commit initial lockfile on migration branch
