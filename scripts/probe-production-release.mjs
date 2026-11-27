@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 const baseUrl = (process.env.DARKFINMO_PRODUCTION_URL || "https://darkfinmo-production.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "e98acd27d21f5a12ae2df611ee56adad7486f513";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "9a50920cf5e39662c999da3c9c3a67f40c9cba5a";
 const expectedAuthUrl = "https://ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
 const expectedDataApiUrl = "https://ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1";
 
@@ -50,13 +50,19 @@ assert.doesNotMatch(html, /Neon Auth · preview branch|connected on this preview
 assert.match(html, /production email OTP delivery/i, "Production UI must disclose that email delivery is not yet verified.");
 assert.match(
   html,
-  /<section class=["']page active["'] id=["']page-data-studio["']/i,
-  "Data Studio must be the initial visible page."
+  /<section class=["']page active["'] id=["']page-overview["']/i,
+  "The evidence-first Research Workspace Overview must be the initial visible page."
 );
+assert.match(html, /Research before you decide\./i, "The initial page must show the real research-workspace message.");
 assert.match(
   html,
-  /<section class=["']page["'] id=["']page-overview["']/i,
-  "The illustrative Finance Overview must remain an inactive page, not the first screen."
+  /<section class=["']page["'] id=["']page-data-studio["']/i,
+  "Data Studio must remain available as a separate inactive workspace."
+);
+assert.doesNotMatch(
+  html,
+  /<section class=["']page(?: [^"']*)?["'] id=["']page-paper["']/i,
+  "The user-facing simulated Paper Trading page must remain retired."
 );
 const assets = new Set();
 for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
