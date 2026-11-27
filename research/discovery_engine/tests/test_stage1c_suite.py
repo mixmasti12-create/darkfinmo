@@ -154,6 +154,10 @@ def test_solver_runner_imports_only_public_protocol_config():
     assert "def target_value" not in config_source
     assert "description" not in config_source
     assert "family" not in config_source
+    assert "OOD_INTERVALS" not in config_source
+    assert "OOD_POINTS_PER_INTERVAL" not in config_source
+    assert "BOOTSTRAP" not in config_source
+    assert "INITIAL_SEEDS" not in config_source
     assert "stage1c_config" in runner_source
 
 
