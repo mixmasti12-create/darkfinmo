@@ -143,7 +143,7 @@ export function IssuerFilingImporter({ instrument }: { instrument: FilingInstrum
         <span className="badge amber">Not a verified feed</span>
       </div>
       <div className="ifi-disclosure" role="note">
-        Select the XBRL instance file downloaded from the official filing page, or prepare a CSV using the DarkFinMo template. The importer does not fetch the document, call an API, upload it, save it to an account or use its values in forecasts. Raw taxonomy tags remain unmapped until separately reviewed.
+        Select the XBRL instance file downloaded from the official filing page, or prepare a CSV using the DarkFinMo template. The importer does not fetch the document, call an API, upload it, save it to an account or use its values in forecasts. The source URL and all filing metadata are user-declared, not authenticated. Raw taxonomy tags remain unmapped until separately reviewed.
       </div>
       <form className="ifi-form" onSubmit={(event) => void validateFile(event)}>
         <label className="ifi-file">
@@ -152,17 +152,17 @@ export function IssuerFilingImporter({ instrument }: { instrument: FilingInstrum
           <small>{file ? file.name + " · " + (file.size / 1024).toFixed(1) + " KiB" : "Maximum 5 MiB · original source file stays in this browser"}</small>
         </label>
         <label>
-          Official filing URL
-          <input type="url" required maxLength={2048} value={sourceUrl} onChange={(event) => { setSourceUrl(event.currentTarget.value); setRecord(null); setConfirmed(false); }} placeholder="https://www.nseindia.com/…" />
+          Filing source URL (exchange or issuer document)
+          <input type="url" required maxLength={2048} value={sourceUrl} onChange={(event) => { setSourceUrl(event.currentTarget.value); setRecord(null); setConfirmed(false); }} placeholder="https://www.nseindia.com/…" />\n          <small className="ifi-help">HTTPS reference only. DarkFinMo does not verify the page or prove that it hosts the selected file.</small>
         </label>
         <div className="ifi-grid">
           <label>Filing date<input type="date" required value={filedAt} onChange={(event) => { setFiledAt(event.currentTarget.value); setRecord(null); setConfirmed(false); }} /></label>
           <label>Reporting period end<input type="date" required value={reportingPeriodEnd} onChange={(event) => { setReportingPeriodEnd(event.currentTarget.value); setRecord(null); setConfirmed(false); }} /></label>
-          <label>Declared currency<input type="text" required maxLength={3} pattern="[A-Za-z]{3}" value={currency} onChange={(event) => { setCurrency(event.currentTarget.value.toUpperCase()); setRecord(null); }} /></label>
-          <label>Original / revised<select value={revisionStatus} onChange={(event) => { setRevisionStatus(event.currentTarget.value as IssuerFilingRevisionStatus); setRecord(null); }}><option value="original">Original filing</option><option value="revised">Revised filing</option></select></label>
+          <label>Declared currency<input type="text" required maxLength={3} pattern="[A-Za-z]{3}" value={currency} onChange={(event) => { setCurrency(event.currentTarget.value.toUpperCase()); setRecord(null); setConfirmed(false); }} /></label>
+          <label>Original / revised<select value={revisionStatus} onChange={(event) => { setRevisionStatus(event.currentTarget.value as IssuerFilingRevisionStatus); setRecord(null); setConfirmed(false); }}><option value="original">Original filing</option><option value="revised">Revised filing</option></select></label>
           {revisionStatus === "revised" ? <label>Revision date<input type="date" required value={revisedAt} onChange={(event) => { setRevisedAt(event.currentTarget.value); setRecord(null); setConfirmed(false); }} /></label> : null}
-          <label>Audit status<select value={auditStatus} onChange={(event) => { setAuditStatus(event.currentTarget.value as IssuerFilingAuditStatus); setRecord(null); }}><option value="unknown">Not confirmed</option><option value="audited">Audited</option><option value="unaudited">Unaudited</option><option value="limited_review">Limited review</option></select></label>
-          <label>Statement basis<select value={statementBasis} onChange={(event) => { setStatementBasis(event.currentTarget.value as IssuerFilingStatementBasis); setRecord(null); }}><option value="unknown">Not confirmed</option><option value="standalone">Standalone</option><option value="consolidated">Consolidated</option></select></label>
+          <label>Audit status<select value={auditStatus} onChange={(event) => { setAuditStatus(event.currentTarget.value as IssuerFilingAuditStatus); setRecord(null); setConfirmed(false); }}><option value="unknown">Not confirmed</option><option value="audited">Audited</option><option value="unaudited">Unaudited</option><option value="limited_review">Limited review</option></select></label>
+          <label>Statement basis<select value={statementBasis} onChange={(event) => { setStatementBasis(event.currentTarget.value as IssuerFilingStatementBasis); setRecord(null); setConfirmed(false); }}><option value="unknown">Not confirmed</option><option value="standalone">Standalone</option><option value="consolidated">Consolidated</option></select></label>
         </div>
         <label className="ifi-confirm"><input type="checkbox" checked={confirmed} onChange={(event) => { setConfirmed(event.currentTarget.checked); setRecord(null); }} /> I checked that the issuer, exchange, reporting period, filing revision, audit status and standalone/consolidated basis match the original source.</label>
         <div className="ifi-actions">
