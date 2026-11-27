@@ -52,8 +52,8 @@ async function preflight() {
   if (expectedRenderBranch) {
     assert.equal(health.release?.branch, expectedRenderBranch, "The running deployment branch does not match the expected preview branch.");
   }
-  if (expectedRenderCommit && health.release?.commit) {
-    assert.equal(health.release.commit, expectedRenderCommit, "The running preview is not the deployment prepared for this test.");
+  if (expectedRenderCommit) {
+    assert.equal(health.release?.commit, expectedRenderCommit, "The running preview commit is missing or does not match the deployment prepared for this test.");
   }
 
   const html = await fetchText(base.toString(), "Preview homepage");
