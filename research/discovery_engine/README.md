@@ -152,11 +152,15 @@ PYTHONPATH=src python benchmark_private/run_stage1c_suite.py --target OG-HARMONI
 PYTHONPATH=src python benchmark_private/evaluate_stage1c_suite.py /tmp/og_harmonic_seed1.json
 ```
 
-Run the full resumable sweep one slice at a time (subsequent invocations add `--resume`):
+Run the single preregistered smoke slice through the sweep harness. Seed 1/noiseless is also the first official slice, so the hash-verified result is reused rather than duplicated when the full sweep starts:
 
 ```bash
 PYTHONPATH=src python benchmark_private/run_stage1c_sweep.py --chunk-size 1 --output-dir artifacts/stage1c-og-v1
-PYTHONPATH=src python benchmark_private/run_stage1c_sweep.py --chunk-size 1 --output-dir artifacts/stage1c-og-v1 --resume
+PYTHONPATH=src python benchmark_private/run_stage1c_sweep.py --chunk-size 1 --output-dir artifacts/stage1c-og-v1 --resume --verify-only
 ```
 
-The sweep pins SHA-256 hashes for the protocol, target registry, solver, evaluator, core algorithm and dependency/schema sources in its manifest, and checkpoints solver/evaluator outputs before marking a case complete. Resume is rejected if pinned source files have changed. It first finishes all 30-seed initial tracks, records a per-track expansion decision, then runs only the registered 31–60 expansions required by that decision. The suite has been implemented but **no Stage 1C out-of-grammar benchmark slices have been run**. Run the full pytest suite and inspect its results before launching the sweep.
+The second command validates the manifest, strict execution-source pins and the first slice's artifact/evaluator SHA-256 checkpoints without running seed 2. When starting the full sweep, omit `--verify-only`; the verified seed-1 artifact is reused and execution continues with the next incomplete case.
+
+The manifest strictly pins executable/protocol sources (registry, oracle, solver, evaluator, sweep harness, core algorithm, schema and dependency files). A functional or protocol change invalidates resume. The pytest file is recorded separately as validation provenance, so a test-only assertion edit does not invalidate benchmark artifacts; however, rerun pytest before claiming the changed suite passes. The sweep also records runtime versions and checkpoints solver/evaluator outputs before marking a case complete. It first finishes all 30-seed initial tracks, records a per-track expansion decision, then runs only the registered 31–60 expansions required by that decision.
+
+The suite has been implemented but **no Stage 1C out-of-grammar benchmark slices have been run**. Run the full pytest suite and inspect its results before launching the smoke slice.
