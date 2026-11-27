@@ -25,7 +25,7 @@
 ### Hosted acceptance evidence
 - Render deploy `dep-dc4l60u1egvs738s0slg`: `live`.
 - Production public probe: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45977984863 — passed on 2026-11-27. It fetched the production homepage and compiled assets (HTTP 200), checked exact Render branch/commit, verified the production Neon client URLs in the built bundle, tested health/instrument/exchange endpoints, and confirmed unsupported quote/history/forecast routes abstain.
-- Full GitHub CI: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45981648450 — passed typecheck, locked install, complete test/smoke suite, Vite build and built-server/API smoke on GitHub `main` commit `e0211e067cd37c3f484f5e70ac3911a54ae4413e`.
+- Latest full GitHub CI: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45984854087 — passed typecheck, locked install, full test suite, Vite build and built-server/API smoke on `main` commit `a8dc55ffb1e33497d1ef4de712e86cc92d3a2669`.
 - The two CI/probe commits after the application snapshot add only the read-only production probe and workflow; they do not change deployed application source. Render auto-deploy remains off.
 
 ### Honest capability classification and remaining gates
@@ -36,7 +36,8 @@
 
 ### Recovery posture and first-screen verification — 2026-11-27
 - The same-commit Render redeploy completed as `dep-dc4lngh7lnhs738vo9rg`. A fresh instance started; the public `/api/health` response returned `status: ok` with the expected branch and deployed commit. The production root database remained unchanged at 13 application tables, all 13 RLS-enabled, 26 owner policies, zero Auth users and zero workspace records. Because there was no populated user data at the time, this verifies service recovery but **not** saved-user-data continuity across a Render redeploy.
-- The public entry point source has `<section class="page active" id="page-data-studio">`; React navigation also initializes to `data-studio`. The illustrative Finance Overview remains an inactive page. The production release probe now asserts that Data Studio remains the first visible page.
+- The public entry point source has `<section class="page active" id="page-data-studio">`; React navigation also initializes to `data-studio`. The illustrative Finance Overview remains an inactive page. The production release probe asserts that Data Studio is the initial visible page and the Finance Overview is inactive; production release probe passed: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45983139948.
+- Emulated mobile browser acceptance passed on `main` commit `a8dc55f`: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45984854029. It checked 390px and 320px viewport widths, no horizontal overflow, drawer opening/closing, backdrop tap, Escape, keyboard focus wrapping/restoration, workspace selection, mobile axe scans and Trading Intelligence responsive layout. This is Chromium mobile emulation, **not** physical Android Chrome or iOS Safari testing.
 - Free Neon backup boundary: this project has a 6-hour history window capped at 1 GB of changes, no manual snapshots and no scheduled snapshot backup. Free allows one manual snapshot, but snapshot storage is billed at $0.09/GB-month; no manual snapshot was created under the no-additional-spend constraint. Automated snapshot schedules are paid-plan-only. See [Neon backup & restore](https://neon.com/docs/guides/backup-restore), [history window](https://neon.com/docs/postgres/backup-restore/history-window), and [plan limits](https://neon.com/docs/introduction/plans).
 - No Neon snapshot was taken, no production Auth email was sent, no secrets were changed, and no production user data was seeded.
 
