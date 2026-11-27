@@ -239,8 +239,39 @@ def evaluate_artifact(path: Path) -> dict:
     history = artifact.get("committee_refit", {}).get("history", [])
     if [row.get("observation_count") for row in history] != list(range(INITIAL_OBSERVATIONS, QUERY_BUDGET + 1)):
         raise ValueError("Active refit history does not cover every registered observation")
-    if artifact.get("committee_refit", {}).get("strategy") != "refit_fixed_candidate_pool_after_every_observation":
+    refit_info = artifact.get("committee_refit", {})
+    if refit_info.get("strategy") != "refit_fixed_candidate_pool_after_every_observation":
         raise ValueError("Artifact does not declare the registered iterative refit strategy")
+    if (
+        refit_info.get("initial_fit_rounds") != 8
+        or refit_info.get("subsequent_fit_rounds") != 3
+        or refit_info.get("refit_count_after_initial_design") != QUERY_BUDGET - INITIAL_OBSERVATIONS
+        or refit_info.get("final_observation_count") != QUERY_BUDGET
+    ):
+        raise ValueError("Artifact refit schedule differs from the pre-registered Stage 1C schedule")
+    policy = artifact.get("query_policy", {})
+    if (
+        policy.get("name") != "archive_pareto_iterative_refit_disagreement"
+        or policy.get("initial_queries") != INITIAL_OBSERVATIONS
+        or policy.get("active_queries") != QUERY_BUDGET - INITIAL_OBSERVATIONS
+        or policy.get("candidate_domain") != list(TRAIN_DOMAIN)
+        or policy.get("minimum_separation") != MIN_QUERY_SEPARATION
+    ):
+        raise ValueError("Artifact query policy differs from the pre-registered Stage 1C policy")
+    archive_meta = artifact.get("committee_archive", {})
+    if (
+        archive_meta.get("backend") != "sqlite"
+        or archive_meta.get("candidate_pool_size") != CANDIDATE_POOL_SIZE
+        or archive_meta.get("final_training_observation_count") != QUERY_BUDGET
+        or archive_meta.get("selected_committee_size", 0) < 2
+    ):
+        raise ValueError("Artifact final committee archive does not meet registered criteria")
+    if any(
+        row.get("candidate_pool_size") != CANDIDATE_POOL_SIZE
+        or row.get("selected_committee_size", 0) < 2
+        for row in history
+    ):
+        raise ValueError("A refit history entry has invalid candidate or committee size")
 
     ood_x = np.asarray(
         np.concatenate([
@@ -277,6 +308,10 @@ def evaluate_artifact(path: Path) -> dict:
             raise ValueError("Active query did not record its post-observation refit")
         if int(row.get("post_refit_committee_size", -1)) != int(history[offset + 1].get("selected_committee_size", -2)):
             raise ValueError("Active query committee provenance does not match refit history")
+        if len(row.get("committee_predictions", [])) != int(history[offset].get("selected_committee_size", -1)):
+            raise ValueError("Active query disagreement predictions do not match the pre-query committee")
+        if int(row.get("committee_generation", -1)) != offset:
+            raise ValueError("Active query committee generation is not sequential")
         nearest = int(np.argmin(np.abs(grid - query_x)))
         if abs(float(grid[nearest]) - query_x) > 1e-12:
             raise ValueError("Active query is not a point on the registered candidate grid")
