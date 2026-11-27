@@ -16,7 +16,7 @@ An isolated, zero-LLM symbolic-discovery research prototype. It does not run ins
 | Chunked / resumable benchmark runner | **Implemented** | Per-slice JSONL checkpoint, fsync, atomic summary, manifest validation, failed-slice retry |
 | Fresh combined multi-seed / noise sweep | **Pending** | Run in bounded chunks; results are not claimed until the sweep completes |
 | Scientist Lab integration | **Not started** | Remains isolated pending broader validation |
-| GitHub Actions | **Blocked / unverified** | Earlier jobs failed before steps due unavailable runner allocation; local tests remain the available evidence |
+| GitHub Actions | **Blocked / unverified** | Latest run failed before any steps; full v0.3 suite has not been run from a clean checkout in this environment |
 
 ## Reproduce locally
 
@@ -84,7 +84,7 @@ The first 8 queries are clustered across [-1, 1]. A target-agnostic candidate po
 
 The frozen evaluator's random baseline now uses the same candidate grid, excludes the same initial observations, and enforces the same minimum query separation as the active policy. The artifact records the random inputs and constraints alongside the disagreement ratio, so the comparison does not benefit from random samples clustering near already-queried points.
 
-This closes the manual-committee data path, but it does not create a persistent cross-run knowledge base or transfer Stage 1A archive contents into Stage 1B. It remains a small synthetic experiment, not a calibrated uncertainty estimator.
+This closes the manual-committee data path, but it does not create a persistent cross-run knowledge base or transfer Stage 1A archive contents into Stage 1B. It remains a small synthetic experiment, not a calibrated uncertainty estimator. The frozen evaluator compares active queries with a random design that uses the same candidate grid, excludes the same initial observations, and applies the same minimum separation; both random inputs and design constraints are stored in the evaluation artifact.
 
 ## Stage 1C — regime-boundary discovery
 
