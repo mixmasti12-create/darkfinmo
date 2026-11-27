@@ -45,7 +45,16 @@ const homepage = await request("/");
 assert.equal(homepage.status, 200, "Production homepage must return HTTP 200.");
 assert.match(homepage.headers.get("content-type") || "", /text\/html/i, "Homepage must be HTML.");
 const html = await homepage.text();
-assert.match(html, /id=["']page-data-studio["']/, "Data Studio must be present in the built application shell.");
+assert.match(
+  html,
+  /<section class=["']page active["'] id=["']page-data-studio["']/i,
+  "Data Studio must be the initial visible page."
+);
+assert.match(
+  html,
+  /<section class=["']page["'] id=["']page-overview["']/i,
+  "The illustrative Finance Overview must remain an inactive page, not the first screen."
+);
 const assets = new Set();
 for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
   const url = new URL(match[1], baseUrl);
