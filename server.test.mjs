@@ -114,7 +114,13 @@ test.after(async () => {
 });
 test('health explicitly marks live capabilities not configured', async () => {
   const r = await fetch(baseUrl + '/api/health'); const b = await r.json();
-  assert.equal(r.status, 200); assert.equal(b.status, 'ok'); assert.equal(b.mode, 'demo');
+  assert.equal(r.status, 200); assert.equal(b.status, 'ok'); assert.equal(b.mode, 'local_first_research');
+  assert.equal(b.capabilities.localDataAnalysis, 'available');
+  assert.equal(b.capabilities.localModelEvaluation, 'available');
+  assert.equal(b.capabilities.localScientistTools, 'available');
+  assert.equal(b.capabilities.historicalUsDailySummary, 'available');
+  assert.equal(b.capabilities.validatedFinancialForecasts, 'not_configured');
+  assert.equal(b.capabilities.liveBrokerExecution, 'disabled');
   assert.equal(b.marketData, 'partial_public_crypto'); assert.equal(b.equitiesMarketData, 'historical_daily_configured'); assert.equal(b.realtimeEquities, false); assert.deepEqual(b.supportedCryptoPairs, ['BTC-USD', 'ETH-USD']); assert.equal(b.forecastEngine, 'not_configured');
   assert.equal(b.persistence, process.env.VITE_NEON_DATA_API_URL?.trim() ? 'neon_data_api_configured_not_e2e_verified' : 'not_configured'); assert.equal(b.authentication, process.env.VITE_NEON_AUTH_URL?.trim() ? 'neon_auth_configured_not_e2e_verified' : 'not_configured'); assert.equal(b.liveTrading, false);
   assert.deepEqual(b.release, { branch: process.env.RENDER_GIT_BRANCH || null, commit: process.env.RENDER_GIT_COMMIT || null });
