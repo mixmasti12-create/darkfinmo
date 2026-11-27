@@ -153,7 +153,7 @@ export const TRADING_ENGINE_VERSION: string;
 export const TRADING_LIMITS: Readonly<{ maxCsvBytes: number; maxRows: number; maxReplays: number; minBacktestBars: number; maxDefaultHoldBars: number }>;
 export const STRATEGIES: readonly StrategyDefinition[];
 export function getInstrumentKey(symbol: string, exchange?: string | null): string;
-export function parseOhlcvCsv(text: string, options?: { defaultSymbol?: string }): ImportedTradingData;
+export function parseOhlcvCsv(text: string, options?: { defaultSymbol?: string; defaultExchange?: string }): ImportedTradingData;
 export function groupBars(bars: TradingBar[]): Map<string, TradingBar[]>;
 export function simpleMovingAverage(bars: TradingBar[], index: number, period: number): number | null;
 export function calculateRsi(bars: TradingBar[], index: number, period?: number): number | null;
