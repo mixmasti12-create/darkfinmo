@@ -445,7 +445,7 @@ def evaluate_artifact(path: Path) -> dict:
             "active_solver_wall_clock_seconds": float(artifact["run"]["wall_clock_seconds"]),
             "random_control_replay_wall_clock_seconds": float(random_replay_seconds),
             "evaluator_total_wall_clock_seconds": float(time.perf_counter() - evaluation_started),
-            "timing_note": "Active solver timing is recorded by the blinded runner; random replay timing is evaluator-side and excludes re-querying the eight shared initial observations.",
+            "timing_note": "Active timing covers the active query/refit solve. Random timing covers evaluator-side reconstruction, refits and final model scoring; it excludes re-querying the eight shared initial observations and runs in a separate process. Treat the two wall-clock values as contextual timings, not a strict runtime comparison.",
         },
         "active_query_log": active_log,
         "random_query_log": random_query_log,
@@ -458,6 +458,7 @@ def evaluate_artifact(path: Path) -> dict:
             "random_committee_sizes": [row["committee_size"] for row in random_query_log],
             "active_committee_prediction_evaluations": active_prediction_evals,
             "random_committee_prediction_evaluations": random_prediction_evals,
+            "candidate_grid_location_budget_matched": active_locations == random_locations,
             "strict_prediction_evaluation_count_match": active_prediction_evals == random_prediction_evals,
             "interpretation": (
                 "Both policies score the complete registered 1,201-point query grid at every acquisition step. "
