@@ -83,17 +83,31 @@ export function parseOhlcvCsv(text, options = {}) {
   const volumeIndex = headerIndex(headers, ["volume", "vol", "v"], false);
   const symbolIndex = headerIndex(headers, ["symbol", "ticker", "instrument"], false);
   const exchangeIndex = headerIndex(headers, ["exchange", "market"], false);
+  const defaultSymbol = typeof options.defaultSymbol === "string" && options.defaultSymbol.trim()
+    ? options.defaultSymbol.trim().toUpperCase()
+    : "IMPORTED";
+  const defaultExchange = typeof options.defaultExchange === "string"
+    ? options.defaultExchange.trim().toUpperCase() || null
+    : null;
+  if (defaultExchange && (
+    defaultExchange.length > 32 ||
+    !/^[A-Z0-9][A-Z0-9 .:_&-]{0,31}$/.test(defaultExchange)
+  )) {
+    fail("The declared default exchange is invalid.");
+  }
 
   if (!parsed.rows.length) fail("The CSV contains a header but no data rows.");
   const lastTimeByInstrument = new Map();
   const bars = parsed.rows.map((row, rowIndex) => {
     const symbol = symbolIndex >= 0
       ? String(row[symbolIndex] ?? "").trim().toUpperCase()
-      : String(options.defaultSymbol || "IMPORTED").trim().toUpperCase();
+      : defaultSymbol;
     if (!/^[A-Z0-9][A-Z0-9 .:_&-]{0,31}$/.test(symbol)) {
       fail("Invalid or missing instrument symbol on CSV row " + (rowIndex + 2) + ".");
     }
-    const exchange = exchangeIndex >= 0 ? String(row[exchangeIndex] ?? "").trim().toUpperCase() || null : null;
+    const exchange = exchangeIndex >= 0
+      ? String(row[exchangeIndex] ?? "").trim().toUpperCase() || null
+      : defaultExchange;
     const instrumentKey = getInstrumentKey(symbol, exchange);
     const stamp = parseTimestamp(row[timeIndex]);
     const previousTime = lastTimeByInstrument.get(instrumentKey);
