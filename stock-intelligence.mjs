@@ -20,6 +20,14 @@ export function normalizeIntelligenceQuery(raw) {
   return query;
 }
 
+function normalizeExchange(raw) {
+  if (raw === undefined || raw === null || raw === "") return null;
+  if (typeof raw !== "string" || !/^[a-z0-9][a-z0-9-]{1,63}$/i.test(raw.trim())) {
+    throw makeError("invalid_exchange", "Select a supported exchange identifier.", 400);
+  }
+  return raw.trim().toLowerCase();
+}
+
 function normalizeTimeRange(raw) {
   const value = raw === null || raw === undefined ? "" : raw;
   if (typeof value !== "string" || !SUPPORTED_TIME_RANGES.has(value)) {
@@ -135,6 +143,7 @@ export function createStockIntelligenceService(options = {}) {
   async function research(rawQuery, settings = {}) {
     const query = normalizeIntelligenceQuery(rawQuery);
     const timeRange = normalizeTimeRange(settings.timeRange);
+    const requestedExchange = normalizeExchange(settings.exchange);
 
     const matchesById = new Map();
     for (const lookupTerm of candidateLookupTerms(query)) {
@@ -154,8 +163,12 @@ export function createStockIntelligenceService(options = {}) {
         // One failed reference lookup must not suppress other tokens or web research.
       }
     }
-    const ranked = [...matchesById.values()]
+    const unfilteredRanked = [...matchesById.values()]
       .sort((a, b) => b.score - a.score || String(a.instrument.symbol).localeCompare(String(b.instrument.symbol)));
+    const ranked = requestedExchange
+      ? unfilteredRanked.filter((item) =>
+          String(item.instrument.exchangeId ?? "").toLowerCase() === requestedExchange)
+      : unfilteredRanked;
 
     const topScore = ranked[0]?.score ?? 0;
     const topMatches = ranked.filter((item) => item.score === topScore);
@@ -167,7 +180,9 @@ export function createStockIntelligenceService(options = {}) {
         ? "ambiguous"
         : ranked.length
           ? "suggestions_only"
-          : "not_found_in_reference_catalog";
+          : requestedExchange && unfilteredRanked.length
+            ? "no_matches_for_requested_exchange"
+            : "not_found_in_reference_catalog";
 
     const candidates = ranked.slice(0, MAX_CANDIDATES).map((item) =>
       publicInstrument(item.instrument, item.matchType));
@@ -244,6 +259,7 @@ export function createStockIntelligenceService(options = {}) {
       schemaVersion: 1,
       query,
       queryType,
+      requestedExchange,
       generatedAt: timestamp,
       resolution: {
         status: resolutionStatus,
@@ -296,7 +312,9 @@ export function createStockIntelligenceService(options = {}) {
         ? "Open Forecast Intelligence and import a permitted timestamped OHLCV dataset with its source and corporate-action declarations for quantitative analysis."
         : resolutionStatus === "ambiguous"
           ? "Choose the exact exchange and instrument from the suggested matches before running instrument-specific market analysis."
-          : "Review the original sources and refine the question or search for a specific company, asset or instrument.",
+          : resolutionStatus === "no_matches_for_requested_exchange"
+            ? "No matching instrument was found on the selected exchange. Clear the exchange filter and choose from the available matches."
+            : "Review the original sources and refine the question or search for a specific company, asset or instrument.",
       limitations: [
         "The curated instrument catalogue is a reference list, not proof of current listing status.",
         "Web search does not provide a verified price feed and does not replace publisher or exchange data.",
