@@ -74,7 +74,7 @@ try {
   await page.keyboard.press("Tab");
   assert.equal(
     await page.evaluate(() => document.activeElement?.getAttribute("data-mobile-nav-close")),
-    "",
+    "true",
     "Tab from the final drawer control must wrap to the close control.",
   );
 
