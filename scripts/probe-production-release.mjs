@@ -119,7 +119,7 @@ const analysis = await json("/api/v1/analysis", {
 });
 assert.equal(analysis.response.status, 503);
 assert.equal(analysis.value.error, "capability_not_configured");
-assert.equal(analysis.value.forecastGenerated, false);
+assert.equal(Object.hasOwn(analysis.value, "forecast"), false);\nassert.equal(Object.hasOwn(analysis.value, "prediction"), false);
 
 const forecastJournal = await json("/api/v1/forecasts");
 assert.equal(forecastJournal.response.status, 503);
