@@ -338,7 +338,12 @@ async function restartLocalServer() {
 
   const oldPid = Number(readFileSync(pidFile, "utf8").trim());
   assert.ok(Number.isInteger(oldPid) && oldPid > 1, "The isolated application PID file is invalid.");
-  process.kill(oldPid, "SIGTERM");
+  try {
+    // The workflow starts the server in its own process group so descendants cannot outlive it.
+    process.kill(-oldPid, "SIGTERM");
+  } catch {
+    process.kill(oldPid, "SIGTERM");
+  }
 
   let stopped = false;
   for (let attempt = 0; attempt < 40; attempt += 1) {
