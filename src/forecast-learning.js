@@ -134,6 +134,23 @@ export function createShadowForecastRecords(report, context) {
   return records;
 }
 
+/**
+ * Detects an identity collision where two runs claim the same instrument,
+ * data cutoff, model version and horizon but disagree about the frozen
+ * prediction. IDs and recording timestamps are intentionally ignored.
+ */
+export function sameFrozenShadowForecast(left, right) {
+  if (!isStoredRecord(left) || !isStoredRecord(right)) return false;
+  const scalarFields = [
+    "instrument", "exchange", "interval", "sourceName", "sourceReference",
+    "adjustmentTreatment", "datasetFingerprint", "modelVersion", "reportStatus",
+    "researchEligibilityStatus", "stance", "asOf", "asOfClose", "horizonBars",
+    "transactionCostAssumptionBpsRoundTrip",
+  ];
+  if (!scalarFields.every((field) => left[field] === right[field])) return false;
+  return CLASS_NAMES.every((name) => left.probabilities[name] === right.probabilities[name]);
+}
+
 function isStoredRecord(record) {
   return Boolean(record && typeof record === "object" &&
     record.schemaVersion === 1 && record.kind === "shadow_forecast" &&
