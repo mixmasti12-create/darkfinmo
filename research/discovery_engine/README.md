@@ -14,9 +14,9 @@ An isolated, zero-LLM symbolic-discovery research prototype. It does not run ins
 | Stage 1C regime boundary | **Complete (prototype)** | BIC comparison of global cubic vs continuous quadratic-left/linear-right model |
 | Stage 1B SQLite committee provenance | **Implemented (prototype)** | Generic grammar candidates are scored on the first 8 observations, stored in SQLite, and selected from its Pareto front |
 | Chunked / resumable benchmark runner | **Implemented** | Per-slice JSONL checkpoint, fsync, atomic summary, manifest validation, failed-slice retry |
-| Fresh combined multi-seed / noise sweep | **Pending** | Run in bounded chunks; results are not claimed until the sweep completes |
-| Scientist Lab integration | **Not started** | Remains isolated pending broader validation |
-| GitHub Actions | **Blocked / unverified** | Latest run failed before any steps; full v0.3 suite has not been run from a clean checkout in this environment |
+| Fresh combined multi-seed / noise sweep | **Complete (20/20)** | Four seeds; 1A/1C at σ=0.05 and 0.15; 1B noiseless; zero failed or unverified slices; see `BENCHMARK_RESULTS_V0_3.md` |
+| Scientist Lab integration | **Deferred** | Synthetic evidence is promising but narrow; Stage 1B does not refit after active queries and Stage 1C misses high-noise boundary tolerance in 3/4 seeds |
+| Local full pytest suite | **Passed (snapshot-verified)** | 29/29 passed on code revision `e2a9123`; all 18 suite/harness file Git blob hashes matched |\n| GitHub Actions | **Blocked / unverified** | Latest run failed before any steps; local pytest evidence is separate and does not repair the hosted Actions runner |
 
 ## Reproduce locally
 
@@ -65,7 +65,7 @@ PYTHONPATH=src python benchmark_private/run_sweep.py \
 
 The same `--output-dir` and sweep configuration are required. `checkpoint.jsonl` records each completed or failed slice and is flushed to disk before the next slice. Each completed record stores SHA-256 digests for both the solver artifact and frozen evaluation output, after both files are synced. Resume skips a completed key only when both files exist inside the sweep directory and match their recorded digests; legacy records without hashes and missing or modified outputs are rerun. `sweep_summary.json` is atomically refreshed after every attempt. The manifest rejects accidental changes to task, seed, noise, or query-budget settings. Increase `--chunk-size` only when local runtime allows it; the default is one slice per invocation. The per-process timeout can be adjusted with `--timeout-seconds`.
 
-## Stage 1A — smooth symbolic recovery
+See [`BENCHMARK_RESULTS_V0_3.md`](BENCHMARK_RESULTS_V0_3.md) for the fresh 20-slice results and the Scientist Lab integration decision.\n\n## Stage 1A — smooth symbolic recovery
 
 The previous prototype 0.2 results on one synthetic target used 40 queries per seed and a common 80-point frozen OOD split:
 
