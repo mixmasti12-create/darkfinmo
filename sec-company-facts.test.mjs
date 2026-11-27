@@ -111,7 +111,7 @@ const appleInstrument = {
 
 test("SEC service returns five annual periods from an exact issuer match", async () => {
   const fake = createFakeFetch();
-  const service = createSecCompanyFactsService({
+  const service = createSecCompanyFactsService({ userAgent: "DarkFinMo Test Suite sec-tests@example.test",
     fetch: fake.fetch,
     requestIntervalMs: 0,
     now: () => Date.parse("2026-11-27T00:00:00Z"),
@@ -142,7 +142,7 @@ test("SEC service returns five annual periods from an exact issuer match", async
 
 test("SEC ticker mapping and company facts responses are cached", async () => {
   const fake = createFakeFetch();
-  const service = createSecCompanyFactsService({
+  const service = createSecCompanyFactsService({ userAgent: "DarkFinMo Test Suite sec-tests@example.test",
     fetch: fake.fetch,
     requestIntervalMs: 0,
     now: () => Date.parse("2026-11-27T00:00:00Z"),
@@ -160,7 +160,7 @@ test("SEC ticker mapping and company facts responses are cached", async () => {
 
 test("non-US exchanges and non-equity instruments do not call SEC endpoints", async () => {
   const fake = createFakeFetch();
-  const service = createSecCompanyFactsService({ fetch: fake.fetch, requestIntervalMs: 0 });
+  const service = createSecCompanyFactsService({ userAgent: "DarkFinMo Test Suite sec-tests@example.test", fetch: fake.fetch, requestIntervalMs: 0 });
   const indianEquity = await service.getCompanyFundamentals({
     symbol: "TCS", name: "Tata Consultancy Services", exchangeId: "nse-equity", assetClass: "equity",
   });
@@ -180,7 +180,7 @@ test("SEC ticker mapping refuses an issuer-name mismatch", async () => {
       data: [[123456, "Different Industrial Holdings", "AAPL", "Nasdaq"]],
     },
   });
-  const service = createSecCompanyFactsService({ fetch: fake.fetch, requestIntervalMs: 0 });
+  const service = createSecCompanyFactsService({ userAgent: "DarkFinMo Test Suite sec-tests@example.test", fetch: fake.fetch, requestIntervalMs: 0 });
   const result = await service.getCompanyFundamentals(appleInstrument);
 
   assert.equal(result.status, "issuer_name_mismatch");
@@ -198,7 +198,7 @@ test("same ticker with duplicate exchange rows resolves only with a unique compa
       ],
     },
   });
-  const service = createSecCompanyFactsService({ fetch: fake.fetch, requestIntervalMs: 0 });
+  const service = createSecCompanyFactsService({ userAgent: "DarkFinMo Test Suite sec-tests@example.test", fetch: fake.fetch, requestIntervalMs: 0 });
   const result = await service.getCompanyFundamentals(appleInstrument);
 
   assert.equal(result.status, "available");
@@ -207,7 +207,7 @@ test("same ticker with duplicate exchange rows resolves only with a unique compa
 
 test("SEC access errors are visible without returning invented fundamentals", async () => {
   const fake = createFakeFetch({ failure: { status: 429 } });
-  const service = createSecCompanyFactsService({ fetch: fake.fetch, requestIntervalMs: 0 });
+  const service = createSecCompanyFactsService({ userAgent: "DarkFinMo Test Suite sec-tests@example.test", fetch: fake.fetch, requestIntervalMs: 0 });
   const result = await service.getCompanyFundamentals(appleInstrument);
 
   assert.equal(result.status, "rate_limited");
@@ -216,10 +216,26 @@ test("SEC access errors are visible without returning invented fundamentals", as
 
 test("no annual company facts produces an explicit unavailable result", async () => {
   const fake = createFakeFetch({ factsPayload: { cik: 320193, entityName: "Apple Inc.", facts: {} } });
-  const service = createSecCompanyFactsService({ fetch: fake.fetch, requestIntervalMs: 0 });
+  const service = createSecCompanyFactsService({ userAgent: "DarkFinMo Test Suite sec-tests@example.test", fetch: fake.fetch, requestIntervalMs: 0 });
   const result = await service.getCompanyFundamentals(appleInstrument);
 
   assert.equal(result.status, "no_annual_facts");
   assert.equal(result.data.periodCount, 0);
   assert.match(result.message, /no supported annual XBRL facts/i);
+});
+
+
+test("SEC EDGAR access stays disabled until a product User-Agent and contact email are configured", async () => {
+  const fake = createFakeFetch();
+  const service = createSecCompanyFactsService({
+    fetch: fake.fetch,
+    requestIntervalMs: 0,
+  });
+  const result = await service.getCompanyFundamentals(appleInstrument);
+
+  assert.equal(result.status, "configuration_required");
+  assert.equal(result.data, null);
+  assert.equal(fake.calls.length, 0);
+  assert.equal(service.status().enabled, false);
+  assert.equal(service.status().userAgentContactConfigured, false);
 });
