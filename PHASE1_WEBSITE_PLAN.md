@@ -198,6 +198,13 @@ The preview should continue to show truthful finance/data limitations. Removing 
 
 - `My Workspace` contains `darkfinmo-preview`, `darkfinmo-react-validation` and `darkfinmo-isolated-validation`. There is no separately configured DarkFinMo production web service.
 - The preview remains on the GitLab snapshot branch with auto-deploy disabled. It is publicly served as a preview, not promoted to production. Do not switch it to a production identity/database branch or change secrets as part of this checkpoint.
-- The hosted read-only audit verified homepage and JS-bundle reachability plus Neon branch identity. Direct public health and functional API response bodies remain unverified from this environment. Manual device testing (physical Android/iOS), a dedicated production service, production database/Auth configuration, and remaining migration work are still release blockers.
+- The hosted public release probe [45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396) verified the public homepage and two built assets, exact Render release identity, `/api/health`, instrument/exchange metadata, permission-gated crypto/equity routes, the enabled historical US derived-summary route and forecast/analysis abstention. The probe made no user/database writes. Manual device testing (physical Android/iOS), a dedicated production service, production database/Auth configuration, and remaining migration work are still release blockers.
 
 Do not remove demo labels, enable market providers, activate forecast promotion, or add broker execution to make the production status look complete. Those capabilities require independent rights, model-evaluation and operational acceptance.
+
+
+### Public preview API acceptance — 2026-11-27
+
+- Hosted read-only probe [45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396) passed against the current Render mirror snapshot `3903baddb4a1af1337ea294b0395f13f6ad1f57b`. It verified the homepage and both compiled Vite assets (HTTP 200), exact release branch/commit, health mode, reference metadata, provider gate responses and disabled forecast routes.
+- The historical US daily summary feature is enabled only on the public preview. The probe fetched AAPL summary metrics and verified timestamps, freshness, terms-permitted derived-output provenance, absence of raw bars/exact close/volume fields, and explicit forecast abstention. `.env.example` remains false by default for new/other environments.
+- This does not close production readiness: there is no dedicated production Render service or production database/Auth policy, Neon migration 0005 remains unapplied on preview, and physical-device Android/iOS acceptance is still outstanding.
