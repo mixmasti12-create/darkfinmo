@@ -36,14 +36,26 @@ class SyntheticSimulator:
         return value + self.rng.gauss(0.0, sigma), self.count
 
 
-def test_1b_disagreement_selects_distant_inputs_across_seeds():
+def test_1b_disagreement_selects_distant_inputs_across_seeds(tmp_path):
     committee = seeded_disagreement_committee()
     first_x, first_score, predictions = select_max_disagreement(
         committee, np.linspace(-4.0, 4.0, 1601), list(np.linspace(-1.0, 1.0, 8)),
     )
     assert abs(first_x) > 2.0 and first_score > 1.0 and len(predictions) == 3
+
+    # Keep each seed in a fresh interpreter so SymPy caches from earlier seeds
+    # cannot make this multi-seed regression test pathologically slow.
     for seed in (1, 17, 42, 99):
-        report = discover_stage1b(SyntheticSimulator("1B", seed=seed, budget=23), seed=seed, budget=23)
+        artifact = tmp_path / f"stage1b_seed{seed}.json"
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC)
+        run = subprocess.run(
+            [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1B",
+             "--seed", str(seed), "--budget", "23", "--output", str(artifact)],
+            cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
+        )
+        assert run.returncode == 0, run.stderr
+        report = json.loads(artifact.read_text())
         assert report["run"]["queries_used"] == 23
         assert report["query_policy"]["initial_queries"] == 8
         assert report["query_policy"]["active_queries"] == 15
@@ -58,13 +70,18 @@ def test_1b_disagreement_selects_distant_inputs_across_seeds():
             assert all(abs(row["x"] - prior) >= 0.12 for prior in observed)
             observed.append(row["x"])
 
-
 def test_1b_committee_is_retrieved_from_sqlite_pareto_archive(tmp_path):
-    archive_path = tmp_path / "committee.sqlite"
-    report = discover_stage1b(
-        SyntheticSimulator("1B", seed=17, budget=23),
-        seed=17, budget=23, archive_path=archive_path, candidate_count=96,
+    artifact = tmp_path / "committee.json"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(SRC)
+    run = subprocess.run(
+        [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1B",
+         "--seed", "17", "--budget", "23", "--output", str(artifact)],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
     )
+    assert run.returncode == 0, run.stderr
+    report = json.loads(artifact.read_text())
+    archive_path = artifact.with_name("committee_hypotheses.sqlite")
     metadata = report["committee_archive"]
     assert metadata["backend"] == "sqlite"
     assert metadata["source"] == "sqlite_pareto_front_after_iterative_refit"
@@ -83,7 +100,6 @@ def test_1b_committee_is_retrieved_from_sqlite_pareto_archive(tmp_path):
     assert report["committee_refit"]["refit_count_after_initial_design"] == 15
     assert report["query_policy"]["name"] == "archive_pareto_iterative_refit_disagreement"
     assert len(report["committee_refit"]["history"]) == 16
-
 
 def test_1b_cli_and_frozen_evaluator_use_matched_random_query_constraints(tmp_path):
     env = dict(os.environ)
