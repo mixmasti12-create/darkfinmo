@@ -90,10 +90,14 @@ test("missing migration or missing auth fails closed without deleting local fore
 });
 
 test("cloud records are not written into shared browser localStorage and are cleared from memory on sign-out", () => {
-  assert.match(workspace, /window\.localStorage\.setItem\(SHADOW_FORECAST_STORAGE_KEY, JSON\.stringify\(shadowForecasts\)\)/);
+  assert.match(workspace, /window\.localStorage\.setItem\(shadowForecastStorageKey\(localForecastOwnerScope\), JSON\.stringify\(shadowForecasts\)\)/);
+  assert.match(workspace, /function shadowForecastStorageKey\(ownerScope: string\)/);
+  assert.match(workspace, /loadShadowForecastLedger\(userId\)/);
+  assert.match(workspace, /loadShadowForecastLedger\("anonymous"\)/);
   assert.doesNotMatch(workspace, /localStorage\.setItem\([^\n]*cloudShadowForecasts/);
   assert.match(workspace, /addEventListener\("darkfinmo:account-signed-out", onSignedOut\)/);
   assert.match(workspace, /setCloudShadowForecasts\(\[\]\)/);
+  assert.match(workspace, /darkfinmo:account-signed-in/);
   assert.match(workspace, /const visibleShadowForecasts = useMemo/);
   assert.match(workspace, /setCloudShadowForecasts\(result\.records\)/);
 });
