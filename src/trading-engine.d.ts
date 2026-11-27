@@ -12,9 +12,15 @@ export interface TradingBar {
   sourceStatus: "user_supplied_unverified";
 }
 export interface StrategyDefinition { id: string; label: string; lookback: number; }
+export interface ImportedTradingInstrument {
+  key: string;
+  symbol: string;
+  exchange: string | null;
+}
 export interface ImportedTradingData {
   bars: TradingBar[];
   symbols: string[];
+  instruments: ImportedTradingInstrument[];
   rows: number;
   columns: number;
   delimiter: string;
@@ -23,6 +29,7 @@ export interface ImportedTradingData {
   limitations: string[];
 }
 export interface ScanHit {
+  instrumentKey: string;
   symbol: string;
   exchange: string | null;
   close: number;
@@ -138,20 +145,21 @@ export interface PaperPortfolio {
   entriesToday: number;
   unrealizedPnl: number;
   totalPnl: number;
-  positions: Array<{ symbol: string; quantity: number; averageCost: number; marketPrice: number; marketValue: number; unrealizedPnl: number }>;
+  positions: Array<{ instrumentKey: string; symbol: string; exchange: string | null; quantity: number; averageCost: number; marketPrice: number; marketValue: number; unrealizedPnl: number }>;
   orderCount: number;
   simulatedOnly: true;
 }
 export const TRADING_ENGINE_VERSION: string;
 export const TRADING_LIMITS: Readonly<{ maxCsvBytes: number; maxRows: number; maxReplays: number; minBacktestBars: number; maxDefaultHoldBars: number }>;
 export const STRATEGIES: readonly StrategyDefinition[];
+export function getInstrumentKey(symbol: string, exchange?: string | null): string;
 export function parseOhlcvCsv(text: string, options?: { defaultSymbol?: string }): ImportedTradingData;
 export function groupBars(bars: TradingBar[]): Map<string, TradingBar[]>;
 export function simpleMovingAverage(bars: TradingBar[], index: number, period: number): number | null;
 export function calculateRsi(bars: TradingBar[], index: number, period?: number): number | null;
 export function calculateAtr(bars: TradingBar[], index: number, period?: number): number | null;
 export function strategySignal(bars: TradingBar[], index: number, strategy: string, options?: Record<string, number>): { strategy: string; label: string; reference: number } | null;
-export function scanMarket(bars: TradingBar[], options?: Record<string, number>): { scannedSymbols: number; hitCount: number; hits: ScanHit[]; skipped: Array<{ symbol: string; reason: string }>; asOf: string; sourceStatus: string; note: string };
+export function scanMarket(bars: TradingBar[], options?: Record<string, number>): { scannedSymbols: number; hitCount: number; hits: ScanHit[]; skipped: Array<{ instrumentKey: string; symbol: string; exchange: string | null; reason: string }>; asOf: string; sourceStatus: string; note: string };
 export function backtestStrategy(bars: TradingBar[], options?: Record<string, number | string>): BacktestResult;
 export function simulateBacktest(backtest: BacktestResult, options?: { replays?: number; seed?: number; blockLength?: number }): MonteCarloResult;
 export function calculatePositionSize(options: Record<string, number>): PositionSizeResult;
