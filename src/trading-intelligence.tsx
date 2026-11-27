@@ -45,6 +45,13 @@ import {
 import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from "./workspace-store";
 import { buildMultiHorizonDecision } from "./multi-horizon-decision.js";
 import { validateStrategyTrialLedgerSet } from "./strategy-trial-ledger.mjs";
+import {
+  createShadowForecastRecords,
+  parseShadowForecastLedger,
+  reconcileShadowForecasts,
+  summarizeShadowForecasts,
+  type ShadowForecastRecord,
+} from "./forecast-learning.js";
 import "./trading-intelligence.css";
 
 type DatasetRightsClaim =
@@ -64,7 +71,7 @@ type DatasetAdjustmentTreatment =
   | "total_return_adjusted"
   | "provider_adjusted_unspecified"
   | "not_applicable";
-type TradingTab = "scanner" | "strategy" | "planner" | "paper" | "research" | "decision" | "library" | "council";
+type TradingTab = "scanner" | "strategy" | "planner" | "learning" | "research" | "decision" | "library" | "council";
 type SavedDecisionReport = WorkspaceRecord<ReturnType<typeof buildMultiHorizonDecision>>;
 type LocalAlert = {
   id: string;
@@ -78,7 +85,18 @@ type LocalAlert = {
 type LocalPaperState = { initialCash?: number; orders?: PaperOrder[]; alerts?: LocalAlert[] };
 
 const STORAGE_KEY = "darkfinmo-trading-intelligence-v1";
+const SHADOW_FORECAST_STORAGE_KEY = "darkfinmo-shadow-forecast-ledger-v1";
 const DEFAULT_CAPITAL = 100_000;
+
+function loadShadowForecastLedger(): ShadowForecastRecord[] {
+  try {
+    return typeof window === "undefined"
+      ? []
+      : parseShadowForecastLedger(window.localStorage.getItem(SHADOW_FORECAST_STORAGE_KEY) ?? "");
+  } catch {
+    return [];
+  }
+}
 
 function loadLocalState(): LocalPaperState {
   if (typeof window === "undefined") return {};
@@ -247,6 +265,8 @@ export function TradingIntelligence() {
   const [council, setCouncil] = useState<ReturnType<typeof buildTradingCouncil> | null>(null);
   const [decisionReport, setDecisionReport] =
     useState<ReturnType<typeof buildMultiHorizonDecision> | null>(null);
+  const [shadowForecasts, setShadowForecasts] = useState<ShadowForecastRecord[]>(loadShadowForecastLedger);
+  const [shadowForecastStatus, setShadowForecastStatus] = useState("No prospective shadow forecasts have been recorded in this browser yet.");
   const [trialInventoryComplete, setTrialInventoryComplete] = useState(false);
   const [trialMatrixJson, setTrialMatrixJson] = useState("");
   const [trialMatrixStatus, setTrialMatrixStatus] = useState("No comparable trial-return matrix has been validated.");
@@ -286,6 +306,9 @@ export function TradingIntelligence() {
     () => calculatePaperPortfolio(initialCash, paperOrders, markPrices),
     [initialCash, paperOrders, markPrices],
   );
+  const forecastScorecards = useMemo(() => summarizeShadowForecasts(shadowForecasts), [shadowForecasts]);
+  const pendingShadowForecastCount = shadowForecasts.filter((record) => record.status === "pending").length;
+  const scoredShadowForecastCount = shadowForecasts.filter((record) => record.status === "scored").length;
   const entryEvaluation: EntryEvaluation | null = useMemo(() => {
     if (!selectedBars.length) return null;
     try {
@@ -308,15 +331,15 @@ export function TradingIntelligence() {
       stop: s,
       target: t,
       minimumRewardRisk: 1,
-      dailyLoss: Math.max(Number(dailyLossSoFar), paperPortfolio.dailyLossToday),
+      dailyLoss: Number(dailyLossSoFar),
       maxDailyLoss: Number(maxDailyLoss),
       proposedRisk: Number(maxLoss) > 0 ? Number(maxLoss) : NaN,
-      tradesToday: Math.max(Number(tradesToday), paperPortfolio.entriesToday),
+      tradesToday: Number(tradesToday),
       maxTradesPerDay: Number(maxTradesPerDay),
       isPaper: true,
       dataAgeMs: lastBar ? Date.now() - lastBar.time : NaN,
     });
-  }, [entry, stop, target, maxDailyLoss, maxLoss, dailyLossSoFar, tradesToday, maxTradesPerDay, lastBar, paperPortfolio.dailyLossToday, paperPortfolio.entriesToday]);
+  }, [entry, stop, target, maxDailyLoss, maxLoss, dailyLossSoFar, tradesToday, maxTradesPerDay, lastBar]);
   const sizeResult: PositionSizeResult | null = useMemo(() => {
     const e = Number(entry);
     const s = Number(stop);
@@ -326,7 +349,7 @@ export function TradingIntelligence() {
     try {
       return calculatePositionSize({
         capital,
-        availableCash: paperPortfolio.cash,
+        availableCash: capital,
         entry: e,
         stop: s,
         maxLoss: risk,
@@ -339,7 +362,7 @@ export function TradingIntelligence() {
     } catch {
       return null;
     }
-  }, [entry, stop, startingCapital, maxLoss, maxPositionPct, feeBps, slippageBps, quantityStep, paperPortfolio.cash]);
+  }, [entry, stop, startingCapital, maxLoss, maxPositionPct, feeBps, slippageBps, quantityStep]);
 
   useEffect(() => {
     try {
@@ -352,6 +375,14 @@ export function TradingIntelligence() {
       setPaperStatus("Browser-local storage is unavailable. This paper session will remain in memory until the page is closed.");
     }
   }, [localInitialCash, localOrders, localAlerts]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SHADOW_FORECAST_STORAGE_KEY, JSON.stringify(shadowForecasts));
+    } catch {
+      setShadowForecastStatus("Browser storage is unavailable. Forecast tracking remains in memory until this page closes.");
+    }
+  }, [shadowForecasts]);
 
   useEffect(() => {
     if (!lastBar) return;
@@ -570,7 +601,7 @@ export function TradingIntelligence() {
   function applyCalculatedQuantity() {
     if (!sizeResult || sizeResult.quantity <= 0) return;
     setQuantity(String(sizeResult.quantity));
-    setMessage("Quantity updated from the selected plan and current paper cash constraints.");
+    setMessage("Quantity updated from the selected risk budget and declared capital.");
   }
 
   async function connectCloudAccount() {
@@ -635,7 +666,7 @@ export function TradingIntelligence() {
       try {
         exactOrderSize = calculatePositionSize({
           capital: Number(startingCapital),
-          availableCash: paperPortfolio.cash,
+          availableCash: capital,
           entry: referencePrice,
           stop: Number(stop),
           maxLoss: Number(maxLoss),
@@ -650,10 +681,10 @@ export function TradingIntelligence() {
           stop: Number(stop),
           target: Number(target),
           minimumRewardRisk: 1,
-          dailyLoss: Math.max(Number(dailyLossSoFar), paperPortfolio.dailyLossToday),
+          dailyLoss: Number(dailyLossSoFar),
           maxDailyLoss: Number(maxDailyLoss),
           proposedRisk: exactOrderSize.estimatedMaximumLoss,
-          tradesToday: Math.max(Number(tradesToday), paperPortfolio.entriesToday),
+          tradesToday: Number(tradesToday),
           maxTradesPerDay: Number(maxTradesPerDay),
           isPaper: true,
           dataAgeMs: Date.now() - lastBar.time,
@@ -910,6 +941,99 @@ export function TradingIntelligence() {
     }
   }
 
+
+  function recordCurrentShadowForecasts() {
+    if (!decisionReport || !lastBar || !activeSymbol) {
+      setShadowForecastStatus("Run Decision Research for an imported instrument before recording a forecast.");
+      return;
+    }
+    const idPrefix = window.crypto?.randomUUID?.();
+    if (!idPrefix) {
+      setShadowForecastStatus("This browser does not provide a secure random identifier. No forecast was recorded.");
+      return;
+    }
+    try {
+      const selectedExchange = selectedBars[0]?.exchange ?? null;
+      const instrumentAdjustmentEvents = (appliedCorporateActions?.events ?? []).filter(
+        (event) => event.symbol === activeSymbol && event.exchange === selectedExchange,
+      );
+      const effectiveAdjustmentTreatment = instrumentAdjustmentEvents.length
+        ? summarizeCorporateActionTreatment(instrumentAdjustmentEvents)
+        : adjustmentTreatment;
+      const candidates = createShadowForecastRecords(decisionReport, {
+        instrument: activeSymbol,
+        exchange: activeExchange,
+        interval: barInterval.trim() || "unspecified",
+        sourceName,
+        sourceReference,
+        adjustmentTreatment: effectiveAdjustmentTreatment,
+        asOfClose: lastBar.close,
+        recordedAt: new Date().toISOString(),
+        idPrefix,
+      });
+      const existingKeys = new Set(shadowForecasts.map((record) =>
+        [record.instrument, record.exchange ?? "", record.modelVersion, record.asOf, record.horizonBars].join("|"),
+      ));
+      const additions = candidates.filter((record) => !existingKeys.has(
+        [record.instrument, record.exchange ?? "", record.modelVersion, record.asOf, record.horizonBars].join("|"),
+      ));
+      if (!additions.length) {
+        setShadowForecastStatus(candidates.length
+          ? "These model, instrument, timestamp and horizon forecasts are already recorded. Existing predictions were left unchanged."
+          : "The research report has no valid probability distribution to record. Insufficient evidence remains an abstention.");
+        return;
+      }
+      setShadowForecasts((current) => [...current, ...additions].slice(-5000));
+      setShadowForecastStatus("Recorded " + additions.length + " immutable shadow forecast(s). They are experimental and are not investment recommendations.");
+    } catch (caught) {
+      setShadowForecastStatus(caught instanceof Error ? caught.message : "The shadow forecasts could not be recorded.");
+    }
+  }
+
+  function reconcileRecordedForecasts() {
+    if (!selectedBars.length || !activeSymbol) {
+      setShadowForecastStatus("Import matching historical candles before reconciling forecast outcomes.");
+      return;
+    }
+    const selectedExchange = selectedBars[0]?.exchange ?? null;
+    const instrumentAdjustmentEvents = (appliedCorporateActions?.events ?? []).filter(
+      (event) => event.symbol === activeSymbol && event.exchange === selectedExchange,
+    );
+    const effectiveAdjustmentTreatment = instrumentAdjustmentEvents.length
+      ? summarizeCorporateActionTreatment(instrumentAdjustmentEvents)
+      : adjustmentTreatment;
+    try {
+      const result = reconcileShadowForecasts(shadowForecasts, selectedBars, {
+        instrument: activeSymbol,
+        exchange: activeExchange,
+        interval: barInterval.trim() || "unspecified",
+        sourceName,
+        sourceReference,
+        adjustmentTreatment: effectiveAdjustmentTreatment,
+      });
+      setShadowForecasts(result.records);
+      setShadowForecastStatus(result.newlyScored
+        ? "Scored " + result.newlyScored + " matured forecast(s) against later imported candles. Their source remains user-supplied and unverified."
+        : result.blocked.length
+          ? result.blocked.length + " forecast(s) were not scored because the original reference candle changed. No mismatched outcomes were recorded."
+          : "No matching forecast has reached its target horizon yet, or the imported source/interval/adjustment identity does not match.");
+    } catch (caught) {
+      setShadowForecastStatus(caught instanceof Error ? caught.message : "Forecast outcomes could not be reconciled.");
+    }
+  }
+
+  function exportShadowForecastLedger() {
+    downloadJson("darkfinmo-shadow-forecast-ledger.json", {
+      format: "darkfinmo-shadow-forecast-ledger",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      storage: "browser-local",
+      sourceVerified: false,
+      records: shadowForecasts,
+      note: "Prospective evaluation journal only. Exported outcomes are based on the user's imported OHLCV source and are not independently verified.",
+    });
+  }
+
   async function saveDecisionResearch() {
     if (!decisionReport) return;
     setBusy(true);
@@ -974,7 +1098,7 @@ export function TradingIntelligence() {
     { id: "scanner", label: "Scanner" },
     { id: "strategy", label: "Strategy Lab" },
     { id: "planner", label: "Planner & Risk" },
-    { id: "paper", label: "Paper Trading" },
+    { id: "learning", label: "Forecast Learning" },
     { id: "research", label: "Research" },
     { id: "decision", label: "Decision Research" },
     { id: "library", label: "Research Library" },
@@ -985,19 +1109,19 @@ export function TradingIntelligence() {
     <section className="trading-intelligence">
       <header className="ti-header">
         <div>
-          <div className="eyebrow">Quantitative research · Trading Intelligence v1</div>
-          <h1>Trading Intelligence</h1>
-          <p className="sub">Scan, test, plan and paper-simulate from timestamped OHLCV evidence.</p>
+          <div className="eyebrow">Financial research · Forecast intelligence</div>
+          <h1>Forecast Intelligence</h1>
+          <p className="sub">Research instruments, compare scenarios and evaluate prospective forecasts against later market outcomes.</p>
         </div>
         <div className="ti-header-status">
-          <StatusTag tone="good">Paper only</StatusTag>
+          <StatusTag tone="good">Shadow evaluation</StatusTag>
           <StatusTag tone="warn">No live quotes</StatusTag>
           <StatusTag>Local-first</StatusTag>
         </div>
       </header>
 
       <div className="ti-disclosure" role="note">
-        <strong>Data and execution status:</strong> imported data is labelled unverified until its origin and rights are checked. This workspace does not provide live market data, financial advice or brokerage execution. Every order here is a simulation.
+        <strong>Data and model status:</strong> imported data remains unverified until its origin and rights are independently checked. Shadow forecasts are experimental, do not execute trades and are scored only against later matching candles.
       </div>
 
       <section className="ti-import card" aria-labelledby="ti-import-title">
@@ -1174,7 +1298,7 @@ export function TradingIntelligence() {
       {!data ? (
         <div className="ti-empty card">
           <h2>Waiting for historical data</h2>
-          <p>Import a valid OHLCV CSV to activate the scanner, strategy backtester, Time Machine, position planner and paper portfolio.</p>
+          <p>Import a valid OHLCV CSV to activate the scanner, strategy evaluator, scenario analysis, investment planner and forecast-learning journal.</p>
           <p>For initial tests, use synthetic or historical data that you are permitted to use. The app will not silently request unapproved market feeds.</p>
         </div>
       ) : null}
@@ -1396,8 +1520,8 @@ export function TradingIntelligence() {
       {tab === "planner" ? (
         <div className="ti-panel">
           <div className="ti-section-head">
-            <div><h2>Trade Planner & Risk Officer</h2><p>Define the entry, protective stop and target before sizing a simulated position.</p></div>
-            <StatusTag tone={riskCheck?.passed ? "good" : "warn"}>{riskCheck ? (riskCheck.passed ? "PASS · paper rules" : "BLOCK · review required") : "Plan incomplete"}</StatusTag>
+            <div><h2>Investment Planner & Risk Officer</h2><p>Define reference entry conditions, downside levels and capital limits before evaluating a plan.</p></div>
+            <StatusTag tone={riskCheck?.passed ? "good" : "warn"}>{riskCheck ? (riskCheck.passed ? "PASS · checks" : "BLOCK · review required") : "Plan incomplete"}</StatusTag>
           </div>
           <section className="ti-entry-confirmation">
             <div className="ti-section-head">
@@ -1446,7 +1570,7 @@ export function TradingIntelligence() {
                 setEntry(String(plan.entry));
                 setStop(String(plan.stop));
                 setTarget(String(plan.target));
-                setMessage("Trade plan filled from the historical trigger and selected exit rule. Review all levels before paper simulation.");
+                setMessage("Trade plan filled from the historical trigger and selected exit rule. Review all levels before acting outside this analysis tool.");
               } catch (caught) {
                 setError(caught instanceof Error ? caught.message : "The exit plan could not be calculated.");
               }
@@ -1471,7 +1595,7 @@ export function TradingIntelligence() {
             <label>Other losses booked today (manual)
               <input type="number" min="0" value={dailyLossSoFar} onChange={(event) => setDailyLossSoFar(event.currentTarget.value)}/>
             </label>
-            <label>Other entries today (paper buys auto-counted)
+            <label>Other entries today (manual)
               <input type="number" min="0" value={tradesToday} onChange={(event) => setTradesToday(event.currentTarget.value)}/>
             </label>
             <label>Maximum entries per day
@@ -1499,117 +1623,64 @@ export function TradingIntelligence() {
               </div>
             )) : <p className="ti-helper">Complete the entry, stop and target to run checks.</p>}
           </div>
-          <details className="ti-details"><summary>Position-sizing assumptions</summary><p>Quantity is capped by maximum loss, maximum position value, available paper cash, fee assumptions and slippage assumptions. Exchange lot sizes, taxes, market impact and gap risk must be configured for the instrument before treating this as an operational estimate.</p></details>
+          <details className="ti-details"><summary>Position-sizing assumptions</summary><p>Quantity is capped by maximum loss, maximum position value, declared capital, fee assumptions and slippage assumptions. Exchange lot sizes, taxes, market impact and gap risk must be configured for the instrument before treating this as an operational estimate.</p></details>
         </div>
       ) : null}
 
-      {tab === "paper" ? (
+      {tab === "learning" ? (
         <div className="ti-panel">
           <div className="ti-section-head">
-            <div><h2>Paper Trading & Alerts</h2><p>All fills are simulated from the most recent imported close. No broker connector or live order endpoint exists in this module.</p></div>
-            <StatusTag tone="good">Simulated only</StatusTag>
+            <div><h2>Prospective Forecast Scorecard</h2><p>Record the model probabilities now, then score them only after the matching future candles are available.</p></div>
+            <StatusTag tone="warn">Shadow only · no trade execution</StatusTag>
           </div>
           <div className="ti-metrics">
-            <Metric label="Available cash" value={money(paperPortfolio.cash, currency)}/>
-            <Metric label="Position value" value={money(paperPortfolio.positionValue, currency)}/>
-            <Metric label="Realized P&L" value={money(paperPortfolio.realizedPnl, currency)}/>
-            <Metric label="Paper losses today" value={money(paperPortfolio.dailyLossToday, currency)} detail={paperPortfolio.entriesToday + " paper buy entries counted"}/>
-            <Metric label="Unrealized P&L" value={money(paperPortfolio.unrealizedPnl, currency)}/>
-            <Metric label="Account equity" value={money(paperPortfolio.equity, currency)}/>
-            <Metric label="Simulated orders" value={number(paperPortfolio.orderCount, 0)}/>
+            <Metric label="Pending forecasts" value={number(pendingShadowForecastCount, 0)} detail="Waiting for their target horizons"/>
+            <Metric label="Scored forecasts" value={number(scoredShadowForecastCount, 0)} detail="Later candles matched and evaluated"/>
+            <Metric label="Model / horizon scorecards" value={number(forecastScorecards.length, 0)} detail="Kept separate by instrument and horizon"/>
+            <Metric label="Storage" value="This browser" detail="Not synced to cloud accounts"/>
           </div>
-          <div className="ti-paper-mode">
-            <div><strong>{cloudAccount ? "Private account: " + cloudAccount.account_name : "Browser-local paper account"}</strong><p>{paperStatus}</p></div>
-            <div className="ti-actions">
-              <button className="btn" type="button" onClick={() => void connectCloudAccount()} disabled={paperBusy}>Load private account</button>
-              <button className="btn" type="button" onClick={() => void createCloudPaperAccount()} disabled={paperBusy || Boolean(cloudAccount)}>Create private account</button>
-              {cloudAccount ? <button className="btn" type="button" onClick={switchToLocalPaperAccount}>Switch to local</button> : null}
+          <div className="ti-actions">
+            <button className="btn primary" type="button" onClick={recordCurrentShadowForecasts} disabled={!decisionReport || !lastBar}>Record current research probabilities</button>
+            <button className="btn" type="button" onClick={reconcileRecordedForecasts} disabled={!selectedBars.length || pendingShadowForecastCount === 0}>Reconcile against imported candles</button>
+            <button className="btn" type="button" onClick={exportShadowForecastLedger} disabled={!shadowForecasts.length}>Export forecast history</button>
+          </div>
+          <p className="ti-helper" role="status" aria-live="polite">{shadowForecastStatus}</p>
+          {forecastScorecards.length ? (
+            <div className="ti-table-wrap">
+              <table className="ti-table">
+                <thead><tr><th>Instrument</th><th>Model</th><th>Horizon</th><th>Scored</th><th>Brier · model / uniform</th><th>Log loss · model / uniform</th><th>Outcome mix</th><th>Diagnostic</th></tr></thead>
+                <tbody>
+                  {forecastScorecards.map((score) => (
+                    <tr key={[score.modelVersion, score.instrument, score.exchange ?? "", score.interval, score.horizonBars].join("|")}>
+                      <td>{score.instrument}{score.exchange ? " · " + score.exchange : ""}</td>
+                      <td>{score.modelVersion}</td>
+                      <td>{score.horizonBars} bars</td>
+                      <td>{number(score.count, 0)}</td>
+                      <td>{score.meanBrierScore.toFixed(4)} / {score.uniformBrierScore.toFixed(4)}</td>
+                      <td>{score.meanLogLossScore.toFixed(4)} / {score.uniformLogLossScore.toFixed(4)}</td>
+                      <td>UP {score.classCounts.up} · DOWN {score.classCounts.down} · HOLD {score.classCounts.hold}</td>
+                      <td><StatusTag tone={score.beatsUniformBaseline ? "good" : "warn"}>{score.beatsUniformBaseline ? "Below uniform loss" : "No uniform edge yet"}</StatusTag></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
-          {!cloudAccount ? (
-            <div className="ti-form-grid ti-form-grid-small">
-              <label>Browser-local starting cash
-                <input type="number" min="1" value={localInitialCash} onChange={(event) => setLocalInitialCash(Number(event.currentTarget.value))}/>
-              </label>
-              <label>Paper currency
-                <select value={currency} onChange={(event) => setCurrency(event.currentTarget.value)}>
-                  <option value="INR">INR · Indian rupee</option><option value="USD">USD · US dollar</option>
-                </select>
-              </label>
+          ) : (
+            <div className="ti-empty"><strong>No prospective outcomes have been scored yet.</strong><p>Run Decision Research, record a shadow forecast, then import a later candle file from the same instrument, interval, source and adjustment treatment. The journal will wait until the full horizon has elapsed.</p></div>
+          )}
+          {pendingShadowForecastCount ? (
+            <div className="ti-table-wrap">
+              <table className="ti-table">
+                <thead><tr><th>Pending forecast</th><th>Model</th><th>As of</th><th>Reference close</th><th>Horizon</th><th>Research gate</th></tr></thead>
+                <tbody>
+                  {shadowForecasts.filter((record) => record.status === "pending").slice(-20).reverse().map((record) => (
+                    <tr key={record.id}><td>{record.instrument}{record.exchange ? " · " + record.exchange : ""}</td><td>{record.modelVersion}</td><td>{dateLabel(record.asOf)}</td><td>{number(record.asOfClose, 4)}</td><td>{record.horizonBars} bars</td><td>{record.researchEligibilityStatus}</td></tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           ) : null}
-          <div className="ti-order-ticket">
-            <h3>Simulated order ticket · {activeSymbol}{activeExchange ? " · " + activeExchange : ""}</h3>
-            <div className="ti-form-grid ti-form-grid-small">
-              <label>Side
-                <select value={paperSide} onChange={(event) => setPaperSide(event.currentTarget.value as "buy" | "sell")}>
-                  <option value="buy">Buy · open/add long</option><option value="sell">Sell · close existing only</option>
-                </select>
-              </label>
-              <label>Quantity
-                <input type="number" min="0.000001" step="any" value={quantity} onChange={(event) => setQuantity(event.currentTarget.value)}/>
-              </label>
-              <label>Reference price
-                <input value={lastBar ? number(lastBar.close, 6) : "—"} readOnly/>
-              </label>
-              <label>Estimated fill
-                <input value={lastBar ? number(simulatePaperFill({ side: paperSide, quantity: Number(quantity) > 0 ? Number(quantity) : 1, referencePrice: lastBar.close, slippageBps: Number(slippageBps), feeBps: Number(feeBps) }).fillPrice, 6) : "—"} readOnly/>
-              </label>
-            </div>
-            <div className="ti-actions">
-              <button className="btn primary" type="button" onClick={() => void submitPaperOrder()} disabled={!lastBar || paperBusy || (paperSide === "buy" && !riskCheck?.passed)}>Place simulated order</button>
-              {paperSide === "buy" ? <button className="btn" type="button" onClick={applyCalculatedQuantity} disabled={!sizeResult || sizeResult.quantity <= 0}>Use calculated size</button> : null}
-            </div>
-            <p className="ti-helper">Buy entries require a passing risk check, a valid stop/target plan and sufficient cash. Sell orders can only reduce an existing paper position. No short selling.</p>
-          </div>
-          <div className="ti-two-col">
-            <div>
-              <h3>Open paper positions</h3>
-              {paperPortfolio.positions.length ? (
-                <div className="ti-position-list">
-                  {paperPortfolio.positions.map((position) => (
-                    <div className="ti-position-row" key={position.instrumentKey}>
-                      <div><strong>{position.symbol}{position.exchange ? " · " + position.exchange : ""}</strong><small>Avg. {money(position.averageCost, currency)} · Mark {money(position.marketPrice, currency)}</small></div>
-                      <div><strong>{number(position.quantity, 4)}</strong><small className={position.unrealizedPnl >= 0 ? "positive" : "negative"}>{money(position.unrealizedPnl, currency)}</small></div>
-                    </div>
-                  ))}
-                </div>
-              ) : <div className="ti-empty">No open paper positions.</div>}
-            </div>
-            <div>
-              <h3>Price alerts</h3>
-              <div className="ti-alert-form">
-                <select value={alertCondition} onChange={(event) => setAlertCondition(event.currentTarget.value as "above" | "below")} aria-label="Alert condition">
-                  <option value="above">Price reaches or exceeds</option><option value="below">Price reaches or falls below</option>
-                </select>
-                <input type="number" min="0.000001" step="any" value={alertPrice} onChange={(event) => setAlertPrice(event.currentTarget.value)} placeholder="Alert price" aria-label="Alert price"/>
-                <button className="btn" type="button" onClick={createLocalAlert} disabled={!lastBar}>Add alert</button>
-              </div>
-              {localAlerts.length ? localAlerts.slice(0, 8).map((alert) => (
-                <div className="ti-risk-row" key={alert.id}>
-                  <StatusTag tone={alert.triggeredAt ? "good" : "neutral"}>{alert.triggeredAt ? "TRIGGERED" : "ARMED"}</StatusTag>
-                  <span>{alert.symbol}{alert.exchange ? " · " + alert.exchange : ""} {alert.condition} {money(alert.targetPrice, currency)}{alert.triggeredAt ? " · " + dateLabel(alert.triggeredAt) : ""}</span>
-                  <button className="ti-text-button" type="button" onClick={() => void saveAlertToCloud(alert)}>Save privately</button>
-                </div>
-              )) : <p className="ti-helper">No alerts have been created.</p>}
-              <p className="ti-helper">Alerts evaluate imported data when it changes. They do not run in the background or send push notifications in this release.</p>
-            </div>
-          </div>
-          <h3>Simulated order ledger</h3>
-          <div className="ti-table-wrap">
-            <table className="ti-table">
-              <thead><tr><th>Time</th><th>Symbol</th><th>Side</th><th>Quantity</th><th>Reference</th><th>Simulated fill</th><th>Fees</th><th>State</th></tr></thead>
-              <tbody>
-                {[...paperOrders].reverse().slice(0, 30).map((order, index) => (
-                  <tr key={order.id ?? (order.symbol + order.filledAt + index)}>
-                    <td>{dateLabel(order.filledAt)}</td><td>{order.symbol}</td><td>{order.side.toUpperCase()}</td>
-                    <td>{number(order.quantity, 6)}</td><td>{money(order.referencePrice, currency)}</td><td>{money(order.fillPrice, currency)}</td>
-                    <td>{money(order.fees, currency)}</td><td><StatusTag tone="good">SIMULATED</StatusTag></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <div className="ti-disclosure"><strong>Learning boundary:</strong> this journal measures prospective model performance; it does not itself train or change model weights. Forecasts and outcomes are stored only in this browser. Every imported source remains unverified. Scores are diagnostics, not evidence of profitability or permission to promote a model. Model changes still require fresh chronological validation, holdout testing and the existing 20-per-class evidence floor.</div>
         </div>
       ) : null}
 
@@ -1859,8 +1930,8 @@ export function TradingIntelligence() {
       ) : null}
 
       <footer className="ti-footer">
-        <span>DarkFinMo Trading Engine v1.0.0</span>
-        <span>Live brokerage disabled · No background worker · No guaranteed outcomes</span>
+        <span>DarkFinMo Forecast Intelligence · research engine v1.0.0</span>
+        <span>No brokerage execution · User-triggered evaluation · No guaranteed outcomes</span>
       </footer>
     </section>
   );
