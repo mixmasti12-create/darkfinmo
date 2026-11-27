@@ -166,7 +166,7 @@ export function AccountPanel() {
       document.body.append(link);
       link.click();
       link.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
       const totalRecords = Object.values(archive.recordCounts).reduce((total, count) => total + count, 0);
       setNotice(
         "Account data export prepared: " + totalRecords + " record(s) across " +
