@@ -229,6 +229,7 @@ export function MarketHistoryPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Search a stock, company, ETF, crypto asset or financial question.");
+  const secFundamentals = report?.fundamentals.data ?? null;
   const filteredReferenceRecords = useMemo(() => {
     if (!referenceCatalog) return [];
     const search = referenceQuery.trim().toLowerCase();
@@ -463,17 +464,17 @@ export function MarketHistoryPanel() {
             </article>
           </div>
 
-          {report.fundamentals.data?.annualPeriods?.length ? (
+          {secFundamentals && secFundamentals.annualPeriods.length > 0 ? (
             <section className="si-fundamentals-panel" aria-label="SEC annual company fundamentals">
               <div className="si-fundamentals-heading">
                 <div>
                   <div className="eyebrow">Official issuer filings</div>
                   <h3>SEC annual fundamentals</h3>
-                  <p>{report.fundamentals.data.company.secName} · {report.fundamentals.data.company.exchange} · CIK {report.fundamentals.data.company.cik}</p>
+                  <p>{secFundamentals.company.secName} · {secFundamentals.company.exchange} · CIK {secFundamentals.company.cik}</p>
                 </div>
                 <span className="si-fundamentals-stamp">
-                  {report.fundamentals.data.currency ?? "Reported currency"}
-                  {report.fundamentals.data.latestFiledAt ? " · Latest filing " + report.fundamentals.data.latestFiledAt : ""}
+                  {secFundamentals.currency ?? "Reported currency"}
+                  {secFundamentals.latestFiledAt ? " · Latest filing " + secFundamentals.latestFiledAt : ""}
                 </span>
               </div>
               <div className="si-fundamentals-table-wrap">
@@ -491,23 +492,23 @@ export function MarketHistoryPanel() {
                     </tr>
                   </thead>
                   <tbody>
-                    {report.fundamentals.data.annualPeriods.map((period) => (
+                    {secFundamentals.annualPeriods.map((period) => (
                       <tr key={period.periodEnd}>
                         <td><strong>{period.fiscalYear}</strong><small>{period.periodEnd} · {period.fiscalPeriod}</small></td>
                         <td>
-                          {formatSecAmount(period.revenue, report.fundamentals.data?.currency ?? null)}
-                          {secFilingUrl(report.fundamentals.data.company.cik, period.sources.revenue)
-                            ? <small><a href={secFilingUrl(report.fundamentals.data.company.cik, period.sources.revenue) ?? undefined} target="_blank" rel="noreferrer">{period.sources.revenue?.form} · filed {period.sources.revenue?.filedAt}</a></small>
+                          {formatSecAmount(period.revenue, secFundamentals?.currency ?? null)}
+                          {secFilingUrl(secFundamentals.company.cik, period.sources.revenue)
+                            ? <small><a href={secFilingUrl(secFundamentals.company.cik, period.sources.revenue) ?? undefined} target="_blank" rel="noreferrer">{period.sources.revenue?.form} · filed {period.sources.revenue?.filedAt}</a></small>
                             : null}
                         </td>
                         <td>
-                          {formatSecAmount(period.netIncome, report.fundamentals.data?.currency ?? null)}
-                          {secFilingUrl(report.fundamentals.data.company.cik, period.sources.netIncome)
-                            ? <small><a href={secFilingUrl(report.fundamentals.data.company.cik, period.sources.netIncome) ?? undefined} target="_blank" rel="noreferrer">{period.sources.netIncome?.form} · filed {period.sources.netIncome?.filedAt}</a></small>
+                          {formatSecAmount(period.netIncome, secFundamentals?.currency ?? null)}
+                          {secFilingUrl(secFundamentals.company.cik, period.sources.netIncome)
+                            ? <small><a href={secFilingUrl(secFundamentals.company.cik, period.sources.netIncome) ?? undefined} target="_blank" rel="noreferrer">{period.sources.netIncome?.form} · filed {period.sources.netIncome?.filedAt}</a></small>
                             : null}
                         </td>
-                        <td>{formatSecAmount(period.operatingCashFlow, report.fundamentals.data?.currency ?? null)}</td>
-                        <td>{formatSecAmount(period.totalAssets, report.fundamentals.data?.currency ?? null)}</td>
+                        <td>{formatSecAmount(period.operatingCashFlow, secFundamentals?.currency ?? null)}</td>
+                        <td>{formatSecAmount(period.totalAssets, secFundamentals?.currency ?? null)}</td>
                         <td>{formatSecPercent(period.netMarginPct)}</td>
                         <td>{formatSecPercent(period.revenueGrowthPct)}</td>
                       </tr>
@@ -516,15 +517,15 @@ export function MarketHistoryPanel() {
                 </table>
               </div>
               <div className="si-fundamentals-footer">
-                <span>Retrieved {formatDate(report.fundamentals.data.retrievedAt)}</span>
-                <a href={report.fundamentals.data.source.url} target="_blank" rel="noreferrer">SEC CompanyFacts</a>
-                <a href={report.fundamentals.data.source.filingsUrl} target="_blank" rel="noreferrer">SEC issuer filings</a>
-                <a href={report.fundamentals.data.source.tickerExchangeUrl} target="_blank" rel="noreferrer">SEC ticker reference</a>
+                <span>Retrieved {formatDate(secFundamentals.retrievedAt)}</span>
+                <a href={secFundamentals.source.url} target="_blank" rel="noreferrer">SEC CompanyFacts</a>
+                <a href={secFundamentals.source.filingsUrl} target="_blank" rel="noreferrer">SEC issuer filings</a>
+                <a href={secFundamentals.source.tickerExchangeUrl} target="_blank" rel="noreferrer">SEC ticker reference</a>
               </div>
               <p className="si-fundamentals-note">
-                {report.fundamentals.data.source.rightsNote} This is historical financial-statement data, not a live quote, valuation or investment recommendation.
+                {secFundamentals.source.rightsNote} This is historical financial-statement data, not a live quote, valuation or investment recommendation.
               </p>
-              {report.fundamentals.data.warnings.map((warning) => <p className="si-fundamentals-note" key={warning}>{warning}</p>)}
+              {secFundamentals.warnings.map((warning) => <p className="si-fundamentals-note" key={warning}>{warning}</p>)}
             </section>
           ) : null}
 
