@@ -89,7 +89,16 @@ try {
   // Backdrop tap also closes the drawer and restores focus.
   await menu.click();
   await backdrop.waitFor({ state: "visible" });
-  await backdrop.click({ position: { x: 365, y: 420 } });
+  const backdropBox = await backdrop.boundingBox();
+  const drawerBox = await sidebar.boundingBox();
+  assert.ok(backdropBox && drawerBox, "Mobile backdrop and drawer must have measurable bounds.");
+  assert.ok(
+    drawerBox.right < backdropBox.width - 8,
+    "The mobile drawer must leave a tappable backdrop area beside it.",
+  );
+  await backdrop.click({
+    position: { x: backdropBox.width - 8, y: Math.floor(backdropBox.height / 2) },
+  });
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "menuBtn");
 
