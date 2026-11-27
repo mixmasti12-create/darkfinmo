@@ -264,7 +264,7 @@ try {
   <in-ci:Assets contextRef="instant" unitRef="INR" decimals="-3">9876543</in-ci:Assets>
 </xbrli:xbrl>`)
   });
-  await importer.getByLabel("Official filing URL").fill("https://www.nseindia.com/companies-listing/corporate-integrated-filing");
+  await importer.getByLabel("Filing source URL (exchange or issuer document)").fill("https://www.nseindia.com/companies-listing/corporate-integrated-filing");
   await importer.getByLabel("Filing date").fill("2026-11-14");
   await importer.getByLabel("Reporting period end").fill("2026-09-30");
   await importer.getByLabel("Declared currency").fill("INR");
@@ -286,7 +286,7 @@ try {
     mimeType: "application/xml",
     buffer: Buffer.from(indiaXbrlFixture),
   });
-  await page.getByLabel("Official filing URL").fill("https://www.nseindia.com/companies-listing/corporate-integrated-filing");
+  await page.getByLabel("Filing source URL (exchange or issuer document)").fill("https://www.nseindia.com/companies-listing/corporate-integrated-filing");
   await page.getByLabel("Filing date").fill("2026-11-14");
   await page.getByLabel("Reporting period end").fill("2026-09-30");
   await page.getByLabel("Declared currency").fill("INR");
