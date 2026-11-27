@@ -90,7 +90,7 @@ test("blank exchange-code cells stay user-assigned rather than being labelled as
     "Symbol,Exchange,Security Name",
     "ABC,NSE,Example Corp",
     "XYZ,,Another Example"
-  ].join("\\n");
+  ].join("\n");
   const result = await parseInstrumentReferenceFile(text, { exchange: "NSE", crypto: webcrypto });
   assert.equal(result.records.find((record) => record.symbol === "ABC").exchangeIdentityStatus, "file_exchange_code_matched");
   assert.equal(result.records.find((record) => record.symbol === "XYZ").exchangeIdentityStatus, "user_selected_exchange_unverified");
