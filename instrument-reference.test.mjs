@@ -85,6 +85,17 @@ test("other-listed symbol directory is filtered to the selected NYSE or NYSE Arc
   assert.equal(arca.ignoredOtherExchangeRows, 2);
 });
 
+test("blank exchange-code cells stay user-assigned rather than being labelled as file-matched", async () => {
+  const text = [
+    "Symbol,Exchange,Security Name",
+    "ABC,NSE,Example Corp",
+    "XYZ,,Another Example"
+  ].join("\\n");
+  const result = await parseInstrumentReferenceFile(text, { exchange: "NSE", crypto: webcrypto });
+  assert.equal(result.records.find((record) => record.symbol === "ABC").exchangeIdentityStatus, "file_exchange_code_matched");
+  assert.equal(result.records.find((record) => record.symbol === "XYZ").exchangeIdentityStatus, "user_selected_exchange_unverified");
+});
+
 test("same symbol with distinct exchange series is allowed but duplicate exchange/symbol/series is rejected", async () => {
   const allowed = [
     "Symbol,Name,Series",
