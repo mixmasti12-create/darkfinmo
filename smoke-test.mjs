@@ -46,6 +46,12 @@ const tradingSource = await readFile(new URL("./src/trading-intelligence.tsx", i
 const tradingEngineSource = await readFile(new URL("./src/trading-engine.js", import.meta.url), "utf8");
 const tradingStoreSource = await readFile(new URL("./src/trading-store.ts", import.meta.url), "utf8");
 const marketDatasetSource = await readFile(new URL("./market-dataset.mjs", import.meta.url), "utf8");
+const instrumentReferenceSource = await readFile(new URL("./instrument-reference.mjs", import.meta.url), "utf8");
+const marketPanelSource = await readFile(new URL("./src/market-history-panel.tsx", import.meta.url), "utf8");
+assert.ok(instrumentReferenceSource.includes("parseInstrumentReferenceFile") && instrumentReferenceSource.includes("reference_hash_unavailable"), "Local instrument references require a strong SHA-256 fingerprint");
+assert.ok(instrumentReferenceSource.includes("user_supplied_rights_unverified") && instrumentReferenceSource.includes("file_exchange_code_matched"), "Local references preserve unverified rights and explicit exchange-match provenance");
+assert.ok(!instrumentReferenceSource.includes("fetch("), "Reference files are never fetched or uploaded by the local parser");
+assert.ok(marketPanelSource.includes('aria-label="Instrument reference file"') && marketPanelSource.includes("parseInstrumentReferenceFile"), "Market Research exposes browser-local reference file import");
 assert.ok(marketDatasetSource.includes("MARKET_DATASET_CANONICALIZATION") && marketDatasetSource.includes('hashAlgorithm: "SHA-256"'), "Canonical OHLCV dataset manifests use a versioned SHA-256 hash");
 assert.ok(marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("reference_match_unverified"), "Dataset manifests preserve unverified source and instrument-reference states");
 assert.ok(tradingSource.includes("createMarketDatasetManifest(selectedBars, {") && tradingSource.includes("adjustmentEvents: instrumentAdjustmentEvents") && tradingSource.includes("sourceDeclaration:") && tradingSource.includes("datasetManifest"), "Saved backtests hash the selected OHLCV series, corporate actions, source and rights declarations");
@@ -277,7 +283,6 @@ assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("R
 assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
-const marketPanelSource = await readFile(new URL("./src/market-history-panel.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('querySelector<HTMLElement>("#page-markets")') && mainSource.includes("<MarketHistoryPanel />"), "Market Research React panel is mounted into the existing page route");
 assert.ok(marketPanelSource.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinMo same-origin backend route");
 assert.ok(marketPanelSource.includes("delayed daily data") && marketPanelSource.includes("not a live quote"), "Historical summary is labelled as delayed daily research, not live");

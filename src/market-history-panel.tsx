@@ -1,5 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import "./market-history-panel.css";
+import {
+  parseInstrumentReferenceFile,
+  SUPPORTED_REFERENCE_EXCHANGES,
+  INSTRUMENT_REFERENCE_MAX_BYTES,
+  type InstrumentReferenceImport,
+  type SupportedReferenceExchange,
+} from "../instrument-reference.mjs";
 
 type SourceInfo = {
   provider?: string;
@@ -93,6 +100,24 @@ function formatPct(value: number) {
 export function MarketHistoryPanel() {
   const [source, setSource] = useState<SourceInfo | null>(null);
   const [sourceError, setSourceError] = useState("");
+  const [referenceExchange, setReferenceExchange] = useState<SupportedReferenceExchange>("NSE");
+  const [referenceSource, setReferenceSource] = useState("");
+  const [referenceCatalog, setReferenceCatalog] = useState<InstrumentReferenceImport | null>(null);
+  const [referenceFileName, setReferenceFileName] = useState("");
+  const [referenceQuery, setReferenceQuery] = useState("");
+  const [referenceBusy, setReferenceBusy] = useState(false);
+  const [referenceError, setReferenceError] = useState("");
+  const [referenceStatus, setReferenceStatus] = useState("Choose an exchange reference CSV or TXT file to build a browser-local catalogue.");
+  const filteredReferenceRecords = useMemo(() => {
+    if (!referenceCatalog) return [];
+    const query = referenceQuery.trim().toLowerCase();
+    return referenceCatalog.records
+      .filter((record) => !query || [
+        record.symbol, record.name ?? "", record.isin ?? "", record.series ?? "",
+        record.scripCode ?? "", record.marketCategory ?? "", record.securityType ?? ""
+      ].some((field) => field.toLowerCase().includes(query)))
+      .slice(0, 30);
+  }, [referenceCatalog, referenceQuery]);
   const [symbol, setSymbol] = useState("AAPL");
   const [summary, setSummary] = useState<HistorySummary | null>(null);
   const [busy, setBusy] = useState(false);
@@ -135,6 +160,41 @@ export function MarketHistoryPanel() {
     document.addEventListener("darkfinmo:market-search", onMarketSearch);
     return () => document.removeEventListener("darkfinmo:market-search", onMarketSearch);
   }, [source]);
+
+  async function importReferenceFile(event: ChangeEvent<HTMLInputElement>) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    setReferenceBusy(true);
+    setReferenceError("");
+    setReferenceCatalog(null);
+    setReferenceFileName(file.name);
+    setReferenceStatus("Reading and validating the file locally in this browser…");
+    try {
+      if (file.size > INSTRUMENT_REFERENCE_MAX_BYTES) {
+        throw new Error("The selected reference file exceeds the 5 MiB local-import limit.");
+      }
+      const parsed = await parseInstrumentReferenceFile(await file.text(), {
+        exchange: referenceExchange,
+        sourceFileName: file.name,
+        sourceReference: referenceSource,
+      });
+      setReferenceCatalog(parsed);
+      setReferenceQuery("");
+      setReferenceStatus(
+        parsed.rowCount.toLocaleString("en-IN") + " reference listing(s) parsed for " +
+        parsed.exchange + ". All rows remain user-supplied and unverified; nothing was uploaded."
+      );
+    } catch (caught) {
+      setReferenceCatalog(null);
+      setReferenceError(caught instanceof Error ? caught.message : "The reference file could not be imported.");
+      setReferenceStatus("No reference catalogue was accepted. Correct the file or choose another exchange file.");
+    } finally {
+      setReferenceBusy(false);
+      input.value = "";
+    }
+  }
 
   async function runResearch(rawSymbol: string) {
     const cleanSymbol = rawSymbol.trim().toUpperCase();
@@ -212,6 +272,116 @@ export function MarketHistoryPanel() {
           {source?.documentation ? <a href={source.documentation} target="_blank" rel="noreferrer">Provider documentation</a> : null}
           {source?.terms ? <a href={source.terms} target="_blank" rel="noreferrer">Provider terms</a> : null}
         </div>
+      </section>
+
+      <section className="card mh-reference" aria-labelledby="mh-reference-title">
+        <div className="cardhead">
+          <div>
+            <h2 id="mh-reference-title">Local exchange instrument reference</h2>
+            <p className="tiny muted">Import a permitted exchange reference CSV/TXT file and search its symbols without uploading it.</p>
+          </div>
+          <span className="badge amber">Local only · unverified</span>
+        </div>
+        <p className="mh-reference-note">
+          The file is parsed in this browser only. It is not sent to DarkFinMo, saved to an account, or treated as proof that a listing is current. A file download or public format does not grant market-data display or redistribution rights.
+        </p>
+        <div className="mh-reference-form">
+          <label>
+            Exchange
+            <select aria-label="Instrument reference exchange" value={referenceExchange}
+              onChange={(event) => {
+                setReferenceExchange(event.currentTarget.value as SupportedReferenceExchange);
+                setReferenceCatalog(null);
+                setReferenceFileName("");
+                setReferenceError("");
+                setReferenceStatus("Choose a reference file for the selected exchange.");
+              }}>
+              {SUPPORTED_REFERENCE_EXCHANGES.map((exchange) => (
+                <option key={exchange} value={exchange}>
+                  {exchange === "NYSE_ARCA" ? "NYSE Arca" : exchange}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Source URL or document reference (optional)
+            <input aria-label="Instrument reference source URL" type="url" maxLength={2048}
+              value={referenceSource} onChange={(event) => setReferenceSource(event.currentTarget.value)}
+              placeholder="https://exchange.example/reference-file" />
+          </label>
+          <label className="mh-reference-file">
+            Reference CSV / TXT file
+            <input aria-label="Instrument reference file" type="file" accept=".csv,.txt,text/csv,text/plain"
+              disabled={referenceBusy} onChange={(event) => void importReferenceFile(event)} />
+          </label>
+        </div>
+        <div className="mh-reference-status" role="status" aria-live="polite">
+          {referenceBusy ? "Importing locally…" : referenceStatus}
+          {referenceFileName ? <span> · {referenceFileName}</span> : null}
+        </div>
+        {referenceError ? <div className="mh-error" role="alert">{referenceError}</div> : null}
+        <div className="mh-reference-links">
+          <a href="https://www.nseindia.in/static/market-data/securities-available-for-trading" target="_blank" rel="noreferrer">NSE securities CSV catalogue</a>
+          <a href="https://www.nseindia.in/static/market-data/nse-data-policy" target="_blank" rel="noreferrer">NSE data-use policy</a>
+          <a href="https://www.bseindia.com/markets/MarketInfo/DownloadAttach.aspx?attachedId=e99e2ca5-95d7-4173-83da-7774412bbb2d&id=20220531-44" target="_blank" rel="noreferrer">BSE Scrip Master format</a>
+          <a href="https://nasdaqtrader.com/Trader.aspx?id=SymbolDirDefs" target="_blank" rel="noreferrer">Nasdaq symbol-directory definitions</a>
+        </div>
+        <p className="tiny muted mh-reference-rights">
+          NSE treats exchange identifiers within its market-data policy; check the applicable agreement before using or sharing a file. BSE format documentation and Nasdaq directory definitions describe file fields, not an automatic grant of redistribution rights.
+        </p>
+        {referenceCatalog ? (
+          <div className="mh-reference-results">
+            <div className="mh-reference-summary">
+              <div><span>Imported listings</span><strong>{referenceCatalog.rowCount.toLocaleString("en-IN")}</strong></div>
+              <div><span>Exchange</span><strong>{referenceCatalog.exchange === "NYSE_ARCA" ? "NYSE Arca" : referenceCatalog.exchange}</strong></div>
+              <div><span>Delimiter</span><strong>{referenceCatalog.delimiter === "\t" ? "Tab" : referenceCatalog.delimiter === "|" ? "Pipe" : referenceCatalog.delimiter === ";" ? "Semicolon" : "Comma"}</strong></div>
+              <div><span>File size</span><strong>{(referenceCatalog.fileBytes / 1024).toFixed(1)} KiB</strong></div>
+              <div><span>Directory timestamp</span><strong>{referenceCatalog.fileCreationTime?.raw ?? "Not supplied"}</strong><small>Source value; timezone and freshness not verified</small></div>
+            </div>
+            <div className="mh-reference-hash">
+              <span>Canonical file fingerprint · SHA-256</span>
+              <code>{referenceCatalog.contentHash}</code>
+              <small>Hash identifies this file and import selection; it does not verify its source or contents.</small>
+            </div>
+            <label className="mh-reference-search">
+              Search imported symbols, company names, ISIN or series
+              <input aria-label="Search imported instruments" value={referenceQuery}
+                onChange={(event) => setReferenceQuery(event.currentTarget.value)}
+                placeholder="e.g. RELIANCE, HDFCBANK, INE…" />
+            </label>
+            <div className="mh-reference-results-count">
+              Showing {filteredReferenceRecords.length} of {referenceCatalog.records.length.toLocaleString("en-IN")} matching listings (maximum 30 displayed)
+            </div>
+            <div className="tablewrap">
+              <table className="mh-reference-table">
+                <thead><tr>
+                  <th>Symbol / code</th><th>Security</th><th>Series</th><th>ISIN</th><th className="right">Lot</th><th className="right">Tick</th>
+                </tr></thead>
+                <tbody>
+                  {filteredReferenceRecords.map((record) => (
+                    <tr key={record.key}>
+                      <td><strong>{record.symbol}</strong>{record.scripCode ? <small>Code {record.scripCode}</small> : null}</td>
+                      <td>{record.name ?? "Name not supplied"}{record.securityType ? <small>{record.securityType}</small> : null}</td>
+                      <td>{record.series ?? record.marketCategory ?? "—"}</td>
+                      <td>{record.isin ?? "—"}</td>
+                      <td className="right">{record.roundLotSize ?? "—"}</td>
+                      <td className="right">{record.tickSize ?? "—"}</td>
+                    </tr>
+                  ))}
+                  {filteredReferenceRecords.length === 0 ? (
+                    <tr><td colSpan={6}>No matching instruments in this local file.</td></tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+            {referenceCatalog.warnings.length ? (
+              <ul className="mh-reference-warnings">{referenceCatalog.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+            ) : null}
+            <p className="tiny muted">
+              Reference state: {referenceCatalog.sourceStatus} · Usage rights: {referenceCatalog.rightsStatus} · Exchange identity: {referenceCatalog.records[0]?.exchangeIdentityStatus === "file_exchange_code_matched" ? "matched to the file's exchange code (not independently verified)" : "assigned from your exchange selection (not file-verified)"} · Listing verification: not performed.
+            </p>
+          </div>
+        ) : null}
       </section>
 
       <section className="card mh-query" aria-labelledby="mh-query-title">
