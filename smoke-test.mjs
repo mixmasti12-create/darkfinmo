@@ -18,7 +18,7 @@ const idSet = new Set([...ids, ...navigationIds, ...searchIds]);
 const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
 for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element referenced by selector: #" + id);
 
-const requiredPages = ["data-studio", "ml-workbench", "scientist-lab", "markets", "trading", "portfolio", "research", "risk", "settings"];
+const requiredPages = ["overview", "data-studio", "ml-workbench", "scientist-lab", "markets", "trading", "portfolio", "research", "risk", "settings"];
 assert.ok(html.includes('<aside class="side" id="sidebar"></aside>'), "React navigation has a stable mount point");
 assert.ok(html.includes('src="/src/main.tsx"'), "Vite entry point is wired");
 assert.ok(html.includes("Research before you decide.") && html.includes("Stock Intelligence"), "Public homepage leads with the real research workflow");
@@ -26,13 +26,14 @@ assert.ok(!html.includes('id="page-paper"') && !html.includes('id="paperForm"'),
 assert.ok(html.includes("One-Click Analysis has moved"), "The legacy demo analyzer redirects users into Stock Intelligence");
 assert.ok(!match[1].includes("renderPaper") && !match[1].includes("paperForm"), "Legacy simulated order handlers are removed from the client script");
 assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
-assert.ok(html.includes('<section class="page active" id="page-data-studio">'), "Data Studio is the default landing page");
-assert.ok(!html.includes('<section class="page active" id="page-overview">'), "Fictional finance overview is not the default landing page");
-assert.ok(match[1].includes('const state={page:"data-studio",'), "Legacy route state starts on Data Studio");
-assert.ok(navigationSource.includes('useState<PageId>("data-studio")'), "React navigation starts on Data Studio");
-assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "ml-workbench"'), "Data Studio is the first workspace navigation item");
+assert.ok(html.includes('<section class="page active" id="page-overview">'), "Research Workspace Overview is the default landing page");
+assert.ok(!html.includes('<section class="page active" id="page-data-studio">'), "Data Studio is a secondary workspace, not the landing page");
+assert.ok(match[1].includes('const state={page:"overview",'), "Legacy route state starts on Overview");
+assert.ok(navigationSource.includes('useState<PageId>("overview")'), "React navigation starts on Overview");
+assert.ok(navigationSource.indexOf('{ page: "overview"') < navigationSource.indexOf('{ page: "data-studio"'), "Overview is the first workspace navigation item");
+assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "ml-workbench"'), "Data Studio follows Overview in workspace navigation");
 const breadcrumbSourceForLanding = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
-for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Forecast Intelligence"]]) {
+for (const [page, label] of [["overview", "Overview"], ["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Forecast Intelligence"]]) {
   const pageKey = page.includes("-") ? '"' + page + '"' : page;
   assert.ok(breadcrumbSourceForLanding.includes(pageKey + ': "' + label + '"'), "Breadcrumb is defined for " + label);
 }
@@ -42,7 +43,7 @@ for (const page of requiredPages) {
 }
 assert.ok(navigationSource.includes('darkfinmo:navigate'), "React navigation delegates page transitions to the existing application");
 assert.ok(navigationSource.includes('id="marketApiStatus"'), "React navigation retains the instrument catalog status target used by the app");
-for (const retired of ["overview", "analysis", "council", "paper", "learning"]) {
+for (const retired of ["analysis", "council", "paper", "learning"]) {
   assert.ok(!navigationSource.includes('page: "' + retired + '"'), "Legacy demo route is not offered in navigation: " + retired);
 }
 const mainSource = await readFile(new URL("./src/main.tsx", import.meta.url), "utf8");
