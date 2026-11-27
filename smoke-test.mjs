@@ -285,7 +285,7 @@ assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
 assert.ok(mainSource.includes('querySelector<HTMLElement>("#page-markets")') && mainSource.includes("<MarketHistoryPanel />"), "Stock Intelligence React panel is mounted into the existing page route");
 assert.ok(marketPanelSource.includes("/api/v1/intelligence/search") && marketPanelSource.includes("darkfinmo:market-search"), "Stock Intelligence uses the coordinated one-click research endpoint");
-assert.ok(marketPanelSource.includes("Search stocks, companies and financial topics") && marketPanelSource.includes("Run intelligence search"), "The Markets workspace supports stocks, companies and general financial questions");
+assert.ok(searchSource.includes("Search stocks, companies and financial topics") && marketPanelSource.includes("Run intelligence search"), "Global search and the Markets workspace support stocks, companies and general financial questions");
 assert.ok(marketPanelSource.includes("report.fiveYearHistory.message") && marketPanelSource.includes("report.fundamentals.message"), "The report explicitly displays five-year history and fundamental-data coverage");
 assert.ok(marketPanelSource.includes("report.scenarios.message") && marketPanelSource.includes("report.investmentPlan.message"), "Future scenarios and investment plans are shown only when supported");
 assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("report.marketData.rawCandlesReturned"), "The report does not invent forecasts or expose raw market candles");
