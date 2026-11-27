@@ -40,10 +40,12 @@ test("private account export covers all account-owned public tables without expo
   ];
   assert.match(store, /export async function exportPrivateAccountData/);
   assert.match(store, /const client = await authenticatedClient\(\)/);
-  assert.match(store, /\.select\("\*"\)/);
-  assert.match(store, /\.range\(offset, offset \+ ACCOUNT_EXPORT_PAGE_SIZE - 1\)/);
+  assert.match(store, /\.select\("\*", \{ count: "exact" \}\)/);
+  assert.match(store, /\.limit\(ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE \+ 1\)/);
+  assert.match(store, /typeof response\.count !== "number"/);
   assert.match(store, /key !== "user_id"/);
-  assert.match(store, /ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE = 2_000/);
+  assert.match(store, /ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE = 500/);
+  assert.doesNotMatch(store, /\.range\(/);
   assert.match(store, /ACCOUNT_EXPORT_MAX_BYTES = 20 \* 1024 \* 1024/);
   assert.match(store, /darkfinmo-account-data-export/);
   assert.match(store, /not a Neon database backup/);
