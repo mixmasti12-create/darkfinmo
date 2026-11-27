@@ -11,21 +11,119 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_one(task: str, seed: int, budget: int, noise: float, output_dir: Path) -> dict:
-    artifact = output_dir / f"{task.lower()}_seed{seed}_noise{noise:g}.json"
-    evaluation = artifact.with_name(artifact.stem + "_evaluation.json")
+def build_cases(
+    tasks: list[str], seeds: list[int], noises: list[float],
+    budget_1a: int = 40, budget_1b: int = 23, budget_1c: int = 40,
+) -> list[dict]:
+    budgets = {"1A": budget_1a, "1B": budget_1b, "1C": budget_1c}
+    cases = []
+    for task in tasks:
+        for seed in seeds:
+            task_noises = noises if task in {"1A", "1C"} else [0.0]
+            for noise in task_noises:
+                cases.append({
+                    "task": task, "seed": seed, "noise": float(noise),
+                    "budget": budgets[task],
+                })
+    return cases
+
+
+def case_key(case: dict) -> str:
+    return (
+        f"{case['task']}|seed={int(case['seed'])}|"
+        f"noise={float(case['noise']):.8g}|budget={int(case['budget'])}"
+    )
+
+
+def completed_keys(records: list[dict]) -> set[str]:
+    return {
+        str(row["key"]) for row in records
+        if row.get("status") == "complete" and row.get("key")
+    }
+
+
+def read_checkpoint(path: Path) -> list[dict]:
+    """Read JSONL records and discard only a torn, unterminated final write."""
+    if not path.exists():
+        return []
+    records: list[dict] = []
+    with path.open("r+b") as handle:
+        while True:
+            start = handle.tell()
+            raw = handle.readline()
+            if not raw:
+                break
+            try:
+                row = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                if not raw.endswith(b"\n") and handle.read(1) == b"":
+                    handle.seek(start)
+                    handle.truncate()
+                    break
+                raise RuntimeError(f"Corrupt checkpoint record at byte {start}: {path}")
+            if not isinstance(row, dict) or not row.get("key") or row.get("status") not in {"complete", "failed"}:
+                raise RuntimeError(f"Invalid checkpoint record at byte {start}: {path}")
+            records.append(row)
+    return records
+
+
+def append_checkpoint(path: Path, row: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(row, sort_keys=True, allow_nan=False) + "\n"
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(payload)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def atomic_write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(payload, handle, indent=2, sort_keys=True, allow_nan=False)
+        handle.write("\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def run_one(case: dict, output_dir: Path, timeout_seconds: int = 120) -> dict:
+    runs_dir = output_dir / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    task, seed, noise, budget = (
+        str(case["task"]), int(case["seed"]), float(case["noise"]), int(case["budget"])
+    )
+    stem = f"{task.lower()}_seed{seed}_noise{noise:g}"
+    artifact = runs_dir / f"{stem}.json"
+    evaluation = runs_dir / f"{stem}_evaluation.json"
     env = dict(os.environ)
     env["PYTHONPATH"] = str(ROOT / "src")
-    command = [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", task,
-               "--seed", str(seed), "--budget", str(budget), "--noise", str(noise),
-               "--output", str(artifact)]
-    subprocess.run(command, cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=120)
-    scoring = [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"),
-               str(artifact), "--task", task, "--output", str(evaluation)]
-    subprocess.run(scoring, cwd=ROOT, env=env, check=True, capture_output=True, text=True, timeout=120)
+    command = [
+        sys.executable, "-m", "darkfinmo_discovery.runner",
+        "--task", task, "--seed", str(seed), "--budget", str(budget),
+        "--noise", str(noise), "--output", str(artifact),
+    ]
+    subprocess.run(
+        command, cwd=ROOT, env=env, check=True, capture_output=True,
+        text=True, timeout=timeout_seconds,
+    )
+    scoring = [
+        sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"),
+        str(artifact), "--task", task, "--output", str(evaluation),
+    ]
+    subprocess.run(
+        scoring, cwd=ROOT, env=env, check=True, capture_output=True,
+        text=True, timeout=timeout_seconds,
+    )
     report = json.loads(evaluation.read_text(encoding="utf-8"))
-    row = {"task": task, "seed": seed, "noise_sigma": noise,
-           "artifact": artifact.name, "evaluation": evaluation.name}
+    artifact_report = json.loads(artifact.read_text(encoding="utf-8"))
+    row = {
+        "key": case_key(case), "status": "complete",
+        "task": task, "seed": seed, "noise_sigma": noise, "query_budget": budget,
+        "artifact": str(artifact.relative_to(output_dir)),
+        "evaluation": str(evaluation.relative_to(output_dir)),
+        "queries_used": artifact_report["run"]["queries_used"],
+    }
     if task == "1A":
         row["best_ood_mse"] = (report.get("best_discovery_hypothesis") or {}).get("mse")
         row["random_ast_mse"] = report["baselines"]["random_ast_search"]["mse"]
@@ -33,6 +131,7 @@ def run_one(task: str, seed: int, budget: int, noise: float, output_dir: Path) -
     elif task == "1B":
         row["best_ood_mse"] = (report.get("best_discovery_hypothesis") or {}).get("mse")
         row["active_random_disagreement_ratio"] = report["query_selection_ablation"]["active_to_random_disagreement_ratio"]
+        row["committee_archive"] = artifact_report.get("committee_archive")
     else:
         row["estimated_boundary"] = report["estimated_boundary"]
         row["boundary_absolute_error"] = report["absolute_boundary_error"]
@@ -42,36 +141,128 @@ def run_one(task: str, seed: int, budget: int, noise: float, output_dir: Path) -
     return row
 
 
+def write_summary(output_dir: Path, records: list[dict], expected_runs: int) -> dict:
+    completed = [row for row in records if row.get("status") == "complete"]
+    latest_failures = [row for row in records if row.get("status") == "failed"]
+    summary = {
+        "schema_version": "1.1.0",
+        "expected_runs": expected_runs,
+        "completed_runs": len(completed_keys(records)),
+        "remaining_runs": max(0, expected_runs - len(completed_keys(records))),
+        "attempt_count": len(records),
+        "failed_attempt_count": len(latest_failures),
+        "results": completed,
+        "failed_attempts": latest_failures,
+        "note": (
+            "Each task/seed/noise slice is committed to checkpoint.jsonl and this summary "
+            "is atomically refreshed before the next slice. Failed slices are retried on resume."
+        ),
+    }
+    atomic_write_json(output_dir / "sweep_summary.json", summary)
+    return summary
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run reproducible private discovery benchmark sweeps")
+    parser = argparse.ArgumentParser(
+        description="Run checkpointed, resumable private discovery benchmark slices"
+    )
     parser.add_argument("--tasks", nargs="+", choices=["1A", "1B", "1C"], default=["1A", "1B", "1C"])
     parser.add_argument("--seeds", nargs="+", type=int, default=[1, 17, 42, 99])
     parser.add_argument("--noises", nargs="+", type=float, default=[0.05, 0.15])
     parser.add_argument("--budget-1a", type=int, default=40)
     parser.add_argument("--budget-1b", type=int, default=23)
     parser.add_argument("--budget-1c", type=int, default=40)
+    parser.add_argument("--chunk-size", type=int, default=1, help="Maximum slices to attempt in this invocation")
+    parser.add_argument("--timeout-seconds", type=int, default=120)
     parser.add_argument("--output-dir", type=Path, default=None)
+    parser.add_argument("--resume", action="store_true", help="Continue an existing sweep with the same manifest")
     args = parser.parse_args()
-    if any(noise < 0 for noise in args.noises):
-        parser.error("noise values must be non-negative")
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    output_dir = args.output_dir or ROOT / "artifacts" / f"benchmark_sweep_{stamp}"
+    if not args.seeds or not args.tasks:
+        parser.error("at least one task and seed are required")
+    if args.chunk_size < 1 or args.timeout_seconds < 1:
+        parser.error("chunk-size and timeout-seconds must be positive")
+    if any(noise < 0 or not math_is_finite(noise) for noise in args.noises):
+        parser.error("noise values must be finite and non-negative")
+    if args.resume and args.output_dir is None:
+        parser.error("--resume requires the original --output-dir")
+
+    cases = build_cases(
+        args.tasks, args.seeds, args.noises,
+        args.budget_1a, args.budget_1b, args.budget_1c,
+    )
+    config = {
+        "tasks": args.tasks, "seeds": args.seeds, "noises": args.noises,
+        "budgets": {"1A": args.budget_1a, "1B": args.budget_1b, "1C": args.budget_1c},
+        "cases": cases,
+    }
+    if args.output_dir is None:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        output_dir = ROOT / "artifacts" / f"benchmark_sweep_{stamp}"
+    else:
+        output_dir = args.output_dir
+        if not output_dir.is_absolute():
+            output_dir = (Path.cwd() / output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True)
-    rows = []
-    for task in args.tasks:
-        for seed in args.seeds:
-            if task == "1A":
-                rows.append(run_one(task, seed, args.budget_1a, 0.05, output_dir))
-            elif task == "1B":
-                rows.append(run_one(task, seed, args.budget_1b, 0.0, output_dir))
-            else:
-                for noise in args.noises:
-                    rows.append(run_one(task, seed, args.budget_1c, noise, output_dir))
-    summary = {"schema_version": "1.0.0", "results": rows,
-               "note": "Synthetic benchmarks only. The private evaluator runs after the solver process exits."}
-    path = output_dir / "sweep_summary.json"
-    path.write_text(json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps({"summary": str(path), "runs": len(rows)}))
+    manifest_path = output_dir / "sweep_manifest.json"
+    checkpoint_path = output_dir / "checkpoint.jsonl"
+
+    if args.resume:
+        if not manifest_path.exists():
+            parser.error(f"Cannot resume: missing manifest at {manifest_path}")
+        existing = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if existing.get("config") != config:
+            parser.error("Sweep arguments do not match the saved manifest; use the original task/seed/noise/budget set")
+    else:
+        if manifest_path.exists() or checkpoint_path.exists():
+            parser.error(f"Sweep already exists at {output_dir}; pass --resume to continue")
+        atomic_write_json(manifest_path, {
+            "schema_version": "1.0.0",
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "config": config,
+        })
+
+    records = read_checkpoint(checkpoint_path)
+    done = completed_keys(records)
+    pending = [case for case in cases if case_key(case) not in done]
+    chunk = pending[:args.chunk_size]
+    write_summary(output_dir, records, len(cases))
+
+    for case in chunk:
+        key = case_key(case)
+        attempt = 1 + sum(1 for row in records if row.get("key") == key)
+        try:
+            row = run_one(case, output_dir, timeout_seconds=args.timeout_seconds)
+            row["attempt"] = attempt
+        except Exception as exc:
+            row = {
+                "key": key, "status": "failed", "attempt": attempt,
+                "task": case["task"], "seed": case["seed"],
+                "noise_sigma": case["noise"], "query_budget": case["budget"],
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:1200],
+            }
+        append_checkpoint(checkpoint_path, row)
+        records.append(row)
+        summary = write_summary(output_dir, records, len(cases))
+        print(json.dumps({
+            "key": key, "status": row["status"],
+            "completed_runs": summary["completed_runs"],
+            "remaining_runs": summary["remaining_runs"],
+            "checkpoint": str(checkpoint_path),
+        }))
+
+    summary = write_summary(output_dir, records, len(cases))
+    print(json.dumps({
+        "summary": str(output_dir / "sweep_summary.json"),
+        "checkpoint": str(checkpoint_path),
+        "attempted_this_chunk": len(chunk),
+        "completed_runs": summary["completed_runs"],
+        "remaining_runs": summary["remaining_runs"],
+    }))
+
+
+def math_is_finite(value: float) -> bool:
+    return value == value and value not in (float("inf"), float("-inf"))
 
 
 if __name__ == "__main__":
