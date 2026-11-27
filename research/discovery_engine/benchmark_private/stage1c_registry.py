@@ -1,65 +1,46 @@
-"""Pre-registered out-of-grammar Stage 1C target registry.
+"""Private frozen target functions for the Stage 1C oracle/evaluator only.
 
-This module is imported only by the private oracle and frozen evaluator.
-The solver receives observations through the oracle RPC boundary.
+The active solver must import stage1c_config, never this module.
 """
 from __future__ import annotations
 
 import math
-from typing import Final
 
-PROTOCOL_ID: Final = "stage1c-og-v1"
-TRAIN_DOMAIN: Final = (-3.0, 3.0)
-INITIAL_DOMAIN: Final = (-1.0, 1.0)
-OOD_INTERVALS: Final = ((-5.0, -3.2), (3.2, 5.0))
-OOD_POINTS_PER_INTERVAL: Final = 40
-INITIAL_OBSERVATIONS: Final = 8
-QUERY_BUDGET: Final = 23
-MIN_QUERY_SEPARATION: Final = 0.12
-CANDIDATE_GRID_POINTS: Final = 1201
-CANDIDATE_POOL_SIZE: Final = 96
+from stage1c_config import (
+    BOOTSTRAP_CONFIDENCE,
+    BOOTSTRAP_RESAMPLES,
+    BOOTSTRAP_SEED,
+    CANDIDATE_GRID_POINTS,
+    CANDIDATE_POOL_SIZE,
+    EXPANSION_SEEDS,
+    EXPAND_WHEN_CI_INCLUDES_ZERO,
+    INITIAL_DOMAIN,
+    INITIAL_OBSERVATIONS,
+    INITIAL_SEEDS,
+    MIN_QUERY_SEPARATION,
+    NOISE_TRACKS,
+    OOD_INTERVALS,
+    OOD_POINTS_PER_INTERVAL,
+    PROTOCOL_ID,
+    QUERY_BUDGET,
+    TARGETS as PUBLIC_TARGETS,
+    TIE_ABSOLUTE_TOLERANCE,
+    TIE_RELATIVE_TOLERANCE,
+    TRAIN_DOMAIN,
+    is_target_id,
+    target_ids,
+)
 
-INITIAL_SEEDS: Final = tuple(range(1, 31))
-EXPANSION_SEEDS: Final = tuple(range(31, 61))
-NOISE_TRACKS: Final = (0.0, 0.05)
-
-TIE_ABSOLUTE_TOLERANCE: Final = 1e-8
-TIE_RELATIVE_TOLERANCE: Final = 0.01
-BOOTSTRAP_RESAMPLES: Final = 10_000
-BOOTSTRAP_CONFIDENCE: Final = 0.95
-BOOTSTRAP_SEED: Final = 20261128
-EXPAND_WHEN_CI_INCLUDES_ZERO: Final = True
-
-TARGETS: Final = {
-    "OG-HARMONIC-MIXTURE": {
-        "family": "harmonic-mixture",
-        "formula": "sin(x) + 0.25*sin(3*x) + 0.03*tanh(2.5*x)",
-        "description": "Two harmonics plus a small unsupported tanh component",
-    },
-    "OG-MODULATED-TRIG": {
-        "family": "amplitude-modulation",
-        "formula": "(1 + 0.20*tanh(0.7*x))*sin(1.40*x)",
-        "description": "Tanh-shaped amplitude modulation of a non-unit-frequency sine",
-    },
-    "OG-PRODUCT-OSCILLATION": {
-        "family": "product-oscillation",
-        "formula": "sin(x)*atan(1.70*x) + 0.10*cos(0.30*x)",
-        "description": "Sine times an arctangent envelope plus a low-frequency cosine",
-    },
-    "OG-POLY-TRIG-MIXTURE": {
-        "family": "polynomial-trigonometric-mixture",
-        "formula": "0.15*x**2 + sin(1.30*x) + 0.04*tanh(2*x)",
-        "description": "Quadratic trend plus a non-unit-frequency sinusoid and tanh perturbation",
-    },
+FORMULAS = {
+    "OG-HARMONIC-MIXTURE": "sin(x) + 0.25*sin(3*x) + 0.03*tanh(2.5*x)",
+    "OG-MODULATED-TRIG": "(1 + 0.20*tanh(0.7*x))*sin(1.40*x)",
+    "OG-PRODUCT-OSCILLATION": "sin(x)*atan(1.70*x) + 0.10*cos(0.30*x)",
+    "OG-POLY-TRIG-MIXTURE": "0.15*x**2 + sin(1.30*x) + 0.04*tanh(2*x)",
 }
-
-
-def target_ids() -> tuple[str, ...]:
-    return tuple(TARGETS)
-
-
-def is_target_id(target_id: str) -> bool:
-    return target_id in TARGETS
+TARGETS = {
+    target_id: {**spec, "formula": FORMULAS[target_id]}
+    for target_id, spec in PUBLIC_TARGETS.items()
+}
 
 
 def target_value(target_id: str, x: float) -> float:
@@ -88,7 +69,9 @@ def validate_registry() -> None:
     for left, right in OOD_INTERVALS:
         if left >= right or not (right < TRAIN_DOMAIN[0] or left > TRAIN_DOMAIN[1]):
             raise ValueError("Frozen OOD intervals must be disjoint from the training domain")
-    for target_id in TARGETS:
+    for target_id in target_ids():
+        if "tanh" not in FORMULAS[target_id] and "atan" not in FORMULAS[target_id]:
+            raise ValueError(f"Target is not outside the solver grammar: {target_id}")
         for x in (-5.0, -3.2, -1.0, 0.0, 1.0, 3.2, 5.0):
             value = target_value(target_id, x)
             if not math.isfinite(value):
