@@ -1,0 +1,362 @@
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import random
+from pathlib import Path
+
+import numpy as np
+
+from darkfinmo_discovery.active import committee_disagreement
+from darkfinmo_discovery.ast_ops import ASTNode, canonical, evaluate
+from darkfinmo_discovery.runner import _refit_stage1b_archive, _stage1b_candidates
+from stage1c_registry import (
+    BOOTSTRAP_CONFIDENCE,
+    BOOTSTRAP_RESAMPLES,
+    BOOTSTRAP_SEED,
+    CANDIDATE_GRID_POINTS,
+    CANDIDATE_POOL_SIZE,
+    EXPANSION_SEEDS,
+    EXPAND_WHEN_CI_INCLUDES_ZERO,
+    INITIAL_OBSERVATIONS,
+    MIN_QUERY_SEPARATION,
+    OOD_INTERVALS,
+    OOD_POINTS_PER_INTERVAL,
+    PROTOCOL_ID,
+    QUERY_BUDGET,
+    TARGETS,
+    TIE_ABSOLUTE_TOLERANCE,
+    TIE_RELATIVE_TOLERANCE,
+    TRAIN_DOMAIN,
+    target_value,
+)
+
+
+def _eligible_indices(grid: np.ndarray, blocked: list[float]) -> np.ndarray:
+    mask = np.ones(grid.shape, dtype=bool)
+    for prior in blocked:
+        mask &= np.abs(grid - float(prior)) >= MIN_QUERY_SEPARATION
+    indices = np.flatnonzero(mask)
+    if len(indices) == 0:
+        raise ValueError("No admissible query locations remain under the registered spacing rule")
+    return indices
+
+
+def _metrics(prediction: np.ndarray, actual: np.ndarray) -> dict:
+    mse = float(np.mean((prediction - actual) ** 2))
+    variance = float(np.mean((actual - float(np.mean(actual))) ** 2))
+    return {"mse": mse, "nmse": mse / max(variance, 1e-12)}
+
+
+def _score_committee(rows: list[dict], train_x: np.ndarray, train_y: np.ndarray,
+                     ood_x: np.ndarray, actual: np.ndarray) -> dict:
+    scored = []
+    for raw in rows:
+        tree = ASTNode.from_dict(raw["ast"])
+        train_prediction = evaluate(tree, train_x)
+        ood_prediction = evaluate(tree, ood_x)
+        if not np.all(np.isfinite(train_prediction)) or not np.all(np.isfinite(ood_prediction)):
+            raise ValueError("A retained Stage 1C hypothesis produced non-finite predictions")
+        scored.append({
+            "expression": raw["canonical_expr"],
+            "complexity": int(raw["complexity"]),
+            "train_mse": float(np.mean((train_prediction - train_y) ** 2)),
+            **_metrics(ood_prediction, actual),
+        })
+    if not scored:
+        raise ValueError("The final committee is empty")
+    scored.sort(key=lambda row: (row["train_mse"], row["complexity"], row["expression"]))
+    return {
+        "selection_rule": "lowest training MSE, then complexity, then canonical expression",
+        "selected_model": scored[0],
+        "committee_scores": scored,
+    }
+
+
+def paired_outcome(active_mse: float, random_mse: float) -> dict:
+    """Positive improvement favours active; threshold is fixed before any sweep."""
+    active_mse, random_mse = float(active_mse), float(random_mse)
+    if not (math.isfinite(active_mse) and math.isfinite(random_mse)):
+        raise ValueError("Paired MSE values must be finite")
+    improvement = random_mse - active_mse
+    tie_tolerance = max(
+        TIE_ABSOLUTE_TOLERANCE,
+        TIE_RELATIVE_TOLERANCE * max(abs(active_mse), abs(random_mse)),
+    )
+    if improvement > tie_tolerance:
+        outcome = "active_win"
+    elif improvement < -tie_tolerance:
+        outcome = "random_win"
+    else:
+        outcome = "tie"
+    return {
+        "random_minus_active_mse": improvement,
+        "tie_tolerance": tie_tolerance,
+        "outcome": outcome,
+    }
+
+
+def bootstrap_mean_ci(values: list[float], *, n_resamples: int = BOOTSTRAP_RESAMPLES,
+                      seed: int = BOOTSTRAP_SEED,
+                      confidence: float = BOOTSTRAP_CONFIDENCE) -> list[float]:
+    if not values:
+        raise ValueError("At least one paired result is required for bootstrap")
+    if n_resamples < 100 or not 0.0 < confidence < 1.0:
+        raise ValueError("Invalid bootstrap configuration")
+    array = np.asarray(values, dtype=float)
+    if not np.all(np.isfinite(array)):
+        raise ValueError("Bootstrap values must be finite")
+    rng = np.random.default_rng(seed)
+    samples = rng.choice(array, size=(n_resamples, len(array)), replace=True).mean(axis=1)
+    alpha = (1.0 - confidence) / 2.0
+    low, high = np.quantile(samples, [alpha, 1.0 - alpha])
+    return [float(low), float(high)]
+
+
+def expansion_seeds(seed_count: int, confidence_interval: list[float]) -> list[int]:
+    """Expand only from the pre-registered 30-seed stage when its CI contains zero."""
+    if seed_count != len(range(1, 31)):
+        return []
+    low, high = (float(confidence_interval[0]), float(confidence_interval[1]))
+    if low > high:
+        raise ValueError("Bootstrap confidence interval is reversed")
+    includes_zero = low <= 0.0 <= high
+    if EXPAND_WHEN_CI_INCLUDES_ZERO and includes_zero:
+        return list(EXPANSION_SEEDS)
+    return []
+
+
+def summarize_track(rows: list[dict]) -> dict:
+    if not rows:
+        raise ValueError("Cannot summarize an empty Stage 1C track")
+    paired = [
+        paired_outcome(row["active_ood"]["mse"], row["random_ood"]["mse"])
+        for row in rows
+    ]
+    deltas = [item["random_minus_active_mse"] for item in paired]
+    ci = bootstrap_mean_ci(deltas)
+    counts = {
+        "active_wins": sum(item["outcome"] == "active_win" for item in paired),
+        "random_wins": sum(item["outcome"] == "random_win" for item in paired),
+        "ties": sum(item["outcome"] == "tie" for item in paired),
+    }
+    return {
+        "seed_count": len(rows),
+        **counts,
+        "mean_active_ood_mse": float(np.mean([row["active_ood"]["mse"] for row in rows])),
+        "mean_random_ood_mse": float(np.mean([row["random_ood"]["mse"] for row in rows])),
+        "mean_random_minus_active_mse": float(np.mean(deltas)),
+        "paired_improvement_bootstrap_95_ci": ci,
+        "expansion_required": bool(expansion_seeds(len(rows), ci)),
+        "expansion_seeds": expansion_seeds(len(rows), ci),
+        "tie_rule": {
+            "absolute_tolerance": TIE_ABSOLUTE_TOLERANCE,
+            "relative_tolerance": TIE_RELATIVE_TOLERANCE,
+            "formula": "tie when |random_mse-active_mse| <= max(1e-8, 0.01*max(active_mse, random_mse))",
+        },
+        "bootstrap": {
+            "method": "paired percentile bootstrap over per-seed random-minus-active MSE",
+            "resamples": BOOTSTRAP_RESAMPLES,
+            "confidence": BOOTSTRAP_CONFIDENCE,
+            "seed": BOOTSTRAP_SEED,
+        },
+    }
+
+
+def evaluate_artifact(path: Path) -> dict:
+    artifact = json.loads(path.read_text(encoding="utf-8"))
+    meta = artifact.get("benchmark", {})
+    target_id = meta.get("target_id")
+    if meta.get("protocol_id") != PROTOCOL_ID or target_id not in TARGETS:
+        raise ValueError("Artifact is not a registered Stage 1C out-of-grammar run")
+    seed = int(artifact["run"]["seed"])
+    noise = float(meta["noise_sigma"])
+    if noise not in (0.0, 0.05):
+        raise ValueError("Artifact noise track is not pre-registered")
+    observations = artifact.get("observations", [])
+    if len(observations) != QUERY_BUDGET:
+        raise ValueError("Stage 1C artifact does not contain the fixed 23 observations")
+    active_log = artifact.get("active_query_log", [])
+    if len(active_log) != QUERY_BUDGET - INITIAL_OBSERVATIONS:
+        raise ValueError("Stage 1C artifact has an unexpected active-query count")
+    history = artifact.get("committee_refit", {}).get("history", [])
+    if [row.get("observation_count") for row in history] != list(range(INITIAL_OBSERVATIONS, QUERY_BUDGET + 1)):
+        raise ValueError("Active refit history does not cover every registered observation")
+
+    ood_x = np.asarray(
+        np.concatenate([
+            np.linspace(left, right, OOD_POINTS_PER_INTERVAL)
+            for left, right in OOD_INTERVALS
+        ]),
+        dtype=float,
+    )
+    actual = np.asarray([target_value(target_id, float(x)) for x in ood_x], dtype=float)
+    train_x = np.asarray([float(row["x"]) for row in observations], dtype=float)
+    train_y = np.asarray([float(row["y"]) for row in observations], dtype=float)
+    grid = np.linspace(TRAIN_DOMAIN[0], TRAIN_DOMAIN[1], CANDIDATE_GRID_POINTS)
+    initial_rows = observations[:INITIAL_OBSERVATIONS]
+    initial_x = [float(row["x"]) for row in initial_rows]
+    active_x = [float(row["x"]) for row in active_log]
+    for x in active_x:
+        if not TRAIN_DOMAIN[0] <= x <= TRAIN_DOMAIN[1]:
+            raise ValueError("Active query escaped the registered training domain")
+    for left, right in OOD_INTERVALS:
+        if any(left <= x <= right for x in active_x + initial_x):
+            raise ValueError("A training observation overlaps the frozen OOD region")
+
+    active_model = _score_committee(
+        artifact.get("committee_hypotheses", []), train_x, train_y, ood_x, actual,
+    )
+
+    candidate_count = int(meta.get("candidate_pool_size", CANDIDATE_POOL_SIZE))
+    if candidate_count != CANDIDATE_POOL_SIZE:
+        raise ValueError("Candidate pool size differs from the pre-registered value")
+    candidates = _stage1b_candidates(seed, candidate_count)
+    random_observations = [
+        (float(row["x"]), float(row["y"]), int(row["query_index"]))
+        for row in initial_rows
+    ]
+    random_train_x = np.asarray([row[0] for row in random_observations], dtype=float)
+    random_train_y = np.asarray([row[1] for row in random_observations], dtype=float)
+    random_front, random_committee, _, _, _ = _refit_stage1b_archive(
+        candidates, random_train_x, random_train_y, fit_rounds=8,
+    )
+    query_rng = np.random.default_rng(seed + 161803)
+    noise_rng = random.Random(seed)
+    for _ in range(INITIAL_OBSERVATIONS):
+        noise_rng.gauss(0.0, noise)
+
+    random_query_log = []
+    random_refit_history = []
+    random_score_evaluations = []
+    active_score_evaluations = [
+        int(row["selected_committee_size"]) * CANDIDATE_GRID_POINTS
+        for row in history[:-1]
+    ]
+    blocked = list(initial_x)
+    for offset in range(QUERY_BUDGET - INITIAL_OBSERVATIONS):
+        # Deliberately score every admissible location before drawing uniformly.
+        scores, _ = committee_disagreement(random_committee, grid)
+        eligible = _eligible_indices(grid, blocked)
+        query_x = float(grid[int(query_rng.choice(eligible))])
+        random_score_evaluations.append(len(random_committee) * len(grid))
+        observed_y = target_value(target_id, query_x) + noise_rng.gauss(0.0, noise)
+        random_observations.append((query_x, observed_y, INITIAL_OBSERVATIONS + offset + 1))
+        blocked.append(query_x)
+        random_query_log.append({
+            "x": query_x,
+            "committee_variance_at_random_point": float(scores[int(np.argmin(np.abs(grid - query_x)))]),
+            "query_index": INITIAL_OBSERVATIONS + offset + 1,
+            "candidate_locations_scored_before_random_choice": int(len(grid)),
+            "committee_size": len(random_committee),
+        })
+        random_train_x = np.asarray([row[0] for row in random_observations], dtype=float)
+        random_train_y = np.asarray([row[1] for row in random_observations], dtype=float)
+        random_front, random_committee, _, _, tolerance = _refit_stage1b_archive(
+            candidates, random_train_x, random_train_y, fit_rounds=3,
+        )
+        selected = {canonical(tree) for tree in random_committee}
+        selected_rows = [
+            row for row in random_front if row["canonical_expr"] in selected
+        ]
+        selected_rows.sort(key=lambda row: (row["train_mse"], row["complexity"], row["canonical_expr"]))
+        random_refit_history.append({
+            "observation_count": len(random_observations),
+            "selected_committee_size": len(random_committee),
+            "best_training_mse": selected_rows[0]["train_mse"] if selected_rows else None,
+            "selection_loss_tolerance": tolerance,
+        })
+
+    random_selected = {canonical(tree) for tree in random_committee}
+    random_rows = [row for row in random_front if row["canonical_expr"] in random_selected]
+    random_train_x = np.asarray([row[0] for row in random_observations], dtype=float)
+    random_train_y = np.asarray([row[1] for row in random_observations], dtype=float)
+    random_model = _score_committee(random_rows, random_train_x, random_train_y, ood_x, actual)
+
+    if len(active_score_evaluations) != len(random_score_evaluations):
+        raise ValueError("Active/control acquisition scoring did not run for the same query count")
+    # Both policies score the exact same 1,201 admissible x locations on every step.
+    active_locations = [CANDIDATE_GRID_POINTS] * len(active_score_evaluations)
+    random_locations = [CANDIDATE_GRID_POINTS] * len(random_score_evaluations)
+    active_prediction_evals = sum(active_score_evaluations)
+    random_prediction_evals = sum(random_score_evaluations)
+
+    outcome = paired_outcome(
+        active_model["selected_model"]["mse"],
+        random_model["selected_model"]["mse"],
+    )
+    return {
+        "schema_version": "1.0.0",
+        "protocol_id": PROTOCOL_ID,
+        "target_id": target_id,
+        "family": TARGETS[target_id]["family"],
+        "seed": seed,
+        "noise_sigma": noise,
+        "training_observation_count": QUERY_BUDGET,
+        "frozen_ood_count": int(len(ood_x)),
+        "active_ood": active_model["selected_model"],
+        "random_ood": random_model["selected_model"],
+        "active_committee": active_model["committee_scores"],
+        "random_committee": random_model["committee_scores"],
+        "paired_result": outcome,
+        "active_query_log": active_log,
+        "random_query_log": random_query_log,
+        "random_refit_history": random_refit_history,
+        "acquisition_compute": {
+            "candidate_grid_points_per_query": CANDIDATE_GRID_POINTS,
+            "active_candidate_locations_scored": active_locations,
+            "random_candidate_locations_scored": random_locations,
+            "active_committee_sizes": [row["selected_committee_size"] for row in history[:-1]],
+            "random_committee_sizes": [row["selected_committee_size"] for row in random_refit_history[:-1]] if random_refit_history else [],
+            "active_committee_prediction_evaluations": active_prediction_evals,
+            "random_committee_prediction_evaluations": random_prediction_evals,
+            "strict_prediction_evaluation_count_match": active_prediction_evals == random_prediction_evals,
+            "interpretation": (
+                "Both policies score the complete registered 1,201-point query grid at every acquisition step. "
+                "The exact number of committee-member predictions is reported separately because committee size "
+                "can differ after the two policies observe different trajectories."
+            ),
+        },
+        "evaluation_protocol": {
+            "solver_visible_target_truth": False,
+            "initial_observations_shared": True,
+            "query_budget_matched": True,
+            "candidate_pool_size_matched": True,
+            "refit_after_every_observation": True,
+            "frozen_ood_disjoint_from_training_domain": True,
+            "model_selection_uses_training_mse_only": True,
+            "control_computes_full_grid_disagreement_before_uniform_random_choice": True,
+            "noise_stream_paired_by_query_ordinal": True,
+            "tie_absolute_tolerance": TIE_ABSOLUTE_TOLERANCE,
+            "tie_relative_tolerance": TIE_RELATIVE_TOLERANCE,
+        },
+        "warning": (
+            "Synthetic out-of-grammar benchmark only. Committee disagreement is not calibrated uncertainty. "
+            "A compute-grid match does not imply identical wall-clock or hardware-level cost; committee prediction "
+            "counts are separately reported. No financial predictive capability is established."
+        ),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Frozen Stage 1C out-of-grammar evaluator")
+    parser.add_argument("artifact", type=Path)
+    parser.add_argument("--output", type=Path, default=None)
+    args = parser.parse_args()
+    result = evaluate_artifact(args.artifact)
+    output = args.output or args.artifact.with_name(args.artifact.stem + "_evaluation.json")
+    output.write_text(json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n", encoding="utf-8")
+    print(json.dumps({
+        "output": str(output),
+        "target_id": result["target_id"],
+        "seed": result["seed"],
+        "noise_sigma": result["noise_sigma"],
+        "active_mse": result["active_ood"]["mse"],
+        "random_mse": result["random_ood"]["mse"],
+        "outcome": result["paired_result"]["outcome"],
+    }))
+
+
+if __name__ == "__main__":
+    main()
