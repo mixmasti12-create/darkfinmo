@@ -97,6 +97,24 @@ try {
   assert.match(await page.locator(".ti-source-declaration").innerText(), /user assertions only/i);
   assert.match(await page.locator(".ti-source-meta").innerText(), /user-supplied \/ unverified/i);
 
+  await page.getByLabel("Historical file format").selectOption("bse-udiff");
+  const bseRow1 = "2026-11-25,CM,STK,RELIANCE,A,1300,1310,1295,1305,220000,INE002A01018,RELIANCE INDUSTRIES LTD.";
+  const bseRow2 = "2026-11-26,CM,STK,RELIANCE,A,1305,1320,1300,1315,240000,INE002A01018,RELIANCE INDUSTRIES LTD.";
+  await page.locator(".ti-file-button input[type=file]").setInputFiles([
+    { name: "bse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\\n" + bseRow1 + "\\n") },
+    { name: "bse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\\n" + bseRow2 + "\\n") },
+  ]);
+  await page.waitForFunction(() =>
+    document.querySelector('select[aria-label="Active instrument"]')?.value === '["RELIANCE","BSE"]',
+    null,
+    { timeout: 15000 },
+  );
+  assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
+  assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["RELIANCE", "BSE"]));
+  assert.equal(await page.getByLabel("Bar interval (self-declared)").inputValue(), "1d");
+  assert.match(await page.locator(".ti-import-status").innerText(), /0 unsupported series\\/group row\\(s\\)/);
+  assert.match(await page.locator(".ti-source-declaration").innerText(), /user assertions only/i);
+
   await page.getByLabel("Historical file format").selectOption("standard");
   await page.locator(".ti-file-button input[type=file]").setInputFiles({
     name: "synthetic-nse-ohlcv.csv",

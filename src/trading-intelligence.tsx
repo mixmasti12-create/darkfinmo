@@ -418,7 +418,7 @@ export function TradingIntelligence() {
         displayName = venue + " UDiFF · " + normalized.fileCount + " daily files";
         importMessage = "Imported " + normalized.importedRows.toLocaleString("en-IN") +
           " daily bar(s) for " + normalized.instrumentCount.toLocaleString("en-IN") +
-          " EQ-series instrument(s) from " + normalized.fileCount + " " + venue + " UDiFF file(s). " +
+          " stock instrument(s) from " + normalized.fileCount + " " + venue + " UDiFF file(s). " +
           normalized.skippedNonCashRows.toLocaleString("en-IN") + " non-cash row(s), " +
           normalized.skippedNonStockRows.toLocaleString("en-IN") + " non-stock row(s), " +
           normalized.skippedUnsupportedSeriesRows.toLocaleString("en-IN") + " unsupported series/group row(s), " +
@@ -1078,7 +1078,7 @@ export function TradingIntelligence() {
             <option value="bse-udiff">BSE Equity UDiFF Bhavcopy CSV</option>
           </select>
           <small>
-            UDiFF imports require CSV files from at least two trading dates. For NSE, download “CM-UDiFF Common Bhavcopy Final” and extract each ZIP first. Only CM / STK / EQ rows are imported; other series are excluded. Files stay in this browser, and exchange download access does not grant public display or redistribution rights.
+            UDiFF imports require CSV files from at least two trading dates. For NSE, download “CM-UDiFF Common Bhavcopy Final” and extract each ZIP first. NSE imports accept EQ series; BSE imports use the Scrip Group field in SctySrs. Only CM / STK rows are imported. Files stay in this browser, and exchange download access does not grant public display or redistribution rights.
           </small>
         </label>
         <label className="ti-file-button">
