@@ -29,29 +29,17 @@ BOOTSTRAP_CONFIDENCE: Final = 0.95
 BOOTSTRAP_SEED: Final = 20261128
 EXPAND_WHEN_CI_INCLUDES_ZERO: Final = True
 
-TARGETS: Final = {
-    "OG-HARMONIC-MIXTURE": {
-        "family": "harmonic-mixture",
-        "description": "Two harmonics plus a small unsupported tanh component",
-    },
-    "OG-MODULATED-TRIG": {
-        "family": "amplitude-modulation",
-        "description": "Tanh-shaped amplitude modulation of a non-unit-frequency sine",
-    },
-    "OG-PRODUCT-OSCILLATION": {
-        "family": "product-oscillation",
-        "description": "Sine times an arctangent envelope plus a low-frequency cosine",
-    },
-    "OG-POLY-TRIG-MIXTURE": {
-        "family": "polynomial-trigonometric-mixture",
-        "description": "Quadratic trend plus a non-unit-frequency sinusoid and tanh perturbation",
-    },
-}
+TARGET_IDS: Final = (
+    "OG-HARMONIC-MIXTURE",
+    "OG-MODULATED-TRIG",
+    "OG-PRODUCT-OSCILLATION",
+    "OG-POLY-TRIG-MIXTURE",
+)
 
 
 def target_ids() -> tuple[str, ...]:
-    return tuple(TARGETS)
+    return TARGET_IDS
 
 
 def is_target_id(target_id: str) -> bool:
-    return target_id in TARGETS
+    return target_id in TARGET_IDS
