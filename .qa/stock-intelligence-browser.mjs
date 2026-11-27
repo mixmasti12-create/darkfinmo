@@ -199,7 +199,26 @@ try {
   assert.doesNotMatch(retiredAnalysisCard, /Paper Trading Arena|Simulated order ticket|Run a local demo report/);
   await page.locator('button[data-page="markets"]').click();
   await page.getByRole("heading", { name: "Stock & Financial Intelligence" }).waitFor();
+  const stockPicker = page.locator(".sp-shell");
+  await stockPicker.waitFor();
+  assert.match(await stockPicker.locator(".sp-results-heading").innerText(), /9 built-in reference/);
+  await stockPicker.getByRole("button", { name: "India", exact: true }).click();
+  assert.ok(await stockPicker.getByRole("button", { name: "Use TCS" }).count() >= 1, "India filter should include TCS from the curated instrument endpoint");
+  assert.equal(await stockPicker.getByRole("button", { name: "Use AAPL" }).count(), 0, "India filter should exclude US instruments");
+  await stockPicker.getByRole("button", { name: "All", exact: true }).click();
 
+  await page.getByLabel("Instrument reference file").setInputFiles({
+    name: "nse-reference-fixture.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from([
+      "SYMBOL,NAME OF COMPANY,SERIES,ISIN NUMBER,MARKET LOT,TICK SIZE",
+      "HDFCBANK,HDFC Bank Limited,EQ,INE040A01034,1,0.05",
+    ].join("\\n"), "utf8"),
+  });
+  await stockPicker.getByRole("button", { name: "Use HDFCBANK" }).waitFor({ timeout: 10000 });
+  assert.match(await stockPicker.getByRole("button", { name: "Use HDFCBANK" }).locator("..").innerText(), /Local import/);
+  await stockPicker.getByRole("button", { name: "Use HDFCBANK" }).click();
+  assert.equal(await page.locator("#si-query").inputValue(), "HDFCBANK", "selecting a local import should fill the research search");
   await page.locator("#si-query").fill("AAPL");
   await page.getByRole("button", { name: "Run intelligence search" }).click();
 
