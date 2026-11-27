@@ -23,6 +23,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   # Isolate commits so an older stalled browser run cannot block a newer source snapshot.
@@ -76,7 +77,55 @@ jobs:
         run: node .qa/mobile-navigation-browser.mjs
 
       - name: Test Forecast Intelligence synthetic data, risk, shadow forecast learning, mobile and accessibility
-        run: node .qa/trading-intelligence-browser.mjs
+        run: |
+          set -o pipefail
+          node .qa/trading-intelligence-browser.mjs 2>&1 | tee /tmp/darkfinmo-trading-intelligence-browser.log
+
+      - name: Publish concise Forecast Intelligence browser failure to the pull request
+        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const marker = "<!-- darkfinmo-forecast-browser-diagnostic -->";
+          let log = "";
+          try { log = fs.readFileSync("/tmp/darkfinmo-trading-intelligence-browser.log", "utf8"); } catch {}
+          const selected = log.split("\\n").filter((line) =>
+            /AssertionError|Error:|failed|not ok|pageerror|axe|overflow/i.test(line)
+          ).slice(-100);
+          const details = selected.length
+            ? selected.join("\\n")
+            : (log ? log.slice(-4000) : "No Forecast Intelligence browser log was captured; the job failed before or during log setup.");
+          const body = marker + "\\n" +
+            "### Forecast Intelligence browser diagnostic (temporary)\\n" +
+            "Run: " + process.env.GH_RUN_URL + "\\n\\n" +
+            "```text\\n" + details.slice(-7000) + "\\n```";
+          const [owner, repo] = process.env.GH_REPOSITORY.split("/");
+          const base = "https://api.github.com/repos/" + owner + "/" + repo;
+          const headers = {
+            authorization: "Bearer " + process.env.GITHUB_TOKEN,
+            accept: "application/vnd.github+json",
+            "content-type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+          };
+          const commentsResponse = await fetch(base + "/issues/" + process.env.GH_PR_NUMBER + "/comments?per_page=100", { headers });
+          if (!commentsResponse.ok) throw new Error("Could not read PR comments: HTTP " + commentsResponse.status);
+          const comments = await commentsResponse.json();
+          const existing = comments.find((comment) => comment.body?.includes(marker));
+          const endpoint = existing
+            ? base + "/issues/comments/" + existing.id
+            : base + "/issues/" + process.env.GH_PR_NUMBER + "/comments";
+          const response = await fetch(endpoint, {
+            method: existing ? "PATCH" : "POST",
+            headers,
+            body: JSON.stringify({ body }),
+          });
+          if (!response.ok) throw new Error("Could not publish browser diagnostic: HTTP " + response.status);
+          process.stdout.write("Published concise browser diagnostic to PR #" + process.env.GH_PR_NUMBER + "\\n");
+        NODE
 
       - name: Test Stock Intelligence SEC fundamentals, filing links and mobile table
         run: node .qa/stock-intelligence-browser.mjs
