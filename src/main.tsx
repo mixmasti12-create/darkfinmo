@@ -110,7 +110,7 @@ flushSync(() => accountWatchlistRoot.render(<AccountWatchlist />));
 const tradingHost = document.querySelector<HTMLElement>("#tradingIntelligenceMount");
 if (!tradingHost) throw new Error("DarkFinmo Trading Intelligence mount point is missing.");
 const tradingRoot = createRoot(tradingHost);
-flushSync(() => tradingRoot.render(<LazyWorkspaceGate page="trading" label="Trading Intelligence"><TradingIntelligence /></LazyWorkspaceGate>));
+flushSync(() => tradingRoot.render(<LazyWorkspaceGate page="trading" label="Forecast Intelligence"><TradingIntelligence /></LazyWorkspaceGate>));
 
 const marketResearchHost = document.querySelector<HTMLElement>("#page-markets");
 if (!marketResearchHost) throw new Error("DarkFinMo Market Research mount point #page-markets is missing.");

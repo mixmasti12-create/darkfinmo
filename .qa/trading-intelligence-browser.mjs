@@ -44,15 +44,15 @@ try {
   assert.ok(initialScriptRequests.size >= 1, "the initial application scripts should load");
   assert.match(
     await page.locator("#tradingIntelligenceMount").textContent(),
-    /Open Trading Intelligence to load this workspace/,
+    /Open Forecast Intelligence to load this workspace/,
     "the trading workspace should remain a lightweight placeholder before navigation",
   );
 
-  await page.getByRole("button", { name: "Trading Intelligence", exact: true }).click();
+  await page.getByRole("button", { name: "Forecast Intelligence", exact: true }).click();
   await page.locator("#page-trading").waitFor({ state: "visible" });
-  await page.getByRole("heading", { name: "Trading Intelligence", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Forecast Intelligence", exact: true }).waitFor();
   const deferredScripts = [...scriptRequests].filter((url) => !initialScriptRequests.has(url));
-  assert.ok(deferredScripts.length >= 1, "Trading Intelligence should load a deferred script chunk only after its page is opened");
+  assert.ok(deferredScripts.length >= 1, "Forecast Intelligence should load a deferred script chunk only after its page is opened");
 
   await page.locator(".ti-file-button input[type=file]").setInputFiles({
     name: "synthetic-nse-ohlcv.csv",
@@ -126,7 +126,7 @@ try {
       nodes: violation.nodes.map((node) => node.target),
     })),
     [],
-    "Trading Intelligence should have no WCAG 2.1 AA axe violations",
+    "Forecast Intelligence should have no WCAG 2.1 AA axe violations",
   );
 
   await page.getByRole("button", { name: "Strategy Lab", exact: true }).click();
@@ -181,34 +181,26 @@ try {
   await page.getByLabel("Trigger level").fill((latestSyntheticClose - 0.25).toFixed(4));
   await page.getByLabel("Stop calculation").selectOption("atr");
   await page.getByRole("button", { name: "Use confirmed bar and calculate exits", exact: true }).click();
-  await page.getByText("PASS · paper rules", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByText("PASS · checks", { exact: true }).waitFor({ timeout: 10000 });
   await page.getByLabel("Other losses booked today (manual)").fill("3000");
   await page.getByLabel("Maximum daily loss").fill("3000");
   await page.getByText("BLOCK · review required", { exact: true }).waitFor({ timeout: 10000 });
   await page.getByLabel("Other losses booked today (manual)").fill("0");
-  await page.getByText("PASS · paper rules", { exact: true }).waitFor({ timeout: 10000 });
+  await page.getByText("PASS · checks", { exact: true }).waitFor({ timeout: 10000 });
 
-  await page.locator(".ti-tabs").getByRole("button", { name: "Paper Trading", exact: true }).click();
-  await page.getByText("Browser-local paper account", { exact: true }).waitFor();
-  const buyButton = page.getByRole("button", { name: "Place simulated order", exact: true });
-  assert.equal(await buyButton.isDisabled(), false, "a valid simulated long entry should be enabled");
-  await buyButton.click();
-  await page.getByText("Simulated order filled in this browser-local paper account. No live order was sent.", { exact: true }).waitFor();
-  assert.equal(await page.locator(".ti-table-wrap tbody tr").count(), 1, "paper buy should append exactly one ledger row");
-  assert.ok(await page.locator(".ti-position-list").getByText("TREND · NSE", { exact: true }).count() === 1);
+  await page.locator(".ti-tabs").getByRole("button", { name: "Forecast Learning", exact: true }).click();
+  await page.getByRole("heading", { name: "Prospective Forecast Scorecard", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Record current research probabilities", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Reconcile against imported candles", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Export forecast history", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Sync private account", exact: true }).click();
+  await page.getByText("Private forecast storage is not configured on this deployment.", { exact: true }).waitFor();
 
-  const side = page.locator(".ti-order-ticket select").first();
-  await side.selectOption("sell");
-  const quantityInput = page.locator(".ti-order-ticket input[type=number]").first();
-  await quantityInput.fill("2");
-  await page.getByRole("button", { name: "Place simulated order", exact: true }).click();
-  await page.getByText("A simulated sell can only close an existing paper position. Short selling is disabled.", { exact: true }).waitFor();
-  assert.equal(await page.locator(".ti-table-wrap tbody tr").count(), 1, "rejected oversell must not create a ledger row");
-
-  await quantityInput.fill("1");
-  await page.getByRole("button", { name: "Place simulated order", exact: true }).click();
-  await page.getByText("No open paper positions.", { exact: true }).waitFor();
-  assert.equal(await page.locator(".ti-table-wrap tbody tr").count(), 2, "valid sell-to-close should append a second paper ledger row");
+  await page.getByText("No prospective outcomes have been scored yet.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Paper Trading", exact: true }).count(), 0, "paper trading must not be a user-facing tab");
+  assert.equal(await page.getByRole("button", { name: "Place simulated order", exact: true }).count(), 0, "simulated order entry must be removed from the public workspace");
+  assert.equal(await page.getByRole("heading", { name: "Simulated order ledger", exact: true }).count(), 0, "the simulated order ledger must not be presented as model learning");
+  assert.equal(await page.getByText("Browser-local simulated account", { exact: true }).count(), 0, "legacy paper account UI must not remain visible");
 
   await page.getByRole("button", { name: "Scientist Council", exact: true }).click();
   await page.getByRole("button", { name: "Run research council", exact: true }).click();
@@ -219,10 +211,10 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(overflow <= 2, "Trading Intelligence should not cause document-level horizontal overflow at 390px");
-  assert.deepEqual(pageErrors, [], "Trading Intelligence browser session should not raise uncaught JavaScript errors");
+  assert.ok(overflow <= 2, "Forecast Intelligence should not cause document-level horizontal overflow at 390px");
+  assert.deepEqual(pageErrors, [], "Forecast Intelligence browser session should not raise uncaught JavaScript errors");
   assert.equal(postRequests.length, 0, "The local scan, backtest, simulation and paper flow must not issue network POST requests");
-  console.log("Trading Intelligence synthetic-data browser, paper-ledger, mobile and accessibility checks passed.");
+  console.log("Forecast Intelligence synthetic-data browser, prospective learning, mobile and accessibility checks passed.");
 } finally {
   await context.close();
   await browser.close();

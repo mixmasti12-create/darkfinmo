@@ -19,7 +19,7 @@ const workspaceItems: NavigationItem[] = [
   { page: "scientist-lab", icon: "✧", label: "Scientist Lab" },
   { page: "research", icon: "⌘", label: "Research Desk" },
   { page: "markets", icon: "↗", label: "Market Research" },
-  { page: "trading", icon: "▥", label: "Trading Intelligence" },
+  { page: "trading", icon: "◈", label: "Forecast Intelligence" },
 ];
 
 const manageItems: NavigationItem[] = [

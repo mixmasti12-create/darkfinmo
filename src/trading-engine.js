@@ -987,12 +987,16 @@ export function validateTradeRisk(options = {}) {
   } else {
     block("trade-count", "The daily trade count is invalid or has reached its maximum.");
   }
-  if (options.isPaper !== false) pass("execution-mode", "Paper execution only; live brokerage is disabled.");
-  else block("execution-mode", "Live execution is not supported by this Trading Intelligence release.");
+  const analysisOnly = options.analysisOnly === true;
+  const legacyPaperMode = !analysisOnly && options.isPaper !== false;
+  if (analysisOnly) pass("execution-mode", "Analysis only; this planner cannot place orders.");
+  else if (legacyPaperMode) pass("execution-mode", "Legacy paper simulation only; live brokerage is disabled.");
+  else block("execution-mode", "Order execution is not supported by this research workspace.");
   const age = Number(options.dataAgeMs);
   const maxAge = Number(options.maxDataAgeMs ?? 15 * 60 * 1000);
   if (Number.isFinite(age) && age >= 0 && age <= maxAge) pass("data-age", "Reference data is inside the configured freshness window.");
-  else if (options.isPaper !== false) checks.push({ id: "data-age", passed: true, warning: true, message: "Historical/imported reference price is not a live quote; the paper fill is labelled simulated." });
+  else if (analysisOnly) checks.push({ id: "data-age", passed: true, warning: true, message: "The reference price is historical or imported, not a verified live quote. Check its source and timestamp." });
+  else if (legacyPaperMode) checks.push({ id: "data-age", passed: true, warning: true, message: "Historical/imported reference price is not a live quote; a legacy paper fill would be simulated." });
   else block("data-age", "A live order cannot use stale or unverified reference data.");
   const failed = checks.filter((item) => !item.passed);
   return { passed: failed.length === 0, checks, rewardRisk: Number(ratio.toFixed(4)), blockers: failed.map((item) => item.message) };

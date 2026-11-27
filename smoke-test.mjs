@@ -66,9 +66,9 @@ assert.ok(tradingSource.includes("sourceUrl is optional and must be HTTPS") && t
 assert.ok(marketDatasetSource.includes("split_adjusted") && marketDatasetSource.includes("dividend_adjusted") && marketDatasetSource.includes("total_return_adjusted"), "Dataset manifests enumerate adjustment states without claiming verification");
 assert.ok(!tradingSource.includes("fingerprintBars"), "The former compact first/last-bar fingerprint is not used");
 
-assert.ok(tradingSource.includes("Trading Intelligence v1"), "Trading Intelligence workspace is present");
-assert.ok(tradingSource.includes("No live quotes"), "Trading Intelligence discloses that live quotes are unavailable");
-assert.ok(tradingSource.includes("No broker connector or live order endpoint exists"), "Paper trading discloses simulated-only execution");
+assert.ok(tradingSource.includes("Forecast Intelligence") && tradingSource.includes("Prospective Forecast Scorecard"), "Forecast Intelligence workspace and prospective learning journal are present");
+assert.ok(tradingSource.includes("No live quotes"), "Forecast Intelligence discloses that live quotes are unavailable");
+assert.ok(tradingSource.includes("analysisOnly: true") && !tradingSource.includes("submitPaperOrder") && !tradingSource.includes("Place simulated order"), "The financial planner is analysis-only and simulated order entry is absent");
 assert.ok(tradingEngineSource.includes("moving-block bootstrap"), "Time Machine uses reproducible moving-block resampling");
 assert.ok(tradingEngineSource.includes("stop_first_same_bar"), "Backtester handles same-bar stop/target collisions conservatively");
 assert.ok(tradingEngineSource.includes("user_supplied_unverified"), "Imported trading data is explicitly unverified");

@@ -84,7 +84,7 @@ try {
   const navigationLabels = await page.locator("#sidebar .nav button").evaluateAll((buttons) => buttons.map((button) => button.textContent?.replace(button.querySelector(".ico")?.textContent ?? "", "").trim() ?? ""));
   assert.deepEqual(navigationLabels, [
     "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
-    "Market Research", "Trading Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
+    "Market Research", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
   ], "the sidebar should contain only implemented workspaces and tools");
 
   await page.getByRole("button", { name: "Market Research", exact: true }).click();
@@ -99,7 +99,7 @@ try {
   await page.getByText("+2.50%", { exact: true }).waitFor();
   assert.equal(await page.getByText("No live quote", { exact: true }).count(), 0, "the workspace must not label historical data as a live quote");
   assert.equal(await page.getByRole("link", { name: "Provider terms" }).getAttribute("href"), "https://getmarkethistory.com/docs/terms");
-  await page.getByRole("button", { name: "Open Trading Intelligence", exact: true }).click();
+  await page.getByRole("button", { name: "Open Forecast Intelligence", exact: true }).click();
   await page.locator("#page-trading").waitFor({ state: "visible" });
 
   await page.getByRole("button", { name: "Data Studio" }).click();
