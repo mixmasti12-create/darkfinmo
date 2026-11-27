@@ -400,3 +400,29 @@ test("forward paper-ledger migration scopes sell inventory by symbol and exchang
   assert.match(migration, /CREATE OR REPLACE FUNCTION public\.enforce_trading_paper_order_limits\(\)/);
   assert.match(migration, /BEGIN;[\s\S]*COMMIT;/);
 });
+
+
+test("investment planner risk checks are analysis-only and never imply an executable paper or live order", () => {
+  const result = validateTradeRisk({
+    entry: 100,
+    stop: 95,
+    target: 110,
+    minimumRewardRisk: 1,
+    dailyLoss: 0,
+    maxDailyLoss: 3000,
+    proposedRisk: 100,
+    tradesToday: 0,
+    maxTradesPerDay: 5,
+    analysisOnly: true,
+    dataAgeMs: 60 * 60 * 1000,
+  });
+  const execution = result.checks.find((check) => check.id === "execution-mode");
+  const freshness = result.checks.find((check) => check.id === "data-age");
+  assert.equal(execution.passed, true);
+  assert.match(execution.message, /analysis only/i);
+  assert.match(execution.message, /cannot place orders/i);
+  assert.equal(freshness.passed, true);
+  assert.equal(freshness.warning, true);
+  assert.match(freshness.message, /not a verified live quote/i);
+  assert.equal(result.passed, true);
+});
