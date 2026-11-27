@@ -73,6 +73,9 @@ for (const path of assets) {
 }
 assert.ok(jsBundle.includes(expectedAuthUrl), "Production bundle must contain its dedicated Neon Auth URL.");
 assert.ok(jsBundle.includes(expectedDataApiUrl), "Production bundle must contain its dedicated Neon Data API URL.");
+assert.ok(jsBundle.includes("Download private account data"), "Signed-in account UI must expose its private-data export action.");
+assert.ok(jsBundle.includes("darkfinmo-account-data-export"), "The account export must use the versioned DarkFinMo data format.");
+assert.ok(jsBundle.includes("not a Neon database backup"), "The account export must disclose that it is not a database backup.");
 
 const health = await json("/api/health");
 assert.equal(health.response.status, 200, "Production health endpoint must return HTTP 200.");
