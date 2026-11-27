@@ -81,9 +81,9 @@ export function Navigation() {
           <div className="healthtop"><span className="dot" />Data &amp; research status</div>
           <small id="apiHealthStatus">API status: checking…</small>
           <small id="marketApiStatus">Market source: checking…</small>
-          <small>Historical US daily research only; no live quotes.</small>
+          <small>User-imported data and source-linked research; live quotes remain disabled.</small>
         </div>
-        <div className="tiny muted" style={{ padding: "0 9px" }}>DarkFinMo · Product preview</div>
+        <div className="tiny muted" style={{ padding: "0 9px" }}>DarkFinMo · Local-first research tools</div>
       </div>
     </>
   );
