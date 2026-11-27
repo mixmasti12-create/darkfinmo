@@ -282,7 +282,7 @@ try {
   await importer.getByLabel("Declared currency").fill("INR");
   await importer.getByRole("checkbox").check();
   await importer.getByRole("button", { name: "Validate filing locally" }).click();
-  await importer.getByText(/2 numeric fact\\(s\\) parsed locally/).waitFor();
+  await importer.getByText(/2 numeric fact\(s\) parsed locally/).waitFor();
   const exportWait = page.waitForEvent("download");
   await importer.getByRole("button", { name: "Export reviewed JSON" }).click();
   const exportFile = await exportWait;
