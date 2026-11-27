@@ -552,12 +552,15 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
   const hasValidationPass = horizonResults.some((result) => result.validationStatus === "candidate_beats_benchmarks");
   const hasHoldoutPass = horizonResults.some((result) => result.holdoutStatus === "candidate_beats_benchmarks");
   const hasEligibleCandidate = horizonResults.some((result) => result.decisionEligibilityStatus === "eligible_research_candidate");
-  const allInsufficient = horizonResults.every((result) =>
+  const allValidationInsufficient = horizonResults.every((result) =>
     ["insufficient_history", "insufficient_current_regime_history", "insufficient_training_class_history",
-      "insufficient_validation", "insufficient_class_coverage", "insufficient_holdout_history",
-      "insufficient_holdout_training_history", "insufficient_holdout_validation", "insufficient_holdout_class_coverage"].includes(result.validationStatus) &&
-    result.holdoutPredictionCount === 0,
+      "insufficient_validation", "insufficient_class_coverage"].includes(result.validationStatus),
   );
+  const allHoldoutInsufficient = horizonResults.every((result) =>
+    ["insufficient_holdout_history", "insufficient_holdout_training_history",
+      "insufficient_holdout_validation", "insufficient_holdout_class_coverage"].includes(result.holdoutStatus),
+  );
+  const allInsufficient = allValidationInsufficient || allHoldoutInsufficient;
   const status = hasEligibleCandidate ? "eligible_research_candidate"
     : hasValidationPass && !hasHoldoutPass ? "blocked_final_holdout"
       : hasValidationPass && hasHoldoutPass ? "blocked_incomplete_trial_inventory"
