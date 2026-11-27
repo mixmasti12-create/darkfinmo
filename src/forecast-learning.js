@@ -270,15 +270,149 @@ export function reconcileShadowForecasts(records, bars, identity, options = {}) 
   return { records: nextRecords, newlyScored, blocked };
 }
 
-/** Aggregates prospective scores by model, instrument, interval and horizon. */
+const ROLLING_PRIOR_WINDOW = 50;
+const CALIBRATION_BIN_COUNT = 10;
+const MIN_CALIBRATION_PROBABILITY = EPSILON;
+
+/**
+ * The rolling-prior cohort deliberately excludes modelVersion. It represents
+ * the recent class frequency for the exact same market/data identity, not a
+ * baseline trained from the model currently being evaluated.
+ */
+function rollingPriorIdentity(record) {
+  return JSON.stringify([
+    record.instrument,
+    record.exchange ?? "",
+    record.interval,
+    record.sourceName,
+    record.sourceReference,
+    record.adjustmentTreatment,
+    record.datasetFingerprint ?? "",
+    record.horizonBars,
+    record.transactionCostAssumptionBpsRoundTrip,
+  ]);
+}
+
+function rollingPriorProbabilities(record, cohort) {
+  const captureTime = Date.parse(record.recordedAt);
+  const asOfTime = Date.parse(record.asOf);
+  const byOrigin = new Map();
+
+  for (const candidate of cohort) {
+    if (candidate === record) continue;
+    const candidateAsOf = Date.parse(candidate.asOf);
+    const targetTime = Date.parse(candidate.outcome.targetTimestamp);
+    const settledTime = Date.parse(candidate.outcome.scoredAt);
+
+    // Both the target outcome and its settlement must have been known when
+    // this later forecast was captured. This prevents future-outcome leakage.
+    if (!(candidateAsOf < asOfTime && targetTime <= asOfTime && settledTime <= captureTime)) {
+      continue;
+    }
+
+    if (!byOrigin.has(candidate.asOf)) byOrigin.set(candidate.asOf, new Set());
+    byOrigin.get(candidate.asOf).add(candidate.outcome.actualClass);
+  }
+
+  // Different model versions may have forecast the same candle. Count that
+  // realised market observation once; discard conflicting labels for an
+  // identical origin rather than allowing duplicates to bias the baseline.
+  const priorClasses = [];
+  for (const [asOf, classes] of byOrigin.entries()) {
+    if (classes.size === 1) priorClasses.push({ asOf, actualClass: [...classes][0] });
+  }
+  priorClasses.sort((left, right) => Date.parse(left.asOf) - Date.parse(right.asOf));
+  const recent = priorClasses.slice(-ROLLING_PRIOR_WINDOW);
+  const counts = { up: 0, down: 0, hold: 0 };
+  for (const item of recent) counts[item.actualClass] += 1;
+  const total = recent.length + CLASS_NAMES.length;
+  const probabilities = {
+    up: (counts.up + 1) / total,
+    down: (counts.down + 1) / total,
+    hold: (counts.hold + 1) / total,
+  };
+  return { probabilities, historyCount: recent.length };
+}
+
+function summarizeCalibration(records) {
+  const binsByClass = Object.fromEntries(CLASS_NAMES.map((name) => [
+    name,
+    Array.from({ length: CALIBRATION_BIN_COUNT }, (_, binIndex) => ({
+      binIndex,
+      lowerBound: binIndex / CALIBRATION_BIN_COUNT,
+      upperBound: (binIndex + 1) / CALIBRATION_BIN_COUNT,
+      count: 0,
+      probabilityTotal: 0,
+      positiveTotal: 0,
+    })),
+  ]));
+  let weightedGap = 0;
+  let totalBinCount = 0;
+
+  for (const record of records) {
+    for (const name of CLASS_NAMES) {
+      const probability = Math.max(0, Math.min(1, record.probabilities[name]));
+      const binIndex = Math.min(CALIBRATION_BIN_COUNT - 1, Math.floor(probability * CALIBRATION_BIN_COUNT));
+      const bin = binsByClass[name][binIndex];
+      bin.count += 1;
+      bin.probabilityTotal += probability;
+      if (record.outcome.actualClass === name) bin.positiveTotal += 1;
+    }
+  }
+
+  const byClass = {};
+  for (const name of CLASS_NAMES) {
+    byClass[name] = binsByClass[name].map((bin) => {
+      const meanPredictedProbability = bin.count ? bin.probabilityTotal / bin.count : null;
+      const observedFrequency = bin.count ? bin.positiveTotal / bin.count : null;
+      if (bin.count && meanPredictedProbability !== null && observedFrequency !== null) {
+        weightedGap += bin.count * Math.abs(meanPredictedProbability - observedFrequency);
+        totalBinCount += bin.count;
+      }
+      return {
+        binIndex: bin.binIndex,
+        lowerBound: bin.lowerBound,
+        upperBound: bin.upperBound,
+        count: bin.count,
+        meanPredictedProbability,
+        observedFrequency,
+      };
+    });
+  }
+
+  return {
+    binCount: CALIBRATION_BIN_COUNT,
+    sampleCount: records.length,
+    expectedCalibrationError: totalBinCount ? weightedGap / totalBinCount : 0,
+    byClass,
+  };
+}
+
+/** Aggregates prospective scores with time-safe rolling-prior and calibration diagnostics. */
 export function summarizeShadowForecasts(records) {
+  const validScored = (Array.isArray(records) ? records : [])
+    .filter((record) => isStoredRecord(record) && record.status === "scored");
+  const cohorts = new Map();
+  for (const record of validScored) {
+    const key = rollingPriorIdentity(record);
+    if (!cohorts.has(key)) cohorts.set(key, []);
+    cohorts.get(key).push(record);
+  }
+
   const groups = new Map();
-  for (const record of Array.isArray(records) ? records : []) {
-    if (!isStoredRecord(record) || record.status !== "scored") continue;
-    const key = [
-      record.modelVersion, record.instrument, record.exchange ?? "", record.interval,
-      record.sourceName, record.sourceReference, record.adjustmentTreatment, record.datasetFingerprint ?? "", record.horizonBars,
-    ].join("|");
+  for (const record of validScored) {
+    const key = JSON.stringify([
+      record.modelVersion,
+      record.instrument,
+      record.exchange ?? "",
+      record.interval,
+      record.sourceName,
+      record.sourceReference,
+      record.adjustmentTreatment,
+      record.datasetFingerprint ?? "",
+      record.horizonBars,
+      record.transactionCostAssumptionBpsRoundTrip,
+    ]);
     if (!groups.has(key)) {
       groups.set(key, {
         modelVersion: record.modelVersion,
@@ -290,26 +424,42 @@ export function summarizeShadowForecasts(records) {
         adjustmentTreatment: record.adjustmentTreatment,
         datasetFingerprint: record.datasetFingerprint,
         horizonBars: record.horizonBars,
-        count: 0,
+        transactionCostAssumptionBpsRoundTrip: record.transactionCostAssumptionBpsRoundTrip,
+        records: [],
         brierTotal: 0,
         logLossTotal: 0,
+        rollingPriorBrierTotal: 0,
+        rollingPriorLogLossTotal: 0,
+        rollingPriorHistoryTotal: 0,
+        rollingPriorForecastsWithHistory: 0,
         classCounts: { up: 0, down: 0, hold: 0 },
       });
     }
+
     const group = groups.get(key);
-    group.count += 1;
+    group.records.push(record);
     group.brierTotal += Number(record.outcome.brierScore);
     group.logLossTotal += Number(record.outcome.logLossScore);
     if (Object.hasOwn(group.classCounts, record.outcome.actualClass)) {
       group.classCounts[record.outcome.actualClass] += 1;
     }
+
+    const prior = rollingPriorProbabilities(record, cohorts.get(rollingPriorIdentity(record)) ?? []);
+    group.rollingPriorBrierTotal += brierScore(prior.probabilities, record.outcome.actualClass);
+    group.rollingPriorLogLossTotal += logLossScore(prior.probabilities, record.outcome.actualClass);
+    group.rollingPriorHistoryTotal += prior.historyCount;
+    if (prior.historyCount > 0) group.rollingPriorForecastsWithHistory += 1;
   }
 
   return [...groups.values()].map((group) => {
-    const meanBrierScore = group.brierTotal / group.count;
-    const meanLogLossScore = group.logLossTotal / group.count;
+    const count = group.records.length;
+    const meanBrierScore = group.brierTotal / count;
+    const meanLogLossScore = group.logLossTotal / count;
+    const rollingPriorBrierScore = group.rollingPriorBrierTotal / count;
+    const rollingPriorLogLossScore = group.rollingPriorLogLossTotal / count;
     const uniformBrierScore = 2 / 9;
     const uniformLogLossScore = Math.log(3);
+    const calibration = summarizeCalibration(group.records);
     return {
       modelVersion: group.modelVersion,
       instrument: group.instrument,
@@ -320,15 +470,25 @@ export function summarizeShadowForecasts(records) {
       adjustmentTreatment: group.adjustmentTreatment,
       datasetFingerprint: group.datasetFingerprint,
       horizonBars: group.horizonBars,
-      count: group.count,
+      transactionCostAssumptionBpsRoundTrip: group.transactionCostAssumptionBpsRoundTrip,
+      count,
       meanBrierScore,
       meanLogLossScore,
       uniformBrierScore,
       uniformLogLossScore,
+      rollingPriorBrierScore,
+      rollingPriorLogLossScore,
+      rollingPriorBrierImprovementPct: (rollingPriorBrierScore - meanBrierScore) / rollingPriorBrierScore * 100,
+      rollingPriorLogLossImprovementPct: (rollingPriorLogLossScore - meanLogLossScore) / rollingPriorLogLossScore * 100,
+      rollingPriorWindow: ROLLING_PRIOR_WINDOW,
+      rollingPriorMeanHistoryCount: group.rollingPriorHistoryTotal / count,
+      rollingPriorForecastsWithHistory: group.rollingPriorForecastsWithHistory,
       brierImprovementPct: (uniformBrierScore - meanBrierScore) / uniformBrierScore * 100,
       logLossImprovementPct: (uniformLogLossScore - meanLogLossScore) / uniformLogLossScore * 100,
       beatsUniformBaseline: meanBrierScore < uniformBrierScore && meanLogLossScore < uniformLogLossScore,
+      beatsRollingPriorBaseline: meanBrierScore < rollingPriorBrierScore && meanLogLossScore < rollingPriorLogLossScore,
       classCounts: group.classCounts,
+      calibration,
       promotionEligible: false,
     };
   });
