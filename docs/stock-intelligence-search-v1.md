@@ -3,7 +3,7 @@
 **Implementation branch:** `feat/stock-intelligence-search-v1`  
 **Status:** Merged to GitHub `main` in commit `9ce70439867d2538a59498ee247d2ca9ca1971d0` and included in the live Render production deployment `dep-dc4nutgu01pc73eolbjg` (reported `live` 2026-11-27 13:03:46 UTC).
 
-**Current production release (27 November 2026):** DarkFinMo is live at `https://darkfinmo-production.onrender.com` on Render deployment `dep-dc4pkjdg1s2s73fbqr9g`, mirror commit `9a50920cf5e39662c999da3c9c3a67f40c9cba5a`, corresponding to GitHub `main` merge commit `665226a72fdeb577068603f6b6f2fea24f0ea740`. The evidence-first Overview is the first screen. PR #80 adds official NSE/BSE document-navigation links; PR #84 removes the user-facing simulated Paper Trading Arena and adds direct web-search links; PR #85 makes Overview the actual landing page. The public release probe now checks the NSE TCS filing fallback and the direct search-provider list.
+**Current production release (27 November 2026):** DarkFinMo is live at `https://darkfinmo-production.onrender.com` on Render deployment `dep-dc4qb4ui0phs73b7oqk0`, mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7`, carrying GitHub `main` after PR #88. The local NSE/BSE issuer filing importer is live in Stock Intelligence. The evidence-first Overview is the first screen. PR #80 adds official NSE/BSE document-navigation links; PR #84 removes the user-facing simulated Paper Trading Arena and adds direct web-search links; PR #85 makes Overview the actual landing page. The public release probe now checks the NSE TCS filing fallback and the direct search-provider list.
 
 ## Product flow
 
@@ -60,7 +60,7 @@ The `main` commit's full CI passed: [run 46002855676](https://github.com/mixmast
 
 ## Deployment boundary
 
-This release and the subsequent UI releases did not alter provider secrets, market-data permission flags, Neon default/production branches or the Render service configuration. The production service still uses the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled. The current live deployment is `dep-dc4pkjdg1s2s73fbqr9g`, using mirror commit `9a50920cf5e39662c999da3c9c3a67f40c9cba5a` (`deploy: make evidence-first Overview the default landing page`). Future GitHub changes will still require a reviewed mirror sync and an explicit Render deploy.
+This release and the subsequent UI releases did not alter provider secrets, market-data permission flags, Neon default/production branches or the Render service configuration. The production service still uses the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled. The current live deployment is `dep-dc4qb4ui0phs73b7oqk0`, using mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7` (`deploy: make evidence-first Overview the default landing page`). Future GitHub changes will still require a reviewed mirror sync and an explicit Render deploy.
 
 ## Official exchange document fallback for Indian equities
 
@@ -72,7 +72,7 @@ Stock Intelligence now provides a browser-local issuer-filing import preview for
 
 ## Research workspace homepage and search fallback
 
-The public overview now routes users to Stock Intelligence, Research Desk, Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence. It does not display generated paper balances or illustrative portfolio returns. The old local demo analyzer now routes to Stock Intelligence, and the legacy simulated paper-trading page has been removed from the user-facing application.
+The public overview now routes users to Stock Intelligence, Research Desk, Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence. Resolved NSE/BSE equity reports also expose the browser-local XBRL/normalized-CSV issuer filing importer (PR #88), with provenance export and no server upload or forecast eligibility. It does not display generated paper balances or illustrative portfolio returns. The old local demo analyzer now routes to Stock Intelligence, and the legacy simulated paper-trading page has been removed from the user-facing application.
 
 When public metasearch returns no records, the Stock Intelligence evidence panel provides direct Google, Bing, DuckDuckGo and Brave Search links for the current query. These links open external search pages; they are not API-backed results and do not make snippets verified evidence. Users must open the publisher or exchange source and review the original material.
 
