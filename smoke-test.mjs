@@ -70,7 +70,17 @@ assert.ok(tradingEngineSource.includes("export function analyzeRegimePerformance
 assert.ok(tradingStoreSource.includes("trading_paper_orders"), "Trading persistence uses its dedicated paper-only ledger");
 const tradingMigrationSource = await readFile(new URL("./db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
 assert.ok(tradingMigrationSource.includes("enforce_trading_paper_order_limits"), "Database migration guards paper cash and long-only inventory");
-assert.ok(mainSource.includes('const TradingIntelligence = lazy(() =>') && mainSource.includes('import("./trading-intelligence")') && mainSource.includes("function TradingIntelligenceGate()"), "Trading Intelligence is lazy-loaded when its page is opened");
+assert.ok(mainSource.includes("function LazyWorkspaceGate(") && mainSource.includes('document.addEventListener("darkfinmo:page-changed", onPageChanged)'), "A shared navigation gate loads hidden workspaces on first use");
+for (const [moduleName, pageId] of [
+  ["data-studio", "data-studio"],
+  ["ml-workbench", "ml-workbench"],
+  ["scientist-lab", "scientist-lab"],
+  ["research-desk", "research"],
+  ["market-history-panel", "markets"],
+  ["trading-intelligence", "trading"],
+]) {
+  assert.ok(mainSource.includes(`import("./${moduleName}")`) && mainSource.includes(`page="${pageId}"`), `${moduleName} is lazy-loaded when its navigation item is opened`);
+}
 assert.ok(mainSource.includes('createRoot(tradingHost)'), "Trading Intelligence mounts into the existing app shell");
 const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");
@@ -113,7 +123,7 @@ assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mou
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
 assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
-for (const phrase of ["US DAILY · HISTORICAL", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
+for (const phrase of ["LOCAL RESEARCH · MARKET DATA LIMITED", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
 for (const id of ["connectionOverallStatus", "connectionAuthStatus", "connectionPersistenceStatus"]) {
@@ -121,7 +131,8 @@ for (const id of ["connectionOverallStatus", "connectionAuthStatus", "connection
 }
 assert.ok(html.includes('startsWith("neon_auth_configured")'), "Authentication status is derived from the backend health response");
 assert.ok(html.includes('startsWith("neon_data_api_configured")'), "Private workspace status is derived from the backend health response");
-assert.ok(html.includes("Neon Auth and the owner-scoped private workspace are connected"), "About text must describe the verified preview backend");
+assert.ok(html.includes("Account and private workspace features require sign-in and the configured account backend."), "About text must describe the account-backend requirement accurately");
+assert.ok(!html.includes("Neon Auth and the owner-scoped private workspace are connected"), "About text must not overstate account-backend readiness");
 assert.ok(html.includes("Approved provider display is not enabled"), "Finance-data permission gate stays visible");
 assert.ok(html.includes("No promoted finance forecasting model"), "Unvalidated finance forecasts remain explicitly disabled");
 assert.ok(html.includes("A configured account backend does not imply live market prices"), "Backend readiness must not be mistaken for finance readiness");

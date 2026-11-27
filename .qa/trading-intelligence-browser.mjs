@@ -44,7 +44,7 @@ try {
   assert.ok(initialScriptRequests.size >= 1, "the initial application scripts should load");
   assert.match(
     await page.locator("#tradingIntelligenceMount").textContent(),
-    /Open Trading Intelligence to load its research workspace/,
+    /Open Trading Intelligence to load this workspace/,
     "the trading workspace should remain a lightweight placeholder before navigation",
   );
 

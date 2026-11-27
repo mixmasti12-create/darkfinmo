@@ -37,7 +37,12 @@ try {
   assert.equal(healthResponse.status, 200, "Health API remains reachable beside compiled assets");
   const health = await healthResponse.json();
   assert.equal(health.service, "darkfinmo-web");
-  assert.equal(health.mode, "demo", "App continues to disclose demo mode");
+  assert.equal(health.mode, "local_first_research", "Health reports the local-first research workspace mode");
+  assert.equal(health.capabilities.localDataAnalysis, "available");
+  assert.equal(health.capabilities.localModelEvaluation, "available");
+  assert.equal(health.capabilities.localScientistTools, "available");
+  assert.equal(health.capabilities.validatedFinancialForecasts, "not_configured");
+  assert.equal(health.capabilities.liveBrokerExecution, "disabled");
   assert.equal(health.liveTrading, false, "Live trading remains disabled");
   process.stdout.write("Built-server smoke checks passed.\n");
 } finally {

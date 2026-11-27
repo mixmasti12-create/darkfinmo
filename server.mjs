@@ -145,12 +145,23 @@ export function createDarkFinmoServer(options = {}) {
         const cryptoDisplayEnabled = marketRegistry?.displayEnabled === true;
         const equityStatus = equityData.getStatus();
         const equityDisplayEnabled = equityStatus?.displayEnabled === true;
+        const historicalUsDailyEnabled = marketHistory.getSources()?.enabled === true;
         // These are public Vite client settings, not credentials. Report configuration only:
         // client-side auth/data access still needs real sign-in and RLS verification.
         const neonAuthConfigured = Boolean(process.env.VITE_NEON_AUTH_URL?.trim());
         const neonDataApiConfigured = Boolean(process.env.VITE_NEON_DATA_API_URL?.trim());
         sendJson(res, 200, {
-          service: 'darkfinmo-web', status: 'ok', mode: 'demo',
+          service: 'darkfinmo-web', status: 'ok', mode: 'local_first_research',
+          capabilities: {
+            localDataAnalysis: 'available',
+            localModelEvaluation: 'available',
+            localScientistTools: 'available',
+            historicalUsDailySummary: historicalUsDailyEnabled ? 'available' : 'disabled',
+            cryptoExchangeSnapshots: cryptoDisplayEnabled ? 'permission_enabled' : 'disabled',
+            dailyEquityHistory: equityDisplayEnabled ? 'permission_enabled' : equityStatus.configured ? 'blocked_pending_provider_permission' : 'api_key_required',
+            validatedFinancialForecasts: 'not_configured',
+            liveBrokerExecution: 'disabled'
+          },
           marketData: cryptoDisplayEnabled ? 'partial_public_crypto' : 'blocked_pending_provider_permission',
           equitiesMarketData: !equityStatus.configured ? 'api_key_required' : !equityDisplayEnabled ? 'blocked_pending_provider_permission' : 'historical_daily_configured',
           equitiesProvider: 'Alpha Vantage',
@@ -497,7 +508,7 @@ if (invokedPath) {
   } else {
     const server = createDarkFinmoServer();
     server.listen(port, '0.0.0.0', () => {
-      process.stdout.write('DarkFinmo demo web/API listening on port ' + port + '; live capabilities remain disabled.\n');
+      process.stdout.write('DarkFinMo research web/API listening on port ' + port + '; quotes, validated forecasts and broker execution remain capability-gated.\n');
     });
   }
 }
