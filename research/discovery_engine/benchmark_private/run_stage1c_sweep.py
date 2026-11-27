@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import hashlib
+from importlib.metadata import version
 import os
 import subprocess
 import sys
@@ -220,6 +221,12 @@ def main() -> None:
         "query_budget": 23,
         "candidate_grid_points": 1201,
         "candidate_pool_size": 96,
+        "runtime_versions": {
+            "python": sys.version.split()[0],
+            "numpy": version("numpy"),
+            "sympy": version("sympy"),
+            "jsonschema": version("jsonschema"),
+        },
         "pinned_source_sha256": pinned_source_hashes(),
     }
     if args.resume:
