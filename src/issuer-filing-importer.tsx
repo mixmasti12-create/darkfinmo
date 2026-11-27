@@ -33,9 +33,9 @@ function downloadJson(fileName: string, value: unknown) {
 function downloadCsvTemplate() {
   const template = [
     "concept,value,unit,period_start,period_end,period_type,context_id,decimals,dimensions,label",
-    "in-ci:RevenueFromOperations,1000000,iso4217:INR,2026-04-01,2026-09-30,duration,H1-2026,-3,,Revenue from operations",
-    "in-ci:ProfitLoss,125000,iso4217:INR,2026-04-01,2026-09-30,duration,H1-2026,-3,,Profit or loss",
-    "in-ci:Assets,2500000,iso4217:INR,,2026-09-30,instant,Q2-2026,-3,,Total assets",
+    "in-ci:RevenueFromOperations,0,iso4217:INR,2026-04-01,2026-09-30,duration,H1-2026,-3,,PLACEHOLDER - replace from source filing",
+    "in-ci:ProfitLoss,0,iso4217:INR,2026-04-01,2026-09-30,duration,H1-2026,-3,,PLACEHOLDER - replace from source filing",
+    "in-ci:Assets,0,iso4217:INR,,2026-09-30,instant,Q2-2026,-3,,PLACEHOLDER - replace from source filing",
   ].join("\n") + "\n";
   const url = URL.createObjectURL(new Blob([template], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
@@ -170,6 +170,7 @@ export function IssuerFilingImporter({ instrument }: { instrument: FilingInstrum
           <button className="btn" type="button" onClick={downloadCsvTemplate}>Download CSV template</button>
           {record ? <button className="btn" type="button" onClick={() => downloadJson("darkfinmo-" + instrument.symbol.toLowerCase() + "-issuer-filing-facts.json", record)}>Export reviewed JSON</button> : null}
         </div>
+        <p className="ifi-help">The CSV template contains zero-valued placeholder rows, not company figures. Replace every placeholder using the original filing before validating the file.</p>
       </form>
       <p className="ifi-status" role="status" aria-live="polite">{status}</p>
       {error ? <div className="mh-error" role="alert">{error}</div> : null}
