@@ -57,6 +57,12 @@ test("cloud settlement is one-way and leaves the original prediction immutable",
   assert.match(migration, /NEW\.outcome->>'sourceVerified' IS DISTINCT FROM 'false'/);
   assert.match(migration, /NEW\.outcome->>'outcomeSourceName' IS DISTINCT FROM NEW\.forecast->>'sourceName'/);
   assert.match(migration, /NEW\.outcome->>'outcomeSourceReference' IS DISTINCT FROM NEW\.forecast->>'sourceReference'/);
+  assert.match(migration, /expected_brier :=/);
+  assert.match(migration, /expected_log_loss := -ln/);
+  assert.match(migration, /actual_return_pct :=/);
+  assert.match(migration, /expected_class := CASE/);
+  assert.match(migration, /Forecast scores must match the frozen probabilities and target close/);
+  assert.match(migration, /NEW\.settled_at IS DISTINCT FROM \(NEW\.outcome->>'scoredAt'\)::timestamptz/);
   assert.match(migration, /CREATE TRIGGER forecast_learning_records_integrity/);
   assert.match(migration, /WITH CHECK \(\(SELECT public\.current_user_id\(\)\) = user_id AND status = 'scored'\)/);
 });
