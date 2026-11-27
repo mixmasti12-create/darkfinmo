@@ -217,3 +217,72 @@
   .si-fundamentals-heading { flex-direction: column; }
   .si-fundamentals-stamp { white-space: normal; }
 }
+
+
+/* Primary-source filing links for Indian equities; no third-party data feed implied. */
+.si-official-filings-panel {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  min-width: 0;
+}
+.si-official-filings-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+.si-official-filings-heading h3 {
+  margin: 2px 0 5px;
+  font-size: 15px;
+}
+.si-official-filings-heading p,
+.si-official-filings-instructions,
+.si-official-filings-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.si-official-filings-stamp {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.si-official-filings-links {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+.si-official-filings-links a {
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--panel2);
+  text-decoration: none;
+}
+.si-official-filings-links a strong {
+  color: var(--accent);
+  font-size: 11px;
+}
+.si-official-filings-links a small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+@media (max-width: 700px) {
+  .si-official-filings-heading { flex-direction: column; }
+  .si-official-filings-links { grid-template-columns: 1fr; }
+}
