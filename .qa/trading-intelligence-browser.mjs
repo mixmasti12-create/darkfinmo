@@ -102,7 +102,11 @@ try {
     mimeType: "text/csv",
     buffer: Buffer.from(buildSyntheticOhlcvCsv(), "utf8"),
   });
-  await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
+  await page.waitForFunction(
+    () => document.querySelector(".ti-source-meta")?.textContent?.includes("180 bars") === true,
+    null,
+    { timeout: 15000 },
+  );
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   const intervalInput = page.getByLabel("Bar interval (self-declared)");
   assert.equal(await intervalInput.inputValue(), "");
