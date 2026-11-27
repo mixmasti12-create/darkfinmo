@@ -140,3 +140,40 @@ The isolated React build and automated browser gates passed. A Render Blueprint 
 - **Plan state: created/planned, not approved and not applied.** Existing `darkfinmo-isolated-validation` remains on GitLab `main` as a rollback path. The public preview has not been cut over.
 
 The user must review and authorize this exact one-service plan before Render applies it. Physical-device Android/iOS checks and Neon Auth/database ownership remain unverified and are not implied by the automated browser pass.
+
+
+## Current Phase 1 release checkpoint — 2026-11-27
+
+This section supersedes the older November 8 statement that the public preview cutover had not yet happened. It does **not** mark Phase 1 complete.
+
+### Verified source and build state
+
+- GitHub repository: private `mixmasti12-create/darkfinmo`; development source of truth: `main`.
+- Application source currently deployed to preview at this checkpoint: `46043ca6bdd1ede3a495c1da04dc5932defeced2`.
+- GitHub Actions passed on that source: [CI run 45969178747](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45969178747) — typecheck, tests, production Vite build and built-server smoke checks; [browser run 45969178787](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45969178787) — local data science, Trading Intelligence and authenticated workspace browser checks.
+- The source includes the React + TypeScript + Vite production entry, Data Studio, ML Workbench, Scientist Lab, Research Desk, Market Research and Trading Intelligence. Data Studio is the initial page. The current Phase 1 instrument importer parses user-selected NSE/BSE/Nasdaq/NYSE/NYSE Arca reference files in the browser, with explicit unverified source and rights status.
+
+### Verified Render preview deployment
+
+- Service: `darkfinmo-preview` (`srv-db95quuk1f9s73fn31h0`), public URL: https://darkfinmo-preview.onrender.com.
+- Latest deployment: `dep-dc4kaplg1s2s73eousvg`, Render status `live`; build-ended and deploy-ended events both report success at 2026-11-27 08:56:10 UTC.
+- Render's deployed mirror commit: `3903baddb4a1af1337ea294b0395f13f6ad1f57b`; its commit message identifies GitHub source `46043ca6bdd1ede3a495c1da04dc5932defeced2`.
+- Render configuration: GitLab mirror repository `https://gitlab.com/darkfinmo/darkfinmo`, branch `deploy/github-main-snapshot-2026-11-11`, automatic deploys off, free plan in Singapore. Build command: `npm ci --include=dev --no-audit --no-fund && npm run typecheck && npm test && npm run build && npm run test:built`; start command: `npm start`; health check path: `/api/health`.
+- This establishes a successful preview build and service deployment. A direct external read of the public homepage and health/API response bodies was not independently captured in this verification pass. Do not claim complete browser acceptance from Render's deployment state alone.
+
+### Remaining release gates
+
+1. The current Render service is a **preview**, not a dedicated production service. It still uses a manually synchronized GitLab mirror branch; automatic deployment from GitHub is not configured.
+2. Complete a fresh public HTTP/page/API verification and verify the exact deployed release identity from the response. Reconcile the older browser/Neon workflow's pinned expected commit before running it again; its account workflow creates synthetic users and private workspace records, so cleanup must be defined and verified before another write run.
+3. Finish physical-device Android Chrome and iOS Safari checks and any remaining manual responsive, keyboard and accessibility acceptance. Automated browser profiles are not physical-device evidence.
+4. Prepare a separately reviewed production release and isolated production auth/database configuration. Do not point a production service at the preview Neon branch or apply the unapplied migration `0005` as part of this documentation checkpoint.
+5. Keep live market data, forecast generation, autonomous model promotion and broker execution disabled until their separate provider-rights, chronological model-validation and operational release gates pass. User-supplied reference files remain unverified catalogue input, not proof of live listing or market-data permission.
+
+### Product capability classification
+
+- **Working in the preview:** local-first research workspaces and tests, browser-local reference import, source/build pipeline, private account/workspace features previously browser-tested on the isolated preview branch.
+- **Partial or not independently verified in this pass:** direct public endpoint behaviour, full manual device acceptance, current Auth/data branch mapping after today's deployment.
+- **Intentionally unavailable:** real-time NSE/BSE/US/crypto market feeds without approved provider rights; validated financial forecasts; autonomous model promotion; real broker/exchange order execution.
+- **Not merged:** PR #3, the draft documentation-only AI Scientist platform roadmap.
+
+The preview should continue to show truthful finance/data limitations. Removing the visible demo or offline labels without enabling the underlying permitted and validated capabilities would make the product less accurate, not more complete.
