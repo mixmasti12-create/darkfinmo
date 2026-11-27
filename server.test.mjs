@@ -17,6 +17,8 @@ test.before(async () => {
       const catalog = [
         { instrumentId: 'apple-inc', symbol: 'AAPL', name: 'Apple Inc.', market: 'United States', exchange: 'NASDAQ', exchangeId: 'nasdaq-equity', currency: 'USD', assetClass: 'equity', metadataStatus: 'unverified_reference', source: { name: 'Test curated catalogue', url: 'https://example.com/catalogue', checkedOn: '2026-11-25' } },
         { instrumentId: 'tata-consultancy', symbol: 'TCS', name: 'Tata Consultancy Services', market: 'India', exchange: 'NSE', exchangeId: 'nse-equity', currency: 'INR', assetClass: 'equity', metadataStatus: 'unverified_reference', source: { name: 'Test curated catalogue', url: 'https://example.com/catalogue', checkedOn: '2026-11-25' } },
+        { instrumentId: 'abc-india', symbol: 'ABC', name: 'ABC Limited', market: 'India', exchange: 'NSE', exchangeId: 'nse-equity', currency: 'INR', assetClass: 'equity', metadataStatus: 'unverified_reference', source: { name: 'Test curated catalogue', url: 'https://example.com/catalogue', checkedOn: '2026-11-25' } },
+        { instrumentId: 'abc-us', symbol: 'ABC', name: 'ABC Inc.', market: 'United States', exchange: 'NASDAQ', exchangeId: 'nasdaq-equity', currency: 'USD', assetClass: 'equity', metadataStatus: 'unverified_reference', source: { name: 'Test curated catalogue', url: 'https://example.com/catalogue', checkedOn: '2026-11-25' } },
       ];
       return catalog.filter((item) => [item.symbol, item.name, item.market, item.exchange, item.exchangeId, item.assetClass].some((field) => field.toLowerCase().includes(value)));
     },
