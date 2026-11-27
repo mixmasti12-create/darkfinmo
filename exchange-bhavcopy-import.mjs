@@ -128,10 +128,10 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
         throw fail(fileName + " row " + rowNumber + ": TckrSymb is missing or invalid.");
       }
       const date = validDate(row[index.tradDt], fileName, rowNumber);
-      const open = numeric(row[index.opnPric], "OpnPric", fileName, rowNumber);
-      const high = numeric(row[index.hghPric], "HghPric", fileName, rowNumber);
-      const low = numeric(row[index.lwPric], "LwPric", fileName, rowNumber);
-      const close = numeric(row[index.clsPric], "ClsPric", fileName, rowNumber);
+      const open = numeric(row[index.opnPric], "OpnPric", fileName, rowNumber, true);
+      const high = numeric(row[index.hghPric], "HghPric", fileName, rowNumber, true);
+      const low = numeric(row[index.lwPric], "LwPric", fileName, rowNumber, true);
+      const close = numeric(row[index.clsPric], "ClsPric", fileName, rowNumber, true);
       const volume = numeric(row[volumeIndex], "TtlTradgVol", fileName, rowNumber, true);
       if ([open, high, low, close].some((value) => value === 0)) {
         skippedUnpricedRows += 1;
@@ -172,8 +172,12 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
     bar.date, bar.symbol, bar.exchange, bar.open, bar.high, bar.low, bar.close,
     bar.volume === null ? "" : bar.volume,
   ].map(csvField).join(","));
+  const csv = OUTPUT_HEADER + "\n" + lines.join("\n") + "\n";
+  if (new TextEncoder().encode(csv).byteLength > 2 * 1024 * 1024) {
+    throw fail("The normalized OHLCV data exceeds the 2 MiB Forecast Intelligence import limit. Select a narrower date range.", "normalized_file_too_large");
+  }
   return {
-    csv: OUTPUT_HEADER + "\n" + lines.join("\n") + "\n",
+    csv,
     exchange: venue,
     fileCount: inputFiles.length,
     inputRows,
