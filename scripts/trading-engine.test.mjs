@@ -389,9 +389,14 @@ test("market regime analysis groups trades by entry-time trend and trailing vola
 });
 
 
-test("paper ledger database trigger checks sell inventory per symbol, not account-wide", async () => {
-  const migration = await readFile(new URL("../db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
+test("forward paper-ledger migration scopes sell inventory by symbol and exchange", async () => {
+  const originalMigration = await readFile(new URL("../db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
+  const migration = await readFile(new URL("../db/migrations/0005_paper_ledger_exchange_identity.sql", import.meta.url), "utf8");
   const trigger = migration.split("CREATE OR REPLACE FUNCTION public.enforce_trading_paper_order_limits()")[1]?.split("END;")[0] ?? "";
+  assert.doesNotMatch(originalMigration, /order_row\.exchange IS NOT DISTINCT FROM NEW\.exchange/);
+  assert.match(migration, /CREATE INDEX IF NOT EXISTS trading_paper_orders_account_instrument_filled_idx/);
   assert.match(trigger, /INTO available_cash[\s\S]*?WHERE order_row\.account_id = NEW\.account_id[\s\S]*?AND order_row\.user_id = NEW\.user_id[\s\S]*?AND order_row\.state = 'simulated_filled'/);
-  assert.match(trigger, /INTO held_quantity[\s\S]*?WHERE order_row\.account_id = NEW\.account_id[\s\S]*?AND order_row\.user_id = NEW\.user_id[\s\S]*?AND order_row\.symbol = NEW\.symbol[\s\S]*?AND order_row\.state = 'simulated_filled'/);
+  assert.match(trigger, /INTO held_quantity[\s\S]*?WHERE order_row\.account_id = NEW\.account_id[\s\S]*?AND order_row\.user_id = NEW\.user_id[\s\S]*?AND order_row\.symbol = NEW\.symbol[\s\S]*?AND order_row\.exchange IS NOT DISTINCT FROM NEW\.exchange[\s\S]*?AND order_row\.state = 'simulated_filled'/);
+  assert.match(migration, /CREATE OR REPLACE FUNCTION public\.enforce_trading_paper_order_limits\(\)/);
+  assert.match(migration, /BEGIN;[\s\S]*COMMIT;/);
 });
