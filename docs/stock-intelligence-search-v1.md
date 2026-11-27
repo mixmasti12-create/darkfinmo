@@ -1,7 +1,7 @@
 # Stock Intelligence Search v1
 
 **Implementation branch:** `feat/stock-intelligence-search-v1`  
-**Status:** Implemented and CI-validated on the feature branch; not yet merged or deployed.
+**Status:** Merged to GitHub `main` in commit `9ce70439867d2538a59498ee247d2ca9ca1971d0` and included in the live Render production deployment `dep-dc4nutgu01pc73eolbjg` (reported `live` 2026-11-27 13:03:46 UTC).
 
 ## Product flow
 
@@ -45,7 +45,7 @@ The existing local exchange reference-file importer remains available. It parses
 
 ## Verification
 
-The feature branch's latest full CI run checks TypeScript, all Node tests, production build and built-server smoke. Browser smoke checks cover global search, Stock Intelligence report rendering, general financial-topic search, the legacy local exchange-reference importer, responsive layout and accessibility. Use the GitHub Actions status for the exact tested commit in this branch.
+The `main` commit's full CI passed: [run 46002855676](https://github.com/mixmasti12-create/darkfinmo/actions/runs/46002855676) checks TypeScript, the full Node test/smoke suite, production build and built-server APIs. Browser acceptance also passed on the same commit: [run 46002855866](https://github.com/mixmasti12-create/darkfinmo/actions/runs/46002855866), including the Stock Intelligence search flow, general financial-topic search, the local exchange-reference importer, mobile layout, accessibility and authenticated-workspace checks.
 
 ## Next engineering work
 
@@ -58,4 +58,4 @@ The feature branch's latest full CI run checks TypeScript, all Node tests, produ
 
 ## Deployment boundary
 
-This feature branch does not alter provider secrets, market-data permission flags, Neon default/production branches or Render settings. The configured Render production service still uses an older GitLab snapshot branch with automatic deploy disabled. Merging this PR to GitHub `main` alone will therefore not make the feature live; a reviewed mirror sync and explicit Render deploy remain separate release steps.
+This release did not alter provider secrets, market-data permission flags, Neon default/production branches or service configuration. The existing Render production service still uses the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled. This release was mirrored and explicitly deployed: Render reports deploy `dep-dc4nutgu01pc73eolbjg` as live, using mirror commit `460740828c40ebb4f99adc3ef9bb637666290d6a` (`deploy: add Stock Intelligence search and API`). Future GitHub changes will still require a reviewed mirror sync and an explicit Render deploy.
