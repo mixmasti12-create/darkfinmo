@@ -227,7 +227,7 @@ export async function parseInstrumentReferenceFile(text, options = {}) {
       tickSize,
       listingExchangeCode: listingExchange || null,
       mappingStatus: "user_supplied_reference_unverified",
-      exchangeIdentityStatus: listingExchangeIndex >= 0 ? "file_exchange_code_matched" : "user_selected_exchange_unverified",
+      exchangeIdentityStatus: listingExchange ? "file_exchange_code_matched" : "user_selected_exchange_unverified",
       sourceVerified: false
     });
   }
