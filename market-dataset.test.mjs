@@ -65,6 +65,7 @@ test("manifest does not expose raw rows or make a verified-source claim", async 
   const manifest = await createMarketDatasetManifest(bars, { crypto: webcrypto });
   assert.equal("rows" in manifest, false);
   assert.equal("observations" in manifest, false);
+  assert.deepEqual(manifest.interval, { value: null, status: "not_declared" });
   assert.equal(manifest.source.verificationStatus, "user_supplied_unverified");
   assert.equal(manifest.source.sourceVerified, false);
   assert.ok(manifest.limitations.some((item) => /does not verify/i.test(item)));
