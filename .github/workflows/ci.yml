@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -34,11 +33,8 @@ jobs:
         run: |
           node --version
           npm --version
-      - name: Syntax-check browser and CI diagnostic scripts
-        run: |
-          set -o pipefail
-          node --check .qa/real-neon-account-browser.mjs 2>&1 | tee /tmp/darkfinmo-syntax.log
-          node --check scripts/publish-ci-diagnostic.mjs 2>&1 | tee -a /tmp/darkfinmo-syntax.log
+      - name: Syntax-check the real-auth browser script
+        run: node --check .qa/real-neon-account-browser.mjs
       - name: Generate or verify dependency lockfile
         run: |
           set -o pipefail
@@ -55,18 +51,6 @@ jobs:
         run: |
           set -o pipefail
           npm test 2>&1 | tee /tmp/darkfinmo-ci-tests.log
-      - name: Publish concise test failure details to the pull request
-        if: failure() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref_name == 'feat/india-udiff-import-and-two-year-us-history'))
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GH_REPOSITORY: ${{ github.repository }}
-          GH_PR_NUMBER: ${{ github.event.pull_request.number }}
-          GH_HEAD_BRANCH: ${{ github.ref_name }}
-          GH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          DIAGNOSTIC_LOG_PATH: /tmp/darkfinmo-ci-tests.log
-          DIAGNOSTIC_MARKER: <!-- darkfinmo-ci-test-diagnostic -->
-          DIAGNOSTIC_TITLE: DarkFinMo test suite failure
-        run: node scripts/publish-ci-diagnostic.mjs
       - name: Build production client
         run: |
           set -o pipefail
