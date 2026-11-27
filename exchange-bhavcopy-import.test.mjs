@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { normalizeExchangeBhavcopyFiles } from "./exchange-bhavcopy-import.mjs";
+import { parseOhlcvCsv } from "./src/trading-engine.js";
+import { createMarketDatasetManifest } from "./market-dataset.mjs";
+import { listInstrumentMaster } from "./market-instruments.mjs";
 
 const HEADER = "TradDt,Sgmt,FinInstrmTp,TckrSymb,SctySrs,OpnPric,HghPric,LwPric,ClsPric,TtlTradgVol,ISIN,FinInstrmNm";
 
@@ -114,4 +117,24 @@ test("requires at least two dates for each retained instrument", () => {
   assert.throws(() => normalizeExchangeBhavcopyFiles([
     file("one-day.csv", [row("2026-11-25", "TCS")]),
   ], "NSE"), /at least two distinct trading dates/);
+});
+
+test("preserves ampersand tickers through the full local data-import and manifest path", async () => {
+  const result = normalizeExchangeBhavcopyFiles([
+    file("m-and-m-day-1.csv", [row("2026-11-25", "M&M", "EQ", "STK", "CM", 3300)]),
+    file("m-and-m-day-2.csv", [row("2026-11-26", "M&M", "EQ", "STK", "CM", 3310)]),
+  ], "NSE");
+  const parsed = parseOhlcvCsv(result.csv);
+  assert.equal(parsed.bars[0].symbol, "M&M");
+  assert.equal(parsed.instruments[0].symbol, "M&M");
+  assert.doesNotThrow(() => listInstrumentMaster({ query: "M&M", exchange: "NSE" }));
+  const manifest = await createMarketDatasetManifest(parsed.bars, {
+    interval: "1d",
+    sourceDeclaration: {
+      name: "NSE UDiFF user-selected file",
+      reference: "https://www.nseindia.in/all-reports",
+    },
+  });
+  assert.equal(manifest.rowCount, 2);
+  assert.equal(manifest.instruments[0].symbol, "M&M");
 });
