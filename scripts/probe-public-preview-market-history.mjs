@@ -1,5 +1,6 @@
 const baseUrl = (process.env.DARKFINMO_PREVIEW_URL || "https://darkfinmo-preview.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "3903baddb4a1af1337ea294b0395f13f6ad1f57b";
 const requestTimeoutMs = 90_000;
 const cooldownWaitMs = 31_000;
 
@@ -30,7 +31,8 @@ try {
   assert(health.json.release?.branch === expectedBranch, "Render branch mismatch: " + String(health.json.release?.branch));
   assert(typeof health.json.release?.commit === "string" && /^[a-f0-9]{40}$/i.test(health.json.release.commit), "Render deployment commit is missing or invalid");
   const deployedCommit = health.json.release.commit;
-  assert(health.json.mode === "demo", "finance dashboard mode unexpectedly changed");
+  assert(deployedCommit === expectedCommit, "Render release commit mismatch: " + deployedCommit);
+  assert(health.json.mode === "local_first_research", "Preview must serve the built local-first research application.");
   assert(health.json.forecastEngine === "not_configured", "forecast engine must remain explicitly unconfigured");
   assert(health.json.realtimeEquities === false, "real-time equities must remain disabled");
   assert(health.json.liveTrading === false, "live trading must remain disabled");
