@@ -14,7 +14,7 @@ export interface ExchangeBhavcopyImport {
   lastDate: string;
   skippedNonCashRows: number;
   skippedNonStockRows: number;
-  skippedNonEqSeriesRows: number;
+  skippedUnsupportedSeriesRows: number;
   skippedUnpricedRows: number;
   droppedSingleObservationSymbols: number;
   sourceStatus: "user_supplied_unverified";
