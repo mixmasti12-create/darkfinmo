@@ -16,7 +16,7 @@ from darkfinmo_discovery.runner import (
     _prepare_archive_path,
     discover_stage1b,
 )
-from stage1c_registry import (
+from stage1c_config import (
     CANDIDATE_GRID_POINTS,
     CANDIDATE_POOL_SIZE,
     INITIAL_OBSERVATIONS,
