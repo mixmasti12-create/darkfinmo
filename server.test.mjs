@@ -379,7 +379,8 @@ test('financial intelligence endpoint requires an exchange disambiguation when t
   const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=ABC');
   const result = await response.json();
   assert.equal(response.status, 200);
-  assert.equal(result.resolution.status, 'not_found_in_reference_catalog');
+  assert.equal(result.resolution.status, 'ambiguous');
+  assert.equal(result.resolution.candidates.length, 2);
   assert.equal(result.marketData.status, 'not_requested');
 });
 
