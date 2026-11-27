@@ -9,7 +9,7 @@ Stock Intelligence can resolve an NSE or BSE equity and show the exchange's offi
 ## Supported input
 
 - XBRL instance XML files (`.xml` or `.xbrl`) with XBRL contexts, units and numeric leaf facts.
-- A normalized CSV using the downloadable DarkFinMo issuer-facts template. Required columns: `concept,value,unit,period_end,period_type`. Optional columns retain period start, context ID, decimals, dimensions and human label.
+- A normalized CSV using the downloadable DarkFinMo issuer-facts template. The template contains zero-valued placeholder rows, not sample company figures; users must replace each placeholder from the original document. Required columns: `concept,value,unit,period_end,period_type`. Optional columns retain period start, context ID, decimals, dimensions and human label.
 - 5 MiB per file and at most 20,000 numeric facts. The XML parser also bounds the element count.
 - NSE/BSE equity issuers only. The importer is shown only when Stock Intelligence has an exchange filing guide and a resolved issuer.
 
@@ -21,7 +21,7 @@ All source, issuer and filing claims remain `user_supplied_unverified`. A catalo
 
 ## Local validation
 
-The importer rejects malformed dates and numeric values, malformed CSV columns, missing XBRL contexts/units, unresolved context/unit references, duplicate context/unit IDs, conflicting facts with the same concept/context/unit/period/dimensions, oversized files, invalid HTTPS URLs, custom XML entities/DOCTYPE declarations and unsupported file formats.
+The importer rejects malformed dates and numeric values, malformed CSV columns, malformed XML namespace bindings, non-XBRL root namespaces, missing XBRL contexts/units, unresolved context/unit references, duplicate context/unit IDs, conflicting facts with the same concept/context/unit/period/dimensions, oversized files, invalid HTTPS URLs, custom XML entities/DOCTYPE declarations and unsupported file formats.
 
 It flags comparative reporting periods, currencies that differ from the declared filing currency, mixed-currency facts, duplicate identical facts, and unknown audit or reporting basis. It preserves each taxonomy tag as raw source data. It does not automatically map issuer taxonomy concepts to revenue, profit, assets or other DarkFinMo metrics and does not attempt accounting-statement reconciliation.
 
