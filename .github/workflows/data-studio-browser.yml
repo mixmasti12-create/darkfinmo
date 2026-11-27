@@ -11,6 +11,14 @@ on:
       - "index.html"
       - ".qa/**"
       - ".github/workflows/data-studio-browser.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "index.html"
+      - ".qa/**"
+      - ".github/workflows/data-studio-browser.yml"
   workflow_dispatch:
 
 permissions:
