@@ -48,8 +48,9 @@ assert.match(html, /\/assets\/[^"' ]+\.js/, "Homepage must reference a compiled 
 assert.match(html, /\/assets\/[^"' ]+\.css/, "Homepage must reference a compiled Vite stylesheet.");
 
 const assets = new Set();
-for (const match of html.matchAll(/(?:src|href)=["']([^"']+\/assets\/[^"']+)["']/gi)) {
+for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
   const url = new URL(match[1], baseUrl);
+  if (!url.pathname.startsWith("/assets/")) continue;
   assert.equal(url.origin, new URL(baseUrl).origin, "Built asset must be served from the same origin.");
   assets.add(url.pathname);
 }
