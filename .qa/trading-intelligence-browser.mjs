@@ -148,7 +148,7 @@ try {
   assert.match(decisionDetails, /Non-overlapping validation stride/, "the report should explain the horizon-spaced validation protocol");
   assert.match(decisionDetails, /final holdout/i, "the report should disclose the separate final holdout");
   assert.match(decisionDetails, /Frozen training outcomes end at bar index/, "the report should disclose the holdout training cutoff");
-  assert.match(decisionDetails, /self-declared inventory/i, "the report should disclose that the trial inventory is user-declared");
+  assert.match(decisionDetails, /self[- ]declared inventory/i, "the report should disclose that the trial inventory is user-declared");
   assert.match(decisionDetails, /do not calculate a Deflated Sharpe Ratio or Probability of Backtest Overfitting/i, "the report must not claim uncalculated multiple-testing corrections");
   assert.match(decisionDetails, /class calibration gaps/, "the report should expose class-wise calibration diagnostics");
   assert.match(decisionDetails, /insufficient holdout training history/i, "one-directional synthetic data must fail the final holdout class-coverage gate");
