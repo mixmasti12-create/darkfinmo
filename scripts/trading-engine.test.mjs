@@ -65,7 +65,7 @@ test("Google Sheets-style OHLCV CSV applies the user-declared ticker and exchang
     "Date,Open,High,Low,Close,Volume",
     "2026-01-01,100,102,99,101,1000",
     "2026-01-02,101,103,100,102,1200",
-  ].join("\\n");
+  ].join("\n");
   const result = parseOhlcvCsv(input, { defaultSymbol: "AAPL", defaultExchange: "NASDAQ" });
   assert.equal(result.rows, 2);
   assert.deepEqual(result.symbols, ["AAPL"]);
