@@ -162,3 +162,44 @@ test("summarizes applied action types without claiming source verification", () 
   assert.equal(summarizeCorporateActionTreatment([{ type: "cash_dividend" }]), "dividend_adjusted");
   assert.equal(summarizeCorporateActionTreatment([{ type: "split" }, { type: "cash_dividend" }]), "split_and_dividend_adjusted");
 });
+
+
+test("corporate-action adjustments affect only the exact symbol and exchange listing", () => {
+  const bseBars = bars
+    .filter((bar) => bar.symbol === "ABC")
+    .map((bar) => ({
+      ...bar,
+      exchange: "BSE",
+      open: bar.open * 2,
+      high: bar.high * 2,
+      low: bar.low * 2,
+      close: bar.close * 2,
+      volume: bar.volume * 3
+    }));
+  const mixedBars = [...bars, ...bseBars];
+  const result = applyCorporateActions(mixedBars, [{
+    ...source,
+    type: "split",
+    symbol: "ABC",
+    exchange: "NSE",
+    exDate: "2026-01-05",
+    newShares: 2,
+    oldShares: 1
+  }]);
+
+  const bseBefore = bseBars.map(({ timestamp, open, high, low, close, volume }) =>
+    ({ timestamp, open, high, low, close, volume })
+  );
+  const bseAfter = result.bars
+    .filter((bar) => bar.symbol === "ABC" && bar.exchange === "BSE")
+    .map(({ timestamp, open, high, low, close, volume }) =>
+      ({ timestamp, open, high, low, close, volume })
+    );
+  assert.deepEqual(bseAfter, bseBefore, "a split declared for NSE must not alter the BSE listing");
+
+  const nsePreExDate = result.bars.filter((bar) =>
+    bar.symbol === "ABC" && bar.exchange === "NSE" && bar.sessionDate < "2026-01-05"
+  );
+  assert.deepEqual(nsePreExDate.map((bar) => bar.close), [52, 50]);
+  assert.equal(result.events[0].exchange, "NSE");
+});
