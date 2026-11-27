@@ -385,6 +385,63 @@ try {
   ]);
   assert.match(researchDownload.suggestedFilename(), /darkfinmo-research-results\.json$/);
 
+  // Import and search an NSE reference file entirely in the browser.
+  await page.getByRole("button", { name: "Market Research", exact: true }).click();
+  await page.locator("#page-markets").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Market Research", exact: true }).waitFor();
+  await page.getByLabel("Instrument reference exchange").selectOption("NSE");
+  await page.getByLabel("Instrument reference source URL").fill(
+    "https://www.nseindia.in/static/market-data/securities-available-for-trading",
+  );
+  await page.getByLabel("Instrument reference file").setInputFiles({
+    name: "nse-reference-fixture.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from([
+      "SYMBOL,NAME OF COMPANY,SERIES,ISIN NUMBER,MARKET LOT,TICK SIZE",
+      "RELIANCE,Reliance Industries Limited,EQ,INE002A01018,1,0.05",
+      "TCS,Tata Consultancy Services Limited,EQ,INE467B01029,1,0.05",
+    ].join("\\n"), "utf8"),
+  });
+  await page.getByText(/2 reference listing\(s\) parsed for NSE/).waitFor({ timeout: 10000 });
+  assert.equal(await page.locator(".mh-reference-table tbody tr").count(), 2);
+  assert.match(await page.locator(".mh-reference-hash").innerText(), /sha256:/);
+  assert.match(await page.locator(".mh-reference-results").innerText(), /user_supplied_unverified/);
+  assert.match(await page.locator(".mh-reference-results").innerText(), /user_supplied_rights_unverified/);
+  await page.getByLabel("Search imported instruments").fill("RELIANCE");
+  assert.equal(await page.locator(".mh-reference-table tbody tr").count(), 1);
+  assert.match(await page.locator(".mh-reference-table tbody").innerText(), /RELIANCE/);
+  assert.doesNotMatch(await page.locator(".mh-reference-table tbody").innerText(), /Tata Consultancy/);
+
+  // BSE Scrip Master keeps Instrument Code as the symbol and Scrip Code as a separate identifier.
+  await page.getByLabel("Search imported instruments").fill("");
+  await page.getByLabel("Instrument reference exchange").selectOption("BSE");
+  await page.getByLabel("Instrument reference source URL").fill(
+    "https://www.bseindia.com/markets/MarketInfo/DownloadAttach.aspx?attachedId=e99e2ca5-95d7-4173-83da-7774412bbb2d&id=20220531-44",
+  );
+  await page.getByLabel("Instrument reference file").setInputFiles({
+    name: "bse-scrip-master-fixture.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from([
+      "Scrip Code,Instrument Code,Group Name,Scrip Name,ISIN CODE,Market Lot,Security Type Flag,New Tick Size",
+      "500180,HDFCBANK,A,HDFC Bank Limited,INE040A01034,1,EQ,0.05",
+    ].join("\\n"), "utf8"),
+  });
+  await page.getByText(/1 reference listing\(s\) parsed for BSE/).waitFor({ timeout: 10000 });
+  const bseRows = await page.locator(".mh-reference-table tbody").innerText();
+  assert.match(bseRows, /HDFCBANK/);
+  assert.match(bseRows, /Code 500180/);
+  assert.match(bseRows, /0\.05/);
+
+  const referenceAccessibility = await new AxeBuilder({ page })
+    .include(".mh-reference")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    referenceAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "The local instrument reference importer should have no WCAG 2.1 AA axe violations",
+  );
+
   await page.setViewportSize({ width: 390, height: 844 });
   const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
