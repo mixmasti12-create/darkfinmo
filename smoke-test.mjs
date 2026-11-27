@@ -288,7 +288,7 @@ assert.ok(marketPanelSource.includes("/api/v1/intelligence/search") && marketPan
 assert.ok(searchSource.includes("Search stocks, companies and financial topics") && marketPanelSource.includes("Run intelligence search"), "Global search and the Markets workspace support stocks, companies and general financial questions");
 assert.ok(marketPanelSource.includes("report.fiveYearHistory.message") && marketPanelSource.includes("report.fundamentals.message"), "The report explicitly displays five-year history and fundamental-data coverage");
 assert.ok(marketPanelSource.includes("report.scenarios.message") && marketPanelSource.includes("report.investmentPlan.message"), "Future scenarios and investment plans are shown only when supported");
-assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("report.marketData.rawCandlesReturned"), "The report does not invent forecasts or expose raw market candles");
+assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("rawCandlesReturned: false"), "The report abstains from unvalidated forecasts and declares raw candles unavailable");
 assert.ok(marketPanelSource.includes("report.resolution.candidates") && marketPanelSource.includes("Research this instrument"), "Ambiguous stock symbols can be disambiguated by exchange");
 assert.ok(marketPanelSource.includes("report.research.results.map") && marketPanelSource.includes("source.url"), "Research results link to original publishers");
 assert.ok(marketPanelSource.includes("report.marketData.summary.sample?.windowEnd") && marketPanelSource.includes("report.marketData.summary.retrievedAt"), "Derived historical summaries expose source event time and retrieval time");
