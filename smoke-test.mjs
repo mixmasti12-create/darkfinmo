@@ -51,7 +51,7 @@ const marketPanelSource = await readFile(new URL("./src/market-history-panel.tsx
 assert.ok(instrumentReferenceSource.includes("parseInstrumentReferenceFile") && instrumentReferenceSource.includes("reference_hash_unavailable"), "Local instrument references require a strong SHA-256 fingerprint");
 assert.ok(instrumentReferenceSource.includes("user_supplied_rights_unverified") && instrumentReferenceSource.includes("file_exchange_code_matched"), "Local references preserve unverified rights and explicit exchange-match provenance");
 assert.ok(!instrumentReferenceSource.includes("fetch("), "Reference files are never fetched or uploaded by the local parser");
-assert.ok(marketPanelSource.includes('aria-label="Instrument reference file"') && marketPanelSource.includes("parseInstrumentReferenceFile"), "Market Research exposes browser-local reference file import");
+assert.ok(marketPanelSource.includes('aria-label="Instrument reference file"') && marketPanelSource.includes("parseInstrumentReferenceFile"), "Stock Intelligence retains browser-local reference file import");
 assert.ok(marketDatasetSource.includes("MARKET_DATASET_CANONICALIZATION") && marketDatasetSource.includes('hashAlgorithm: "SHA-256"'), "Canonical OHLCV dataset manifests use a versioned SHA-256 hash");
 assert.ok(marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("reference_match_unverified"), "Dataset manifests preserve unverified source and instrument-reference states");
 assert.ok(tradingSource.includes("createMarketDatasetManifest(selectedBars, {") && tradingSource.includes("adjustmentEvents: instrumentAdjustmentEvents") && tradingSource.includes("sourceDeclaration:") && tradingSource.includes("datasetManifest"), "Saved backtests hash the selected OHLCV series, corporate actions, source and rights declarations");
@@ -61,7 +61,7 @@ assert.ok(tradingSource.includes('setBarInterval("")'), "A new or failed OHLCV i
 assert.equal(tradingSource.split("interval: barInterval.trim() || null").length - 1, 2, "Backtest and decision manifests both hash the user-declared interval");
 assert.ok(marketDatasetSource.includes("sourceDeclaration,") && marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("SOURCE_RIGHTS_CLAIM_SET"), "Canonical dataset v4 hashes provenance declarations while retaining unverified rights status");
 assert.ok(tradingSource.includes("Corporate-action treatment (self-declared)") && tradingSource.includes("unknown_unverified"), "The UI discloses unknown adjustment state as the safe default");
-assert.ok(tradingSource.includes("applyImportedCorporateActions") && tradingSource.includes("resetCorporateActionAdjustments"), "The Trading Intelligence UI applies user-supplied corporate actions and can restore raw CSV bars");
+assert.ok(tradingSource.includes("applyImportedCorporateActions") && tradingSource.includes("resetCorporateActionAdjustments"), "Forecast Intelligence applies user-supplied corporate actions and can restore raw CSV bars");
 assert.ok(tradingSource.includes("sourceUrl is optional and must be HTTPS") && tradingSource.includes("Cash dividends are price-adjusted only"), "The UI discloses user-provided source references and the no-total-return limitation");
 assert.ok(marketDatasetSource.includes("split_adjusted") && marketDatasetSource.includes("dividend_adjusted") && marketDatasetSource.includes("total_return_adjusted"), "Dataset manifests enumerate adjustment states without claiming verification");
 assert.ok(!tradingSource.includes("fingerprintBars"), "The former compact first/last-bar fingerprint is not used");
@@ -90,7 +90,7 @@ for (const [moduleName, pageId] of [
 ]) {
   assert.ok(mainSource.includes(`import("./${moduleName}")`) && mainSource.includes(`page="${pageId}"`), `${moduleName} is lazy-loaded when its navigation item is opened`);
 }
-assert.ok(mainSource.includes('createRoot(tradingHost)'), "Trading Intelligence mounts into the existing app shell");
+assert.ok(mainSource.includes('createRoot(tradingHost)'), "Forecast Intelligence mounts into the existing app shell");
 const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");
 assert.ok(mainSource.includes('createRoot(themeHost)'), "React mounts the theme label into the existing theme button");
@@ -283,7 +283,7 @@ assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("R
 assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
-assert.ok(mainSource.includes('querySelector<HTMLElement>("#page-markets")') && mainSource.includes("<MarketHistoryPanel />"), "Market Research React panel is mounted into the existing page route");
+assert.ok(mainSource.includes('querySelector<HTMLElement>("#page-markets")') && mainSource.includes("<MarketHistoryPanel />"), "Stock Intelligence React panel is mounted into the existing page route");
 assert.ok(marketPanelSource.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinMo same-origin backend route");
 assert.ok(marketPanelSource.includes("delayed daily data") && marketPanelSource.includes("not a live quote"), "Historical summary is labelled as delayed daily research, not live");
 assert.ok(marketPanelSource.includes("Latest source bar") && marketPanelSource.includes("Latest bar age"), "Historical summary UI discloses the actual bar timestamp and age");
