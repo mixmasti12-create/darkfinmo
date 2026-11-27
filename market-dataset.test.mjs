@@ -262,3 +262,31 @@ test("manifest rejects adjustment events that claim verification or inconsistent
     { code: "adjustment_treatment_event_mismatch" }
   );
 });
+
+
+test("same ticker on multiple exchanges remains separate in canonical manifest identity", async () => {
+  const crossExchange = [
+    { symbol: "ABC", exchange: "NSE", timestamp: "2026-01-02T09:15:00Z", open: 100, high: 102, low: 99, close: 101, volume: 1000 },
+    { symbol: "ABC", exchange: "BSE", timestamp: "2026-01-02T09:15:00Z", open: 200, high: 202, low: 199, close: 201, volume: 2000 },
+    { symbol: "ABC", exchange: "NSE", timestamp: "2026-01-02T09:20:00Z", open: 101, high: 103, low: 100, close: 102, volume: 1100 },
+    { symbol: "ABC", exchange: "BSE", timestamp: "2026-01-02T09:20:00Z", open: 201, high: 203, low: 200, close: 202, volume: 2100 }
+  ];
+  const manifest = await createMarketDatasetManifest(crossExchange, { crypto: webcrypto, interval: "5m" });
+  assert.equal(manifest.rowCount, 4);
+  assert.equal(manifest.instrumentCount, 2);
+  assert.deepEqual(
+    manifest.instruments.map(({ symbol, exchange, count }) => ({ symbol, exchange, count })),
+    [
+      { symbol: "ABC", exchange: "BSE", count: 2 },
+      { symbol: "ABC", exchange: "NSE", count: 2 }
+    ]
+  );
+  assert.equal(manifest.quality.chronologicalValidation, "passed_per_symbol_and_exchange");
+  assert.equal(manifest.source.sourceVerified, false);
+
+  const otherVenue = await createMarketDatasetManifest(
+    crossExchange.map((bar) => bar.exchange === "BSE" ? { ...bar, exchange: "NYSE" } : bar),
+    { crypto: webcrypto, interval: "5m" }
+  );
+  assert.notEqual(manifest.contentHash, otherVenue.contentHash);
+});
