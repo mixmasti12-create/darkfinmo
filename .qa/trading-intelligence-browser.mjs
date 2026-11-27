@@ -80,7 +80,7 @@ try {
     "Date,Open,High,Low,Close,Volume",
     "2026-11-25,100,102,99,101,1000",
     "2026-11-26,101,103,100,102,1200",
-  ].join("\\n");
+  ].join("\n");
   await page.locator(".ti-file-button input[type=file]").setInputFiles({
     name: "google-finance-msft.csv",
     mimeType: "text/csv",
