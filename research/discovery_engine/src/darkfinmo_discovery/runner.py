@@ -298,10 +298,12 @@ def discover_stage1b(
 
 
 def discover_stage1c(
-    sim: Simulator, *, seed: int = 17, budget: int = 40,
+    sim: Simulator, *, task: str = "1C", seed: int = 17, budget: int = 40,
     noise: float = 0.05, git_commit: str = "unknown",
 ) -> dict:
-    """Detect one continuous quadratic-to-linear regime boundary with a BIC gate."""
+    """Detect one continuous kink; 1C-step deliberately violates its continuity assumption."""
+    if task not in {"1C", "1C-step"}:
+        raise ValueError(f"Unsupported Stage 1C task: {task}")
     started = time.monotonic()
     query_xs = np.linspace(-1.0, 5.0, budget)
     observations = []
@@ -316,7 +318,7 @@ def discover_stage1c(
         "engine": "darkfinmo-discovery",
         "engine_version": "0.3.0",
         "run": {
-            "task": "1C", "seed": seed, "query_budget": budget,
+            "task": task, "seed": seed, "query_budget": budget,
             "queries_used": len(observations), "noise_sigma": noise,
             "wall_clock_seconds": round(time.monotonic() - started, 6),
             "python_version": sys.version.split()[0], "git_commit": git_commit,
@@ -331,6 +333,7 @@ def discover_stage1c(
             "The regime detector is limited to one continuous quadratic-left/linear-right split.",
             "Boundary resolution is limited by the sampled x grid.",
             "This is a synthetic kink benchmark, not a general change-point detector.",
+            "The model assumes continuity; 1C-step is an explicit misspecification probe.",
             "Noise sensitivity is measured in the frozen multi-seed sweep; higher-noise misses are retained.",
         ],
     }
@@ -338,7 +341,7 @@ def discover_stage1c(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the blinded DarkFinMo discovery benchmark")
-    parser.add_argument("--task", choices=["1A", "1B", "1C"], default="1A")
+    parser.add_argument("--task", choices=["1A", "1B", "1C", "1C-step"], default="1A")
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--budget", type=int, default=None)
     parser.add_argument("--noise", type=float, default=0.05)
@@ -346,7 +349,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.noise < 0 or not math.isfinite(args.noise):
         parser.error("noise must be a finite non-negative value")
-    budget = args.budget if args.budget is not None else {"1A": 40, "1B": 23, "1C": 40}[args.task]
+    budget = args.budget if args.budget is not None else {"1A": 40, "1B": 23, "1C": 40, "1C-step": 40}[args.task]
     if budget < 1:
         parser.error("budget must be positive")
     root = Path(__file__).resolve().parents[2]
@@ -378,7 +381,7 @@ def main() -> None:
             )
         else:
             report = discover_stage1c(
-                client, seed=args.seed, budget=budget, noise=args.noise,
+                client, task=args.task, seed=args.seed, budget=budget, noise=args.noise,
                 git_commit=_git_commit(root),
             )
     finally:
