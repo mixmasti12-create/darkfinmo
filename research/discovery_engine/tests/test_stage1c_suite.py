@@ -107,6 +107,8 @@ def test_bootstrap_interval_is_deterministic_and_paired():
 
 def test_seed_expansion_occurs_only_when_30_seed_ci_contains_zero():
     assert frozen.expansion_seeds(30, [-0.01, 0.02]) == list(EXPANSION_SEEDS)
+    assert frozen.expansion_seeds(30, [0.0, 0.02]) == list(EXPANSION_SEEDS)
+    assert frozen.expansion_seeds(30, [-0.02, 0.0]) == list(EXPANSION_SEEDS)
     assert frozen.expansion_seeds(30, [0.001, 0.02]) == []
     assert frozen.expansion_seeds(60, [-0.01, 0.02]) == []
     assert frozen.expansion_seeds(29, [-0.01, 0.02]) == []
@@ -114,15 +116,18 @@ def test_seed_expansion_occurs_only_when_30_seed_ci_contains_zero():
 
 def test_track_summary_uses_declared_ties_and_expansion_rule():
     rows = [
-        {"active_ood": {"mse": 0.10}, "random_ood": {"mse": 0.11}},
-        {"active_ood": {"mse": 0.20}, "random_ood": {"mse": 0.20}},
-        {"active_ood": {"mse": 0.30}, "random_ood": {"mse": 0.28}},
+        {"active_ood": {"mse": 0.10, "nmse": 0.20}, "random_ood": {"mse": 0.11, "nmse": 0.22}},
+        {"active_ood": {"mse": 0.20, "nmse": 0.30}, "random_ood": {"mse": 0.20, "nmse": 0.30}},
+        {"active_ood": {"mse": 0.30, "nmse": 0.40}, "random_ood": {"mse": 0.28, "nmse": 0.36}},
     ]
     summary = frozen.summarize_track(rows)
     assert summary["active_wins"] == 1
     assert summary["random_wins"] == 1
     assert summary["ties"] == 1
     assert summary["seed_count"] == 3
+    assert summary["mean_active_ood_nmse"] == 0.30
+    assert summary["mean_random_ood_nmse"] == (0.22 + 0.30 + 0.36) / 3
+    assert len(summary["paired_nmse_improvement_bootstrap_95_ci"]) == 2
     assert summary["expansion_seeds"] == []
 
 
