@@ -116,6 +116,9 @@ def test_1b_cli_and_frozen_evaluator_use_matched_random_query_constraints(tmp_pa
     assert math.isfinite(comparison["active"]["selected_model"]["mse"])
     assert math.isfinite(comparison["matched_random"]["selected_model"]["mse"])
     assert "lowest training MSE" in comparison["selection_rule"]
+    assert result["evaluation_protocol"]["query_domain_disjoint_from_ood"] is True
+    assert result["evaluation_protocol"]["compute_matched"] is False
+    assert comparison["matched_random"]["query_observations"] and len(comparison["matched_random"]["query_observations"]) == 15
 
     artifact_report = json.loads(artifact.read_text())
     initial_xs = [row["x"] for row in artifact_report["observations"][:8]]
