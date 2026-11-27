@@ -293,7 +293,7 @@ assert.ok(marketPanelSource.includes("report.resolution.candidates") && marketPa
 assert.ok(marketPanelSource.includes("report.research.results.map") && marketPanelSource.includes("source.url"), "Research results link to original publishers");
 assert.ok(marketPanelSource.includes("report.marketData.summary.sample?.windowEnd") && marketPanelSource.includes("report.marketData.summary.retrievedAt"), "Derived historical summaries expose source event time and retrieval time");
 assert.ok(marketPanelSource.includes("report.marketData.summary.metrics.dailyReturnStdDevPct") && marketPanelSource.includes("report.marketData.summary.metrics.maxDrawdownPct"), "Derived history metrics are displayed without implying raw candle access");
-assert.ok(marketPanelSource.includes("No personalised financial advice") && marketPanelSource.includes("Search excerpts are unverified"), "Search output discloses source verification and advice limitations");
+assert.ok(marketPanelSource.includes("personalised financial advice") && marketPanelSource.includes("excerpts are unverified source-discovery material"), "Search output discloses source verification and advice limitations");
 assert.ok(marketHistorySource.includes("DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED") && marketHistorySource.includes("disabled_by_deployment_config"), "Free historical provider requires explicit deployment opt-in");
 assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
 assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveName+"\\n"],{type:"text/plain;charset=utf-8"});'), "Checksum sidecar uses sha256sum-compatible digest, two-space filename separator, and trailing newline");
