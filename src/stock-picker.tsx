@@ -44,7 +44,7 @@ const EXCHANGE_ID: Record<string, string> = {
 };
 
 function marketForExchange(exchange: string, fallback = "Unknown"): string {
-  const key = exchange.trim().toUpperCase().replace(/[\\s-]+/g, "_");
+  const key = exchange.trim().toUpperCase().replace(/[\s-]+/g, "_");
   if (key === "NSE" || key === "BSE" || key.startsWith("NSE_") || key.startsWith("BSE_")) return "India";
   if (key.includes("NASDAQ") || key.includes("NYSE") || key === "ARCA") return "United States";
   if (key.includes("CRYPTO")) return "Crypto";
