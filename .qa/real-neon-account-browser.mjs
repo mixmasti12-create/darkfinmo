@@ -46,7 +46,10 @@ async function preflight() {
   const healthText = await fetchText(new URL("/api/health", base).toString(), "Preview health endpoint");
   const health = JSON.parse(healthText);
   assert.equal(health.status, "ok", "Preview health status must be ok.");
-  assert.equal(health.mode, "demo", "This validation target must remain in demo mode.");
+  assert.equal(health.mode, "local_first_research", "Preview must run the built local-first research application.");
+  assert.equal(health.forecastEngine, "not_configured", "Validated forecast engine must remain disabled.");
+  assert.equal(health.realtimeEquities, false, "Realtime equity data must remain disabled.");
+  assert.equal(health.liveTrading, false, "Live broker/exchange trading must remain disabled.");
   assert.equal(health.authentication, "neon_auth_configured_not_e2e_verified", "Neon Auth must be configured before testing.");
   assert.equal(health.persistence, "neon_data_api_configured_not_e2e_verified", "Neon Data API must be configured before testing.");
   if (expectedRenderBranch) {
