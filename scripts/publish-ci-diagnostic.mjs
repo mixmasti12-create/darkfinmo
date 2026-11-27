@@ -1,17 +1,17 @@
 import fs from "node:fs";
 
 const repository = process.env.GH_REPOSITORY ?? "";
-const pullRequestNumber = Number(process.env.GH_PR_NUMBER);
+const requestedPullRequestNumber = Number(process.env.GH_PR_NUMBER);
 const token = process.env.GITHUB_TOKEN ?? "";
 const runUrl = process.env.GH_RUN_URL ?? "";
 const logPath = process.env.DIAGNOSTIC_LOG_PATH ?? "";
 const marker = process.env.DIAGNOSTIC_MARKER ?? "";
 const title = process.env.DIAGNOSTIC_TITLE ?? "CI diagnostic";
+const headBranch = process.env.GH_HEAD_BRANCH ?? "";
 
 if (!/^[^/]+\/[^/]+$/.test(repository) ||
-    !Number.isInteger(pullRequestNumber) || pullRequestNumber < 1 ||
     !token || !logPath || !/^<!--[a-z0-9-]+-->$/.test(marker)) {
-  process.stdout.write("Diagnostic publishing skipped: required PR context is unavailable.\n");
+  process.stdout.write("Diagnostic publishing skipped: repository, token, log or marker is unavailable.\n");
   process.exit(0);
 }
 
@@ -43,6 +43,19 @@ const headers = {
 };
 
 try {
+  let pullRequestNumber = Number.isInteger(requestedPullRequestNumber) && requestedPullRequestNumber > 0
+    ? requestedPullRequestNumber : null;
+  if (!pullRequestNumber && headBranch) {
+    const query = new URLSearchParams({ state: "open", head: owner + ":" + headBranch });
+    const prsResponse = await fetch(base + "/pulls?" + query.toString(), { headers });
+    if (!prsResponse.ok) throw new Error("PR lookup HTTP " + prsResponse.status);
+    const prs = await prsResponse.json();
+    pullRequestNumber = prs[0]?.number ?? null;
+  }
+  if (!pullRequestNumber) {
+    process.stdout.write("No open pull request was found for this branch; diagnostic comment skipped.\n");
+    process.exit(0);
+  }
   const list = await fetch(base + "/issues/" + pullRequestNumber + "/comments?per_page=100", { headers });
   if (!list.ok) throw new Error("comment lookup HTTP " + list.status);
   const comments = await list.json();
