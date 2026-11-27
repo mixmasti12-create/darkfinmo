@@ -205,6 +205,9 @@ try {
   await stockPicker.getByRole("button", { name: "India", exact: true }).click();
   assert.ok(await stockPicker.getByRole("button", { name: "Use TCS" }).count() >= 1, "India filter should include TCS from the curated instrument endpoint");
   assert.equal(await stockPicker.getByRole("button", { name: "Use AAPL" }).count(), 0, "India filter should exclude US instruments");
+  await stockPicker.getByRole("button", { name: "United States", exact: true }).click();
+  assert.ok(await stockPicker.getByRole("button", { name: "Use AAPL" }).count() >= 1, "US filter should include Nasdaq stocks");
+  assert.ok(await stockPicker.getByRole("button", { name: "Use SPY" }).count() >= 1, "US filter should include NYSE Arca funds");
   await stockPicker.getByRole("button", { name: "All", exact: true }).click();
 
   await page.getByLabel("Instrument reference file").setInputFiles({

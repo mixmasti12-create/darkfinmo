@@ -44,8 +44,10 @@ const EXCHANGE_ID: Record<string, string> = {
 };
 
 function marketForExchange(exchange: string, fallback = "Unknown"): string {
-  if (exchange === "NSE" || exchange === "BSE") return "India";
-  if (exchange === "NASDAQ" || exchange === "NYSE" || exchange === "NYSE_ARCA") return "United States";
+  const key = exchange.trim().toUpperCase().replace(/[\\s-]+/g, "_");
+  if (key === "NSE" || key === "BSE" || key.startsWith("NSE_") || key.startsWith("BSE_")) return "India";
+  if (key.includes("NASDAQ") || key.includes("NYSE") || key === "ARCA") return "United States";
+  if (key.includes("CRYPTO")) return "Crypto";
   return fallback;
 }
 
@@ -77,7 +79,7 @@ function catalogInstrument(item: NonNullable<InstrumentPayload["items"]>[number]
     instrumentId: item.instrumentId,
     symbol: item.symbol,
     name: item.name,
-    market: marketForExchange(item.exchange ?? "", item.market ?? "Unknown"),
+    market: marketForExchange(item.exchangeId ?? item.exchange ?? "", item.market ?? "Unknown"),
     exchange: item.exchange ?? "Unknown",
     exchangeId: item.exchangeId ?? null,
     currency: item.currency ?? null,
