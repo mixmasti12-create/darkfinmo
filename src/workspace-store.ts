@@ -75,8 +75,7 @@ export interface PrivateAccountDataExport {
   restoreNotice: string;
 }
 
-const ACCOUNT_EXPORT_PAGE_SIZE = 250;
-const ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE = 2_000;
+const ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE = 500;
 const ACCOUNT_EXPORT_MAX_BYTES = 20 * 1024 * 1024;
 
 /**
@@ -91,44 +90,38 @@ export async function exportPrivateAccountData(): Promise<PrivateAccountDataExpo
   const recordCounts: Record<string, number> = {};
 
   for (const definition of PRIVATE_ACCOUNT_EXPORT_TABLES) {
-    const records: Array<Record<string, unknown>> = [];
-    let offset = 0;
+    const response = await client.from(definition.table)
+      .select("*", { count: "exact" })
+      .order(definition.sortColumn, { ascending: true })
+      .order(definition.tieBreakColumn, { ascending: true })
+      .limit(ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE + 1);
 
-    while (true) {
-      const response = await client.from(definition.table)
-        .select("*")
-        .order(definition.sortColumn, { ascending: true })
-        .order(definition.tieBreakColumn, { ascending: true })
-        .range(offset, offset + ACCOUNT_EXPORT_PAGE_SIZE - 1);
-
-      if (response.error) {
-        throw new Error(
-          messageFrom(response.error, "Private account data could not be exported from " + definition.table + "."),
-        );
-      }
-
-      const rows = (response.data ?? []) as Array<Record<string, unknown>>;
-      if (records.length + rows.length > ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE) {
-        throw new Error(
-          "The " + definition.table + " table exceeds the safe one-file export limit of " +
-          ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE + " records. No partial export was downloaded.",
-        );
-      }
-
-      for (const row of rows) {
-        // The authenticated owner ID is used by RLS but is not needed in a
-        // portable copy and should not be included in the downloaded file.
-        records.push(
-          Object.fromEntries(Object.entries(row).filter(([key]) => key !== "user_id")),
-        );
-      }
-
-      if (rows.length < ACCOUNT_EXPORT_PAGE_SIZE) break;
-      offset += ACCOUNT_EXPORT_PAGE_SIZE;
+    if (response.error) {
+      throw new Error(
+        messageFrom(response.error, "Private account data could not be exported from " + definition.table + "."),
+      );
     }
 
-    data[definition.table] = records;
-    recordCounts[definition.table] = records.length;
+    const rows = (response.data ?? []) as Array<Record<string, unknown>>;
+    if (typeof response.count !== "number") {
+      throw new Error(
+        "The Data API did not confirm the total record count for " + definition.table +
+        ". No partial export was downloaded.",
+      );
+    }
+    if (response.count > ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE || rows.length !== response.count) {
+      throw new Error(
+        "The " + definition.table + " table exceeds the safe one-file export limit of " +
+        ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE + " records or could not be read completely. No partial export was downloaded.",
+      );
+    }
+
+    // The authenticated owner ID is used by RLS but is not needed in a
+    // portable copy and should not be included in the downloaded file.
+    data[definition.table] = rows.map((row) =>
+      Object.fromEntries(Object.entries(row).filter(([key]) => key !== "user_id")),
+    );
+    recordCounts[definition.table] = rows.length;
   }
 
   const exported: PrivateAccountDataExport = {
