@@ -1,6 +1,6 @@
 # Indian issuer filing import v1
 
-**Status:** Implemented on the feature branch `feat/india-issuer-filing-import-v1`; not live until CI, browser checks, merge, mirror sync and manual Render deployment complete.
+**Status:** Merged to GitHub `main` by PR #88 in commit `fab26be4654df4a2d9d4fb01143080e4270657ce` and live in Render production deployment `dep-dc4qb4ui0phs73b7oqk0` (2026-11-27 15:46:36 UTC), from GitLab mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7`.
 
 ## Purpose
 
@@ -40,3 +40,10 @@ A SHA-256 fingerprint identifies the imported UTF-8 file content; it does not au
 ## Verification
 
 Automated unit tests cover XBRL contexts, units, facts, periods, dimensions, currency warnings, normalized CSV, source metadata, file fingerprint, malformed data, unsafe XML, duplicate/conflicting facts and forecast ineligibility. The Stock Intelligence browser test imports a fixture XBRL instance on a narrow mobile viewport and verifies the parsed fact table, review boundary and JSON export. Full CI and browser checks are required before merge.
+
+
+## Production release
+
+The browser-local importer is included in the live production build. GitHub CI run [46027327478](https://github.com/mixmasti12-create/darkfinmo/actions/runs/46027327478) passed the typecheck, full tests, production build and built-server smoke checks on the merged main commit. Browser acceptance run [46027327552](https://github.com/mixmasti12-create/darkfinmo/actions/runs/46027327552) passed the local data-science, Forecast Intelligence, importer and mobile browser workflow. Render's production build independently reported 428 tests passed, zero failed, followed by a successful Vite build and built-server smoke check before the deployment became live.
+
+The importer is a local review/export workflow only. This deployment does not make the imported facts eligible for fundamentals, scenarios, forecasts, investment plans or model training.
