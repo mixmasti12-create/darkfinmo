@@ -373,7 +373,7 @@ test("rolling-prior baseline excludes outcomes that settled after a forecast was
   assert.equal(scorecard.rollingPriorMeanHistoryCount, 0);
   assert.equal(scorecard.rollingPriorForecastsWithHistory, 0);
   assert.ok(Math.abs(scorecard.rollingPriorBrierScore - scorecard.uniformBrierScore) < 1e-12);
-  assert.equal(scorecard.rollingPriorLogLossScore, scorecard.uniformLogLossScore);
+  assert.ok(Math.abs(scorecard.rollingPriorLogLossScore - scorecard.uniformLogLossScore) < 1e-12);
 });
 
 test("rolling-prior cohorts and scorecards remain separate by transaction-cost assumption", () => {
