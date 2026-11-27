@@ -32,12 +32,15 @@ function validDate(value, fileName, rowNumber) {
   return raw;
 }
 
-function numeric(value, field, fileName, rowNumber, allowBlank = false) {
+function numeric(value, field, fileName, rowNumber, allowBlank = false, allowZero = false) {
   const raw = String(value ?? "").trim();
-  if (!raw && allowBlank) return null;
+  if (!raw) {
+    if (allowBlank) return null;
+    throw fail(fileName + " row " + rowNumber + ": " + field + " is missing.");
+  }
   const number = Number(raw);
-  if (!Number.isFinite(number) || number < 0 || (!allowBlank && number === 0)) {
-    throw fail(fileName + " row " + rowNumber + ": " + field + " must be a finite " + (allowBlank ? "non-negative" : "positive") + " number.");
+  if (!Number.isFinite(number) || number < 0 || (!allowZero && number === 0)) {
+    throw fail(fileName + " row " + rowNumber + ": " + field + " must be a finite " + (allowZero ? "non-negative" : "positive") + " number.");
   }
   return number;
 }
@@ -128,11 +131,11 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
         throw fail(fileName + " row " + rowNumber + ": TckrSymb is missing or invalid.");
       }
       const date = validDate(row[index.tradDt], fileName, rowNumber);
-      const open = numeric(row[index.opnPric], "OpnPric", fileName, rowNumber, true);
-      const high = numeric(row[index.hghPric], "HghPric", fileName, rowNumber, true);
-      const low = numeric(row[index.lwPric], "LwPric", fileName, rowNumber, true);
-      const close = numeric(row[index.clsPric], "ClsPric", fileName, rowNumber, true);
-      const volume = numeric(row[volumeIndex], "TtlTradgVol", fileName, rowNumber, true);
+      const open = numeric(row[index.opnPric], "OpnPric", fileName, rowNumber, false, true);
+      const high = numeric(row[index.hghPric], "HghPric", fileName, rowNumber, false, true);
+      const low = numeric(row[index.lwPric], "LwPric", fileName, rowNumber, false, true);
+      const close = numeric(row[index.clsPric], "ClsPric", fileName, rowNumber, false, true);
+      const volume = numeric(row[volumeIndex], "TtlTradgVol", fileName, rowNumber, true, true);
       if ([open, high, low, close].some((value) => value === 0)) {
         skippedUnpricedRows += 1;
         continue;
