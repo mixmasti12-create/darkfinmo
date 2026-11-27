@@ -52,6 +52,7 @@ def test_1b_disagreement_selects_distant_inputs_across_seeds():
         assert refits["final_observation_count"] == 23
         assert [row["observation_count"] for row in refits["history"]] == list(range(8, 24))
         assert [row["refit_observation_count_before_query"] for row in report["active_query_log"]] == list(range(8, 23))
+        assert all(-3.0 <= row["x"] <= 3.0 for row in report["active_query_log"])
         observed = [row["x"] for row in report["observations"][:8]]
         for row in report["active_query_log"]:
             assert all(abs(row["x"] - prior) >= 0.12 for prior in observed)
@@ -120,6 +121,7 @@ def test_1b_cli_and_frozen_evaluator_use_matched_random_query_constraints(tmp_pa
     initial_xs = [row["x"] for row in artifact_report["observations"][:8]]
     random_xs = ablation["random_query_inputs"]
     assert len(random_xs) == 15
+    assert all(-3.0 <= x <= 3.0 for x in random_xs)
     selected = list(initial_xs)
     for x in random_xs:
         assert all(abs(x - prior) >= 0.12 for prior in selected)
