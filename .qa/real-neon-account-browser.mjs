@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { closeSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { chromium } from "playwright";
 
@@ -324,6 +326,91 @@ async function assertWorkspaceEmptyForCurrentUser(page) {
   assert.equal(await page.locator(".ml-saved-item").count(), 0, "Account B must have no saved experiment items.");
 }
 
+async function restartLocalServer() {
+  const pidFile = process.env.DARKFINMO_SERVER_PID_FILE;
+  const logFile = process.env.DARKFINMO_SERVER_LOG_FILE;
+  assert.ok(pidFile && logFile, "Process-restart acceptance requires the isolated server PID and log file paths.");
+
+  const oldPid = Number(readFileSync(pidFile, "utf8").trim());
+  assert.ok(Number.isInteger(oldPid) && oldPid > 1, "The isolated application PID file is invalid.");
+  process.kill(oldPid, "SIGTERM");
+
+  let stopped = false;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      process.kill(oldPid, 0);
+    } catch {
+      stopped = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  assert.ok(stopped, "The prior isolated application process did not exit.");
+
+  let portReleased = false;
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    try {
+      const response = await fetch(new URL("/api/health", appUrl), {
+        cache: "no-store",
+        signal: AbortSignal.timeout(750),
+      });
+      if (!response.ok) {
+        portReleased = true;
+        break;
+      }
+    } catch {
+      portReleased = true;
+      break;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  assert.ok(portReleased, "The prior app listener did not release its port.");
+
+  const logFd = openSync(logFile, "a");
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: process.cwd(),
+    env: process.env,
+    detached: true,
+    stdio: ["ignore", logFd, logFd],
+  });
+  closeSync(logFd);
+  await new Promise((resolve, reject) => {
+    child.once("spawn", resolve);
+    child.once("error", reject);
+  });
+  assert.ok(child.pid, "The restarted application did not return a PID.");
+  child.unref();
+  writeFileSync(pidFile, String(child.pid), "utf8");
+
+  let ready = false;
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    try {
+      const response = await fetch(new URL("/api/health", appUrl), {
+        cache: "no-store",
+        signal: AbortSignal.timeout(2_000),
+      });
+      if (response.ok) {
+        const health = await response.json();
+        if (
+          health.status === "ok"
+          && health.release?.branch === expectedRenderBranch
+          && health.release?.commit === expectedRenderCommit
+          && String(health.authentication || "").startsWith("neon_auth_configured")
+          && String(health.persistence || "").startsWith("neon_data_api_configured")
+        ) {
+          ready = true;
+          break;
+        }
+      }
+    } catch {
+      // The new process may need a moment to bind its listener.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert.ok(ready, "The isolated application did not return healthy after its process restart.");
+  console.log("PASS: the application process restarted and reconnected to the isolated Neon branch.");
+}
+
 async function runBrowserTest() {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
@@ -367,7 +454,11 @@ async function runBrowserTest() {
   await waitForEmptyWatchlist(page);
   await addSymbol(page, "NIFTY 50");
 
-  // Verify the browser session survives a real page reload.
+  // Restart the local application process while keeping the isolated Neon child branch intact.
+  // The following reload/load checks prove that account data survives an app-process restart.
+  await restartLocalServer();
+
+  // Verify the browser session survives a real page reload and app-process restart.
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.waitForFunction((name) => {
     const button = document.querySelector("#accountButton");
@@ -444,7 +535,7 @@ async function runBrowserTest() {
   assert.ok(requestCounts.dataApi >= 14, "Real Neon Data API endpoints were not exercised as expected.");
   assert.deepEqual(pageErrors, [], "The real browser flow must not produce uncaught page errors.");
 
-  console.log("PASS: real Neon sign-up/sign-in, dataset/experiment persistence, reload, two-user RLS isolation, and lost-session reconciliation.");
+  console.log("PASS: real Neon sign-up/sign-in, dataset/experiment persistence across reload and app-process restart, two-user RLS isolation, and lost-session reconciliation.");
   console.log("Synthetic accounts created: 2. No real email addresses or passwords were used or printed.");
   await context.close();
 }
