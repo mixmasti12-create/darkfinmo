@@ -182,6 +182,7 @@ export function TradingIntelligence() {
   const [data, setData] = useState<ImportedTradingData | null>(null);
   const [activeInstrumentKey, setActiveInstrumentKey] = useState("");
   const [fileName, setFileName] = useState("");
+  const [barInterval, setBarInterval] = useState("");
   const [adjustmentTreatment, setAdjustmentTreatment] = useState<DatasetAdjustmentTreatment>("unknown_unverified");
   const [sourceName, setSourceName] = useState("User-supplied source");
   const [sourceReference, setSourceReference] = useState("");
@@ -389,6 +390,28 @@ export function TradingIntelligence() {
     setError("");
   }
 
+  function updateBarInterval(value: string) {
+    setBarInterval(value);
+    setBacktest(null);
+    setSimulation(null);
+    setWalkForward(null);
+    setRegimeAnalysis(null);
+    setDecisionReport(null);
+    setDecisionSaveStatus("");
+    setValidatedTrialMatrix(null);
+    setTrialInventoryComplete(false);
+    setTrialMatrixStatus(
+      value.trim()
+        ? "Bar interval changed. The previous dataset identity and trial-matrix validation are no longer current."
+        : "Bar interval is undeclared. The canonical manifest will preserve the unknown interval state."
+    );
+    setMessage(
+      value.trim()
+        ? "Bar interval declared as \"" + value.trim() + "\" by the user. It remains unverified; rerun research before saving evidence."
+        : "Bar interval left undeclared. No frequency is inferred from timestamps."
+    );
+  }
+
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const fileInput = event.currentTarget;
     const file = fileInput.files?.[0];
@@ -407,6 +430,7 @@ export function TradingIntelligence() {
       setData(parsed);
       setAppliedCorporateActions(null);
       setCorporateActionJson("[]");
+      setBarInterval("");
       setAdjustmentTreatment("unknown_unverified");
       setSourceName("User-supplied source");
       setSourceReference("");
@@ -419,6 +443,7 @@ export function TradingIntelligence() {
       setData(null);
       setRawBars([]);
       setAppliedCorporateActions(null);
+      setBarInterval("");
       setActiveInstrumentKey("");
       setFileName("");
       setError(caught instanceof Error ? caught.message : "The OHLCV file could not be imported.");
@@ -714,6 +739,7 @@ export function TradingIntelligence() {
         ? summarizeCorporateActionTreatment(instrumentAdjustmentEvents)
         : adjustmentTreatment;
       const datasetManifest = await createMarketDatasetManifest(selectedBars, {
+        interval: barInterval.trim() || null,
         adjustmentTreatment: effectiveAdjustmentTreatment,
         adjustmentEvents: instrumentAdjustmentEvents,
         sourceDeclaration: {
@@ -852,6 +878,7 @@ export function TradingIntelligence() {
         ? summarizeCorporateActionTreatment(instrumentAdjustmentEvents)
         : adjustmentTreatment;
       const datasetManifest = await createMarketDatasetManifest(selectedBars, {
+        interval: barInterval.trim() || null,
         adjustmentTreatment: effectiveAdjustmentTreatment,
         adjustmentEvents: instrumentAdjustmentEvents,
         sourceDeclaration: {
@@ -987,7 +1014,20 @@ export function TradingIntelligence() {
                 <span>{fileName}</span>
                 <span>{data.rows.toLocaleString("en-IN")} bars</span>
                 <span>{data.instruments.length} symbol/exchange instruments</span>
+                <span>Interval: {barInterval.trim() || "not declared"}</span>
               </div>
+              <label className="ti-adjustment-field">
+                Bar interval (self-declared)
+                <input
+                  type="text"
+                  maxLength={32}
+                  value={barInterval}
+                  onChange={(event) => updateBarInterval(event.currentTarget.value)}
+                  placeholder="e.g. 5m, 15m, 1h, 1d, 1wk"
+                  aria-label="Bar interval (self-declared)"
+                />
+                <small>This value is not inferred from timestamps or independently verified. It is included in the canonical SHA-256 dataset manifest. Changing it invalidates prior backtest and decision evidence.</small>
+              </label>
               <section className="ti-source-declaration" aria-labelledby="ti-source-declaration-title">
                 <div>
                   <h3 id="ti-source-declaration-title">Data source and usage-rights declaration</h3>

@@ -233,3 +233,8 @@ The CSV import, scanner, selected backtest series, browser-local alerts and pape
 ### 2026-11-27 — database paper-ledger exchange isolation
 
 A new forward migration, `0005_paper_ledger_exchange_identity.sql`, updates the paper-order trigger to check sell inventory by account, user, ticker and null-safe exchange equality. This aligns the database trigger with the exchange-aware client ledger so an NSE buy cannot fund a BSE sell, nor vice versa. An account/instrument index supports the exact inventory lookup. Historical migration `0004` remains unchanged. The migration source and static regression test were updated only; migration `0005` has not been applied and no live database was altered.
+
+
+### 2026-11-27 — import interval provenance
+
+Trading Intelligence now captures an optional bar interval at CSV import. Blank is retained as `not_declared`; user-entered values are tagged `user_declared_unverified` and included in both backtest and decision-research canonical dataset hashes. The UI does not infer frequency from timestamp spacing and resets the declaration on a new import. This records the user's asserted dataset cadence without treating it as verified source metadata.
