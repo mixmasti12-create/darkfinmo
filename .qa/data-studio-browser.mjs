@@ -141,7 +141,7 @@ try {
   const navigationLabels = await page.locator("#sidebar .nav button").evaluateAll((buttons) => buttons.map((button) => button.textContent?.replace(button.querySelector(".ico")?.textContent ?? "", "").trim() ?? ""));
   assert.deepEqual(navigationLabels, [
     "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
-    "Market Research", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
+    "Stock Intelligence", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
   ], "the sidebar should contain only implemented workspaces and tools");
 
   await page.getByRole("button", { name: "Stock Intelligence", exact: true }).click();
