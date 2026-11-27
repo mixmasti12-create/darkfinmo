@@ -126,3 +126,12 @@ The browser's imported dataset remains in local memory as before. Private cloud 
 - No upstream publisher, exchange listing or provider right is verified by hashing.
 - Adjustment treatment is recorded as user-declared/unverified metadata; this does not provide corporate-action data, adjustment calculation, action verification or corporate-action adjustment status from an independent source. Currency validation, exchange calendar eligibility and source licensing remain separate data-quality gates.
 - This does not connect a live market feed or enable broker execution.
+
+
+## Instrument identity — symbol plus exchange (2026-11-27)
+
+The CSV import, scanner, active-instrument selector, backtest input, local paper positions and local price alerts now use a stable compound instrument key: the normalized symbol together with the normalized exchange. The same ticker on NSE and BSE is therefore two separate instruments; its timestamps, selected bars, paper position and mark price are not mixed across venues.
+
+The CSV parser validates strictly increasing timestamps per symbol/exchange pair and preserves a separate instrument list even when a ticker appears on multiple exchanges. The scanner emits the compound key, and the UI selection uses it rather than a ticker-only value. Paper portfolio valuation is keyed by the same instrument identity. Existing browser-local alerts without an exchange migrate to an explicit null exchange; they are not silently assigned to a venue.
+
+This corrects identity isolation but does not authenticate a listing. Imported exchange codes remain user-supplied, instrument reference matches remain unverified, and no market-data provider or exchange feed has been connected. The current private alert table has no exchange column, so saving a venue-specific browser alert to cloud is blocked rather than losing its venue identity. No database migration was applied in this slice.

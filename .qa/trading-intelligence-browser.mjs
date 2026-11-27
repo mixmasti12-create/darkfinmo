@@ -62,7 +62,11 @@ try {
   await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
-  assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), "TREND");
+  assert.equal(
+    await page.getByRole("combobox", { name: "Active instrument" }).inputValue(),
+    JSON.stringify(["TREND", "NSE"]),
+    "the selected instrument is keyed by both ticker and exchange",
+  );
   await page.getByLabel("Data source / publisher").fill("Browser fixture provider");
   await page.getByLabel("Source URL or document reference").fill("https://provider.example.test/download/market-data");
   await page.getByLabel("Your declared usage basis").selectOption("public_display_permission_claimed");
@@ -182,7 +186,7 @@ try {
   await buyButton.click();
   await page.getByText("Simulated order filled in this browser-local paper account. No live order was sent.", { exact: true }).waitFor();
   assert.equal(await page.locator(".ti-table-wrap tbody tr").count(), 1, "paper buy should append exactly one ledger row");
-  assert.ok(await page.locator(".ti-position-list").getByText("TREND", { exact: true }).count() === 1);
+  assert.ok(await page.locator(".ti-position-list").getByText("TREND · NSE", { exact: true }).count() === 1);
 
   const side = page.locator(".ti-order-ticket select").first();
   await side.selectOption("sell");

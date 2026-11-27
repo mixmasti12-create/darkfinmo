@@ -60,6 +60,12 @@ function parseTimestamp(value) {
   return { time, sessionDate: raw.slice(0, 10) };
 }
 
+export function getInstrumentKey(symbol, exchange = null) {
+  const normalizedSymbol = String(symbol ?? "").trim().toUpperCase();
+  const normalizedExchange = typeof exchange === "string" ? exchange.trim().toUpperCase() || null : null;
+  return JSON.stringify([normalizedSymbol, normalizedExchange]);
+}
+
 export function parseOhlcvCsv(text, options = {}) {
   if (typeof text !== "string" || !text.trim()) fail("Choose a non-empty OHLCV CSV file.");
   if (new TextEncoder().encode(text).byteLength > TRADING_LIMITS.maxCsvBytes) fail("The CSV exceeds the 2 MiB Trading Intelligence import limit.");
@@ -79,7 +85,7 @@ export function parseOhlcvCsv(text, options = {}) {
   const exchangeIndex = headerIndex(headers, ["exchange", "market"], false);
 
   if (!parsed.rows.length) fail("The CSV contains a header but no data rows.");
-  const lastTimeBySymbol = new Map();
+  const lastTimeByInstrument = new Map();
   const bars = parsed.rows.map((row, rowIndex) => {
     const symbol = symbolIndex >= 0
       ? String(row[symbolIndex] ?? "").trim().toUpperCase()
@@ -87,12 +93,14 @@ export function parseOhlcvCsv(text, options = {}) {
     if (!/^[A-Z0-9][A-Z0-9 .:_-]{0,31}$/.test(symbol)) {
       fail("Invalid or missing instrument symbol on CSV row " + (rowIndex + 2) + ".");
     }
+    const exchange = exchangeIndex >= 0 ? String(row[exchangeIndex] ?? "").trim().toUpperCase() || null : null;
+    const instrumentKey = getInstrumentKey(symbol, exchange);
     const stamp = parseTimestamp(row[timeIndex]);
-    const previousTime = lastTimeBySymbol.get(symbol);
+    const previousTime = lastTimeByInstrument.get(instrumentKey);
     if (previousTime !== undefined && stamp.time <= previousTime) {
-      fail("Timestamps must be strictly increasing for each symbol. Check CSV row " + (rowIndex + 2) + ".");
+      fail("Timestamps must be strictly increasing for each symbol and exchange. Check CSV row " + (rowIndex + 2) + ".");
     }
-    lastTimeBySymbol.set(symbol, stamp.time);
+    lastTimeByInstrument.set(instrumentKey, stamp.time);
 
     const open = finiteNumber(row[openIndex], "open");
     const high = finiteNumber(row[highIndex], "high");
@@ -106,7 +114,7 @@ export function parseOhlcvCsv(text, options = {}) {
     }
     return {
       symbol,
-      exchange: exchangeIndex >= 0 ? String(row[exchangeIndex] ?? "").trim().toUpperCase() || null : null,
+      exchange,
       timestamp: new Date(stamp.time).toISOString(),
       time: stamp.time,
       sessionDate: stamp.sessionDate,
@@ -119,13 +127,21 @@ export function parseOhlcvCsv(text, options = {}) {
     };
   });
 
-  const bySymbol = groupBars(bars);
-  for (const [symbol, rows] of bySymbol) {
-    if (rows.length < 2) fail(symbol + " has fewer than two usable observations.");
+  const byInstrument = groupBars(bars);
+  for (const [instrumentKey, rows] of byInstrument) {
+    if (rows.length < 2) {
+      const first = rows[0];
+      fail(first.symbol + (first.exchange ? " (" + first.exchange + ")" : "") + " has fewer than two usable observations.");
+    }
   }
+  const instruments = [...byInstrument.entries()]
+    .map(([key, rows]) => ({ key, symbol: rows[0].symbol, exchange: rows[0].exchange }))
+    .sort((left, right) => left.symbol.localeCompare(right.symbol) ||
+      String(left.exchange ?? "").localeCompare(String(right.exchange ?? "")));
   return {
     bars,
-    symbols: [...bySymbol.keys()],
+    symbols: [...new Set(instruments.map((item) => item.symbol))].sort(),
+    instruments,
     rows: bars.length,
     columns: headers.length,
     delimiter: parsed.delimiter,
@@ -142,9 +158,10 @@ export function parseOhlcvCsv(text, options = {}) {
 export function groupBars(bars) {
   const grouped = new Map();
   for (const bar of bars || []) {
-    const list = grouped.get(bar.symbol) || [];
+    const key = getInstrumentKey(bar.symbol, bar.exchange ?? null);
+    const list = grouped.get(key) || [];
     list.push(bar);
-    grouped.set(bar.symbol, list);
+    grouped.set(key, list);
   }
   return grouped;
 }
@@ -411,7 +428,7 @@ export function scanMarket(bars, options = {}) {
   const grouped = groupBars(bars);
   const hits = [];
   const skipped = [];
-  for (const [symbol, rows] of grouped) {
+  for (const [instrumentKey, rows] of grouped) {
     const latestIndex = rows.length - 1;
     const latest = rows[latestIndex];
     const signals = STRATEGIES
@@ -432,7 +449,8 @@ export function scanMarket(bars, options = {}) {
     }
     if (signals.length) {
       hits.push({
-        symbol,
+        instrumentKey,
+        symbol: latest.symbol,
         exchange: latest.exchange,
         close: latest.close,
         timestamp: latest.timestamp,
@@ -441,7 +459,12 @@ export function scanMarket(bars, options = {}) {
         sourceStatus: "user_supplied_unverified",
       });
     }
-    if (rows.length < 21) skipped.push({ symbol, reason: "Fewer than 21 bars; longer-lookback strategies cannot be evaluated." });
+    if (rows.length < 21) skipped.push({
+      instrumentKey,
+      symbol: latest.symbol,
+      exchange: latest.exchange,
+      reason: "Fewer than 21 bars; longer-lookback strategies cannot be evaluated."
+    });
   }
   hits.sort((left, right) => right.signals.length - left.signals.length || left.symbol.localeCompare(right.symbol));
   return {
@@ -1021,7 +1044,9 @@ export function calculatePaperPortfolio(initialCash, orders, markPrices = {}, no
     const orderDate = new Date(order.filledAt);
     if (!Number.isFinite(orderDate.getTime())) continue;
     const isToday = orderDate.toDateString() === todayKey;
-    const position = positions.get(symbol) || { symbol, quantity: 0, averageCost: 0 };
+    const exchange = typeof order.exchange === "string" ? order.exchange.trim().toUpperCase() || null : null;
+    const instrumentKey = getInstrumentKey(symbol, exchange);
+    const position = positions.get(instrumentKey) || { instrumentKey, symbol, exchange, quantity: 0, averageCost: 0 };
     if (order.side === "buy") {
       if (isToday) entriesToday += 1;
       const total = quantity * price + fees;
@@ -1038,16 +1063,17 @@ export function calculatePaperPortfolio(initialCash, orders, markPrices = {}, no
       if (isToday) realizedPnlToday += tradePnl;
       position.quantity -= quantity;
       if (position.quantity <= 1e-8) {
-        positions.delete(symbol);
+        positions.delete(instrumentKey);
         continue;
       }
     } else {
       continue;
     }
-    positions.set(symbol, position);
+    positions.set(instrumentKey, position);
   }
   const openPositions = [...positions.values()].map((position) => {
-    const mark = Number(markPrices[position.symbol]);
+    const mark = Number(markPrices[position.instrumentKey] ??
+      (position.exchange === null ? markPrices[position.symbol] : undefined));
     const marketPrice = Number.isFinite(mark) && mark > 0 ? mark : position.averageCost;
     return {
       ...position,
