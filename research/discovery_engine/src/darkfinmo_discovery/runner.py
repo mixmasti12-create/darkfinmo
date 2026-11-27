@@ -218,11 +218,20 @@ def _refit_stage1b_archive(
                 "SQLite Pareto archive produced fewer than two committee candidates; "
                 "refusing to fall back to a hand-seeded committee"
             )
-        committee, selection = select_diverse_committee(
-            archive_trees, train_x, train_y, np.linspace(-4.0, 4.0, 1601),
-            loss_tolerance=0.02, max_size=6,
-        )
-        return archive_front, committee, selection, archived_count
+        committee = []
+        selection = []
+        used_tolerance = None
+        for tolerance in (0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 50.0, 1e30):
+            committee, selection = select_diverse_committee(
+                archive_trees, train_x, train_y, np.linspace(-4.0, 4.0, 1601),
+                loss_tolerance=tolerance, max_size=6,
+            )
+            if len(committee) >= 2:
+                used_tolerance = tolerance
+                break
+        if len(committee) < 2:
+            raise RuntimeError("Refitted SQLite Pareto front cannot support a two-member disagreement committee")
+        return archive_front, committee, selection, archived_count, used_tolerance
     finally:
         archive.close()
 
@@ -266,7 +275,7 @@ def discover_stage1b(
     candidates = _stage1b_candidates(seed, candidate_count)
     train_x = np.asarray([row[0] for row in observations], dtype=float)
     train_y = np.asarray([row[1] for row in observations], dtype=float)
-    archive_front, committee, selection, archived_count = _refit_stage1b_archive(
+    archive_front, committee, selection, archived_count, selection_tolerance = _refit_stage1b_archive(
         candidates, train_x, train_y, fit_rounds=8,
     )
     refit_history = [
@@ -295,7 +304,7 @@ def discover_stage1b(
         train_x = np.asarray([row[0] for row in observations], dtype=float)
         train_y = np.asarray([row[1] for row in observations], dtype=float)
         final_refit = step == budget - initial_count - 1
-        archive_front, committee, selection, archived_count = _refit_stage1b_archive(
+        archive_front, committee, selection, archived_count, selection_tolerance = _refit_stage1b_archive(
             candidates, train_x, train_y,
             archive_path=archive_path if final_refit else ":memory:",
             fit_rounds=3,
@@ -333,6 +342,7 @@ def discover_stage1b(
             "strategy": "refit_fixed_candidate_pool_after_every_observation",
             "initial_fit_rounds": 8,
             "subsequent_fit_rounds": 3,
+            "committee_loss_tolerance": selection_tolerance,
             "refit_count_after_initial_design": budget - initial_count,
             "final_observation_count": len(observations),
             "history": refit_history,
@@ -345,7 +355,7 @@ def discover_stage1b(
             "unique_hypotheses_archived": archived_count,
             "pareto_front_size": len(archive_front),
             "selected_committee_size": len(committee),
-            "selection_loss_tolerance": 0.02,
+            "selection_loss_tolerance": selection_tolerance,
             "final_training_observation_count": len(observations),
         },
         "query_policy": {
