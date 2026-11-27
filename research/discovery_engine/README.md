@@ -12,10 +12,11 @@ An isolated, zero-LLM symbolic-discovery research prototype. It does not run ins
 | Stage 1A smooth symbolic recovery | **Complete (prototype)** | 40-query noisy nonlinear target with frozen OOD scoring |
 | Stage 1B active disagreement | **Implemented (0.4)** | Archive committee is refitted after every returned active observation; fixed candidate pool; matched random control refits on the same schedule |
 | Stage 1C regime boundary | **Complete (prototype)** | BIC comparison of global cubic vs continuous quadratic-left/linear-right model |
-| Stage 1B SQLite committee provenance | **Implemented (prototype)** | Generic grammar candidates are scored on the first 8 observations, stored in SQLite, and selected from its Pareto front |
+| Stage 1B SQLite committee provenance | **Implemented (0.4)** | Fixed generic candidate pool is refitted on all observations and reselected from a rebuilt SQLite Pareto front after every query |
 | Chunked / resumable benchmark runner | **Implemented** | Per-slice JSONL checkpoint, fsync, atomic summary, manifest validation, failed-slice retry |
-| Stage 1B closed-loop active-vs-random sweep | **Pending** | Requires fresh seeds and OOD evaluation after the observation-to-refit loop was added |\n| Prototype 0.3 multi-seed / noise sweep | **Complete (20/20)** | Historical baseline: four seeds; 1A/1C at σ=0.05 and 0.15; 1B noiseless; see `BENCHMARK_RESULTS_V0_3.md` |
-| Scientist Lab integration | **Deferred** | Synthetic evidence is promising but narrow; Stage 1B does not refit after active queries and Stage 1C misses high-noise boundary tolerance in 3/4 seeds |
+| Stage 1B closed-loop active-vs-random sweep | **Pending** | Requires fresh seeds and OOD evaluation after the observation-to-refit loop was added |
+| Prototype 0.3 multi-seed / noise sweep | **Complete (20/20)** | Historical baseline: four seeds; 1A/1C at σ=0.05 and 0.15; 1B noiseless; see `BENCHMARK_RESULTS_V0_3.md` |
+| Scientist Lab integration | **Deferred** | Closed-loop refitting is now implemented, but the fixed candidate pool and narrow synthetic task set do not establish broad discovery reliability |
 | Local full pytest suite | **Pending (0.4 changes)** | Prototype 0.3 passed 29/29 on `e2a9123`; new refit/evaluator changes require fresh runtime execution |
 | GitHub Actions | **Blocked / unverified** | Latest run failed before any steps; local pytest evidence is separate and does not repair the hosted Actions runner |
 
@@ -42,7 +43,7 @@ PYTHONPATH=src python -m darkfinmo_discovery.runner --task 1C --seed 17 --budget
 PYTHONPATH=src python benchmark_private/evaluate_frozen.py artifacts/run_1C.json --task 1C
 ```
 
-Stage 1A and Stage 1B write a sibling `*_hypotheses.sqlite` archive next to the run artifact. Stage 1B's committee is selected from the SQLite Pareto front; it no longer reads a manually specified sin/linear/Taylor committee. Its candidate pool is generic grammar templates plus seeded mutations and random ASTs. Candidates are fitted only to the first 8 solver-visible observations. The private evaluator remains outside the solver process.
+Stage 1A and Stage 1B write a sibling `*_hypotheses.sqlite` archive next to the run artifact. Stage 1B's committee is selected from the SQLite Pareto front and refitted after every new solver-visible observation. Its fixed candidate pool is generic grammar templates plus seeded mutations and random ASTs; constants are refitted on the complete observations available at each step. A frozen-evaluator matched-random trajectory follows the same refit schedule. The private evaluator remains outside the solver process.
 
 ## Bounded multi-seed / noise sweep
 
@@ -66,7 +67,7 @@ PYTHONPATH=src python benchmark_private/run_sweep.py \
 
 The same `--output-dir` and sweep configuration are required. `checkpoint.jsonl` records each completed or failed slice and is flushed to disk before the next slice. Each completed record stores SHA-256 digests for both the solver artifact and frozen evaluation output, after both files are synced. Resume skips a completed key only when both files exist inside the sweep directory and match their recorded digests; legacy records without hashes and missing or modified outputs are rerun. `sweep_summary.json` is atomically refreshed after every attempt. The manifest rejects accidental changes to task, seed, noise, or query-budget settings. Increase `--chunk-size` only when local runtime allows it; the default is one slice per invocation. The per-process timeout can be adjusted with `--timeout-seconds`.
 
-See [`BENCHMARK_RESULTS_V0_3.md`](BENCHMARK_RESULTS_V0_3.md) for the fresh 20-slice results and the Scientist Lab integration decision.
+See [`BENCHMARK_RESULTS_V0_3.md`](BENCHMARK_RESULTS_V0_3.md) for historical 0.3 results. A new 0.4 active-vs-random sweep is required before drawing a conclusion about the refit loop.
 
 ## Stage 1A — smooth symbolic recovery
 
@@ -117,7 +118,7 @@ PYTHONPATH=src pytest -q tests/test_step_generalization.py
 
 
 - **Stage 1A:** with 40 noisy observations (seed 17, σ=0.05), the best retained smooth-expression hypothesis scores **0.12285 OOD MSE**. It partially approximates the target but does not recover the step.
-- **Stage 1B:** the archive-backed committee starts with eight observations entirely to the left of the threshold, then spends 15 active queries. The selected three hypotheses are near-constant fits; their best frozen step MSE is **0.49337**. High disagreement is not useful when the candidate archive does not represent the target structure.
+- **Stage 1B 0.3 (historical):** the pre-refit archive committee started with eight observations entirely to the left of the threshold, then spent 15 active queries. Its best frozen step MSE was **0.49337**. This result predates iterative refitting and must not be presented as the 0.4 score.
 - **Stage 1C:** the continuous-kink detector estimates boundary **2.61538**, an error of **0.61538** against the **0.12** tolerance. BIC still favors its piecewise model by **11.08**; frozen holdout MSE is **0.49609** versus **2.07776** for the global cubic. The fit improves prediction relative to the cubic, but its boundary estimate fails.
 
 These are deterministic seed-17 stress measurements, not broad performance estimates. They make the model-class limitation explicit: none of the three tracks is currently a reliable discontinuity or generic threshold detector.
