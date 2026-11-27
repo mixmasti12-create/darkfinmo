@@ -125,8 +125,8 @@ def test_track_summary_uses_declared_ties_and_expansion_rule():
     assert summary["random_wins"] == 1
     assert summary["ties"] == 1
     assert summary["seed_count"] == 3
-    assert summary["mean_active_ood_nmse"] == 0.30
-    assert summary["mean_random_ood_nmse"] == (0.22 + 0.30 + 0.36) / 3
+    assert math.isclose(summary["mean_active_ood_nmse"], 0.30, abs_tol=1e-12)
+    assert math.isclose(summary["mean_random_ood_nmse"], (0.22 + 0.30 + 0.36) / 3, abs_tol=1e-12)
     assert len(summary["paired_nmse_improvement_bootstrap_95_ci"]) == 2
     assert summary["expansion_seeds"] == []
 
