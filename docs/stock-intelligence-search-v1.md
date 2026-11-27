@@ -3,7 +3,7 @@
 **Implementation branch:** `feat/stock-intelligence-search-v1`  
 **Status:** Merged to GitHub `main` in commit `9ce70439867d2538a59498ee247d2ca9ca1971d0` and included in the live Render production deployment `dep-dc4nutgu01pc73eolbjg` (reported `live` 2026-11-27 13:03:46 UTC).
 
-**Current production release (27 November 2026):** DarkFinMo is live at `https://darkfinmo-production.onrender.com` on Render deployment `dep-dc4qb4ui0phs73b7oqk0`, mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7`, corresponding to GitHub `main` commit `fab26be4654df4a2d9d4fb01143080e4270657ce` (PR #88). The evidence-first Overview remains the first screen. PR #88 adds the browser-local NSE/BSE XBRL instance XML and normalized facts CSV importer. Its UI is live, but imported facts remain unmapped, unverified and excluded from financial scenarios, forecasts and investment plans. The refreshed production release probe checks the deployed mirror commit, TCS official filing routes, free search fallbacks and the shipped issuer-filing importer UI.
+**Current production release (27 November 2026):** DarkFinMo is live at `https://darkfinmo-production.onrender.com` on Render deployment `dep-dc4qbgnhud4s73e87pm0`, mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7`, corresponding to GitHub `main` commit `fab26be4654df4a2d9d4fb01143080e4270657ce` (PR #88). The evidence-first Overview remains the first screen. PR #88 adds the browser-local NSE/BSE XBRL instance XML and normalized facts CSV importer. Its UI is live, but imported facts remain unmapped, unverified and excluded from financial scenarios, forecasts and investment plans. The refreshed production release probe checks the deployed mirror commit, TCS official filing routes, free search fallbacks and the shipped issuer-filing importer UI.
 
 ## Product flow
 
@@ -60,7 +60,7 @@ The `main` commit's full CI passed: [run 46002855676](https://github.com/mixmast
 
 ## Deployment boundary
 
-This release and the subsequent UI releases did not alter provider secrets, market-data permission flags, Neon default/production branches or the Render service configuration. The production service still uses the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled. The current live deployment is `dep-dc4qb4ui0phs73b7oqk0`, using mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7` (`sync: add local NSE and BSE issuer filing importer from GitHub main`), corresponding to GitHub `main` commit `fab26be4654df4a2d9d4fb01143080e4270657ce`. Future GitHub changes will still require a reviewed mirror sync and an explicit Render deploy.
+This release and the subsequent UI releases did not alter provider secrets, market-data permission flags, Neon default/production branches or the Render service configuration. The production service still uses the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled. The current live deployment is `dep-dc4qbgnhud4s73e87pm0`, using mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7` (`sync: add local NSE and BSE issuer filing importer from GitHub main`), corresponding to GitHub `main` commit `fab26be4654df4a2d9d4fb01143080e4270657ce`. Future GitHub changes will still require a reviewed mirror sync and an explicit Render deploy.
 
 ## Official exchange document fallback for Indian equities
 
