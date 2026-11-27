@@ -82,6 +82,8 @@ These are prior documented results, not a fresh prototype 0.3 sweep. All four be
 
 The first 8 queries are clustered across [-1, 1]. A target-agnostic candidate pool is generated from the existing AST grammar, seeded mutations, and random ASTs. Each candidate is fitted and scored using only those initial observations, inserted into SQLite, and deduplicated by canonical expression. The committee is selected from the retrieved accuracy/complexity Pareto front using a training-loss tolerance and predictive diversity over [-4, 4]. The next 15 queries maximize variance across the selected archive members while excluding inputs near prior queries.
 
+The frozen evaluator's random baseline now uses the same candidate grid, excludes the same initial observations, and enforces the same minimum query separation as the active policy. The artifact records the random inputs and constraints alongside the disagreement ratio, so the comparison does not benefit from random samples clustering near already-queried points.
+
 This closes the manual-committee data path, but it does not create a persistent cross-run knowledge base or transfer Stage 1A archive contents into Stage 1B. It remains a small synthetic experiment, not a calibrated uncertainty estimator.
 
 ## Stage 1C — regime-boundary discovery
