@@ -30,17 +30,21 @@ from stage1c_config import (
 
 SOURCE_PATHS = (
     "STAGE1C_OUT_OF_GRAMMAR_PROTOCOL.md",
+    "pyproject.toml",
+    "artifact.schema.json",
     "benchmark_private/stage1c_config.py",
     "benchmark_private/stage1c_registry.py",
     "benchmark_private/oracle_sim.py",
     "benchmark_private/run_stage1c_suite.py",
     "benchmark_private/evaluate_stage1c_suite.py",
     "benchmark_private/run_stage1c_sweep.py",
+    "benchmark_private/run_sweep.py",
     "src/darkfinmo_discovery/runner.py",
     "src/darkfinmo_discovery/active.py",
     "src/darkfinmo_discovery/ast_ops.py",
     "src/darkfinmo_discovery/archive.py",
     "src/darkfinmo_discovery/contracts.py",
+    "src/darkfinmo_discovery/regime.py",
 )
 
 
