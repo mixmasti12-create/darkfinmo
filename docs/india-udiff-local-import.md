@@ -21,11 +21,11 @@ The importer recognizes the ISO-tagged cash-market fields by name, not by column
 - `Sgmt` — segment; only `CM` is accepted
 - `FinInstrmTp` — instrument type; only `STK` is accepted
 - `TckrSymb` — ticker
-- `SctySrs` — venue-specific classification: NSE must be `EQ`; BSE uses its scrip-group codes (for example `A`, `B`, `T`, `TS` and `Z`). BSE allows new groups published in its scripmaster, so a non-empty alphanumeric value of up to two characters is accepted for BSE `STK` rows.
+- `SctySrs` — venue-specific classification: NSE must be `EQ`; for BSE it is the scrip-group field, defined as `Char(2)` in BSE’s public standardized EOD format. BSE `STK` rows therefore accept a non-empty alphanumeric group code of up to two characters rather than requiring `EQ`.
 - `OpnPric`, `HghPric`, `LwPric`, `ClsPric` — daily OHLC
 - `TtlTradgVol` — traded volume
 
-NSE and BSE UDiFF share the common ISO-tag vocabulary, but `SctySrs` does not mean the same thing for both exchanges: NSE uses the equity settlement series `EQ`, while BSE uses its security-group code. BSE documents scrip groups such as A, B, T and others, including new groups published in its scripmaster ([BSE IML specification](https://www.bseindia.com/downloads/About/file/IML-OMB_57_55.pdf)). The selected exchange remains a user assertion and is not cryptographically authenticated from the file.
+NSE and BSE UDiFF share the common ISO-tag vocabulary, but `SctySrs` does not mean the same thing for both exchanges: NSE uses the equity settlement series `EQ`, while BSE uses a scrip-group code. BSE’s public standardized EOD format defines the `SctySrs` tag as “Scrip Group” with a `Char(2)` field ([BSE format document](https://www.bseindia.com/downloads1/Annexure1_EOD_File_Formats_Equity_segment_Trading_side.pdf)). The importer validates that width and a conservative alphanumeric character set rather than applying an NSE-only `EQ` filter. The selected exchange remains a user assertion and is not cryptographically authenticated from the file.
 
 ## Import behaviour and limits
 
@@ -47,5 +47,5 @@ The import is available to the existing local Forecast Intelligence workflow. It
 
 ## Verification targets
 
-The implementation includes unit tests for NSE EQ filtering, BSE scrip-group parsing (A/B/T/TS/Z), multi-date aggregation, non-CM/non-STK filtering, malformed group values, one-observation instruments, duplicate dates, invalid dates/numbers/OHLC, size limits and ampersand tickers. The Forecast Intelligence browser smoke imports two UDiFF fixture dates, verifies the ticker/exchange and daily interval, then restores its existing synthetic test dataset.
+The implementation includes unit tests for NSE EQ filtering, representative one- and two-character BSE scrip-group values, multi-date aggregation, non-CM/non-STK filtering, malformed group values, one-observation instruments, duplicate dates, invalid dates/numbers/OHLC, size limits and ampersand tickers. The Forecast Intelligence browser smoke imports two UDiFF fixture dates, verifies the ticker/exchange and daily interval, then restores its existing synthetic test dataset.
 

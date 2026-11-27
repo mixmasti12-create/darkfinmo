@@ -124,8 +124,8 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
       }
       const series = String(row[index.sctysrs] ?? "").trim().toUpperCase();
       // NSE SctySrs is a settlement series (EQ only for this importer).
-      // BSE SctySrs is a BSE scrip group (e.g. A, B, T, TS, Z); BSE's
-      // IML specification allows new groups published in its scripmaster.
+      // BSE SctySrs is a two-character scrip-group field, not an NSE
+      // settlement-series value. Validate its documented field width and characters.
       const supportedSeries = venue === "NSE"
         ? series === "EQ"
         : /^[A-Z0-9]{1,2}$/.test(series);

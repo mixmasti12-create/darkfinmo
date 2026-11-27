@@ -42,7 +42,7 @@ test("converts BSE UDiFF stock rows with the BSE scrip-group code and preserves 
   assert.match(result.csv, /RELIANCE,BSE/);
 });
 
-test("accepts BSE SctySrs security-group codes A, B, T, TS and Z, but rejects malformed values", () => {
+test("accepts representative one- and two-character BSE SctySrs groups, but rejects malformed values", () => {
   const groups = [
     ["RELIANCE", "A"], ["ITC", "B"], ["BHEL", "T"], ["INFY", "TS"], ["TCS", "Z"],
   ];
