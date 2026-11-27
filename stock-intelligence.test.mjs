@@ -192,7 +192,7 @@ test("resolves a ticker embedded in a natural-language investment question", asy
   assert.equal(result.resolution.instrument.symbol, "AAPL");
   assert.equal(result.query, "Should I buy AAPL now?");
   assert.equal(calls.history.length, 1);
-  assert.match(calls.search[0].query, /Should I buy AAPL now\? AAPL/);
+  assert.equal(calls.search[0].query, "Should I buy AAPL now?");
 });
 
 test("resolves a company name embedded in a longer stock research question", async () => {
