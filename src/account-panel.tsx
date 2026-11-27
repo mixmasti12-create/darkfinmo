@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authConfigured, neonClient } from "./auth-client";
+import { exportPrivateAccountData } from "./workspace-store";
 import "./account-panel.css";
 
 type AuthUser = { id: string; email: string; name?: string | null };
@@ -15,6 +16,7 @@ export function AccountPanel() {
   const [password, setPassword] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -148,6 +150,36 @@ export function AccountPanel() {
     }
   }
 
+  async function downloadAccountData() {
+    if (!user || exportBusy) return;
+    setExportBusy(true);
+    setError("");
+    setNotice("Preparing a private account-data export…");
+    try {
+      const archive = await exportPrivateAccountData();
+      const json = JSON.stringify(archive, null, 2);
+      const blob = new Blob([json], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "darkfinmo-account-data-" + new Date().toISOString().slice(0, 10) + ".json";
+      document.body.append(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      const totalRecords = Object.values(archive.recordCounts).reduce((total, count) => total + count, 0);
+      setNotice(
+        "Account data export prepared: " + totalRecords + " record(s) across " +
+        Object.keys(archive.recordCounts).length + " account tables. Store the JSON file somewhere safe.",
+      );
+    } catch (caught) {
+      setNotice("");
+      setError(caught instanceof Error ? caught.message : "The account data export could not be created.");
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
   async function signOut() {
     if (!neonClient || busy) return;
     setBusy(true);
@@ -203,7 +235,15 @@ export function AccountPanel() {
                 {profile ? `Private profile: ${profile.display_name || "Unnamed"}` : "Private profile not loaded"}
               </div>
               <p className="accountPrivacy">Only this authenticated account should be able to read or edit its profile.</p>
-              <button type="button" className="btn" onClick={() => void signOut()} disabled={busy}>
+              <div className="accountExport">
+                <button type="button" className="btn" onClick={() => void downloadAccountData()} disabled={busy || exportBusy}>
+                  {exportBusy ? "Preparing export…" : "Download private account data"}
+                </button>
+                <p className="accountPrivacy">
+                  Exports account-owned workspace, research, forecast, watchlist and paper-trading records. It excludes login credentials, active sessions and browser-local files. This portable JSON export is not a database backup and cannot be restored into the account yet.
+                </p>
+              </div>
+              <button type="button" className="btn" onClick={() => void signOut()} disabled={busy || exportBusy}>
                 {busy ? "Signing out…" : "Sign out"}
               </button>
             </div>
