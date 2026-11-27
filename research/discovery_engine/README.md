@@ -63,7 +63,7 @@ PYTHONPATH=src python benchmark_private/run_sweep.py \
   --chunk-size 2 --output-dir artifacts/discovery-v03 --resume
 ```
 
-The same `--output-dir` and sweep configuration are required. `checkpoint.jsonl` records each completed or failed slice and is flushed to disk before the next slice. `sweep_summary.json` is atomically refreshed after every attempt. Resume skips completed keys and retries failed or unfinished slices. The manifest rejects accidental changes to task, seed, noise, or query-budget settings. Increase `--chunk-size` only when local runtime allows it; the default is one slice per invocation. The per-process timeout can be adjusted with `--timeout-seconds`.
+The same `--output-dir` and sweep configuration are required. `checkpoint.jsonl` records each completed or failed slice and is flushed to disk before the next slice. Each completed record stores SHA-256 digests for both the solver artifact and frozen evaluation output, after both files are synced. Resume skips a completed key only when both files exist inside the sweep directory and match their recorded digests; legacy records without hashes and missing or modified outputs are rerun. `sweep_summary.json` is atomically refreshed after every attempt. The manifest rejects accidental changes to task, seed, noise, or query-budget settings. Increase `--chunk-size` only when local runtime allows it; the default is one slice per invocation. The per-process timeout can be adjusted with `--timeout-seconds`.
 
 ## Stage 1A — smooth symbolic recovery
 
@@ -80,7 +80,7 @@ These are prior documented results, not a fresh prototype 0.3 sweep. All four be
 
 ## Stage 1B — archive-backed active disagreement
 
-The first 8 queries are clustered across [-1, 1]. A target-agnostic candidate pool is generated from the existing AST grammar, seeded mutations, and random ASTs. Each candidate is fitted and scored using only those initial observations, inserted into SQLite, and deduplicated by canonical expression. The committee is selected from the retrieved accuracy/complexity Pareto front using a training-loss tolerance and predictive diversity over [-4, 4]. The next 15 queries maximize variance across the selected archive members while excluding inputs near prior queries.
+The first 8 queries are clustered across [-1, 1]. A target-agnostic candidate pool is generated from the existing AST grammar, seeded mutations, and random ASTs. Each candidate is fitted and scored using only those initial observations, inserted into SQLite, and deduplicated with an evaluator-structure key. The key retains AST operator order and shape rather than applying SymPy algebraic simplification, so protected division and clipped exponential semantics cannot be erased by symbolic rewrites. The committee is selected from the retrieved accuracy/complexity Pareto front using a training-loss tolerance and predictive diversity over [-4, 4]. The next 15 queries maximize variance across the selected archive members while excluding inputs near prior queries.
 
 The frozen evaluator's random baseline now uses the same candidate grid, excludes the same initial observations, and enforces the same minimum query separation as the active policy. The artifact records the random inputs and constraints alongside the disagreement ratio, so the comparison does not benefit from random samples clustering near already-queried points.
 

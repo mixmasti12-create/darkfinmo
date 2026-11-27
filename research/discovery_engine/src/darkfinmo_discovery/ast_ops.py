@@ -43,7 +43,25 @@ def to_sympy(node: ASTNode) -> sp.Expr:
 
 
 def canonical(node: ASTNode) -> str:
-    return str(sp.simplify(to_sympy(node)))
+    """Return an AST-structure key that preserves the restricted evaluator semantics.
+
+    Algebraic simplification is unsafe for archive identity: x/x simplifies to 1
+    symbolically, while this evaluator returns NaN at x=0. Structural keys also
+    retain protected-division and clipped-exponential operations.
+    """
+    if node.op == "var":
+        return "x"
+    if node.op == "const":
+        return repr(float(node.value))
+    children = [canonical(child) for child in node.children]
+    if node.op in {"add", "sub", "mul", "div"}:
+        symbols = {"add": "+", "sub": "-", "mul": "*", "div": "/"}
+        return f"({children[0]}{symbols[node.op]}{children[1]})"
+    if node.op == "pow2":
+        return f"({children[0]}**2)"
+    if node.op in {"sin", "cos", "exp"}:
+        return f"{node.op}({children[0]})"
+    raise ValueError(f"Unsupported operation for canonical key: {node.op}")
 
 
 def constants(node: ASTNode) -> list[float]:

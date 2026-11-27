@@ -14,6 +14,8 @@ from run_sweep import (
     case_key,
     completed_keys,
     read_checkpoint,
+    sha256_file,
+    verified_completed_keys,
     write_summary,
 )
 
@@ -53,9 +55,58 @@ def test_checkpoint_discards_only_a_torn_final_record(tmp_path):
     assert checkpoint.read_text(encoding="utf-8") == json.dumps(valid) + "\n"
 
 
+def test_resume_requires_both_outputs_and_matching_hashes(tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    artifact = runs / "result.json"
+    evaluation = runs / "evaluation.json"
+    artifact.write_text('{"solver": true}', encoding="utf-8")
+    evaluation.write_text('{"score": 0.25}', encoding="utf-8")
+    row = {
+        "key": "1A|seed=1|noise=0.05|budget=40",
+        "status": "complete",
+        "artifact": "runs/result.json",
+        "evaluation": "runs/evaluation.json",
+        "artifact_sha256": sha256_file(artifact),
+        "evaluation_sha256": sha256_file(evaluation),
+    }
+
+    verified, failures = verified_completed_keys([row], tmp_path)
+    assert verified == {row["key"]} and failures == []
+
+    evaluation.unlink()
+    verified, failures = verified_completed_keys([row], tmp_path)
+    assert verified == set()
+    assert "evaluation file is missing" in failures[0]["reasons"]
+
+    evaluation.write_text('{"score": 0.25}', encoding="utf-8")
+    artifact.write_text('{"solver": changed}', encoding="utf-8")
+    verified, failures = verified_completed_keys([row], tmp_path)
+    assert verified == set()
+    assert "artifact SHA-256 mismatch" in failures[0]["reasons"]
+
+
+def test_legacy_completion_without_hashes_is_not_reused(tmp_path):
+    row = {"key": "legacy", "status": "complete"}
+    verified, failures = verified_completed_keys([row], tmp_path)
+    assert verified == set()
+    assert failures[0]["key"] == "legacy"
+
+
 def test_summary_is_rewritten_after_each_checkpoint(tmp_path):
     checkpoint = tmp_path / "checkpoint.jsonl"
-    first = {"key": "1A|seed=1|noise=0.05|budget=40", "status": "complete"}
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    artifact = runs / "first.json"
+    evaluation = runs / "first_evaluation.json"
+    artifact.write_text('{"run": 1}', encoding="utf-8")
+    evaluation.write_text('{"score": 0.1}', encoding="utf-8")
+    first = {
+        "key": "1A|seed=1|noise=0.05|budget=40", "status": "complete",
+        "artifact": "runs/first.json", "evaluation": "runs/first_evaluation.json",
+        "artifact_sha256": sha256_file(artifact),
+        "evaluation_sha256": sha256_file(evaluation),
+    }
     second = {"key": "1B|seed=17|noise=0|budget=23", "status": "failed"}
     append_checkpoint(checkpoint, first)
     records = read_checkpoint(checkpoint)
@@ -76,7 +127,19 @@ def test_main_runs_in_chunks_and_resumes_without_repeating_completed_slices(tmp_
     def fake_run_one(case, output_dir, timeout_seconds=120):
         key = case_key(case)
         calls.append(key)
-        return {"key": key, "status": "complete", "task": case["task"], "seed": case["seed"]}
+        runs = output_dir / "runs"
+        runs.mkdir(parents=True, exist_ok=True)
+        artifact = runs / f"{len(calls)}_artifact.json"
+        evaluation = runs / f"{len(calls)}_evaluation.json"
+        artifact.write_text(json.dumps({"key": key}), encoding="utf-8")
+        evaluation.write_text(json.dumps({"evaluated": key}), encoding="utf-8")
+        return {
+            "key": key, "status": "complete", "task": case["task"], "seed": case["seed"],
+            "artifact": str(artifact.relative_to(output_dir)),
+            "evaluation": str(evaluation.relative_to(output_dir)),
+            "artifact_sha256": sha256_file(artifact),
+            "evaluation_sha256": sha256_file(evaluation),
+        }
 
     monkeypatch.setattr(run_sweep, "run_one", fake_run_one)
     common = [

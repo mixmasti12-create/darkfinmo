@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -37,10 +38,73 @@ def case_key(case: dict) -> str:
 
 
 def completed_keys(records: list[dict]) -> set[str]:
+    """Return keys marked complete, without asserting output integrity."""
     return {
         str(row["key"]) for row in records
         if row.get("status") == "complete" and row.get("key")
     }
+
+
+def sha256_file(path: Path, *, sync: bool = False) -> str:
+    """Hash a closed output; optionally sync its contents before checkpointing it."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        if sync:
+            os.fsync(handle.fileno())
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if sync and os.name != "nt":
+        directory_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+    return digest.hexdigest()
+
+
+def verified_completed_keys(
+    records: list[dict], output_dir: Path,
+) -> tuple[set[str], list[dict]]:
+    """Only skip a slice when both outputs exist and match checkpoint SHA-256 digests."""
+    root = output_dir.resolve()
+    verified: set[str] = set()
+    failures: list[dict] = []
+    for row in records:
+        if row.get("status") != "complete":
+            continue
+        key = str(row.get("key", ""))
+        problems = []
+        for path_field, digest_field in (
+            ("artifact", "artifact_sha256"),
+            ("evaluation", "evaluation_sha256"),
+        ):
+            relative = row.get(path_field)
+            expected = row.get(digest_field)
+            if not isinstance(relative, str) or not relative:
+                problems.append(f"missing {path_field} path")
+                continue
+            if (
+                not isinstance(expected, str) or len(expected) != 64
+                or any(char not in "0123456789abcdef" for char in expected)
+            ):
+                problems.append(f"missing or malformed {digest_field}")
+                continue
+            candidate = (root / relative).resolve()
+            try:
+                candidate.relative_to(root)
+            except ValueError:
+                problems.append(f"{path_field} path escapes output directory")
+                continue
+            if not candidate.is_file():
+                problems.append(f"{path_field} file is missing")
+                continue
+            if sha256_file(candidate) != expected:
+                problems.append(f"{path_field} SHA-256 mismatch")
+        if not problems:
+            verified.add(key)
+        elif key:
+            failures.append({"key": key, "reasons": problems})
+    return verified, failures
 
 
 def read_checkpoint(path: Path) -> list[dict]:
@@ -123,11 +187,15 @@ def run_one(case: dict, output_dir: Path, timeout_seconds: int = 120) -> dict:
     )
     report = json.loads(evaluation.read_text(encoding="utf-8"))
     artifact_report = json.loads(artifact.read_text(encoding="utf-8"))
+    artifact_sha256 = sha256_file(artifact, sync=True)
+    evaluation_sha256 = sha256_file(evaluation, sync=True)
     row = {
         "key": case_key(case), "status": "complete",
         "task": task, "seed": seed, "noise_sigma": noise, "query_budget": budget,
         "artifact": str(artifact.relative_to(output_dir)),
         "evaluation": str(evaluation.relative_to(output_dir)),
+        "artifact_sha256": artifact_sha256,
+        "evaluation_sha256": evaluation_sha256,
         "queries_used": artifact_report["run"]["queries_used"],
     }
     if task == "1A":
@@ -148,21 +216,28 @@ def run_one(case: dict, output_dir: Path, timeout_seconds: int = 120) -> dict:
 
 
 def write_summary(output_dir: Path, records: list[dict], expected_runs: int) -> dict:
-    completed = [row for row in records if row.get("status") == "complete"]
+    verified_keys, integrity_failures = verified_completed_keys(records, output_dir)
+    completed = [
+        row for row in records
+        if row.get("status") == "complete" and row.get("key") in verified_keys
+    ]
     failed_attempts = [row for row in records if row.get("status") == "failed"]
-    completed_count = len(completed_keys(records))
+    completed_count = len(verified_keys)
     summary = {
-        "schema_version": "1.1.0",
+        "schema_version": "1.2.0",
         "expected_runs": expected_runs,
         "completed_runs": completed_count,
         "remaining_runs": max(0, expected_runs - completed_count),
         "attempt_count": len(records),
         "failed_attempt_count": len(failed_attempts),
+        "unverified_completion_count": len(integrity_failures),
+        "integrity_failures": integrity_failures,
         "results": completed,
         "failed_attempts": failed_attempts,
         "note": (
-            "Each task/seed/noise slice is committed to checkpoint.jsonl and this summary "
-            "is atomically refreshed before the next slice. Failed slices are retried on resume."
+            "A slice counts as complete only when both its solver artifact and frozen evaluation "
+            "exist and match SHA-256 digests stored in the synced checkpoint record. Legacy or "
+            "damaged completion records are rerun on resume."
         ),
     }
     atomic_write_json(output_dir / "sweep_summary.json", summary)
@@ -233,7 +308,7 @@ def main() -> None:
         })
 
     records = read_checkpoint(checkpoint_path)
-    done = completed_keys(records)
+    done, _integrity_failures = verified_completed_keys(records, output_dir)
     pending = [case for case in cases if case_key(case) not in done]
     chunk = pending[:args.chunk_size]
     write_summary(output_dir, records, len(cases))
