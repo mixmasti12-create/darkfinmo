@@ -40,7 +40,7 @@ test("validates two or more strategy trials with identical chronological return 
 
 test("rejects misaligned return timestamps between trials", () => {
   const ledger = makeLedger();
-  ledger.trials[1].returns[5].timestamp = "2025-02-01T00:00:00.000Z";
+  ledger.trials[1].returns[5].timestamp = "2025-01-06T12:00:00.000Z";
   assert.throws(() => validateStrategyTrialLedger(ledger), /same ordered return timestamps/i);
 });
 
