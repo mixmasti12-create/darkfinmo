@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   createStockIntelligenceService,
   normalizeIntelligenceQuery,
-} from "../stock-intelligence.mjs";
+} from "./stock-intelligence.mjs";
 
 function instrument(symbol, name, exchangeId = "nasdaq-equity") {
   return {
