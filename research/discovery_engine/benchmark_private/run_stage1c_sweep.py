@@ -41,19 +41,31 @@ SOURCE_PATHS = (
     "src/darkfinmo_discovery/archive.py",
     "src/darkfinmo_discovery/contracts.py",
     "src/darkfinmo_discovery/regime.py",
+)
+
+VALIDATION_SOURCE_PATHS = (
     "tests/test_stage1c_suite.py",
 )
 
 
-def pinned_source_hashes() -> dict[str, str]:
-    """Pin every protocol, oracle, solver, evaluator and core algorithm file."""
+def _sha256_paths(paths: tuple[str, ...]) -> dict[str, str]:
     result = {}
-    for relative in SOURCE_PATHS:
+    for relative in paths:
         path = ROOT / relative
         if not path.is_file():
-            raise FileNotFoundError(f"Required Stage 1C protocol source is missing: {relative}")
+            raise FileNotFoundError(f"Required Stage 1C source is missing: {relative}")
         result[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
     return result
+
+
+def pinned_source_hashes() -> dict[str, str]:
+    """Strictly pin executable/protocol sources that can change benchmark meaning."""
+    return _sha256_paths(SOURCE_PATHS)
+
+
+def validation_source_hashes() -> dict[str, str]:
+    """Record test-source provenance without making test-only edits block resume."""
+    return _sha256_paths(VALIDATION_SOURCE_PATHS)
 
 
 def build_cases(seeds: tuple[int, ...]) -> list[dict]:
