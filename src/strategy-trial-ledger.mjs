@@ -20,7 +20,7 @@ function normalizedText(value, label, maxLength = 160) {
 function validTimestamp(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) return false;
   const date = new Date(value);
-  return Number.isFinite(date.getTime()) && date.toISOString() === new Date(date.getTime()).toISOString();
+  return Number.isFinite(date.getTime()) && (value === date.toISOString() || value === date.toISOString().replace(".000Z", "Z"));
 }
 
 /**
