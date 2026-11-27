@@ -12,6 +12,14 @@ test.before(async () => {
   server = createDarkFinmoServer({
     sourceBackupToken: 'test-source-backup-token-abcdefghijklmnopqrstuvwxyz-1234567890',
     htmlPath: join(HERE, 'test-fixtures', 'index.html'),
+    instrumentLookup: ({ query }) => {
+      const value = String(query || '').trim().toLowerCase();
+      const catalog = [
+        { instrumentId: 'apple-inc', symbol: 'AAPL', name: 'Apple Inc.', market: 'United States', exchange: 'NASDAQ', exchangeId: 'nasdaq-equity', currency: 'USD', assetClass: 'equity', metadataStatus: 'unverified_reference', source: { name: 'Test curated catalogue', url: 'https://example.com/catalogue', checkedOn: '2026-11-25' } },
+        { instrumentId: 'tata-consultancy', symbol: 'TCS', name: 'Tata Consultancy Services', market: 'India', exchange: 'NSE', exchangeId: 'nse-equity', currency: 'INR', assetClass: 'equity', metadataStatus: 'unverified_reference', source: { name: 'Test curated catalogue', url: 'https://example.com/catalogue', checkedOn: '2026-11-25' } },
+      ];
+      return catalog.filter((item) => [item.symbol, item.name, item.market, item.exchange, item.exchangeId, item.assetClass].some((field) => field.toLowerCase().includes(value)));
+    },
     marketData: {
       getCryptoQuote: async (symbol) => {
         if (symbol === 'ETH-USD') {
@@ -334,6 +342,67 @@ test('source recovery endpoint streams a gzip archive only after authorization',
     part === '.git' || part === 'node_modules' || part === '.env' || part.startsWith('.env.')
   )), 'source archive excludes Git internals, dependencies and environment files');
 });
+test('financial intelligence endpoint resolves AAPL, attaches the available derived summary and explicitly abstains', async () => {
+  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=AAPL');
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.query, 'AAPL');
+  assert.equal(result.queryType, 'instrument');
+  assert.equal(result.resolution.status, 'matched_reference_catalog');
+  assert.equal(result.resolution.instrument.symbol, 'AAPL');
+  assert.equal(result.marketData.status, 'available');
+  assert.equal(result.marketData.summary.metrics.windowReturnPct, 2.5);
+  assert.equal(result.marketData.rawCandlesReturned, false);
+  assert.equal(result.fiveYearHistory.status, 'not_connected');
+  assert.equal(result.scenarios.status, 'not_generated');
+  assert.equal(result.investmentPlan.status, 'not_generated');
+  assert.equal(result.forecast.generated, false);
+  assert.equal(result.research.status, 'evidence_found');
+  assert.equal(result.research.results[0].url, 'https://example.com/research');
+});
+
+test('financial intelligence endpoint handles general money questions without requiring a ticker', async () => {
+  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=RBI%20repo%20rate');
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.queryType, 'financial_or_market_topic');
+  assert.equal(result.resolution.status, 'not_found_in_reference_catalog');
+  assert.equal(result.marketData.status, 'not_requested');
+  assert.equal(result.research.status, 'evidence_found');
+  assert.equal(result.forecast.status, 'abstain');
+  assert.equal(result.scenarios.status, 'not_generated');
+});
+
+test('financial intelligence endpoint requires an exchange disambiguation when ticker matches multiple markets', async () => {
+  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=ABC');
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.resolution.status, 'not_found_in_reference_catalog');
+  assert.equal(result.marketData.status, 'not_requested');
+});
+
+test('financial intelligence endpoint keeps NSE data import-only and does not use the US history adapter', async () => {
+  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=TCS');
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.resolution.instrument.exchangeId, 'nse-equity');
+  assert.equal(result.marketData.status, 'user_import_required');
+  assert.equal(result.marketData.summary, null);
+  assert.equal(result.forecast.generated, false);
+});
+
+test('financial intelligence endpoint rejects invalid queries and exposes capability status', async () => {
+  const invalid = await fetch(baseUrl + '/api/v1/intelligence/search?q=x');
+  assert.equal(invalid.status, 400);
+  assert.equal((await invalid.json()).error, 'invalid_query');
+  const status = await fetch(baseUrl + '/api/v1/intelligence/search/status');
+  const capabilities = await status.json();
+  assert.equal(status.status, 200);
+  assert.equal(capabilities.feature, 'stock_intelligence_search_v1');
+  assert.equal(capabilities.apiKeyRequired, false);
+  assert.equal(capabilities.validatedForecasts, 'not_generated');
+});
+
 test('free web search route returns linked public search results without API keys', async () => {
   const r = await fetch(baseUrl + '/api/v1/research/search?q=NSE%20risk');
   const b = await r.json();
