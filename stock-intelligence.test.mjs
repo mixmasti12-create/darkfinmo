@@ -197,7 +197,7 @@ test("resolves a ticker embedded in a natural-language investment question", asy
 
 test("resolves a company name embedded in a longer stock research question", async () => {
   const { service, calls } = createDeps({ rows: [instrument("TCS", "Tata Consultancy Services", "nse-equity")] });
-  const result = await service.research("What do you think about Tata Consultancy Services stock?");
+  const result = await service.research("what do you think about tata consultancy services stock?");
   assert.equal(result.resolution.instrument.symbol, "TCS");
   assert.equal(result.marketData.status, "user_import_required");
   assert.equal(calls.history.length, 0);
