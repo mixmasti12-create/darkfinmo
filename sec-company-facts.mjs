@@ -270,9 +270,8 @@ export function createSecCompanyFactsService(options = {}) {
   const userAgent = String(options.userAgent
     ?? process.env.DARKFINMO_SEC_USER_AGENT
     ?? DEFAULT_USER_AGENT).trim();
-  const userAgentContactConfigured = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(
-    userAgent.split(/[()\\s]+/).find((part) => part.includes("@")) ?? "",
-  );
+  const userAgentEmail = userAgent.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i)?.[0] ?? "";
+  const userAgentContactConfigured = userAgentEmail.length > 0;
   const mappingCacheTtlMs = Number.isFinite(options.mappingCacheTtlMs)
     ? Math.max(0, options.mappingCacheTtlMs)
     : 24 * 60 * 60 * 1000;
