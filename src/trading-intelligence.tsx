@@ -1105,9 +1105,9 @@ export function TradingIntelligence() {
               <>
                 In Google Sheets, enter this formula in an empty sheet:
                 {" "}
-                <code>{' =GOOGLEFINANCE("' + googleImportExchange.trim().toUpperCase() + ":" + googleImportSymbol.trim().toUpperCase() + '","all",TODAY()-730,TODAY(),"DAILY")'}</code>
+                <code>{'=GOOGLEFINANCE("' + googleImportExchange.trim().toUpperCase() + ":" + googleImportSymbol.trim().toUpperCase() + '","all",TODAY()-730,TODAY(),"DAILY")'}</code>
                 {" "}
-                The formula returns Date, Open, High, Low, Close and Volume where supported. Format the Date column as YYYY-MM-DD, then use File → Download → CSV. Import only one ticker per file. This is a manual personal/internal research path, not an automated Google feed. Google says historical values are not available through the Sheets API or Apps Script, most international exchanges are unsupported, and the service is not for financial-industry professional use. Check Google’s terms before using the data for other purposes.
+                The formula returns Date, Open, High, Low, Close and Volume where supported. Format the Date column as YYYY-MM-DD, then use File → Download → CSV. Import only one ticker per file. This is a manual personal-research path, not an automated Google feed. Google says historical values are not available through the Sheets API or Apps Script, most international exchanges are unsupported, and the service is not for financial-industry professional use. Check Google’s terms before using the data for other purposes.
               </>
             ) : (
               <>
