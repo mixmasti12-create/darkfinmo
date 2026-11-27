@@ -878,6 +878,7 @@ export function TradingIntelligence() {
         ? summarizeCorporateActionTreatment(instrumentAdjustmentEvents)
         : adjustmentTreatment;
       const datasetManifest = await createMarketDatasetManifest(selectedBars, {
+        interval: barInterval.trim() || null,
         adjustmentTreatment: effectiveAdjustmentTreatment,
         adjustmentEvents: instrumentAdjustmentEvents,
         sourceDeclaration: {
