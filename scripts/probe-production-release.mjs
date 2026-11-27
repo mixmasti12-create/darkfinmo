@@ -93,6 +93,37 @@ assert.ok(String(health.value.authentication || "").startsWith("neon_auth_config
 assert.ok(String(health.value.persistence || "").startsWith("neon_data_api_configured"), "Neon Data API must be configured.");
 assert.equal(health.value.capabilities?.historicalUsDailySummary, "disabled", "Production historical provider must remain off by default.");
 
+const intelligenceStatus = await json("/api/v1/intelligence/search/status");
+assert.equal(intelligenceStatus.response.status, 200, "Stock Intelligence capability endpoint must return HTTP 200.");
+assert.equal(intelligenceStatus.value.feature, "stock_intelligence_search_v1");
+assert.equal(intelligenceStatus.value.apiKeyRequired, false, "The core search workflow must not require a paid API key.");
+assert.equal(intelligenceStatus.value.rawCandleHistory, "not_connected");
+assert.equal(intelligenceStatus.value.validatedForecasts, "not_generated");
+assert.equal(intelligenceStatus.value.liveQuotes, "not_connected");
+
+const stockResearch = await json("/api/v1/intelligence/search?q=AAPL");
+assert.equal(stockResearch.response.status, 200, "AAPL Stock Intelligence query must return a report.");
+assert.equal(stockResearch.value.schemaVersion, 1);
+assert.equal(stockResearch.value.query, "AAPL");
+assert.equal(stockResearch.value.resolution?.status, "matched_reference_catalog");
+assert.equal(stockResearch.value.resolution?.instrument?.symbol, "AAPL");
+assert.equal(stockResearch.value.resolution?.pricesIncluded, false);
+assert.equal(stockResearch.value.research?.publicationDatesVerified, false);
+assert.ok(Array.isArray(stockResearch.value.research?.results), "Research evidence must be an array even when public search is temporarily unavailable.");
+assert.equal(stockResearch.value.marketData?.rawCandlesReturned, false);
+assert.equal(stockResearch.value.marketData?.realTimeQuote, false);
+assert.equal(stockResearch.value.fiveYearHistory?.status, "not_connected");
+assert.equal(stockResearch.value.scenarios?.status, "not_generated");
+assert.equal(stockResearch.value.investmentPlan?.status, "not_generated");
+assert.equal(stockResearch.value.forecast?.status, "abstain");
+assert.equal(stockResearch.value.forecast?.generated, false);
+
+const moneyTopic = await json("/api/v1/intelligence/search?q=RBI%20repo%20rate");
+assert.equal(moneyTopic.response.status, 200, "General financial-topic search must return a report.");
+assert.equal(moneyTopic.value.queryType, "financial_or_market_topic");
+assert.equal(moneyTopic.value.marketData?.status, "not_requested");
+assert.equal(moneyTopic.value.forecast?.generated, false);
+
 const instruments = await json("/api/v1/instruments?market=India");
 assert.equal(instruments.response.status, 200);
 assert.ok(Array.isArray(instruments.value.items) && instruments.value.items.length > 0);
