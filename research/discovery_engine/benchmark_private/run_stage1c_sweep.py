@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 import os
 import subprocess
 import sys
@@ -25,6 +26,33 @@ from stage1c_config import (
     PROTOCOL_ID,
     TARGET_IDS,
 )
+
+
+SOURCE_PATHS = (
+    "STAGE1C_OUT_OF_GRAMMAR_PROTOCOL.md",
+    "benchmark_private/stage1c_config.py",
+    "benchmark_private/stage1c_registry.py",
+    "benchmark_private/oracle_sim.py",
+    "benchmark_private/run_stage1c_suite.py",
+    "benchmark_private/evaluate_stage1c_suite.py",
+    "benchmark_private/run_stage1c_sweep.py",
+    "src/darkfinmo_discovery/runner.py",
+    "src/darkfinmo_discovery/active.py",
+    "src/darkfinmo_discovery/ast_ops.py",
+    "src/darkfinmo_discovery/archive.py",
+    "src/darkfinmo_discovery/contracts.py",
+)
+
+
+def pinned_source_hashes() -> dict[str, str]:
+    """Pin every protocol, oracle, solver, evaluator and core algorithm file."""
+    result = {}
+    for relative in SOURCE_PATHS:
+        path = ROOT / relative
+        if not path.is_file():
+            raise FileNotFoundError(f"Required Stage 1C protocol source is missing: {relative}")
+        result[relative] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
 
 
 def build_cases(seeds: tuple[int, ...]) -> list[dict]:
@@ -168,6 +196,7 @@ def main() -> None:
         "query_budget": 23,
         "candidate_grid_points": 1201,
         "candidate_pool_size": 96,
+        "pinned_source_sha256": pinned_source_hashes(),
     }
     if args.resume:
         if not manifest_path.exists():
