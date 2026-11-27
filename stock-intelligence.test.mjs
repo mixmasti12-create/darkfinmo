@@ -7,7 +7,7 @@ import {
 
 function instrument(symbol, name, exchangeId = "nasdaq-equity") {
   return {
-    instrumentId: "test-" + symbol.toLowerCase(),
+    instrumentId: "test-" + symbol.toLowerCase() + "-" + exchangeId + "-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
     symbol,
     name,
     market: exchangeId.startsWith("nse") ? "India" : "United States",
