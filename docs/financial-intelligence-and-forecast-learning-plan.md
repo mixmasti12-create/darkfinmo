@@ -87,7 +87,7 @@ The current first slice compares the model against a uniform three-class probabi
 - Cloud records remain in cloud-only React state and are not written back into the shared browser-local journal. On sign-out they are removed from the visible in-memory state.
 - Unsynced local journal storage is partitioned by the signed-in account ID; anonymous device records use a separate key. Account-specific local records are hidden after sign-out and restored only when that account signs in again.
 - Cloud storage contains forecast probabilities, model/data identity and scored outcome metadata. Raw CSV candle arrays, credentials and browser files are not uploaded.
-- The migration is source-controlled and is being validated only on the isolated `darkfinmo-active-preview-2026-11-26` branch. It has **not** been applied to production or any default Neon branch. Until validated and installed on a target environment, the sync action fails closed and preserves local records.
+- Migration 0006 was applied and validated on the isolated, non-default Neon branch `darkfinmo-active-preview-2026-11-26`. The database accepted a mathematically valid settlement once and rejected a second settlement, changes to the frozen prediction, and a Brier score inconsistent with the probabilities. The validation rows were removed and the table is empty. The migration has **not** been applied to production or any default Neon branch.
 
 ## 4. How this improves the AI
 
