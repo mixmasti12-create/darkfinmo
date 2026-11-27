@@ -342,10 +342,11 @@ export function createDarkFinmoServer(options = {}) {
       if (req.method === 'GET' && path === '/api/v1/intelligence/search') {
         const query = requestUrl.searchParams.get('q') || '';
         const timeRange = requestUrl.searchParams.get('time_range') || '';
+        const exchange = requestUrl.searchParams.get('exchange') || '';
         try {
-          sendJson(res, 200, await stockIntelligence.research(query, { timeRange }));
+          sendJson(res, 200, await stockIntelligence.research(query, { timeRange, exchange }));
         } catch (error) {
-          const known = new Set(['invalid_query', 'invalid_time_range']);
+          const known = new Set(['invalid_query', 'invalid_time_range', 'invalid_exchange']);
           if (error && known.has(error.code)) {
             sendJson(res, Number(error.statusCode) || 400, {
               error: error.code,
