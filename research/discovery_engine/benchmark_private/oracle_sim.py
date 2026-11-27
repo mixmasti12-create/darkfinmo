@@ -8,7 +8,7 @@ import sys
 
 
 def truth(task: str, x: float) -> float:
-    if task == "1A":
+    if is_target_id(task):\n        return target_value(task, x)\n    if task == "1A":
         return 2.5 * math.sin(1.5 * x) + 0.4 * x * x
     if task == "1B":
         return math.sin(x)
@@ -51,7 +51,7 @@ def serve(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--task", choices=["1A", "1B", "1C", "1C-step"], default="1A")
+    parser.add_argument("--task", choices=["1A", "1B", "1C", "1C-step", "OG-HARMONIC-MIXTURE", "OG-MODULATED-TRIG", "OG-PRODUCT-OSCILLATION", "OG-POLY-TRIG-MIXTURE"], default="1A")
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--budget", type=int, default=40)
     parser.add_argument("--noise", type=float, default=0.05)
