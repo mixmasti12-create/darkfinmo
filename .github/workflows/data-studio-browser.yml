@@ -10,6 +10,7 @@ on:
       - "src/**"
       - "index.html"
       - ".qa/**"
+      - "scripts/publish-ci-diagnostic.mjs"
       - ".github/workflows/data-studio-browser.yml"
   pull_request:
     branches:
@@ -18,6 +19,7 @@ on:
       - "src/**"
       - "index.html"
       - ".qa/**"
+      - "scripts/publish-ci-diagnostic.mjs"
       - ".github/workflows/data-studio-browser.yml"
   workflow_dispatch:
 
