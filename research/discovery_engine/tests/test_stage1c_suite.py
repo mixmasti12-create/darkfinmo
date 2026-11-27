@@ -144,4 +144,6 @@ def test_solver_runner_imports_only_public_protocol_config():
     assert "target_value" not in runner_source
     assert "FORMULAS" not in config_source
     assert "def target_value" not in config_source
+    assert "description" not in config_source
+    assert "family" not in config_source
     assert "stage1c_config" in runner_source
