@@ -137,7 +137,7 @@ test("SEC service returns five annual periods from an exact issuer match", async
   assert.ok(result.data.source.url.includes("CIK0000320193.json"));
   assert.equal(result.data.source.filingsUrl, "https://www.sec.gov/edgar/browse/?CIK=320193");
   assert.equal(fake.calls.length, 2);
-  assert.ok(fake.calls.every((call) => /DarkFinMo\/1\.0/.test(call.requestOptions.headers["User-Agent"])));
+  assert.ok(fake.calls.every((call) => /DarkFinMo Test Suite/.test(call.requestOptions.headers["User-Agent"]) && /sec-tests@example\.test/.test(call.requestOptions.headers["User-Agent"])));
 });
 
 test("SEC ticker mapping and company facts responses are cached", async () => {
