@@ -226,11 +226,103 @@ body.light .footer{color:#40515b!important}
 <aside class="side" id="sidebar"></aside>
 <section class="workspace"><header class="topbar"><button class="iconbtn mobilemenu" id="menuBtn" aria-label="Open navigation">☰</button><div class="crumb"><strong id="crumbTitle"></strong>AI Scientist &amp; Data Intelligence Workspace</div><div class="topright"><form class="searchbox" id="globalSearch"></form><div id="accountMount"></div><span class="demo-pill">LOCAL RESEARCH · MARKET DATA LIMITED</span><button class="iconbtn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme">☼</button></div></header>
 <main class="content">
-<section class="page" id="page-overview"><div class="pagehead"><div><div class="eyebrow">Financial intelligence workspace</div><h1>See the whole market clearly.</h1><p class="sub">Explore instruments, challenge the evidence, and track model outcomes without risking real capital.</p></div><button class="btn primary" data-go="analysis">＋ New analysis</button></div>
-<div class="notice"><span>⚠</span><div><strong>Finance preview — not connected to live markets or a validated forecast engine.</strong> Finance quotes and portfolio paths on this screen are illustrative. Account and private-workspace services are configured for this beta; production email OTP delivery and populated-user recovery after a Render redeploy are still unverified; Data Studio, ML Workbench and Scientist Lab analyze data you import. No live investment recommendation or broker order is generated here.</div></div>
-<div class="grid stats"><div class="card"><div class="statlabel">Paper balance <span class="badge">SIMULATED</span></div><div class="statvalue" id="statBalance">₹1,000</div><div class="statbottom">Virtual cash · no real funds</div></div><div class="card"><div class="statlabel">Open paper positions</div><div class="statvalue" id="statPositions">0</div><div class="statbottom">No live broker connected</div></div><div class="card"><div class="statlabel">Forecasts evaluated</div><div class="statvalue" id="statForecasts">0</div><div class="statbottom">Only confirmed outcomes count</div></div><div class="card"><div class="statlabel">Market data status <span class="badge amber">OFFLINE</span></div><div class="statvalue" style="font-size:23px">Demo only</div><div class="statbottom">Source verification pending</div></div></div>
-<div class="grid two"><div class="card"><div class="cardhead"><div><h2>Portfolio trajectory</h2><div class="tiny muted" style="margin-top:4px">Illustrative chart · generated sample series</div></div><div class="chartcontrols" id="overviewPeriods"><button class="active" data-period="1D">1D</button><button data-period="1W">1W</button><button data-period="1M">1M</button><button data-period="1Y">1Y</button></div></div><div class="chartwrap"><svg id="overviewChart" viewBox="0 0 720 230" role="img" aria-label="Illustrative portfolio chart"></svg></div><div class="chartlabels"><span>09:30</span><span>11:00</span><span>12:30</span><span>14:00</span><span>Close</span></div></div><div class="card"><div class="cardhead"><h2>Watchlist</h2><button class="btn ghost small" data-go="markets">Explore all ↗</button></div><div class="list" id="watchlist"></div></div></div>
-<div class="grid two sectionspace"><div class="card"><div class="cardhead"><h2>Agent Council</h2><span class="badge amber">Preview mode</span></div><div id="overviewAgents"></div><button class="btn ghost" data-go="council" style="width:100%;margin-top:10px">Review agent workflow ↗</button></div><div class="card"><div class="cardhead"><h2>Learning loop</h2><span class="badge">Outcome-first</span></div><div class="steps"><div class="step"><span class="stepnum">1</span><div><strong>Freeze the forecast</strong><p>Store instrument, horizon, timestamp, and model version before the outcome is known.</p></div></div><div class="step"><span class="stepnum">2</span><div><strong>Confirm later observations</strong><p>Resolve outcomes using timestamped data with source provenance.</p></div></div><div class="step"><span class="stepnum">3</span><div><strong>Score against baselines</strong><p>Measure calibration and net performance; promote only validated changes.</p></div></div></div><button class="btn ghost" data-go="learning" style="width:100%;margin-top:15px">Open Learning Lab ↗</button></div></div></section>
+<section class="page" id="page-overview">
+  <div class="pagehead">
+    <div>
+      <div class="eyebrow">DarkFinMo · financial research</div>
+      <h1>Research before you decide.</h1>
+      <p class="sub">Resolve an instrument, inspect primary sources, analyse data you can verify, and evaluate models before relying on a forecast.</p>
+    </div>
+    <button class="btn primary" data-go="markets">＋ Search a stock</button>
+  </div>
+
+  <div class="notice" role="note">
+    <span>i</span>
+    <div><strong>Current operating boundary.</strong> Stock Intelligence and local research tools are available. Live market quotes, validated forecasts, automatic model-weight training and broker execution are not enabled. No simulated balance or illustrative portfolio return is presented as real account activity.</div>
+  </div>
+
+  <div class="grid stats">
+    <div class="card">
+      <div class="statlabel">Live market quotes</div>
+      <div class="statvalue" style="font-size:20px">Not connected</div>
+      <div class="statbottom">Provider and display permissions are still gated</div>
+    </div>
+    <div class="card">
+      <div class="statlabel">Historical price data</div>
+      <div class="statvalue" style="font-size:20px">Import required</div>
+      <div class="statbottom">Use a timestamped, permitted OHLCV dataset</div>
+    </div>
+    <div class="card">
+      <div class="statlabel">Validated forecasts</div>
+      <div class="statvalue" style="font-size:20px">Not enabled</div>
+      <div class="statbottom">Model promotion remains blocked by evaluation gates</div>
+    </div>
+    <div class="card">
+      <div class="statlabel">Broker execution</div>
+      <div class="statvalue" style="font-size:20px">Disabled</div>
+      <div class="statbottom">No real orders or connected broker account</div>
+    </div>
+  </div>
+
+  <div class="grid two sectionspace">
+    <div class="card">
+      <div class="cardhead"><h2>Stock Intelligence</h2><span class="badge">Available</span></div>
+      <p class="tiny muted">Search an instrument, inspect catalogue-match warnings, review issuer-source links and see exactly which data is missing. NSE/BSE official filing portals are linked for supported Indian equities; SEC fundamentals remain gated until a monitored contact identity is configured.</p>
+      <button class="btn primary" data-go="markets" style="width:100%">Open Stock Intelligence ↗</button>
+    </div>
+    <div class="card">
+      <div class="cardhead"><h2>Research Desk</h2><span class="badge">Metadata search</span></div>
+      <p class="tiny muted">Find DOI-linked journal and conference records, inspect publisher links, and export a source list. Bibliographic discovery is not a substitute for reading the original publication.</p>
+      <button class="btn ghost" data-go="research" style="width:100%">Open Research Desk ↗</button>
+    </div>
+  </div>
+
+  <div class="grid two sectionspace">
+    <div class="card">
+      <div class="cardhead"><h2>Data Studio</h2><span class="badge">Local analysis</span></div>
+      <p class="tiny muted">Import datasets and inspect them with local analysis tools. Dataset quality, timestamps, units and source provenance remain your responsibility until validated.</p>
+      <button class="btn ghost" data-go="data-studio" style="width:100%">Open Data Studio ↗</button>
+    </div>
+    <div class="card">
+      <div class="cardhead"><h2>ML Workbench</h2><span class="badge">Evaluation tools</span></div>
+      <p class="tiny muted">Run statistical and machine-learning experiments on imported data. Compare against simple baselines and retain reproducible experiment records.</p>
+      <button class="btn ghost" data-go="ml-workbench" style="width:100%">Open ML Workbench ↗</button>
+    </div>
+  </div>
+
+  <div class="grid two sectionspace">
+    <div class="card">
+      <div class="cardhead"><h2>Scientist Lab</h2><span class="badge">Local tools</span></div>
+      <p class="tiny muted">Use the local scientist workflow for structured analysis and reproducible research. It does not imply autonomous live-market trading or verified investment advice.</p>
+      <button class="btn ghost" data-go="scientist-lab" style="width:100%">Open Scientist Lab ↗</button>
+    </div>
+    <div class="card">
+      <div class="cardhead"><h2>Forecast Intelligence</h2><span class="badge amber">Evaluation only</span></div>
+      <p class="tiny muted">The forecast journal records hypotheses and scores settled outcomes against uniform and rolling-prior baselines. This is evaluation—not automatic retraining. Promotion stays disabled until the evidence thresholds pass.</p>
+      <button class="btn ghost" data-go="trading" style="width:100%">Open Forecast Intelligence ↗</button>
+    </div>
+  </div>
+
+  <div class="card sectionspace">
+    <div class="cardhead"><h2>Research workflow</h2><span class="badge">Evidence-first</span></div>
+    <div class="steps">
+      <div class="step"><span class="stepnum">1</span><div><strong>Resolve the instrument</strong><p>Confirm the exact ticker, exchange and asset type. Reference-catalogue matches are not proof of a current listing.</p></div></div>
+      <div class="step"><span class="stepnum">2</span><div><strong>Open primary sources</strong><p>Check the relevant exchange or issuer filing and verify reporting period, currency, units and consolidated versus standalone basis.</p></div></div>
+      <div class="step"><span class="stepnum">3</span><div><strong>Import permitted market history</strong><p>Use timestamped prices with corporate-action and source details before calculating returns or risk.</p></div></div>
+      <div class="step"><span class="stepnum">4</span><div><strong>Evaluate before forecasting</strong><p>Compare candidate models with baselines on time-ordered settled outcomes. Abstain when the evidence is insufficient.</p></div></div>
+    </div>
+  </div>
+
+  <div hidden aria-hidden="true">
+    <div id="overviewPeriods"></div>
+    <svg id="overviewChart" viewBox="0 0 720 230"></svg>
+    <div id="watchlist"></div>
+    <div id="overviewAgents"></div>
+    <span id="statBalance"></span>
+    <span id="statPositions"></span>
+    <span id="statForecasts"></span>
+  </div>
+</section>
 <section class="page" id="page-analysis"><div class="pagehead"><div><div class="eyebrow">Research workflow</div><h1>One-Click Analysis</h1><p class="sub">Resolve an instrument, inspect the data contract, and produce a structured report. This build uses local generated examples only.</p></div><span class="demo-pill">NO LIVE DATA</span></div>
 <div class="card" style="margin-bottom:15px"><form id="analysisForm" class="formrow"><div class="field"><label for="analysisSymbol">Ticker, company, or instrument</label><input id="analysisSymbol" value="NIFTY 50" placeholder="e.g. RELIANCE, AAPL, BTC-USD"></div><div class="field" style="max-width:180px"><label for="analysisHorizon">Forecast horizon</label><select id="analysisHorizon"><option>Intraday</option><option selected>5 trading days</option><option>1 month</option><option>3 months</option></select></div><div class="field" style="max-width:180px"><label for="analysisStyle">Analysis profile</label><select id="analysisStyle"><option>Balanced</option><option>Conservative</option><option>Growth</option><option>Technical only</option></select></div><div class="field" style="flex:0 0 auto;align-self:end"><button class="btn primary" type="submit">Run analysis ↗</button></div></form></div>
 
