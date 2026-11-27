@@ -1,7 +1,7 @@
 const MAX_CORPORATE_ACTIONS = 1_000;
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
-const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9 .:_-]{0,39}$/;
+const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9 .:_&-]{0,39}$/;
 
 function invalid(code, message) {
   const error = new Error(message);
