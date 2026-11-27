@@ -1,6 +1,6 @@
 # Indian issuer filing import v1
 
-**Status:** Implemented on the feature branch `feat/india-issuer-filing-import-v1`; not live until CI, browser checks, merge, mirror sync and manual Render deployment complete.
+**Status:** Merged to GitHub `main` by PR #88 in commit `fab26be4654df4a2d9d4fb01143080e4270657ce` and live in active Render deployment `dep-dc4qbgnhud4s73e87pm0` (2026-11-27 15:47:56 UTC), from GitLab mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7`.
 
 ## Purpose
 
@@ -40,3 +40,10 @@ A SHA-256 fingerprint identifies the imported UTF-8 file content; it does not au
 ## Verification
 
 Automated unit tests cover XBRL contexts, units, facts, periods, dimensions, currency warnings, normalized CSV, source metadata, file fingerprint, malformed data, unsafe XML, duplicate/conflicting facts and forecast ineligibility. The Stock Intelligence browser test imports a fixture XBRL instance on a narrow mobile viewport and verifies the parsed fact table, review boundary and JSON export. Full CI and browser checks are required before merge.
+
+
+## Production release
+
+The browser-local importer is included in the active production build. GitHub CI run [46027327478](https://github.com/mixmasti12-create/darkfinmo/actions/runs/46027327478) passed typecheck, the full test suite, production build and built-server smoke checks on the merged main commit. Browser acceptance run [46027327552](https://github.com/mixmasti12-create/darkfinmo/actions/runs/46027327552) passed the importer and mobile browser workflow. Production release verification run [46028583848](https://github.com/mixmasti12-create/darkfinmo/actions/runs/46028583848) then confirmed the deployed importer bundle and release identity. Render's active production build reported 428 tests passed, zero failed, followed by a successful Vite build and built-server smoke check.
+
+The importer remains a local review/export workflow only. Imported facts are unmapped and do not feed fundamentals, scenarios, forecasts, investment plans or model training.
