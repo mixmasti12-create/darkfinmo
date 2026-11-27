@@ -260,7 +260,7 @@ export function summarizeShadowForecasts(records) {
     if (!isStoredRecord(record) || record.status !== "scored") continue;
     const key = [
       record.modelVersion, record.instrument, record.exchange ?? "", record.interval,
-      record.sourceName, record.sourceReference, record.adjustmentTreatment, record.horizonBars,
+      record.sourceName, record.sourceReference, record.adjustmentTreatment, record.datasetFingerprint ?? "", record.horizonBars,
     ].join("|");
     if (!groups.has(key)) {
       groups.set(key, {
@@ -271,6 +271,7 @@ export function summarizeShadowForecasts(records) {
         sourceName: record.sourceName,
         sourceReference: record.sourceReference,
         adjustmentTreatment: record.adjustmentTreatment,
+        datasetFingerprint: record.datasetFingerprint,
         horizonBars: record.horizonBars,
         count: 0,
         brierTotal: 0,
@@ -300,6 +301,7 @@ export function summarizeShadowForecasts(records) {
       sourceName: group.sourceName,
       sourceReference: group.sourceReference,
       adjustmentTreatment: group.adjustmentTreatment,
+      datasetFingerprint: group.datasetFingerprint,
       horizonBars: group.horizonBars,
       count: group.count,
       meanBrierScore,
