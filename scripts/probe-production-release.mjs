@@ -1,0 +1,133 @@
+import assert from "node:assert/strict";
+
+const baseUrl = (process.env.DARKFINMO_PRODUCTION_URL || "https://darkfinmo-production.onrender.com").replace(/\/+$/, "");
+const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "3903baddb4a1af1337ea294b0395f13f6ad1f57b";
+const expectedAuthUrl = "https://ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
+const expectedDataApiUrl = "https://ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1";
+
+async function request(path, options = {}) {
+  return fetch(baseUrl + path, {
+    ...options,
+    headers: {
+      accept: "application/json, text/html;q=0.9, */*;q=0.8",
+      "cache-control": "no-cache, no-store",
+      pragma: "no-cache",
+      "user-agent": "DarkFinMo-Production-Release-Probe/1.0",
+      ...(options.headers || {})
+    },
+    cache: "no-store",
+    signal: AbortSignal.timeout(30_000)
+  });
+}
+
+async function json(path, options = {}) {
+  const response = await request(path, options);
+  const body = await response.text();
+  let value;
+  try {
+    value = JSON.parse(body);
+  } catch {
+    throw new Error(path + " returned non-JSON HTTP " + response.status + ".");
+  }
+  return { response, value };
+}
+
+async function asset(path) {
+  const response = await request(path, { headers: { accept: "*/*" } });
+  assert.equal(response.status, 200, "Built asset must load: " + path);
+  const body = new Uint8Array(await response.arrayBuffer());
+  assert.ok(body.byteLength > 0, "Built asset must not be empty: " + path);
+  return body;
+}
+
+const homepage = await request("/");
+assert.equal(homepage.status, 200, "Production homepage must return HTTP 200.");
+assert.match(homepage.headers.get("content-type") || "", /text\/html/i, "Homepage must be HTML.");
+const html = await homepage.text();
+assert.match(html, /id=["']page-data-studio["']/, "Data Studio must be present in the built application shell.");
+const assets = new Set();
+for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
+  const url = new URL(match[1], baseUrl);
+  if (!url.pathname.startsWith("/assets/")) continue;
+  assert.equal(url.origin, new URL(baseUrl).origin, "Built asset must be served from the same origin.");
+  assets.add(url.pathname);
+}
+assert.ok(assets.size >= 2, "Homepage must reference compiled JS and CSS assets.");
+let jsBundle = "";
+for (const path of assets) {
+  const body = await asset(path);
+  if (path.endsWith(".js")) jsBundle += new TextDecoder().decode(body);
+}
+assert.ok(jsBundle.includes(expectedAuthUrl), "Production bundle must contain its dedicated Neon Auth URL.");
+assert.ok(jsBundle.includes(expectedDataApiUrl), "Production bundle must contain its dedicated Neon Data API URL.");
+
+const health = await json("/api/health");
+assert.equal(health.response.status, 200, "Production health endpoint must return HTTP 200.");
+assert.equal(health.value.service, "darkfinmo-web");
+assert.equal(health.value.status, "ok");
+assert.equal(health.value.mode, "local_first_research");
+assert.equal(health.value.release?.branch, expectedBranch, "Render branch mismatch.");
+assert.equal(health.value.release?.commit, expectedCommit, "Render commit mismatch.");
+assert.equal(health.value.forecastEngine, "not_configured");
+assert.equal(health.value.realtimeEquities, false);
+assert.equal(health.value.liveTrading, false);
+assert.equal(health.value.capabilities?.validatedFinancialForecasts, "not_configured");
+assert.equal(health.value.capabilities?.liveBrokerExecution, "disabled");
+assert.ok(String(health.value.authentication || "").startsWith("neon_auth_configured"), "Neon Auth must be configured.");
+assert.ok(String(health.value.persistence || "").startsWith("neon_data_api_configured"), "Neon Data API must be configured.");
+assert.equal(health.value.capabilities?.historicalUsDailySummary, "disabled", "Production historical provider must remain off by default.");
+
+const instruments = await json("/api/v1/instruments?market=India");
+assert.equal(instruments.response.status, 200);
+assert.ok(Array.isArray(instruments.value.items) && instruments.value.items.length > 0);
+assert.equal(instruments.value.pricesIncluded, false);
+assert.equal(instruments.value.marketDataConnected, false);
+assert.equal(instruments.value.catalogStatus, "reference_only_unverified");
+
+const exchanges = await json("/api/v1/exchanges");
+assert.equal(exchanges.response.status, 200);
+assert.ok(Array.isArray(exchanges.value.items) && exchanges.value.items.length > 0);
+assert.equal(exchanges.value.pricesIncluded, false);
+
+const historySources = await json("/api/v1/market/history-sources");
+assert.equal(historySources.response.status, 200);
+assert.equal(historySources.value.enabled, false);
+assert.equal(historySources.value.status, "disabled_by_deployment_config");
+assert.equal(historySources.value.rawBarsReturnedToClient, false);
+
+const history = await json("/api/v1/market/history-summary?symbol=AAPL");
+assert.equal(history.response.status, 503);
+assert.equal(history.value.error, "provider_disabled");
+assert.equal(history.value.forecastGenerated, false);
+
+const cryptoQuote = await json("/api/v1/market/quote?symbol=BTC-USD");
+assert.equal(cryptoQuote.response.status, 503);
+assert.equal(cryptoQuote.value.error, "market_data_rights_unverified");
+assert.equal(cryptoQuote.value.displayEnabled, false);
+assert.equal(cryptoQuote.value.forecastGenerated, false);
+
+const equityDaily = await json("/api/v1/equities/daily?symbol=AAPL");
+assert.equal(equityDaily.response.status, 503);
+assert.ok(["api_key_required", "market_data_rights_unverified"].includes(equityDaily.value.error));
+assert.equal(equityDaily.value.forecastGenerated, false);
+
+const analysis = await json("/api/v1/analysis", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ symbol: "AAPL", horizon: "5 trading days" })
+});
+assert.equal(analysis.response.status, 503);
+assert.equal(analysis.value.error, "financial_analysis_unavailable");
+assert.equal(analysis.value.forecastGenerated, false);
+
+const forecastJournal = await json("/api/v1/forecasts");
+assert.equal(forecastJournal.response.status, 503);
+assert.ok(forecastJournal.value.error);
+
+process.stdout.write(
+  "PASS: DarkFinMo production " + expectedCommit.slice(0, 8) +
+  "; homepage and " + assets.size + " built assets returned HTTP 200; " +
+  "release identity, isolated Neon Auth/Data API bundle, instrument and exchange metadata verified; " +
+  "live data, historical provider, forecasts and broker execution remain disabled. No user data was written.\n"
+);
