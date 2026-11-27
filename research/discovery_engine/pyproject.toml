@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools==82.0.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,10 +7,10 @@ name = "darkfinmo-discovery"
 version = "0.1.0"
 description = "Isolated, reproducible symbolic discovery prototype for DarkFinMo"
 requires-python = ">=3.11"
-dependencies = ["numpy>=1.26", "sympy>=1.12", "jsonschema>=4.21"]
+dependencies = ["numpy==2.3.5", "sympy==1.14.0", "jsonschema==4.26.0"]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+test = ["pytest==9.0.2"]
 
 [project.scripts]
 darkfinmo-discovery = "darkfinmo_discovery.runner:main"
