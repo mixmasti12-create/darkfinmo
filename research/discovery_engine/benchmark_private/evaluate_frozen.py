@@ -73,7 +73,7 @@ def evaluate_1b(artifact: dict) -> dict:
     initial_count = int(policy.get("initial_queries", 8))
     min_distance = float(policy.get("minimum_separation", 0.12))
     candidate_domain = policy.get("candidate_domain", [-4.0, 4.0])
-    candidate_grid = np.linspace(float(candidate_domain[0]), float(candidate_domain[1]), 1601)
+    candidate_grid = np.linspace(float(candidate_domain[0]), float(candidate_domain[1]), 1201)
     initial_rows = artifact["observations"][:initial_count]
     initial_xs = [float(row["x"]) for row in initial_rows]
     random_xs = random_separated_inputs(
