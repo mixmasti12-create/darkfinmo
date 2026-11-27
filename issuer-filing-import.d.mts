@@ -35,6 +35,7 @@ export interface IssuerFilingFact {
   currency: string | null;
   contextId: string | null;
   period: { type: "instant" | "duration"; start: string | null; end: string };
+  entityIdentifier: string | null;
   dimensions: Array<{ dimension: string; member: string; kind: string }>;
   decimals: string | null;
   sourceFactFormat: string;
