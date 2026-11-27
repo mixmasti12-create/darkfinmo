@@ -91,7 +91,7 @@ test("cloud sync inserts missing forecasts, settles only pending rows and preser
 });
 
 test("missing migration or missing auth fails closed without deleting local forecasts", () => {
-  assert.match(store, /Apply database migration 0006 on the isolated validation database/);
+  assert.match(store, /Private forecast storage is not configured on this deployment/);
   assert.match(workspace, /catch \(caught\)[\s\S]*?Private forecast history could not be synced\. Local records have been preserved\./);
   assert.match(workspace, /setShadowForecasts\(\[\]\);/);
   assert.match(workspace, /setShadowForecasts\(result\.records\.filter/);

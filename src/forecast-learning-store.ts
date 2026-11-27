@@ -112,7 +112,7 @@ async function listCloudRows(client: NonNullable<typeof neonClient>): Promise<Cl
   if (response.error) {
     const code = "code" in response.error ? String(response.error.code ?? "") : "";
     if (["42P01", "PGRST205", "PGRST204"].includes(code)) {
-      throw new Error("Private forecast storage is not installed yet. Apply database migration 0006 on the isolated validation database, then retry.");
+      throw new Error("Private forecast storage is not configured on this deployment.");
     }
     throw new Error(messageFrom(response.error, "Private forecast history could not be loaded."));
   }
