@@ -109,7 +109,7 @@ try {
       clientWidth: document.documentElement.clientWidth,
       overlay: overlayRect && { left: overlayRect.left, right: overlayRect.right, width: overlayRect.width, top: overlayRect.top, bottom: overlayRect.bottom, height: overlayRect.height },
       drawer: drawerRect && { left: drawerRect.left, right: drawerRect.right, width: drawerRect.width, top: drawerRect.top, bottom: drawerRect.bottom, height: drawerRect.height },
-      hit: hit && { tag: hit.tagName, id: (hit as HTMLElement).id, className: (hit as HTMLElement).className },
+      hit: hit && { tag: hit.tagName, id: hit.id, className: typeof hit.className === "string" ? hit.className : "" },
       x,
       y,
     };
