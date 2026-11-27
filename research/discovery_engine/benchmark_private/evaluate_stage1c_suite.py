@@ -67,22 +67,36 @@ def _score_committee(rows: list[dict], train_x: np.ndarray, train_y: np.ndarray,
     for raw in rows:
         tree = ASTNode.from_dict(raw["ast"])
         train_prediction = evaluate(tree, train_x)
-        ood_prediction = evaluate(tree, ood_x)
-        if not np.all(np.isfinite(train_prediction)) or not np.all(np.isfinite(ood_prediction)):
-            raise ValueError("A retained Stage 1C hypothesis produced non-finite predictions")
+        if not np.all(np.isfinite(train_prediction)):
+            raise ValueError("A retained Stage 1C hypothesis produced non-finite training predictions")
         scored.append({
             "expression": raw["canonical_expr"],
             "complexity": int(raw["complexity"]),
             "train_mse": float(np.mean((train_prediction - train_y) ** 2)),
-            **_metrics(ood_prediction, actual),
+            "tree": tree,
         })
     if not scored:
         raise ValueError("The final committee is empty")
     scored.sort(key=lambda row: (row["train_mse"], row["complexity"], row["expression"]))
+    # Freeze model selection on training data before touching any OOD values.
+    selected = scored[0]
+    ood_prediction = evaluate(selected["tree"], ood_x)
+    if not np.all(np.isfinite(ood_prediction)):
+        raise ValueError("The training-selected Stage 1C model produced non-finite OOD predictions")
+    selected_model = {
+        "expression": selected["expression"],
+        "complexity": selected["complexity"],
+        "train_mse": selected["train_mse"],
+        **_metrics(ood_prediction, actual),
+    }
+    training_scores = [
+        {key: value for key, value in row.items() if key != "tree"}
+        for row in scored
+    ]
     return {
         "selection_rule": "lowest training MSE, then complexity, then canonical expression",
-        "selected_model": scored[0],
-        "committee_scores": scored,
+        "selected_model": selected_model,
+        "committee_training_scores": training_scores,
     }
 
 
@@ -309,8 +323,8 @@ def evaluate_artifact(path: Path) -> dict:
         "frozen_ood_count": int(len(ood_x)),
         "active_ood": active_model["selected_model"],
         "random_ood": random_model["selected_model"],
-        "active_committee": active_model["committee_scores"],
-        "random_committee": random_model["committee_scores"],
+        "active_committee_training_scores": active_model["committee_training_scores"],
+        "random_committee_training_scores": random_model["committee_training_scores"],
         "paired_result": outcome,
         "active_query_log": active_log,
         "random_query_log": random_query_log,
