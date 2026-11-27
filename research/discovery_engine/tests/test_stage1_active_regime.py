@@ -74,7 +74,7 @@ def test_1b_committee_is_retrieved_from_sqlite_pareto_archive(tmp_path):
     assert all(abs(row["x"]) > 2.0 for row in report["active_query_log"])
 
 
-def test_1b_cli_and_frozen_evaluator_validate_query_selection(tmp_path):
+def test_1b_cli_and_frozen_evaluator_use_matched_random_query_constraints(tmp_path):
     env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC)
     artifact = tmp_path / "1b.json"
@@ -93,9 +93,22 @@ def test_1b_cli_and_frozen_evaluator_validate_query_selection(tmp_path):
     )
     assert scored.returncode == 0, scored.stderr
     result = json.loads(evaluation.read_text())
-    assert result["query_selection_ablation"]["active_to_random_disagreement_ratio"] > 1.5
+    ablation = result["query_selection_ablation"]
+    assert ablation["random_query_count"] == ablation["active_query_count"] == 15
+    assert ablation["active_to_random_disagreement_ratio"] > 1.0
     assert result["best_discovery_hypothesis"]["expression"] == "sin(x)"
     assert result["best_discovery_hypothesis"]["mse"] == 0.0
+
+    artifact_report = json.loads(artifact.read_text())
+    initial_xs = [row["x"] for row in artifact_report["observations"][:8]]
+    random_xs = ablation["random_query_inputs"]
+    assert len(random_xs) == 15
+    selected = list(initial_xs)
+    for x in random_xs:
+        assert all(abs(x - prior) >= 0.12 for prior in selected)
+        selected.append(x)
+    assert ablation["random_design_constraints"]["same_initial_observations_excluded"] is True
+    assert ablation["random_design_constraints"]["same_minimum_separation"] == 0.12
 
 
 def test_1c_boundary_is_stable_across_four_seeds_at_sigma_005():
