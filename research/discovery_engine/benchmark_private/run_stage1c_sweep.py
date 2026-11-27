@@ -212,7 +212,13 @@ def main() -> None:
     parser.add_argument("--timeout-seconds", type=int, default=300)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument(
+        "--verify-only", action="store_true",
+        help="verify a resumable manifest/checkpoint without running another benchmark slice",
+    )
     args = parser.parse_args()
+    if args.verify_only and not args.resume:
+        parser.error("--verify-only requires --resume")
     if args.chunk_size < 1 or args.timeout_seconds < 1:
         parser.error("chunk-size and timeout-seconds must be positive")
 
@@ -242,16 +248,21 @@ def main() -> None:
             parser.error("Cannot resume: Stage 1C manifest is missing")
         existing = json.loads(manifest_path.read_text(encoding="utf-8"))
         if existing.get("config") != config:
-            parser.error("Saved Stage 1C manifest does not match the registered protocol")
+            parser.error("Saved Stage 1C manifest does not match the registered protocol/execution sources")
+        validation_hash_at_start = existing.get("validation_source_sha256", {})
     else:
         if manifest_path.exists() or checkpoint_path.exists():
             parser.error("Sweep output already exists; use --resume")
+        validation_hash_at_start = validation_source_hashes()
         atomic_write_json(manifest_path, {
             "schema_version": "1.0.0",
             "protocol_id": PROTOCOL_ID,
             "config": config,
+            "validation_source_sha256": validation_hash_at_start,
         })
 
+    validation_hash_current = validation_source_hashes()
+    validation_sources_changed = validation_hash_at_start != validation_hash_current
     records = read_checkpoint(checkpoint_path)
     verified, integrity_failures = _verified_rows(records, output_dir)
     initial_cases = build_cases(INITIAL_SEEDS)
