@@ -1,4 +1,7 @@
-const endpoint = "https://getmarkethistory.com/api/v1/bars/stocks/us/AAPL/1d?format=json";
+const nowMs = Date.now();
+const endDate = new Date(nowMs).toISOString().slice(0, 10);
+const startDate = new Date(nowMs - 730 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const endpoint = "https://getmarkethistory.com/api/v1/bars/stocks/us/AAPL/1d?start=" + startDate + "&end=" + endDate;
 const maximumAgeDays = 7;
 const maximumBytes = 500_000;
 
@@ -38,7 +41,7 @@ try {
   const body = await response.text();
   if (Buffer.byteLength(body, "utf8") > maximumBytes) throw new Error("sample exceeded the safe response-size bound");
   const rows = parseRows(body);
-  if (rows.length < 2 || rows.length > 100) throw new Error("sample row count was outside the documented 2–100 range");
+  if (rows.length < 2 || rows.length > 600) throw new Error("sample row count was outside the safe 2–600 range");
 
   const bars = rows.map((row) => {
     if (!row || typeof row !== "object") throw new Error("sample contained a malformed bar");
@@ -72,7 +75,7 @@ try {
   const unique = bars.filter((bar, index) => index === 0 || bars[index - 1].timestamp !== bar.timestamp);
   if (unique.length !== bars.length) throw new Error("sample contained duplicate daily bar timestamps");
   if (unique.length < 2) throw new Error("sample did not contain two distinct daily observations");
-  const now = Date.now();
+  const now = nowMs;
   const newest = unique.at(-1).timestamp;
   const ageHours = (now - newest) / 3_600_000;
   if (ageHours < 0) {
@@ -83,7 +86,7 @@ try {
   }
 
   process.stdout.write(
-    "PASS: GetMarketHistory keyless stocks/us daily endpoint; " +
+    "PASS: GetMarketHistory keyless two-year stocks/us daily endpoint; " +
     unique.length + " observations; newest bar age " + ageHours.toFixed(1) +
     " hours; actual publication age reported; no fixed delay assumed; no raw prices printed.\n"
   );
