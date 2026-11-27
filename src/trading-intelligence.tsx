@@ -806,10 +806,6 @@ export function TradingIntelligence() {
     try {
       const parsed = JSON.parse(trialMatrixJson);
       const matrix = validateStrategyTrialLedger(parsed);
-      const currentManifest = decisionReport?.datasetManifest;
-      if (currentManifest?.contentHash && matrix.datasetHash !== currentManifest.contentHash.toLowerCase()) {
-        throw new Error("Trial matrix dataset SHA-256 does not match the currently calculated research report.");
-      }
       setValidatedTrialMatrix(matrix);
       setDeclaredTrialCount(String(matrix.trialCount));
       setTrialMatrixStatus(
