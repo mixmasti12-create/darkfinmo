@@ -33,22 +33,22 @@ EXPAND_WHEN_CI_INCLUDES_ZERO: Final = True
 TARGETS: Final = {
     "OG-HARMONIC-MIXTURE": {
         "family": "harmonic-mixture",
-        "formula": "sin(x) + 0.25*sin(3*x)",
+        "formula": "sin(x) + 0.25*sin(3*x) + 0.03*tanh(2.5*x)",
         "description": "Two harmonics with a fixed 1:3 frequency ratio",
     },
     "OG-MODULATED-TRIG": {
         "family": "amplitude-modulation",
-        "formula": "(1 + 0.20*x)*sin(1.40*x)",
+        "formula": "(1 + 0.20*tanh(0.7*x))*sin(1.40*x)",
         "description": "Linear amplitude modulation of a non-unit-frequency sine",
     },
     "OG-PRODUCT-OSCILLATION": {
         "family": "product-oscillation",
-        "formula": "sin(x)*cos(1.70*x)",
+        "formula": "sin(x)*atan(1.70*x) + 0.10*cos(0.30*x)",
         "description": "Product of two oscillatory components at different frequencies",
     },
     "OG-POLY-TRIG-MIXTURE": {
         "family": "polynomial-trigonometric-mixture",
-        "formula": "0.15*x**2 + sin(1.30*x)",
+        "formula": "0.15*x**2 + sin(1.30*x) + 0.04*tanh(2*x)",
         "description": "Quadratic trend plus a non-unit-frequency sinusoid",
     },
 }
@@ -66,13 +66,13 @@ def target_value(target_id: str, x: float) -> float:
     """Evaluate a registered synthetic target; no eval/exec or dynamic code."""
     x = float(x)
     if target_id == "OG-HARMONIC-MIXTURE":
-        return math.sin(x) + 0.25 * math.sin(3.0 * x)
+        return math.sin(x) + 0.25 * math.sin(3.0 * x) + 0.03 * math.tanh(2.5 * x)
     if target_id == "OG-MODULATED-TRIG":
-        return (1.0 + 0.20 * x) * math.sin(1.40 * x)
+        return (1.0 + 0.20 * math.tanh(0.7 * x)) * math.sin(1.40 * x)
     if target_id == "OG-PRODUCT-OSCILLATION":
-        return math.sin(x) * math.cos(1.70 * x)
+        return math.sin(x) * math.atan(1.70 * x) + 0.10 * math.cos(0.30 * x)
     if target_id == "OG-POLY-TRIG-MIXTURE":
-        return 0.15 * x * x + math.sin(1.30 * x)
+        return 0.15 * x * x + math.sin(1.30 * x) + 0.04 * math.tanh(2.0 * x)
     raise KeyError(f"Unregistered Stage 1C target: {target_id}")
 
 
