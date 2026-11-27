@@ -10,7 +10,7 @@ import numpy as np
 
 from oracle_sim import truth
 from darkfinmo_discovery.active import committee_disagreement
-from darkfinmo_discovery.ast_ops import ASTNode, evaluate, fit_constants, random_tree
+from darkfinmo_discovery.ast_ops import ASTNode, canonical, evaluate, fit_constants, random_tree
 from darkfinmo_discovery.regime import predict_regime
 from darkfinmo_discovery.runner import _refit_stage1b_archive, _stage1b_candidates
 
@@ -92,7 +92,7 @@ def evaluate_1b(artifact: dict) -> dict:
     ]
     train_x = np.asarray([row[0] for row in random_observations], dtype=float)
     train_y = np.asarray([row[1] for row in random_observations], dtype=float)
-    _, random_committee, _, _ = _refit_stage1b_archive(
+    _, random_committee, _, _, _ = _refit_stage1b_archive(
         candidates, train_x, train_y, fit_rounds=8,
     )
 
@@ -108,18 +108,9 @@ def evaluate_1b(artifact: dict) -> dict:
         ))
         train_x = np.asarray([row[0] for row in random_observations], dtype=float)
         train_y = np.asarray([row[1] for row in random_observations], dtype=float)
-        random_front, random_committee, _, _ = _refit_stage1b_archive(
+        random_front, random_committee, _, _, random_tolerance = _refit_stage1b_archive(
             candidates, train_x, train_y, fit_rounds=3,
         )
-        selected_random = sorted(
-            (
-                row for row in random_front
-                if row["canonical_expr"] in {str(tree) for tree in random_committee}
-            ),
-            key=lambda row: (row["train_mse"], row["complexity"]),
-        )
-        # Canonical AST expressions, rather than dataclass reprs, identify selected members.
-        from darkfinmo_discovery.ast_ops import canonical
         selected_canonical = {canonical(tree) for tree in random_committee}
         selected_random = sorted(
             (row for row in random_front if row["canonical_expr"] in selected_canonical),
@@ -128,10 +119,10 @@ def evaluate_1b(artifact: dict) -> dict:
         random_refit_history.append({
             "observation_count": len(random_observations),
             "selected_committee_size": len(random_committee),
+            "selection_loss_tolerance": random_tolerance,
             "best_training_mse": selected_random[0]["train_mse"] if selected_random else None,
         })
 
-    from darkfinmo_discovery.ast_ops import canonical
     random_canonical = {canonical(tree) for tree in random_committee}
     random_final_rows = [
         row for row in random_front if row["canonical_expr"] in random_canonical
