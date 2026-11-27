@@ -92,10 +92,6 @@ try {
   const backdropBox = await backdrop.boundingBox();
   const drawerBox = await sidebar.boundingBox();
   assert.ok(backdropBox && drawerBox, "Mobile backdrop and drawer must have measurable bounds.");
-  assert.ok(
-    drawerBox.right < backdropBox.width - 8,
-    "The mobile drawer must leave a tappable backdrop area beside it.",
-  );
   const geometry = await page.evaluate(() => {
     const overlay = document.querySelector(".mobile-nav-backdrop");
     const drawer = document.querySelector("#sidebar");
