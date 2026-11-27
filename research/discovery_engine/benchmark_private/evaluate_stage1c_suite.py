@@ -4,6 +4,7 @@ import argparse
 import json
 import math
 import random
+import time
 from pathlib import Path
 import sys
 
@@ -213,6 +214,7 @@ def summarize_track(rows: list[dict]) -> dict:
 
 
 def evaluate_artifact(path: Path) -> dict:
+    evaluation_started = time.perf_counter()
     artifact = json.loads(path.read_text(encoding="utf-8"))
     meta = artifact.get("benchmark", {})
     target_id = meta.get("target_id")
@@ -345,6 +347,7 @@ def evaluate_artifact(path: Path) -> dict:
     candidate_count = int(meta.get("candidate_pool_size", CANDIDATE_POOL_SIZE))
     if candidate_count != CANDIDATE_POOL_SIZE:
         raise ValueError("Candidate pool size differs from the pre-registered value")
+    random_replay_started = time.perf_counter()
     candidates = _stage1b_candidates(seed, candidate_count)
     random_observations = [
         (float(row["x"]), float(row["y"]), int(row["query_index"]))
@@ -406,6 +409,7 @@ def evaluate_artifact(path: Path) -> dict:
     random_train_x = np.asarray([row[0] for row in random_observations], dtype=float)
     random_train_y = np.asarray([row[1] for row in random_observations], dtype=float)
     random_model = _score_committee(random_rows, random_train_x, random_train_y, ood_x, actual)
+    random_replay_seconds = time.perf_counter() - random_replay_started
 
     if len(active_score_evaluations) != len(random_score_evaluations):
         raise ValueError("Active/control acquisition scoring did not run for the same query count")
@@ -437,6 +441,12 @@ def evaluate_artifact(path: Path) -> dict:
         "active_committee_training_scores": active_model["committee_training_scores"],
         "random_committee_training_scores": random_model["committee_training_scores"],
         "paired_result": outcome,
+        "runtime_metrics": {
+            "active_solver_wall_clock_seconds": float(artifact["run"]["wall_clock_seconds"]),
+            "random_control_replay_wall_clock_seconds": float(random_replay_seconds),
+            "evaluator_total_wall_clock_seconds": float(time.perf_counter() - evaluation_started),
+            "timing_note": "Active solver timing is recorded by the blinded runner; random replay timing is evaluator-side and excludes re-querying the eight shared initial observations.",
+        },
         "active_query_log": active_log,
         "random_query_log": random_query_log,
         "random_refit_history": random_refit_history,
