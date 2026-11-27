@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +9,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from jsonschema import validate as validate_json_schema
+
+from darkfinmo_discovery.contracts import validate_run_report
 from darkfinmo_discovery.runner import (
     JsonLineSimulator,
     _git_commit,
@@ -67,6 +69,9 @@ def run_target(target_id: str, seed: int, noise: float, output: Path, budget: in
     report["run"]["engine_task"] = "1B-closed-loop-refit"
     report["run"]["task"] = target_id
     report["run"]["noise_sigma"] = noise
+    validate_run_report(report)
+    schema = json.loads((root / "artifact.schema.json").read_text(encoding="utf-8"))
+    validate_json_schema(instance=report, schema=schema)
     report["benchmark"] = {
         "protocol_id": PROTOCOL_ID,
         "target_id": target_id,
