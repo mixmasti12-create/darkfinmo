@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://darkfinmo.invalid/schemas/discovery-run-1.0.0.json",
+  "title": "DarkFinMo Discovery Run Artifact",
+  "type": "object",
+  "required": ["schema_version", "engine", "engine_version", "run", "observations", "pareto_hypotheses", "falsification_log", "limitations"],
+  "properties": {
+    "schema_version": {"const": "1.0.0"},
+    "engine": {"const": "darkfinmo-discovery"},
+    "engine_version": {"type": "string"},
+    "run": {
+      "type": "object",
+      "required": ["seed", "query_budget", "queries_used", "wall_clock_seconds", "python_version", "git_commit"],
+      "properties": {
+        "seed": {"type": "integer"},
+        "query_budget": {"type": "integer", "minimum": 1},
+        "queries_used": {"type": "integer", "minimum": 0},
+        "wall_clock_seconds": {"type": "number", "minimum": 0},
+        "python_version": {"type": "string"},
+        "git_commit": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "observations": {"type": "array", "items": {"type": "object", "required": ["x", "y", "query_index"], "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "query_index": {"type": "integer"}}, "additionalProperties": false}},
+    "pareto_hypotheses": {"type": "array", "items": {"type": "object", "required": ["hypothesis_id", "canonical_expr", "ast", "complexity", "train_mse", "epistemic_uncertainty", "validity_domain"], "properties": {"hypothesis_id": {"type": "string"}, "canonical_expr": {"type": "string"}, "complexity": {"type": "integer"}, "train_mse": {"type": "number"}, "epistemic_uncertainty": {"type": ["number", "null"]}, "ast": {"type": "object"}, "validity_domain": {"type": "object"}}, "additionalProperties": true}},
+    "falsification_log": {"type": "array"},
+    "limitations": {"type": "array", "items": {"type": "string"}}
+  },
+  "additionalProperties": true
+}
