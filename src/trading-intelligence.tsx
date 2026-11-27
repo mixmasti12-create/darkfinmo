@@ -33,6 +33,7 @@ import {
 } from "./trading-store";
 import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from "./workspace-store";
 import { buildMultiHorizonDecision } from "./multi-horizon-decision.js";
+import { syncShadowForecastLedger, shadowForecastRecordKey } from "./forecast-learning-store";
 import { validateStrategyTrialLedgerSet } from "./strategy-trial-ledger.mjs";
 import {
   createShadowForecastRecords,
@@ -197,6 +198,10 @@ export function TradingIntelligence() {
   const [decisionReport, setDecisionReport] =
     useState<ReturnType<typeof buildMultiHorizonDecision> | null>(null);
   const [shadowForecasts, setShadowForecasts] = useState<ShadowForecastRecord[]>(loadShadowForecastLedger);
+  const [cloudShadowForecasts, setCloudShadowForecasts] = useState<ShadowForecastRecord[]>([]);
+  const [cloudRecordCount, setCloudRecordCount] = useState<number | null>(null);
+  const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState("Forecasts stay in this browser until you explicitly sync them to your signed-in account.");
   const [shadowForecastStatus, setShadowForecastStatus] = useState("No prospective shadow forecasts have been recorded in this browser yet.");
   const [trialInventoryComplete, setTrialInventoryComplete] = useState(false);
   const [trialMatrixJson, setTrialMatrixJson] = useState("");
@@ -219,9 +224,16 @@ export function TradingIntelligence() {
   );
   const lastBar = selectedBars.length ? selectedBars[selectedBars.length - 1] : null;
   const scanResult = useMemo(() => data ? scanMarket(data.bars) : null, [data]);
-  const forecastScorecards = useMemo(() => summarizeShadowForecasts(shadowForecasts), [shadowForecasts]);
-  const pendingShadowForecastCount = shadowForecasts.filter((record) => record.status === "pending").length;
-  const scoredShadowForecastCount = shadowForecasts.filter((record) => record.status === "scored").length;
+  const visibleShadowForecasts = useMemo(() => {
+    const cloudKeys = new Set(cloudShadowForecasts.map(shadowForecastRecordKey));
+    return [
+      ...cloudShadowForecasts,
+      ...shadowForecasts.filter((record) => !cloudKeys.has(shadowForecastRecordKey(record))),
+    ].slice(-5000);
+  }, [cloudShadowForecasts, shadowForecasts]);
+  const forecastScorecards = useMemo(() => summarizeShadowForecasts(visibleShadowForecasts), [visibleShadowForecasts]);
+  const pendingShadowForecastCount = visibleShadowForecasts.filter((record) => record.status === "pending").length;
+  const scoredShadowForecastCount = visibleShadowForecasts.filter((record) => record.status === "scored").length;
   const entryEvaluation: EntryEvaluation | null = useMemo(() => {
     if (!selectedBars.length) return null;
     try {
@@ -276,6 +288,16 @@ export function TradingIntelligence() {
       return null;
     }
   }, [entry, stop, startingCapital, maxLoss, maxPositionPct, feeBps, slippageBps, quantityStep]);
+
+  useEffect(() => {
+    const onSignedOut = () => {
+      setCloudShadowForecasts([]);
+      setCloudRecordCount(null);
+      setCloudSyncStatus("Signed out. Private cloud forecasts are hidden; browser-local forecasts remain on this device.");
+    };
+    document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
+    return () => document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+  }, []);
 
   useEffect(() => {
     try {
@@ -662,7 +684,7 @@ export function TradingIntelligence() {
         recordedAt: new Date().toISOString(),
         idPrefix,
       });
-      const existingKeys = new Set(shadowForecasts.map((record) =>
+      const existingKeys = new Set(visibleShadowForecasts.map((record) =>
         [record.instrument, record.exchange ?? "", record.modelVersion, record.asOf, record.horizonBars, record.interval, record.sourceName, record.sourceReference, record.adjustmentTreatment, record.datasetFingerprint ?? ""].join("|"),
       ));
       const additions = candidates.filter((record) => !existingKeys.has(
@@ -698,7 +720,7 @@ export function TradingIntelligence() {
       ? summarizeCorporateActionTreatment(instrumentAdjustmentEvents)
       : adjustmentTreatment;
     try {
-      const result = reconcileShadowForecasts(shadowForecasts, selectedBars, {
+      const result = reconcileShadowForecasts(visibleShadowForecasts, selectedBars, {
         instrument: activeSymbol,
         exchange: activeExchange,
         interval: barInterval.trim(),
@@ -706,7 +728,9 @@ export function TradingIntelligence() {
         sourceReference,
         adjustmentTreatment: effectiveAdjustmentTreatment,
       });
-      setShadowForecasts(result.records);
+      const currentCloudKeys = new Set(cloudShadowForecasts.map(shadowForecastRecordKey));
+      setCloudShadowForecasts(result.records.filter((record) => currentCloudKeys.has(shadowForecastRecordKey(record))));
+      setShadowForecasts(result.records.filter((record) => !currentCloudKeys.has(shadowForecastRecordKey(record))));
       setShadowForecastStatus(result.newlyScored
         ? "Scored " + result.newlyScored + " matured forecast(s) against later imported candles. Their source remains user-supplied and unverified."
         : result.blocked.length
@@ -717,6 +741,29 @@ export function TradingIntelligence() {
     }
   }
 
+  async function syncPrivateForecastHistory() {
+    if (cloudSyncBusy) return;
+    setCloudSyncBusy(true);
+    setCloudSyncStatus("Checking your signed-in account and syncing the forecast journal…");
+    try {
+      const result = await syncShadowForecastLedger(visibleShadowForecasts);
+      setCloudShadowForecasts(result.records);
+      setShadowForecasts([]);
+      setCloudRecordCount(result.cloudRecords);
+      setCloudSyncStatus(
+        "Private sync complete: " + result.cloudRecords + " account-owned forecast(s), " +
+        result.uploaded + " newly uploaded and " + result.settled +
+        " newly settled. Cloud outcomes take priority and cannot be overwritten."
+      );
+    } catch (caught) {
+      setCloudSyncStatus(caught instanceof Error
+        ? caught.message
+        : "Private forecast history could not be synced. Local records have been preserved.");
+    } finally {
+      setCloudSyncBusy(false);
+    }
+  }
+
   function exportShadowForecastLedger() {
     downloadJson("darkfinmo-shadow-forecast-ledger.json", {
       format: "darkfinmo-shadow-forecast-ledger",
@@ -724,7 +771,7 @@ export function TradingIntelligence() {
       exportedAt: new Date().toISOString(),
       storage: "browser-local",
       sourceVerified: false,
-      records: shadowForecasts,
+      records: visibleShadowForecasts,
       note: "Prospective evaluation journal only. Exported outcomes are based on the user's imported OHLCV source and are not independently verified.",
     });
   }
@@ -1332,14 +1379,16 @@ export function TradingIntelligence() {
             <Metric label="Pending forecasts" value={number(pendingShadowForecastCount, 0)} detail="Waiting for their target horizons"/>
             <Metric label="Scored forecasts" value={number(scoredShadowForecastCount, 0)} detail="Later candles matched and evaluated"/>
             <Metric label="Model / horizon scorecards" value={number(forecastScorecards.length, 0)} detail="Kept separate by instrument and horizon"/>
-            <Metric label="Storage" value="This browser" detail="Not synced to cloud accounts"/>
+            <Metric label="Storage" value={cloudRecordCount === null ? "This browser" : "Private account"} detail={cloudRecordCount === null ? "Local journal not yet synced" : cloudRecordCount + " account-owned records"}/>
           </div>
           <div className="ti-actions">
             <button className="btn primary" type="button" onClick={recordCurrentShadowForecasts} disabled={!decisionReport || !lastBar}>Record current research probabilities</button>
             <button className="btn" type="button" onClick={reconcileRecordedForecasts} disabled={!selectedBars.length || pendingShadowForecastCount === 0}>Reconcile against imported candles</button>
-            <button className="btn" type="button" onClick={exportShadowForecastLedger} disabled={!shadowForecasts.length}>Export forecast history</button>
+            <button className="btn" type="button" onClick={() => void syncPrivateForecastHistory()} disabled={cloudSyncBusy}>{cloudSyncBusy ? "Syncing private history…" : "Sync private account"}</button>
+            <button className="btn" type="button" onClick={exportShadowForecastLedger} disabled={!visibleShadowForecasts.length}>Export forecast history</button>
           </div>
           <p className="ti-helper" role="status" aria-live="polite">{shadowForecastStatus}</p>
+          <p className="ti-helper" role="status" aria-live="polite">{cloudSyncStatus}</p>
           {forecastScorecards.length ? (
             <div className="ti-table-wrap">
               <table className="ti-table">
@@ -1369,14 +1418,14 @@ export function TradingIntelligence() {
               <table className="ti-table">
                 <thead><tr><th>Pending forecast</th><th>Model</th><th>As of</th><th>Reference close</th><th>Horizon</th><th>Research gate</th></tr></thead>
                 <tbody>
-                  {shadowForecasts.filter((record) => record.status === "pending").slice(-20).reverse().map((record) => (
+                  {visibleShadowForecasts.filter((record) => record.status === "pending").slice(-20).reverse().map((record) => (
                     <tr key={record.id}><td>{record.instrument}{record.exchange ? " · " + record.exchange : ""}</td><td>{record.modelVersion}</td><td>{dateLabel(record.asOf)}</td><td>{number(record.asOfClose, 4)}</td><td>{record.horizonBars} bars</td><td>{record.researchEligibilityStatus}</td></tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : null}
-          <div className="ti-disclosure"><strong>Learning boundary:</strong> this journal measures prospective model performance; it does not itself train or change model weights. Forecasts and outcomes are stored only in this browser. Every imported source remains unverified. Scores are diagnostics, not evidence of profitability or permission to promote a model. Model changes still require fresh chronological validation, holdout testing and the existing 20-per-class evidence floor.</div>
+          <div className="ti-disclosure"><strong>Learning boundary:</strong> this journal measures prospective model performance; it does not itself train or change model weights. Unsynced forecasts and outcomes stay in this browser. Explicit private sync stores forecast records and score outcomes in your signed-in account using owner-scoped database policies. Every imported source remains unverified. Scores are diagnostics, not evidence of profitability or permission to promote a model. Model changes still require fresh chronological validation, holdout testing and the existing 20-per-class evidence floor.</div>
         </div>
       ) : null}
 
