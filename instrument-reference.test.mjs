@@ -26,6 +26,7 @@ test("NSE securities CSV imports symbol, name, series, ISIN, lot and tick as unv
   assert.equal(result.records[0].series, "EQ");
   assert.equal(result.records[0].roundLotSize, 1);
   assert.equal(result.records[0].tickSize, 0.05);
+  assert.equal(result.records[0].exchangeIdentityStatus, "user_selected_exchange_unverified");
   assert.equal(result.sourceVerified, false);
   assert.equal(result.rightsStatus, "user_supplied_rights_unverified");
   assert.equal(result.records[0].mappingStatus, "user_supplied_reference_unverified");
@@ -46,6 +47,7 @@ test("BSE Scrip Master maps Instrument Code to symbol and preserves numeric Scri
   assert.equal(result.records[0].assetClass, "equity");
   assert.equal(result.records[0].roundLotSize, 1);
   assert.equal(result.records[0].tickSize, 0.05);
+  assert.equal(result.records[0].exchangeIdentityStatus, "user_selected_exchange_unverified");
 });
 
 test("Nasdaq pipe-delimited directory excludes and captures the File Creation Time footer", async () => {
@@ -77,6 +79,8 @@ test("other-listed symbol directory is filtered to the selected NYSE or NYSE Arc
   const arca = await parseInstrumentReferenceFile(text, { exchange: "NYSE_ARCA", crypto: webcrypto });
   assert.deepEqual(nyse.records.map((item) => item.symbol), ["IBM"]);
   assert.deepEqual(arca.records.map((item) => item.symbol), ["SPY"]);
+  assert.equal(nyse.records[0].exchangeIdentityStatus, "file_exchange_code_matched");
+  assert.equal(arca.records[0].exchangeIdentityStatus, "file_exchange_code_matched");
   assert.equal(nyse.ignoredOtherExchangeRows, 2);
   assert.equal(arca.ignoredOtherExchangeRows, 2);
 });
