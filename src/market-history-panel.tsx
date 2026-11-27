@@ -525,7 +525,7 @@ export function MarketHistoryPanel() {
                 symbol: report.resolution.instrument.symbol,
                 name: report.resolution.instrument.name,
                 exchangeId: report.resolution.instrument.exchangeId as "nse-equity" | "bse-equity",
-                exchange: report.resolution.instrument.exchange,
+                exchange: report.resolution.instrument.exchange ?? report.officialFilings.exchange,
                 currency: report.resolution.instrument.currency ?? null,
               }}
             />
