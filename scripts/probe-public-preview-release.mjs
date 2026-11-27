@@ -97,12 +97,50 @@ assert.equal(equityDaily.value.forecastGenerated, false);
 
 const historySources = await json("/api/v1/market/history-sources");
 assert.equal(historySources.response.status, 200, "Historical source registry must return HTTP 200.");
-assert.equal(historySources.value.enabled, false, "Historical preview provider must remain deployment-disabled.");
-const historySummary = await json("/api/v1/market/history-summary?symbol=AAPL");
-assert.equal(historySummary.response.status, 503, "Historical summary route must abstain while its feature flag is off.");
-assert.equal(historySummary.value.error, "provider_disabled");
-assert.equal(historySummary.value.forecastGenerated, false);
-assert.equal(historySummary.value.rawBarsReturnedToClient, false);
+assert.equal(historySources.value.provider, "GetMarketHistory");
+assert.equal(historySources.value.enabled, true, "Preview history-summary flag is enabled and must be tested against the live provider.");
+assert.ok(["enabled_historical_daily_summary", "enabled_pending_live_provider_probe"].includes(historySources.value.status));
+assert.equal(historySources.value.dataset, "stocks/us");
+assert.equal(historySources.value.providerAddressLimitSeconds, 30);
+assert.equal(historySources.value.localRequestLimitPerHour, 30);
+assert.equal(historySources.value.singleInstanceRateLimiter, true);
+assert.equal(historySources.value.rawBarsReturnedToClient, false);
+assert.equal(historySources.value.rawRedistributionAllowed, false);
+assert.equal(historySources.value.derivedWorksPermitted, true);
+assert.equal(historySources.value.forecastGenerated, false);
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+let historySummary = await json("/api/v1/market/history-summary?symbol=AAPL");
+if (historySummary.response.status === 429 && historySummary.value.error === "local_request_interval") {
+  process.stdout.write("Waiting for the preview's documented 30-second provider cooldown before one retry.\\n");
+  await sleep(31_000);
+  historySummary = await json("/api/v1/market/history-summary?symbol=AAPL");
+}
+assert.equal(historySummary.response.status, 200, "AAPL derived history summary must be available; received HTTP " + historySummary.response.status + " (" + String(historySummary.value.error || "unknown") + ").");
+const history = historySummary.value;
+assert.equal(history.provider, "GetMarketHistory");
+assert.equal(history.symbol, "AAPL");
+assert.equal(history.dataset, "stocks/us");
+assert.equal(history.dataMode, "historical_daily_derived_summary");
+assert.equal(history.interval, "1d");
+assert.equal(history.status, "available");
+assert.equal(history.rawSeriesIncluded, false);
+assert.equal(history.rawBarsReturnedToClient, false);
+assert.equal(history.forecastGenerated, false);
+assert.equal(history.decision, "abstain");
+assert.equal(history.provenance?.source?.rightsStatus, "terms_permitted_derived_outputs");
+assert.equal(history.provenance?.quality?.sourceVerified, false);
+for (const field of ["bars", "observations", "ohlcv", "close", "lastClose", "volume"]) {
+  assert.equal(Object.hasOwn(history, field), false, "Raw historical data must not be returned: " + field);
+}
+for (const key of ["windowReturnPct", "dailyReturnStdDevPct", "maxDrawdownPct", "windowRangePct"]) {
+  assert.ok(Number.isFinite(history.metrics?.[key]), "Derived metric missing: " + key);
+}
+const latestBarAgeHours = Number(history.sample?.latestBarAgeHours);
+assert.ok(Number.isFinite(latestBarAgeHours) && latestBarAgeHours >= 0 && latestBarAgeHours <= 168, "Latest daily bar must be within the seven-day freshness limit.");
+assert.ok(Number.isFinite(Date.parse(history.provenance?.timestamps?.sourceTime)), "Source-bar timestamp missing.");
+assert.ok(Number.isFinite(Date.parse(history.retrievedAt)), "Provider retrieval timestamp missing.");
+assert.ok(Date.parse(history.provenance.timestamps.sourceTime) <= Date.parse(history.retrievedAt), "Source timestamp cannot be later than retrieval time.");
 
 const analysis = await json("/api/v1/analysis", {
   method: "POST",
