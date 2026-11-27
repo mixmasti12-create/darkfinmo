@@ -180,7 +180,7 @@ def _refit_stage1b_archive(
     *,
     archive_path: str | Path = ":memory:",
     fit_rounds: int = 3,
- ) -> tuple[list[dict], list[ASTNode], list[dict], int, float]:
+) -> tuple[list[dict], list[ASTNode], list[dict], int, float]:
     """Refit the fixed candidate pool on every observation and select a fresh committee."""
     persistent = str(archive_path) != ":memory:"
     if persistent:
