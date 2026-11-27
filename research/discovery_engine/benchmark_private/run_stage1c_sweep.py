@@ -18,7 +18,7 @@ from run_sweep import (
     sha256_file,
     verified_completed_keys,
 )
-from stage1c_registry import (
+from stage1c_config import (
     EXPANSION_SEEDS,
     INITIAL_SEEDS,
     NOISE_TRACKS,
