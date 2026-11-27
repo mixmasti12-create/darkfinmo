@@ -4,6 +4,10 @@ const DEFAULT_USER_AGENT = "DarkFinMo/1.0 (contact: https://github.com/mixmasti1
 const ALLOWED_ANNUAL_FORMS = new Set(["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]);
 const MAX_ANNUAL_PERIODS = 5;
 const DEFAULT_REQUEST_INTERVAL_MS = 250;
+const LEGAL_NAME_STOP_WORDS = new Set([
+  "inc", "incorporated", "corp", "corporation", "company", "co", "limited", "ltd",
+  "plc", "holdings", "holding", "class", "cl", "ordinary", "the",
+]);
 
 const METRIC_CONCEPTS = Object.freeze({
   revenue: {
@@ -56,10 +60,7 @@ function normalizedCompanyTokens(value) {
     .replace(/[^a-z0-9]+/g, " ")
     .trim()
     .split(/\s+/)
-    .filter((token) => token && !new Set([
-      "inc", "incorporated", "corp", "corporation", "company", "co", "limited", "ltd",
-      "plc", "holdings", "holding", "class", "cl", "ordinary", "the",
-    ]).has(token));
+    .filter((token) => token && !LEGAL_NAME_STOP_WORDS.has(token));
 }
 
 function namesCompatible(left, right) {
@@ -343,13 +344,14 @@ export function createSecCompanyFactsService(options = {}) {
   async function getCompanyFacts(cik) {
     const cacheKey = String(cik);
     const cached = factsCache.get(cacheKey);
-    if (cached && cached.expiresAt > now()) return cached.value;
+    if (cached && cached.expiresAt > now()) return cached.result;
     const factsUrl = SEC_COMPANY_FACTS_URL + "/CIK" + cacheKey.padStart(10, "0") + ".json";
     const value = await fetchJson(factsUrl);
+    const result = { value, factsUrl };
     factsCache.delete(cacheKey);
-    factsCache.set(cacheKey, { value, expiresAt: now() + factsCacheTtlMs });
+    factsCache.set(cacheKey, { result, expiresAt: now() + factsCacheTtlMs });
     while (factsCache.size > 128) factsCache.delete(factsCache.keys().next().value);
-    return { value, factsUrl };
+    return result;
   }
 
   async function getCompanyFundamentals(instrument = {}) {
