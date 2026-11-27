@@ -96,8 +96,13 @@ try {
     drawerBox.right < backdropBox.width - 8,
     "The mobile drawer must leave a tappable backdrop area beside it.",
   );
+  const backdropTapX = Math.min(
+    backdropBox.width - 4,
+    Math.ceil(drawerBox.right + 4),
+  );
+  assert.ok(backdropTapX > drawerBox.right, "Backdrop tap must land outside the open drawer.");
   await backdrop.click({
-    position: { x: backdropBox.width - 8, y: Math.floor(backdropBox.height / 2) },
+    position: { x: backdropTapX, y: Math.floor(backdropBox.height / 2) },
   });
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "menuBtn");
