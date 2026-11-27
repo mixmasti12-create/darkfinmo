@@ -138,7 +138,7 @@ test("rejects invalid source URLs, missing user review and malformed CSV", async
   );
   await assert.rejects(
     parseIssuerFilingFile("symbol,period,amount\nTCS,Q2,123", options({ format: "csv" })),
-    (error) => error.code === "invalid_filing_csv_header",
+    (error) => error.code === "unsupported_filing_csv_columns",
   );
 });
 
