@@ -5,6 +5,7 @@ import {
   parseShadowForecastLedger,
   reconcileShadowForecasts,
   summarizeShadowForecasts,
+  sameFrozenShadowForecast,
 } from "../src/forecast-learning.js";
 
 const report = {
@@ -230,4 +231,27 @@ test("rejects a tampered scored record with invalid scoring metrics", () => {
     : record);
   const parsed = parseShadowForecastLedger(JSON.stringify(altered));
   assert.equal(parsed.length, 1);
+});
+
+
+test("same forecast identity rejects divergent probability distributions without treating fresh IDs as conflicts", () => {
+  const [first] = createShadowForecastRecords(report, context);
+  const recreated = {
+    ...first,
+    id: "a-new-browser-run-id",
+    recordedAt: "2026-01-02T00:00:00Z",
+  };
+  assert.equal(sameFrozenShadowForecast(first, recreated), true);
+  assert.equal(sameFrozenShadowForecast(first, {
+    ...recreated,
+    probabilities: { up: 0.7, down: 0.2, hold: 0.1 },
+  }), false);
+  assert.equal(sameFrozenShadowForecast(first, {
+    ...recreated,
+    asOfClose: 101,
+  }), false);
+  assert.equal(sameFrozenShadowForecast(first, {
+    ...recreated,
+    adjustmentTreatment: "raw_unadjusted",
+  }), false);
 });
