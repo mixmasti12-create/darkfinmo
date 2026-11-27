@@ -10,7 +10,7 @@ const title = process.env.DIAGNOSTIC_TITLE ?? "CI diagnostic";
 const headBranch = process.env.GH_HEAD_BRANCH ?? "";
 
 if (!/^[^/]+\/[^/]+$/.test(repository) ||
-    !token || !logPath || !/^<!--[a-z0-9-]+-->$/.test(marker)) {
+    !token || !logPath || !/^<!--[\s]*[a-z0-9-]+[\s]*-->$/.test(marker)) {
   process.stdout.write("Diagnostic publishing skipped: repository, token, log or marker is unavailable.\n");
   process.exit(0);
 }
