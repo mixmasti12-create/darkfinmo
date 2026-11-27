@@ -173,8 +173,20 @@ def summarize_track(rows: list[dict]) -> dict:
         "random_wins": sum(item["outcome"] == "random_win" for item in paired),
         "ties": sum(item["outcome"] == "tie" for item in paired),
     }
+    per_seed = []
+    for row, result in zip(rows, paired):
+        per_seed.append({
+            "seed": int(row["seed"]),
+            "noise_sigma": float(row["noise_sigma"]),
+            "active_ood_mse": float(row["active_ood"]["mse"]),
+            "random_ood_mse": float(row["random_ood"]["mse"]),
+            "active_ood_nmse": float(row["active_ood"]["nmse"]),
+            "random_ood_nmse": float(row["random_ood"]["nmse"]),
+            **result,
+        })
     return {
         "seed_count": len(rows),
+        "per_seed_results": per_seed,
         **counts,
         "mean_active_ood_mse": float(np.mean([row["active_ood"]["mse"] for row in rows])),
         "mean_random_ood_mse": float(np.mean([row["random_ood"]["mse"] for row in rows])),
@@ -412,10 +424,14 @@ def evaluate_artifact(path: Path) -> dict:
         "protocol_id": PROTOCOL_ID,
         "target_id": target_id,
         "family": TARGETS[target_id]["family"],
+        "target_formula": TARGETS[target_id]["formula"],
         "seed": seed,
         "noise_sigma": noise,
         "training_observation_count": QUERY_BUDGET,
         "frozen_ood_count": int(len(ood_x)),
+        "training_domain": list(TRAIN_DOMAIN),
+        "frozen_ood_intervals": [list(interval) for interval in OOD_INTERVALS],
+        "source_commit": artifact.get("run", {}).get("git_commit", "unknown"),
         "active_ood": active_model["selected_model"],
         "random_ood": random_model["selected_model"],
         "active_committee_training_scores": active_model["committee_training_scores"],
