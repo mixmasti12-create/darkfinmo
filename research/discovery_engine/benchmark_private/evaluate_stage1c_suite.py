@@ -43,6 +43,14 @@ def _eligible_indices(grid: np.ndarray, blocked: list[float]) -> np.ndarray:
     return indices
 
 
+def _uniform_query_after_full_grid(committee, grid: np.ndarray, blocked: list[float], rng) -> tuple[float, float, int]:
+    """Score the full candidate grid, then ignore scores when choosing uniformly."""
+    scores, _ = committee_disagreement(committee, grid)
+    eligible = _eligible_indices(grid, blocked)
+    index = int(rng.choice(eligible))
+    return float(grid[index]), float(scores[index]), int(len(grid) * len(committee))
+
+
 def _metrics(prediction: np.ndarray, actual: np.ndarray) -> dict:
     mse = float(np.mean((prediction - actual) ** 2))
     variance = float(np.mean((actual - float(np.mean(actual))) ** 2))
@@ -237,16 +245,16 @@ def evaluate_artifact(path: Path) -> dict:
     blocked = list(initial_x)
     for offset in range(QUERY_BUDGET - INITIAL_OBSERVATIONS):
         # Deliberately score every admissible location before drawing uniformly.
-        scores, _ = committee_disagreement(random_committee, grid)
-        eligible = _eligible_indices(grid, blocked)
-        query_x = float(grid[int(query_rng.choice(eligible))])
-        random_score_evaluations.append(len(random_committee) * len(grid))
+        query_x, score_at_random_point, score_evaluations = _uniform_query_after_full_grid(
+            random_committee, grid, blocked, query_rng,
+        )
+        random_score_evaluations.append(score_evaluations)
         observed_y = target_value(target_id, query_x) + noise_rng.gauss(0.0, noise)
         random_observations.append((query_x, observed_y, INITIAL_OBSERVATIONS + offset + 1))
         blocked.append(query_x)
         random_query_log.append({
             "x": query_x,
-            "committee_variance_at_random_point": float(scores[int(np.argmin(np.abs(grid - query_x)))]),
+            "committee_variance_at_random_point": score_at_random_point,
             "query_index": INITIAL_OBSERVATIONS + offset + 1,
             "candidate_locations_scored_before_random_choice": int(len(grid)),
             "committee_size": len(random_committee),
@@ -308,7 +316,7 @@ def evaluate_artifact(path: Path) -> dict:
             "active_candidate_locations_scored": active_locations,
             "random_candidate_locations_scored": random_locations,
             "active_committee_sizes": [row["selected_committee_size"] for row in history[:-1]],
-            "random_committee_sizes": [row["selected_committee_size"] for row in random_refit_history[:-1]] if random_refit_history else [],
+            "random_committee_sizes": [row["committee_size"] for row in random_query_log],
             "active_committee_prediction_evaluations": active_prediction_evals,
             "random_committee_prediction_evaluations": random_prediction_evals,
             "strict_prediction_evaluation_count_match": active_prediction_evals == random_prediction_evals,
