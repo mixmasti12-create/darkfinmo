@@ -1,9 +1,8 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
-
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -23,7 +22,7 @@ def test_oracle_budget_is_enforced():
 
 
 def test_stage1_run_respects_query_budget(tmp_path):
-    env = dict(__import__("os").environ)
+    env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC)
     output = tmp_path / "run.json"
     run = subprocess.run([sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1A", "--budget", "12", "--output", str(output)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
@@ -36,10 +35,10 @@ def test_stage1_run_respects_query_budget(tmp_path):
 
 
 def test_1a_beats_random_ast_and_polynomial_ridge_on_frozen_ood(tmp_path):
-    env = dict(__import__("os").environ)
+    env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC)
     artifact = tmp_path / "run.json"
-    run = subprocess.run([sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1A", "--budget", "40", "--output", str(artifactY], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    run = subprocess.run([sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1A", "--budget", "40", "--output", str(artifact)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr
     evaluation = tmp_path / "evaluation.json"
     scored = subprocess.run([sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"), str(artifact), "--task", "1A", "--output", str(evaluation)], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
