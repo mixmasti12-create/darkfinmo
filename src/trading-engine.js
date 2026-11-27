@@ -90,7 +90,7 @@ export function parseOhlcvCsv(text, options = {}) {
     const symbol = symbolIndex >= 0
       ? String(row[symbolIndex] ?? "").trim().toUpperCase()
       : String(options.defaultSymbol || "IMPORTED").trim().toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9 .:_-]{0,31}$/.test(symbol)) {
+    if (!/^[A-Z0-9][A-Z0-9 .:_&-]{0,31}$/.test(symbol)) {
       fail("Invalid or missing instrument symbol on CSV row " + (rowIndex + 2) + ".");
     }
     const exchange = exchangeIndex >= 0 ? String(row[exchangeIndex] ?? "").trim().toUpperCase() || null : null;
