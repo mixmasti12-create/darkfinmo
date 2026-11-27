@@ -8,17 +8,17 @@ The earlier final-holdout gate accepted a user-entered trial count and a complet
 
 ## Input contract
 
-The ledger uses schema version 1 and contains:
+The UI requires one matrix for each currently evaluated horizon (1, 5 and 20 bars). All horizon matrices share the same dataset hash and the same trial IDs/configuration fingerprints, but each horizon has its own aligned return timestamps. Each matrix uses schema version 1 and contains:
 
 - The canonical OHLCV dataset SHA-256 manifest hash.
 - A forecast horizon in imported bars.
 - Net percentage returns, not raw decimal returns.
-- At least two distinct strategy/configuration records.
+- At least two distinct strategy/configuration records, with the same trial inventory present in all three horizon matrices.
 - A unique trial ID and user-supplied configuration fingerprint for each record.
 - At least 20 return observations per trial.
 - Identical, strictly increasing UTC timestamps across every trial.
 
-The Trading Intelligence UI validates the matrix before passing its trial count into the multi-horizon research gate. At run time, the matrix dataset hash must match the canonical manifest generated from the currently imported OHLCV bars. If it does not match, the report is not run with that inventory.
+The Trading Intelligence UI validates all three horizon matrices before passing their common trial count into the multi-horizon research gate. At run time, the matrix dataset hash must match the canonical manifest generated from the currently imported OHLCV bars. If it does not match, the report is not run with that inventory.
 
 ## What validation means
 
