@@ -154,3 +154,76 @@ test("ledger parser safely ignores malformed or oversized storage payloads", () 
   const records = createShadowForecastRecords(report, context);
   assert.equal(parseShadowForecastLedger(JSON.stringify(records)).length, 2);
 });
+
+
+test("does not accept a forecast with missing class probabilities", () => {
+  const missingClass = {
+    ...report,
+    horizons: [{
+      horizonBars: 1, asOf: report.asOf,
+      probabilityUpPct: null, probabilityDownPct: 50, probabilityFlatPct: 50,
+    }],
+  };
+  assert.deepEqual(createShadowForecastRecords(missingClass, context), []);
+});
+
+test("does not settle out-of-order candles", () => {
+  const records = createShadowForecastRecords(report, context);
+  const outOfOrderBars = [
+    { timestamp: "2026-01-02T00:00:00Z", close: 100 },
+    { timestamp: "2026-01-01T00:00:00Z", close: 101 },
+  ];
+  assert.throws(() => reconcileShadowForecasts(records, outOfOrderBars, {
+    instrument: "TCS", exchange: "NSE", interval: "1d",
+    sourceName: "User CSV", sourceReference: "https://example.com/history.csv",
+    adjustmentTreatment: "split_adjusted",
+  }), /strictly chronological/);
+});
+
+test("keeps scorecards separate when source or corporate-action treatment differs", () => {
+  const records = createShadowForecastRecords(report, context);
+  const bars = [
+    { timestamp: "2026-01-01T00:00:00Z", close: 100 },
+    { timestamp: "2026-01-02T00:00:00Z", close: 103 },
+  ];
+  const firstIdentity = {
+    instrument: "TCS", exchange: "NSE", interval: "1d",
+    sourceName: "User CSV", sourceReference: "https://example.com/history.csv",
+    adjustmentTreatment: "split_adjusted",
+  };
+  const secondRecords = createShadowForecastRecords(report, {
+    ...context,
+    sourceName: "Another source",
+    sourceReference: "https://example.com/other.csv",
+    adjustmentTreatment: "raw_unadjusted",
+    idPrefix: "forecast-run-2",
+  });
+  const firstScored = reconcileShadowForecasts(records, bars, firstIdentity).records;
+  const secondScored = reconcileShadowForecasts(secondRecords, bars, {
+    ...firstIdentity,
+    sourceName: "Another source",
+    sourceReference: "https://example.com/other.csv",
+    adjustmentTreatment: "raw_unadjusted",
+  }).records;
+  const summary = summarizeShadowForecasts([...firstScored, ...secondScored]);
+  assert.equal(summary.length, 2);
+  assert.notEqual(summary[0].sourceName, summary[1].sourceName);
+});
+
+test("rejects a tampered scored record with invalid scoring metrics", () => {
+  const records = createShadowForecastRecords(report, context);
+  const bars = [
+    { timestamp: "2026-01-01T00:00:00Z", close: 100 },
+    { timestamp: "2026-01-02T00:00:00Z", close: 103 },
+  ];
+  const scored = reconcileShadowForecasts(records, bars, {
+    instrument: "TCS", exchange: "NSE", interval: "1d",
+    sourceName: "User CSV", sourceReference: "https://example.com/history.csv",
+    adjustmentTreatment: "split_adjusted",
+  }).records;
+  const altered = scored.map((record, index) => index === 0
+    ? { ...record, outcome: { ...record.outcome, brierScore: -10 } }
+    : record);
+  const parsed = parseShadowForecastLedger(JSON.stringify(altered));
+  assert.equal(parsed.length, 1);
+});
