@@ -322,6 +322,7 @@ export function MarketHistoryPanel() {
         {referenceError ? <div className="mh-error" role="alert">{referenceError}</div> : null}
         <div className="mh-reference-links">
           <a href="https://www.nseindia.in/static/market-data/securities-available-for-trading" target="_blank" rel="noreferrer">NSE securities CSV catalogue</a>
+          <a href="https://www.nseindia.in/static/market-data/nse-data-policy" target="_blank" rel="noreferrer">NSE data-use policy</a>
           <a href="https://www.bseindia.com/markets/MarketInfo/DownloadAttach.aspx?attachedId=e99e2ca5-95d7-4173-83da-7774412bbb2d&id=20220531-44" target="_blank" rel="noreferrer">BSE Scrip Master format</a>
           <a href="https://nasdaqtrader.com/Trader.aspx?id=SymbolDirDefs" target="_blank" rel="noreferrer">Nasdaq symbol-directory definitions</a>
         </div>
@@ -335,6 +336,7 @@ export function MarketHistoryPanel() {
               <div><span>Exchange</span><strong>{referenceCatalog.exchange === "NYSE_ARCA" ? "NYSE Arca" : referenceCatalog.exchange}</strong></div>
               <div><span>Delimiter</span><strong>{referenceCatalog.delimiter === "\t" ? "Tab" : referenceCatalog.delimiter === "|" ? "Pipe" : referenceCatalog.delimiter === ";" ? "Semicolon" : "Comma"}</strong></div>
               <div><span>File size</span><strong>{(referenceCatalog.fileBytes / 1024).toFixed(1)} KiB</strong></div>
+              <div><span>Directory timestamp</span><strong>{referenceCatalog.fileCreationTime?.raw ?? "Not supplied"}</strong><small>Source value; timezone and freshness not verified</small></div>
             </div>
             <div className="mh-reference-hash">
               <span>Canonical file fingerprint · SHA-256</span>
