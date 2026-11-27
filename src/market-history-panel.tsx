@@ -196,7 +196,7 @@ export function MarketHistoryPanel() {
     return () => document.removeEventListener("darkfinmo:market-search", onMarketSearch);
   }, []);
 
-  async function runResearch(rawQuery: string) {
+  async function runResearch(rawQuery: string, exchangeId?: string | null) {
     const cleanQuery = rawQuery.replace(/\s+/g, " ").trim();
     if (cleanQuery.length < 2 || cleanQuery.length > 220) {
       setError("Enter between 2 and 220 characters.");
@@ -208,8 +208,11 @@ export function MarketHistoryPanel() {
     setReport(null);
     setStatus("Resolving the instrument, checking connected market-data coverage and gathering source links…");
     try {
+      const searchUrl = new URL("/api/v1/intelligence/search", window.location.origin);
+      searchUrl.searchParams.set("q", cleanQuery);
+      if (exchangeId) searchUrl.searchParams.set("exchange", exchangeId);
       const response = await fetch(
-        "/api/v1/intelligence/search?q=" + encodeURIComponent(cleanQuery),
+        searchUrl.pathname + searchUrl.search,
         { cache: "no-store", headers: { accept: "application/json" } },
       );
       const payload: unknown = await response.json();
@@ -341,7 +344,7 @@ export function MarketHistoryPanel() {
                 <p className="tiny muted">Choose the intended exchange and symbol before instrument-specific analysis. These are catalogue matches, not verified listings.</p>
                 <div className="tablewrap">
                   <table className="si-candidate-table">
-                    <thead><tr><th>Symbol</th><th>Company / asset</th><th>Exchange</th><th>Market</th><th>Currency</th></tr></thead>
+                    <thead><tr><th>Symbol</th><th>Company / asset</th><th>Exchange</th><th>Market</th><th>Currency</th><th>Action</th></tr></thead>
                     <tbody>{report.resolution.candidates.map((item, index) => (
                       <tr key={(item.instrumentId ?? item.symbol) + "-" + index}>
                         <td><strong>{item.symbol}</strong></td>
@@ -349,6 +352,7 @@ export function MarketHistoryPanel() {
                         <td>{item.exchange}</td>
                         <td>{item.market}</td>
                         <td>{item.currency ?? "—"}</td>
+                        <td><button className="btn" type="button" disabled={!item.exchangeId || busy} onClick={() => void runResearch(report.query, item.exchangeId)}>Research this instrument</button></td>
                       </tr>
                     ))}</tbody>
                   </table>
