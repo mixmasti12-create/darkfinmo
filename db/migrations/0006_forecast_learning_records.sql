@@ -75,6 +75,12 @@ DECLARE
   p_up numeric;
   p_down numeric;
   p_hold numeric;
+  p_actual numeric;
+  expected_brier numeric;
+  expected_log_loss numeric;
+  actual_return_pct numeric;
+  cost_threshold_pct numeric;
+  expected_class text;
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.status <> 'pending' OR NEW.outcome IS NOT NULL OR NEW.settled_at IS NOT NULL THEN
@@ -128,14 +134,45 @@ BEGIN
       OR length(COALESCE(NEW.outcome->>'scoredAt', '')) = 0
       OR COALESCE((NEW.outcome->>'targetClose')::numeric, 0) <= 0
       OR COALESCE(NEW.outcome->>'actualClass', '') NOT IN ('up', 'down', 'hold')
+      OR COALESCE((NEW.outcome->>'actualReturnPct')::numeric, 'NaN'::numeric) = 'NaN'::numeric
       OR COALESCE((NEW.outcome->>'brierScore')::numeric, -1) NOT BETWEEN 0 AND 0.666667
       OR COALESCE((NEW.outcome->>'logLossScore')::numeric, -1) NOT BETWEEN 0 AND 27.631022
       OR NEW.outcome->>'sourceVerified' IS DISTINCT FROM 'false'
       OR NEW.outcome->>'outcomeSourceName' IS DISTINCT FROM NEW.forecast->>'sourceName'
       OR NEW.outcome->>'outcomeSourceReference' IS DISTINCT FROM NEW.forecast->>'sourceReference'
       OR (NEW.outcome->>'targetTimestamp')::timestamptz <= (NEW.forecast->>'asOf')::timestamptz
-      OR NEW.settled_at IS NULL THEN
+      OR (NEW.outcome->>'scoredAt')::timestamptz < (NEW.outcome->>'targetTimestamp')::timestamptz
+      OR NEW.settled_at IS DISTINCT FROM (NEW.outcome->>'scoredAt')::timestamptz THEN
       RAISE EXCEPTION 'Forecast outcome is invalid or does not match the original source';
+    END IF;
+
+    p_up := (NEW.forecast->'probabilities'->>'up')::numeric;
+    p_down := (NEW.forecast->'probabilities'->>'down')::numeric;
+    p_hold := (NEW.forecast->'probabilities'->>'hold')::numeric;
+    p_actual := CASE NEW.outcome->>'actualClass'
+      WHEN 'up' THEN p_up
+      WHEN 'down' THEN p_down
+      ELSE p_hold
+    END;
+    expected_brier := (
+      (p_up - CASE WHEN NEW.outcome->>'actualClass' = 'up' THEN 1 ELSE 0 END) ^ 2
+      + (p_down - CASE WHEN NEW.outcome->>'actualClass' = 'down' THEN 1 ELSE 0 END) ^ 2
+      + (p_hold - CASE WHEN NEW.outcome->>'actualClass' = 'hold' THEN 1 ELSE 0 END) ^ 2
+    ) / 3;
+    expected_log_loss := -ln(greatest(0.000000000001, least(1, p_actual)));
+    actual_return_pct := ((NEW.outcome->>'targetClose')::numeric / (NEW.forecast->>'asOfClose')::numeric - 1) * 100;
+    cost_threshold_pct := COALESCE((NEW.forecast->>'transactionCostAssumptionBpsRoundTrip')::numeric, 0) / 100;
+    expected_class := CASE
+      WHEN actual_return_pct > cost_threshold_pct THEN 'up'
+      WHEN actual_return_pct < -cost_threshold_pct THEN 'down'
+      ELSE 'hold'
+    END;
+
+    IF abs(actual_return_pct - (NEW.outcome->>'actualReturnPct')::numeric) > 0.000001
+      OR NEW.outcome->>'actualClass' IS DISTINCT FROM expected_class
+      OR abs(expected_brier - (NEW.outcome->>'brierScore')::numeric) > 0.000001
+      OR abs(expected_log_loss - (NEW.outcome->>'logLossScore')::numeric) > 0.000001 THEN
+      RAISE EXCEPTION 'Forecast scores must match the frozen probabilities and target close';
     END IF;
     RETURN NEW;
   END IF;
