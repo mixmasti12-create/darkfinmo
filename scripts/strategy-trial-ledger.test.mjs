@@ -92,3 +92,46 @@ test("does not claim to authenticate the dataset, inventory or strategy returns"
   assert.ok(result.limitations.some((item) => /cannot discover omitted experiments/i.test(item)));
   assert.ok(result.limitations.some((item) => /not independently authenticated/i.test(item)));
 });
+
+test("validates matching strategy inventories across 1-, 5- and 20-bar matrices", async () => {
+  const { validateStrategyTrialLedgerSet } = await import("../src/strategy-trial-ledger.mjs");
+  const base = makeLedger();
+  const input = {
+    schemaVersion: 1,
+    datasetHash,
+    ledgers: [1, 5, 20].map((horizonBars) => ({
+      horizonBars,
+      returnUnit: "percent",
+      trials: base.trials.map((trial) => ({
+        ...trial,
+        returns: trial.returns.map((entry) => ({ ...entry })),
+      })),
+    })),
+  };
+  const result = validateStrategyTrialLedgerSet(input);
+  assert.equal(result.trialCount, 2);
+  assert.deepEqual(result.horizonBars, [1, 5, 20]);
+  assert.equal(result.horizons.length, 3);
+  assert.equal(result.status, "comparable_horizon_matrices_validated");
+  assert.equal(result.probabilityOfBacktestOverfitting, "not_computed");
+});
+
+test("rejects missing horizons or a different strategy inventory across horizons", async () => {
+  const { validateStrategyTrialLedgerSet } = await import("../src/strategy-trial-ledger.mjs");
+  const base = makeLedger();
+  const makeSet = () => ({
+    schemaVersion: 1,
+    datasetHash,
+    ledgers: [1, 5, 20].map((horizonBars) => ({
+      horizonBars, returnUnit: "percent", trials: base.trials.map((trial) => ({
+        ...trial, returns: trial.returns.map((entry) => ({ ...entry })),
+      })),
+    })),
+  });
+  const missing = makeSet();
+  missing.ledgers.pop();
+  assert.throws(() => validateStrategyTrialLedgerSet(missing), /1-, 5- and 20-bar/i);
+  const mismatch = makeSet();
+  mismatch.ledgers[2].trials[1].configFingerprint = "different-config";
+  assert.throws(() => validateStrategyTrialLedgerSet(mismatch), /same trial IDs and configuration fingerprints/i);
+});
