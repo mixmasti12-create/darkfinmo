@@ -1,14 +1,9 @@
 name: Real Neon account, workspace persistence and RLS browser validation
 
+# Manual only: this workflow creates two disposable synthetic accounts and
+# writes workspace records to the isolated preview Neon branch. Inspect the
+# emitted user IDs and verify cleanup before another run.
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - ".qa/real-neon-account-browser.mjs"
-      - ".github/workflows/real-neon-account-e2e.yml"
-      - ".github/workflows/live-neon-branch-audit.yml"
-      - "scripts/audit-live-neon-branch.mjs"
   workflow_dispatch:
 
 permissions:
@@ -44,7 +39,7 @@ jobs:
         env:
           DARKFINMO_VALIDATION_URL: https://darkfinmo-preview.onrender.com/
           DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
-          DARKFINMO_EXPECTED_RENDER_COMMIT: e7f37989ea93f90e66cd4a6bb21d39e092f73aa4
+          DARKFINMO_EXPECTED_RENDER_COMMIT: 3903baddb4a1af1337ea294b0395f13f6ad1f57b
           NEON_VALIDATION_AUTH_HOST: ep-winter-resonance-aody3srj.neonauth.c-2.ap-southeast-1.aws.neon.tech
           NEON_VALIDATION_DATA_API_HOST: ep-winter-resonance-aody3srj.apirest.c-2.ap-southeast-1.aws.neon.tech
           NEON_MAIN_AUTH_HOST: ep-winter-cherry-aogvb36x.neonauth.c-2.ap-southeast-1.aws.neon.tech
