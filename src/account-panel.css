@@ -18,3 +18,7 @@
 .accountError{margin:12px 0 0;padding:10px;border-radius:8px;background:#662b302e;border:1px solid #8d5155;color:#ffb1b3;font-size:12px;overflow-wrap:anywhere}
 .accountStatus{margin:12px 0 0;color:var(--mint2)}
 @media(max-width:620px){.accountTrigger{max-width:104px;padding:7px 9px;font-size:11px}.accountPopover{right:-56px;top:calc(100% + 9px)}}
+
+.accountExport{display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--panel2)}
+.accountExport>.btn{width:100%;justify-content:center}
+.accountExport .accountPrivacy{margin:0}
