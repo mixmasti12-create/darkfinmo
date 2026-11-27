@@ -127,7 +127,7 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
       }
 
       const symbol = String(row[index.tckrSymb] ?? "").trim().toUpperCase();
-      if (!/^[A-Z0-9][A-Z0-9 .:_-]{0,31}$/.test(symbol)) {
+      if (!/^[A-Z0-9][A-Z0-9 .:_&-]{0,31}$/.test(symbol)) {
         throw fail(fileName + " row " + rowNumber + ": TckrSymb is missing or invalid.");
       }
       const date = validDate(row[index.tradDt], fileName, rowNumber);
