@@ -31,7 +31,7 @@ The response contains the search query, resolution status and candidate instrume
 - The no-key US history adapter, where enabled, returns derived daily statistics for at most its declared sample (up to 100 bars). It does not return raw OHLCV candles, exact price levels or a five-year history.
 - The Alpha Vantage adapter remains separately gated by its operator-configured key and documented data-use rights.
 - NSE/BSE, intraday, crypto and other unsupported histories require a permitted timestamped OHLCV import or a separately reviewed data provider.
-- Company fundamentals are discoverable through links, but this version does not ingest, reconcile or calculate audited financial metrics.
+- A development-branch SEC EDGAR CompanyFacts adapter now extracts up to five annual periods of revenue, net income, operating cash flow and total assets for exact, name-checked Nasdaq/NYSE operating-company matches. It records source tags, accession numbers, filing dates, fiscal periods and reported currency; it ignores quarterly records and does not mix facts reported in another currency. It does not cover Indian issuers, ETFs or other asset classes. It must not make automated SEC requests until `DARKFINMO_SEC_USER_AGENT` contains the product identity and a monitored contact email required by the SEC. This adapter is not yet merged or deployed.
 - Bull/base/bear scenarios, validated forecast probabilities, buy/sell signals, stop-loss, targets and numerical investment plans are **not generated** by this search workflow. It returns an abstention until the required verified history, corporate-action handling, risk inputs and validated model output exist.
 - No brokerage execution or real-money trading is introduced.
 
@@ -50,7 +50,7 @@ The `main` commit's full CI passed: [run 46002855676](https://github.com/mixmast
 ## Next engineering work
 
 1. Secure a permitted five-year OHLCV source for each intended market, with source event time, retrieval time, exchange identity, currency, split/dividend adjustment and clear display/training rights.
-2. Ingest company filings and fundamentals from official sources with document timestamps, fiscal periods and restatement handling.
+2. Complete and release the SEC CompanyFacts adapter after a real SEC contact email is configured, then extend fundamental coverage to Indian issuer filings through official company/exchange sources where permitted.
 3. Run the existing chronological quant research engine directly from a verified data source, preserving separate model/evaluation/holdout windows.
 4. Generate bull/base/bear conditional scenarios only after the data-quality and model-evaluation gates pass.
 5. Link the resulting evidence-backed scenarios to the investment risk planner. A personalised commercial recommendation requires jurisdictional/legal review.
