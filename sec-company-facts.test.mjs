@@ -239,3 +239,24 @@ test("SEC EDGAR access stays disabled until a product User-Agent and contact ema
   assert.equal(service.status().enabled, false);
   assert.equal(service.status().userAgentContactConfigured, false);
 });
+
+
+test("facts reported in a different currency are omitted rather than converted or mislabeled", async () => {
+  const facts = makeCompanyFacts();
+  facts.facts["us-gaap"].NetIncomeLoss.units = {
+    EUR: annualPeriods.map((period) => makeDurationFact(period, period.netIncome)),
+  };
+  const fake = createFakeFetch({ factsPayload: facts });
+  const service = createSecCompanyFactsService({
+    userAgent: "DarkFinMo Test Suite sec-tests@example.test",
+    fetch: fake.fetch,
+    requestIntervalMs: 0,
+  });
+  const result = await service.getCompanyFundamentals(appleInstrument);
+
+  assert.equal(result.status, "available");
+  assert.equal(result.data.currency, "USD");
+  assert.equal(result.data.annualPeriods[0].revenue, 400_000_000_000);
+  assert.equal(result.data.annualPeriods[0].netIncome, null);
+  assert.equal(result.data.annualPeriods[0].netMarginPct, null);
+});
