@@ -52,7 +52,7 @@ The `main` commit's full CI passed: [run 46002855676](https://github.com/mixmast
 ## Next engineering work
 
 1. Secure a permitted five-year OHLCV source for each intended market, with source event time, retrieval time, exchange identity, currency, split/dividend adjustment and clear display/training rights.
-2. Configure a monitored SEC contact email in Render's `DARKFINMO_SEC_USER_AGENT` setting and confirm the public capability probe reports the provider enabled; then extend fundamental coverage to Indian issuer filings through official company/exchange sources where permitted.
+2. Configure a monitored SEC contact email in Render's `DARKFINMO_SEC_USER_AGENT` setting and confirm the public capability probe reports the provider enabled. The Indian NSE/BSE issuer-filing import preview is now available; see [Issuer filing import v1](issuer-filing-import-v1.md) for its limitations and verification boundary.
 3. Run the existing chronological quant research engine directly from a verified data source, preserving separate model/evaluation/holdout windows.
 4. Generate bull/base/bear conditional scenarios only after the data-quality and model-evaluation gates pass.
 5. Link the resulting evidence-backed scenarios to the investment risk planner. A personalised commercial recommendation requires jurisdictional/legal review.
@@ -68,7 +68,7 @@ When a resolved NSE or BSE equity has no automated fundamentals adapter, Stock I
 
 This path requires no API key and does not scrape exchange pages or bypass access controls. It returns navigation links and instructions only: it does **not** download, parse or import filing values. Users must verify issuer identity, reporting period, original/revised status, audit status, and standalone/consolidated basis in the source document. No unverified values flow into scenarios, forecasts or investment plans.
 
-The next implementation step is a user-controlled import of issuer-provided XBRL/CSV documents with currency, period, units, consolidated/standalone basis and filing URL preserved as provenance. Imported facts must pass schema and reconciliation checks before any model can consume them.
+Stock Intelligence now provides a browser-local issuer-filing import preview for resolved NSE/BSE equities. It preserves source and filing metadata, XBRL contexts, units, taxonomy tags and a SHA-256 fingerprint; imported values remain unmapped, user-supplied and ineligible for forecasts. It is not a verified fundamentals feed. See [Issuer filing import v1](issuer-filing-import-v1.md).
 
 ## Research workspace homepage and search fallback
 
