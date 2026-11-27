@@ -77,8 +77,8 @@ try {
   const udiffRow1 = "2026-11-25,CM,STK,TCS,EQ,3199,3202,3198,3200,1000,INE467B01029,Tata Consultancy Services Limited";
   const udiffRow2 = "2026-11-26,CM,STK,TCS,EQ,3204,3212,3201,3210,1100,INE467B01029,Tata Consultancy Services Limited";
   await page.locator(".ti-file-button input[type=file]").setInputFiles([
-    { name: "nse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\\n" + udiffRow1 + "\\n") },
-    { name: "nse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\\n" + udiffRow2 + "\\n") },
+    { name: "nse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + udiffRow1 + "\n") },
+    { name: "nse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + udiffRow2 + "\n") },
   ]);
   await page.waitForFunction(() =>
     document.querySelector(".ti-source-meta") || document.querySelector(".ti-error"),
