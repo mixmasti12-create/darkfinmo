@@ -84,6 +84,12 @@ jobs:
           NEON_MAIN_AUTH_HOST: ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech
           NEON_MAIN_DATA_API_HOST: ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech
 
+      - name: Print isolated application logs on failure
+        if: failure()
+        run: |
+          echo "---- DarkFinMo isolated app log ----"
+          cat /tmp/darkfinmo-production-neon-e2e.log || true
+
       - name: Stop isolated test application
         if: always()
         run: |
