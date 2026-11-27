@@ -175,16 +175,12 @@ try {
     });
   });
   await context.route("**/api/v1/intelligence/search?*", async (route) => {
+    const requestUrl = new URL(route.request().url());
+    const payload = requestUrl.searchParams.get("q") === "TCS" ? indiaReport : report;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      const requestUrl = new URL(route.request().url());
-      const payload = requestUrl.searchParams.get("q") === "TCS" ? indiaReport : report;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(payload),
-      });
+      body: JSON.stringify(payload),
     });
   });
 
