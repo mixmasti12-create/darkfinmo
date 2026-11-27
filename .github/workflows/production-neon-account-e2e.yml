@@ -49,7 +49,7 @@ jobs:
 
       - name: Start local built application with an isolated release identity
         run: |
-          PORT=4173 RENDER_GIT_BRANCH=local-production-auth-e2e RENDER_GIT_COMMIT="$GITHUB_SHA" npm start > /tmp/darkfinmo-production-neon-e2e.log 2>&1 &
+          PORT=4173 RENDER_GIT_BRANCH=local-production-auth-e2e RENDER_GIT_COMMIT="$GITHUB_SHA" VITE_NEON_AUTH_URL="https://ep-wild-frost-bi431bc0.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth" VITE_NEON_DATA_API_URL="https://ep-wild-frost-bi431bc0.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1" npm start > /tmp/darkfinmo-production-neon-e2e.log 2>&1 &
           echo $! > /tmp/darkfinmo-production-neon-e2e.pid
           for attempt in $(seq 1 60); do
             if curl -fsS http://127.0.0.1:4173/api/health > /dev/null; then
