@@ -7,6 +7,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
 from darkfinmo_discovery.runner import (
     JsonLineSimulator,
     _git_commit,
@@ -38,7 +41,7 @@ def run_target(target_id: str, seed: int, noise: float, output: Path, budget: in
 
     output.parent.mkdir(parents=True, exist_ok=True)
     archive_path = _prepare_archive_path(output)
-    root = Path(__file__).resolve().parents[1]
+    root = ROOT
     oracle = root / "benchmark_private" / "oracle_sim.py"
     process = subprocess.Popen(
         [
