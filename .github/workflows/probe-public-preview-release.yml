@@ -1,0 +1,42 @@
+name: Public preview release verification
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/probe-public-preview-release.mjs"
+      - ".github/workflows/probe-public-preview-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-public-preview-release-probe
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify public preview health, built assets and capability gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Syntax-check read-only public probe
+        run: node --check scripts/probe-public-preview-release.mjs
+
+      - name: Verify deployed public preview
+        run: node scripts/probe-public-preview-release.mjs
+        env:
+          DARKFINMO_PREVIEW_URL: https://darkfinmo-preview.onrender.com
+          DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
+          DARKFINMO_EXPECTED_RENDER_COMMIT: 3903baddb4a1af1337ea294b0395f13f6ad1f57b
