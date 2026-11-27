@@ -43,7 +43,7 @@ import {
 } from "./trading-store";
 import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from "./workspace-store";
 import { buildMultiHorizonDecision } from "./multi-horizon-decision.js";
-import { validateStrategyTrialLedger } from "./strategy-trial-ledger.mjs";
+import { validateStrategyTrialLedgerSet } from "./strategy-trial-ledger.mjs";
 import "./trading-intelligence.css";
 
 type DatasetRightsClaim =
@@ -245,7 +245,7 @@ export function TradingIntelligence() {
   const [trialInventoryComplete, setTrialInventoryComplete] = useState(false);
   const [trialMatrixJson, setTrialMatrixJson] = useState("");
   const [trialMatrixStatus, setTrialMatrixStatus] = useState("No comparable trial-return matrix has been validated.");
-  const [validatedTrialMatrix, setValidatedTrialMatrix] = useState<ReturnType<typeof validateStrategyTrialLedger> | null>(null);
+  const [validatedTrialMatrix, setValidatedTrialMatrix] = useState<ReturnType<typeof validateStrategyTrialLedgerSet> | null>(null);
   const [decisionSaveStatus, setDecisionSaveStatus] = useState("");
   const [savedDecisionReports, setSavedDecisionReports] = useState<SavedDecisionReport[]>([]);
   const [libraryStatus, setLibraryStatus] = useState("Saved decision reports are private to your signed-in account.");
@@ -805,13 +805,13 @@ export function TradingIntelligence() {
     setDeclaredTrialCount("");
     try {
       const parsed = JSON.parse(trialMatrixJson);
-      const matrix = validateStrategyTrialLedger(parsed);
+      const matrix = validateStrategyTrialLedgerSet(parsed);
       setValidatedTrialMatrix(matrix);
       setDeclaredTrialCount(String(matrix.trialCount));
       setTrialMatrixStatus(
-        "Comparable matrix validated: " + matrix.trialCount + " trials × " +
-        matrix.observationCount + " aligned observations (" + matrix.firstReturnAt + " to " +
-        matrix.lastReturnAt + "). DSR/PBO are still not computed.",
+        "Comparable horizon matrices validated: " + matrix.trialCount + " trials; " +
+        matrix.horizons.map((ledger) => ledger.horizonBars + "-bar: " + ledger.observationCount + " aligned returns").join("; ") +
+        ". DSR/PBO are still not computed.",
       );
     } catch (caught) {
       setTrialMatrixStatus(caught instanceof Error ? caught.message : "Trial matrix validation failed.");
@@ -1600,7 +1600,7 @@ export function TradingIntelligence() {
                 }}
                 rows={7}
                 maxLength={2000000}
-                placeholder='{"schemaVersion":1,"datasetHash":"64-character SHA-256","horizonBars":5,"returnUnit":"percent","trials":[...]}'
+                placeholder='{"schemaVersion":1,"datasetHash":"64-character SHA-256","ledgers":[{"horizonBars":1,"returnUnit":"percent","trials":[...]},{"horizonBars":5,"returnUnit":"percent","trials":[...]},{"horizonBars":20,"returnUnit":"percent","trials":[...]}]}'
                 aria-label="Comparable strategy trial-return matrix JSON"
               />
             </label>
@@ -1609,7 +1609,7 @@ export function TradingIntelligence() {
             </div>
             <p className="ti-helper" role="status">{trialMatrixStatus}</p>
             {validatedTrialMatrix ? (
-              <p className="ti-helper">Validated {validatedTrialMatrix.trialCount} unique configurations over {validatedTrialMatrix.observationCount} identical timestamps. Dataset and strategy provenance remain user-supplied; completeness still requires your attestation below.</p>
+              <p className="ti-helper">Validated {validatedTrialMatrix.trialCount} unique configurations across 1-, 5- and 20-bar return matrices. Dataset and strategy provenance remain user-supplied; completeness still requires your attestation below.</p>
             ) : null}
             <label className="ti-trial-inventory-check">
               <input
