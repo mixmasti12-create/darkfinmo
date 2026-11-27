@@ -161,7 +161,7 @@ assert.ok(html.includes('src="/csv-import.mjs"'), "CSV UI module is wired");
 assert.ok(match[1].includes('known:false'), "Unknown input is explicitly marked unresolved");
 assert.ok(match[1].includes('No verified instrument mapping'), "Unknown input is not assigned an invented instrument name");
 assert.ok(match[1].includes('price:null,move:null'), "Unknown input has no fabricated price or percentage move");
-assert.ok(match[1].includes("No quote, percentage move, price path, or forecast has been generated."), "Analysis abstains for an unresolved instrument");
+assert.ok(match[1].includes('function runAnalysis(raw){const symbol=String(raw??"").trim();if(symbol.length<2)return;navigate("markets");document.dispatchEvent(new CustomEvent("darkfinmo:market-search",{detail:symbol}))}'), "Legacy analysis entry point hands off to Stock Intelligence instead of generating a local demo report");
 assert.ok(match[1].includes('No price') && match[1].includes('Needs mapping'), "Unknown watchlist symbols do not display invented quotes");
 assert.ok(html.includes('grid-template-areas:"ticker price" "ticker change" "actions actions"'), "Watchlist actions reflow into a dedicated row on narrow screens");
 assert.ok(html.includes(".watchlist-row .watch-actions{grid-area:actions;justify-content:flex-end}"), "Mobile watchlist actions remain reachable and right-aligned");
