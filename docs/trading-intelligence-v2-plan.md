@@ -228,3 +228,8 @@ A phase is complete only when implementation, automated tests, browser or API ac
 ### 2026-11-27 — compound instrument identity
 
 The CSV import, scanner, selected backtest series, browser-local alerts and paper portfolio now isolate instruments by normalized symbol plus exchange. This prevents a same-ticker listing on NSE and BSE from being merged into one chronology or paper position. The import and scanner expose stable compound keys; source/listing authenticity remains unverified. Venue-specific alerts are not saved to the current ticker-only cloud-alert table. See the Phase 1 canonical dataset-manifest documentation.
+
+
+### 2026-11-27 — database paper-ledger exchange isolation
+
+The unapplied Trading Intelligence migration now checks sell inventory by account, user, normalized ticker and null-safe exchange equality. This aligns the database trigger with the exchange-aware client ledger so an NSE buy cannot fund a BSE sell, nor vice versa. An account/instrument index supports the exact inventory lookup. The migration source and static regression test were updated only; no database migration was applied and no live database was altered.
