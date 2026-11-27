@@ -1,6 +1,6 @@
 const SEC_TICKER_EXCHANGE_URL = "https://www.sec.gov/files/company_tickers_exchange.json";
 const SEC_COMPANY_FACTS_URL = "https://data.sec.gov/api/xbrl/companyfacts";
-const DEFAULT_USER_AGENT = "DarkFinMo/1.0 (contact: https://github.com/mixmasti12-create/darkfinmo/issues)";
+const DEFAULT_USER_AGENT = "";
 const ALLOWED_ANNUAL_FORMS = new Set(["10-K", "10-K/A", "20-F", "20-F/A", "40-F", "40-F/A"]);
 const MAX_ANNUAL_PERIODS = 5;
 const DEFAULT_REQUEST_INTERVAL_MS = 250;
@@ -121,7 +121,9 @@ function currencyUnits(units) {
 
 function selectUnit(units, preferredCurrency, instant) {
   const available = currencyUnits(units);
-  if (preferredCurrency && available.includes(preferredCurrency)) return preferredCurrency;
+  // Do not mix a fact from a different currency into a report formatted using
+  // the issuer's revenue currency. Missing same-currency facts stay unavailable.
+  if (preferredCurrency) return available.includes(preferredCurrency) ? preferredCurrency : null;
   return available.map((unit) => ({
     unit,
     count: chooseAnnualRecords(units[unit], instant).length,
@@ -267,7 +269,10 @@ export function createSecCompanyFactsService(options = {}) {
   const now = options.now ?? (() => Date.now());
   const userAgent = String(options.userAgent
     ?? process.env.DARKFINMO_SEC_USER_AGENT
-    ?? DEFAULT_USER_AGENT);
+    ?? DEFAULT_USER_AGENT).trim();
+  const userAgentContactConfigured = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(
+    userAgent.split(/[()\\s]+/).find((part) => part.includes("@")) ?? "",
+  );
   const mappingCacheTtlMs = Number.isFinite(options.mappingCacheTtlMs)
     ? Math.max(0, options.mappingCacheTtlMs)
     : 24 * 60 * 60 * 1000;
@@ -287,6 +292,9 @@ export function createSecCompanyFactsService(options = {}) {
   async function fetchJson(url) {
     if (typeof fetchImpl !== "function") {
       throw makeError("sec_fetch_unavailable", "The server's outbound HTTP client is unavailable.");
+    }
+    if (!userAgentContactConfigured) {
+      throw makeError("sec_user_agent_not_configured", "SEC EDGAR access requires a declared User-Agent containing a product name and contact email. Configure DARKFINMO_SEC_USER_AGENT before enabling automated requests.");
     }
 
     const request = requestQueue.then(async () => {
@@ -383,6 +391,14 @@ export function createSecCompanyFactsService(options = {}) {
       };
     }
 
+    if (!userAgentContactConfigured) {
+      return {
+        status: "configuration_required",
+        message: "Configure a declared SEC User-Agent with a product name and contact email before enabling automated EDGAR access.",
+        data: null,
+      };
+    }
+
     try {
       const rows = await getTickerExchangeRows();
       const matches = rows.filter((row) => row.ticker === symbol && row.exchange.toLowerCase() === expectedExchange.toLowerCase());
@@ -443,7 +459,7 @@ export function createSecCompanyFactsService(options = {}) {
   function status() {
     return {
       provider: "SEC EDGAR CompanyFacts",
-      enabled: typeof fetchImpl === "function",
+      enabled: typeof fetchImpl === "function" && userAgentContactConfigured,
       apiKeyRequired: false,
       rateLimitRequestsPerSecond: requestIntervalMs > 0 ? Math.floor(1000 / requestIntervalMs) : null,
       coveredExchanges: ["Nasdaq", "NYSE"],
@@ -451,7 +467,7 @@ export function createSecCompanyFactsService(options = {}) {
       maxAnnualPeriods: MAX_ANNUAL_PERIODS,
       mappingCacheHours: mappingCacheTtlMs / 3_600_000,
       factsCacheHours: factsCacheTtlMs / 3_600_000,
-      userAgentContactConfigured: userAgent.includes("https://") || userAgent.includes("@"),
+      userAgentContactConfigured,
     };
   }
 
