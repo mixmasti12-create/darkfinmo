@@ -1,4 +1,5 @@
 import { listInstrumentMaster } from "./market-instruments.mjs";
+import { getOfficialFilingGuide } from "./official-filing-guides.mjs";
 
 const MAX_QUERY_LENGTH = 220;
 const MAX_CANDIDATES = 8;
@@ -288,6 +289,7 @@ export function createStockIntelligenceService(options = {}) {
           ? "instrument_suggestions"
           : "financial_or_market_topic";
     const timestamp = new Date(now()).toISOString();
+    const officialFilings = resolved ? getOfficialFilingGuide(resolved.instrument, timestamp) : null;
     const result = {
       schemaVersion: 1,
       query,
@@ -325,6 +327,7 @@ export function createStockIntelligenceService(options = {}) {
         "No currently enabled provider in this workflow supplies a permitted, verified five-year raw OHLCV series for this instrument. Use a permitted import or connect an approved source."
       ),
       fundamentals,
+      officialFilings,
       scenarios: capability(
         "not_generated",
         "Bull, base and bear scenarios require a verified historical dataset, corporate-action treatment and validated model outputs. Search snippets and derived summary metrics are not sufficient."
