@@ -1649,7 +1649,7 @@ export function TradingIntelligence() {
                 ))}
                 {decisionReport.horizons.map((item) => (
                   <p key={item.horizonBars + "-final-holdout"}>
-                    {item.horizonBars}-bar final holdout: {dateLabel(item.holdoutStart)} to {dateLabel(item.holdoutEnd)}.
+                    {item.horizonBars}-bar final holdout ({(item.holdoutFraction * 100).toFixed(0)}%): {dateLabel(item.holdoutStart)} to {dateLabel(item.holdoutEnd)}.
                     Frozen training outcomes end at bar index {item.holdoutTrainingMaxTargetIndex ?? "not available"}; first holdout decision index {item.holdoutStartIndex ?? "not available"}.
                     Stride: {item.holdoutStrideBars} bars; considered origins: {item.holdoutOriginsConsidered}; scored holdout outcomes: {item.holdoutPredictionCount}.
                     Holdout UP/DOWN/HOLD: {item.holdoutClassCounts.up}/{item.holdoutClassCounts.down}/{item.holdoutClassCounts.hold}.
