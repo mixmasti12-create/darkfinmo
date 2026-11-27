@@ -1,6 +1,7 @@
 import { authConfigured, neonClient } from "./auth-client";
 import {
   parseShadowForecastLedger,
+  sameFrozenShadowForecast,
   type ShadowForecastRecord,
 } from "./forecast-learning.js";
 
@@ -134,6 +135,18 @@ export async function syncShadowForecastLedger(
   const client = await authenticatedClient();
   let cloudRows = await listCloudRows(client);
   let cloudByKey = new Map(cloudRows.map((row) => [row.record_key, row]));
+  for (const record of records) {
+    const key = shadowForecastRecordKey(record);
+    const existing = cloudByKey.get(key);
+    if (!existing) continue;
+    if (!existing.forecast || typeof existing.forecast !== "object" || Array.isArray(existing.forecast)) {
+      throw new Error("A cloud forecast payload is malformed. Local records were preserved.");
+    }
+    const storedForecast = parseShadowForecastLedger(JSON.stringify([existing.forecast]))[0];
+    if (!storedForecast || !sameFrozenShadowForecast(record, storedForecast)) {
+      throw new Error("A local forecast conflicts with an existing cloud prediction under the same identity. No version was overwritten; export both copies for review.");
+    }
+  }
   const missing = records.filter((record) => !cloudByKey.has(shadowForecastRecordKey(record)));
   let uploaded = 0;
 
