@@ -274,7 +274,7 @@ export async function parseInstrumentReferenceFile(text, options = {}) {
     fileCreationTime,
     records,
     limitations: [
-      "This is a browser-local reference catalogue generated from a user-selected file; no file is uploaded to DarkFinMo.",
+      "This is a browser-local reference catalogue generated from a user-selected file; the file is not uploaded to DarkFinMo.",
       "No listing, symbol, ISIN, exchange membership, current trading status, tick size, lot size or source date is independently verified.",
       "A source URL or document reference is a user assertion and does not establish data-use, display or redistribution rights.",
       "The catalogue is not used to fetch prices, generate forecasts, create orders or assert that a security is currently tradable."
