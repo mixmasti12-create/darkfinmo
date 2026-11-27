@@ -17,6 +17,7 @@ export interface InstrumentReferenceRecord {
   tickSize: number | null;
   listingExchangeCode: string | null;
   mappingStatus: "user_supplied_reference_unverified";
+  exchangeIdentityStatus: "file_exchange_code_matched" | "user_selected_exchange_unverified";
   sourceVerified: false;
 }
 export interface InstrumentReferenceImport {
