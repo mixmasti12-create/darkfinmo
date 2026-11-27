@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "benchmark_private"))
 
 import evaluate_stage1c_suite as frozen
+import run_stage1c_sweep as stage1c_sweep
 from oracle_sim import truth as oracle_truth
 from stage1c_registry import (
     EXPANSION_SEEDS,
@@ -147,3 +148,20 @@ def test_solver_runner_imports_only_public_protocol_config():
     assert "description" not in config_source
     assert "family" not in config_source
     assert "stage1c_config" in runner_source
+
+
+
+def test_sweep_manifest_pins_all_protocol_and_algorithm_sources():
+    hashes = stage1c_sweep.pinned_source_hashes()
+    assert set(stage1c_sweep.SOURCE_PATHS) == set(hashes)
+    assert len(hashes) >= 15
+    assert all(len(value) == 64 for value in hashes.values())
+    assert all(set(value) <= set("0123456789abcdef") for value in hashes.values())
+
+
+def test_sweep_registry_creates_exact_initial_case_count():
+    cases = stage1c_sweep.build_cases(INITIAL_SEEDS)
+    assert len(cases) == 4 * 2 * 30
+    assert len({stage1c_sweep.case_key(row) for row in cases}) == len(cases)
+    assert {row["noise"] for row in cases} == {0.0, 0.05}
+    assert {row["target_id"] for row in cases} == set(TARGETS)
