@@ -936,7 +936,7 @@ export function TradingIntelligence() {
         <div className="ti-import-copy">
           <div className="eyebrow">Start with evidence</div>
           <h2 id="ti-import-title">Import OHLCV history</h2>
-          <p>CSV columns: timestamp, open, high, low, close; optional symbol, exchange and volume. Date-times need an explicit timezone. Up to 100,000 rows and 2 MiB.</p>
+          <p>Standard CSV columns: timestamp, open, high, low, close; optional symbol, exchange and volume. Or import NSE/BSE CM UDiFF daily bhavcopy files (EQ-series only, from at least two dates). Extract NSE ZIP files before selection. Standard CSV date-times need an explicit timezone. Up to 100,000 rows and 2 MiB.</p>
           <div className="ti-import-status" role="status" aria-live="polite">{message}</div>
           {error ? <div className="ti-error" role="alert">{error}</div> : null}
           {data ? (
