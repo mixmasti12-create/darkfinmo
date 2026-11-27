@@ -1,6 +1,6 @@
 import { classifyMarketRegimes } from "./trading-engine.js";
 
-export const MULTI_HORIZON_MODEL_VERSION = "regime-analogue-research-v3";
+export const MULTI_HORIZON_MODEL_VERSION = "regime-analogue-research-v4";
 export const MIN_SETTLED_OUTCOMES_PER_CLASS = 20;
 export const MULTI_HORIZON_LIMITS = Object.freeze({
   minBars: 80, maxBars: 100_000, maxHorizons: 5, maxHorizonBars: 252,
@@ -145,9 +145,17 @@ function evaluateHorizon(bars, regimes, horizon, options) {
   const currentIndex = bars.length - 1;
   const currentRegime = regimes[currentIndex]?.regime ?? "insufficient_history";
 
+  // Freeze the final holdout boundary on the same horizon-spaced origin grid.
+  const rawHoldoutStart = Math.floor(bars.length * (1 - options.holdoutFraction));
+  const holdoutStart = 70 + Math.ceil((rawHoldoutStart - 70) / horizon) * horizon;
+  const holdoutEnd = bars.length - horizon - 1;
+
+  // Current-regime frequencies used for the displayed research stance are
+  // estimated only from outcomes that had settled by the holdout boundary.
   const currentBucket = newBucket();
   for (const record of orderedRecords) {
-    if (record.targetIndex <= currentIndex && record.regime === currentRegime) {
+    if (record.originIndex < holdoutStart && record.targetIndex <= holdoutStart &&
+        record.regime === currentRegime) {
       add(currentBucket, record, costPct);
     }
   }
@@ -156,11 +164,7 @@ function evaluateHorizon(bars, regimes, horizon, options) {
   const currentSummary = currentRegime === "insufficient_history" || !currentHasClassSupport
     ? null : summarize(currentBucket, costPct);
 
-  // Split the chronological data into development/validation and a final holdout.
-  // All boundaries are aligned to the same horizon-spaced origin grid.
-  const rawHoldoutStart = Math.floor(bars.length * (1 - options.holdoutFraction));
-  const holdoutStart = 70 + Math.ceil((rawHoldoutStart - 70) / horizon) * horizon;
-  const holdoutEnd = bars.length - horizon - 1;
+  // Split validation from the final chronological holdout.
   const requestedValidationStart = Math.max(
     70 + horizon + options.minAnalogueSamples,
     Math.floor(bars.length * options.validationFraction),
@@ -319,11 +323,14 @@ function evaluateHorizon(bars, regimes, horizon, options) {
 
   const validationPass = validationStatus === "candidate_beats_benchmarks";
   const holdoutPass = holdoutStatus === "candidate_beats_benchmarks";
-  const selectionBiasPass = options.declaredTrialCount !== null && options.trialInventoryComplete;
+  const selectionBiasPass = options.declaredTrialCount !== null && options.trialInventoryComplete === true;
   let decisionEligibilityStatus = "blocked_validation";
   if (validationPass && !holdoutPass) decisionEligibilityStatus = "blocked_final_holdout";
   if (validationPass && holdoutPass && !selectionBiasPass) decisionEligibilityStatus = "blocked_incomplete_trial_inventory";
   if (validationPass && holdoutPass && selectionBiasPass) decisionEligibilityStatus = "eligible_research_candidate";
+  const selectionBiasAuditStatus = options.declaredTrialCount === null
+    ? "missing_trial_count"
+    : options.trialInventoryComplete ? "self_declared_inventory" : "inventory_not_complete";
 
   let stance = "ABSTAIN";
   if (decisionEligibilityStatus === "eligible_research_candidate" && currentSummary) {
@@ -409,6 +416,9 @@ function evaluateHorizon(bars, regimes, horizon, options) {
     holdoutBrierImprovementPct,
     holdoutLogLossImprovementPct,
     holdoutClassCalibrationDiagnostics: classCalibrationDiagnostics(holdoutModelPairs),
+    declaredTrialCount: options.declaredTrialCount,
+    trialInventoryComplete: options.trialInventoryComplete,
+    selectionBiasAuditStatus,
   };
 }
 
@@ -452,10 +462,18 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
     transactionCostBps: Number(options.transactionCostBps ?? 30),
     validationFraction: Number(options.validationFraction ?? 0.65),
     directionThreshold: Number(options.directionThreshold ?? 0.6),
+    holdoutFraction: Number(options.holdoutFraction ?? 0.2),
+    declaredTrialCount: options.declaredTrialCount === undefined || options.declaredTrialCount === null
+      ? null : wholeNumber(options.declaredTrialCount, "Declared strategy trial count", 1, 1_000_000),
+    trialInventoryComplete: options.trialInventoryComplete === true,
   };
   if (!Number.isFinite(normalized.transactionCostBps) || normalized.transactionCostBps < 0 || normalized.transactionCostBps > 10_000) fail("Round-trip transaction costs must be between 0 and 10,000 basis points.");
   if (!(normalized.validationFraction >= 0.5 && normalized.validationFraction <= 0.9)) fail("Validation fraction must be between 0.5 and 0.9.");
   if (!(normalized.directionThreshold > 0.5 && normalized.directionThreshold <= 0.95)) fail("Directional threshold must be above 0.5 and no higher than 0.95.");
+  if (!(normalized.holdoutFraction >= 0.1 && normalized.holdoutFraction <= 0.35)) fail("Final holdout fraction must be between 0.10 and 0.35.");
+  if (!(normalized.validationFraction < 1 - normalized.holdoutFraction)) fail("Validation fraction must end before the final holdout begins.");
+  if (options.trialInventoryComplete !== undefined && typeof options.trialInventoryComplete !== "boolean") fail("Trial inventory completeness must be explicitly true or false.");
+  if (normalized.trialInventoryComplete && normalized.declaredTrialCount === null) fail("A complete trial inventory requires a declared strategy trial count.");
 
   const generatedAt = new Date().toISOString();
   const limitations = [
@@ -463,6 +481,9 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
     "Both training and validation origins are spaced by the requested horizon. Their scored forward-return windows do not overlap, but serial dependence means they are not guaranteed to be statistically independent.",
     "Every scored validation prediction uses only training outcomes whose target bar had fully closed by that prediction origin.",
     "At least 20 non-overlapping, fully settled training outcomes and 20 non-overlapping validation outcomes are required separately for UP, DOWN and HOLD; the minimum cannot be lowered by caller options.",
+    "The final chronological holdout uses a frozen training pool ending at its first decision bar. No holdout outcome is fed back into the model or current-regime probability estimate.",
+    "The final holdout is exposed in the report. Using its results to revise a strategy, model or parameter invalidates it as an untouched holdout; a new future holdout is then required.",
+    "The declared strategy-trial count and completeness flag are user disclosures, not independently audited. They do not calculate a Deflated Sharpe Ratio or Probability of Backtest Overfitting; those require the complete comparable trial-return matrix and additional assumptions.",
     "The regime-analogue candidate must beat both uniform-probability and rolling-prior baselines on both multiclass Brier score and log loss before a directional stance is eligible.",
     "Class-level calibration gaps are descriptive diagnostics. Proper scoring rules jointly reflect calibration, discrimination and outcome uncertainty; no score alone certifies calibration.",
     "Input OHLCV source, exchange identity, completeness, corporate actions and data-use rights are not independently verified.",
@@ -478,6 +499,14 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
       status: "insufficient_history",
       sourceStatus: bars[bars.length - 1]?.sourceStatus ?? "unknown_unverified",
       datasetManifest,
+      selectionBiasAudit: {
+        declaredTrialCount: normalized.declaredTrialCount,
+        trialInventoryComplete: normalized.trialInventoryComplete,
+        status: normalized.declaredTrialCount === null ? "missing_trial_count"
+          : normalized.trialInventoryComplete ? "self_declared_inventory" : "inventory_not_complete",
+        deflatedSharpeRatio: "not_computed",
+        probabilityOfBacktestOverfitting: "not_computed",
+      },
       asOf: bars[bars.length - 1]?.timestamp ?? null,
       generatedAt,
       horizons: normalizedHorizons.map((horizonBars) => ({
@@ -498,23 +527,56 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
         uniformBrierScore: null, modelLogLossScore: null, rollingPriorLogLossScore: null,
         uniformLogLossScore: null, brierImprovementPct: null, logLossImprovementPct: null,
         classCalibrationDiagnostics: classCalibrationDiagnostics([]),
+        holdoutStatus: "insufficient_holdout_history",
+        decisionEligibilityStatus: "blocked_insufficient_history",
+        holdoutStartIndex: null, holdoutEndIndex: null, holdoutStart: null, holdoutEnd: null,
+        holdoutStrideBars: horizonBars, holdoutNonOverlapping: true,
+        holdoutTrainingMaxTargetIndex: null,
+        holdoutTrainingClassCounts: { up: 0, down: 0, hold: 0 },
+        holdoutPredictionCount: 0, holdoutOriginsConsidered: 0,
+        holdoutClassCounts: { up: 0, down: 0, hold: 0 },
+        holdoutModelBrierScore: null, holdoutRollingPriorBrierScore: null, holdoutUniformBrierScore: null,
+        holdoutModelLogLossScore: null, holdoutRollingPriorLogLossScore: null, holdoutUniformLogLossScore: null,
+        holdoutBrierImprovementPct: null, holdoutLogLossImprovementPct: null,
+        holdoutClassCalibrationDiagnostics: classCalibrationDiagnostics([]),
+        declaredTrialCount: normalized.declaredTrialCount,
+        trialInventoryComplete: normalized.trialInventoryComplete,
+        selectionBiasAuditStatus: normalized.declaredTrialCount === null ? "missing_trial_count"
+          : !normalized.trialInventoryComplete ? "inventory_not_complete" : "self_declared_inventory",
       })),
       limitations,
     };
   }
   const regimes = classifyMarketRegimes(bars);
   const horizonResults = normalizedHorizons.map((horizon) => evaluateHorizon(bars, regimes, horizon, normalized));
-  const hasCandidate = horizonResults.some((result) => result.validationStatus === "candidate_beats_benchmarks");
+  const hasValidationPass = horizonResults.some((result) => result.validationStatus === "candidate_beats_benchmarks");
+  const hasHoldoutPass = horizonResults.some((result) => result.holdoutStatus === "candidate_beats_benchmarks");
+  const hasEligibleCandidate = horizonResults.some((result) => result.decisionEligibilityStatus === "eligible_research_candidate");
   const allInsufficient = horizonResults.every((result) =>
     ["insufficient_history", "insufficient_current_regime_history", "insufficient_training_class_history",
-      "insufficient_validation", "insufficient_class_coverage"].includes(result.validationStatus),
+      "insufficient_validation", "insufficient_class_coverage", "insufficient_holdout_history",
+      "insufficient_holdout_training_history", "insufficient_holdout_validation", "insufficient_holdout_class_coverage"].includes(result.validationStatus) &&
+    result.holdoutPredictionCount === 0,
   );
+  const status = hasEligibleCandidate ? "eligible_research_candidate"
+    : hasValidationPass && !hasHoldoutPass ? "blocked_final_holdout"
+      : hasValidationPass && hasHoldoutPass ? "blocked_incomplete_trial_inventory"
+        : allInsufficient ? "insufficient_evidence"
+          : "no_benchmark_edge";
   return {
     engine: "DarkFinmo multi-horizon decision research",
     modelVersion: MULTI_HORIZON_MODEL_VERSION,
-    status: allInsufficient ? "insufficient_evidence" : hasCandidate ? "research_candidate_has_benchmark_edge" : "no_benchmark_edge",
+    status,
     sourceStatus: bars[bars.length - 1]?.sourceStatus ?? "unknown_unverified",
     datasetManifest,
+    selectionBiasAudit: {
+      declaredTrialCount: normalized.declaredTrialCount,
+      trialInventoryComplete: normalized.trialInventoryComplete,
+      status: normalized.declaredTrialCount === null ? "missing_trial_count"
+        : normalized.trialInventoryComplete ? "self_declared_inventory" : "inventory_not_complete",
+      deflatedSharpeRatio: "not_computed",
+      probabilityOfBacktestOverfitting: "not_computed",
+    },
     asOf: bars[bars.length - 1].timestamp,
     generatedAt,
     horizons: horizonResults,
