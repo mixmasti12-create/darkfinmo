@@ -15,7 +15,7 @@ The evaluator/Oracle registry has exactly these four target IDs:
 | `OG-PRODUCT-OSCILLATION` | product oscillation | (f(x)=\sin(x)\cos(1.70x)) |
 | `OG-POLY-TRIG-MIXTURE` | polynomial/trigonometric mixture | (f(x)=0.15x^2+\sin(1.30x)) |
 
-These fixed formulae are not selected or changed after observing results. They avoid rational division and exponential operators because those AST operators are still excluded from evaluator-safe archive canonicalization. The functions are test fixtures, not claims about naturally occurring systems.
+The exact target functions include hyperbolic tangent or arctangent terms, which are not operators in the current solver AST grammar. Thus every registered target is genuinely outside the supported expression grammar while remaining smooth and numerically stable on the frozen domain. They avoid rational division and exponential operators because those AST operators are still excluded from evaluator-safe archive canonicalization. The functions are fixed synthetic test fixtures, not claims about naturally occurring systems.
 
 ## 2. Fixed query and evaluation domains
 
