@@ -72,6 +72,36 @@ try {
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
 
+  await page.getByLabel("Historical file format").selectOption("google-sheets");
+  await page.getByLabel("Google Finance ticker").fill("MSFT");
+  await page.getByLabel("Google Finance exchange prefix").fill("NASDAQ");
+  await page.getByText(/GOOGLEFINANCE\("NASDAQ:MSFT"/).waitFor();
+  const googleFinanceCsv = [
+    "Date,Open,High,Low,Close,Volume",
+    "2026-11-25,100,102,99,101,1000",
+    "2026-11-26,101,103,100,102,1200",
+  ].join("\\n");
+  await page.locator(".ti-file-button input[type=file]").setInputFiles({
+    name: "google-finance-msft.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(googleFinanceCsv, "utf8"),
+  });
+  await page.waitForFunction(() =>
+    document.querySelector(".ti-source-meta")?.textContent?.includes("Google Sheets · NASDAQ:MSFT") === true ||
+      document.querySelector(".ti-error") !== null,
+    null,
+    { timeout: 15000 },
+  );
+  assert.ok(
+    await page.locator(".ti-source-meta").textContent().then((value) => value?.includes("Google Sheets · NASDAQ:MSFT")),
+    "Google Sheets CSV import failed: " + await page.locator(".ti-import-status").innerText() +
+      " " + await page.locator(".ti-error").allInnerTexts().then((items) => items.join(" ")),
+  );
+  assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
+  assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["MSFT", "NASDAQ"]));
+  assert.equal(await page.getByLabel("Bar interval (self-declared)").inputValue(), "1d");
+  assert.match(await page.locator(".ti-import-status").innerText(), /manually exported Google Sheets CSV/i);
+
   await page.getByLabel("Historical file format").selectOption("nse-udiff");
   const udiffHeader = "TradDt,Sgmt,FinInstrmTp,TckrSymb,SctySrs,OpnPric,HghPric,LwPric,ClsPric,TtlTradgVol,ISIN,FinInstrmNm";
   const udiffRow1 = "2026-11-25,CM,STK,TCS,EQ,3199,3202,3198,3200,1000,INE467B01029,Tata Consultancy Services Limited";
