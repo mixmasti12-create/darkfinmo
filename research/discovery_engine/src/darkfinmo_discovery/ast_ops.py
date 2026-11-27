@@ -43,7 +43,7 @@ def to_sympy(node: ASTNode) -> sp.Expr:
 
 
 def _validate_canonicalization_ops(node: ASTNode) -> None:
-    """Keep operators with evaluator-specific semantics out of SymPy archive keys."""
+    """Keep operators with evaluator-specific semantics out of archive keys."""
     if node.op in {"div", "exp"}:
         raise ValueError(
             f"{node.op} requires evaluator-aware canonicalization before archive insertion"
@@ -55,16 +55,42 @@ def _validate_canonicalization_ops(node: ASTNode) -> None:
         _validate_canonicalization_ops(child)
 
 
-def canonical(node: ASTNode) -> str:
-    """Canonicalize only the active grammar supported by the archive's semantics.
+def _structural_expression(node: ASTNode) -> str:
+    """Serialize the AST without algebraic rewrites that can alter evaluator behavior."""
+    if node.op == "var":
+        return "x"
+    if node.op == "const":
+        value = float(node.value)
+        if value == 0.0:
+            value = 0.0
+        return repr(value)
 
-    Protected division and clipped exponential are deliberately rejected: SymPy's
-    ordinary algebra does not model the evaluator's zero-denominator threshold or
-    exponential input clipping. Add either operator only after evaluator-aware
-    canonicalization has been designed and tested.
+    children = [_structural_expression(child) for child in node.children]
+    if node.op in {"add", "mul"}:
+        children.sort()
+        symbol = "+" if node.op == "add" else "*"
+        return f"({children[0]}{symbol}{children[1]})"
+    if node.op == "sub":
+        return f"({children[0]}-{children[1]})"
+    if node.op == "sin":
+        return f"sin({children[0]})"
+    if node.op == "cos":
+        return f"cos({children[0]})"
+    if node.op == "pow2":
+        return f"({children[0]}**2)"
+    raise ValueError(f"Unsupported operation for canonicalization: {node.op}")
+
+
+def canonical(node: ASTNode) -> str:
+    """Build evaluator-safe structural keys; normalize only commutative operand order.
+
+    This deliberately avoids unrestricted symbolic simplification in the repeated
+    refit loop. It does not cancel terms or apply identities that could change the
+    restricted evaluator's behavior. Protected division and clipped exponential
+    remain rejected until evaluator-aware canonicalization is implemented.
     """
     _validate_canonicalization_ops(node)
-    return str(sp.simplify(to_sympy(node)))
+    return _structural_expression(node)
 
 
 def constants(node: ASTNode) -> list[float]:
