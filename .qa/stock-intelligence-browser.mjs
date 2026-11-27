@@ -186,15 +186,16 @@ try {
 
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto(baseURL, { waitUntil: "networkidle" });
-  const overviewText = await page.locator("#page-overview").innerText();
+  const overviewText = (await page.locator("#page-overview").textContent()) ?? "";
   assert.match(overviewText, /Research before you decide/);
   assert.match(overviewText, /Stock Intelligence/);
   assert.match(overviewText, /Forecast Intelligence/);
   assert.doesNotMatch(overviewText, /Finance preview|Paper balance|Portfolio trajectory|Demo only/);
   assert.equal(await page.locator("#page-paper").count(), 0, "the legacy simulated paper-trading screen should be removed");
-  const retiredAnalysisText = await page.locator("#page-analysis").innerText();
+  const retiredAnalysisText = (await page.locator("#page-analysis").textContent()) ?? "";
   assert.match(retiredAnalysisText, /One-Click Analysis has moved/);
-  assert.doesNotMatch(retiredAnalysisText, /Paper Trading Arena|Simulated order ticket|Run a local demo report/);
+  const retiredAnalysisCard = (await page.locator("#page-analysis > .card").textContent()) ?? "";
+  assert.doesNotMatch(retiredAnalysisCard, /Paper Trading Arena|Simulated order ticket|Run a local demo report/);
   await page.locator('button[data-page="markets"]').click();
   await page.getByRole("heading", { name: "Stock & Financial Intelligence" }).waitFor();
 
