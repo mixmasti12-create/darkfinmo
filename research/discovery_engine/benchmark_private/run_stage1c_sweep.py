@@ -20,13 +20,8 @@ from run_sweep import (
     sha256_file,
     verified_completed_keys,
 )
-from stage1c_config import (
-    EXPANSION_SEEDS,
-    INITIAL_SEEDS,
-    NOISE_TRACKS,
-    PROTOCOL_ID,
-    TARGET_IDS,
-)
+from stage1c_config import NOISE_TRACKS, PROTOCOL_ID, TARGET_IDS
+from stage1c_registry import EXPANSION_SEEDS, INITIAL_SEEDS
 
 
 SOURCE_PATHS = (
@@ -46,6 +41,7 @@ SOURCE_PATHS = (
     "src/darkfinmo_discovery/archive.py",
     "src/darkfinmo_discovery/contracts.py",
     "src/darkfinmo_discovery/regime.py",
+    "tests/test_stage1c_suite.py",
 )
 
 
