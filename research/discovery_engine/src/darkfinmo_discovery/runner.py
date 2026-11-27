@@ -173,32 +173,30 @@ def _stage1b_candidates(seed: int, candidate_count: int) -> list[ASTNode]:
     return candidates
 
 
-def discover_stage1b(
-    sim: Simulator, *, seed: int = 17, budget: int = 23,
-    archive_path: str | Path = ":memory:", candidate_count: int = 96,
-    git_commit: str = "unknown",
-) -> dict:
-    """Select an active-query committee from a SQLite Pareto archive."""
-    initial_count = 8
-    if budget <= initial_count:
-        raise ValueError("Stage 1B budget must exceed the initial design size")
-    started = time.monotonic()
-    initial_xs = np.linspace(-1.0, 1.0, initial_count)
-    observations = []
-    for x in initial_xs:
-        y, index = sim.query(float(x))
-        observations.append((float(x), y, index))
-    train_x = np.asarray([row[0] for row in observations], dtype=float)
-    train_y = np.asarray([row[1] for row in observations], dtype=float)
-    grid = np.linspace(-4.0, 4.0, 1601)
+def _refit_stage1b_archive(
+    candidates: list[ASTNode],
+    train_x: np.ndarray,
+    train_y: np.ndarray,
+    *,
+    archive_path: str | Path = ":memory:",
+    fit_rounds: int = 3,
+) -> tuple[list[dict], list[ASTNode], list[dict], int]:
+    """Refit the fixed candidate pool on every observation and select a fresh committee."""
+    persistent = str(archive_path) != ":memory:"
+    if persistent:
+        path = Path(archive_path)
+        for candidate_path in (path, Path(str(path) + "-wal"), Path(str(path) + "-shm")):
+            try:
+                candidate_path.unlink()
+            except FileNotFoundError:
+                pass
 
     archive = HypothesisArchive(archive_path)
     seen: set[str] = set()
     archived_count = 0
-    candidates = _stage1b_candidates(seed, candidate_count)
     try:
         for raw_tree in candidates:
-            tree = fit_constants(raw_tree, train_x, train_y, rounds=8)
+            tree = fit_constants(raw_tree, train_x, train_y, rounds=fit_rounds)
             expression = canonical(tree)
             if expression in seen:
                 continue
@@ -221,36 +219,104 @@ def discover_stage1b(
                 "refusing to fall back to a hand-seeded committee"
             )
         committee, selection = select_diverse_committee(
-            archive_trees, train_x, train_y, grid,
+            archive_trees, train_x, train_y, np.linspace(-4.0, 4.0, 1601),
             loss_tolerance=0.02, max_size=6,
         )
+        return archive_front, committee, selection, archived_count
     finally:
         archive.close()
 
+
+def _stage1b_refit_record(
+    observation_count: int,
+    candidate_pool_size: int,
+    archive_front: list[dict],
+    committee: list[ASTNode],
+) -> dict:
+    selected = {canonical(tree) for tree in committee}
+    selected_rows = [row for row in archive_front if row["canonical_expr"] in selected]
+    selected_rows.sort(key=lambda row: (row["train_mse"], row["complexity"]))
+    best = selected_rows[0] if selected_rows else None
+    return {
+        "observation_count": observation_count,
+        "candidate_pool_size": candidate_pool_size,
+        "pareto_front_size": len(archive_front),
+        "selected_committee_size": len(committee),
+        "best_training_expression": best["canonical_expr"] if best else None,
+        "best_training_mse": best["train_mse"] if best else None,
+    }
+
+
+def discover_stage1b(
+    sim: Simulator, *, seed: int = 17, budget: int = 23,
+    archive_path: str | Path = ":memory:", candidate_count: int = 96,
+    git_commit: str = "unknown",
+) -> dict:
+    """Run active disagreement with a full candidate refit after every new observation."""
+    initial_count = 8
+    if budget <= initial_count:
+        raise ValueError("Stage 1B budget must exceed the initial design size")
+    started = time.monotonic()
+    initial_xs = np.linspace(-1.0, 1.0, initial_count)
+    observations: list[tuple[float, float, int]] = []
+    for x in initial_xs:
+        y, index = sim.query(float(x))
+        observations.append((float(x), y, index))
+
+    candidates = _stage1b_candidates(seed, candidate_count)
+    train_x = np.asarray([row[0] for row in observations], dtype=float)
+    train_y = np.asarray([row[1] for row in observations], dtype=float)
+    archive_front, committee, selection, archived_count = _refit_stage1b_archive(
+        candidates, train_x, train_y, fit_rounds=8,
+    )
+    refit_history = [
+        _stage1b_refit_record(len(observations), len(candidates), archive_front, committee)
+    ]
     queried = [float(x) for x in initial_xs]
     active_log = []
-    for _ in range(budget - initial_count):
+
+    for step in range(budget - initial_count):
         query_x, score, predictions = select_max_disagreement(
-            committee, grid, queried, min_distance=0.12,
+            committee, np.linspace(-4.0, 4.0, 1601), queried, min_distance=0.12,
         )
         observed_y, query_index = sim.query(query_x)
         active_log.append({
-            "x": query_x, "committee_variance": score,
-            "committee_predictions": predictions, "observed_y": observed_y,
+            "x": query_x,
+            "committee_variance": score,
+            "committee_predictions": predictions,
+            "observed_y": observed_y,
             "query_index": query_index,
+            "committee_generation": step,
+            "refit_observation_count_before_query": len(observations),
         })
         queried.append(query_x)
         observations.append((query_x, observed_y, query_index))
 
+        train_x = np.asarray([row[0] for row in observations], dtype=float)
+        train_y = np.asarray([row[1] for row in observations], dtype=float)
+        final_refit = step == budget - initial_count - 1
+        archive_front, committee, selection, archived_count = _refit_stage1b_archive(
+            candidates, train_x, train_y,
+            archive_path=archive_path if final_refit else ":memory:",
+            fit_rounds=3,
+        )
+        refit_history.append(
+            _stage1b_refit_record(len(observations), len(candidates), archive_front, committee)
+        )
+        active_log[-1]["post_refit_observation_count"] = len(observations)
+        active_log[-1]["post_refit_committee_size"] = len(committee)
+        active_log[-1]["post_refit_best_training_mse"] = refit_history[-1]["best_training_mse"]
+
+    selected_canonical = {canonical(tree) for tree in committee}
     hypotheses = [
         row for row in archive_front
-        if row["canonical_expr"] in {canonical(tree) for tree in committee}
+        if row["canonical_expr"] in selected_canonical
     ]
     hypotheses.sort(key=lambda item: (item["train_mse"], item["complexity"]))
     return {
         "schema_version": "1.0.0",
         "engine": "darkfinmo-discovery",
-        "engine_version": "0.3.0",
+        "engine_version": "0.4.0",
         "run": {
             "task": "1B", "seed": seed, "query_budget": budget,
             "queries_used": len(observations), "noise_sigma": 0.0,
@@ -263,39 +329,48 @@ def discover_stage1b(
         "pareto_hypotheses": archive_front,
         "committee_hypotheses": hypotheses,
         "active_query_log": active_log,
+        "committee_refit": {
+            "strategy": "refit_fixed_candidate_pool_after_every_observation",
+            "initial_fit_rounds": 8,
+            "subsequent_fit_rounds": 3,
+            "refit_count_after_initial_design": budget - initial_count,
+            "final_observation_count": len(observations),
+            "history": refit_history,
+        },
         "committee_archive": {
             "backend": "sqlite",
-            "source": "sqlite_pareto_front",
+            "source": "sqlite_pareto_front_after_iterative_refit",
             "archive_file": None if str(archive_path) == ":memory:" else Path(archive_path).name,
             "candidate_pool_size": len(candidates),
             "unique_hypotheses_archived": archived_count,
             "pareto_front_size": len(archive_front),
             "selected_committee_size": len(committee),
             "selection_loss_tolerance": 0.02,
+            "final_training_observation_count": len(observations),
         },
         "query_policy": {
-            "name": "archive_pareto_query_by_committee",
+            "name": "archive_pareto_iterative_refit_disagreement",
             "initial_domain": [-1.0, 1.0],
             "candidate_domain": [-4.0, 4.0],
             "initial_queries": initial_count,
             "active_queries": budget - initial_count,
             "minimum_separation": 0.12,
-            "disagreement_metric": "variance across a diverse committee selected from the SQLite Pareto front",
+            "disagreement_metric": "variance across a diverse committee selected from the refitted SQLite Pareto front",
             "committee_selection": selection,
             "committee_note": (
-                "The candidate pool was generated from generic grammar templates, seeded mutations, "
-                "and random ASTs; candidates were fitted only to the initial eight observations, "
-                "stored in SQLite, and selected from the retrieved Pareto front."
+                "A fixed target-agnostic pool of grammar templates, seeded mutations and random ASTs "
+                "is fitted on the initial observations, then fully refitted and reselected after every "
+                "active oracle response. The candidate pool itself is held fixed across the trajectory."
             ),
         },
         "falsification_log": [],
         "limitations": [
-            "The archive is populated from a fixed grammar and seeded mutations; it is not transferred from Stage 1A or a persistent cross-run knowledge base.",
+            "The archive is rebuilt from a fixed grammar and per-run candidate pool; it is not a persistent cross-run knowledge base.",
             "The selected committee is small and its disagreement is not a calibrated epistemic uncertainty estimate.",
-            "The synthetic target demonstrates query informativeness, not broad discovery ability.",
+            "The candidate pool is fixed during the run; new structural candidates are not evolved from later observations.",
+            "The synthetic target demonstrates closed-loop refitting mechanics, not broad discovery ability.",
         ],
     }
-
 
 def discover_stage1c(
     sim: Simulator, *, task: str = "1C", seed: int = 17, budget: int = 40,
