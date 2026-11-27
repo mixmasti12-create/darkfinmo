@@ -84,7 +84,7 @@ These are prior documented results, not a fresh prototype 0.3 sweep. All four be
 
 ## Stage 1B — iterative archive-backed active disagreement
 
-The first 8 queries are clustered across [-1, 1]. A target-agnostic candidate pool is generated once from the existing AST grammar, seeded mutations, and random ASTs. Each candidate is fitted and scored using only observations already returned by the simulator, inserted into a fresh SQLite archive, and deduplicated with guarded SymPy canonicalization for the active grammar. Archive canonicalization explicitly rejects protected division and clipped exponential nodes because their evaluator semantics differ from ordinary symbolic operations.
+The first 8 queries are clustered across [-1, 1]. A target-agnostic candidate pool is generated once from the existing AST grammar, seeded mutations, and random ASTs. Each candidate is fitted and scored using only observations already returned by the simulator, inserted into a fresh SQLite archive, and deduplicated with evaluator-safe structural AST keys. Commutative operand order is normalized for addition and multiplication; no broad algebraic cancellation or identities are applied in the repeated refit hot path. Protected division and clipped exponential nodes are explicitly rejected because their evaluator semantics are not covered by the active grammar.
 
 The Stage 1B 0.4 loop now performs a complete observation-to-refit cycle:
 1. Fit the fixed candidate pool to the current observations and build a SQLite accuracy/complexity Pareto front.
