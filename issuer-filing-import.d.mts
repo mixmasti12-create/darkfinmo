@@ -29,6 +29,7 @@ export interface IssuerFilingFact {
   concept: string;
   localName: string;
   label: string | null;
+  rawValue: string;
   value: number;
   unit: string;
   currency: string | null;
@@ -61,6 +62,8 @@ export interface IssuerFilingRecord {
     statementBasis: string;
     sourceFileName: string;
     sourceFileBytes: number;
+    contentHashAlgorithm: "SHA-256";
+    contentHash: string | null;
     sourceVerification: string;
     rightsStatus: string;
   };
