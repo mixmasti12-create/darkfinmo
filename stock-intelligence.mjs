@@ -28,6 +28,24 @@ function normalizeTimeRange(raw) {
   return value;
 }
 
+const MATCH_STOP_WORDS = new Set([
+  "a", "an", "and", "are", "about", "buy", "chart", "compare", "could", "for",
+  "forecast", "good", "how", "i", "in", "invest", "investment", "is", "it",
+  "me", "money", "my", "news", "of", "on", "or", "please", "price", "recommend",
+  "sell", "share", "shares", "should", "stock", "stocks", "the", "to", "today",
+  "trend", "what", "when", "where", "which", "with", "would", "worth",
+]);
+
+function candidateLookupTerms(query) {
+  const terms = [query];
+  for (const token of query.split(/\s+/)) {
+    const normalized = token.replace(/^[^A-Za-z0-9.^:_-]+|[^A-Za-z0-9.^:_-]+$/g, "");
+    if (normalized.length < 2 || normalized.length > 24 || MATCH_STOP_WORDS.has(normalized.toLowerCase())) continue;
+    if (normalized === normalized.toUpperCase() || /^[A-Z][a-z]/.test(normalized)) terms.push(normalized);
+  }
+  return [...new Set(terms)].slice(0, 8);
+}
+
 function rankInstrumentMatches(query, instruments) {
   const normalized = query.toLowerCase();
   const tokens = normalized.split(/\s+/).filter(Boolean);
@@ -118,14 +136,26 @@ export function createStockIntelligenceService(options = {}) {
     const query = normalizeIntelligenceQuery(rawQuery);
     const timeRange = normalizeTimeRange(settings.timeRange);
 
-    let ranked = [];
-    try {
-      const rows = instrumentLookup({ query });
-      ranked = rankInstrumentMatches(query, Array.isArray(rows) ? rows : []);
-    } catch {
-      // An instrument-master problem must not suppress general financial web research.
-      ranked = [];
+    const matchesById = new Map();
+    for (const lookupTerm of candidateLookupTerms(query)) {
+      try {
+        const rows = instrumentLookup({ query: lookupTerm });
+        for (const match of rankInstrumentMatches(lookupTerm, Array.isArray(rows) ? rows : [])) {
+          const item = match.instrument;
+          const key = String(item.instrumentId ?? [
+            item.symbol, item.exchangeId ?? "", item.name ?? "",
+          ].join("|"));
+          const current = matchesById.get(key);
+          if (!current || match.score > current.score) {
+            matchesById.set(key, { ...match, matchedTerm: lookupTerm });
+          }
+        }
+      } catch {
+        // One failed reference lookup must not suppress other tokens or web research.
+      }
     }
+    const ranked = [...matchesById.values()]
+      .sort((a, b) => b.score - a.score || String(a.instrument.symbol).localeCompare(String(b.instrument.symbol)));
 
     const topScore = ranked[0]?.score ?? 0;
     const topMatches = ranked.filter((item) => item.score === topScore);
