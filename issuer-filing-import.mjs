@@ -460,10 +460,10 @@ function validateNamespaceBindings(root) {
 
 function parseXbrl(source, metadata) {
   const root = parseXmlDocument(source);
-  validateNamespaceBindings(root);
   if (localName(root.name).toLowerCase() !== "xbrl") {
     throw fail("unsupported_xbrl_format", "Choose an XBRL instance XML file. Inline XBRL HTML and ZIP packages are not supported by this importer.");
   }
+  validateNamespaceBindings(root);
   const rootPrefix = root.name.includes(":") ? root.name.slice(0, root.name.indexOf(":")) : "";
   const rootNamespace = rootPrefix ? root.attributes["xmlns:" + rootPrefix] : root.attributes.xmlns;
   if (rootNamespace !== "http://www.xbrl.org/2003/instance") {
