@@ -189,8 +189,6 @@ export function TradingIntelligence() {
   const [quantityStep, setQuantityStep] = useState("1");
   const [tradesToday, setTradesToday] = useState("0");
   const [maxTradesPerDay, setMaxTradesPerDay] = useState("5");
-  const currency = currencyForInstrument(activeInstrument?.symbol ?? "", activeInstrument?.exchange ?? null);
-
   const [researchTitle, setResearchTitle] = useState("");
   const [researchUrl, setResearchUrl] = useState("");
   const [researchNotes, setResearchNotes] = useState("");
@@ -212,6 +210,7 @@ export function TradingIntelligence() {
   const activeInstrument = data?.instruments.find((item) => item.key === activeInstrumentKey) ?? null;
   const activeSymbol = activeInstrument?.symbol ?? "";
   const activeExchange = activeInstrument?.exchange ?? null;
+  const currency = currencyForInstrument(activeSymbol, activeExchange);
   const selectedBars = useMemo(
     () => data ? data.bars.filter((bar) =>
       getInstrumentKey(bar.symbol, bar.exchange) === activeInstrumentKey
