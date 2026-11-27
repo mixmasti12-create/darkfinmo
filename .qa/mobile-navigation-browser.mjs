@@ -145,7 +145,7 @@ try {
     document.querySelectorAll(".page").forEach((pageNode) => pageNode.classList.toggle("active", pageNode === node));
   });
   const firstScreenAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  assert.equal(firstScreenAxe.violations.length, 0, "Mobile Data Studio accessibility violations: " + JSON.stringify(firstScreenAxe.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))));
+  assert.equal(firstScreenAxe.violations.length, 0, "Mobile Overview accessibility violations: " + JSON.stringify(firstScreenAxe.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))));
 
   await menu.click();
   const drawerAxe = await new AxeBuilder({ page }).include("#sidebar").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
