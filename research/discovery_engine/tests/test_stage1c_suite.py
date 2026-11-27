@@ -165,6 +165,8 @@ def test_solver_runner_imports_only_public_protocol_config():
 def test_sweep_manifest_pins_all_protocol_and_algorithm_sources():
     hashes = stage1c_sweep.pinned_source_hashes()
     assert set(stage1c_sweep.SOURCE_PATHS) == set(hashes)
+    assert "tests/test_stage1c_suite.py" not in stage1c_sweep.SOURCE_PATHS
+    assert "tests/test_stage1c_suite.py" in stage1c_sweep.VALIDATION_SOURCE_PATHS
     assert len(hashes) >= 15
     assert all(len(value) == 64 for value in hashes.values())
     assert all(set(value) <= set("0123456789abcdef") for value in hashes.values())
@@ -176,3 +178,12 @@ def test_sweep_registry_creates_exact_initial_case_count():
     assert len({stage1c_sweep.case_key(row) for row in cases}) == len(cases)
     assert {row["noise"] for row in cases} == {0.0, 0.05}
     assert {row["target_id"] for row in cases} == set(TARGETS)
+
+
+
+def test_test_hashes_are_recorded_separately_from_resume_blocking_sources():
+    execution_hashes = stage1c_sweep.pinned_source_hashes()
+    validation_hashes = stage1c_sweep.validation_source_hashes()
+    assert "tests/test_stage1c_suite.py" not in execution_hashes
+    assert set(validation_hashes) == set(stage1c_sweep.VALIDATION_SOURCE_PATHS)
+    assert all(len(value) == 64 for value in validation_hashes.values())
