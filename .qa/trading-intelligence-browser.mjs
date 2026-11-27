@@ -141,7 +141,7 @@ try {
   assert.equal(await page.locator(".ti-panel .ti-table tbody tr").count(), 3, "decision research should show separate 1-, 5- and 20-bar assessments");
   assert.match(await page.locator(".ti-panel").innerText(), /Validation UP\/DOWN\/HOLD/, "the decision report should show per-class walk-forward counts");
   assert.match(await page.locator(".ti-panel").innerText(), /Final holdout UP\/DOWN\/HOLD/, "the report should show separate final-holdout class counts");
-  assert.match(await page.locator(".ti-panel").innerText(), /UP, DOWN and HOLD classes need at least 20 settled outcomes in each required training, validation and final 20% holdout evidence set/i, "the UI should disclose the hard per-class evidence floor");
+  assert.match(await page.locator(".ti-panel").innerText(), /UP, DOWN and HOLD each need at least 20 settled outcomes in the training set, validation set and separate 20% final holdout/i, "the UI should disclose the hard per-class evidence floor");
   assert.equal(await page.locator(".ti-panel .ti-table tbody tr").getByText("ABSTAIN", { exact: true }).count(), 3, "one-directional synthetic data must not bypass the UP/DOWN/HOLD evidence gate");
   await page.locator(".ti-details summary").filter({ hasText: "Method, validation windows and limitations" }).click();
   const decisionDetails = await page.locator(".ti-details").innerText();
