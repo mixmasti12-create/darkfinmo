@@ -116,9 +116,9 @@ def test_seed_expansion_occurs_only_when_30_seed_ci_contains_zero():
 
 def test_track_summary_uses_declared_ties_and_expansion_rule():
     rows = [
-        {"active_ood": {"mse": 0.10, "nmse": 0.20}, "random_ood": {"mse": 0.11, "nmse": 0.22}},
-        {"active_ood": {"mse": 0.20, "nmse": 0.30}, "random_ood": {"mse": 0.20, "nmse": 0.30}},
-        {"active_ood": {"mse": 0.30, "nmse": 0.40}, "random_ood": {"mse": 0.28, "nmse": 0.36}},
+        {"seed": 1, "noise_sigma": 0.05, "active_ood": {"mse": 0.10, "nmse": 0.20}, "random_ood": {"mse": 0.11, "nmse": 0.22}},
+        {"seed": 2, "noise_sigma": 0.05, "active_ood": {"mse": 0.20, "nmse": 0.30}, "random_ood": {"mse": 0.20, "nmse": 0.30}},
+        {"seed": 3, "noise_sigma": 0.05, "active_ood": {"mse": 0.30, "nmse": 0.40}, "random_ood": {"mse": 0.28, "nmse": 0.36}},
     ]
     summary = frozen.summarize_track(rows)
     assert summary["active_wins"] == 1
