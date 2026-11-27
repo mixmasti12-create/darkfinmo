@@ -203,3 +203,26 @@ test("resolves a company name embedded in a longer stock research question", asy
   assert.equal(calls.history.length, 0);
 });
 
+
+test("exchange selection disambiguates duplicate symbols without changing the search query", async () => {
+  const { service, calls } = createDeps({
+    rows: [
+      instrument("ABC", "ABC Limited", "nse-equity"),
+      instrument("ABC", "ABC Inc.", "nasdaq-equity"),
+    ],
+  });
+  const result = await service.research("ABC", { exchange: "nse-equity" });
+  assert.equal(result.query, "ABC");
+  assert.equal(result.requestedExchange, "nse-equity");
+  assert.equal(result.resolution.status, "matched_reference_catalog");
+  assert.equal(result.resolution.instrument.exchangeId, "nse-equity");
+  assert.equal(result.marketData.status, "user_import_required");
+  assert.equal(calls.history.length, 0);
+});
+
+test("invalid exchange selectors are rejected before market or web research", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  await assert.rejects(service.research("AAPL", { exchange: "https://example.com" }), /supported exchange identifier/);
+  assert.equal(calls.search.length, 0);
+  assert.equal(calls.history.length, 0);
+});
