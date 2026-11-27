@@ -133,9 +133,10 @@ try {
   assert.ok(await page.getByText("95th percentile drawdown", { exact: true }).count() === 1);
 
   await page.locator(".ti-tabs").getByRole("button", { name: "Decision Research", exact: true }).click();
-  await page.getByLabel("Total strategy and parameter trials attempted").fill("4");
-  await page.getByLabel("I have included every strategy and parameter trial").check();
-  assert.equal(await page.getByLabel("I have included every strategy and parameter trial").isChecked(), true);
+  await page.getByLabel("Comparable strategy trial-return matrix JSON").fill("{invalid json");
+  await page.getByRole("button", { name: "Validate trial matrix", exact: true }).click();
+  assert.match(await page.getByLabel("Comparable strategy trial-return matrix JSON").inputValue(), /invalid json/);
+  assert.match(await page.locator(".ti-holdout-audit").innerText(), /JSON|Unexpected|position/i, "invalid trial matrix input must be rejected before it can count as complete evidence");
   await page.getByRole("button", { name: "Run decision research", exact: true }).click();
   await page.locator(".ti-panel .ti-table tbody tr").first().waitFor({ timeout: 15000 });
   assert.equal(await page.locator(".ti-panel .ti-table tbody tr").count(), 3, "decision research should show separate 1-, 5- and 20-bar assessments");
@@ -148,7 +149,7 @@ try {
   assert.match(decisionDetails, /Non-overlapping validation stride/, "the report should explain the horizon-spaced validation protocol");
   assert.match(decisionDetails, /final holdout/i, "the report should disclose the separate final holdout");
   assert.match(decisionDetails, /Frozen training outcomes end at bar index/, "the report should disclose the holdout training cutoff");
-  assert.match(decisionDetails, /self[- ]declared inventory/i, "the report should disclose that the trial inventory is user-declared");
+  assert.match(decisionDetails, /missing trial count/i, "the report should block an unvalidated or missing strategy trial matrix");
   assert.match(decisionDetails, /do not calculate a Deflated Sharpe Ratio or Probability of Backtest Overfitting/i, "the report must not claim uncalculated multiple-testing corrections");
   assert.match(decisionDetails, /class calibration gaps/, "the report should expose class-wise calibration diagnostics");
   assert.match(decisionDetails, /insufficient holdout training history/i, "one-directional synthetic data must fail the final holdout class-coverage gate");
