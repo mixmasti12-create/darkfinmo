@@ -67,7 +67,10 @@ try {
   assert.match(await page.locator(".ti-source-meta").innerText(), /Interval: not declared/);
   await intervalInput.fill("5m");
   assert.match(await page.locator(".ti-source-meta").innerText(), /Interval: 5m/);
-  assert.match(await page.locator(".ti-adjustment-field").innerText(), /not inferred from timestamps/i);
+  assert.match(
+    await page.locator("label.ti-adjustment-field").filter({ hasText: "Bar interval (self-declared)" }).innerText(),
+    /not inferred from timestamps/i,
+  );
   assert.equal(
     await page.getByRole("combobox", { name: "Active instrument" }).inputValue(),
     JSON.stringify(["TREND", "NSE"]),
