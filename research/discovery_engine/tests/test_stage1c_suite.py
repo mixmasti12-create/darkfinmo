@@ -42,7 +42,11 @@ def test_registry_forms_are_finite_and_frozen():
     assert TARGETS["OG-MODULATED-TRIG"]["formula"] == "(1 + 0.20*tanh(0.7*x))*sin(1.40*x)"
     assert TARGETS["OG-PRODUCT-OSCILLATION"]["formula"] == "sin(x)*atan(1.70*x) + 0.10*cos(0.30*x)"
     assert TARGETS["OG-POLY-TRIG-MIXTURE"]["formula"] == "0.15*x**2 + sin(1.30*x) + 0.04*tanh(2*x)"
-    assert math.isclose(\n        target_value("OG-HARMONIC-MIXTURE", math.pi / 2),\n        0.75 + 0.03 * math.tanh(2.5 * math.pi / 2), abs_tol=1e-12,\n    )
+    assert math.isclose(
+        target_value("OG-HARMONIC-MIXTURE", math.pi / 2),
+        0.75 + 0.03 * math.tanh(2.5 * math.pi / 2),
+        abs_tol=1e-12,
+    )
     assert target_value("OG-MODULATED-TRIG", 0.0) == 0.0
     assert target_value("OG-PRODUCT-OSCILLATION", 0.0) == 0.0
     assert math.isclose(target_value("OG-POLY-TRIG-MIXTURE", 0.0), 0.0, abs_tol=1e-12)
