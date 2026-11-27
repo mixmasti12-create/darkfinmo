@@ -102,7 +102,7 @@ test("rejects Inline XBRL/HTML and XBRL ZIP-style content rather than guessing a
     (error) => error.code === "unsupported_xbrl_format",
   );
   await assert.rejects(
-    parseIssuerFilingFile("PK\\u0003\\u0004binary", options({ format: "zip" })),
+    parseIssuerFilingFile("PK\u0003\u0004binary", options({ format: "zip" })),
     (error) => error.code === "unsupported_filing_file",
   );
 });
