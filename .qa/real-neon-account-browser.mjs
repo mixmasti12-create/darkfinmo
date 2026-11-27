@@ -9,6 +9,7 @@ const mainAuthHost = process.env.NEON_MAIN_AUTH_HOST;
 const mainDataHost = process.env.NEON_MAIN_DATA_API_HOST;
 const expectedRenderBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH;
 const expectedRenderCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT;
+const allowedAppOrigin = process.env.DARKFINMO_ALLOWED_APP_ORIGIN || "https://darkfinmo-preview.onrender.com";
 
 assert.ok(appUrl && expectedAuthHost && expectedDataHost && mainAuthHost && mainDataHost, "Missing test configuration.");
 
@@ -41,12 +42,12 @@ function findScriptAssets(html, baseUrl) {
 
 async function preflight() {
   const base = new URL(appUrl);
-  assert.equal(base.origin, "https://darkfinmo-preview.onrender.com", "The test must run only against the known Render preview domain.");
+  assert.equal(base.origin, allowedAppOrigin, "The app origin must match the explicitly approved isolated validation target.");
 
-  const healthText = await fetchText(new URL("/api/health", base).toString(), "Preview health endpoint");
+  const healthText = await fetchText(new URL("/api/health", base).toString(), "Isolated test app health endpoint");
   const health = JSON.parse(healthText);
   assert.equal(health.status, "ok", "Preview health status must be ok.");
-  assert.equal(health.mode, "local_first_research", "Preview must run the built local-first research application.");
+  assert.equal(health.mode, "local_first_research", "The isolated test app must run the built local-first research application.");
   assert.equal(health.forecastEngine, "not_configured", "Validated forecast engine must remain disabled.");
   assert.equal(health.realtimeEquities, false, "Realtime equity data must remain disabled.");
   assert.equal(health.liveTrading, false, "Live broker/exchange trading must remain disabled.");
