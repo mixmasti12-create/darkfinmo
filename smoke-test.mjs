@@ -137,7 +137,7 @@ assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mou
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
 assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
-for (const phrase of ["LOCAL RESEARCH · MARKET DATA LIMITED", "not connected to live markets", "No real orders or connected broker account", "No model trained", "localStorage", "Position size calculator"]) {
+for (const phrase of ["LOCAL RESEARCH · MARKET DATA LIMITED", "Live market quotes", "No real orders or connected broker account", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
 for (const id of ["connectionOverallStatus", "connectionAuthStatus", "connectionPersistenceStatus"]) {
