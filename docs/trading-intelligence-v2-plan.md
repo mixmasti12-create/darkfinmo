@@ -247,3 +247,8 @@ Canonical dataset manifests now have explicit regression coverage for interleave
 ### 2026-11-27 — official 2027 calendar recheck
 
 NYSE / NYSE Arca 2027 schedule remains covered. No exact, verifiable 2027 schedule could be retrieved from the official NSE, BSE or Nasdaq pages reviewed in this pass; those venue/year combinations remain uncovered and are not inferred from another exchange.
+
+
+### 2026-11-27 — browser-local instrument reference catalogue
+
+Market Research has a local-only import for NSE/BSE/Nasdaq/NYSE/NYSE Arca reference files. It parses NSE CSV, BSE Scrip Master fields and Nasdaq pipe-delimited directory files, preserves BSE Scrip Code separately from Instrument Code, filters Nasdaq other-listed rows by selected venue, and creates a SHA-256 fingerprint. Source, listing and rights states remain unverified; the file is not uploaded, saved or used as a price/forecast/trading input. See [Phase 1 exchange foundation](phase1-instrument-exchange-foundation.md).
