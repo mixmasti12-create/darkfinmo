@@ -51,6 +51,9 @@ test("parses XBRL instance contexts, units, facts and entity identifiers without
   assert.equal(result.facts.length, 3);
   assert.equal(result.facts[0].concept, "in-ci:RevenueFromOperations");
   assert.equal(result.facts[0].value, 1234567);
+  assert.equal(result.facts[0].rawValue, "1234567");
+  assert.equal(result.filing.contentHashAlgorithm, "SHA-256");
+  assert.match(result.filing.contentHash, /^[a-f0-9]{64}$/);
   assert.equal(result.facts[0].unit, "iso4217:INR");
   assert.equal(result.facts[0].currency, "INR");
   assert.deepEqual(result.facts[0].period, { type: "duration", start: "2026-07-01", end: "2026-09-30" });
@@ -69,6 +72,7 @@ test("parses only the documented normalized CSV schema and preserves units and p
   assert.equal(result.parser.format, "darkfinmo_normalized_csv");
   assert.equal(result.facts.length, 2);
   assert.equal(result.facts[0].label, "Revenue from operations");
+  assert.equal(result.facts[0].rawValue, "1234567");
   assert.equal(result.facts[0].currency, "INR");
   assert.equal(result.facts[1].period.type, "instant");
   assert.equal(result.facts[1].period.start, null);
