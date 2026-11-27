@@ -102,7 +102,8 @@ BEGIN
     p_up := (NEW.forecast->'probabilities'->>'up')::numeric;
     p_down := (NEW.forecast->'probabilities'->>'down')::numeric;
     p_hold := (NEW.forecast->'probabilities'->>'hold')::numeric;
-    IF p_up NOT BETWEEN 0 AND 1 OR p_down NOT BETWEEN 0 AND 1 OR p_hold NOT BETWEEN 0 AND 1
+    IF p_up IS NULL OR p_down IS NULL OR p_hold IS NULL
+      OR p_up NOT BETWEEN 0 AND 1 OR p_down NOT BETWEEN 0 AND 1 OR p_hold NOT BETWEEN 0 AND 1
       OR abs((p_up + p_down + p_hold) - 1) > 0.002 THEN
       RAISE EXCEPTION 'Forecast probabilities must form a valid three-class distribution';
     END IF;
@@ -126,7 +127,7 @@ BEGIN
       OR length(COALESCE(NEW.outcome->>'targetTimestamp', '')) = 0
       OR length(COALESCE(NEW.outcome->>'scoredAt', '')) = 0
       OR COALESCE((NEW.outcome->>'targetClose')::numeric, 0) <= 0
-      OR NEW.outcome->>'actualClass' NOT IN ('up', 'down', 'hold')
+      OR COALESCE(NEW.outcome->>'actualClass', '') NOT IN ('up', 'down', 'hold')
       OR COALESCE((NEW.outcome->>'brierScore')::numeric, -1) NOT BETWEEN 0 AND 0.666667
       OR COALESCE((NEW.outcome->>'logLossScore')::numeric, -1) NOT BETWEEN 0 AND 27.631022
       OR NEW.outcome->>'sourceVerified' IS DISTINCT FROM 'false'
