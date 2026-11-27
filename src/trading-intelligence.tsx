@@ -240,6 +240,8 @@ export function TradingIntelligence() {
   const [council, setCouncil] = useState<ReturnType<typeof buildTradingCouncil> | null>(null);
   const [decisionReport, setDecisionReport] =
     useState<ReturnType<typeof buildMultiHorizonDecision> | null>(null);
+  const [declaredTrialCount, setDeclaredTrialCount] = useState("");
+  const [trialInventoryComplete, setTrialInventoryComplete] = useState(false);
   const [decisionSaveStatus, setDecisionSaveStatus] = useState("");
   const [savedDecisionReports, setSavedDecisionReports] = useState<SavedDecisionReport[]>([]);
   const [libraryStatus, setLibraryStatus] = useState("Saved decision reports are private to your signed-in account.");
@@ -822,6 +824,9 @@ export function TradingIntelligence() {
         minAnalogueSamples: 60,
         minValidationPredictions: 60,
         transactionCostBps: 2 * (Number(feeBps) + Number(slippageBps)),
+        holdoutFraction: 0.2,
+        declaredTrialCount: declaredTrialCount.trim() ? Number(declaredTrialCount) : null,
+        trialInventoryComplete,
         datasetManifest,
       });
       setDecisionReport(report);
@@ -1554,10 +1559,34 @@ export function TradingIntelligence() {
           <div className="ti-section-head">
             <div>
               <h2>Multi-horizon decision research</h2>
-              <p>Compare 1-, 5- and 20-bar historical regime analogues. Training and validation windows do not overlap; each UP, DOWN and HOLD class requires at least 20 settled training and out-of-sample outcomes before a directional stance is eligible.</p>
+              <p>Compare 1-, 5- and 20-bar historical regime analogues. Each horizon has non-overlapping training, validation and a separate final 20% holdout. All UP, DOWN and HOLD classes need at least 20 settled outcomes in each required evidence set.</p>
             </div>
             <StatusTag tone="warn">Research candidate · imported data</StatusTag>
           </div>
+          <div className="ti-form-grid ti-form-grid-small ti-holdout-audit">
+            <label>Total strategy / parameter trials attempted
+              <input
+                type="number"
+                min="1"
+                max="1000000"
+                step="1"
+                value={declaredTrialCount}
+                onChange={(event) => setDeclaredTrialCount(event.currentTarget.value)}
+                placeholder="Enter every configuration tested"
+                aria-label="Total strategy and parameter trials attempted"
+              />
+            </label>
+            <label className="ti-trial-inventory-check">
+              <input
+                type="checkbox"
+                checked={trialInventoryComplete}
+                onChange={(event) => setTrialInventoryComplete(event.currentTarget.checked)}
+                aria-label="I have included every strategy and parameter trial"
+              />
+              I have included every strategy and parameter trial, including discarded variants
+            </label>
+          </div>
+          <p className="ti-helper">This trial count and completeness flag are your disclosure, not independently audited. Do not count only the winning variants. DSR and PBO remain unavailable until a complete comparable trial-return matrix exists.</p>
           <div className="ti-actions">
             <button className="btn primary" type="button" onClick={runDecisionResearch} disabled={!selectedBars.length || busy}>Run decision research</button>
             <button className="btn" type="button" onClick={() => decisionReport && downloadJson("darkfinmo-decision-research-" + activeSymbol + ".json", decisionReport)} disabled={!decisionReport}>Export report</button>
@@ -1566,7 +1595,7 @@ export function TradingIntelligence() {
           {decisionReport ? (
             <>
               <div className="ti-council-status">
-                <StatusTag tone={decisionReport.status === "research_candidate_has_benchmark_edge" ? "good" : decisionReport.status === "no_benchmark_edge" ? "bad" : "warn"}>
+                <StatusTag tone={decisionReport.status === "eligible_research_candidate" ? "good" : decisionReport.status === "no_benchmark_edge" ? "bad" : "warn"}>
                   {decisionReport.status.replaceAll("_", " ").toUpperCase()}
                 </StatusTag>
                 <span>Last imported bar: {dateLabel(decisionReport.asOf)} · Calculated: {dateLabel(decisionReport.generatedAt)}</span>
@@ -1577,7 +1606,8 @@ export function TradingIntelligence() {
                     <tr>
                       <th>Horizon</th><th>View</th><th>Up</th><th>Down</th><th>Flat</th>
                       <th>Mean net</th><th>5th–95th net</th><th>Analogue n</th><th>Analogue UP/DOWN/HOLD</th>
-                      <th>OOS UP/DOWN/HOLD</th><th>Model Brier</th><th>Rolling prior</th><th>Uniform</th><th>Model log loss</th><th>Validation</th>
+                      <th>Validation UP/DOWN/HOLD</th><th>Model Brier</th><th>Rolling prior</th><th>Uniform</th><th>Model log loss</th><th>Validation</th>
+                      <th>Final holdout UP/DOWN/HOLD</th><th>Holdout</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1598,20 +1628,33 @@ export function TradingIntelligence() {
                         <td>{item.uniformBrierScore === null ? "—" : item.uniformBrierScore.toFixed(4)}</td>
                         <td>{item.modelLogLossScore === null ? "—" : item.modelLogLossScore.toFixed(4)}</td>
                         <td>{item.validationStatus.replaceAll("_", " ")}</td>
+                        <td>{item.holdoutClassCounts.up}/{item.holdoutClassCounts.down}/{item.holdoutClassCounts.hold}</td>
+                        <td>{item.holdoutStatus.replaceAll("_", " ")}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-              <p className="ti-helper" role="status">{decisionSaveStatus || "Dataset hash: " + (decisionReport.datasetManifest?.contentHash ?? "unavailable") + ". Source and usage rights remain unverified. Cost assumption: " + (2 * (Number(feeBps) + Number(slippageBps))).toFixed(1) + " bps round trip; each UP/DOWN/HOLD class requires 20 settled training and out-of-sample outcomes."}</p>
+              <p className="ti-helper" role="status">{decisionSaveStatus || "Dataset hash: " + (decisionReport.datasetManifest?.contentHash ?? "unavailable") + ". Source and usage rights remain unverified. Trial inventory: " + decisionReport.selectionBiasAudit.status.replaceAll("_", " ") + "; declared trials: " + (decisionReport.selectionBiasAudit.declaredTrialCount ?? "not supplied") + ". DSR/PBO: not computed."}</p>
               <details className="ti-details">
                 <summary>Method, validation windows and limitations</summary>
                 <ul>{decisionReport.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
+                <p>Trial selection audit: {decisionReport.selectionBiasAudit.status.replaceAll("_", " ")}; {decisionReport.selectionBiasAudit.declaredTrialCount ?? "No"} strategy trials declared. The inventory flag is self-reported. Deflated Sharpe Ratio and Probability of Backtest Overfitting are not computed because the complete set of comparable trial-return series is not available.</p>
                 {decisionReport.horizons.map((item) => (
                   <p key={item.horizonBars}>
                     {item.horizonBars}-bar validation: {dateLabel(item.validationStart)} to {dateLabel(item.validationEnd)}.
                     Non-overlapping validation stride: {item.validationStrideBars} bars; considered origins: {item.validationOriginsConsidered}; scored outcomes: {item.validationPredictionCount}.
                     Model Brier improvement vs best baseline: {item.brierImprovementPct === null ? "not available" : item.brierImprovementPct.toFixed(2) + "%"}; log-loss improvement: {item.logLossImprovementPct === null ? "not available" : item.logLossImprovementPct.toFixed(2) + "%"}.
+                  </p>
+                ))}
+                {decisionReport.horizons.map((item) => (
+                  <p key={item.horizonBars + "-final-holdout"}>
+                    {item.horizonBars}-bar final holdout: {dateLabel(item.holdoutStart)} to {dateLabel(item.holdoutEnd)}.
+                    Frozen training outcomes end at bar index {item.holdoutTrainingMaxTargetIndex ?? "not available"}; first holdout decision index {item.holdoutStartIndex ?? "not available"}.
+                    Stride: {item.holdoutStrideBars} bars; considered origins: {item.holdoutOriginsConsidered}; scored holdout outcomes: {item.holdoutPredictionCount}.
+                    Holdout UP/DOWN/HOLD: {item.holdoutClassCounts.up}/{item.holdoutClassCounts.down}/{item.holdoutClassCounts.hold}.
+                    Model Brier: {item.holdoutModelBrierScore === null ? "not available" : item.holdoutModelBrierScore.toFixed(4)}; rolling prior: {item.holdoutRollingPriorBrierScore === null ? "not available" : item.holdoutRollingPriorBrierScore.toFixed(4)}; uniform: {item.holdoutUniformBrierScore === null ? "not available" : item.holdoutUniformBrierScore.toFixed(4)}.
+                    Selection gate: {item.decisionEligibilityStatus.replaceAll("_", " ")}.
                   </p>
                 ))}
                 {decisionReport.horizons.map((item) => (
@@ -1625,7 +1668,7 @@ export function TradingIntelligence() {
           ) : (
             <div className="ti-empty">
               <strong>Waiting for an imported dataset.</strong>
-              <p>Import valid OHLCV history, select an instrument, then run decision research. Short histories or fewer than 20 settled non-overlapping outcomes in any UP/DOWN/HOLD class return ABSTAIN.</p>
+              <p>Import valid OHLCV history, declare every strategy and parameter configuration tried, then run decision research. The final 20% is kept as a separate horizon-aligned holdout; missing class evidence or an incomplete trial inventory keeps the result at ABSTAIN.</p>
             </div>
           )}
           <div className="ti-disclosure">
