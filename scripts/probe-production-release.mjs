@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 const baseUrl = (process.env.DARKFINMO_PRODUCTION_URL || "https://darkfinmo-production.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "3903baddb4a1af1337ea294b0395f13f6ad1f57b";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "a866eb068ae307a130bfe8159d815671bb4a4669";
 const expectedAuthUrl = "https://ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
 const expectedDataApiUrl = "https://ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1";
 
