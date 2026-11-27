@@ -146,8 +146,6 @@ assert.ok(!html.includes("Neon Auth and the owner-scoped private workspace are c
 assert.ok(html.includes("Approved provider display is not enabled"), "Finance-data permission gate stays visible");
 assert.ok(html.includes("No promoted finance forecasting model"), "Unvalidated finance forecasts remain explicitly disabled");
 assert.ok(html.includes("A configured account backend does not imply live market prices"), "Backend readiness must not be mistaken for finance readiness");
-assert.ok(html.includes('value="DARKFINMO-DEMO"'), "INR demo instrument is present");
-assert.ok(!html.includes('value="AAPL">AAPL · NASDAQ (demo)'), "USD assets cannot be ordered from the INR-only paper account");
 assert.ok(html.includes("Math.pow(f.p-(f.direction===f.outcome?1:0),2)"), "Selected-class outcome score is used");
 assert.ok([...html.matchAll(/<script\s+type="module"\s+src="([^"]+)"/gi)].every((m) => m[1].startsWith("/") && !m[1].startsWith("//")), "Module scripts must be same-origin");
 assert.ok(html.includes('id="csvImportForm"'), "CSV import form exists");
@@ -267,8 +265,9 @@ assert.ok(html.includes("Fresh search response"), "Uncached research is labelled
 assert.ok(html.includes("Publication date: not provided by search source"), "Missing publication dates are explicitly labelled");
 
 assert.ok(html.includes('id="researchEngineLinks"'), "Direct public search engine links are rendered");
-assert.ok(html.includes('id="positionRows"') && html.includes('id="orderRows"') && html.includes('id="forecastRows"'), "Paper and learning history tables exist");
-assert.ok((html.match(/class="tablewrap" tabindex="0" role="region" aria-label=/g)||[]).length >= 3, "Scrollable paper and forecast tables have keyboard focus and accessible region names");
+assert.ok(!html.includes('id="page-paper"') && !html.includes('id="paperForm"'), "Simulated paper trading page and order ticket are removed");
+assert.ok(html.includes('id="forecastRows"'), "Outcome-evaluation journal remains available");
+assert.ok((html.match(/class="tablewrap" tabindex="0" role="region" aria-label=/g)||[]).length >= 2, "Remaining scrollable research tables have keyboard focus and accessible region names");
 assert.ok(html.includes('id="researchEngineLinks" role="navigation" aria-label="Direct search engine links"'), "Search-engine links expose a named navigation landmark");
 assert.ok(html.includes('id="optionalMetasearch"'), "Community metasearch is opt-in rather than the default");
 assert.ok(html.includes('id="researchEvidenceForm"') && html.includes('id="researchEvidenceList"'), "Local source-note capture and listing exist");
