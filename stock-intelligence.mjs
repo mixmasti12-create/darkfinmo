@@ -37,16 +37,23 @@ function normalizeTimeRange(raw) {
 }
 
 const MATCH_STOP_WORDS = new Set([
-  "a", "an", "and", "are", "about", "buy", "chart", "compare", "could", "for",
+  "a", "an", "and", "are", "about", "at", "buy", "can", "chart", "compare", "could", "do", "for",
   "forecast", "good", "how", "i", "in", "invest", "investment", "is", "it",
-  "me", "money", "my", "news", "of", "on", "or", "please", "price", "recommend",
-  "sell", "share", "shares", "should", "stock", "stocks", "the", "to", "today",
+  "me", "money", "my", "news", "now", "of", "on", "or", "please", "price", "recommend",
+  "sell", "share", "shares", "should", "stock", "stocks", "the", "think", "to", "today", "you",
   "trend", "what", "when", "where", "which", "with", "would", "worth",
 ]);
 
 function candidateLookupTerms(query) {
   const terms = [query];
   const trimmed = query.trim();
+  const words = trimmed.match(/[A-Za-z0-9.^:_-]+/g) ?? [];
+  const meaningfulPhrase = words.filter((word) => !MATCH_STOP_WORDS.has(word.toLowerCase())).join(" ");
+  if (meaningfulPhrase && meaningfulPhrase.toLowerCase() !== trimmed.toLowerCase()) {
+    // Remove common question words so "What about Tata Consultancy Services stock?"
+    // can resolve its company-name phrase without losing the original user query.
+    terms.push(meaningfulPhrase);
+  }
   // A standalone lower-case ticker is safe to normalise because no natural-
   // language context is being discarded.
   if (!/\s/.test(trimmed) && /^[a-z0-9.^:_-]{2,16}$/i.test(trimmed)) {
