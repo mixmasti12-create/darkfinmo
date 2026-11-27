@@ -48,8 +48,9 @@ def completed_keys(records: list[dict]) -> set[str]:
 def sha256_file(path: Path, *, sync: bool = False) -> str:
     """Hash a closed output; optionally sync its contents before checkpointing it."""
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    with path.open("r+b" if sync else "rb") as handle:
         if sync:
+            handle.flush()
             os.fsync(handle.fileno())
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)

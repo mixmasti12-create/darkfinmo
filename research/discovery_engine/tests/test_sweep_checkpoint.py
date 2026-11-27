@@ -55,6 +55,12 @@ def test_checkpoint_discards_only_a_torn_final_record(tmp_path):
     assert checkpoint.read_text(encoding="utf-8") == json.dumps(valid) + "\n"
 
 
+def test_sha256_sync_mode_hashes_and_syncs_file(tmp_path):
+    output = tmp_path / "durable.json"
+    output.write_text('{"durable": true}', encoding="utf-8")
+    assert sha256_file(output, sync=True) == sha256_file(output)
+
+
 def test_resume_requires_both_outputs_and_matching_hashes(tmp_path):
     runs = tmp_path / "runs"
     runs.mkdir()
