@@ -21,61 +21,118 @@ page.on("request", (request) => {
 });
 
 try {
-  await page.route("**/api/v1/market/history-sources", async (route) => {
+  await page.route("**/api/v1/intelligence/search/status", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        provider: "GetMarketHistory",
-        status: "enabled_historical_daily_summary",
-        enabled: true,
+        feature: "stock_intelligence_search_v1",
         apiKeyRequired: false,
-        dataset: "stocks/us",
-        coverage: "US exchange-listed stocks and ETFs only.",
-        interval: "1d",
-        documentation: "https://getmarkethistory.com/docs/quickstart",
-        terms: "https://getmarkethistory.com/docs/terms"
+        webResearch: { mode: "free_public_web_metasearch", apiKeyRequired: false, metasearchNodesConfigured: 5 },
+        historicalSummary: { provider: "GetMarketHistory", enabled: true, maximumBars: 100 },
+        rawCandleHistory: "not_connected",
+        validatedForecasts: "not_generated",
+        liveQuotes: "not_connected"
       })
-    })
+    });
   });
-  await page.route("**/api/v1/market/history-summary*", async (route) => {
+  await page.route("**/api/v1/intelligence/search?*", async (route) => {
     const url = new URL(route.request().url());
-    assert.equal(url.searchParams.get("symbol"), "AAPL");
+    const query = url.searchParams.get("q");
+    const instrumentSearch = query === "AAPL";
+    const instrument = instrumentSearch ? {
+      instrumentId: "apple-inc",
+      symbol: "AAPL",
+      name: "Apple Inc.",
+      market: "United States",
+      exchange: "NASDAQ",
+      exchangeId: "nasdaq-equity",
+      currency: "USD",
+      assetClass: "equity",
+      metadataStatus: "unverified_reference",
+      matchType: "exact_symbol"
+    } : null;
+    const summary = instrumentSearch ? {
+      provider: "GetMarketHistory",
+      symbol: "AAPL",
+      dataset: "stocks/us",
+      status: "available",
+      dataMode: "historical_daily_derived_summary",
+      interval: "1d",
+      currency: "USD",
+      retrievedAt: "2026-11-26T15:49:31.000Z",
+      checkedAt: "2026-11-26T15:49:31.000Z",
+      sample: {
+        barsAnalyzed: 100,
+        windowStart: "2026-07-01T13:30:00.000Z",
+        windowEnd: "2026-11-24T14:30:00.000Z",
+        latestBarAgeHours: 68.4,
+        freshnessStatus: "delayed"
+      },
+      metrics: {
+        windowReturnPct: 2.5,
+        dailyReturnStdDevPct: 0.23,
+        maxDrawdownPct: -1.2,
+        windowRangePct: 4.1,
+        positiveDays: 55,
+        negativeDays: 43,
+        unchangedDays: 1
+      },
+      rawSeriesIncluded: false,
+      rawBarsReturnedToClient: false,
+      forecastGenerated: false,
+      decision: "abstain",
+      disclaimer: "Derived historical statistics only. No raw prices or forecasts."
+    } : null;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
       body: JSON.stringify({
-        provider: "GetMarketHistory",
-        symbol: "AAPL",
-        dataset: "stocks/us",
-        status: "available",
-        dataMode: "historical_daily_derived_summary",
-        interval: "1d",
-        currency: "USD",
-        retrievedAt: "2026-11-26T15:49:31.000Z",
-        checkedAt: "2026-11-26T15:49:31.000Z",
-        sample: {
-          barsAnalyzed: 100,
-          windowStart: "2026-07-01T13:30:00.000Z",
-          windowEnd: "2026-11-24T14:30:00.000Z",
-          latestBarAgeHours: 68.4,
-          freshnessStatus: "delayed"
+        schemaVersion: 1,
+        query,
+        queryType: instrumentSearch ? "instrument" : "financial_or_market_topic",
+        generatedAt: "2026-11-27T10:00:00.000Z",
+        resolution: {
+          status: instrumentSearch ? "matched_reference_catalog" : "not_found_in_reference_catalog",
+          instrument,
+          candidates: [],
+          catalogStatus: "reference_only_unverified",
+          pricesIncluded: false,
+          warning: "The instrument catalogue is reference metadata and does not verify a current listing."
         },
-        metrics: {
-          windowReturnPct: 2.5,
-          dailyReturnStdDevPct: 0.23,
-          maxDrawdownPct: -1.2,
-          windowRangePct: 4.1,
-          positiveDays: 55,
-          negativeDays: 43,
-          unchangedDays: 1
+        research: {
+          status: "evidence_found",
+          provider: "SearXNG public metasearch",
+          searchNode: "test-node",
+          retrievedAt: "2026-11-27T10:00:00.000Z",
+          publicationDatesVerified: false,
+          results: [{
+            title: instrumentSearch ? "Apple Investor Relations" : "Reserve Bank of India",
+            url: "https://example.com/research",
+            snippet: "Illustrative source excerpt.",
+            engine: "test engine",
+            publishedDate: null,
+            publicationDateStatus: "not_provided",
+            retrievedAt: "2026-11-27T10:00:00.000Z"
+          }],
+          error: null,
+          warning: "Search excerpts are unverified source-discovery material."
         },
-        cache: { hit: false, ageSeconds: 0, ttlSeconds: 21600 },
-        rawSeriesIncluded: false,
-        rawBarsReturnedToClient: false,
-        forecastGenerated: false,
-        decision: "abstain",
-        disclaimer: "Derived historical statistics only. No raw prices or forecasts."
+        marketData: {
+          status: instrumentSearch ? "available" : "not_requested",
+          provider: instrumentSearch ? "GetMarketHistory" : null,
+          summary,
+          message: instrumentSearch ? "A derived daily-history summary is available." : "No single instrument was resolved.",
+          rawCandlesReturned: false,
+          realTimeQuote: false
+        },
+        fiveYearHistory: { status: "not_connected", message: "No permitted verified five-year raw OHLCV series is connected." },
+        fundamentals: { status: "web_sources_only", message: "Filings are discovered, not ingested or calculated." },
+        scenarios: { status: "not_generated", message: "A verified historical dataset and calibrated model are required." },
+        investmentPlan: { status: "not_generated", message: "Validated prices and risk inputs are required." },
+        forecast: { status: "abstain", generated: false, reason: "No validated forecast model was run." },
+        nextStep: "Import a permitted OHLCV dataset in Forecast Intelligence.",
+        limitations: ["Search snippets are not verified market prices."]
       })
     });
   });
@@ -84,22 +141,36 @@ try {
   const navigationLabels = await page.locator("#sidebar .nav button").evaluateAll((buttons) => buttons.map((button) => button.textContent?.replace(button.querySelector(".ico")?.textContent ?? "", "").trim() ?? ""));
   assert.deepEqual(navigationLabels, [
     "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
-    "Market Research", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
+    "Stock Intelligence", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
   ], "the sidebar should contain only implemented workspaces and tools");
 
-  await page.getByRole("button", { name: "Market Research", exact: true }).click();
+  await page.getByRole("button", { name: "Stock Intelligence", exact: true }).click();
   await page.locator("#page-markets").waitFor({ state: "visible" });
-  await page.getByRole("heading", { name: "Market Research", exact: true }).waitFor();
-  await page.locator(".mh-source [role=\"status\"]").filter({ hasText: "Historical US daily summaries are enabled on this deployment." }).waitFor();
-  await page.locator("#symbolInput").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Stock & Financial Intelligence", exact: true }).waitFor();
+  await page.getByLabel("Search stocks, companies and financial topics").waitFor({ state: "visible" });
   await page.locator("#symbolInput").fill("AAPL");
   await page.getByRole("button", { name: "Research", exact: true }).click();
-  await page.getByRole("heading", { name: "AAPL · historical summary", exact: true }).waitFor();
-  await page.getByText("68.4 hours (delayed)", { exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Apple Inc. (AAPL)", exact: true }).waitFor();
   await page.getByText("+2.50%", { exact: true }).waitFor();
-  assert.equal(await page.getByText("No live quote", { exact: true }).count(), 0, "the workspace must not label historical data as a live quote");
-  assert.equal(await page.getByRole("link", { name: "Provider terms" }).getAttribute("href"), "https://getmarkethistory.com/docs/terms");
-  await page.getByRole("button", { name: "Open Forecast Intelligence", exact: true }).click();
+  await page.getByText("Five-year candles", { exact: true }).waitFor();
+  await page.getByText("not connected", { exact: true }).waitFor();
+  await page.getByRole("link", { name: "Apple Investor Relations", exact: true }).waitFor();
+  assert.equal(await page.getByText("Raw live quotes: not connected", { exact: true }).count(), 1, "the page should never imply that derived historical data is a live quote");
+  const intelligenceAccessibility = await new AxeBuilder({ page })
+    .include("#page-markets")
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  assert.deepEqual(
+    intelligenceAccessibility.violations.map((violation) => ({ id: violation.id, impact: violation.impact, description: violation.description })),
+    [],
+    "Stock Intelligence Search should have no WCAG 2.1 AA axe violations",
+  );
+
+  await page.locator("#symbolInput").fill("RBI repo rate");
+  await page.getByRole("button", { name: "Research", exact: true }).click();
+  await page.getByRole("heading", { name: "RBI repo rate", exact: true }).waitFor();
+  assert.equal(await page.getByText("not requested", { exact: true }).count(), 1, "general financial topics must not trigger an instrument price lookup");
+  await page.locator(".si-next-step .btn").click();
   await page.locator("#page-trading").waitFor({ state: "visible" });
 
   await page.getByRole("button", { name: "Data Studio" }).click();
@@ -386,9 +457,9 @@ try {
   assert.match(researchDownload.suggestedFilename(), /darkfinmo-research-results\.json$/);
 
   // Import and search an NSE reference file entirely in the browser.
-  await page.getByRole("button", { name: "Market Research", exact: true }).click();
+  await page.getByRole("button", { name: "Stock Intelligence", exact: true }).click();
   await page.locator("#page-markets").waitFor({ state: "visible" });
-  await page.getByRole("heading", { name: "Market Research", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Stock & Financial Intelligence", exact: true }).waitFor();
   await page.getByLabel("Instrument reference exchange").selectOption("NSE");
   await page.getByLabel("Instrument reference source URL").fill(
     "https://www.nseindia.in/static/market-data/securities-available-for-trading",

@@ -115,6 +115,6 @@ flushSync(() => tradingRoot.render(<LazyWorkspaceGate page="trading" label="Fore
 const marketResearchHost = document.querySelector<HTMLElement>("#page-markets");
 if (!marketResearchHost) throw new Error("DarkFinMo Market Research mount point #page-markets is missing.");
 const marketResearchRoot = createRoot(marketResearchHost);
-flushSync(() => marketResearchRoot.render(<LazyWorkspaceGate page="markets" label="Market Research"><MarketHistoryPanel /></LazyWorkspaceGate>));
+flushSync(() => marketResearchRoot.render(<LazyWorkspaceGate page="markets" label="Stock Intelligence"><MarketHistoryPanel /></LazyWorkspaceGate>));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));

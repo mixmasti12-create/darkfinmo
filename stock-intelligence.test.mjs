@@ -1,0 +1,242 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createStockIntelligenceService,
+  normalizeIntelligenceQuery,
+} from "./stock-intelligence.mjs";
+
+function instrument(symbol, name, exchangeId = "nasdaq-equity") {
+  return {
+    instrumentId: "test-" + symbol.toLowerCase() + "-" + exchangeId + "-" + name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+    symbol,
+    name,
+    market: exchangeId.startsWith("nse") ? "India" : "United States",
+    exchange: exchangeId === "nse-equity" ? "NSE" : "NASDAQ",
+    exchangeId,
+    currency: exchangeId === "nse-equity" ? "INR" : "USD",
+    assetClass: "equity",
+    metadataStatus: "unverified_reference",
+    source: { name: "Test catalogue", url: "https://example.test/catalogue", checkedOn: "2026-11-25" },
+  };
+}
+
+const summary = {
+  provider: "GetMarketHistory",
+  symbol: "AAPL",
+  status: "available",
+  dataMode: "historical_daily_derived_summary",
+  interval: "1d",
+  currency: "USD",
+  retrievedAt: "2026-11-27T09:00:00Z",
+  checkedAt: "2026-11-27T09:00:00Z",
+  sample: { barsAnalyzed: 100, freshnessStatus: "delayed", latestBarAgeHours: 48 },
+  metrics: { windowReturnPct: 12, dailyReturnStdDevPct: 1.2, maxDrawdownPct: -8, windowRangePct: 22 },
+  rawBarsReturnedToClient: false,
+  rawSeriesIncluded: false,
+  forecastGenerated: false,
+  decision: "abstain",
+};
+
+function createDeps({ rows, searchResult, sourceInfo, historyError } = {}) {
+  const calls = { lookup: [], search: [], history: [] };
+  const service = createStockIntelligenceService({
+    instrumentLookup: (options) => {
+      calls.lookup.push(options);
+      return rows ?? [];
+    },
+    webSearch: {
+      status: () => ({ apiKeyRequired: false }),
+      search: async (query, settings) => {
+        calls.search.push({ query, settings });
+        if (searchResult instanceof Error) throw searchResult;
+        return searchResult ?? {
+          provider: "SearXNG public metasearch",
+          searchNode: "searx.test",
+          retrievedAt: "2026-11-27T09:01:00Z",
+          results: [{ title: "Official company filing", url: "https://example.test/filing", snippet: "Source excerpt", publicationDateStatus: "not_provided" }],
+        };
+      },
+    },
+    marketHistory: {
+      getSources: () => sourceInfo ?? { enabled: true, provider: "GetMarketHistory" },
+      getSummary: async (symbol) => {
+        calls.history.push(symbol);
+        if (historyError) throw historyError;
+        return summary;
+      },
+    },
+    now: () => Date.parse("2026-11-27T09:02:00Z"),
+  });
+  return { service, calls };
+}
+
+test("normalizes query input but rejects control characters-only, short and oversized searches", () => {
+  assert.equal(normalizeIntelligenceQuery("  TCS  "), "TCS");
+  assert.equal(normalizeIntelligenceQuery("Repo rate in India"), "Repo rate in India");
+  assert.throws(() => normalizeIntelligenceQuery("x"), /at least two characters/);
+  assert.throws(() => normalizeIntelligenceQuery("  \n \t  "), /at least two characters/);
+  assert.throws(() => normalizeIntelligenceQuery("A".repeat(221)), /220 characters/);
+  assert.throws(() => normalizeIntelligenceQuery(null), /Enter a stock/);
+});
+
+test("resolves exact stock symbol and attaches permitted derived daily summary without calling it a forecast", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  const result = await service.research("AAPL");
+  assert.equal(result.resolution.status, "matched_reference_catalog");
+  assert.equal(result.resolution.instrument.symbol, "AAPL");
+  assert.equal(result.marketData.status, "available");
+  assert.equal(result.marketData.summary.metrics.windowReturnPct, 12);
+  assert.equal(result.marketData.rawCandlesReturned, false);
+  assert.equal(result.forecast.status, "abstain");
+  assert.equal(result.forecast.generated, false);
+  assert.equal(result.scenarios.status, "not_generated");
+  assert.equal(calls.history.length, 1);
+  assert.equal(calls.search.length, 1);
+  assert.match(calls.search[0].query, /AAPL/);
+});
+
+test("company name exact match resolves to the instrument and retains original company name", async () => {
+  const { service } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  const result = await service.research("Apple Inc.");
+  assert.equal(result.resolution.instrument.symbol, "AAPL");
+  assert.equal(result.resolution.instrument.name, "Apple Inc.");
+});
+
+test("ambiguous exact matches are returned as candidates and do not trigger instrument data fetch", async () => {
+  const { service, calls } = createDeps({
+    rows: [
+      instrument("ABC", "ABC Limited", "nse-equity"),
+      instrument("ABC", "ABC Inc.", "nasdaq-equity"),
+    ],
+  });
+  const result = await service.research("ABC");
+  assert.equal(result.resolution.status, "ambiguous");
+  assert.equal(result.resolution.instrument, null);
+  assert.equal(result.resolution.candidates.length, 2);
+  assert.equal(result.marketData.status, "not_requested");
+  assert.equal(calls.history.length, 0);
+});
+
+test("suggestions-only fuzzy matches do not choose a symbol or request market data", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  const result = await service.research("appl");
+  assert.equal(result.resolution.status, "suggestions_only");
+  assert.equal(result.resolution.instrument, null);
+  assert.equal(result.marketData.status, "not_requested");
+  assert.equal(calls.history.length, 0);
+});
+
+test("financial topic search does not require a stock ticker and uses web source discovery", async () => {
+  const { service, calls } = createDeps({ rows: [] });
+  const result = await service.research("RBI repo rate");
+  assert.equal(result.queryType, "financial_or_market_topic");
+  assert.equal(result.research.status, "evidence_found");
+  assert.equal(result.forecast.status, "abstain");
+  assert.equal(result.fundamentals.status, "web_sources_only");
+  assert.equal(calls.history.length, 0);
+  assert.equal(calls.search.length, 1);
+  assert.equal(calls.search[0].query, "RBI repo rate");
+});
+
+test("five year data is reported as not connected when the adapter only provides a small derived summary", async () => {
+  const { service } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  const result = await service.research("AAPL");
+  assert.equal(result.fiveYearHistory.status, "not_connected");
+  assert.match(result.fiveYearHistory.message, /five-year raw OHLCV/i);
+});
+
+test("disabled market history is shown as unavailable but web research still works", async () => {
+  const { service, calls } = createDeps({
+    rows: [instrument("AAPL", "Apple Inc.")],
+    sourceInfo: { enabled: false, provider: "GetMarketHistory" },
+  });
+  const result = await service.research("AAPL");
+  assert.equal(result.marketData.status, "disabled_or_unavailable");
+  assert.equal(result.research.status, "evidence_found");
+  assert.equal(calls.history.length, 0);
+});
+
+test("unsupported market and history failures remain explicit and do not create a fake price or forecast", async () => {
+  const { service } = createDeps({
+    rows: [instrument("TCS", "Tata Consultancy Services", "nse-equity")],
+  });
+  const result = await service.research("TCS");
+  assert.equal(result.marketData.status, "user_import_required");
+  assert.equal(result.marketData.summary, null);
+  assert.equal(result.forecast.generated, false);
+});
+
+test("source errors are returned alongside any instrument match instead of suppressing the whole report", async () => {
+  const { service } = createDeps({
+    rows: [instrument("AAPL", "Apple Inc.")],
+    searchResult: Object.assign(new Error("Free public search is down"), { code: "search_unavailable" }),
+  });
+  const result = await service.research("AAPL");
+  assert.equal(result.resolution.instrument.symbol, "AAPL");
+  assert.equal(result.research.status, "search_unavailable");
+  assert.equal(result.research.error.code, "search_unavailable");
+  assert.equal(result.marketData.status, "available");
+});
+
+test("time filter is validated before any upstream work", async () => {
+  const { service, calls } = createDeps({ rows: [] });
+  await assert.rejects(service.research("RBI repo rate", { timeRange: "week" }), /Time range/);
+  assert.equal(calls.search.length, 0);
+});
+
+
+test("resolves a ticker embedded in a natural-language investment question", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  const result = await service.research("Should I buy AAPL now?");
+  assert.equal(result.resolution.status, "matched_reference_catalog");
+  assert.equal(result.resolution.instrument.symbol, "AAPL");
+  assert.equal(result.query, "Should I buy AAPL now?");
+  assert.equal(calls.history.length, 1);
+  assert.equal(calls.search[0].query, "Should I buy AAPL now?");
+});
+
+test("resolves a company name embedded in a longer stock research question", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("TCS", "Tata Consultancy Services", "nse-equity")] });
+  const result = await service.research("what do you think about tata consultancy services stock?");
+  assert.equal(result.resolution.instrument.symbol, "TCS");
+  assert.equal(result.marketData.status, "user_import_required");
+  assert.equal(calls.history.length, 0);
+});
+
+
+test("exchange selection disambiguates duplicate symbols without changing the search query", async () => {
+  const { service, calls } = createDeps({
+    rows: [
+      instrument("ABC", "ABC Limited", "nse-equity"),
+      instrument("ABC", "ABC Inc.", "nasdaq-equity"),
+    ],
+  });
+  const result = await service.research("ABC", { exchange: "nse-equity" });
+  assert.equal(result.query, "ABC");
+  assert.equal(result.requestedExchange, "nse-equity");
+  assert.equal(result.resolution.status, "matched_reference_catalog");
+  assert.equal(result.resolution.instrument.exchangeId, "nse-equity");
+  assert.equal(result.marketData.status, "user_import_required");
+  assert.equal(calls.history.length, 0);
+});
+
+test("invalid exchange selectors are rejected before market or web research", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  await assert.rejects(service.research("AAPL", { exchange: "https://example.com" }), /supported exchange identifier/);
+  assert.equal(calls.search.length, 0);
+  assert.equal(calls.history.length, 0);
+});
+
+
+test("resolves a lower-case standalone ticker but does not resolve a partial company-name prefix", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  const tickerResult = await service.research("aapl");
+  assert.equal(tickerResult.resolution.status, "matched_reference_catalog");
+  assert.equal(tickerResult.resolution.instrument.symbol, "AAPL");
+  assert.equal(calls.history.length, 1);
+
+  const partialResult = await service.research("appl");
+  assert.equal(partialResult.resolution.status, "suggestions_only");
+  assert.equal(partialResult.resolution.instrument, null);
+  assert.equal(calls.history.length, 1);
+});

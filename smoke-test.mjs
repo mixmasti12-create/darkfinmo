@@ -12,7 +12,7 @@ assert.equal(new Set(ids).size, ids.length, "HTML IDs are unique");
 const navigationSource = await readFile(new URL("./src/navigation.tsx", import.meta.url), "utf8");
 const navigationIds = [...navigationSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 const searchSource = await readFile(new URL("./src/global-search.tsx", import.meta.url), "utf8");
-assert.ok(searchSource.includes("darkfinmo:market-search") && searchSource.includes("Search a US ticker"), "Global search routes a ticker to the real Market Research workflow");
+assert.ok(searchSource.includes("darkfinmo:market-search") && searchSource.includes("Search stocks, companies and financial topics"), "Global search routes stocks and money topics to Stock Intelligence");
 const searchIds = [...searchSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 const idSet = new Set([...ids, ...navigationIds, ...searchIds]);
 const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
@@ -28,7 +28,7 @@ assert.ok(match[1].includes('const state={page:"data-studio",'), "Legacy route s
 assert.ok(navigationSource.includes('useState<PageId>("data-studio")'), "React navigation starts on Data Studio");
 assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "ml-workbench"'), "Data Studio is the first workspace navigation item");
 const breadcrumbSourceForLanding = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
-for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Trading Intelligence"]]) {
+for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Forecast Intelligence"]]) {
   const pageKey = page.includes("-") ? '"' + page + '"' : page;
   assert.ok(breadcrumbSourceForLanding.includes(pageKey + ': "' + label + '"'), "Breadcrumb is defined for " + label);
 }
@@ -48,10 +48,11 @@ const tradingStoreSource = await readFile(new URL("./src/trading-store.ts", impo
 const marketDatasetSource = await readFile(new URL("./market-dataset.mjs", import.meta.url), "utf8");
 const instrumentReferenceSource = await readFile(new URL("./instrument-reference.mjs", import.meta.url), "utf8");
 const marketPanelSource = await readFile(new URL("./src/market-history-panel.tsx", import.meta.url), "utf8");
+const stockIntelligenceSource = await readFile(new URL("./stock-intelligence.mjs", import.meta.url), "utf8");
 assert.ok(instrumentReferenceSource.includes("parseInstrumentReferenceFile") && instrumentReferenceSource.includes("reference_hash_unavailable"), "Local instrument references require a strong SHA-256 fingerprint");
 assert.ok(instrumentReferenceSource.includes("user_supplied_rights_unverified") && instrumentReferenceSource.includes("file_exchange_code_matched"), "Local references preserve unverified rights and explicit exchange-match provenance");
 assert.ok(!instrumentReferenceSource.includes("fetch("), "Reference files are never fetched or uploaded by the local parser");
-assert.ok(marketPanelSource.includes('aria-label="Instrument reference file"') && marketPanelSource.includes("parseInstrumentReferenceFile"), "Market Research exposes browser-local reference file import");
+assert.ok(marketPanelSource.includes('aria-label="Instrument reference file"') && marketPanelSource.includes("parseInstrumentReferenceFile"), "Stock Intelligence retains browser-local reference file import");
 assert.ok(marketDatasetSource.includes("MARKET_DATASET_CANONICALIZATION") && marketDatasetSource.includes('hashAlgorithm: "SHA-256"'), "Canonical OHLCV dataset manifests use a versioned SHA-256 hash");
 assert.ok(marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("reference_match_unverified"), "Dataset manifests preserve unverified source and instrument-reference states");
 assert.ok(tradingSource.includes("createMarketDatasetManifest(selectedBars, {") && tradingSource.includes("adjustmentEvents: instrumentAdjustmentEvents") && tradingSource.includes("sourceDeclaration:") && tradingSource.includes("datasetManifest"), "Saved backtests hash the selected OHLCV series, corporate actions, source and rights declarations");
@@ -61,7 +62,7 @@ assert.ok(tradingSource.includes('setBarInterval("")'), "A new or failed OHLCV i
 assert.equal(tradingSource.split("interval: barInterval.trim() || null").length - 1, 2, "Backtest and decision manifests both hash the user-declared interval");
 assert.ok(marketDatasetSource.includes("sourceDeclaration,") && marketDatasetSource.includes("user_supplied_rights_unverified") && marketDatasetSource.includes("SOURCE_RIGHTS_CLAIM_SET"), "Canonical dataset v4 hashes provenance declarations while retaining unverified rights status");
 assert.ok(tradingSource.includes("Corporate-action treatment (self-declared)") && tradingSource.includes("unknown_unverified"), "The UI discloses unknown adjustment state as the safe default");
-assert.ok(tradingSource.includes("applyImportedCorporateActions") && tradingSource.includes("resetCorporateActionAdjustments"), "The Trading Intelligence UI applies user-supplied corporate actions and can restore raw CSV bars");
+assert.ok(tradingSource.includes("applyImportedCorporateActions") && tradingSource.includes("resetCorporateActionAdjustments"), "Forecast Intelligence applies user-supplied corporate actions and can restore raw CSV bars");
 assert.ok(tradingSource.includes("sourceUrl is optional and must be HTTPS") && tradingSource.includes("Cash dividends are price-adjusted only"), "The UI discloses user-provided source references and the no-total-return limitation");
 assert.ok(marketDatasetSource.includes("split_adjusted") && marketDatasetSource.includes("dividend_adjusted") && marketDatasetSource.includes("total_return_adjusted"), "Dataset manifests enumerate adjustment states without claiming verification");
 assert.ok(!tradingSource.includes("fingerprintBars"), "The former compact first/last-bar fingerprint is not used");
@@ -90,7 +91,7 @@ for (const [moduleName, pageId] of [
 ]) {
   assert.ok(mainSource.includes(`import("./${moduleName}")`) && mainSource.includes(`page="${pageId}"`), `${moduleName} is lazy-loaded when its navigation item is opened`);
 }
-assert.ok(mainSource.includes('createRoot(tradingHost)'), "Trading Intelligence mounts into the existing app shell");
+assert.ok(mainSource.includes('createRoot(tradingHost)'), "Forecast Intelligence mounts into the existing app shell");
 const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");
 assert.ok(mainSource.includes('createRoot(themeHost)'), "React mounts the theme label into the existing theme button");
@@ -283,25 +284,17 @@ assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("R
 assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
-assert.ok(mainSource.includes('querySelector<HTMLElement>("#page-markets")') && mainSource.includes("<MarketHistoryPanel />"), "Market Research React panel is mounted into the existing page route");
-assert.ok(marketPanelSource.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinMo same-origin backend route");
-assert.ok(marketPanelSource.includes("delayed daily data") && marketPanelSource.includes("not a live quote"), "Historical summary is labelled as delayed daily research, not live");
-assert.ok(marketPanelSource.includes("Latest source bar") && marketPanelSource.includes("Latest bar age"), "Historical summary UI discloses the actual bar timestamp and age");
-assert.ok(marketPanelSource.includes("Daily return volatility"), "Historical summary displays daily-derived statistics");
-assert.ok(marketPanelSource.includes("Maximum drawdown") && marketPanelSource.includes("Within the returned sample"), "Historical summary discloses sample-based drawdown scope");
-assert.ok(marketPanelSource.includes("not independently cross-checked against a second provider"), "Historical UI discloses missing independent price-source corroboration");
-assert.ok(marketPanelSource.includes("not split/dividend adjusted"), "Historical UI discloses raw as-traded corporate-action treatment");
-assert.ok(marketPanelSource.includes("Never returned to the browser") && marketPanelSource.includes("raw prices"), "Historical summary discloses that raw prices are withheld");
-const historyPreviewSource = await readFile(new URL("./market-history-preview.mjs", import.meta.url), "utf8");
-assert.ok(historyPreviewSource.includes("/api/v1/bars/stocks/us/"), "Free historical route uses the documented US daily-bar endpoint");
-assert.ok(!historyPreviewSource.includes("MIN_SOURCE_DELAY_HOURS"), "Historical adapter does not invent a fixed provider delay");
-assert.ok(historyPreviewSource.includes("terms_permitted_derived_outputs"), "Historical adapter records the documented derived-output licence status");
-assert.ok(historyPreviewSource.includes("rawBarsReturnedToClient: false"), "Historical adapter never returns raw provider bars");
-assert.ok(historyPreviewSource.includes("future_upstream_timestamp"), "Historical adapter rejects future-dated source bars");
-assert.ok(historyPreviewSource.includes("MIN_PROVIDER_REQUEST_INTERVAL_MS = 30_000"), "Historical adapter enforces the provider's per-IP 30-second request interval");
-assert.ok(historyPreviewSource.includes("sourceVerified: false"), "Historical provider rows are not claimed to be independently verified");
-assert.ok(historyPreviewSource.includes("not_independently_cross_checked"), "Historical provenance explicitly discloses the absence of an independent second source");
-assert.ok(marketPanelSource.includes("rawSeriesIncluded: false") && marketPanelSource.includes("rawBarsReturnedToClient: false") && marketPanelSource.includes("forecastGenerated: false"), "Historical UI enforces the no-raw-series and no-forecast contract");
+assert.ok(mainSource.includes('querySelector<HTMLElement>("#page-markets")') && mainSource.includes("<MarketHistoryPanel />"), "Stock Intelligence React panel is mounted into the existing page route");
+assert.ok(marketPanelSource.includes("/api/v1/intelligence/search") && marketPanelSource.includes("darkfinmo:market-search"), "Stock Intelligence uses the coordinated one-click research endpoint");
+assert.ok(searchSource.includes("Search stocks, companies and financial topics") && marketPanelSource.includes("Run intelligence search"), "Global search and the Markets workspace support stocks, companies and general financial questions");
+assert.ok(marketPanelSource.includes("report.fiveYearHistory.message") && marketPanelSource.includes("report.fundamentals.message"), "The report explicitly displays five-year history and fundamental-data coverage");
+assert.ok(marketPanelSource.includes("report.scenarios.message") && marketPanelSource.includes("report.investmentPlan.message"), "Future scenarios and investment plans are shown only when supported");
+assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("rawCandlesReturned: false"), "The report abstains from unvalidated forecasts and declares raw candles unavailable");
+assert.ok(marketPanelSource.includes("report.resolution.candidates") && marketPanelSource.includes("Research this instrument"), "Ambiguous stock symbols can be disambiguated by exchange");
+assert.ok(marketPanelSource.includes("report.research.results.map") && marketPanelSource.includes("source.url"), "Research results link to original publishers");
+assert.ok(marketPanelSource.includes("report.marketData.summary.sample?.windowEnd") && marketPanelSource.includes("report.marketData.summary.retrievedAt"), "Derived historical summaries expose source event time and retrieval time");
+assert.ok(marketPanelSource.includes("report.marketData.summary.metrics.dailyReturnStdDevPct") && marketPanelSource.includes("report.marketData.summary.metrics.maxDrawdownPct"), "Derived history metrics are displayed without implying raw candle access");
+assert.ok(marketPanelSource.includes("personalised financial advice") && marketPanelSource.includes("report.research.warning") && stockIntelligenceSource.includes("Search titles and excerpts are unverified source-discovery material"), "Search output discloses source verification and advice limitations");
 assert.ok(marketHistorySource.includes("DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED") && marketHistorySource.includes("disabled_by_deployment_config"), "Free historical provider requires explicit deployment opt-in");
 assert.ok(match[1].includes('crypto.subtle.digest("SHA-256"'), "Source recovery downloader calculates archive SHA-256 when Web Crypto is available");
 assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveName+"\\n"],{type:"text/plain;charset=utf-8"});'), "Checksum sidecar uses sha256sum-compatible digest, two-space filename separator, and trailing newline");

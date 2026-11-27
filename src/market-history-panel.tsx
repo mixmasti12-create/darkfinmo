@@ -8,98 +8,134 @@ import {
   type SupportedReferenceExchange,
 } from "../instrument-reference.mjs";
 
-type SourceInfo = {
-  provider?: string;
-  status?: string;
-  enabled?: boolean;
+type SearchStatus = {
+  feature?: string;
   apiKeyRequired?: boolean;
-  dataset?: string;
-  coverage?: string;
-  interval?: string;
-  maximumBars?: number;
-  cacheTtlSeconds?: number;
-  rawBarsReturnedToClient?: boolean;
-  rawRedistributionAllowed?: boolean;
-  derivedWorksPermitted?: boolean;
-  forecastGenerated?: boolean;
-  documentation?: string;
-  terms?: string;
-  limitations?: string[];
+  webResearch?: { mode?: string; apiKeyRequired?: boolean; metasearchNodesConfigured?: number } | null;
+  historicalSummary?: { provider?: string; enabled?: boolean; status?: string; maximumBars?: number } | null;
 };
 
-type HistorySummary = {
-  provider: string;
+type InstrumentMatch = {
+  instrumentId?: string | null;
   symbol: string;
-  dataset: string;
-  status: string;
-  dataMode: string;
-  interval: string;
-  currency: string;
-  retrievedAt: string;
-  checkedAt: string;
-  sample: {
-    barsAnalyzed: number;
-    windowStart: string;
-    windowEnd: string;
-    latestBarAgeHours: number;
-    freshnessStatus: string;
-  };
-  metrics: {
-    windowReturnPct: number;
-    dailyReturnStdDevPct: number;
-    maxDrawdownPct: number;
-    windowRangePct: number;
-    positiveDays: number;
-    negativeDays: number;
-    unchangedDays: number;
-  };
-  cache: {
-    hit: boolean;
-    ageSeconds: number;
-    ttlSeconds: number;
-  };
-  rawSeriesIncluded: false;
-  rawBarsReturnedToClient: false;
-  forecastGenerated: false;
-  decision: "abstain";
-  disclaimer: string;
+  name: string;
+  market?: string;
+  exchange?: string;
+  exchangeId?: string | null;
+  currency?: string | null;
+  assetClass?: string;
+  metadataStatus?: string;
+  matchType?: string;
 };
 
-function isSourceInfo(value: unknown): value is SourceInfo {
-  return Boolean(value && typeof value === "object"
-    && typeof (value as SourceInfo).provider === "string"
-    && typeof (value as SourceInfo).enabled === "boolean");
-}
+type ResearchSource = {
+  title: string;
+  url: string;
+  snippet?: string;
+  engine?: string;
+  publishedDate?: string | null;
+  publicationDateStatus?: string;
+  retrievedAt?: string;
+};
 
-function isHistorySummary(value: unknown): value is HistorySummary {
+type MarketSummary = {
+  provider?: string;
+  symbol?: string;
+  status?: string;
+  currency?: string;
+  interval?: string;
+  retrievedAt?: string;
+  checkedAt?: string;
+  sample?: {
+    barsAnalyzed?: number;
+    windowStart?: string;
+    windowEnd?: string;
+    latestBarAgeHours?: number;
+    freshnessStatus?: string;
+  };
+  metrics?: {
+    windowReturnPct?: number;
+    dailyReturnStdDevPct?: number;
+    maxDrawdownPct?: number;
+    windowRangePct?: number;
+    positiveDays?: number;
+    negativeDays?: number;
+    unchangedDays?: number;
+  };
+  disclaimer?: string;
+};
+
+type IntelligenceReport = {
+  schemaVersion: number;
+  query: string;
+  queryType: string;
+  generatedAt: string;
+  resolution: {
+    status: string;
+    instrument: InstrumentMatch | null;
+    candidates: InstrumentMatch[];
+    catalogStatus: string;
+    pricesIncluded: false;
+    warning: string;
+  };
+  research: {
+    status: string;
+    provider: string;
+    searchNode: string | null;
+    retrievedAt: string | null;
+    publicationDatesVerified: false;
+    results: ResearchSource[];
+    error: { code: string; message: string } | null;
+    warning: string;
+  };
+  marketData: {
+    status: string;
+    provider: string | null;
+    summary: MarketSummary | null;
+    message: string;
+    rawCandlesReturned: false;
+    realTimeQuote: false;
+  };
+  fiveYearHistory: { status: string; message: string };
+  fundamentals: { status: string; message: string };
+  scenarios: { status: string; message: string };
+  investmentPlan: { status: string; message: string };
+  forecast: { status: string; generated: false; reason: string };
+  nextStep: string;
+  limitations: string[];
+};
+
+function isIntelligenceReport(value: unknown): value is IntelligenceReport {
   if (!value || typeof value !== "object") return false;
-  const item = value as HistorySummary;
-  return typeof item.symbol === "string"
-    && typeof item.provider === "string"
-    && typeof item.retrievedAt === "string"
-    && typeof item.sample?.barsAnalyzed === "number"
-    && typeof item.sample?.latestBarAgeHours === "number"
-    && typeof item.sample?.freshnessStatus === "string"
-    && typeof item.metrics?.windowReturnPct === "number"
-    && typeof item.metrics?.dailyReturnStdDevPct === "number"
-    && typeof item.metrics?.maxDrawdownPct === "number"
-    && typeof item.metrics?.windowRangePct === "number"
-    && item.rawBarsReturnedToClient === false
-    && item.forecastGenerated === false;
+  const item = value as IntelligenceReport;
+  return item.schemaVersion === 1
+    && typeof item.query === "string"
+    && typeof item.generatedAt === "string"
+    && typeof item.resolution?.status === "string"
+    && Array.isArray(item.resolution?.candidates)
+    && typeof item.research?.status === "string"
+    && Array.isArray(item.research?.results)
+    && typeof item.marketData?.status === "string"
+    && typeof item.forecast?.generated === "boolean"
+    && Array.isArray(item.limitations);
 }
 
-function formatDate(value: string) {
+function formatDate(value?: string | null) {
+  if (!value) return "Not supplied";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString();
 }
 
-function formatPct(value: number) {
+function formatPct(value?: number) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "Unavailable";
   return (value > 0 ? "+" : "") + value.toFixed(2) + "%";
 }
 
+function capabilityLabel(status: string) {
+  return status.replaceAll("_", " ");
+}
+
 export function MarketHistoryPanel() {
-  const [source, setSource] = useState<SourceInfo | null>(null);
-  const [sourceError, setSourceError] = useState("");
   const [referenceExchange, setReferenceExchange] = useState<SupportedReferenceExchange>("NSE");
   const [referenceSource, setReferenceSource] = useState("");
   const [referenceCatalog, setReferenceCatalog] = useState<InstrumentReferenceImport | null>(null);
@@ -107,65 +143,102 @@ export function MarketHistoryPanel() {
   const [referenceQuery, setReferenceQuery] = useState("");
   const [referenceBusy, setReferenceBusy] = useState(false);
   const [referenceError, setReferenceError] = useState("");
-  const [referenceStatus, setReferenceStatus] = useState("Choose an exchange reference CSV or TXT file to build a browser-local catalogue.");
-  const filteredReferenceRecords = useMemo(() => {
-    if (!referenceCatalog) return [];
-    const query = referenceQuery.trim().toLowerCase();
-    return referenceCatalog.records
-      .filter((record) => !query || [
-        record.symbol, record.name ?? "", record.isin ?? "", record.series ?? "",
-        record.scripCode ?? "", record.marketCategory ?? "", record.securityType ?? ""
-      ].some((field) => field.toLowerCase().includes(query)))
-      .slice(0, 30);
-  }, [referenceCatalog, referenceQuery]);
-  const [symbol, setSymbol] = useState("AAPL");
-  const [summary, setSummary] = useState<HistorySummary | null>(null);
+  const [referenceStatus, setReferenceStatus] = useState("Choose an exchange reference CSV/TXT file to build a browser-local catalogue.");
+  const [searchStatus, setSearchStatus] = useState<SearchStatus | null>(null);
+  const [query, setQuery] = useState("");
+  const [report, setReport] = useState<IntelligenceReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [status, setStatus] = useState("Choose a US ticker and run historical research to view a derived summary.");
+  const [status, setStatus] = useState("Search a stock, company, ETF, crypto asset or financial question.");
+  const filteredReferenceRecords = useMemo(() => {
+    if (!referenceCatalog) return [];
+    const search = referenceQuery.trim().toLowerCase();
+    return referenceCatalog.records
+      .filter((record) => !search || [
+        record.symbol, record.name ?? "", record.isin ?? "", record.series ?? "",
+        record.scripCode ?? "", record.marketCategory ?? "", record.securityType ?? ""
+      ].some((field) => field.toLowerCase().includes(search)))
+      .slice(0, 30);
+  }, [referenceCatalog, referenceQuery]);
 
   useEffect(() => {
     const controller = new AbortController();
-    async function loadSource() {
+    async function loadStatus() {
       try {
-        const response = await fetch("/api/v1/market/history-sources", {
+        const response = await fetch("/api/v1/intelligence/search/status", {
           cache: "no-store",
           signal: controller.signal,
           headers: { accept: "application/json" },
         });
         const payload: unknown = await response.json();
-        if (!response.ok || !isSourceInfo(payload)) {
-          throw new Error("The market-history source registry is unavailable.");
+        if (!response.ok || !payload || typeof payload !== "object") {
+          throw new Error("The financial research capability registry is unavailable.");
         }
-        setSource(payload);
-
+        setSearchStatus(payload as SearchStatus);
       } catch (caught) {
         if (controller.signal.aborted) return;
-        setSourceError(caught instanceof Error ? caught.message : "Could not read market source status.");
-
+        setStatus(caught instanceof Error ? caught.message : "Could not read research capability status.");
       }
     }
-    void loadSource();
+    void loadStatus();
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
     const onMarketSearch = (event: Event) => {
       const value = (event as CustomEvent<unknown>).detail;
-      if (typeof value === "string") {
-        setSymbol(value.toUpperCase());
+      if (typeof value === "string" && value.trim().length >= 2) {
+        setQuery(value);
         void runResearch(value);
       }
     };
     document.addEventListener("darkfinmo:market-search", onMarketSearch);
     return () => document.removeEventListener("darkfinmo:market-search", onMarketSearch);
-  }, [source]);
+  }, []);
+
+  async function runResearch(rawQuery: string, exchangeId?: string | null) {
+    const cleanQuery = rawQuery.replace(/\s+/g, " ").trim();
+    if (cleanQuery.length < 2 || cleanQuery.length > 220) {
+      setError("Enter between 2 and 220 characters.");
+      setReport(null);
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setReport(null);
+    setStatus("Resolving the instrument, checking connected market-data coverage and gathering source links…");
+    try {
+      const searchUrl = new URL("/api/v1/intelligence/search", window.location.origin);
+      searchUrl.searchParams.set("q", cleanQuery);
+      if (exchangeId) searchUrl.searchParams.set("exchange", exchangeId);
+      const response = await fetch(
+        searchUrl.pathname + searchUrl.search,
+        { cache: "no-store", headers: { accept: "application/json" } },
+      );
+      const payload: unknown = await response.json();
+      if (!response.ok) {
+        const message = payload && typeof payload === "object" && "message" in payload
+          ? String((payload as { message: unknown }).message)
+          : "The research request could not be completed.";
+        throw new Error(message);
+      }
+      if (!isIntelligenceReport(payload)) {
+        throw new Error("The research service returned an unsupported report format.");
+      }
+      setReport(payload);
+      setStatus("Research run completed. Review the source status and limitations alongside the results.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Financial research failed.");
+      setStatus("No research report was returned. Your search has not generated a forecast.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function importReferenceFile(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget;
     const file = input.files?.[0];
     if (!file) return;
-
     setReferenceBusy(true);
     setReferenceError("");
     setReferenceCatalog(null);
@@ -196,83 +269,193 @@ export function MarketHistoryPanel() {
     }
   }
 
-  async function runResearch(rawSymbol: string) {
-    const cleanSymbol = rawSymbol.trim().toUpperCase();
-    if (!/^[A-Z0-9][A-Z0-9.^-]{0,15}$/.test(cleanSymbol)) {
-      setError("Enter a valid US ticker symbol using 1–16 letters, numbers, dots, hyphens, or a leading caret.");
-      setSummary(null);
-      return;
-    }
-    if (source?.enabled !== true) {
-      setError("The historical provider is not enabled here. Import a permitted timestamped OHLCV CSV in Forecast Intelligence instead.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    setSummary(null);
-    setStatus("Requesting delayed daily history and validating its timestamps…");
-    try {
-      const response = await fetch("/api/v1/market/history-summary?symbol=" + encodeURIComponent(cleanSymbol), {
-        cache: "no-store",
-        headers: { accept: "application/json" },
-      });
-      const payload: unknown = await response.json();
-      if (!response.ok) {
-        const message = payload && typeof payload === "object" && "message" in payload
-          ? String((payload as { message: unknown }).message)
-          : "The provider did not return a usable historical summary.";
-        throw new Error(message);
-      }
-      if (!isHistorySummary(payload)) {
-        throw new Error("The provider response did not satisfy the expected derived-summary contract.");
-      }
-      setSymbol(cleanSymbol);
-      setSummary(payload);
-      setStatus("Historical summary received. Review the source timestamp and freshness before interpreting it.");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Historical research failed.");
-      setStatus("No usable historical summary was returned.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="mh-shell">
       <header className="pagehead">
         <div>
-          <div className="eyebrow">Verified source · delayed daily data</div>
-          <h1>Market Research</h1>
-          <p className="sub">Inspect derived historical statistics from the no-key US daily market-history source. This is not a live quote or a forecast.</p>
+          <div className="eyebrow">Financial intelligence · evidence-first search</div>
+          <h1>Stock & Financial Intelligence</h1>
+          <p className="sub">Search a company, stock, ETF, crypto asset or money topic. DarkFinMo checks source coverage and presents what it can support.</p>
         </div>
-        <span className="badge">US daily · derived only</span>
+        <span className="badge">Research · no broker</span>
       </header>
 
-      <section className="mh-source card" aria-labelledby="mh-source-title">
+      <section className="card si-search-card" aria-labelledby="si-search-title">
         <div className="cardhead">
           <div>
-            <h2 id="mh-source-title">Market source status</h2>
-            <p className="tiny muted">{source?.provider ?? "Checking provider"} · {source?.dataset ?? "stocks/us"}</p>
+            <h2 id="si-search-title">What would you like to research?</h2>
+            <p className="tiny muted">Examples: TCS, Apple, Bitcoin, RBI repo rate, inflation, mutual funds or tax rules.</p>
           </div>
-          <span className={"badge " + (source?.enabled ? "" : "amber")}>{source?.enabled ? "Enabled" : source ? "Offline" : "Checking"}</span>
+          <span className="badge">{searchStatus?.webResearch?.apiKeyRequired === false ? "No search API key" : "Source discovery"}</span>
         </div>
-        <p className="mh-status" role="status" aria-live="polite">{source ? (source.enabled ? "Historical US daily summaries are enabled on this deployment." : "Historical US daily summaries are not enabled on this deployment.") : "Checking market source status…"}</p>
-        {sourceError ? <p className="mh-error" role="alert">{sourceError}</p> : null}
-        <div className="mh-source-grid">
-          <div><span>Coverage</span><strong>Eligible US-listed stocks and ETFs</strong></div>
-          <div><span>Interval</span><strong>Daily bars only</strong></div>
-          <div><span>Raw data</span><strong>Never returned to the browser</strong></div>
-          <div><span>Forecasts</span><strong>Not generated</strong></div>
-        </div>
-        <p className="tiny muted mh-limits">
-          Individual ticker coverage is confirmed by the provider response. OTC and NSE/BSE instruments are not covered by this adapter.
-          The source is schema-checked but not independently cross-checked against a second provider.
-        </p>
-        <div className="mh-links">
-          {source?.documentation ? <a href={source.documentation} target="_blank" rel="noreferrer">Provider documentation</a> : null}
-          {source?.terms ? <a href={source.terms} target="_blank" rel="noreferrer">Provider terms</a> : null}
+        <form className="si-search-form" onSubmit={(event) => { event.preventDefault(); void runResearch(query); }}>
+          <label className="si-query-label" htmlFor="si-query">Stock, company, asset or financial question</label>
+          <div className="si-query-row">
+            <input
+              id="si-query"
+              value={query}
+              onChange={(event) => setQuery(event.currentTarget.value)}
+              placeholder="Search a ticker, company or money topic…"
+              maxLength={220}
+              autoComplete="off"
+            />
+            <button className="btn primary" type="submit" disabled={busy || query.trim().length < 2}>
+              {busy ? "Researching…" : "Run intelligence search"}
+            </button>
+          </div>
+        </form>
+        <p className="mh-status" role="status" aria-live="polite">{busy ? "Researching…" : status}</p>
+        {error ? <div className="mh-error" role="alert">{error}</div> : null}
+        <div className="si-capability-line">
+          <span>Web discovery: {searchStatus?.webResearch ? "configured · community nodes" : "checking"}</span>
+          <span>Raw live quotes: not connected</span>
+          <span>Validated forecasts: not enabled</span>
         </div>
       </section>
+
+      {report ? (
+        <section className="si-report" aria-labelledby="si-report-title">
+          <div className="card si-report-heading">
+            <div className="si-report-title-row">
+              <div>
+                <div className="eyebrow">Research run · {report.queryType.replaceAll("_", " ")}</div>
+                <h2 id="si-report-title">{report.resolution.instrument
+                  ? report.resolution.instrument.name + " (" + report.resolution.instrument.symbol + ")"
+                  : report.query}</h2>
+                <p className="tiny muted">Generated {formatDate(report.generatedAt)} · {report.research.provider}</p>
+              </div>
+              <span className={"badge " + (report.resolution.instrument ? "" : "amber")}>
+                {capabilityLabel(report.resolution.status)}
+              </span>
+            </div>
+            {report.resolution.instrument ? (
+              <div className="si-instrument-meta">
+                <span>{report.resolution.instrument.exchange}</span>
+                <span>{report.resolution.instrument.market}</span>
+                <span>{report.resolution.instrument.currency ?? "Currency unconfirmed"}</span>
+                <span>{report.resolution.instrument.assetClass}</span>
+                <span>Reference metadata · unverified</span>
+              </div>
+            ) : null}
+            {report.resolution.warning ? <p className="tiny muted">{report.resolution.warning}</p> : null}
+            {report.resolution.candidates.length && !report.resolution.instrument ? (
+              <div className="si-candidates">
+                <strong>{report.resolution.status === "ambiguous" ? "More than one instrument matches" : "Possible instrument matches"}</strong>
+                <p className="tiny muted">Choose the intended exchange and symbol before instrument-specific analysis. These are catalogue matches, not verified listings.</p>
+                <div className="tablewrap">
+                  <table className="si-candidate-table">
+                    <thead><tr><th>Symbol</th><th>Company / asset</th><th>Exchange</th><th>Market</th><th>Currency</th><th>Action</th></tr></thead>
+                    <tbody>{report.resolution.candidates.map((item, index) => (
+                      <tr key={(item.instrumentId ?? item.symbol) + "-" + index}>
+                        <td><strong>{item.symbol}</strong></td>
+                        <td>{item.name}</td>
+                        <td>{item.exchange}</td>
+                        <td>{item.market}</td>
+                        <td>{item.currency ?? "—"}</td>
+                        <td><button className="btn" type="button" disabled={!item.exchangeId || busy} onClick={() => void runResearch(report.query, item.exchangeId)}>Research this instrument</button></td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div className="si-capability-grid">
+            <article className="card si-capability">
+              <span>Historical market data</span>
+              <strong>{capabilityLabel(report.marketData.status)}</strong>
+              <p>{report.marketData.message}</p>
+            </article>
+            <article className="card si-capability">
+              <span>Five-year candles</span>
+              <strong>{capabilityLabel(report.fiveYearHistory.status)}</strong>
+              <p>{report.fiveYearHistory.message}</p>
+            </article>
+            <article className="card si-capability">
+              <span>Fundamentals</span>
+              <strong>{capabilityLabel(report.fundamentals.status)}</strong>
+              <p>{report.fundamentals.message}</p>
+            </article>
+            <article className="card si-capability">
+              <span>Forecast</span>
+              <strong>{report.forecast.generated ? "Generated" : "Abstain"}</strong>
+              <p>{report.forecast.reason}</p>
+            </article>
+          </div>
+
+          {report.marketData.summary?.metrics ? (
+            <section className="card si-market-summary" aria-label="Derived historical market summary">
+              <div className="cardhead">
+                <div>
+                  <h3>{report.marketData.summary.symbol ?? report.resolution.instrument?.symbol} · derived history summary</h3>
+                  <p className="tiny muted">{report.marketData.provider} · {report.marketData.summary.sample?.barsAnalyzed ?? "—"} daily bars · latest source bar {formatDate(report.marketData.summary.sample?.windowEnd)}</p>
+                </div>
+                <span className={"badge " + (report.marketData.summary.sample?.freshnessStatus === "stale" ? "amber" : "")}>
+                  {report.marketData.summary.sample?.freshnessStatus ?? "freshness unknown"}
+                </span>
+              </div>
+              <div className="si-metric-grid">
+                <div className="si-metric"><span>Window return</span><strong>{formatPct(report.marketData.summary.metrics.windowReturnPct)}</strong></div>
+                <div className="si-metric"><span>Daily volatility</span><strong>{formatPct(report.marketData.summary.metrics.dailyReturnStdDevPct)}</strong></div>
+                <div className="si-metric"><span>Maximum drawdown</span><strong>{formatPct(report.marketData.summary.metrics.maxDrawdownPct)}</strong></div>
+                <div className="si-metric"><span>Window range</span><strong>{formatPct(report.marketData.summary.metrics.windowRangePct)}</strong></div>
+              </div>
+              <p className="tiny muted">Provider retrieval: {formatDate(report.marketData.summary.retrievedAt)}. These are derived historical statistics, not live prices, raw candles or a future forecast. {report.marketData.summary.disclaimer ?? ""}</p>
+            </section>
+          ) : null}
+
+          <section className="card si-scenarios">
+            <div className="cardhead">
+              <div><h3>Future scenarios & investment plan</h3><p className="tiny muted">Only generated after the required historical dataset and model evidence are available.</p></div>
+              <span className="badge amber">Not yet generated</span>
+            </div>
+            <div className="si-not-generated-grid">
+              <div><strong>Scenario analysis</strong><p>{report.scenarios.message}</p></div>
+              <div><strong>Investment plan</strong><p>{report.investmentPlan.message}</p></div>
+            </div>
+            <div className="si-next-step">
+              <p>{report.nextStep}</p>
+              <button className="btn" type="button" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "trading" }))}>Open Forecast Intelligence</button>
+            </div>
+          </section>
+
+          <section className="card si-research-sources">
+            <div className="cardhead">
+              <div><h3>Research evidence</h3><p className="tiny muted">{report.research.results.length} source-discovery result(s) · retrieved {formatDate(report.research.retrievedAt)}</p></div>
+              <span className={"badge " + (report.research.status === "evidence_found" ? "" : "amber")}>{capabilityLabel(report.research.status)}</span>
+            </div>
+            {report.research.error ? <p className="mh-error">{report.research.error.message}</p> : null}
+            {report.research.results.length ? (
+              <div className="si-source-list">
+                {report.research.results.map((source, index) => (
+                  <article className="si-source" key={source.url + "-" + index}>
+                    <div className="si-source-title">
+                      <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
+                      <span>{source.engine ?? "Web search"}</span>
+                    </div>
+                    {source.snippet ? <p>{source.snippet}</p> : null}
+                    <small>Published: {source.publicationDateStatus === "available" ? formatDate(source.publishedDate) : "Not supplied / unverified"} · Retrieved: {formatDate(source.retrievedAt)}</small>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="tiny muted">No web sources were returned. Use the direct search links in Research Desk or try again later.</p>
+            )}
+            <p className="tiny muted">{report.research.warning}</p>
+          </section>
+
+          <section className="notice si-boundaries" role="note">
+            <strong>What this report does not claim:</strong> The instrument match is based on a reference catalogue, search excerpts are not independently verified, there is no live quote, and no buy/sell recommendation or guaranteed future direction is produced.
+          </section>
+        </section>
+      ) : (
+        <section className="mh-empty card">
+          <div className="mh-empty-mark" aria-hidden="true">⌕</div>
+          <h2>Ready to research</h2>
+          <p>Search a listed stock, company, ETF, crypto asset or general money topic. DarkFinMo will report which information it found, which data source is available and what still needs verification.</p>
+        </section>
+      )}
 
       <section className="card mh-reference" aria-labelledby="mh-reference-title">
         <div className="cardhead">
@@ -384,69 +567,13 @@ export function MarketHistoryPanel() {
         ) : null}
       </section>
 
-      <section className="card mh-query" aria-labelledby="mh-query-title">
-        <div className="cardhead">
-          <div>
-            <h2 id="mh-query-title">Research a US ticker</h2>
-            <p className="tiny muted">One user-triggered request. Results are cached for up to six hours.</p>
-          </div>
-        </div>
-        <form className="mh-form" onSubmit={(event) => { event.preventDefault(); void runResearch(symbol); }}>
-          <label htmlFor="mh-symbol">Ticker symbol</label>
-          <div className="mh-input-row">
-            <input id="mh-symbol" name="symbol" autoCapitalize="characters" autoComplete="off" spellCheck={false}
-              maxLength={16} value={symbol} onChange={(event) => setSymbol(event.currentTarget.value.toUpperCase())}
-              aria-describedby="mh-query-help" />
-            <button className="btn primary" type="submit" disabled={busy || source?.enabled !== true}>
-              {busy ? "Researching…" : "Run historical research"}
-            </button>
-          </div>
-          <p id="mh-query-help" className="tiny muted">Example: AAPL, MSFT or SPY. The provider may not cover every ticker.</p>
-        </form>
-        {error ? <div className="mh-error" role="alert">{error}</div> : null}
-        <p className="mh-status" role="status" aria-live="polite">{status}</p>
-      </section>
-
-      {summary ? (
-        <section className="mh-results" aria-labelledby="mh-results-title">
-          <div className="cardhead mh-results-heading">
-            <div><h2 id="mh-results-title">{summary.symbol} · historical summary</h2>
-              <p className="tiny muted">{summary.sample.barsAnalyzed} daily observations · {formatDate(summary.sample.windowStart)} to {formatDate(summary.sample.windowEnd)}</p>
-            </div>
-            <span className={"badge " + (summary.sample.freshnessStatus === "stale" ? "amber" : "")}>{summary.sample.freshnessStatus}</span>
-          </div>
-          <div className="mh-metrics">
-            <article className="card mh-metric"><span>Window return</span><strong className={summary.metrics.windowReturnPct >= 0 ? "positive" : "negative"}>{formatPct(summary.metrics.windowReturnPct)}</strong><small>First to last available close</small></article>
-            <article className="card mh-metric"><span>Daily return volatility</span><strong>{summary.metrics.dailyReturnStdDevPct.toFixed(2)}%</strong><small>Sample standard deviation</small></article>
-            <article className="card mh-metric"><span>Maximum drawdown</span><strong className="negative">{summary.metrics.maxDrawdownPct.toFixed(2)}%</strong><small>Within the returned sample</small></article>
-            <article className="card mh-metric"><span>Window high–low range</span><strong>{summary.metrics.windowRangePct.toFixed(2)}%</strong><small>Relative to first close</small></article>
-          </div>
-          <div className="card mh-evidence">
-            <h3>Source and freshness</h3>
-            <dl>
-              <div><dt>Provider retrieval</dt><dd>{formatDate(summary.retrievedAt)}</dd></div>
-              <div><dt>Latest source bar</dt><dd>{formatDate(summary.sample.windowEnd)}</dd></div>
-              <div><dt>Latest bar age</dt><dd>{summary.sample.latestBarAgeHours.toFixed(1)} hours ({summary.sample.freshnessStatus})</dd></div>
-              <div><dt>Session direction counts</dt><dd>{summary.metrics.positiveDays} positive · {summary.metrics.negativeDays} negative · {summary.metrics.unchangedDays} unchanged</dd></div>
-              <div><dt>Cache</dt><dd>{summary.cache.hit ? "Cached" : "Fresh provider retrieval"} · {summary.cache.ageSeconds}s old</dd></div>
-            </dl>
-            <p className="tiny muted">{summary.disclaimer}</p>
-          </div>
-        </section>
-      ) : (
-        <section className="mh-empty card">
-          <div className="mh-empty-mark" aria-hidden="true">↗</div>
-          <h2>No summary requested yet</h2>
-          <p>Start with a US ticker above. DarkFinMo will show only derived metrics and the actual source-bar age, not raw prices or a made-up chart.</p>
-        </section>
-      )}
-
-      <section className="mh-boundaries notice" role="note">
+      <section className="notice mh-boundaries" role="note">
         <span aria-hidden="true">ⓘ</span>
-        <div><strong>Data boundary:</strong> The provider supplies historical daily data, not streaming or intraday prices. Its guide describes publication at least 48 hours after a session, but its terms do not guarantee latency; use the actual timestamp and age shown in each result. Bars are not split/dividend adjusted. No buy/sell probability, target, expected profit, trade recommendation or forecast is produced.</div>
+        <div><strong>Financial data boundary:</strong> Public web search is source discovery, not a market-price feed. Exchange reference files are user-supplied and unverified. This workflow does not generate investment scenarios or forecasts from snippets or incomplete price summaries. Do not treat it as personalised financial advice.</div>
       </section>
+
       <section className="mh-next card">
-        <div><h2>Research your own exchange data</h2><p className="tiny muted">For NSE/BSE, crypto, intraday or other markets, import a permitted timestamped OHLCV CSV into Forecast Intelligence. The source, agreement reference and usage-rights declaration are recorded but never independently verified.</p></div>
+        <div><h2>Run quantitative analysis on permitted price data</h2><p className="tiny muted">For NSE/BSE, intraday, crypto or other markets without an enabled history source, import a permitted timestamped OHLCV dataset into Forecast Intelligence. Declare its source, interval and corporate-action treatment.</p></div>
         <button className="btn" type="button" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "trading" }))}>Open Forecast Intelligence</button>
       </section>
     </div>
