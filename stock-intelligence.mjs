@@ -202,12 +202,18 @@ export function createStockIntelligenceService(options = {}) {
     }
 
     const hasEvidence = Boolean(search?.results?.length);
-    const financialTopic = !resolved;
+    const queryType = resolved
+      ? "instrument"
+      : resolutionStatus === "ambiguous"
+        ? "ambiguous_instrument"
+        : resolutionStatus === "suggestions_only"
+          ? "instrument_suggestions"
+          : "financial_or_market_topic";
     const timestamp = new Date(now()).toISOString();
     const result = {
       schemaVersion: 1,
       query,
-      queryType: resolved ? "instrument" : financialTopic ? "financial_or_market_topic" : "unknown",
+      queryType,
       generatedAt: timestamp,
       resolution: {
         status: resolutionStatus,
