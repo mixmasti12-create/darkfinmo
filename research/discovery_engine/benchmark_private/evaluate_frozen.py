@@ -12,6 +12,7 @@ from oracle_sim import truth
 from darkfinmo_discovery.active import committee_disagreement
 from darkfinmo_discovery.ast_ops import ASTNode, evaluate, fit_constants, random_tree
 from darkfinmo_discovery.regime import predict_regime
+from darkfinmo_discovery.runner import _refit_stage1b_archive, _stage1b_candidates
 
 
 def metrics(pred: np.ndarray, actual: np.ndarray) -> dict:
@@ -42,46 +43,135 @@ def random_separated_inputs(
     return np.asarray(selected, dtype=float)
 
 
-def evaluate_1b(artifact: dict) -> dict:
-    xs = np.linspace(-5.0, -3.1, 40).tolist() + np.linspace(3.1, 5.0, 40).tolist()
-    actual = np.asarray([truth("1B", x) for x in xs], dtype=float)
-    committee_rows = []
-    trees = []
-    for raw in artifact.get("committee_hypotheses", []):
+def _stage1b_model_score(rows: list[dict], xs: np.ndarray, actual: np.ndarray) -> dict:
+    """Score the model chosen by training loss; do not select a model on frozen OOD data."""
+    scored = []
+    for raw in rows:
         tree = ASTNode.from_dict(raw["ast"])
-        trees.append(tree)
-        committee_rows.append({
+        scored.append({
             "expression": raw["canonical_expr"],
             "complexity": raw["complexity"],
-            **metrics(evaluate(tree, np.asarray(xs)), actual),
+            "train_mse": raw["train_mse"],
+            **metrics(evaluate(tree, xs), actual),
         })
-    if len(trees) < 2:
-        raise ValueError("Stage 1B evaluation requires the archive-selected committee in the run artifact")
-    committee_rows.sort(key=lambda row: (row["mse"], row["complexity"]))
+    if not scored:
+        raise ValueError("Stage 1B evaluation requires a non-empty final committee")
+    scored.sort(key=lambda row: (row["train_mse"], row["complexity"], row["expression"]))
+    return {"selected_by_training_loss": scored[0], "committee_scores": scored}
+
+
+def evaluate_1b(artifact: dict) -> dict:
+    xs = np.asarray(
+        np.linspace(-5.0, -3.1, 40).tolist() + np.linspace(3.1, 5.0, 40).tolist(),
+        dtype=float,
+    )
+    actual = np.asarray([truth("1B", float(x)) for x in xs], dtype=float)
     active_log = artifact.get("active_query_log", [])
-    active_disagreement = [float(row["committee_variance"]) for row in active_log]
-    seed = int(artifact["run"]["seed"])
     policy = artifact.get("query_policy", {})
+    provenance = artifact.get("committee_archive", {})
+    seed = int(artifact["run"]["seed"])
+    initial_count = int(policy.get("initial_queries", 8))
+    min_distance = float(policy.get("minimum_separation", 0.12))
     candidate_domain = policy.get("candidate_domain", [-4.0, 4.0])
     candidate_grid = np.linspace(float(candidate_domain[0]), float(candidate_domain[1]), 1601)
-    initial_count = int(policy.get("initial_queries", 8))
-    initial_xs = [float(row["x"]) for row in artifact["observations"][:initial_count]]
-    min_distance = float(policy.get("minimum_separation", 0.12))
+    initial_rows = artifact["observations"][:initial_count]
+    initial_xs = [float(row["x"]) for row in initial_rows]
     random_xs = random_separated_inputs(
         candidate_grid, initial_xs, len(active_log),
         min_distance=min_distance, seed=seed,
     )
-    random_scores, _ = committee_disagreement(trees, random_xs)
+
+    active_model = _stage1b_model_score(
+        artifact.get("committee_hypotheses", []), xs, actual,
+    )
+    candidate_count = int(provenance.get("candidate_pool_size", 96))
+    candidates = _stage1b_candidates(seed, candidate_count)
+    random_observations = [
+        (float(row["x"]), float(row["y"]), int(row["query_index"]))
+        for row in initial_rows
+    ]
+    train_x = np.asarray([row[0] for row in random_observations], dtype=float)
+    train_y = np.asarray([row[1] for row in random_observations], dtype=float)
+    _, random_committee, _, _ = _refit_stage1b_archive(
+        candidates, train_x, train_y, fit_rounds=8,
+    )
+
+    random_disagreement = []
+    random_refit_history = []
+    for offset, query_x in enumerate(random_xs):
+        scores, _ = committee_disagreement(random_committee, np.asarray([query_x], dtype=float))
+        random_disagreement.append(float(scores[0]))
+        random_observations.append((
+            float(query_x),
+            float(truth("1B", float(query_x))),
+            initial_count + offset + 1,
+        ))
+        train_x = np.asarray([row[0] for row in random_observations], dtype=float)
+        train_y = np.asarray([row[1] for row in random_observations], dtype=float)
+        random_front, random_committee, _, _ = _refit_stage1b_archive(
+            candidates, train_x, train_y, fit_rounds=3,
+        )
+        selected_random = sorted(
+            (
+                row for row in random_front
+                if row["canonical_expr"] in {str(tree) for tree in random_committee}
+            ),
+            key=lambda row: (row["train_mse"], row["complexity"]),
+        )
+        # Canonical AST expressions, rather than dataclass reprs, identify selected members.
+        from darkfinmo_discovery.ast_ops import canonical
+        selected_canonical = {canonical(tree) for tree in random_committee}
+        selected_random = sorted(
+            (row for row in random_front if row["canonical_expr"] in selected_canonical),
+            key=lambda row: (row["train_mse"], row["complexity"]),
+        )
+        random_refit_history.append({
+            "observation_count": len(random_observations),
+            "selected_committee_size": len(random_committee),
+            "best_training_mse": selected_random[0]["train_mse"] if selected_random else None,
+        })
+
+    from darkfinmo_discovery.ast_ops import canonical
+    random_canonical = {canonical(tree) for tree in random_committee}
+    random_final_rows = [
+        row for row in random_front if row["canonical_expr"] in random_canonical
+    ]
+    random_model = _stage1b_model_score(random_final_rows, xs, actual)
+    active_disagreement = [float(row["committee_variance"]) for row in active_log]
     active_mean = float(np.mean(active_disagreement)) if active_disagreement else 0.0
-    random_mean = float(np.mean(random_scores)) if len(random_scores) else 0.0
+    random_mean = float(np.mean(random_disagreement)) if random_disagreement else 0.0
+    active_mse = active_model["selected_by_training_loss"]["mse"]
+    random_mse = random_model["selected_by_training_loss"]["mse"]
+    delta = random_mse - active_mse
+
     return {
         "schema_version": "1.0.0",
         "task": "1B",
         "evaluation_split": "frozen OOD extrapolation",
         "frozen_ood_count": len(xs),
-        "best_discovery_hypothesis": committee_rows[0] if committee_rows else None,
-        "committee_scores": committee_rows,
-        "committee_provenance": artifact.get("committee_archive"),
+        "best_discovery_hypothesis": active_model["selected_by_training_loss"],
+        "selected_by_training_loss": active_model["selected_by_training_loss"],
+        "committee_scores": active_model["committee_scores"],
+        "committee_provenance": provenance,
+        "post_refit_predictive_comparison": {
+            "selection_rule": "lowest training MSE in each final refitted committee; OOD used only for scoring",
+            "active": {
+                "selected_model": active_model["selected_by_training_loss"],
+                "refit_count_after_initial_design": len(active_log),
+                "final_observation_count": len(artifact["observations"]),
+            },
+            "matched_random": {
+                "selected_model": random_model["selected_by_training_loss"],
+                "refit_count_after_initial_design": len(random_xs),
+                "final_observation_count": len(random_observations),
+                "refit_history": random_refit_history,
+            },
+            "active_minus_random_ood_mse_improvement": delta,
+            "active_beats_random": active_mse < random_mse,
+            "active_to_random_ood_mse_ratio": (
+                active_mse / random_mse if random_mse > 1e-15 else None
+            ),
+        },
         "query_selection_ablation": {
             "active_query_count": len(active_log),
             "active_query_inputs": [float(row["x"]) for row in active_log],
@@ -97,12 +187,12 @@ def evaluate_1b(artifact: dict) -> dict:
             },
         },
         "warning": (
-            "The committee is selected from a SQLite Pareto archive of generic grammar candidates. "
-            "Active and random query designs use the same initial exclusions and spacing constraint. "
-            "Disagreement is an acquisition score, not calibrated epistemic uncertainty."
+            "The active and matched-random policies both refit the same fixed generic candidate pool "
+            "after every new observation. The random trajectory is reconstructed only in this frozen "
+            "evaluator using private synthetic truth. Final models are selected by training MSE before "
+            "OOD scoring; disagreement is an acquisition score, not calibrated epistemic uncertainty."
         ),
     }
-
 
 def evaluate_1c(artifact: dict, task: str) -> dict:
     model = artifact["regime_analysis"]
