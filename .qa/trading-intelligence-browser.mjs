@@ -62,6 +62,30 @@ try {
   await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
+
+  await page.getByLabel("Historical file format").selectOption("nse-udiff");
+  const udiffHeader = "TradDt,Sgmt,FinInstrmTp,TckrSymb,SctySrs,OpnPric,HghPric,LwPric,ClsPric,TtlTradgVol,ISIN,FinInstrmNm";
+  const udiffRow1 = "2026-11-25,CM,STK,TCS,EQ,3199,3202,3198,3200,1000,INE467B01029,Tata Consultancy Services Limited";
+  const udiffRow2 = "2026-11-26,CM,STK,TCS,EQ,3204,3212,3201,3210,1100,INE467B01029,Tata Consultancy Services Limited";
+  await page.locator(".ti-file-button input[type=file]").setInputFiles([
+    { name: "nse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\\n" + udiffRow1 + "\\n") },
+    { name: "nse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\\n" + udiffRow2 + "\\n") },
+  ]);
+  await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
+  assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
+  assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["TCS", "NSE"]));
+  assert.equal(await page.getByLabel("Bar interval (self-declared)").inputValue(), "1d");
+  assert.match(await page.locator(".ti-source-declaration").innerText(), /user assertions only/i);
+  assert.match(await page.locator(".ti-source-meta").innerText(), /user-supplied \/ unverified/i);
+
+  await page.getByLabel("Historical file format").selectOption("standard");
+  await page.locator(".ti-file-button input[type=file]").setInputFiles({
+    name: "synthetic-nse-ohlcv.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(buildSyntheticOhlcvCsv(), "utf8"),
+  });
+  await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
+  assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   const intervalInput = page.getByLabel("Bar interval (self-declared)");
   assert.equal(await intervalInput.inputValue(), "");
   assert.match(await page.locator(".ti-source-meta").innerText(), /Interval: not declared/);
