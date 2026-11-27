@@ -70,6 +70,9 @@ jobs:
       - name: Test Forecast Intelligence synthetic data, risk, shadow forecast learning, mobile and accessibility
         run: node .qa/trading-intelligence-browser.mjs
 
+      - name: Test Stock Intelligence SEC fundamentals, filing links and mobile table
+        run: node .qa/stock-intelligence-browser.mjs
+
       - name: Stop the no-auth browser target
         if: always()
         run: |
