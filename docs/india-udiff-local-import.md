@@ -21,16 +21,16 @@ The importer recognizes the ISO-tagged cash-market fields by name, not by column
 - `Sgmt` — segment; only `CM` is accepted
 - `FinInstrmTp` — instrument type; only `STK` is accepted
 - `TckrSymb` — ticker
-- `SctySrs` — security series; only `EQ` is accepted
+- `SctySrs` — venue-specific classification: NSE must be `EQ`; BSE uses its scrip-group codes (for example `A`, `B`, `T`, `TS` and `Z`). BSE allows new groups published in its scripmaster, so a non-empty alphanumeric value of up to two characters is accepted for BSE `STK` rows.
 - `OpnPric`, `HghPric`, `LwPric`, `ClsPric` — daily OHLC
 - `TtlTradgVol` — traded volume
 
-NSE and BSE UDiFF use the common ISO-tag vocabulary. DarkFinMo applies the venue selected by the user; the selected venue is a user assertion and is not cryptographically authenticated from the file.
+NSE and BSE UDiFF share the common ISO-tag vocabulary, but `SctySrs` does not mean the same thing for both exchanges: NSE uses the equity settlement series `EQ`, while BSE uses its security-group code. BSE documents scrip groups such as A, B, T and others, including new groups published in its scripmaster ([BSE IML specification](https://www.bseindia.com/downloads/About/file/IML-OMB_57_55.pdf)). The selected exchange remains a user assertion and is not cryptographically authenticated from the file.
 
 ## Import behaviour and limits
 
 - Select one or more CSV files from the same exchange and the same CM daily bhavcopy format. At least two distinct trading dates are needed for each retained instrument.
-- The importer filters out non-CM segments, non-STK instrument types, non-EQ series and rows with zero prices. This avoids mixing derivatives, debt, ETFs/other instrument classes and different equity settlement series into one ticker history.
+- The importer filters out non-CM segments, non-STK instrument types, unsupported venue-specific series/group values and rows with zero prices. NSE is restricted to EQ; BSE accepts its alphanumeric scrip-group codes. This avoids mixing derivatives, debt, ETFs/other instrument classes and unrelated records into one ticker history.
 - Symbols with only one usable observation across the selected files are excluded. Repeated symbol/date records are rejected; select each daily file only once.
 - OHLC values, dates, volume, row widths, file sizes and supported column names are validated. Files are parsed in the browser and converted to the existing chronological OHLCV format.
 - Source files are bounded to 5 MiB each, 20 MiB combined and 100 files. Normalized output remains within the existing 2 MiB Forecast Intelligence limit.
@@ -47,5 +47,5 @@ The import is available to the existing local Forecast Intelligence workflow. It
 
 ## Verification targets
 
-The implementation includes unit tests for NSE and BSE parsing, multi-date aggregation, non-CM/non-STK/non-EQ filtering, one-observation instruments, duplicate dates, invalid dates/numbers/OHLC, size limits and ampersand tickers. The Forecast Intelligence browser smoke imports two UDiFF fixture dates, verifies the ticker/exchange and daily interval, then restores its existing synthetic test dataset.
+The implementation includes unit tests for NSE EQ filtering, BSE scrip-group parsing (A/B/T/TS/Z), multi-date aggregation, non-CM/non-STK filtering, malformed group values, one-observation instruments, duplicate dates, invalid dates/numbers/OHLC, size limits and ampersand tickers. The Forecast Intelligence browser smoke imports two UDiFF fixture dates, verifies the ticker/exchange and daily interval, then restores its existing synthetic test dataset.
 

@@ -421,7 +421,7 @@ export function TradingIntelligence() {
           " EQ-series instrument(s) from " + normalized.fileCount + " " + venue + " UDiFF file(s). " +
           normalized.skippedNonCashRows.toLocaleString("en-IN") + " non-cash row(s), " +
           normalized.skippedNonStockRows.toLocaleString("en-IN") + " non-stock row(s), " +
-          normalized.skippedNonEqSeriesRows.toLocaleString("en-IN") + " non-EQ series row(s), " +
+          normalized.skippedUnsupportedSeriesRows.toLocaleString("en-IN") + " unsupported series/group row(s), " +
           normalized.skippedUnpricedRows.toLocaleString("en-IN") + " unpriced row(s), and " +
           normalized.droppedSingleObservationSymbols.toLocaleString("en-IN") +
           " single-observation instrument(s) were excluded. Data and rights remain user-supplied and unverified; nothing was uploaded.";

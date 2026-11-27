@@ -33,13 +33,32 @@ test("converts multi-day NSE UDiFF CM EQ rows to canonical OHLCV CSV", () => {
   assert.equal(result.rightsStatus, "user_supplied_rights_unverified");
 });
 
-test("converts BSE UDiFF and uses the explicitly selected exchange rather than inferring venue", () => {
+test("converts BSE UDiFF stock rows with the BSE scrip-group code and preserves the selected venue", () => {
   const result = normalizeExchangeBhavcopyFiles([
-    file("bse-2026-11-25.csv", [row("2026-11-25", "INFY", "EQ", "STK", "CM", 1500)]),
-    file("bse-2026-11-26.csv", [row("2026-11-26", "INFY", "EQ", "STK", "CM", 1510)]),
+    file("bse-2026-11-25.csv", [row("2026-11-25", "RELIANCE", "A", "STK", "CM", 1300)]),
+    file("bse-2026-11-26.csv", [row("2026-11-26", "RELIANCE", "A", "STK", "CM", 1310)]),
   ], "BSE");
   assert.equal(result.exchange, "BSE");
-  assert.match(result.csv, /INFY,BSE/);
+  assert.match(result.csv, /RELIANCE,BSE/);
+});
+
+test("accepts BSE SctySrs security-group codes A, B, T, TS and Z, but rejects malformed values", () => {
+  const groups = [
+    ["RELIANCE", "A"], ["ITC", "B"], ["BHEL", "T"], ["INFY", "TS"], ["TCS", "Z"],
+  ];
+  const firstDay = groups.map(([symbol, group]) => row("2026-11-25", symbol, group, "STK", "CM"));
+  const secondDay = groups.map(([symbol, group]) => row("2026-11-26", symbol, group, "STK", "CM"));
+  firstDay.push(row("2026-11-25", "BADGROUP", "A!", "STK", "CM"));
+  secondDay.push(row("2026-11-26", "BADGROUP", "A!", "STK", "CM"));
+  const result = normalizeExchangeBhavcopyFiles([
+    file("bse-2026-11-25.csv", firstDay),
+    file("bse-2026-11-26.csv", secondDay),
+  ], "BSE");
+  assert.equal(result.importedRows, 10);
+  assert.equal(result.instrumentCount, 5);
+  assert.equal(result.skippedUnsupportedSeriesRows, 2);
+  assert.doesNotMatch(result.csv, /BADGROUP/);
+  for (const [symbol] of groups) assert.match(result.csv, new RegExp(symbol + ",BSE"));
 });
 
 test("keeps only CM stock EQ rows and reports skipped derivatives and other series", () => {
@@ -47,12 +66,14 @@ test("keeps only CM stock EQ rows and reports skipped derivatives and other seri
     file("mixed-1.csv", [
       row("2026-11-25", "TCS", "EQ", "STK", "CM", 3200),
       row("2026-11-25", "INFY", "BE", "STK", "CM", 1500),
+      row("2026-11-25", "BSEONLY", "A", "STK", "CM", 200),
       row("2026-11-25", "BANKNIFTY", "EQ", "FUT", "FO", 50000),
       row("2026-11-25", "GOVT", "EQ", "GOVT", "CM", 100),
     ]),
     file("mixed-2.csv", [
       row("2026-11-26", "TCS", "EQ", "STK", "CM", 3210),
       row("2026-11-26", "INFY", "BE", "STK", "CM", 1510),
+      row("2026-11-26", "BSEONLY", "A", "STK", "CM", 210),
       row("2026-11-26", "BANKNIFTY", "EQ", "FUT", "FO", 50100),
       row("2026-11-26", "GOVT", "EQ", "GOVT", "CM", 101),
     ]),
@@ -61,9 +82,9 @@ test("keeps only CM stock EQ rows and reports skipped derivatives and other seri
   assert.equal(result.instrumentCount, 1);
   assert.equal(result.skippedNonCashRows, 2);
   assert.equal(result.skippedNonStockRows, 2);
-  assert.equal(result.skippedNonEqSeriesRows, 2);
+  assert.equal(result.skippedUnsupportedSeriesRows, 4);
   assert.equal(result.droppedSingleObservationSymbols, 0);
-  assert.doesNotMatch(result.csv, /INFY|BANKNIFTY|GOVT/);
+  assert.doesNotMatch(result.csv, /INFY|BANKNIFTY|GOVT|BSEONLY/);
 });
 
 test("drops symbols seen on only one selected trading date rather than breaking other series", () => {

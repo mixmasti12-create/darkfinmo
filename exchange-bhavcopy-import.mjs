@@ -53,7 +53,7 @@ function csvField(value) {
 /**
  * Normalize user-selected NSE/BSE Capital Market UDiFF bhavcopy CSV files.
  * This parser does not fetch exchange files, upload data or establish public data rights.
- * Only CM / STK / EQ records are eligible for conversion to the local OHLCV format.
+ * Only CM / STK rows with the venue-specific SctySrs value are eligible: NSE EQ series, or a BSE scrip-group code.
  */
 export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
   const venue = typeof exchange === "string" ? exchange.trim().toUpperCase() : "";
@@ -66,7 +66,7 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
   let inputRows = 0;
   let skippedNonCashRows = 0;
   let skippedNonStockRows = 0;
-  let skippedNonEqSeriesRows = 0;
+  let skippedUnsupportedSeriesRows = 0;
   let skippedUnpricedRows = 0;
   const bars = [];
   const seenBars = new Set();
@@ -123,8 +123,14 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
         continue;
       }
       const series = String(row[index.sctysrs] ?? "").trim().toUpperCase();
-      if (series !== "EQ") {
-        skippedNonEqSeriesRows += 1;
+      // NSE SctySrs is a settlement series (EQ only for this importer).
+      // BSE SctySrs is a BSE scrip group (e.g. A, B, T, TS, Z); BSE's
+      // IML specification allows new groups published in its scripmaster.
+      const supportedSeries = venue === "NSE"
+        ? series === "EQ"
+        : /^[A-Z0-9]{1,2}$/.test(series);
+      if (!supportedSeries) {
+        skippedUnsupportedSeriesRows += 1;
         continue;
       }
 
@@ -148,7 +154,7 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
 
       const key = symbol + "\u0000" + date;
       if (seenBars.has(key)) {
-        throw fail("Duplicate " + symbol + " EQ record for " + date + ". Remove repeated daily files before importing.", "duplicate_udiff_bar");
+        throw fail("Duplicate " + symbol + " STK record for " + date + ". Remove repeated daily files before importing.", "duplicate_udiff_bar");
       }
       seenBars.add(key);
       bars.push({ date, symbol, exchange: venue, open, high, low, close, volume });
@@ -156,7 +162,7 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
   }
 
   if (!bars.length) {
-    throw fail("No priced CM / STK / EQ rows were found. Check that these are cash-market UDiFF bhavcopy files.");
+    throw fail("No priced CM / STK rows with a supported venue-specific SctySrs value were found. Check the exchange and cash-market UDiFF file.");
   }
   const counts = new Map();
   for (const bar of bars) counts.set(bar.symbol, (counts.get(bar.symbol) ?? 0) + 1);
@@ -192,13 +198,13 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
     lastDate: usable.reduce((date, row) => row.date > date ? row.date : date, usable[0].date),
     skippedNonCashRows,
     skippedNonStockRows,
-    skippedNonEqSeriesRows,
+    skippedUnsupportedSeriesRows,
     skippedUnpricedRows,
     droppedSingleObservationSymbols,
     sourceStatus: "user_supplied_unverified",
     rightsStatus: "user_supplied_rights_unverified",
     limitations: [
-      "Only Capital Market (CM), stock (STK), fully paid equity EQ-series rows are imported. Derivatives, debt, ETFs, trade-to-trade series and other security classes are excluded.",
+      "Only Capital Market (CM) stock (STK) rows are imported. NSE rows must use the EQ settlement series; BSE rows must use a valid alphanumeric scrip-group code in SctySrs. Derivatives and non-stock instrument types are excluded.",
       "The file is selected and parsed locally. DarkFinMo does not download, upload, authenticate or independently validate the exchange file.",
       "A public exchange download does not grant permission to display or redistribute its market data. Review the exchange's current data-use terms and any applicable agreement.",
       "The importer preserves raw unadjusted daily OHLC values. It does not apply split or dividend adjustments or infer missing sessions.",
