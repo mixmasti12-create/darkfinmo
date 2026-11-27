@@ -462,6 +462,7 @@ function parseXbrl(source, metadata) {
           currency: currencyFromUnit(unit),
           contextId,
           period: { ...context.period },
+          entityIdentifier: context.entityIdentifier,
           dimensions: context.dimensions.map((dimension) => ({ ...dimension })),
           decimals,
           sourceFactFormat: "xbrl_instance_numeric_fact",
@@ -534,6 +535,7 @@ function parseCsvFacts(source) {
       unit,
       currency: currencyFromUnit(unit),
       contextId: get("context_id") || null,
+      entityIdentifier: null,
       period: { type: periodType, start: periodStart, end: periodEnd },
       dimensions,
       decimals: validateDecimals(get("decimals")),
@@ -559,6 +561,9 @@ export async function parseIssuerFilingFile(source, options = {}) {
   if (fileBytes > ISSUER_FILING_MAX_BYTES) {
     throw fail("filing_file_too_large", "The selected filing exceeds the 5 MiB local-import limit.");
   }
+  if (options.fileBytes !== undefined && options.fileBytes !== fileBytes) {
+    throw fail("filing_file_size_mismatch", "The selected file byte count does not match the decoded UTF-8 content. Re-save the source as UTF-8 and try again.");
+  }
   const metadata = normalizeMetadata(options, options.fileName, fileBytes);
   const contentHash = await sha256Hex(source);
   const format = options.format;
@@ -568,6 +573,7 @@ export async function parseIssuerFilingFile(source, options = {}) {
   else throw fail("unsupported_filing_file", "Only XBRL instance XML (.xml/.xbrl) and the DarkFinMo normalized CSV template are supported.");
 
   const warnings = checkFacts(parsed.facts, metadata, parsed.warnings);
+  if (!contentHash) warnings.push("A SHA-256 file fingerprint could not be generated in this browser; preserve the original file alongside this review export.");
   return {
     schemaVersion: ISSUER_FILING_IMPORT_SCHEMA_VERSION,
     product: "DarkFinMo",
