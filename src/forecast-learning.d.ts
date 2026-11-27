@@ -57,3 +57,5 @@ export function summarizeShadowForecasts(records: ShadowForecastRecord[]): Array
   uniformLogLossScore:number; brierImprovementPct:number; logLossImprovementPct:number;
   beatsUniformBaseline:boolean; classCounts:{up:number;down:number;hold:number}; promotionEligible:false;
 }>;
+
+export function sameFrozenShadowForecast(left: ShadowForecastRecord, right: ShadowForecastRecord): boolean;
