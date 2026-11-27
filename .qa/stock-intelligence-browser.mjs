@@ -191,6 +191,10 @@ try {
   assert.match(overviewText, /Stock Intelligence/);
   assert.match(overviewText, /Forecast Intelligence/);
   assert.doesNotMatch(overviewText, /Finance preview|Paper balance|Portfolio trajectory|Demo only/);
+  assert.equal(await page.locator("#page-paper").count(), 0, "the legacy simulated paper-trading screen should be removed");
+  const retiredAnalysisText = await page.locator("#page-analysis").innerText();
+  assert.match(retiredAnalysisText, /One-Click Analysis has moved/);
+  assert.doesNotMatch(retiredAnalysisText, /Paper Trading Arena|Simulated order ticket|Run a local demo report/);
   await page.locator('button[data-page="markets"]').click();
   await page.getByRole("heading", { name: "Stock & Financial Intelligence" }).waitFor();
 
