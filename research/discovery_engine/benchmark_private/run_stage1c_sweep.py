@@ -100,6 +100,17 @@ def run_one(case: dict, output_dir: Path, timeout_seconds: int) -> dict:
     subprocess.run(score, cwd=ROOT, env=env, check=True, capture_output=True,
                    text=True, timeout=timeout_seconds)
     report = json.loads(evaluation.read_text(encoding="utf-8"))
+    if report.get("protocol_id") != PROTOCOL_ID:
+        raise ValueError("Frozen evaluator output has the wrong protocol ID")
+    if report.get("target_id") != case["target_id"] or int(report.get("seed", -1)) != int(case["seed"]):
+        raise ValueError("Frozen evaluator output does not match the requested target/seed")
+    if float(report.get("noise_sigma", -1.0)) != float(case["noise"]):
+        raise ValueError("Frozen evaluator output does not match the requested noise track")
+    compute = report.get("acquisition_compute", {})
+    if compute.get("active_candidate_locations_scored") != [1201] * 15:
+        raise ValueError("Active policy did not score the full registered candidate grid on every query")
+    if compute.get("random_candidate_locations_scored") != [1201] * 15:
+        raise ValueError("Random control did not score the full registered candidate grid on every query")
     return {
         "key": case_key(case),
         "status": "complete",
@@ -113,7 +124,11 @@ def run_one(case: dict, output_dir: Path, timeout_seconds: int) -> dict:
         "active_ood_mse": report["active_ood"]["mse"],
         "random_ood_mse": report["random_ood"]["mse"],
         "paired_outcome": report["paired_result"]["outcome"],
-        "strict_prediction_evaluation_count_match": report["acquisition_compute"]["strict_prediction_evaluation_count_match"],
+        "strict_prediction_evaluation_count_match": compute["strict_prediction_evaluation_count_match"],
+        "active_committee_prediction_evaluations": compute["active_committee_prediction_evaluations"],
+        "random_committee_prediction_evaluations": compute["random_committee_prediction_evaluations"],
+        "active_ood_nmse": report["active_ood"]["nmse"],
+        "random_ood_nmse": report["random_ood"]["nmse"],
     }
 
 
