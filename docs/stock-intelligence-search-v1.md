@@ -3,7 +3,7 @@
 **Implementation branch:** `feat/stock-intelligence-search-v1`  
 **Status:** Merged to GitHub `main` in commit `9ce70439867d2538a59498ee247d2ca9ca1971d0` and included in the live Render production deployment `dep-dc4nutgu01pc73eolbjg` (reported `live` 2026-11-27 13:03:46 UTC).
 
-**Current production release (27 November 2026):** DarkFinMo is live at `https://darkfinmo-production.onrender.com` on Render deployment `dep-dc4qb4ui0phs73b7oqk0`, mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7`, carrying GitHub `main` after PR #88. The local NSE/BSE issuer filing importer is live in Stock Intelligence. The evidence-first Overview is the first screen. PR #80 adds official NSE/BSE document-navigation links; PR #84 removes the user-facing simulated Paper Trading Arena and adds direct web-search links; PR #85 makes Overview the actual landing page. The public release probe now checks the NSE TCS filing fallback and the direct search-provider list.
+**Current production release (27 November 2026):** DarkFinMo is live at `https://darkfinmo-production.onrender.com` on Render deployment `dep-dc4qb4ui0phs73b7oqk0`, mirror commit `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7`, carrying GitHub `main` after PR #88. The local NSE/BSE issuer filing importer is live in Stock Intelligence. The evidence-first Overview is the first screen. PR #80 adds official NSE/BSE document-navigation links; PR #84 removes the user-facing simulated Paper Trading Arena and adds direct web-search links; PR #85 makes Overview the actual landing page. The production release probe checks the NSE TCS filing fallback, direct search-provider list and the compiled issuer-filing importer UI chunk.
 
 ## Product flow
 
