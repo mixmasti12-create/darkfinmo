@@ -255,7 +255,7 @@ try {
     name: "tcs-mini-instance.xml",
     mimeType: "application/xml",
     buffer: Buffer.from(`<?xml version="1.0"?>
-<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:in-ci="https://example.test/taxonomy">
+<xbrli:xbrl xmlns:xbrli="http://www.xbrl.org/2003/instance" xmlns:in-ci="https://example.test/taxonomy" xmlns:iso4217="http://www.xbrl.org/2003/iso4217">
   <xbrli:context id="duration"><xbrli:entity><xbrli:identifier scheme="https://example.test/CIN">L12345MH2000PLC123456</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:startDate>2026-07-01</xbrli:startDate><xbrli:endDate>2026-09-30</xbrli:endDate></xbrli:period></xbrli:context>
   <xbrli:context id="instant"><xbrli:entity><xbrli:identifier scheme="https://example.test/CIN">L12345MH2000PLC123456</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2026-09-30</xbrli:instant></xbrli:period></xbrli:context>
   <xbrli:unit id="INR"><xbrli:measure>iso4217:INR</xbrli:measure></xbrli:unit>
