@@ -1,0 +1,293 @@
+import { listInstrumentMaster } from "./market-instruments.mjs";
+
+const MAX_QUERY_LENGTH = 220;
+const MAX_CANDIDATES = 8;
+const SUPPORTED_TIME_RANGES = new Set(["", "day", "month", "year"]);
+const US_EXCHANGES = new Set(["nasdaq-equity", "nyse-equity", "nyse-arca-equities"]);
+
+function makeError(code, message, statusCode = 400) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = statusCode;
+  return error;
+}
+
+export function normalizeIntelligenceQuery(raw) {
+  if (typeof raw !== "string") throw makeError("invalid_query", "Enter a stock, company, asset or financial research question.");
+  const query = raw.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  if (query.length < 2) throw makeError("invalid_query", "Enter at least two characters to search.");
+  if (query.length > MAX_QUERY_LENGTH) throw makeError("invalid_query", "Search text must be 220 characters or fewer.");
+  return query;
+}
+
+function normalizeTimeRange(raw) {
+  const value = raw === null || raw === undefined ? "" : raw;
+  if (typeof value !== "string" || !SUPPORTED_TIME_RANGES.has(value)) {
+    throw makeError("invalid_time_range", "Time range must be any date, past day, past month or past year.");
+  }
+  return value;
+}
+
+function rankInstrumentMatches(query, instruments) {
+  const normalized = query.toLowerCase();
+  const tokens = normalized.split(/\s+/).filter(Boolean);
+  return instruments.map((instrument) => {
+    const symbol = String(instrument.symbol ?? "").toLowerCase();
+    const name = String(instrument.name ?? "").toLowerCase();
+    let score = 0;
+    let matchType = "reference_text";
+    if (symbol === normalized) {
+      score = 100;
+      matchType = "exact_symbol";
+    } else if (name === normalized) {
+      score = 98;
+      matchType = "exact_company_name";
+    } else if (symbol.startsWith(normalized)) {
+      score = 90;
+      matchType = "symbol_prefix";
+    } else if (name.startsWith(normalized)) {
+      score = 86;
+      matchType = "company_name_prefix";
+    } else if (symbol.includes(normalized)) {
+      score = 82;
+      matchType = "symbol_contains";
+    } else if (name.includes(normalized)) {
+      score = 76;
+      matchType = "company_name_contains";
+    } else if (tokens.length > 1 && tokens.every((token) => name.includes(token))) {
+      score = 70;
+      matchType = "company_name_terms";
+    }
+    return { instrument, score, matchType };
+  }).filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || String(a.instrument.symbol).localeCompare(String(b.instrument.symbol)));
+}
+
+function publicInstrument(item, matchType) {
+  return {
+    instrumentId: item.instrumentId ?? null,
+    symbol: item.symbol,
+    name: item.name,
+    market: item.market,
+    exchange: item.exchange,
+    exchangeId: item.exchangeId ?? null,
+    currency: item.currency ?? null,
+    assetClass: item.assetClass,
+    metadataStatus: item.metadataStatus ?? "reference_only_unverified",
+    source: item.source ? {
+      name: item.source.name ?? null,
+      url: item.source.url ?? null,
+      checkedOn: item.source.checkedOn ?? null,
+    } : null,
+    matchType,
+  };
+}
+
+function buildEvidenceQueries(query, instrument) {
+  if (!instrument) return [query];
+  const name = instrument.name || instrument.symbol;
+  const symbol = instrument.symbol;
+  const combined = query.toLowerCase().includes(symbol.toLowerCase())
+    ? query
+    : query + " " + symbol;
+  // One bounded search request preserves the user's actual question while
+  // steering results toward the primary company and instrument sources.
+  return [combined.length <= MAX_QUERY_LENGTH
+    ? combined
+    : (name + " " + symbol + " official company filings investor relations").slice(0, MAX_QUERY_LENGTH)];
+}
+
+function capability(status, message) {
+  return { status, message };
+}
+
+function sourceSearchFailure(error) {
+  return {
+    code: typeof error?.code === "string" ? error.code : "search_unavailable",
+    message: String(error?.message || "Free web research is currently unavailable.").slice(0, 220),
+  };
+}
+
+export function createStockIntelligenceService(options = {}) {
+  const instrumentLookup = options.instrumentLookup || listInstrumentMaster;
+  const webSearch = options.webSearch;
+  const marketHistory = options.marketHistory;
+  const now = options.now || (() => Date.now());
+
+  async function research(rawQuery, settings = {}) {
+    const query = normalizeIntelligenceQuery(rawQuery);
+    const timeRange = normalizeTimeRange(settings.timeRange);
+
+    let ranked = [];
+    try {
+      const rows = instrumentLookup({ query });
+      ranked = rankInstrumentMatches(query, Array.isArray(rows) ? rows : []);
+    } catch {
+      // An instrument-master problem must not suppress general financial web research.
+      ranked = [];
+    }
+
+    const topScore = ranked[0]?.score ?? 0;
+    const topMatches = ranked.filter((item) => item.score === topScore);
+    const isStrongMatch = topScore >= 86;
+    const resolved = isStrongMatch && topMatches.length === 1 ? topMatches[0] : null;
+    const resolutionStatus = resolved
+      ? "matched_reference_catalog"
+      : topMatches.length > 1 && topScore >= 86
+        ? "ambiguous"
+        : ranked.length
+          ? "suggestions_only"
+          : "not_found_in_reference_catalog";
+
+    const candidates = ranked.slice(0, MAX_CANDIDATES).map((item) =>
+      publicInstrument(item.instrument, item.matchType));
+
+    let search = null;
+    let searchError = null;
+    if (webSearch && typeof webSearch.search === "function") {
+      const [searchQuery] = buildEvidenceQueries(query, resolved?.instrument);
+      try {
+        search = await webSearch.search(searchQuery, { timeRange });
+      } catch (error) {
+        searchError = sourceSearchFailure(error);
+      }
+    } else {
+      searchError = { code: "search_not_configured", message: "The free web-research service is not configured on this deployment." };
+    }
+
+    let historical = {
+      status: "not_requested",
+      provider: null,
+      data: null,
+      message: "Historical market data was not requested because the search did not resolve to one unambiguous instrument."
+    };
+    if (resolved && US_EXCHANGES.has(resolved.instrument.exchangeId)) {
+      let sourceInfo = null;
+      try {
+        sourceInfo = marketHistory?.getSources?.() ?? null;
+      } catch {}
+      if (sourceInfo?.enabled !== true) {
+        historical = {
+          status: "disabled_or_unavailable",
+          provider: sourceInfo?.provider ?? "GetMarketHistory",
+          data: null,
+          message: "The no-key US historical-summary source is not enabled on this deployment."
+        };
+      } else {
+        try {
+          const summary = await marketHistory.getSummary(resolved.instrument.symbol);
+          historical = {
+            status: summary?.status === "stale" ? "stale" : "available",
+            provider: summary?.provider ?? sourceInfo.provider ?? "GetMarketHistory",
+            data: summary,
+            message: "A derived daily-history summary is available. Raw candles are not exposed by this source."
+          };
+        } catch (error) {
+          historical = {
+            status: "unavailable_for_instrument",
+            provider: sourceInfo?.provider ?? "GetMarketHistory",
+            data: null,
+            message: String(error?.message || "The historical source did not return usable data.").slice(0, 220),
+            code: typeof error?.code === "string" ? error.code : "provider_unavailable"
+          };
+        }
+      }
+    } else if (resolved) {
+      historical = {
+        status: "user_import_required",
+        provider: null,
+        data: null,
+        message: "This instrument is outside the currently connected historical-summary adapter. Import a permitted timestamped OHLCV file in Forecast Intelligence."
+      };
+    }
+
+    const hasEvidence = Boolean(search?.results?.length);
+    const financialTopic = !resolved;
+    const timestamp = new Date(now()).toISOString();
+    const result = {
+      schemaVersion: 1,
+      query,
+      queryType: resolved ? "instrument" : financialTopic ? "financial_or_market_topic" : "unknown",
+      generatedAt: timestamp,
+      resolution: {
+        status: resolutionStatus,
+        instrument: resolved ? publicInstrument(resolved.instrument, resolved.matchType) : null,
+        candidates,
+        catalogStatus: "reference_only_unverified",
+        pricesIncluded: false,
+        warning: "The instrument catalogue is reference metadata. It does not independently verify current listing status or market-data rights."
+      },
+      research: {
+        status: hasEvidence ? "evidence_found" : searchError ? "search_unavailable" : "no_results",
+        provider: search?.provider ?? "SearXNG public metasearch",
+        searchNode: search?.searchNode ?? null,
+        retrievedAt: search?.retrievedAt ?? null,
+        publicationDatesVerified: false,
+        results: Array.isArray(search?.results) ? search.results : [],
+        error: searchError,
+        warning: "Search titles and excerpts are unverified source-discovery material. Open the original publisher before relying on a claim."
+      },
+      marketData: {
+        status: historical.status,
+        provider: historical.provider,
+        summary: historical.data,
+        message: historical.message,
+        rawCandlesReturned: false,
+        realTimeQuote: false,
+      },
+      fiveYearHistory: capability(
+        "not_connected",
+        "No currently enabled provider in this workflow supplies a permitted, verified five-year raw OHLCV series for this instrument. Use a permitted import or connect an approved source."
+      ),
+      fundamentals: capability(
+        hasEvidence ? "web_sources_only" : "not_verified",
+        "Company filings and financial statements may be discovered through web research, but this workflow does not yet ingest, reconcile or calculate verified fundamental metrics."
+      ),
+      scenarios: capability(
+        "not_generated",
+        "Bull, base and bear scenarios require a verified historical dataset, corporate-action treatment and validated model outputs. Search snippets and derived summary metrics are not sufficient."
+      ),
+      investmentPlan: capability(
+        "not_generated",
+        "A numerical entry, target, stop-loss or expected-profit plan is not generated without validated price history, risk inputs and a model that passes its evaluation gates."
+      ),
+      forecast: {
+        status: "abstain",
+        generated: false,
+        reason: "No validated forecast model was run by this search workflow."
+      },
+      nextStep: resolved
+        ? "Open Forecast Intelligence and import a permitted timestamped OHLCV dataset with its source and corporate-action declarations for quantitative analysis."
+        : resolutionStatus === "ambiguous"
+          ? "Choose the exact exchange and instrument from the suggested matches before running instrument-specific market analysis."
+          : "Review the original sources and refine the question or search for a specific company, asset or instrument.",
+      limitations: [
+        "The curated instrument catalogue is a reference list, not proof of current listing status.",
+        "Web search does not provide a verified price feed and does not replace publisher or exchange data.",
+        "This workflow does not scrape Google results, bypass provider access controls or treat snippets as facts.",
+        "Market-history summary availability is limited to the enabled provider's declared scope and does not provide five-year raw candles.",
+        "No forecast or personalised investment recommendation is produced by this workflow."
+      ],
+    };
+    return result;
+  }
+
+  function status() {
+    let searchStatus = null;
+    try { searchStatus = webSearch?.status?.() ?? null; } catch {}
+    let marketStatus = null;
+    try { marketStatus = marketHistory?.getSources?.() ?? null; } catch {}
+    return {
+      feature: "stock_intelligence_search_v1",
+      apiKeyRequired: false,
+      webResearch: searchStatus,
+      historicalSummary: marketStatus,
+      rawCandleHistory: "not_connected",
+      validatedForecasts: "not_generated",
+      liveQuotes: "not_connected",
+      investmentRecommendations: "not_generated",
+    };
+  }
+
+  return Object.freeze({ research, status });
+}
