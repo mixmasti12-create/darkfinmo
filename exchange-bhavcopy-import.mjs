@@ -70,9 +70,11 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
   let skippedUnpricedRows = 0;
   const bars = [];
   const seenBars = new Set();
+  // parseCsv preserves the printed ISO tag labels; normalize all names to lowercase
+  // alphanumeric tags before comparing (e.g. TradDt -> traddt).
   const required = [
-    "tradDt", "sgmt", "finInstrmTp", "tckrSymb", "sctySrs",
-    "opnPric", "hghPric", "lwPric", "clsPric", "ttlTradgVol",
+    "traddt", "sgmt", "fininstrmtp", "tckrsymb", "sctysrs",
+    "opnpric", "hghpric", "lwpric", "clspric", "ttltradgvol",
   ];
 
   for (const [fileIndex, item] of inputFiles.entries()) {
