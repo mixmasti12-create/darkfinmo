@@ -135,3 +135,28 @@ These are deterministic seed-17 stress measurements, not broad performance estim
 - These synthetic experiments do not establish scientific discovery, general intelligence, or financial predictive capability.
 
 Do not connect this package to live market routes, Render production, user data, trading, or Scientist Lab until broader benchmarks and stronger process isolation have been separately reviewed.
+
+
+## Stage 1C — pre-registered out-of-grammar benchmark
+
+The new out-of-grammar suite is separate from the existing continuous regime-boundary detector (`1C`) and step-function diagnostic (`1C-step`). Its four task IDs are `OG-HARMONIC-MIXTURE`, `OG-MODULATED-TRIG`, `OG-PRODUCT-OSCILLATION` and `OG-POLY-TRIG-MIXTURE`. Each frozen function requires `tanh` or `atan`, operators not supported by the solver AST grammar. The exact formulae and evaluation rules are locked in [STAGE1C_OUT_OF_GRAMMAR_PROTOCOL.md](STAGE1C_OUT_OF_GRAMMAR_PROTOCOL.md).
+
+The active run reuses the v0.4 observation-to-refit loop with the registered private oracle target. The frozen evaluator reconstructs a paired random control from the same eight initial observations, candidate pool and noise stream. The control computes committee disagreement across the complete 1,201-point candidate grid before drawing uniformly from admissible locations; it does not use the disagreement values for selection. Both policies have 23 total observations and 15 refit/query steps. Committee prediction counts and wall-clock are also reported because committee size can differ between trajectories even though full-grid location scoring is matched.
+
+The protocol fixes two independent noise tracks (`0.00`, `0.05`), seeds 1–30 initially, and seeds 31–60 only for a target/noise track whose 95% paired bootstrap interval includes zero. A paired result is a tie when `abs(random_mse-active_mse) <= max(1e-8, 0.01*max(active_mse, random_mse))`. Each track uses 10,000 paired percentile-bootstrap resamples with RNG seed 20261128. Neither the targets nor thresholds may be tuned after results are observed.
+
+Run one isolated slice:
+
+```bash
+PYTHONPATH=src python benchmark_private/run_stage1c_suite.py --target OG-HARMONIC-MIXTURE --seed 1 --noise 0.00 --output /tmp/og_harmonic_seed1.json
+PYTHONPATH=src python benchmark_private/evaluate_stage1c_suite.py /tmp/og_harmonic_seed1.json
+```
+
+Run the full resumable sweep one slice at a time (subsequent invocations add `--resume`):
+
+```bash
+PYTHONPATH=src python benchmark_private/run_stage1c_sweep.py --chunk-size 1 --output-dir artifacts/stage1c-og-v1
+PYTHONPATH=src python benchmark_private/run_stage1c_sweep.py --chunk-size 1 --output-dir artifacts/stage1c-og-v1 --resume
+```
+
+The sweep checkpoints solver and evaluator files with SHA-256 before marking a case complete. It first finishes all 30-seed initial tracks, records a per-track expansion decision, then runs only the registered 31–60 expansions required by that decision. The suite has been implemented but **no Stage 1C out-of-grammar benchmark slices have been run**. Run the full pytest suite and inspect its results before launching the sweep.
