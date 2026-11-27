@@ -226,3 +226,17 @@ test("invalid exchange selectors are rejected before market or web research", as
   assert.equal(calls.search.length, 0);
   assert.equal(calls.history.length, 0);
 });
+
+
+test("resolves a lower-case standalone ticker but does not resolve a partial company-name prefix", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  const tickerResult = await service.research("aapl");
+  assert.equal(tickerResult.resolution.status, "matched_reference_catalog");
+  assert.equal(tickerResult.resolution.instrument.symbol, "AAPL");
+  assert.equal(calls.history.length, 1);
+
+  const partialResult = await service.research("appl");
+  assert.equal(partialResult.resolution.status, "suggestions_only");
+  assert.equal(partialResult.resolution.instrument, null);
+  assert.equal(calls.history.length, 1);
+});
