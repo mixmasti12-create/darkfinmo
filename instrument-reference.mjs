@@ -73,7 +73,7 @@ function exchangeCodesFor(exchange) {
 function detectFileCreationTime(rows) {
   for (const row of rows) {
     const first = String(row[0] ?? "").trim();
-    const match = first.match(/^File Creation Time:\s*(\d{12,14})/i);
+    const match = first.match(/^File Creation Time:\s*(\d{10}:?\d{2})/i);
     if (match) return { raw: match[1], format: "nasdaq_file_creation_time_unverified" };
   }
   return null;
@@ -227,6 +227,7 @@ export async function parseInstrumentReferenceFile(text, options = {}) {
       tickSize,
       listingExchangeCode: listingExchange || null,
       mappingStatus: "user_supplied_reference_unverified",
+      exchangeIdentityStatus: listingExchangeIndex >= 0 ? "file_exchange_code_matched" : "user_selected_exchange_unverified",
       sourceVerified: false
     });
   }
@@ -251,6 +252,7 @@ export async function parseInstrumentReferenceFile(text, options = {}) {
   if (ignoredBlankSymbolRows) warnings.push(ignoredBlankSymbolRows + " row(s) without a symbol were skipped.");
   if (invalidIsinCount) warnings.push(invalidIsinCount + " row(s) had an ISIN value that did not pass the local format check; the value was not retained.");
   if (!sourceReference) warnings.push("No source URL or document reference was declared.");
+  if (listingExchangeIndex < 0) warnings.push("The file has no exchange-code column; the selected exchange is a user declaration, not a file-verified venue match.");
   warnings.push("The file contents, listing status and data-use rights remain user-supplied and unverified.");
 
   return {
