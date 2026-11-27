@@ -118,7 +118,7 @@ const analysis = await json("/api/v1/analysis", {
   body: JSON.stringify({ symbol: "AAPL", horizon: "5 trading days" })
 });
 assert.equal(analysis.response.status, 503);
-assert.equal(analysis.value.error, "financial_analysis_unavailable");
+assert.equal(analysis.value.error, "capability_not_configured");
 assert.equal(analysis.value.forecastGenerated, false);
 
 const forecastJournal = await json("/api/v1/forecasts");
