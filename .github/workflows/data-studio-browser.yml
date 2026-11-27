@@ -82,11 +82,12 @@ jobs:
           node .qa/trading-intelligence-browser.mjs 2>&1 | tee /tmp/darkfinmo-trading-intelligence-browser.log
 
       - name: Publish concise Forecast Intelligence browser failure to the pull request
-        if: failure() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: failure() && ((github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || (github.event_name == 'push' && github.ref_name == 'feat/india-udiff-import-and-two-year-us-history'))
         env:
           GITHUB_TOKEN: ${{ github.token }}
           GH_REPOSITORY: ${{ github.repository }}
           GH_PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_HEAD_BRANCH: ${{ github.ref_name }}
           GH_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DIAGNOSTIC_LOG_PATH: /tmp/darkfinmo-trading-intelligence-browser.log
           DIAGNOSTIC_MARKER: <!-- darkfinmo-forecast-browser-diagnostic -->
