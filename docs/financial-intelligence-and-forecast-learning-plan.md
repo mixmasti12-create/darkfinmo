@@ -74,17 +74,20 @@ For each scored record, the journal calculates:
 - multiclass log loss;
 - observed outcome counts by class.
 
-Scorecards are grouped separately by model version, instrument, exchange, interval and horizon. They must never pool different horizons or instruments into one headline score.
+Scorecards are grouped separately by model version, instrument, exchange, interval, source declaration, corporate-action treatment, dataset fingerprint and horizon. They must never pool different horizons or instruments into one headline score.
 
-The current first slice compares the model against a uniform three-class probability baseline. A lower Brier/log-loss value is a descriptive diagnostic only. It is not proof of profitability, calibration in every regime, statistical significance, or permission to promote the model. A stronger rolling-prior baseline and reliability/calibration analysis remain planned.
+The current first slice compares the model against a uniform three-class probability baseline. It can store the journal locally or, after migration 0006 is installed, in the signed-in user's private Neon account. A lower Brier/log-loss value is a descriptive diagnostic only. It is not proof of profitability, calibration in every regime, statistical significance, or permission to promote the model. A stronger rolling-prior baseline and reliability/calibration analysis remain planned.
 
 ### Storage and privacy
 
-- The journal is stored in browser-local storage and is exportable as JSON.
-- Forecast rows contain derived probabilities and selected metadata, not raw CSV candle arrays.
-- The journal is not synchronised between devices or uploaded to Neon.
-- Clearing browser storage can remove the local journal; users should export records they need to retain.
-- Cloud sync requires a separate schema design, row-level-security review, migration on an isolated validation branch and two-account acceptance. No database migration is included here.
+- Unsynced forecasts are stored in browser-local storage and are exportable as JSON.
+- Migration 0006 adds an account-owned `forecast_learning_records` table. The Forecast Learning screen has an explicit **Sync private account** action using the existing Neon Auth session and Data API.
+- The table uses row-level security and the authenticated-user default for `user_id`; the client never supplies an owner ID.
+- The original forecast JSON is immutable. The database permits only a user's own pending row to transition once to scored, and the settlement trigger checks the supplied outcome source against the original forecast source.
+- Cloud records remain in cloud-only React state and are not written back into the shared browser-local journal. On sign-out they are removed from the visible in-memory state.
+- Unsynced local journal storage is partitioned by the signed-in account ID; anonymous device records use a separate key. Account-specific local records are hidden after sign-out and restored only when that account signs in again.
+- Cloud storage contains forecast probabilities, model/data identity and scored outcome metadata. Raw CSV candle arrays, credentials and browser files are not uploaded.
+- The migration is source-controlled but has **not** been applied to production or any default Neon branch. Until it is installed, the sync action fails closed and preserves local records.
 
 ## 4. How this improves the AI
 
@@ -129,14 +132,15 @@ The underlying paper-order implementation and legacy data tables remain in the r
 ## 7. Remaining work
 
 1. Run typecheck, all Node tests, production build and built-server smoke on this branch.
-2. Add browser tests for forecast recording, same-source settlement, immutability, local persistence, export and no paper-order UI.
-3. Extend scorecards with a rolling-prior baseline, calibration/reliability diagnostics and minimum-sample interpretation without weakening current thresholds.
-4. Integrate a genuine source-backed stock search workflow and company/fundamental research with explicit data provenance.
-5. Add permitted historical-data coverage and corporate-action verification per exchange; do not scrape restricted exchange pages or claim that public API access grants redistribution rights.
-6. Add a true forecast model only after prospective/historical benchmark evidence, interval calibration and licensing requirements pass.
-7. Build controlled self-improvement: isolated code branches, reproducible experiments, CI/security checks, preview deployment, release verification and rollback. The live model and financial safeguards cannot silently rewrite and deploy themselves.
-8. Resolve the existing GitHub-to-Render source mismatch through a reviewed deployment change. Production auto-deploy and secrets remain unchanged in this branch.
+2. Apply migration 0006 to an isolated Neon validation branch, not the production/default branch, and test row-level security, owner isolation and one-time settlement with two test accounts.
+3. Run the authenticated account-sync browser suite, including sign-out isolation and duplicate sync.
+4. Extend scorecards with a rolling-prior baseline, calibration/reliability diagnostics and minimum-sample interpretation without weakening current thresholds.
+5. Integrate a genuine source-backed stock search workflow and company/fundamental research with explicit data provenance.
+6. Add permitted historical-data coverage and corporate-action verification per exchange; do not scrape restricted exchange pages or claim that public API access grants redistribution rights.
+7. Add a true forecast model only after prospective/historical benchmark evidence, interval calibration and licensing requirements pass.
+8. Build controlled self-improvement: isolated code branches, reproducible experiments, CI/security checks, preview deployment, release verification and rollback. The live model and financial safeguards cannot silently rewrite and deploy themselves.
+9. Resolve the existing GitHub-to-Render source mismatch through a reviewed deployment change. Production auto-deploy and secrets remain unchanged in this branch.
 
 ## 8. Release boundary
 
-This branch does not enable live prices, real-time quotes, validated investment forecasts, personalised investment advice, automatic model promotion, broker execution, new provider keys or any paid services. It does not change production Render settings, Neon default branches, database migrations or user records. The current forecast journal is a browser-local, user-triggered evaluation tool built on experimental research probabilities.
+This branch does not enable live prices, real-time quotes, validated investment forecasts, personalised investment advice, automatic model promotion, broker execution, new provider keys or any paid services. Migration 0006 is source-controlled but has not been applied to production or any default Neon branch. No production database or Render configuration has been changed. The journal remains a user-triggered evaluation tool built on experimental research probabilities; private account sync becomes available only after the migration is applied and validated in an isolated environment.
