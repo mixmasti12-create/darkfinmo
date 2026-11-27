@@ -90,6 +90,9 @@ CREATE INDEX IF NOT EXISTS trading_paper_accounts_owner_created_idx
   ON public.trading_paper_accounts(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS trading_paper_orders_account_filled_idx
   ON public.trading_paper_orders(account_id, filled_at);
+CREATE INDEX IF NOT EXISTS trading_paper_orders_account_instrument_filled_idx
+  ON public.trading_paper_orders(account_id, user_id, symbol, exchange, filled_at)
+  WHERE state = 'simulated_filled';
 CREATE INDEX IF NOT EXISTS trading_strategy_runs_owner_created_idx
   ON public.trading_strategy_runs(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS trading_alerts_owner_active_idx
@@ -168,6 +171,7 @@ BEGIN
     WHERE order_row.account_id = NEW.account_id
       AND order_row.user_id = NEW.user_id
       AND order_row.symbol = NEW.symbol
+      AND order_row.exchange IS NOT DISTINCT FROM NEW.exchange
       AND order_row.state = 'simulated_filled';
 
   IF NEW.side = 'buy' AND NEW.quantity * NEW.fill_price + NEW.fees > available_cash THEN
