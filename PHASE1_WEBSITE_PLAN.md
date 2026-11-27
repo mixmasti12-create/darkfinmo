@@ -164,7 +164,7 @@ This section supersedes the older November 8 statement that the public preview c
 ### Remaining release gates
 
 1. The current Render service is a **preview**, not a dedicated production service. It still uses a manually synchronized GitLab mirror branch; automatic deployment from GitHub is not configured.
-2. Complete a fresh public HTTP/page/API verification and verify the exact deployed release identity from the response. Reconcile the older browser/Neon workflow's pinned expected commit before running it again; its account workflow creates synthetic users and private workspace records, so cleanup must be defined and verified before another write run.
+2. The hosted GitHub audit now verifies that the public preview homepage and JavaScript assets load and that the preview maps to the isolated Neon preview branch. Direct public `/api/health` and functional API response-body verification remains outstanding. The real Neon account/workspace write workflow is manual-only, pinned to the current Render mirror commit, and was not run in this checkpoint.
 3. Finish physical-device Android Chrome and iOS Safari checks and any remaining manual responsive, keyboard and accessibility acceptance. Automated browser profiles are not physical-device evidence.
 4. Prepare a separately reviewed production release and isolated production auth/database configuration. Do not point a production service at the preview Neon branch or apply the unapplied migration `0005` as part of this documentation checkpoint.
 5. Keep live market data, forecast generation, autonomous model promotion and broker execution disabled until their separate provider-rights, chronological model-validation and operational release gates pass. User-supplied reference files remain unverified catalogue input, not proof of live listing or market-data permission.
@@ -172,8 +172,32 @@ This section supersedes the older November 8 statement that the public preview c
 ### Product capability classification
 
 - **Working in the preview:** local-first research workspaces and tests, browser-local reference import, source/build pipeline, private account/workspace features previously browser-tested on the isolated preview branch.
-- **Partial or not independently verified in this pass:** direct public endpoint behaviour, full manual device acceptance, current Auth/data branch mapping after today's deployment.
+- **Partial or not independently verified in this pass:** public health/functional API response bodies, full manual device acceptance, and production Auth/database isolation. The preview's bundle-to-Neon-branch mapping is now verified.
 - **Intentionally unavailable:** real-time NSE/BSE/US/crypto market feeds without approved provider rights; validated financial forecasts; autonomous model promotion; real broker/exchange order execution.
 - **Not merged:** PR #3, the draft documentation-only AI Scientist platform roadmap.
 
 The preview should continue to show truthful finance/data limitations. Removing the visible demo or offline labels without enabling the underlying permitted and validated capabilities would make the product less accurate, not more complete.
+
+
+## Release hardening and production audit — 2026-11-27
+
+### Source and automated acceptance
+
+- Release-check source head: `8cde3d21542b0303756b15e8e76421ca2a837f9e`. This commit hardens validation and workflow safety; it does not change the application code deployed on Render.
+- CI [45971516739](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45971516739) passed typecheck, tests, production build and built-server smoke. Browser acceptance [45971516717](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45971516717) passed the local data-science, Trading Intelligence, mock account-workspace and accessibility checks.
+- Read-only public mapping audit [45971516656](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45971516656) passed. Its hosted runner loaded the preview homepage and its JS bundles and confirmed the preview uses the dedicated Neon preview child branch. The separate `darkfinmo-react-validation` service maps to Neon default `main`; do not use it for synthetic account/workspace writes.
+
+### Database separation and pending migration
+
+- Neon project `darkfinmo-auth-validation` has a default `main` branch and isolated child `darkfinmo-active-preview-2026-11-26`. A current read-only branch API check reports the default branch as `ready`, not archived; no writes were issued to it in this checkpoint.
+- Render's preview bundle was independently identified by the hosted audit as using the isolated preview Auth and Data API hosts. Neon reports those services active on the child branch. RLS is enabled on `user_profiles`, `workspace_records`, and all inspected Trading Intelligence tables.
+- Migration `0005_paper_ledger_exchange_identity.sql` is in GitHub `main`, but the preview child lacks its new `trading_paper_orders_account_instrument_filled_idx` index. Its updated trigger function is therefore not proven deployed. Do not claim migration 0005 is applied. The default branch was not migrated. A separate migration review and child-branch application/verification are required before relying on that exchange-specific ledger safeguard.
+- The preview Auth configuration allows localhost and does not require email verification. It is suitable only as a preview/test configuration, not as the production Auth policy. Production needs its own origin allowlist, email verification policy and database branch/project.
+
+### Render production status
+
+- `My Workspace` contains `darkfinmo-preview`, `darkfinmo-react-validation` and `darkfinmo-isolated-validation`. There is no separately configured DarkFinMo production web service.
+- The preview remains on the GitLab snapshot branch with auto-deploy disabled. It is publicly served as a preview, not promoted to production. Do not switch it to a production identity/database branch or change secrets as part of this checkpoint.
+- The hosted read-only audit verified homepage and JS-bundle reachability plus Neon branch identity. Direct public health and functional API response bodies remain unverified from this environment. Manual device testing (physical Android/iOS), a dedicated production service, production database/Auth configuration, and remaining migration work are still release blockers.
+
+Do not remove demo labels, enable market providers, activate forecast promotion, or add broker execution to make the production status look complete. Those capabilities require independent rights, model-evaluation and operational acceptance.
