@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import math
 from typing import Any, Literal
 
 OpType = Literal["add", "sub", "mul", "div", "sin", "cos", "exp", "pow2", "var", "const"]
@@ -28,7 +29,7 @@ class ASTNode:
         value = raw.get("value")
         if op == "var" and value != "x":
             raise ValueError("Only the x variable is allowed in prototype 0.1")
-        if op == "const" and (not isinstance(value, (int, float)) or not __import__("math").isfinite(float(value))):
+        if op == "const" and (not isinstance(value, (int, float)) or not math.isfinite(float(value))):
             raise ValueError("Constants must be finite numbers")
         return cls(op=op, value=value, children=children)
 
@@ -93,13 +94,15 @@ def validate_run_report(report: dict[str, Any]) -> None:
     required = {"schema_version", "engine", "engine_version", "run", "observations", "pareto_hypotheses", "falsification_log", "limitations"}
     missing = required - report.keys()
     if missing:
-        raise ValueError(f"Discovery report missing fields: {sorted(missing|}))
+        raise ValueError(f"Discovery report missing fields: {sorted(missing)}")
     if report["schema_version"] != "1.0.0":
         raise ValueError("Unsupported discovery report schema version")
     run = report["run"]
     for key in ("seed", "query_budget", "queries_used", "wall_clock_seconds", "python_version", "git_commit"):
         if key not in run:
             raise ValueError(f"Run metadata missing {key}")
+    if run["queries_used"] > run["query_budget"]:
+        raise ValueError("Simulator query budget was exceeded")
     if not isinstance(report["observations"], list) or len(report["observations"]) != run["queries_used"]:
         raise ValueError("Observation count must equal queries_used")
     for observation in report["observations"]:
