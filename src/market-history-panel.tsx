@@ -377,7 +377,9 @@ export function MarketHistoryPanel() {
             {referenceCatalog.warnings.length ? (
               <ul className="mh-reference-warnings">{referenceCatalog.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
             ) : null}
-            <p className="tiny muted">Reference state: {referenceCatalog.sourceStatus} · Usage rights: {referenceCatalog.rightsStatus} · Listing verification: not performed.</p>
+            <p className="tiny muted">
+              Reference state: {referenceCatalog.sourceStatus} · Usage rights: {referenceCatalog.rightsStatus} · Exchange identity: {referenceCatalog.records[0]?.exchangeIdentityStatus === "file_exchange_code_matched" ? "matched to the file's exchange code (not independently verified)" : "assigned from your exchange selection (not file-verified)"} · Listing verification: not performed.
+            </p>
           </div>
         ) : null}
       </section>
