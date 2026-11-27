@@ -61,7 +61,7 @@ test("Nasdaq pipe-delimited directory excludes and captures the File Creation Ti
   assert.equal(result.delimiter, "|");
   assert.equal(result.rowCount, 2);
   assert.equal(result.ignoredFooterRows, 1);
-  assert.deepEqual(result.fileCreationTime, { raw: "112720260915", format: "nasdaq_file_creation_time_unverified" });
+  assert.deepEqual(result.fileCreationTime, { raw: "1127202609:15", format: "nasdaq_file_creation_time_unverified" });
   assert.equal(result.records[1].isEtf, true);
   assert.equal(result.records[1].assetClass, "etf");
   assert.equal(result.records[0].financialStatus, "N");
