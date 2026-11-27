@@ -267,7 +267,7 @@ try {
   await importer.getByLabel("Filing date").fill("2026-11-14");
   await importer.getByLabel("Reporting period end").fill("2026-09-30");
   await importer.getByLabel("Declared currency").fill("INR");
-  await importer.getByLabel("Audit status", { exact: true }).selectOption("unaudited");
+  await importer.locator('.ifi-grid label:has-text("Audit status") select').selectOption("unaudited");
   await importer.getByLabel("Statement basis").selectOption("consolidated");
   await importer.getByRole("checkbox").check();
   await importer.getByRole("button", { name: "Validate filing locally" }).click();
