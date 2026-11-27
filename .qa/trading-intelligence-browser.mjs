@@ -193,6 +193,9 @@ try {
   await page.getByRole("button", { name: "Record current research probabilities", exact: true }).waitFor();
   await page.getByRole("button", { name: "Reconcile against imported candles", exact: true }).waitFor();
   await page.getByRole("button", { name: "Export forecast history", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Sync private account", exact: true }).click();
+  await page.getByText("Private forecast storage is not configured on this deployment.", { exact: true }).waitFor();
+
   await page.getByText("No prospective outcomes have been scored yet.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Paper Trading", exact: true }).count(), 0, "paper trading must not be a user-facing tab");
   assert.equal(await page.getByRole("button", { name: "Place simulated order", exact: true }).count(), 0, "simulated order entry must be removed from the public workspace");
