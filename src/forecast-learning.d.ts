@@ -51,7 +51,8 @@ export function reconcileShadowForecasts(records: ShadowForecastRecord[], bars: 
   records: ShadowForecastRecord[]; newlyScored: number; blocked: Array<{id:string;reason:string}>;
 };
 export function summarizeShadowForecasts(records: ShadowForecastRecord[]): Array<{
-  modelVersion:string; instrument:string; exchange:string|null; interval:string; horizonBars:number;
+  modelVersion:string; instrument:string; exchange:string|null; interval:string;
+  sourceName:string; sourceReference:string; adjustmentTreatment:string; horizonBars:number;
   count:number; meanBrierScore:number; meanLogLossScore:number; uniformBrierScore:number;
   uniformLogLossScore:number; brierImprovementPct:number; logLossImprovementPct:number;
   beatsUniformBaseline:boolean; classCounts:{up:number;down:number;hold:number}; promotionEligible:false;
