@@ -13,7 +13,7 @@ This is the separate free-tier DarkFinMo beta, using its own Neon project/databa
 - The public release probe confirms Data Studio is the initial visible page and the illustrative Finance Overview is inactive: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45983139948.
 - The production settings/account copy no longer describes the dedicated production Neon backend as a preview. It now correctly says the backend is configured, while production email OTP delivery and populated-user recovery through a Render redeploy remain unverified. The release probe enforces this wording.
 - Isolated production-schema Neon Auth/Data API browser test passed for two-user sign-up/sign-in, private profiles, dataset/experiment persistence, separate watchlists, RLS isolation, session loss, and saved-record recovery after a full local Node application-process restart: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45981649161. Synthetic users were removed and the child branch was reset to zero rows with strict Auth/CORS settings restored. A same-commit Render redeploy subsequently recovered successfully with a fresh instance and an `ok` public health response; the production DB had zero user data at that time, so populated-user data continuity across a Render redeploy remains unverified. Production email OTP delivery and backup restore also remain unverified.
-- The beta remains local-first and paper-only. Licensed live NSE/BSE/US/crypto feeds, validated finance forecasts, autonomous model promotion and broker execution are disabled. The Finance Overview and sample instruments remain illustrative.
+- The currently deployed beta remains local-first. Licensed live NSE/BSE/US/crypto feeds, validated finance forecasts, autonomous model promotion and broker execution are disabled. This feature branch removes paper-order entry from the primary interface and adds a browser-local prospective forecast journal; it is not live until merged and deployed.
 - Render Free can spin down after inactivity and wake slowly. This is a public beta, not an always-on production SLA. No paid upgrade or new paid provider was added. See https://render.com/docs/free.
 
 ---
@@ -51,7 +51,7 @@ The Node server serves `dist/index.html` when a production build exists and fall
 - `POST /api/v1/analysis` validates the symbol and horizon, then returns HTTP 503 until approved market-data and forecasting adapters exist. It never fabricates a forecast.
 - `POST /api/v1/analysis/series` accepts 20–200 timestamped positive closing prices supplied by the caller and returns descriptive historical metrics: sample return, trailing returns, 5/20-period simple moving averages, per-bar return volatility, and maximum drawdown. It clearly marks the source as unverified and always abstains from predicting future prices.
 - `GET /api/v1/market/history-sources` reports the historical US daily provider, its no-key access, per-result bar timestamps and derived-only rights. See the [historical market summary adapter specification](docs/market-history-derived-summary.md). `GET /api/v1/market/history-summary?symbol=AAPL` returns HTTP 503 when `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED` is off. That flag is **enabled on the public preview only**; its November 27 hosted release probe passed and verified derived percentage statistics/provenance only, with no raw bars, exact price levels or forecast. New/other environments retain the `.env.example` default of false.
-- `GET/POST /api/v1/forecasts` remains unavailable until a real model passes time-ordered benchmark evaluation and forecast settlement/persistence is implemented.
+- `GET/POST /api/v1/forecasts` remains unavailable. The browser-local prospective journal is not a server-backed forecast API; any future cloud persistence still requires model evidence, schema/RLS review and settlement acceptance.
 
 Example series request:
 
@@ -81,32 +81,38 @@ No real-time or India exchange feed is connected. Do not scrape exchange website
 
 The US route uses the provider's keyless daily endpoint and its terms-permitted derived-output license; it withholds raw OHLCV, exposes each source bar's actual timestamp and age, caches results for six hours, and labels data stale after seven days. The provider's stock-data guide describes publication at least 48 hours after a session, but its Terms provide no latency/SLA guarantee, so the app never assumes an age and always shows the actual timestamp. The upstream free endpoint permits one request per egress address every 30 seconds; DarkFinMo additionally caps a process at 30 upstream requests per rolling hour. The limiter is process-local, so this integration must remain single-instance until a shared per-egress-IP limiter is introduced. The terms permit derived works that do not allow viewers to reconstruct raw bars in bulk, but prohibit raw-bar redistribution. This is historical daily data, not a streaming/live quote or a trade signal. Provider bars are raw/as-traded, not split- or dividend-adjusted; corporate-action discontinuities may affect derived statistics. Indian securities continue to use user-supplied CSV until a compliant, licensed NSE/BSE source is available.
 
-## Trading Intelligence — merged on GitHub main
+## Forecast Intelligence and prospective learning
 
-Trading Intelligence v1 was merged through [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36) on 2026-11-25. Merge commit: `2d3cdd7258a99b78b6c2ed75172226a34c9b2d35`.
+The underlying Trading Intelligence v1 analysis engine was merged through [PR #36](https://github.com/mixmasti12-create/darkfinmo/pull/36) on 2026-11-25. This feature branch changes its user-facing focus from simulated order entry to prospective forecast evaluation.
 
-### Available capabilities
+### Available analysis capabilities retained
 - Import chronological OHLCV CSV with explicit timezones and source provenance.
-- Scan 20-bar breakouts, moving-average reclaim, RSI oversold bounce, bull-flag consolidation and opening-range breakouts.
-- Confirm historical completed-bar entry conditions and calculate stop/target levels.
+- Scan technical patterns, moving-average conditions, RSI and breakout rules.
+- Evaluate historical completed-bar entry conditions and calculate stop/target levels.
 - Run chronological long-only backtests with next-bar entries, estimated fees/slippage, gap-aware stops and conservative same-bar handling.
-- Evaluate fixed strategy rules on non-overlapping chronological walk-forward folds and group results by descriptive entry-time trend/volatility regimes.
-- Run reproducible moving-block bootstrap simulations over completed historical trade returns. These are return-sequence resamples, not synthetic price paths or forecasts.
-- Calculate position size and enforce deterministic paper-trading risk checks.
-- Use a browser-local simulated ledger with buy/sell-to-close flows, fees and slippage.
-- Save permitted aggregate strategy metrics, paper orders, alert rules and user-supplied research metadata to private cloud storage only when the required Neon migration is installed on an active isolated validation branch.
-- Review evidence and limitations through the deterministic Trading Scientist Council.
+- Evaluate strategy rules on non-overlapping chronological walk-forward folds and descriptive trend/volatility regimes.
+- Run moving-block bootstrap resampling over completed historical strategy returns. These are return-sequence simulations, not synthetic price-path forecasts.
+- Calculate illustrative position size from declared capital, risk limits, fees and slippage assumptions.
+- Review evidence and limitations through the deterministic, rule-based Scientist Council.
 
-### Current boundaries
-- Imported price history remains user-supplied and unverified unless independently validated. No approved live equity/intraday provider is connected.
-- Alerts evaluate imported data locally; no continuous background polling or push/email delivery is included.
-- The council is deterministic rule-based software, not a connected multi-agent LLM.
-- Paper fills are simulations. There is no broker adapter, live order API, margin, short selling or real exchange execution.
-- The current Time Machine bootstraps completed trade returns; historical intraday price-path simulation is a separate v2 roadmap item.
-- Neon migrations `0002`–`0004` are applied only on the isolated `darkfinmo-active-preview-2026-11-26` child branch. Real-browser account/workspace acceptance has passed. Paper orders remain simulated-only; the archived Neon default branch was not migrated.
-- No Neon default/production migration has been applied.
+### New prospective forecast-learning workflow
+- Record the existing multi-horizon research engine's UP/DOWN/HOLD probabilities at a specific instrument, exchange, interval and candle close.
+- Keep each forecast immutable and tied to its model version, source declaration, corporate-action treatment, timestamp, reference close and horizon.
+- Reconcile only after the exact future horizon has elapsed and a later import matches the same source, interval, adjustment treatment and original reference close.
+- Score settled probabilities with multiclass Brier score and log loss; compare with a uniform baseline and keep scorecards separate by model, instrument and horizon.
+- Export the browser-local journal as JSON. The journal does not upload raw candle data or sync between devices.
 
-See [v1 implementation and acceptance](docs/trading-intelligence-v1.md) and the [Trading Intelligence v2 master plan](docs/trading-intelligence-v2-plan.md).
+### Boundaries
+- Every imported price series remains user-supplied and unverified unless independently validated. No approved live equity/intraday provider is connected.
+- The first journal implementation is an evaluation mechanism, not an online training algorithm. It does not update model weights, promote models or prove future profitability.
+- The existing research engine may abstain or produce experimental probabilities. A shadow record is not a validated production forecast or investment recommendation.
+- The forecast journal is stored only in browser local storage; it is not the authenticated cloud forecast API or a restorable cloud backup.
+- The user-facing Paper Trading tab and simulated order ticket are removed in this feature branch. Existing paper-related source modules, database tables and records are retained for compatibility; no records are deleted and no database migration is run.
+- Historical strategy backtests and the Time Machine remain analytical simulations; they are not prospective model-learning evidence.
+- No broker adapter, live order API, margin, short selling or real exchange execution is introduced.
+- The existing UP/DOWN/HOLD evidence minimums and chronological validation gates remain unchanged.
+
+See [the Financial Intelligence and Forecast Learning plan](docs/financial-intelligence-and-forecast-learning-plan.md).
 
 ## Deployment and verification
 
@@ -195,6 +201,6 @@ The One-Click Analysis page includes a local-first CSV workflow. `Validate & pre
 - The new read-only public release workflow [run 45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396) passed against the actual Render preview. It verified the homepage and two compiled Vite assets (HTTP 200), exact Render release branch/commit, health status, exchange/instrument reference metadata, rights-gated crypto/equity endpoints, historical US daily derived-summary output, and forecast/analysis abstention. The separate historical API/privacy probe also passed after the legacy health-mode and exact release pin were corrected: [runs 45972845024](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972845024) and [45972864767](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972864767).
 - The preview's `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED` setting is currently **true**. The AAPL check returned a valid historical summary with finite derived metrics, source/retrieval timestamps and terms-permitted derived-output provenance; raw OHLCV, exact closes and volume were absent, `sourceVerified=false`, and `forecastGenerated=false`.
 - This endpoint is historical US daily research only. It is not a real-time quote, does not cover NSE/BSE, and does not produce a buy/sell signal or forecast. `.env.example` continues to default the flag to false for new/other environments.
-- Public crypto quotes, public Alpha Vantage equity history, financial forecast generation, forecast journal and broker execution remain unavailable/disabled. The successful preview probe created no accounts and wrote no user data.
+- Public crypto quotes, public Alpha Vantage equity history, production forecast generation, authenticated cloud forecast persistence and broker execution remain unavailable/disabled. The browser-local shadow journal is a separate evaluation tool and is not part of this deployment. The successful preview probe created no accounts and wrote no user data.
 
 - Latest documentation/source CI for the Phase 1 acceptance notes passed: [run 45972743333](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972743333). The follow-up full CI after the final historical-probe workflow pin was still running at the last status check.
