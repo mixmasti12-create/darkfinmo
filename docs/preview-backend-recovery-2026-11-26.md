@@ -2,11 +2,11 @@
 
 ## Scope
 
-This change repairs the **preview-only** account and workspace backend. It does not enable live market feeds, forecasts, autonomous model training, broker connectivity, or real trading. The DarkFinMo default Neon branch remains archived and unmodified.
+This change repairs the **preview-only** account and workspace backend. It does not enable live market feeds, forecasts, autonomous model training, broker connectivity, or real trading. At the time of the original recovery (2026-11-26), the default Neon branch was treated as archived and was not migrated. A read-only Neon API check on 2026-11-27 now reports that branch as `ready`; do not describe it as currently archived. No writes were issued to the default branch in the 2026-11-27 audit.
 
 ## Isolated database branch
 
-A child branch was created from the archived DarkFinMo validation database branch:
+A child branch was created from the project default `main` branch (`br-morning-rice-ao0k2ryc`):
 
 - Neon project: `darkfinmo-auth-validation` (`wild-pond-33123863`)
 - Branch: `darkfinmo-active-preview-2026-11-26` (`br-sweet-cake-aok1vu6u`)
@@ -33,7 +33,7 @@ A read-only verification query on the isolated branch confirmed:
 - 26 public-schema RLS policies are present after migration.
 - All five Trading Intelligence tables retain `demo_only = true`; orders remain simulated and no live order pathway was added.
 
-The Neon default branch `br-morning-rice-ao0k2ryc` remains archived, and was not migrated or used for writes.
+The Neon default branch `br-morning-rice-ao0k2ryc` was not migrated. Its live branch API state was `ready` on 2026-11-27, not `archived`; no writes were issued to it during that audit.
 
 ## Preview service connection
 
@@ -105,3 +105,13 @@ See [the historical market summary adapter specification](market-history-derived
 3. Build and benchmark a real forecasting/evaluation pipeline on source-provenance data before activating any forecast UI or autonomous model promotion.
 4. Add frozen forecast records, later outcome settlement and measured learning only after the model beats chronological baselines.
 5. Only then prepare a separately reviewed production service and release cutover.
+
+
+## Follow-up release audit — 2026-11-27
+
+- The hosted GitHub read-only mapping audit [run 45971516656](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45971516656) successfully fetched the preview homepage and JavaScript assets and identified the preview bundle as using the isolated Neon preview child branch.
+- The separate Render service `darkfinmo-react-validation` was identified as using Neon default `main`. It is a validation build target only and must not be used for synthetic account writes. The preview is the only inspected service mapped to the isolated child branch.
+- The active preview branch still has Neon Auth and Data API enabled. Its Auth policy allows localhost and does not require email verification; keep it preview-only and do not reuse its settings as a production policy.
+- Source migration `0005_paper_ledger_exchange_identity.sql` exists in GitHub `main`, but a read-only inspection found that its new exchange-specific index is absent on the active preview branch. Migration 0005 is therefore not proven applied. Do not rely on the new exact-symbol/exchange paper-sell trigger protection until the migration is reviewed, applied to the preview child, and verified.
+- The real Neon browser E2E workflow is now manual-only because it writes two synthetic accounts and user workspace records. Its release commit pin is updated to the current Render mirror snapshot, and its preflight now requires a non-missing exact Render commit.
+- This follow-up did not modify the Neon default branch, the preview database schema, any Render environment variables, or secrets.
