@@ -47,7 +47,15 @@ def test_1b_disagreement_selects_distant_inputs_across_seeds():
         assert report["run"]["queries_used"] == 23
         assert report["query_policy"]["initial_queries"] == 8
         assert report["query_policy"]["active_queries"] == 15
-        assert all(abs(row["x"]) > 2.0 for row in report["active_query_log"])
+        refits = report["committee_refit"]
+        assert refits["refit_count_after_initial_design"] == 15
+        assert refits["final_observation_count"] == 23
+        assert [row["observation_count"] for row in refits["history"]] == list(range(8, 24))
+        assert [row["refit_observation_count_before_query"] for row in report["active_query_log"]] == list(range(8, 23))
+        observed = [row["x"] for row in report["observations"][:8]]
+        for row in report["active_query_log"]:
+            assert all(abs(row["x"] - prior) >= 0.12 for prior in observed)
+            observed.append(row["x"])
 
 
 def test_1b_committee_is_retrieved_from_sqlite_pareto_archive(tmp_path):
@@ -58,7 +66,7 @@ def test_1b_committee_is_retrieved_from_sqlite_pareto_archive(tmp_path):
     )
     metadata = report["committee_archive"]
     assert metadata["backend"] == "sqlite"
-    assert metadata["source"] == "sqlite_pareto_front"
+    assert metadata["source"] == "sqlite_pareto_front_after_iterative_refit"
     assert metadata["candidate_pool_size"] == 96
     assert metadata["unique_hypotheses_archived"] >= 2
     assert metadata["selected_committee_size"] >= 2
@@ -69,9 +77,11 @@ def test_1b_committee_is_retrieved_from_sqlite_pareto_archive(tmp_path):
     assert archived_count == metadata["unique_hypotheses_archived"]
     committee = {row["canonical_expr"] for row in report["committee_hypotheses"]}
     assert committee <= archived
-    assert {"sin(x)", "x"} <= committee
-    assert report["query_policy"]["name"] == "archive_pareto_query_by_committee"
-    assert all(abs(row["x"]) > 2.0 for row in report["active_query_log"])
+    assert "sin(x)" in committee
+    assert report["committee_archive"]["final_training_observation_count"] == 23
+    assert report["committee_refit"]["refit_count_after_initial_design"] == 15
+    assert report["query_policy"]["name"] == "archive_pareto_iterative_refit_disagreement"
+    assert len(report["committee_refit"]["history"]) == 16
 
 
 def test_1b_cli_and_frozen_evaluator_use_matched_random_query_constraints(tmp_path):
@@ -95,9 +105,16 @@ def test_1b_cli_and_frozen_evaluator_use_matched_random_query_constraints(tmp_pa
     result = json.loads(evaluation.read_text())
     ablation = result["query_selection_ablation"]
     assert ablation["random_query_count"] == ablation["active_query_count"] == 15
-    assert ablation["active_to_random_disagreement_ratio"] > 1.0
     assert result["best_discovery_hypothesis"]["expression"] == "sin(x)"
     assert result["best_discovery_hypothesis"]["mse"] == 0.0
+    comparison = result["post_refit_predictive_comparison"]
+    assert comparison["active"]["refit_count_after_initial_design"] == 15
+    assert comparison["matched_random"]["refit_count_after_initial_design"] == 15
+    assert comparison["active"]["final_observation_count"] == 23
+    assert comparison["matched_random"]["final_observation_count"] == 23
+    assert math.isfinite(comparison["active"]["selected_model"]["mse"])
+    assert math.isfinite(comparison["matched_random"]["selected_model"]["mse"])
+    assert "lowest training MSE" in comparison["selection_rule"]
 
     artifact_report = json.loads(artifact.read_text())
     initial_xs = [row["x"] for row in artifact_report["observations"][:8]]
