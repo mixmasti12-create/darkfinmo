@@ -71,6 +71,7 @@ export function IssuerFilingImporter({ instrument }: { instrument: FilingInstrum
     const selected = event.currentTarget.files?.[0] ?? null;
     setFile(selected);
     setRecord(null);
+    setConfirmed(false);
     setError("");
     setStatus(selected
       ? "Selected " + selected.name + ". Add source metadata, confirm the original filing, then validate locally."
@@ -152,14 +153,14 @@ export function IssuerFilingImporter({ instrument }: { instrument: FilingInstrum
         </label>
         <label>
           Official filing URL
-          <input type="url" required maxLength={2048} value={sourceUrl} onChange={(event) => { setSourceUrl(event.currentTarget.value); setRecord(null); }} placeholder="https://www.nseindia.com/…" />
+          <input type="url" required maxLength={2048} value={sourceUrl} onChange={(event) => { setSourceUrl(event.currentTarget.value); setRecord(null); setConfirmed(false); }} placeholder="https://www.nseindia.com/…" />
         </label>
         <div className="ifi-grid">
-          <label>Filing date<input type="date" required value={filedAt} onChange={(event) => { setFiledAt(event.currentTarget.value); setRecord(null); }} /></label>
-          <label>Reporting period end<input type="date" required value={reportingPeriodEnd} onChange={(event) => { setReportingPeriodEnd(event.currentTarget.value); setRecord(null); }} /></label>
+          <label>Filing date<input type="date" required value={filedAt} onChange={(event) => { setFiledAt(event.currentTarget.value); setRecord(null); setConfirmed(false); }} /></label>
+          <label>Reporting period end<input type="date" required value={reportingPeriodEnd} onChange={(event) => { setReportingPeriodEnd(event.currentTarget.value); setRecord(null); setConfirmed(false); }} /></label>
           <label>Declared currency<input type="text" required maxLength={3} pattern="[A-Za-z]{3}" value={currency} onChange={(event) => { setCurrency(event.currentTarget.value.toUpperCase()); setRecord(null); }} /></label>
           <label>Original / revised<select value={revisionStatus} onChange={(event) => { setRevisionStatus(event.currentTarget.value as IssuerFilingRevisionStatus); setRecord(null); }}><option value="original">Original filing</option><option value="revised">Revised filing</option></select></label>
-          {revisionStatus === "revised" ? <label>Revision date<input type="date" required value={revisedAt} onChange={(event) => { setRevisedAt(event.currentTarget.value); setRecord(null); }} /></label> : null}
+          {revisionStatus === "revised" ? <label>Revision date<input type="date" required value={revisedAt} onChange={(event) => { setRevisedAt(event.currentTarget.value); setRecord(null); setConfirmed(false); }} /></label> : null}
           <label>Audit status<select value={auditStatus} onChange={(event) => { setAuditStatus(event.currentTarget.value as IssuerFilingAuditStatus); setRecord(null); }}><option value="unknown">Not confirmed</option><option value="audited">Audited</option><option value="unaudited">Unaudited</option><option value="limited_review">Limited review</option></select></label>
           <label>Statement basis<select value={statementBasis} onChange={(event) => { setStatementBasis(event.currentTarget.value as IssuerFilingStatementBasis); setRecord(null); }}><option value="unknown">Not confirmed</option><option value="standalone">Standalone</option><option value="consolidated">Consolidated</option></select></label>
         </div>
