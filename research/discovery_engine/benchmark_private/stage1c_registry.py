@@ -23,7 +23,7 @@ from stage1c_config import (
     OOD_POINTS_PER_INTERVAL,
     PROTOCOL_ID,
     QUERY_BUDGET,
-    TARGETS as PUBLIC_TARGETS,
+    TARGET_IDS,
     TIE_ABSOLUTE_TOLERANCE,
     TIE_RELATIVE_TOLERANCE,
     TRAIN_DOMAIN,
@@ -38,8 +38,26 @@ FORMULAS = {
     "OG-POLY-TRIG-MIXTURE": "0.15*x**2 + sin(1.30*x) + 0.04*tanh(2*x)",
 }
 TARGETS = {
-    target_id: {**spec, "formula": FORMULAS[target_id]}
-    for target_id, spec in PUBLIC_TARGETS.items()
+    "OG-HARMONIC-MIXTURE": {
+        "family": "harmonic-mixture",
+        "description": "Two harmonics plus a small unsupported tanh component",
+        "formula": FORMULAS["OG-HARMONIC-MIXTURE"],
+    },
+    "OG-MODULATED-TRIG": {
+        "family": "amplitude-modulation",
+        "description": "Tanh-shaped amplitude modulation of a non-unit-frequency sine",
+        "formula": FORMULAS["OG-MODULATED-TRIG"],
+    },
+    "OG-PRODUCT-OSCILLATION": {
+        "family": "product-oscillation",
+        "description": "Sine times an arctangent envelope plus a low-frequency cosine",
+        "formula": FORMULAS["OG-PRODUCT-OSCILLATION"],
+    },
+    "OG-POLY-TRIG-MIXTURE": {
+        "family": "polynomial-trigonometric-mixture",
+        "description": "Quadratic trend plus a non-unit-frequency sinusoid and tanh perturbation",
+        "formula": FORMULAS["OG-POLY-TRIG-MIXTURE"],
+    },
 }
 
 
@@ -58,7 +76,7 @@ def target_value(target_id: str, x: float) -> float:
 
 
 def validate_registry() -> None:
-    if len(TARGETS) != 4:
+    if tuple(TARGETS) != TARGET_IDS:
         raise ValueError("Stage 1C v1 must contain exactly four pre-registered targets")
     if len(INITIAL_SEEDS) != 30 or EXPANSION_SEEDS != tuple(range(31, 61)):
         raise ValueError("Stage 1C seed schedule changed from its pre-registration")
