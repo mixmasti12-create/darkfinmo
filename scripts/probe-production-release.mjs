@@ -45,6 +45,9 @@ const homepage = await request("/");
 assert.equal(homepage.status, 200, "Production homepage must return HTTP 200.");
 assert.match(homepage.headers.get("content-type") || "", /text\/html/i, "Homepage must be HTML.");
 const html = await homepage.text();
+assert.match(html, /Neon Auth · production branch/, "Settings must identify the dedicated production Auth branch.");
+assert.doesNotMatch(html, /Neon Auth · preview branch|connected on this preview|browser-tested on this preview/i, "Production UI must not describe its dedicated backend as a preview.");
+assert.match(html, /production email OTP delivery/i, "Production UI must disclose that email delivery is not yet verified.");
 assert.match(
   html,
   /<section class=["']page active["'] id=["']page-data-studio["']/i,
