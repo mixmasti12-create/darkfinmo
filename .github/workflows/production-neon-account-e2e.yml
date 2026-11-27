@@ -1,0 +1,80 @@
+name: Isolated production Neon Auth, persistence and RLS browser acceptance
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - ".qa/real-neon-account-browser.mjs"
+      - ".github/workflows/production-neon-account-e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-isolated-production-neon-e2e
+  cancel-in-progress: false
+
+jobs:
+  real-neon:
+    name: Two-user Auth, workspace persistence and RLS on isolated Neon child branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install locked application dependencies
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Install isolated Playwright runner
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.55.0
+
+      - name: Install Chromium
+        run: .qa/node_modules/.bin/playwright install chromium
+
+      - name: Build application against isolated production child branch
+        run: npm run build
+        env:
+          VITE_NEON_AUTH_URL: https://ep-wild-frost-bi431bc0.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth
+          VITE_NEON_DATA_API_URL: https://ep-wild-frost-bi431bc0.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1
+          VITE_DARKFINMO_AUTH_E2E_DEBUG: "true"
+
+      - name: Start local built application with an isolated release identity
+        run: |
+          PORT=4173 RENDER_GIT_BRANCH=local-production-auth-e2e RENDER_GIT_COMMIT="$GITHUB_SHA" npm start > /tmp/darkfinmo-production-neon-e2e.log 2>&1 &
+          echo $! > /tmp/darkfinmo-production-neon-e2e.pid
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:4173/api/health > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/darkfinmo-production-neon-e2e.log
+          exit 1
+
+      - name: Run real two-user Neon Auth, persistence and RLS browser workflow
+        run: node .qa/real-neon-account-browser.mjs
+        env:
+          DARKFINMO_VALIDATION_URL: http://127.0.0.1:4173/
+          DARKFINMO_ALLOWED_APP_ORIGIN: http://127.0.0.1:4173
+          DARKFINMO_EXPECTED_RENDER_BRANCH: local-production-auth-e2e
+          DARKFINMO_EXPECTED_RENDER_COMMIT: ${{ github.sha }}
+          NEON_VALIDATION_AUTH_HOST: ep-wild-frost-bi431bc0.neonauth.c-5.ap-southeast-1.aws.neon.tech
+          NEON_VALIDATION_DATA_API_HOST: ep-wild-frost-bi431bc0.apirest.c-5.ap-southeast-1.aws.neon.tech
+          NEON_MAIN_AUTH_HOST: ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech
+          NEON_MAIN_DATA_API_HOST: ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech
+
+      - name: Stop isolated test application
+        if: always()
+        run: |
+          if [ -f /tmp/darkfinmo-production-neon-e2e.pid ]; then
+            kill "$(cat /tmp/darkfinmo-production-neon-e2e.pid)" 2>/dev/null || true
+          fi
