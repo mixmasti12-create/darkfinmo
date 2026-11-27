@@ -634,6 +634,10 @@ export function TradingIntelligence() {
       setShadowForecastStatus("Run Decision Research for an imported instrument before recording a forecast.");
       return;
     }
+    if (!barInterval.trim()) {
+      setShadowForecastStatus("Declare the imported candle interval before recording a forecast. It cannot be inferred from the timestamps.");
+      return;
+    }
     const idPrefix = window.crypto?.randomUUID?.();
     if (!idPrefix) {
       setShadowForecastStatus("This browser does not provide a secure random identifier. No forecast was recorded.");
@@ -650,7 +654,7 @@ export function TradingIntelligence() {
       const candidates = createShadowForecastRecords(decisionReport, {
         instrument: activeSymbol,
         exchange: activeExchange,
-        interval: barInterval.trim() || "unspecified",
+        interval: barInterval.trim(),
         sourceName,
         sourceReference,
         adjustmentTreatment: effectiveAdjustmentTreatment,
@@ -682,6 +686,10 @@ export function TradingIntelligence() {
       setShadowForecastStatus("Import matching historical candles before reconciling forecast outcomes.");
       return;
     }
+    if (!barInterval.trim()) {
+      setShadowForecastStatus("Declare the imported candle interval before reconciling forecasts. An interval cannot be inferred from timestamps.");
+      return;
+    }
     const selectedExchange = selectedBars[0]?.exchange ?? null;
     const instrumentAdjustmentEvents = (appliedCorporateActions?.events ?? []).filter(
       (event) => event.symbol === activeSymbol && event.exchange === selectedExchange,
@@ -693,7 +701,7 @@ export function TradingIntelligence() {
       const result = reconcileShadowForecasts(shadowForecasts, selectedBars, {
         instrument: activeSymbol,
         exchange: activeExchange,
-        interval: barInterval.trim() || "unspecified",
+        interval: barInterval.trim(),
         sourceName,
         sourceReference,
         adjustmentTreatment: effectiveAdjustmentTreatment,
