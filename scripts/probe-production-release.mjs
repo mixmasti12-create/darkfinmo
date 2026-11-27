@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 const baseUrl = (process.env.DARKFINMO_PRODUCTION_URL || "https://darkfinmo-production.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "9a50920cf5e39662c999da3c9c3a67f40c9cba5a";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "a88c80cd77dab4ea01ce4c58b7016c8660eae8d7";
 const expectedAuthUrl = "https://ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech/neondb/auth";
 const expectedDataApiUrl = "https://ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech/neondb/rest/v1";
 
@@ -164,6 +164,18 @@ assert.equal(indianResearch.value.officialFilings?.numericFactsAvailable, false)
 assert.ok(indianResearch.value.officialFilings?.links?.some((item) => item.url === "https://www.nseindia.in/companies-listing/corporate-filings-annual-reports"));
 assert.ok(indianResearch.value.officialFilings?.links?.some((item) => item.url === "https://www.nseindia.in/companies-listing/corporate-integrated-filing"));
 
+const marketPanelChunk = jsBundle.match(/market-history-panel-[A-Za-z0-9_-]+\.js/);
+assert.ok(marketPanelChunk, "Production entry bundle must reference the Stock Intelligence market panel.");
+const marketPanelSource = new TextDecoder().decode(await asset("/assets/" + marketPanelChunk[0]));
+for (const label of [
+  "Import issuer filing facts",
+  "XBRL instance XML or normalized facts CSV",
+  "Validate filing locally",
+  "Export reviewed JSON",
+  "raw tag not mapped"
+]) {
+  assert.ok(marketPanelSource.includes(label), "Production Stock Intelligence bundle is missing issuer-filing UI: " + label);
+}
 
 const moneyTopic = await json("/api/v1/intelligence/search?q=RBI%20repo%20rate");
 assert.equal(moneyTopic.response.status, 200, "General financial-topic search must return a report.");
@@ -222,7 +234,7 @@ assert.ok(forecastJournal.value.error);
 process.stdout.write(
   "PASS: DarkFinMo production " + expectedCommit.slice(0, 8) +
   "; homepage and " + assets.size + " built assets returned HTTP 200; " +
-  "release identity, isolated Neon Auth/Data API bundle, instrument and exchange metadata verified; " +
+  "release identity, isolated Neon Auth/Data API bundle, instrument and exchange metadata and local issuer-filing importer verified; " +
   "live quotes, validated forecasts and broker execution remain disabled; SEC fundamentals " +
   (companyFundamentalsStatus.enabled ? "provider is configured" : "provider is gated pending its contact identity") +
   ". No user data was written.\n"
