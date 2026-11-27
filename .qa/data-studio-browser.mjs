@@ -152,7 +152,6 @@ try {
   await page.getByRole("button", { name: "Research", exact: true }).click();
   await page.getByRole("heading", { name: "Apple Inc. (AAPL)", exact: true }).waitFor();
   await page.getByText("+2.50%", { exact: true }).waitFor();
-  await page.getByText("68.4 hours (delayed)", { exact: true }).catch(() => {});
   await page.getByText("Five-year candles", { exact: true }).waitFor();
   await page.getByText("not connected", { exact: true }).waitFor();
   await page.getByRole("link", { name: "Apple Investor Relations", exact: true }).waitFor();
