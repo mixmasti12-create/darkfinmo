@@ -116,7 +116,13 @@ async function createAccount(page, user) {
     response.request().method() === "POST" && response.url().includes("/user_profiles")
   ), { timeout: 30_000 });
 
+  console.log("SIGNUP_SUBMIT_BEGIN=" + JSON.stringify({
+    pageClosed: page.isClosed(),
+    accountFormVisible: await page.locator("#accountForm").isVisible().catch(() => false),
+    submitVisible: await page.locator("#accountForm button[type=submit]").isVisible().catch(() => false),
+  }));
   await page.locator("#accountForm button[type=submit]").click();
+  console.log("SIGNUP_SUBMIT_CLICK_RETURNED=" + JSON.stringify({ pageClosed: page.isClosed() }));
   const signUpResponse = await signUpResponsePromise;
   assert.ok(signUpResponse.ok(), "Neon Auth rejected a synthetic sign-up (HTTP " + signUpResponse.status() + ").");
 
@@ -425,7 +431,31 @@ async function runBrowserTest() {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
-  page.on("pageerror", (error) => pageErrors.push(error.message));
+  page.on("pageerror", (error) => {
+    pageErrors.push(error.message);
+    console.log("BROWSER_PAGE_ERROR=" + error.message);
+  });
+  page.on("close", () => console.log("BROWSER_PAGE_CLOSED"));
+  page.on("crash", () => console.log("BROWSER_PAGE_CRASHED"));
+  browser.on("disconnected", () => console.log("BROWSER_DISCONNECTED"));
+  context.on("page", (openedPage) => {
+    if (openedPage !== page) console.log("BROWSER_POPUP_OPENED=" + openedPage.url());
+  });
+  page.on("console", (message) => {
+    if (message.type() === "error") console.log("BROWSER_CONSOLE_ERROR=" + message.text());
+  });
+  page.on("requestfailed", (request) => {
+    const url = request.url();
+    if (url.includes(expectedAuthHost) || url.includes(expectedDataHost)) {
+      console.log("NEON_REQUEST_FAILED=" + request.method() + " " + url.split("?")[0] + " :: " + (request.failure()?.errorText || "unknown"));
+    }
+  });
+  page.on("response", (response) => {
+    const url = response.url();
+    if (url.includes(expectedAuthHost) || url.includes(expectedDataHost)) {
+      console.log("NEON_RESPONSE=" + response.status() + " " + response.request().method() + " " + url.split("?")[0]);
+    }
+  });
   page.on("request", (request) => {
     const url = request.url();
     if (url.includes(expectedAuthHost)) {
