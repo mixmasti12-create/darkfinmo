@@ -107,7 +107,7 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
     if (missing.length) {
       throw fail(fileName + " is not a supported UDiFF cash-market bhavcopy. Missing ISO header(s): " + missing.join(", ") + ".");
     }
-    const volumeIndex = index.ttlTradgVol;
+    const volumeIndex = index.ttltradgvol;
 
     for (const [rowIndex, row] of parsed.rows.entries()) {
       const rowNumber = rowIndex + 2;
@@ -117,26 +117,26 @@ export function normalizeExchangeBhavcopyFiles(inputFiles, exchange) {
         skippedNonCashRows += 1;
         continue;
       }
-      const type = String(row[index.finInstrmTp] ?? "").trim().toUpperCase();
+      const type = String(row[index.fininstrmtp] ?? "").trim().toUpperCase();
       if (type !== "STK") {
         skippedNonStockRows += 1;
         continue;
       }
-      const series = String(row[index.sctySrs] ?? "").trim().toUpperCase();
+      const series = String(row[index.sctysrs] ?? "").trim().toUpperCase();
       if (series !== "EQ") {
         skippedNonEqSeriesRows += 1;
         continue;
       }
 
-      const symbol = String(row[index.tckrSymb] ?? "").trim().toUpperCase();
+      const symbol = String(row[index.tckrsymb] ?? "").trim().toUpperCase();
       if (!/^[A-Z0-9][A-Z0-9 .:_&-]{0,31}$/.test(symbol)) {
         throw fail(fileName + " row " + rowNumber + ": TckrSymb is missing or invalid.");
       }
-      const date = validDate(row[index.tradDt], fileName, rowNumber);
-      const open = numeric(row[index.opnPric], "OpnPric", fileName, rowNumber, false, true);
-      const high = numeric(row[index.hghPric], "HghPric", fileName, rowNumber, false, true);
-      const low = numeric(row[index.lwPric], "LwPric", fileName, rowNumber, false, true);
-      const close = numeric(row[index.clsPric], "ClsPric", fileName, rowNumber, false, true);
+      const date = validDate(row[index.traddt], fileName, rowNumber);
+      const open = numeric(row[index.opnpric], "OpnPric", fileName, rowNumber, false, true);
+      const high = numeric(row[index.hghpric], "HghPric", fileName, rowNumber, false, true);
+      const low = numeric(row[index.lwpric], "LwPric", fileName, rowNumber, false, true);
+      const close = numeric(row[index.clspric], "ClsPric", fileName, rowNumber, false, true);
       const volume = numeric(row[volumeIndex], "TtlTradgVol", fileName, rowNumber, true, true);
       if ([open, high, low, close].some((value) => value === 0)) {
         skippedUnpricedRows += 1;
