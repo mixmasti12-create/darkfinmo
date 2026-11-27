@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { neonClient } from "./auth-client";
 import { createMarketDatasetManifest } from "../market-dataset.mjs";
 import {
   applyCorporateActions,
@@ -65,11 +66,15 @@ type TradingTab = "scanner" | "strategy" | "planner" | "learning" | "research" |
 type SavedDecisionReport = WorkspaceRecord<ReturnType<typeof buildMultiHorizonDecision>>;
 const SHADOW_FORECAST_STORAGE_KEY = "darkfinmo-shadow-forecast-ledger-v1";
 
-function loadShadowForecastLedger(): ShadowForecastRecord[] {
+function shadowForecastStorageKey(ownerScope: string) {
+  return SHADOW_FORECAST_STORAGE_KEY + ":" + ownerScope;
+}
+
+function loadShadowForecastLedger(ownerScope: string): ShadowForecastRecord[] {
   try {
     return typeof window === "undefined"
       ? []
-      : parseShadowForecastLedger(window.localStorage.getItem(SHADOW_FORECAST_STORAGE_KEY) ?? "");
+      : parseShadowForecastLedger(window.localStorage.getItem(shadowForecastStorageKey(ownerScope)) ?? "");
   } catch {
     return [];
   }
@@ -197,7 +202,8 @@ export function TradingIntelligence() {
   const [council, setCouncil] = useState<ReturnType<typeof buildTradingCouncil> | null>(null);
   const [decisionReport, setDecisionReport] =
     useState<ReturnType<typeof buildMultiHorizonDecision> | null>(null);
-  const [shadowForecasts, setShadowForecasts] = useState<ShadowForecastRecord[]>(loadShadowForecastLedger);
+  const [localForecastOwnerScope, setLocalForecastOwnerScope] = useState("anonymous");
+  const [shadowForecasts, setShadowForecasts] = useState<ShadowForecastRecord[]>(() => loadShadowForecastLedger("anonymous"));
   const [cloudShadowForecasts, setCloudShadowForecasts] = useState<ShadowForecastRecord[]>([]);
   const [cloudRecordCount, setCloudRecordCount] = useState<number | null>(null);
   const [cloudSyncBusy, setCloudSyncBusy] = useState(false);
@@ -290,22 +296,46 @@ export function TradingIntelligence() {
   }, [entry, stop, startingCapital, maxLoss, maxPositionPct, feeBps, slippageBps, quantityStep]);
 
   useEffect(() => {
+    let active = true;
+    const loadAccountScope = async () => {
+      if (!neonClient) return;
+      try {
+        const session = await neonClient.auth.getSession();
+        if (!active || session.error) return;
+        const userId = session.data?.user?.id;
+        if (typeof userId === "string" && /^[0-9a-f-]{36}$/i.test(userId)) {
+          setLocalForecastOwnerScope(userId);
+          setShadowForecasts(loadShadowForecastLedger(userId));
+        }
+      } catch {
+        // Keep the anonymous device-only journal visible if session lookup fails.
+      }
+    };
+    const onSignedIn = () => { void loadAccountScope(); };
     const onSignedOut = () => {
       setCloudShadowForecasts([]);
       setCloudRecordCount(null);
-      setCloudSyncStatus("Signed out. Private cloud forecasts are hidden; browser-local forecasts remain on this device.");
+      setLocalForecastOwnerScope("anonymous");
+      setShadowForecasts(loadShadowForecastLedger("anonymous"));
+      setCloudSyncStatus("Signed out. Account-specific forecasts are hidden; anonymous device forecasts remain on this device.");
     };
+    document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
     document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
-    return () => document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+    void loadAccountScope();
+    return () => {
+      active = false;
+      document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+      document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+    };
   }, []);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(SHADOW_FORECAST_STORAGE_KEY, JSON.stringify(shadowForecasts));
+      window.localStorage.setItem(shadowForecastStorageKey(localForecastOwnerScope), JSON.stringify(shadowForecasts));
     } catch {
       setShadowForecastStatus("Browser storage is unavailable. Forecast tracking remains in memory until this page closes.");
     }
-  }, [shadowForecasts]);
+  }, [shadowForecasts, localForecastOwnerScope]);
 
   useEffect(() => {
     if (!lastBar) return;
