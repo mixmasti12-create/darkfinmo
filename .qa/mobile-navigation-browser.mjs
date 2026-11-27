@@ -62,7 +62,7 @@ try {
   assert.equal(await workspace.evaluate((node) => node.inert), true);
   assert.equal(await backdrop.isVisible(), true);
   assert.equal(await page.locator("body").evaluate((node) => node.classList.contains("mobile-nav-open")), true);
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-mobile-nav-close")), "");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-mobile-nav-close")), "true");
 
   // The focus trap wraps in both directions while the drawer is open.
   await page.keyboard.press("Shift+Tab");
