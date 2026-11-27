@@ -19,6 +19,7 @@ import {
   planExitLevels,
   parseOhlcvCsv,
   scanMarket,
+  getInstrumentKey,
   simulateBacktest,
   simulatePaperFill,
   validateTradeRisk,
@@ -68,6 +69,7 @@ type SavedDecisionReport = WorkspaceRecord<ReturnType<typeof buildMultiHorizonDe
 type LocalAlert = {
   id: string;
   symbol: string;
+  exchange: string | null;
   condition: "above" | "below";
   targetPrice: number;
   triggeredAt: string | null;
@@ -88,7 +90,10 @@ function loadLocalState(): LocalPaperState {
       initialCash: Number.isFinite(Number(parsed.initialCash)) && Number(parsed.initialCash) > 0
         ? Number(parsed.initialCash) : DEFAULT_CAPITAL,
       orders: Array.isArray(parsed.orders) ? parsed.orders.filter((item) => item && item.state === "simulated_filled") : [],
-      alerts: Array.isArray(parsed.alerts) ? parsed.alerts : [],
+      alerts: Array.isArray(parsed.alerts) ? parsed.alerts.map((alert) => ({
+        ...alert,
+        exchange: typeof alert.exchange === "string" ? alert.exchange.trim().toUpperCase() || null : null,
+      })) : [],
     };
   } catch {
     return {};
@@ -175,7 +180,7 @@ export function TradingIntelligence() {
   const localInitial = loadLocalState();
   const [tab, setTab] = useState<TradingTab>("scanner");
   const [data, setData] = useState<ImportedTradingData | null>(null);
-  const [activeSymbol, setActiveSymbol] = useState("");
+  const [activeInstrumentKey, setActiveInstrumentKey] = useState("");
   const [fileName, setFileName] = useState("");
   const [adjustmentTreatment, setAdjustmentTreatment] = useState<DatasetAdjustmentTreatment>("unknown_unverified");
   const [sourceName, setSourceName] = useState("User-supplied source");
@@ -250,19 +255,26 @@ export function TradingIntelligence() {
   const [libraryStatus, setLibraryStatus] = useState("Saved decision reports are private to your signed-in account.");
   const [libraryBusy, setLibraryBusy] = useState(false);
 
+  const activeInstrument = data?.instruments.find((item) => item.key === activeInstrumentKey) ?? null;
+  const activeSymbol = activeInstrument?.symbol ?? "";
+  const activeExchange = activeInstrument?.exchange ?? null;
   const selectedBars = useMemo(
-    () => data ? data.bars.filter((bar) => bar.symbol === activeSymbol) : [],
-    [data, activeSymbol],
+    () => data ? data.bars.filter((bar) =>
+      getInstrumentKey(bar.symbol, bar.exchange) === activeInstrumentKey
+    ) : [],
+    [data, activeInstrumentKey],
   );
   const lastBar = selectedBars.length ? selectedBars[selectedBars.length - 1] : null;
   const scanResult = useMemo(() => data ? scanMarket(data.bars) : null, [data]);
   const markPrices = useMemo(() => {
     const result: Record<string, number> = {};
     if (data) {
-      for (const symbol of data.symbols) {
-        const rows = data.bars.filter((bar) => bar.symbol === symbol);
+      for (const instrument of data.instruments) {
+        const rows = data.bars.filter((bar) =>
+          getInstrumentKey(bar.symbol, bar.exchange) === instrument.key
+        );
         const latest = rows[rows.length - 1];
-        if (latest) result[symbol] = latest.close;
+        if (latest) result[instrument.key] = latest.close;
       }
     }
     return result;
@@ -352,13 +364,15 @@ export function TradingIntelligence() {
     setSimulation(null);
     setWalkForward(null);
     setRegimeAnalysis(null);
-  }, [activeSymbol, data?.importedAt]);
+  }, [activeInstrumentKey, data?.importedAt]);
 
   useEffect(() => {
     if (!data || !localAlerts.length) return;
     const next = localAlerts.map((alert) => {
       if (alert.triggeredAt) return alert;
-      const latest = data.bars.filter((bar) => bar.symbol === alert.symbol).slice(-1)[0];
+      const latest = data.bars.filter((bar) =>
+        bar.symbol === alert.symbol && (bar.exchange ?? null) === alert.exchange
+      ).slice(-1)[0];
       return latest && checkPriceAlert(alert, latest.close)
         ? { ...alert, triggeredAt: new Date().toISOString() }
         : alert;
@@ -398,14 +412,14 @@ export function TradingIntelligence() {
       setSourceReference("");
       setRightsClaim("unknown_unverified");
       setRightsEvidenceReference("");
-      setActiveSymbol(parsed.symbols[0] ?? "");
+      setActiveInstrumentKey(parsed.instruments[0]?.key ?? "");
       setFileName(file.name);
-      setMessage("Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.symbols.length + " instrument(s). Data remains in this browser unless you explicitly save derived research.");
+      setMessage("Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.instruments.length + " symbol/exchange instrument(s). Exchange identity stays separate; source and listing status remain unverified.");
     } catch (caught) {
       setData(null);
       setRawBars([]);
       setAppliedCorporateActions(null);
-      setActiveSymbol("");
+      setActiveInstrumentKey("");
       setFileName("");
       setError(caught instanceof Error ? caught.message : "The OHLCV file could not be imported.");
       setMessage("No data was accepted. Correct the file and import again.");
@@ -628,7 +642,9 @@ export function TradingIntelligence() {
       setError("The buy order is blocked by checks on the actual imported reference close or exceeds its recalculated maximum quantity.");
       return;
     }
-    const existing = paperPortfolio.positions.find((position) => position.symbol === activeSymbol);
+    const existing = paperPortfolio.positions.find((position) =>
+      position.symbol === activeSymbol && position.exchange === activeExchange
+    );
     if (paperSide === "sell" && (!existing || orderQuantity > existing.quantity + 1e-8)) {
       setError("A simulated sell can only close an existing paper position. Short selling is disabled.");
       return;
@@ -709,7 +725,7 @@ export function TradingIntelligence() {
       });
       const dataHash = datasetManifest.contentHash;
       const saved = await saveTradingRun({
-        title: fileName + " · " + backtest.strategy + " · " + new Date().toLocaleDateString(),
+        title: fileName + " · " + activeSymbol + (activeExchange ? " · " + activeExchange : "") + " · " + backtest.strategy + " · " + new Date().toLocaleDateString(),
         strategy: backtest.strategy,
         dataHash,
         metrics: {
@@ -717,6 +733,8 @@ export function TradingIntelligence() {
           engine: backtest.engine,
           version: backtest.version,
           symbol: activeSymbol,
+          exchange: activeExchange,
+          instrumentKey: activeInstrumentKey,
           sourceStatus: data.sourceStatus,
           bars: backtest.bars,
           firstBar: backtest.firstBar,
@@ -752,6 +770,7 @@ export function TradingIntelligence() {
     const alert: LocalAlert = {
       id: globalThis.crypto?.randomUUID?.() ?? ("alert-" + Date.now()),
       symbol: activeSymbol,
+      exchange: activeExchange,
       condition: alertCondition,
       targetPrice: price,
       triggeredAt: lastBar && checkPriceAlert({ condition: alertCondition, targetPrice: price }, lastBar.close)
@@ -765,6 +784,10 @@ export function TradingIntelligence() {
   }
 
   async function saveAlertToCloud(alert: LocalAlert) {
+    if (alert.exchange) {
+      setError("Private alert storage currently saves ticker only and has no exchange field. This venue-specific alert remains browser-local to prevent it being saved against an ambiguous listing.");
+      return;
+    }
     try {
       await saveTradingAlert({ symbol: alert.symbol, condition: alert.condition, targetPrice: alert.targetPrice });
       setMessage("Alert saved to your private account. Background delivery is not configured in this release.");
@@ -963,7 +986,7 @@ export function TradingIntelligence() {
                 <StatusTag tone="warn">User-supplied / unverified</StatusTag>
                 <span>{fileName}</span>
                 <span>{data.rows.toLocaleString("en-IN")} bars</span>
-                <span>{data.symbols.length} instruments</span>
+                <span>{data.instruments.length} symbol/exchange instruments</span>
               </div>
               <section className="ti-source-declaration" aria-labelledby="ti-source-declaration-title">
                 <div>
@@ -1080,8 +1103,12 @@ export function TradingIntelligence() {
         <div className="ti-context-row">
           <label>
             Active instrument
-            <select value={activeSymbol} onChange={(event) => setActiveSymbol(event.currentTarget.value)}>
-              {data.symbols.map((symbol) => <option key={symbol} value={symbol}>{symbol}</option>)}
+            <select value={activeInstrumentKey} onChange={(event) => setActiveInstrumentKey(event.currentTarget.value)}>
+              {data.instruments.map((instrument) => (
+                <option key={instrument.key} value={instrument.key}>
+                  {instrument.symbol} · {instrument.exchange ?? "Exchange unspecified"}
+                </option>
+              ))}
             </select>
           </label>
           <div><span>Latest imported bar</span><strong>{lastBar ? dateLabel(lastBar.timestamp) : "—"}</strong></div>
@@ -1130,8 +1157,12 @@ export function TradingIntelligence() {
                 <thead><tr><th>Instrument</th><th>Last close</th><th>Last bar</th><th>Matched rules</th><th>Source</th></tr></thead>
                 <tbody>
                   {scanResult.hits.map((hit) => (
-                    <tr key={hit.symbol}>
-                      <td><button className="ti-text-button" type="button" onClick={() => setActiveSymbol(hit.symbol)}>{hit.symbol}</button></td>
+                    <tr key={hit.instrumentKey}>
+                      <td>
+                        <button className="ti-text-button" type="button" onClick={() => setActiveInstrumentKey(hit.instrumentKey)}>
+                          {hit.symbol} · {hit.exchange ?? "Exchange unspecified"}
+                        </button>
+                      </td>
                       <td>{money(hit.close, currency)}</td>
                       <td>{dateLabel(hit.timestamp)}</td>
                       <td><div className="ti-chip-list">{hit.signals.map((signal) => <StatusTag key={signal.strategy} tone="good">{signal.label}</StatusTag>)}</div></td>
@@ -1147,7 +1178,9 @@ export function TradingIntelligence() {
           {scanResult?.skipped.length ? (
             <details className="ti-details">
               <summary>{scanResult.skipped.length} instrument(s) have insufficient history for long-lookback rules</summary>
-              <ul>{scanResult.skipped.slice(0, 20).map((item) => <li key={item.symbol}>{item.symbol}: {item.reason}</li>)}</ul>
+              <ul>{scanResult.skipped.slice(0, 20).map((item) => (
+                <li key={item.instrumentKey}>{item.symbol} · {item.exchange ?? "Exchange unspecified"}: {item.reason}</li>
+              ))}</ul>
             </details>
           ) : null}
           <div className="ti-rule-grid">
@@ -1466,7 +1499,7 @@ export function TradingIntelligence() {
             </div>
           ) : null}
           <div className="ti-order-ticket">
-            <h3>Simulated order ticket · {activeSymbol}</h3>
+            <h3>Simulated order ticket · {activeSymbol}{activeExchange ? " · " + activeExchange : ""}</h3>
             <div className="ti-form-grid ti-form-grid-small">
               <label>Side
                 <select value={paperSide} onChange={(event) => setPaperSide(event.currentTarget.value as "buy" | "sell")}>
@@ -1495,8 +1528,8 @@ export function TradingIntelligence() {
               {paperPortfolio.positions.length ? (
                 <div className="ti-position-list">
                   {paperPortfolio.positions.map((position) => (
-                    <div className="ti-position-row" key={position.symbol}>
-                      <div><strong>{position.symbol}</strong><small>Avg. {money(position.averageCost, currency)} · Mark {money(position.marketPrice, currency)}</small></div>
+                    <div className="ti-position-row" key={position.instrumentKey}>
+                      <div><strong>{position.symbol}{position.exchange ? " · " + position.exchange : ""}</strong><small>Avg. {money(position.averageCost, currency)} · Mark {money(position.marketPrice, currency)}</small></div>
                       <div><strong>{number(position.quantity, 4)}</strong><small className={position.unrealizedPnl >= 0 ? "positive" : "negative"}>{money(position.unrealizedPnl, currency)}</small></div>
                     </div>
                   ))}
@@ -1515,7 +1548,7 @@ export function TradingIntelligence() {
               {localAlerts.length ? localAlerts.slice(0, 8).map((alert) => (
                 <div className="ti-risk-row" key={alert.id}>
                   <StatusTag tone={alert.triggeredAt ? "good" : "neutral"}>{alert.triggeredAt ? "TRIGGERED" : "ARMED"}</StatusTag>
-                  <span>{alert.symbol} {alert.condition} {money(alert.targetPrice, currency)}{alert.triggeredAt ? " · " + dateLabel(alert.triggeredAt) : ""}</span>
+                  <span>{alert.symbol}{alert.exchange ? " · " + alert.exchange : ""} {alert.condition} {money(alert.targetPrice, currency)}{alert.triggeredAt ? " · " + dateLabel(alert.triggeredAt) : ""}</span>
                   <button className="ti-text-button" type="button" onClick={() => void saveAlertToCloud(alert)}>Save privately</button>
                 </div>
               )) : <p className="ti-helper">No alerts have been created.</p>}
