@@ -92,7 +92,7 @@ assert.ok(importerBundle.includes("Import issuer filing facts"), "The production
 assert.ok(importerBundle.includes("Validate filing locally"), "The production bundle must include the local filing validation action.");
 assert.ok(importerBundle.includes("darkfinmo-issuer-facts-template.csv"), "The production bundle must include the normalized filing CSV template.");
 
-const health
+const health = await json("/api/health");
 assert.equal(health.response.status, 200, "Production health endpoint must return HTTP 200.");
 assert.equal(health.value.service, "darkfinmo-web");
 assert.equal(health.value.status, "ok");
