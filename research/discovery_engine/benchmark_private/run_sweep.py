@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import subprocess
 import sys
@@ -17,10 +18,10 @@ def build_cases(
 ) -> list[dict]:
     budgets = {"1A": budget_1a, "1B": budget_1b, "1C": budget_1c}
     cases = []
-    for task in tasks:
-        for seed in seeds:
+    for task in dict.fromkeys(tasks):
+        for seed in dict.fromkeys(seeds):
             task_noises = noises if task in {"1A", "1C"} else [0.0]
-            for noise in task_noises:
+            for noise in dict.fromkeys(task_noises):
                 cases.append({
                     "task": task, "seed": seed, "noise": float(noise),
                     "budget": budgets[task],
@@ -43,7 +44,7 @@ def completed_keys(records: list[dict]) -> set[str]:
 
 
 def read_checkpoint(path: Path) -> list[dict]:
-    """Read JSONL records and discard only a torn, unterminated final write."""
+    """Read JSONL records; recover from a torn final append, but reject mid-file damage."""
     if not path.exists():
         return []
     records: list[dict] = []
@@ -64,6 +65,11 @@ def read_checkpoint(path: Path) -> list[dict]:
             if not isinstance(row, dict) or not row.get("key") or row.get("status") not in {"complete", "failed"}:
                 raise RuntimeError(f"Invalid checkpoint record at byte {start}: {path}")
             records.append(row)
+            if not raw.endswith(b"\n"):
+                handle.seek(0, os.SEEK_END)
+                handle.write(b"\n")
+                handle.flush()
+                os.fsync(handle.fileno())
     return records
 
 
@@ -143,16 +149,17 @@ def run_one(case: dict, output_dir: Path, timeout_seconds: int = 120) -> dict:
 
 def write_summary(output_dir: Path, records: list[dict], expected_runs: int) -> dict:
     completed = [row for row in records if row.get("status") == "complete"]
-    latest_failures = [row for row in records if row.get("status") == "failed"]
+    failed_attempts = [row for row in records if row.get("status") == "failed"]
+    completed_count = len(completed_keys(records))
     summary = {
         "schema_version": "1.1.0",
         "expected_runs": expected_runs,
-        "completed_runs": len(completed_keys(records)),
-        "remaining_runs": max(0, expected_runs - len(completed_keys(records))),
+        "completed_runs": completed_count,
+        "remaining_runs": max(0, expected_runs - completed_count),
         "attempt_count": len(records),
-        "failed_attempt_count": len(latest_failures),
+        "failed_attempt_count": len(failed_attempts),
         "results": completed,
-        "failed_attempts": latest_failures,
+        "failed_attempts": failed_attempts,
         "note": (
             "Each task/seed/noise slice is committed to checkpoint.jsonl and this summary "
             "is atomically refreshed before the next slice. Failed slices are retried on resume."
@@ -181,7 +188,9 @@ def main() -> None:
         parser.error("at least one task and seed are required")
     if args.chunk_size < 1 or args.timeout_seconds < 1:
         parser.error("chunk-size and timeout-seconds must be positive")
-    if any(noise < 0 or not math_is_finite(noise) for noise in args.noises):
+    if min(args.budget_1a, args.budget_1b, args.budget_1c) < 1:
+        parser.error("query budgets must be positive")
+    if any(noise < 0 or not math.isfinite(noise) for noise in args.noises):
         parser.error("noise values must be finite and non-negative")
     if args.resume and args.output_dir is None:
         parser.error("--resume requires the original --output-dir")
@@ -191,7 +200,9 @@ def main() -> None:
         args.budget_1a, args.budget_1b, args.budget_1c,
     )
     config = {
-        "tasks": args.tasks, "seeds": args.seeds, "noises": args.noises,
+        "tasks": list(dict.fromkeys(args.tasks)),
+        "seeds": list(dict.fromkeys(args.seeds)),
+        "noises": list(dict.fromkeys(args.noises)),
         "budgets": {"1A": args.budget_1a, "1B": args.budget_1b, "1C": args.budget_1c},
         "cases": cases,
     }
@@ -259,10 +270,6 @@ def main() -> None:
         "completed_runs": summary["completed_runs"],
         "remaining_runs": summary["remaining_runs"],
     }))
-
-
-def math_is_finite(value: float) -> bool:
-    return value == value and value not in (float("inf"), float("-inf"))
 
 
 if __name__ == "__main__":
