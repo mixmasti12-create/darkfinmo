@@ -11,6 +11,7 @@ import { createFreeWebSearchService } from './web-search.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { createStockIntelligenceService } from './stock-intelligence.mjs';
+import { createSecCompanyFactsService } from './sec-company-facts.mjs';
 import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 import { getExchangeCalendarContext, getRegularSessionContext, listExchangeCalendarCoverage, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
 import { getMarketSegmentCalendarContext, listMarketSegmentCalendarCoverage } from './market-segment-calendars.mjs';
@@ -66,10 +67,12 @@ export function createDarkFinmoServer(options = {}) {
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
   const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
   const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
+  const secCompanyFacts = options.secCompanyFacts || createSecCompanyFactsService(options.secCompanyFactsOptions);
   const stockIntelligence = options.stockIntelligence || createStockIntelligenceService({
     instrumentLookup: options.instrumentLookup,
     webSearch,
     marketHistory,
+    fundamentals: secCompanyFacts,
     now: options.now,
   });
   const sourceBackupToken = options.sourceBackupToken ?? (process.env.DARKFINMO_SOURCE_BACKUP_TOKEN || '');

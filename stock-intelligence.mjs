@@ -151,6 +151,7 @@ export function createStockIntelligenceService(options = {}) {
   const instrumentLookup = options.instrumentLookup || listInstrumentMaster;
   const webSearch = options.webSearch;
   const marketHistory = options.marketHistory;
+  const fundamentalsProvider = options.fundamentals ?? null;
   const now = options.now || (() => Date.now());
 
   async function research(rawQuery, settings = {}) {
@@ -259,6 +260,25 @@ export function createStockIntelligenceService(options = {}) {
       };
     }
 
+    let fundamentals = {
+      status: resolved ? "issuer_filings_reference_only" : "not_requested",
+      message: resolved
+        ? "No verified company-fundamentals provider is available for this issuer."
+        : "Resolve one exact equity instrument before retrieving issuer fundamentals.",
+      data: null,
+    };
+    if (resolved && typeof fundamentalsProvider?.getCompanyFundamentals === "function") {
+      try {
+        fundamentals = await fundamentalsProvider.getCompanyFundamentals(resolved.instrument);
+      } catch {
+        fundamentals = {
+          status: "provider_unavailable",
+          message: "The issuer-fundamentals provider did not complete. No values were inferred.",
+          data: null,
+        };
+      }
+    }
+
     const hasEvidence = Boolean(search?.results?.length);
     const queryType = resolved
       ? "instrument"
@@ -304,10 +324,7 @@ export function createStockIntelligenceService(options = {}) {
         "not_connected",
         "No currently enabled provider in this workflow supplies a permitted, verified five-year raw OHLCV series for this instrument. Use a permitted import or connect an approved source."
       ),
-      fundamentals: capability(
-        hasEvidence ? "web_sources_only" : "not_verified",
-        "Company filings and financial statements may be discovered through web research, but this workflow does not yet ingest, reconcile or calculate verified fundamental metrics."
-      ),
+      fundamentals,
       scenarios: capability(
         "not_generated",
         "Bull, base and bear scenarios require a verified historical dataset, corporate-action treatment and validated model outputs. Search snippets and derived summary metrics are not sufficient."
@@ -349,6 +366,7 @@ export function createStockIntelligenceService(options = {}) {
       apiKeyRequired: false,
       webResearch: searchStatus,
       historicalSummary: marketStatus,
+      companyFundamentals: fundamentalsProvider?.status?.() ?? { enabled: false, provider: "not_configured", apiKeyRequired: false },
       rawCandleHistory: "not_connected",
       validatedForecasts: "not_generated",
       liveQuotes: "not_connected",

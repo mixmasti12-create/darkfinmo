@@ -65,6 +65,80 @@ type MarketSummary = {
   disclaimer?: string;
 };
 
+type SecFactSource = {
+  taxonomy: string;
+  tag: string;
+  unit: string;
+  form: string | null;
+  filedAt: string | null;
+  accessionNumber: string | null;
+  periodStart: string | null;
+  periodEnd: string | null;
+};
+type SecAnnualPeriod = {
+  fiscalYear: number;
+  fiscalPeriod: string;
+  periodStart: string | null;
+  periodEnd: string;
+  revenue: number | null;
+  netIncome: number | null;
+  operatingCashFlow: number | null;
+  totalAssets: number | null;
+  netMarginPct: number | null;
+  revenueGrowthPct: number | null;
+  sources: {
+    revenue: SecFactSource | null;
+    netIncome: SecFactSource | null;
+    operatingCashFlow: SecFactSource | null;
+    totalAssets: SecFactSource | null;
+  };
+};
+type SecCompanyFactsData = {
+  company: {
+    cik: string;
+    secName: string;
+    matchedName: string;
+    exchange: string;
+    ticker: string;
+  };
+  currency: string | null;
+  retrievedAt: string;
+  latestFiledAt: string | null;
+  periodCount: number;
+  annualPeriods: SecAnnualPeriod[];
+  source: {
+    name: string;
+    url: string;
+    filingsUrl: string;
+    tickerExchangeUrl: string;
+    citationLabel: string;
+    rightsNote: string;
+  };
+  warnings: string[];
+};
+function formatSecAmount(value: number | null, currency: string | null): string {
+  if (value === null || !Number.isFinite(value)) return "—";
+  if (!currency) return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+  try {
+    return new Intl.NumberFormat("en-US", {
+      style: "currency",
+      currency,
+      notation: "compact",
+      maximumFractionDigits: 1,
+    }).format(value);
+  } catch {
+    return new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 }).format(value) + " " + currency;
+  }
+}
+function formatSecPercent(value: number | null): string {
+  return value === null || !Number.isFinite(value) ? "—" : value.toFixed(1) + "%";
+}
+function secFilingUrl(cik: string, fact: SecFactSource | null): string | null {
+  if (!fact?.accessionNumber || !/^\d{10}$/.test(cik) || !/^\d{10}-\d{2}-\d{6}$/.test(fact.accessionNumber)) return null;
+  const accessionPath = fact.accessionNumber.replace(/-/g, "");
+  return "https://www.sec.gov/Archives/edgar/data/" + Number(cik) + "/" + accessionPath + "/" + fact.accessionNumber + "-index.html";
+}
+
 type IntelligenceReport = {
   schemaVersion: number;
   query: string;
@@ -97,7 +171,12 @@ type IntelligenceReport = {
     realTimeQuote: false;
   };
   fiveYearHistory: { status: string; message: string };
-  fundamentals: { status: string; message: string };
+  fundamentals: {
+    status: string;
+    message: string;
+    data: SecCompanyFactsData | null;
+    errorCode?: string;
+  };
   scenarios: { status: string; message: string };
   investmentPlan: { status: string; message: string };
   forecast: { status: string; generated: false; reason: string };
@@ -150,6 +229,7 @@ export function MarketHistoryPanel() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("Search a stock, company, ETF, crypto asset or financial question.");
+  const secFundamentals = report?.fundamentals.data ?? null;
   const filteredReferenceRecords = useMemo(() => {
     if (!referenceCatalog) return [];
     const search = referenceQuery.trim().toLowerCase();
@@ -383,6 +463,71 @@ export function MarketHistoryPanel() {
               <p>{report.forecast.reason}</p>
             </article>
           </div>
+
+          {secFundamentals && secFundamentals.annualPeriods.length > 0 ? (
+            <section className="si-fundamentals-panel" aria-label="SEC annual company fundamentals">
+              <div className="si-fundamentals-heading">
+                <div>
+                  <div className="eyebrow">Official issuer filings</div>
+                  <h3>SEC annual fundamentals</h3>
+                  <p>{secFundamentals.company.secName} · {secFundamentals.company.exchange} · CIK {secFundamentals.company.cik}</p>
+                </div>
+                <span className="si-fundamentals-stamp">
+                  {secFundamentals.currency ?? "Reported currency"}
+                  {secFundamentals.latestFiledAt ? " · Latest filing " + secFundamentals.latestFiledAt : ""}
+                </span>
+              </div>
+              <div className="si-fundamentals-table-wrap">
+                <table className="si-fundamentals-table">
+                  <caption>Latest annual XBRL facts as filed. Values preserve the issuer's reported currency and fiscal year.</caption>
+                  <thead>
+                    <tr>
+                      <th>Fiscal year</th>
+                      <th>Revenue</th>
+                      <th>Net income</th>
+                      <th>Operating cash flow</th>
+                      <th>Total assets</th>
+                      <th>Net margin</th>
+                      <th>Revenue growth</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {secFundamentals.annualPeriods.map((period) => (
+                      <tr key={period.periodEnd}>
+                        <td><strong>{period.fiscalYear}</strong><small>{period.periodEnd} · {period.fiscalPeriod}</small></td>
+                        <td>
+                          {formatSecAmount(period.revenue, secFundamentals?.currency ?? null)}
+                          {secFilingUrl(secFundamentals.company.cik, period.sources.revenue)
+                            ? <small><a href={secFilingUrl(secFundamentals.company.cik, period.sources.revenue) ?? undefined} target="_blank" rel="noreferrer">{period.sources.revenue?.form} · filed {period.sources.revenue?.filedAt}</a></small>
+                            : null}
+                        </td>
+                        <td>
+                          {formatSecAmount(period.netIncome, secFundamentals?.currency ?? null)}
+                          {secFilingUrl(secFundamentals.company.cik, period.sources.netIncome)
+                            ? <small><a href={secFilingUrl(secFundamentals.company.cik, period.sources.netIncome) ?? undefined} target="_blank" rel="noreferrer">{period.sources.netIncome?.form} · filed {period.sources.netIncome?.filedAt}</a></small>
+                            : null}
+                        </td>
+                        <td>{formatSecAmount(period.operatingCashFlow, secFundamentals?.currency ?? null)}</td>
+                        <td>{formatSecAmount(period.totalAssets, secFundamentals?.currency ?? null)}</td>
+                        <td>{formatSecPercent(period.netMarginPct)}</td>
+                        <td>{formatSecPercent(period.revenueGrowthPct)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="si-fundamentals-footer">
+                <span>Retrieved {formatDate(secFundamentals.retrievedAt)}</span>
+                <a href={secFundamentals.source.url} target="_blank" rel="noreferrer">SEC CompanyFacts</a>
+                <a href={secFundamentals.source.filingsUrl} target="_blank" rel="noreferrer">SEC issuer filings</a>
+                <a href={secFundamentals.source.tickerExchangeUrl} target="_blank" rel="noreferrer">SEC ticker reference</a>
+              </div>
+              <p className="si-fundamentals-note">
+                {secFundamentals.source.rightsNote} This is historical financial-statement data, not a live quote, valuation or investment recommendation.
+              </p>
+              {secFundamentals.warnings.map((warning) => <p className="si-fundamentals-note" key={warning}>{warning}</p>)}
+            </section>
+          ) : null}
 
           {report.marketData.summary?.metrics ? (
             <section className="card si-market-summary" aria-label="Derived historical market summary">

@@ -132,7 +132,7 @@ test("financial topic search does not require a stock ticker and uses web source
   assert.equal(result.queryType, "financial_or_market_topic");
   assert.equal(result.research.status, "evidence_found");
   assert.equal(result.forecast.status, "abstain");
-  assert.equal(result.fundamentals.status, "web_sources_only");
+  assert.equal(result.fundamentals.status, "not_requested");
   assert.equal(calls.history.length, 0);
   assert.equal(calls.search.length, 1);
   assert.equal(calls.search[0].query, "RBI repo rate");
