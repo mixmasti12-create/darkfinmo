@@ -52,7 +52,7 @@ export function reconcileShadowForecasts(records: ShadowForecastRecord[], bars: 
 };
 export function summarizeShadowForecasts(records: ShadowForecastRecord[]): Array<{
   modelVersion:string; instrument:string; exchange:string|null; interval:string;
-  sourceName:string; sourceReference:string; adjustmentTreatment:string; horizonBars:number;
+  sourceName:string; sourceReference:string; adjustmentTreatment:string; datasetFingerprint:string|null; horizonBars:number;
   count:number; meanBrierScore:number; meanLogLossScore:number; uniformBrierScore:number;
   uniformLogLossScore:number; brierImprovementPct:number; logLossImprovementPct:number;
   beatsUniformBaseline:boolean; classCounts:{up:number;down:number;hold:number}; promotionEligible:false;
