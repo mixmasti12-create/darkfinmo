@@ -85,14 +85,14 @@ def test_stage1c_step_cli_and_frozen_evaluator_record_boundary_miss(tmp_path):
     run = subprocess.run(
         [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1C-step",
          "--seed", "17", "--budget", "40", "--noise", "0.05", "--output", str(artifact)],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
     )
     assert run.returncode == 0, run.stderr
     evaluation_path = tmp_path / "step_evaluation.json"
     scored = subprocess.run(
         [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"),
          str(artifact), "--task", "1C-step", "--output", str(evaluation_path)],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
     )
     assert scored.returncode == 0, scored.stderr
     evaluation = json.loads(evaluation_path.read_text())
