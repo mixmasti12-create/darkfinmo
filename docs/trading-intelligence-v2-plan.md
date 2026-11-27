@@ -223,3 +223,8 @@ Exit: separate explicit approval and documented evidence. This phase is not part
 ## Definition of done
 
 A phase is complete only when implementation, automated tests, browser or API acceptance, security/data-policy boundaries, documentation and the relevant deployed state all agree. Any unavailable provider permission, credential or service setting remains explicitly blocked; it is not replaced with a guessed source or a claim of completion.
+
+
+### 2026-11-27 — compound instrument identity
+
+The CSV import, scanner, selected backtest series, browser-local alerts and paper portfolio now isolate instruments by normalized symbol plus exchange. This prevents a same-ticker listing on NSE and BSE from being merged into one chronology or paper position. The import and scanner expose stable compound keys; source/listing authenticity remains unverified. Venue-specific alerts are not saved to the current ticker-only cloud-alert table. See the Phase 1 canonical dataset-manifest documentation.
