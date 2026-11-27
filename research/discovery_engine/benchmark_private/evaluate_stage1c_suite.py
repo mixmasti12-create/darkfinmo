@@ -456,10 +456,12 @@ def evaluate_artifact(path: Path) -> dict:
             "random_candidate_locations_scored": random_locations,
             "active_committee_sizes": [row["selected_committee_size"] for row in history[:-1]],
             "random_committee_sizes": [row["committee_size"] for row in random_query_log],
+            "active_prediction_evaluations_per_query": active_score_evaluations,
+            "random_prediction_evaluations_per_query": random_score_evaluations,
             "active_committee_prediction_evaluations": active_prediction_evals,
             "random_committee_prediction_evaluations": random_prediction_evals,
             "candidate_grid_location_budget_matched": active_locations == random_locations,
-            "strict_prediction_evaluation_count_match": active_prediction_evals == random_prediction_evals,
+            "aggregate_prediction_evaluation_count_equal": active_prediction_evals == random_prediction_evals,
             "interpretation": (
                 "Both policies score the complete registered 1,201-point query grid at every acquisition step. "
                 "The exact number of committee-member predictions is reported separately because committee size "
