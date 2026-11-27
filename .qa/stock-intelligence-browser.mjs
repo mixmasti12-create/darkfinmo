@@ -114,7 +114,6 @@ const report = {
 };
 
 
-const indiaXbrlFixture = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<xbrli:xbrl xmlns:xbrli=\"http://www.xbrl.org/2003/instance\" xmlns:in-ci=\"https://example.test/taxonomy\" xmlns:iso4217=\"http://www.xbrl.org/2003/iso4217\">\n  <xbrli:context id=\"D2026Q2\"><xbrli:entity><xbrli:identifier scheme=\"https://example.test/CIN\">L12345MH2000PLC123456</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:startDate>2026-07-01</xbrli:startDate><xbrli:endDate>2026-09-30</xbrli:endDate></xbrli:period></xbrli:context>\n  <xbrli:context id=\"I2026Q2\"><xbrli:entity><xbrli:identifier scheme=\"https://example.test/CIN\">L12345MH2000PLC123456</xbrli:identifier></xbrli:entity><xbrli:period><xbrli:instant>2026-09-30</xbrli:instant></xbrli:period></xbrli:context>\n  <xbrli:unit id=\"INR\"><xbrli:measure>iso4217:INR</xbrli:measure></xbrli:unit>\n  <in-ci:RevenueFromOperations contextRef=\"D2026Q2\" unitRef=\"INR\" decimals=\"-3\">1234567</in-ci:RevenueFromOperations>\n  <in-ci:ProfitLoss contextRef=\"D2026Q2\" unitRef=\"INR\" decimals=\"-3\">250000</in-ci:ProfitLoss>\n  <in-ci:Assets contextRef=\"I2026Q2\" unitRef=\"INR\" decimals=\"-3\">9876543</in-ci:Assets>\n</xbrli:xbrl>";
 
 const indiaReport = {
   ...report,
@@ -277,35 +276,18 @@ try {
   assert.match(await importer.locator(".ifi-facts-table").innerText(), /RevenueFromOperations/);
   assert.match(await importer.innerText(), /raw tag not mapped/);
   assert.equal(await importer.getByRole("button", { name: "Export reviewed JSON" }).count(), 1);
-
-  const importer = page.getByRole("heading", { name: "Import issuer filing facts" });
-  await importer.waitFor();
-  const fileInput = page.getByLabel("XBRL instance XML or normalized facts CSV");
-  await fileInput.setInputFiles({
-    name: "tcs-q2-instance.xml",
-    mimeType: "application/xml",
-    buffer: Buffer.from(indiaXbrlFixture),
-  });
-  await page.getByLabel("Filing source URL (exchange or issuer document)").fill("https://www.nseindia.com/companies-listing/corporate-integrated-filing");
-  await page.getByLabel("Filing date").fill("2026-11-14");
-  await page.getByLabel("Reporting period end").fill("2026-09-30");
-  await page.getByLabel("Declared currency").fill("INR");
-  await page.getByLabel("Original / revised").selectOption("original");
-  await page.getByLabel("Audit status").selectOption("unaudited");
-  await page.getByLabel("Statement basis").selectOption("consolidated");
-  await page.getByRole("checkbox", { name: /I checked that the issuer/ }).check();
-  await page.getByRole("button", { name: "Validate filing locally" }).click();
-  await page.getByText("3 numeric fact(s) parsed locally", { exact: false }).waitFor();
-  assert.equal(await page.locator(".ifi-facts-table tbody tr").count(), 3);
-  assert.equal(await page.locator(".ifi-summary").getByText("NSE · TCS").count(), 1);
-  assert.match(await page.locator(".ifi-results").textContent(), /raw tag not mapped/);
-  assert.match(await page.locator(".ifi-results").textContent(), /not eligible for forecasting/i);
-  const pageOverflowAfterImport = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
-  assert.equal(pageOverflowAfterImport, false, "Issuer filing import must not add page-level horizontal overflow.");
+  await importer.getByLabel("Declared currency").fill("USD");
+  assert.equal(await importer.getByRole("checkbox").isChecked(), false, "editing filing metadata must clear the user review confirmation");
+  assert.equal(await importer.getByRole("button", { name: "Export reviewed JSON" }).count(), 0, "an edited filing must not retain a stale export");
+  await importer.getByLabel("Declared currency").fill("INR");
+  await importer.getByRole("checkbox").check();
+  await importer.getByRole("button", { name: "Validate filing locally" }).click();
+  await importer.getByText(/2 numeric fact\\(s\\) parsed locally/).waitFor();
   const exportWait = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export reviewed JSON" }).click();
-  const exportedBundle = await exportWait;
-  assert.equal(exportedBundle.suggestedFilename(), "darkfinmo-tcs-issuer-filing-facts.json");
+  await importer.getByRole("button", { name: "Export reviewed JSON" }).click();
+  const exportFile = await exportWait;
+  assert.equal(exportFile.suggestedFilename(), "darkfinmo-tcs-issuer-filing-facts.json");
+
   const finalBodyOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   assert.equal(finalBodyOverflow, false, "the official filing guide should remain within the mobile viewport");
   assert.deepEqual(pageErrors, [], "the Stock Intelligence page should not throw browser errors");
