@@ -100,6 +100,7 @@ export interface MultiHorizonHorizonResult {
   brierImprovementPct: number | null;
   logLossImprovementPct: number | null;
   classCalibrationDiagnostics: ClassCalibrationDiagnostic[];
+  holdoutFraction: number;
   holdoutStartIndex: number | null;
   holdoutEndIndex: number | null;
   holdoutStart: string | null;
