@@ -82,8 +82,6 @@ function toInsertRow(record: ShadowForecastRecord) {
     // separate outcome/status columns are the only fields that can change.
     forecast: { ...record, status: "pending", outcome: null },
     status: "pending" as const,
-    outcome: null,
-    settled_at: null,
   };
 }
 
