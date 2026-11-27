@@ -82,3 +82,16 @@ The homepage labels live quotes, validated forecasts and broker execution as una
 
 The public entry page is now the Overview/Research Workspace page, not the imported-data workspace. It states the current capability boundaries and links to Stock Intelligence, Research Desk, Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence. The sidebar exposes Overview as its first navigation item; Data Studio remains available as a separate workspace.
 
+
+
+## User-controlled NSE/BSE issuer-filing import v1
+
+The Stock Intelligence report for a resolved NSE/BSE equity now provides a browser-local filing importer. It accepts an XBRL instance XML file or the documented DarkFinMo normalized facts CSV template. It does not download filings, call a market-data API, upload the source document, or save extracted values to an account.
+
+The importer preserves the issuer symbol/name and exchange reference, declared currency, filing URL, filing date, reporting-period end, original/revised status, audit status, standalone/consolidated basis, original filename, byte length and SHA-256 fingerprint where Web Crypto is available. XBRL contexts, periods, units, dimensions, raw taxonomy tags, reported numeric values and decimals metadata remain visible in the exported JSON.
+
+Validation is intentionally conservative. The parser rejects XML DTD/custom entities, over-deep or oversized documents, unknown contexts/units, non-numeric values, malformed periods, conflicting duplicate facts, unsupported CSV columns, invalid currencies and missing user review. Comparative periods, multiple currencies and unknown audit/basis metadata produce review warnings. Tags are not automatically mapped into financial metrics and no facts are forecast eligible.
+
+This version supports XBRL instance XML and a DarkFinMo normalized facts CSV only. Inline XBRL HTML, ZIP filing packages, PDF extraction and arbitrary exchange-export CSV formats are explicitly unsupported; use the official portal to select the XBRL instance attachment or manually transform figures into the documented template while preserving the original filing link. The importer is a review/export path, not verified fundamentals ingestion, and it does not establish listing identity, filing authenticity, audit status, data-use rights or accounting comparability.
+
+The importer currently creates a downloadable review bundle only. Persistent private filing storage, taxonomy mappings, cross-period reconciliation and model ingestion are separate future tasks and must not be enabled until they receive their own provenance and evaluation tests.
