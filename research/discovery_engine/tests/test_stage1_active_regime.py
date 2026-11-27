@@ -4,6 +4,7 @@ import json
 import math
 import os
 import random
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -49,17 +50,45 @@ def test_1b_disagreement_selects_distant_inputs_across_seeds():
         assert all(abs(row["x"]) > 2.0 for row in report["active_query_log"])
 
 
+def test_1b_committee_is_retrieved_from_sqlite_pareto_archive(tmp_path):
+    archive_path = tmp_path / "committee.sqlite"
+    report = discover_stage1b(
+        SyntheticSimulator("1B", seed=17, budget=23),
+        seed=17, budget=23, archive_path=archive_path, candidate_count=96,
+    )
+    metadata = report["committee_archive"]
+    assert metadata["backend"] == "sqlite"
+    assert metadata["source"] == "sqlite_pareto_front"
+    assert metadata["candidate_pool_size"] == 96
+    assert metadata["unique_hypotheses_archived"] >= 2
+    assert metadata["selected_committee_size"] >= 2
+    assert archive_path.exists()
+    with sqlite3.connect(archive_path) as connection:
+        archived = {row[0] for row in connection.execute("SELECT canonical FROM hypotheses")}
+        archived_count = connection.execute("SELECT COUNT(*) FROM hypotheses").fetchone()[0]
+    assert archived_count == metadata["unique_hypotheses_archived"]
+    committee = {row["canonical_expr"] for row in report["committee_hypotheses"]}
+    assert committee <= archived
+    assert {"sin(x)", "x"} <= committee
+    assert report["query_policy"]["name"] == "archive_pareto_query_by_committee"
+    assert all(abs(row["x"]) > 2.0 for row in report["active_query_log"])
+
+
 def test_1b_cli_and_frozen_evaluator_validate_query_selection(tmp_path):
-    env = dict(os.environ); env["PYTHONPATH"] = str(SRC)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(SRC)
     artifact = tmp_path / "1b.json"
     run = subprocess.run(
-        [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1B", "--seed", "17", "--budget", "23", "--output", str(artifact)],
+        [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1B", "--seed", "17",
+         "--budget", "23", "--output", str(artifact)],
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
     )
     assert run.returncode == 0, run.stderr
+    assert artifact.with_name("1b_hypotheses.sqlite").exists()
     evaluation = tmp_path / "1b_evaluation.json"
     scored = subprocess.run(
-        [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"), str(artifact), "--task", "1B", "--output", str(evaluation)],
+        [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"),
+         str(artifact), "--task", "1B", "--output", str(evaluation)],
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
     )
     assert scored.returncode == 0, scored.stderr
@@ -72,8 +101,10 @@ def test_1b_cli_and_frozen_evaluator_validate_query_selection(tmp_path):
 def test_1c_boundary_is_stable_across_four_seeds_at_sigma_005():
     boundaries = []
     for seed in (1, 17, 42, 99):
-        report = discover_stage1c(SyntheticSimulator("1C", seed=seed, noise=0.05, budget=40),
-                                  seed=seed, budget=40, noise=0.05)
+        report = discover_stage1c(
+            SyntheticSimulator("1C", seed=seed, noise=0.05, budget=40),
+            seed=seed, budget=40, noise=0.05,
+        )
         model = report["regime_analysis"]
         boundaries.append(model["estimated_boundary"])
         assert model["selected_model"] == "piecewise" and model["bic_advantage_for_piecewise"] > 6.0
@@ -83,23 +114,28 @@ def test_1c_boundary_is_stable_across_four_seeds_at_sigma_005():
 def test_1c_high_noise_failure_is_retained():
     misses = 0
     for seed in (1, 17, 42, 99):
-        report = discover_stage1c(SyntheticSimulator("1C", seed=seed, noise=0.15, budget=40),
-                                  seed=seed, budget=40, noise=0.15)
+        report = discover_stage1c(
+            SyntheticSimulator("1C", seed=seed, noise=0.15, budget=40),
+            seed=seed, budget=40, noise=0.15,
+        )
         misses += abs(report["regime_analysis"]["estimated_boundary"] - 2.0) > 0.12
     assert misses >= 1
 
 
 def test_1c_cli_and_frozen_evaluator_score_boundary(tmp_path):
-    env = dict(os.environ); env["PYTHONPATH"] = str(SRC)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(SRC)
     artifact = tmp_path / "1c.json"
     run = subprocess.run(
-        [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1C", "--seed", "17", "--budget", "40", "--noise", "0.05", "--output", str(artifact)],
+        [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1C", "--seed", "17",
+         "--budget", "40", "--noise", "0.05", "--output", str(artifact)],
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
     )
     assert run.returncode == 0, run.stderr
     evaluation = tmp_path / "1c_evaluation.json"
     scored = subprocess.run(
-        [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"), str(artifact), "--task", "1C", "--output", str(evaluation)],
+        [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"),
+         str(artifact), "--task", "1C", "--output", str(evaluation)],
         cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
     )
     assert scored.returncode == 0, scored.stderr
