@@ -14,8 +14,7 @@ const MAX_SYMBOL_LENGTH = 16;
 
 function providerDateRange(nowMs) {
   const end = new Date(nowMs);
-  const start = new Date(nowMs);
-  start.setUTCFullYear(start.getUTCFullYear() - 2);
+  const start = new Date(nowMs - MAX_HISTORY_DAYS * 24 * 60 * 60 * 1000);
   return {
     start: start.toISOString().slice(0, 10),
     end: end.toISOString().slice(0, 10),
