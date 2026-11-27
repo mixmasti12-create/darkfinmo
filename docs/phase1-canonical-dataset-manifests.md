@@ -140,3 +140,12 @@ This corrects identity isolation but does not authenticate a listing. Imported e
 ## User-declared bar interval in Trading Intelligence (2026-11-27)
 
 The OHLCV import workspace now collects an optional bar-interval declaration (for example, 5m, 1h or 1d). Blank remains `not_declared`; the application never infers a timeframe from timestamp spacing, since missing sessions, gaps and exchange holidays can make that inference misleading. A non-empty value is recorded as `user_declared_unverified` and is included in the canonical SHA-256 payload for both saved backtests and multi-horizon decision research. Changing the declaration clears prior computed research and invalidates the prior trial-matrix validation state. Selecting an interval does not validate the source or confirm that the bars actually match that interval.
+
+
+## Cross-exchange identity regression coverage — 2026-11-27
+
+The canonical manifest uses normalized symbol plus normalized exchange as the instrument key for chronology checks, duplicate-bar detection, canonical row ordering and instrument summaries. Two listings with the same ticker can therefore carry observations at the same timestamp without being merged. The exchange field is part of the canonical SHA-256 payload, so changing the declared venue changes the dataset fingerprint.
+
+The corporate-action engine applies a declared event only to bars whose normalized symbol and exchange both match the event. Regression tests now cover interleaved same-ticker NSE/BSE rows in the manifest and a split event for NSE leaving the BSE listing unchanged.
+
+These tests establish deterministic identity isolation, not listing authenticity. Instrument-reference mappings and imported source declarations remain unverified until corroborated by an authorised exchange or provider source.
