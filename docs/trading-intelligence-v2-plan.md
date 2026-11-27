@@ -233,3 +233,12 @@ The CSV import, scanner, selected backtest series, browser-local alerts and pape
 ### 2026-11-27 — database paper-ledger exchange isolation
 
 A new forward migration, `0005_paper_ledger_exchange_identity.sql`, updates the paper-order trigger to check sell inventory by account, user, ticker and null-safe exchange equality. This aligns the database trigger with the exchange-aware client ledger so an NSE buy cannot fund a BSE sell, nor vice versa. An account/instrument index supports the exact inventory lookup. Historical migration `0004` remains unchanged. The migration source and static regression test were updated only; migration `0005` has not been applied and no live database was altered.
+
+
+### 2026-11-27 — downstream exchange identity regression coverage
+
+Canonical dataset manifests now have explicit regression coverage for interleaved rows of the same ticker on NSE and BSE, independent per-listing chronology/counts, and venue-sensitive content hashes. Corporate-action tests prove that a split entered for NSE does not transform the same ticker's BSE observations. The Trading Intelligence paper-storage status now states that migrations 0004 and 0005 are required in order; migration 0005 remains unapplied to the live database.
+
+### 2026-11-27 — official 2027 calendar recheck
+
+NYSE / NYSE Arca 2027 schedule remains covered. No exact, verifiable 2027 schedule could be retrieved from the official NSE, BSE or Nasdaq pages reviewed in this pass; those venue/year combinations remain uncovered and are not inferred from another exchange.
