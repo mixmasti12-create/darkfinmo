@@ -103,6 +103,19 @@ test("rejects XML external entity and document type declarations", async () => {
   );
 });
 
+test("rejects unbound namespace prefixes and a non-XBRL instance namespace", async () => {
+  const unboundPrefix = xbrl.replace(' xmlns:in-ci="https://example.test/taxonomy"', "");
+  await assert.rejects(
+    parseIssuerFilingFile(unboundPrefix, options()),
+    (error) => error.code === "unbound_xml_namespace_prefix",
+  );
+  const wrongNamespace = xbrl.replace("http://www.xbrl.org/2003/instance", "https://example.test/not-xbrl");
+  await assert.rejects(
+    parseIssuerFilingFile(wrongNamespace, options()),
+    (error) => error.code === "unsupported_xbrl_namespace",
+  );
+});
+
 test("rejects Inline XBRL/HTML and XBRL ZIP-style content rather than guessing at its structure", async () => {
   await assert.rejects(
     parseIssuerFilingFile("<html><body><ix:nonFraction>100</ix:nonFraction></body></html>", options()),
