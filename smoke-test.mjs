@@ -12,7 +12,7 @@ assert.equal(new Set(ids).size, ids.length, "HTML IDs are unique");
 const navigationSource = await readFile(new URL("./src/navigation.tsx", import.meta.url), "utf8");
 const navigationIds = [...navigationSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 const searchSource = await readFile(new URL("./src/global-search.tsx", import.meta.url), "utf8");
-assert.ok(searchSource.includes("darkfinmo:market-search") && searchSource.includes("Search a US ticker"), "Global search routes a ticker to the real Market Research workflow");
+assert.ok(searchSource.includes("darkfinmo:market-search") && searchSource.includes("Search stocks, companies and financial topics"), "Global search routes stocks and money topics to Stock Intelligence");
 const searchIds = [...searchSource.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 const idSet = new Set([...ids, ...navigationIds, ...searchIds]);
 const selectors = [...match[1].matchAll(/\$\("#([A-Za-z][A-Za-z0-9_-]*)"\)/g)].map((m) => m[1]);
@@ -28,7 +28,7 @@ assert.ok(match[1].includes('const state={page:"data-studio",'), "Legacy route s
 assert.ok(navigationSource.includes('useState<PageId>("data-studio")'), "React navigation starts on Data Studio");
 assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "ml-workbench"'), "Data Studio is the first workspace navigation item");
 const breadcrumbSourceForLanding = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
-for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Trading Intelligence"]]) {
+for (const [page, label] of [["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Forecast Intelligence"]]) {
   const pageKey = page.includes("-") ? '"' + page + '"' : page;
   assert.ok(breadcrumbSourceForLanding.includes(pageKey + ': "' + label + '"'), "Breadcrumb is defined for " + label);
 }
