@@ -183,3 +183,23 @@ test("time filter is validated before any upstream work", async () => {
   await assert.rejects(service.research("RBI repo rate", { timeRange: "week" }), /Time range/);
   assert.equal(calls.search.length, 0);
 });
+
+
+test("resolves a ticker embedded in a natural-language investment question", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")] });
+  const result = await service.research("Should I buy AAPL now?");
+  assert.equal(result.resolution.status, "matched_reference_catalog");
+  assert.equal(result.resolution.instrument.symbol, "AAPL");
+  assert.equal(result.query, "Should I buy AAPL now?");
+  assert.equal(calls.history.length, 1);
+  assert.match(calls.search[0].query, /Should I buy AAPL now\? AAPL/);
+});
+
+test("resolves a company name embedded in a longer stock research question", async () => {
+  const { service, calls } = createDeps({ rows: [instrument("TCS", "Tata Consultancy Services", "nse-equity")] });
+  const result = await service.research("What do you think about Tata Consultancy Services stock?");
+  assert.equal(result.resolution.instrument.symbol, "TCS");
+  assert.equal(result.marketData.status, "user_import_required");
+  assert.equal(calls.history.length, 0);
+});
+
