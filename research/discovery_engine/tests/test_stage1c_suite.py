@@ -132,3 +132,16 @@ def test_private_oracle_routes_new_targets_without_reusing_legacy_ids():
         assert math.isclose(oracle_truth(target_id, x), target_value(target_id, x), abs_tol=1e-12)
     assert oracle_truth("1C", 1.5) == 1.5 ** 2
     assert oracle_truth("1C-step", 2.5) == 1.0
+
+
+
+def test_solver_runner_imports_only_public_protocol_config():
+    runner_path = ROOT / "benchmark_private" / "run_stage1c_suite.py"
+    config_path = ROOT / "benchmark_private" / "stage1c_config.py"
+    runner_source = runner_path.read_text(encoding="utf-8")
+    config_source = config_path.read_text(encoding="utf-8")
+    assert "stage1c_registry" not in runner_source
+    assert "target_value" not in runner_source
+    assert "FORMULAS" not in config_source
+    assert "def target_value" not in config_source
+    assert "stage1c_config" in runner_source
