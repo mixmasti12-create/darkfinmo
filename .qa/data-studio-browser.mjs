@@ -400,7 +400,7 @@ try {
       "SYMBOL,NAME OF COMPANY,SERIES,ISIN NUMBER,MARKET LOT,TICK SIZE",
       "RELIANCE,Reliance Industries Limited,EQ,INE002A01018,1,0.05",
       "TCS,Tata Consultancy Services Limited,EQ,INE467B01029,1,0.05",
-    ].join("\\n"), "utf8"),
+    ].join("\n"), "utf8"),
   });
   await page.getByText(/2 reference listing\(s\) parsed for NSE/).waitFor({ timeout: 10000 });
   assert.equal(await page.locator(".mh-reference-table tbody tr").count(), 2);
@@ -424,7 +424,7 @@ try {
     buffer: Buffer.from([
       "Scrip Code,Instrument Code,Group Name,Scrip Name,ISIN CODE,Market Lot,Security Type Flag,New Tick Size",
       "500180,HDFCBANK,A,HDFC Bank Limited,INE040A01034,1,EQ,0.05",
-    ].join("\\n"), "utf8"),
+    ].join("\n"), "utf8"),
   });
   await page.getByText(/1 reference listing\(s\) parsed for BSE/).waitFor({ timeout: 10000 });
   const bseRows = await page.locator(".mh-reference-table tbody").innerText();
