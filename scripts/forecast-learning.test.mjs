@@ -372,7 +372,7 @@ test("rolling-prior baseline excludes outcomes that settled after a forecast was
   assert.ok(scorecard);
   assert.equal(scorecard.rollingPriorMeanHistoryCount, 0);
   assert.equal(scorecard.rollingPriorForecastsWithHistory, 0);
-  assert.equal(scorecard.rollingPriorBrierScore, scorecard.uniformBrierScore);
+  assert.ok(Math.abs(scorecard.rollingPriorBrierScore - scorecard.uniformBrierScore) < 1e-12);
   assert.equal(scorecard.rollingPriorLogLossScore, scorecard.uniformLogLossScore);
 });
 
@@ -422,7 +422,7 @@ test("calibration diagnostics report per-class reliability bins and a weighted E
   assert.equal(scorecard.calibration.binCount, 10);
   assert.equal(scorecard.calibration.sampleCount, 10);
   assert.equal(upBin.count, 10);
-  assert.equal(upBin.meanPredictedProbability, 0.8);
+  assert.ok(Math.abs(upBin.meanPredictedProbability - 0.8) < 1e-12);
   assert.equal(upBin.observedFrequency, 0.6);
   assert.equal(downBin.count, 10);
   assert.equal(downBin.observedFrequency, 0.4);
