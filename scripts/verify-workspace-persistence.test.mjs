@@ -22,6 +22,35 @@ const accountWatchlist = await readFile(new URL("../src/account-watchlist.tsx", 
 const accountPanel = await readFile(new URL("../src/account-panel.tsx", import.meta.url), "utf8");
 const researchDesk = await readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8");
 
+test("private account export covers all account-owned public tables without exporting owner IDs or Auth secrets", async () => {
+  const tables = [
+    "forecast_outcomes",
+    "forecast_snapshots",
+    "paper_accounts",
+    "paper_orders",
+    "research_evidence",
+    "trading_alerts",
+    "trading_paper_accounts",
+    "trading_paper_orders",
+    "trading_research_evidence",
+    "trading_strategy_runs",
+    "user_profiles",
+    "user_watchlist_items",
+    "workspace_records",
+  ];
+  assert.match(store, /export async function exportPrivateAccountData/);
+  assert.match(store, /const client = await authenticatedClient\(\)/);
+  assert.match(store, /\.select\("\*"\)/);
+  assert.match(store, /\.range\(offset, offset \+ ACCOUNT_EXPORT_PAGE_SIZE - 1\)/);
+  assert.match(store, /key !== "user_id"/);
+  assert.match(store, /ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE = 2_000/);
+  assert.match(store, /ACCOUNT_EXPORT_MAX_BYTES = 20 \* 1024 \* 1024/);
+  assert.match(store, /darkfinmo-account-data-export/);
+  assert.match(store, /not a Neon database backup/);
+  for (const table of tables) assert.match(store, new RegExp('table: "' + table + '"'));
+  assert.doesNotMatch(store, /\.from\("neon_auth/);
+});
+
 test("workspace records are account-owned and restricted to supported record types", () => {
   assert.match(migration, /record_type IN \('dataset', 'experiment'\)/);
   assert.match(migration, /DEFAULT public\.current_user_id\(\)/);
