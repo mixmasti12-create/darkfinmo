@@ -27,3 +27,5 @@
 .ifi-source-links{display:flex;flex-wrap:wrap;gap:10px 16px;font-size:11px}
 @media(max-width:760px){.ifi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ifi-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.ifi-heading{flex-direction:column}.ifi-grid{grid-template-columns:1fr}.ifi-actions{display:grid;grid-template-columns:1fr}.ifi-actions button{width:100%}}
+
+.ifi-help{display:block;font-size:10px;color:var(--muted);line-height:1.45}
