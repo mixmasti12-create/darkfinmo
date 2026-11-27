@@ -40,7 +40,7 @@ function numeric(value, field, fileName, rowNumber, allowBlank = false, allowZer
   }
   const number = Number(raw);
   if (!Number.isFinite(number) || number < 0 || (!allowZero && number === 0)) {
-    throw fail(fileName + " row " + rowNumber + ": " + field + " must be a finite " + (allowZero ? "non-negative" : "positive") + " number.");
+    throw fail(fileName + " row " + rowNumber + ": " + field + " must be a finite " + (allowZero && field === "TtlTradgVol" ? "non-negative" : "positive") + " number.");
   }
   return number;
 }
