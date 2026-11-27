@@ -85,7 +85,7 @@ assert.ok(jsBundle.includes("not a Neon database backup"), "The account export m
 
 assert.ok(jsBundle.includes("not a Neon database backup"), "The account export must disclose that it is not a database backup.");
 
-const importerChunk = jsBundle.match(/market-history-panel-[A-Za-z0-9_-]+\\.js/);
+const importerChunk = jsBundle.match(/market-history-panel-[A-Za-z0-9_-]+[.]js/);
 assert.ok(importerChunk, "The production client must reference the Stock Intelligence panel chunk.");
 const importerBundle = new TextDecoder().decode(await asset("/assets/" + importerChunk[0]));
 assert.ok(importerBundle.includes("Import issuer filing facts"), "The production Stock Intelligence bundle must include the issuer filing importer UI.");
