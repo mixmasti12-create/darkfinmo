@@ -191,7 +191,10 @@ test("keeps scorecards separate when source or corporate-action treatment differ
     sourceName: "User CSV", sourceReference: "https://example.com/history.csv",
     adjustmentTreatment: "split_adjusted",
   };
-  const secondRecords = createShadowForecastRecords(report, {
+  const secondRecords = createShadowForecastRecords({
+    ...report,
+    datasetManifest: { contentHash: "sha256:" + "b".repeat(64) },
+  }, {
     ...context,
     sourceName: "Another source",
     sourceReference: "https://example.com/other.csv",
@@ -208,6 +211,7 @@ test("keeps scorecards separate when source or corporate-action treatment differ
   const summary = summarizeShadowForecasts([...firstScored, ...secondScored]);
   assert.equal(summary.length, 2);
   assert.notEqual(summary[0].sourceName, summary[1].sourceName);
+  assert.notEqual(summary[0].datasetFingerprint, summary[1].datasetFingerprint);
 });
 
 test("rejects a tampered scored record with invalid scoring metrics", () => {
