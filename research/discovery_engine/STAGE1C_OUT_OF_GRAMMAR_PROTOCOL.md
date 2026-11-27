@@ -29,7 +29,7 @@ The harmonic-mixture target retains the previously explored two-frequency struct
 - The OOD intervals do not intersect the candidate or initial-observation domains. Frozen truth and OOD responses are available only to the evaluator after the active solver exits.
 - Candidate pool: 96 run-seeded AST candidates, all refitted initially and after each observation. Initial and subsequent fit rounds remain 8 and 3, respectively, matching the v0.4 Stage 1B closed-loop procedure.
 
-Legacy task IDs `1C` and `1C-step` remain unchanged. All new artifacts and reports use the four `OG-...` IDs. The active solver imports only `stage1c_config.py`, which contains opaque target IDs and protocol constants; target formulas and family descriptions live in `stage1c_registry.py`, imported only by the private oracle and frozen evaluator. The oracle runs in a separate subprocess, and the evaluator verifies every active observation against the registered target and deterministic seeded noise stream after the solver exits.
+Legacy task IDs `1C` and `1C-step` remain unchanged. All new artifacts and reports use the four `OG-...` IDs. The active solver imports only `stage1c_config.py`, which contains target IDs and the training/query settings needed to run. It does not contain target formulae, family descriptions, frozen OOD interval coordinates, seed-expansion policy, tie thresholds or bootstrap settings. Those details live in `stage1c_registry.py`, imported only by the private oracle and frozen evaluator. The oracle runs in a separate subprocess, and the evaluator verifies every active observation against the registered target and deterministic seeded noise stream after the solver exits.
 
 ## 3. Noise tracks and fixed seed schedule
 
