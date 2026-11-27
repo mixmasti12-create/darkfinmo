@@ -283,7 +283,6 @@ assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("R
 assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
-const marketPanelSource = await readFile(new URL("./src/market-history-panel.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('querySelector<HTMLElement>("#page-markets")') && mainSource.includes("<MarketHistoryPanel />"), "Market Research React panel is mounted into the existing page route");
 assert.ok(marketPanelSource.includes('/api/v1/market/history-summary?symbol='), "Historical summary uses the DarkFinMo same-origin backend route");
 assert.ok(marketPanelSource.includes("delayed daily data") && marketPanelSource.includes("not a live quote"), "Historical summary is labelled as delayed daily research, not live");
