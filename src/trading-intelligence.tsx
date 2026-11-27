@@ -12,35 +12,24 @@ import {
   analyzeRegimePerformance,
   buildTradingCouncil,
   runWalkForwardEvaluation,
-  calculatePaperPortfolio,
   calculatePositionSize,
-  checkPriceAlert,
   evaluateEntry,
   planExitLevels,
   parseOhlcvCsv,
   scanMarket,
   getInstrumentKey,
   simulateBacktest,
-  simulatePaperFill,
   validateTradeRisk,
   type BacktestResult,
   type EntryEvaluation,
   type ImportedTradingData,
   type MonteCarloResult,
-  type PaperOrder,
   type PositionSizeResult,
   type RiskCheck,
 } from "./trading-engine.js";
 import {
-  createTradingAccount,
-  listTradingAccounts,
-  listTradingOrders,
-  saveTradingAlert,
   saveTradingEvidence,
-  saveTradingOrder,
   saveTradingRun,
-  type TradingAccountRecord,
-  type TradingOrderRecord,
 } from "./trading-store";
 import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from "./workspace-store";
 import { buildMultiHorizonDecision } from "./multi-horizon-decision.js";
@@ -73,20 +62,7 @@ type DatasetAdjustmentTreatment =
   | "not_applicable";
 type TradingTab = "scanner" | "strategy" | "planner" | "learning" | "research" | "decision" | "library" | "council";
 type SavedDecisionReport = WorkspaceRecord<ReturnType<typeof buildMultiHorizonDecision>>;
-type LocalAlert = {
-  id: string;
-  symbol: string;
-  exchange: string | null;
-  condition: "above" | "below";
-  targetPrice: number;
-  triggeredAt: string | null;
-  createdAt: string;
-};
-type LocalPaperState = { initialCash?: number; orders?: PaperOrder[]; alerts?: LocalAlert[] };
-
-const STORAGE_KEY = "darkfinmo-trading-intelligence-v1";
 const SHADOW_FORECAST_STORAGE_KEY = "darkfinmo-shadow-forecast-ledger-v1";
-const DEFAULT_CAPITAL = 100_000;
 
 function loadShadowForecastLedger(): ShadowForecastRecord[] {
   try {
@@ -98,33 +74,23 @@ function loadShadowForecastLedger(): ShadowForecastRecord[] {
   }
 }
 
-function loadLocalState(): LocalPaperState {
-  if (typeof window === "undefined") return {};
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as LocalPaperState;
-    return {
-      initialCash: Number.isFinite(Number(parsed.initialCash)) && Number(parsed.initialCash) > 0
-        ? Number(parsed.initialCash) : DEFAULT_CAPITAL,
-      orders: Array.isArray(parsed.orders) ? parsed.orders.filter((item) => item && item.state === "simulated_filled") : [],
-      alerts: Array.isArray(parsed.alerts) ? parsed.alerts.map((alert) => ({
-        ...alert,
-        exchange: typeof alert.exchange === "string" ? alert.exchange.trim().toUpperCase() || null : null,
-      })) : [],
-    };
-  } catch {
-    return {};
-  }
-}
-
-function money(value: number, currency = "INR") {
+function money(value: number, currency: string | null) {
   if (!Number.isFinite(value)) return "—";
+  if (!currency) return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(value);
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency,
     maximumFractionDigits: 2,
   }).format(value);
+}
+
+function currencyForInstrument(symbol: string, exchange: string | null): string | null {
+  const venue = (exchange ?? "").trim().toUpperCase();
+  if (["NSE", "BSE", "NSE FO", "BSE FO"].includes(venue) || /(?:\.NS|\.BO)$/.test(symbol.toUpperCase())) return "INR";
+  if (["NASDAQ", "NYSE", "NYSE ARCA", "NYSEARCA", "NYSE AMERICAN", "AMEX"].includes(venue)) return "USD";
+  if (/(?:^|[-/])(?:USD|USDT|USDC)$/.test(symbol.toUpperCase())) return "USD";
+  if (/(?:^|[-/])INR$/.test(symbol.toUpperCase())) return "INR";
+  return null;
 }
 
 function number(value: number, digits = 2) {
@@ -151,26 +117,6 @@ function downloadJson(fileName: string, payload: unknown) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function fromCloudOrder(row: TradingOrderRecord): PaperOrder {
-  return {
-    id: row.client_order_id,
-    symbol: row.symbol,
-    exchange: row.exchange,
-    side: row.side,
-    quantity: Number(row.quantity),
-    referencePrice: Number(row.reference_price),
-    fillPrice: Number(row.fill_price),
-    fees: Number(row.fees),
-    notional: Number(row.quantity) * Number(row.fill_price),
-    slippageBps: Number(row.slippage_bps),
-    feeBps: 10,
-    state: "simulated_filled",
-    simulated: true,
-    filledAt: row.filled_at,
-  };
-}
-
-
 function Metric({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
     <article className="ti-metric">
@@ -195,7 +141,6 @@ function isDecisionResearchReport(value: unknown): value is ReturnType<typeof bu
 }
 
 export function TradingIntelligence() {
-  const localInitial = loadLocalState();
   const [tab, setTab] = useState<TradingTab>("scanner");
   const [data, setData] = useState<ImportedTradingData | null>(null);
   const [activeInstrumentKey, setActiveInstrumentKey] = useState("");
@@ -244,19 +189,7 @@ export function TradingIntelligence() {
   const [quantityStep, setQuantityStep] = useState("1");
   const [tradesToday, setTradesToday] = useState("0");
   const [maxTradesPerDay, setMaxTradesPerDay] = useState("5");
-  const [quantity, setQuantity] = useState("1");
-
-  const [currency, setCurrency] = useState("INR");
-  const [localInitialCash, setLocalInitialCash] = useState(localInitial.initialCash ?? DEFAULT_CAPITAL);
-  const [localOrders, setLocalOrders] = useState<PaperOrder[]>(localInitial.orders ?? []);
-  const [cloudAccount, setCloudAccount] = useState<TradingAccountRecord | null>(null);
-  const [cloudOrders, setCloudOrders] = useState<PaperOrder[]>([]);
-  const [paperSide, setPaperSide] = useState<"buy" | "sell">("buy");
-  const [paperBusy, setPaperBusy] = useState(false);
-  const [paperStatus, setPaperStatus] = useState("Browser-local simulated account. Private cloud paper storage requires database migrations 0004 and 0005 in order; migration 0005 is not applied to this deployment.");
-  const [localAlerts, setLocalAlerts] = useState<LocalAlert[]>(localInitial.alerts ?? []);
-  const [alertCondition, setAlertCondition] = useState<"above" | "below">("above");
-  const [alertPrice, setAlertPrice] = useState("");
+  const currency = currencyForInstrument(activeInstrument?.symbol ?? "", activeInstrument?.exchange ?? null);
 
   const [researchTitle, setResearchTitle] = useState("");
   const [researchUrl, setResearchUrl] = useState("");
@@ -287,25 +220,6 @@ export function TradingIntelligence() {
   );
   const lastBar = selectedBars.length ? selectedBars[selectedBars.length - 1] : null;
   const scanResult = useMemo(() => data ? scanMarket(data.bars) : null, [data]);
-  const markPrices = useMemo(() => {
-    const result: Record<string, number> = {};
-    if (data) {
-      for (const instrument of data.instruments) {
-        const rows = data.bars.filter((bar) =>
-          getInstrumentKey(bar.symbol, bar.exchange) === instrument.key
-        );
-        const latest = rows[rows.length - 1];
-        if (latest) result[instrument.key] = latest.close;
-      }
-    }
-    return result;
-  }, [data]);
-  const paperOrders = cloudAccount ? cloudOrders : localOrders;
-  const initialCash = cloudAccount ? Number(cloudAccount.initial_cash) : localInitialCash;
-  const paperPortfolio = useMemo(
-    () => calculatePaperPortfolio(initialCash, paperOrders, markPrices),
-    [initialCash, paperOrders, markPrices],
-  );
   const forecastScorecards = useMemo(() => summarizeShadowForecasts(shadowForecasts), [shadowForecasts]);
   const pendingShadowForecastCount = shadowForecasts.filter((record) => record.status === "pending").length;
   const scoredShadowForecastCount = shadowForecasts.filter((record) => record.status === "scored").length;
@@ -366,18 +280,6 @@ export function TradingIntelligence() {
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        initialCash: localInitialCash,
-        orders: localOrders,
-        alerts: localAlerts,
-      }));
-    } catch {
-      setPaperStatus("Browser-local storage is unavailable. This paper session will remain in memory until the page is closed.");
-    }
-  }, [localInitialCash, localOrders, localAlerts]);
-
-  useEffect(() => {
-    try {
       window.localStorage.setItem(SHADOW_FORECAST_STORAGE_KEY, JSON.stringify(shadowForecasts));
     } catch {
       setShadowForecastStatus("Browser storage is unavailable. Forecast tracking remains in memory until this page closes.");
@@ -391,30 +293,11 @@ export function TradingIntelligence() {
     const riskDistance = Math.max(lastBar.close * 0.01, lastBar.high - lastBar.low);
     setStop(String(Math.max(0.01, lastBar.close - riskDistance)));
     setTarget(String(lastBar.close + riskDistance * 2));
-    setQuantity("1");
     setBacktest(null);
     setSimulation(null);
     setWalkForward(null);
     setRegimeAnalysis(null);
   }, [activeInstrumentKey, data?.importedAt]);
-
-  useEffect(() => {
-    if (!data || !localAlerts.length) return;
-    const next = localAlerts.map((alert) => {
-      if (alert.triggeredAt) return alert;
-      const latest = data.bars.filter((bar) =>
-        bar.symbol === alert.symbol && (bar.exchange ?? null) === alert.exchange
-      ).slice(-1)[0];
-      return latest && checkPriceAlert(alert, latest.close)
-        ? { ...alert, triggeredAt: new Date().toISOString() }
-        : alert;
-    });
-    if (next.some((item, index) => item.triggeredAt !== localAlerts[index]?.triggeredAt)) {
-      setLocalAlerts(next);
-      const newlyTriggered = next.filter((item, index) => item.triggeredAt && !localAlerts[index]?.triggeredAt);
-      if (newlyTriggered.length) setMessage(newlyTriggered.length + " paper alert(s) triggered against the last imported candle. No order was placed.");
-    }
-  }, [data, localAlerts]);
 
   function chooseTab(next: TradingTab) {
     setTab(next);
@@ -598,166 +481,6 @@ export function TradingIntelligence() {
     }
   }
 
-  function applyCalculatedQuantity() {
-    if (!sizeResult || sizeResult.quantity <= 0) return;
-    setQuantity(String(sizeResult.quantity));
-    setMessage("Quantity updated from the selected risk budget and declared capital.");
-  }
-
-  async function connectCloudAccount() {
-    if (paperBusy) return;
-    setPaperBusy(true);
-    setPaperStatus("Checking private account storage…");
-    try {
-      const accounts = await listTradingAccounts();
-      if (accounts.length) {
-        const account = accounts[0];
-        const rows = await listTradingOrders(account.id);
-        setCloudAccount(account);
-        setCloudOrders(rows.map(fromCloudOrder));
-        setCurrency(account.currency);
-        setPaperStatus("Loaded private paper account: " + account.account_name + ". All orders remain simulated.");
-      } else {
-        setPaperStatus("No private paper account exists yet. Create one below.");
-      }
-    } catch (caught) {
-      setPaperStatus(caught instanceof Error ? caught.message : "Private account storage could not be loaded.");
-    } finally {
-      setPaperBusy(false);
-    }
-  }
-
-  async function createCloudPaperAccount() {
-    if (paperBusy) return;
-    setPaperBusy(true);
-    try {
-      const account = await createTradingAccount({
-        accountName: "DarkFinMo Paper Portfolio",
-        currency,
-        initialCash: localInitialCash,
-      });
-      setCloudAccount(account);
-      setCloudOrders([]);
-      setPaperStatus("Private paper account created. It belongs to the signed-in account and cannot place real orders.");
-    } catch (caught) {
-      setPaperStatus(caught instanceof Error ? caught.message : "The private paper account could not be created.");
-    } finally {
-      setPaperBusy(false);
-    }
-  }
-
-  function switchToLocalPaperAccount() {
-    setCloudAccount(null);
-    setCloudOrders([]);
-    setPaperStatus("Using this browser's local paper account. Its history is not synced to your private cloud account.");
-  }
-
-  async function submitPaperOrder() {
-    if (!lastBar || paperBusy) return;
-    const orderQuantity = Number(quantity);
-    const referencePrice = lastBar.close;
-    if (!(orderQuantity > 0)) {
-      setError("Enter a positive simulated order quantity.");
-      return;
-    }
-    let exactOrderRisk: RiskCheck | null = null;
-    let exactOrderSize: PositionSizeResult | null = null;
-    if (paperSide === "buy") {
-      try {
-        exactOrderSize = calculatePositionSize({
-          capital: Number(startingCapital),
-          availableCash: capital,
-          entry: referencePrice,
-          stop: Number(stop),
-          maxLoss: Number(maxLoss),
-          maxPositionPct: Number(maxPositionPct),
-          feeBps: Number(feeBps),
-          slippageBps: Number(slippageBps),
-          quantityStep: Number(quantityStep),
-          lotSize: Number(quantityStep),
-        });
-        exactOrderRisk = validateTradeRisk({
-          entry: referencePrice,
-          stop: Number(stop),
-          target: Number(target),
-          minimumRewardRisk: 1,
-          dailyLoss: Number(dailyLossSoFar),
-          maxDailyLoss: Number(maxDailyLoss),
-          proposedRisk: exactOrderSize.estimatedMaximumLoss,
-          tradesToday: Number(tradesToday),
-          maxTradesPerDay: Number(maxTradesPerDay),
-          isPaper: true,
-          dataAgeMs: Date.now() - lastBar.time,
-        });
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : "The current-price sizing check failed.");
-        return;
-      }
-    }
-    if (paperSide === "buy" && (!exactOrderRisk?.passed || !exactOrderSize || orderQuantity > exactOrderSize.quantity + 1e-8)) {
-      setError("The buy order is blocked by checks on the actual imported reference close or exceeds its recalculated maximum quantity.");
-      return;
-    }
-    const existing = paperPortfolio.positions.find((position) =>
-      position.symbol === activeSymbol && position.exchange === activeExchange
-    );
-    if (paperSide === "sell" && (!existing || orderQuantity > existing.quantity + 1e-8)) {
-      setError("A simulated sell can only close an existing paper position. Short selling is disabled.");
-      return;
-    }
-    const fill = simulatePaperFill({
-      side: paperSide,
-      quantity: orderQuantity,
-      referencePrice,
-      feeBps: Number(feeBps),
-      slippageBps: Number(slippageBps),
-    });
-    if (paperSide === "buy" && fill.notional + fill.fees > paperPortfolio.cash + 0.005) {
-      setError("The simulated order exceeds available paper cash.");
-      return;
-    }
-    const orderId = globalThis.crypto?.randomUUID?.();
-    if (cloudAccount && !orderId) {
-      setError("Secure idempotency identifiers are unavailable in this browser. Private order save was not attempted.");
-      return;
-    }
-    const newOrder: PaperOrder = {
-      ...fill,
-      id: orderId ?? ("local-" + Date.now() + "-" + Math.floor(Math.random() * 1_000_000)),
-      symbol: activeSymbol,
-      exchange: lastBar.exchange,
-    };
-    setError("");
-    if (cloudAccount) {
-      setPaperBusy(true);
-      try {
-        const stored = await saveTradingOrder({
-          accountId: cloudAccount.id,
-          clientOrderId: newOrder.id as string,
-          symbol: activeSymbol,
-          exchange: lastBar.exchange,
-          side: paperSide,
-          quantity: fill.quantity,
-          referencePrice: fill.referencePrice,
-          fillPrice: fill.fillPrice,
-          fees: fill.fees,
-          slippageBps: fill.slippageBps,
-          sourceTimestamp: lastBar.timestamp,
-          filledAt: fill.filledAt,
-        });
-        setCloudOrders((current) => [...current, fromCloudOrder(stored)]);
-        setPaperStatus("Simulated order saved to your private account. It did not reach a broker or exchange.");
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : "The simulated order was not saved.");
-      } finally {
-        setPaperBusy(false);
-      }
-    } else {
-      setLocalOrders((current) => [...current, newOrder]);
-      setPaperStatus("Simulated order filled in this browser-local paper account. No live order was sent.");
-    }
-  }
-
   async function saveBacktestToAccount() {
     if (!backtest || !data) return;
     setBusy(true);
@@ -815,41 +538,6 @@ export function TradingIntelligence() {
       setError(caught instanceof Error ? caught.message : "The strategy run could not be saved.");
     } finally {
       setBusy(false);
-    }
-  }
-
-  function createLocalAlert() {
-    const price = Number(alertPrice);
-    if (!activeSymbol || !(price > 0)) {
-      setError("Select an imported instrument and enter a positive alert price.");
-      return;
-    }
-    const alert: LocalAlert = {
-      id: globalThis.crypto?.randomUUID?.() ?? ("alert-" + Date.now()),
-      symbol: activeSymbol,
-      exchange: activeExchange,
-      condition: alertCondition,
-      targetPrice: price,
-      triggeredAt: lastBar && checkPriceAlert({ condition: alertCondition, targetPrice: price }, lastBar.close)
-        ? new Date().toISOString() : null,
-      createdAt: new Date().toISOString(),
-    };
-    setLocalAlerts((current) => [alert, ...current]);
-    setAlertPrice("");
-    setError("");
-    setMessage("Price alert saved locally. It checks imported reference candles only; it does not monitor a live feed in the background.");
-  }
-
-  async function saveAlertToCloud(alert: LocalAlert) {
-    if (alert.exchange) {
-      setError("Private alert storage currently saves ticker only and has no exchange field. This venue-specific alert remains browser-local to prevent it being saved against an ambiguous listing.");
-      return;
-    }
-    try {
-      await saveTradingAlert({ symbol: alert.symbol, condition: alert.condition, targetPrice: alert.targetPrice });
-      setMessage("Alert saved to your private account. Background delivery is not configured in this release.");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "The private alert could not be saved.");
     }
   }
 
@@ -1611,7 +1299,7 @@ export function TradingIntelligence() {
               <div><span>Estimated maximum loss</span><strong>{money(sizeResult.estimatedMaximumLoss, currency)}</strong></div>
               <div><span>Estimated notional</span><strong>{money(sizeResult.estimatedNotional, currency)}</strong></div>
               <div><span>Binding constraint</span><strong>{sizeResult.bindingConstraint}</strong></div>
-              <button className="btn" type="button" onClick={applyCalculatedQuantity} disabled={sizeResult.quantity <= 0}>Use calculated quantity</button>
+              <small className="ti-helper">Quantity is a planning estimate, not an order instruction. Verify contract size, liquidity, taxes and execution assumptions independently.</small>
             </div>
           ) : <div className="ti-empty">Enter an entry above a valid stop to calculate position size.</div>}
           <div className="ti-risk-checks">
