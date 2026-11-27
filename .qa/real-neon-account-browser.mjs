@@ -143,7 +143,7 @@ async function createAccount(page, user) {
 
 async function ensurePortfolio(page) {
   if (!(await page.locator("#page-portfolio").isVisible().catch(() => false))) {
-    await page.getByRole("button", { name: "Portfolio Studio", exact: true }).click();
+    await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   }
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.locator(".account-watchlist").waitFor({ state: "visible" });
