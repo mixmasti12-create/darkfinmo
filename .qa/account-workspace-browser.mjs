@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright";
 
 const appUrl = process.env.DARKFINMO_AUTH_E2E_URL || "http://127.0.0.1:4174";
@@ -10,6 +11,13 @@ const dataApiPath = "/mock-rest/v1";
 const users = new Map();
 const profiles = new Map();
 const watchlists = new Map();
+const privateExportRows = new Map();
+const privateExportTables = new Set([
+  "forecast_outcomes", "forecast_snapshots", "paper_accounts", "paper_orders",
+  "research_evidence", "trading_alerts", "trading_paper_accounts",
+  "trading_paper_orders", "trading_research_evidence", "trading_strategy_runs",
+  "workspace_records",
+]);
 let currentUser = null;
 let nextUserNumber = 1;
 
@@ -287,6 +295,29 @@ async function handleDataApi(route) {
     return;
   }
 
+  if (privateExportTables.has(table) && method === "GET") {
+    const key = currentUser.id + ":" + table;
+    if (!privateExportRows.has(key)) {
+      privateExportRows.set(key, [{
+        id: randomUUID(),
+        user_id: currentUser.id,
+        table_name: table,
+        owner_marker: currentUser.id,
+      }]);
+    }
+    const rows = privateExportRows.get(key) || [];
+    const rangeHeader = request.headers().range || "";
+    const rangeMatch = rangeHeader.match(/(\\d+)-(\\d+)/);
+    const start = rangeMatch ? Number(rangeMatch[1]) : 0;
+    const end = rangeMatch ? Number(rangeMatch[2]) : Math.max(0, rows.length - 1);
+    const selected = rows.slice(start, end + 1);
+    const contentRange = rows.length
+      ? start + "-" + (start + selected.length - 1) + "/" + rows.length
+      : "*/0";
+    await jsonReply(route, rangeMatch ? 206 : 200, selected, { "content-range": contentRange });
+    return;
+  }
+
   unexpectedDataRequests.push(method + " " + table);
   await jsonReply(route, 404, { message: "Unexpected mock Data API table", code: "NOT_FOUND" });
 }
@@ -381,6 +412,25 @@ try {
   await page.getByText("NIFTY 50 added to your account watchlist.", { exact: true }).waitFor();
   await page.getByLabel("Private account watchlist").getByText("NIFTY 50", { exact: true }).waitFor();
 
+  // The account export must read every owner-scoped public table with A's JWT and never expose internal owner IDs.
+  const [accountADownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download private account data", exact: true }).click(),
+  ]);
+  assert.match(accountADownload.suggestedFilename(), /^darkfinmo-account-data-\\d{4}-\\d{2}-\\d{2}\\.json$/);
+  const accountAPath = await accountADownload.path();
+  assert.ok(accountAPath, "Account A export must produce a downloadable file.");
+  const accountAArchive = JSON.parse(await readFile(accountAPath, "utf8"));
+  assert.equal(accountAArchive.format, "darkfinmo-account-data-export");
+  assert.equal(accountAArchive.formatVersion, 1);
+  assert.equal(Object.keys(accountAArchive.data).length, 13);
+  assert.equal(accountAArchive.recordCounts.workspace_records, 1);
+  assert.equal(accountAArchive.recordCounts.trading_paper_orders, 1);
+  assert.equal(accountAArchive.data.trading_paper_orders[0].owner_marker, "test-user-1");
+  assert.equal(accountAArchive.data.trading_paper_orders[0].user_id, undefined);
+  assert.match(accountAArchive.restoreNotice, /cannot be imported back/i);
+  await page.getByText(/Account data export prepared:/).waitFor();
+
   // Sign-out must clear the client view and invalidate the mock session.
   await page.locator("#accountPopover").getByRole("button", { name: "Sign out", exact: true }).click();
   await page.getByText("Signed out. Sign in again to load your account watchlist.", { exact: true }).waitFor();
@@ -438,6 +488,17 @@ try {
   await page.locator("#accountForm button[type=submit]").click();
   await page.getByText("Account created and private profile saved.", { exact: true }).waitFor({ timeout: 10000 });
   await page.getByText("Private profile: Researcher Two", { exact: true }).waitFor();
+
+  const [accountBDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Download private account data", exact: true }).click(),
+  ]);
+  const accountBPath = await accountBDownload.path();
+  assert.ok(accountBPath, "Account B export must produce a downloadable file.");
+  const accountBArchive = JSON.parse(await readFile(accountBPath, "utf8"));
+  assert.equal(accountBArchive.data.trading_paper_orders[0].owner_marker, "test-user-2");
+  assert.notEqual(accountBArchive.data.trading_paper_orders[0].owner_marker, accountAArchive.data.trading_paper_orders[0].owner_marker, "Account B export must not contain account A's records.");
+
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
   await page.getByText("Your account watchlist is empty.", { exact: true }).waitFor();
   assert.equal((watchlists.get("test-user-1") || []).length, 1, "account A should retain its own watchlist item");
@@ -461,7 +522,7 @@ try {
   assert.deepEqual(tokenProblems, [], "every private Data API request must carry the active account's mock JWT");
   assert.deepEqual(pageErrors, [], "the browser should not report uncaught page errors");
 
-  console.log("Mocked account browser flow passed: sign-up, invalid password, sign-in, reload, sign-out, profile, watchlist CRUD and two-account isolation.");
+  console.log("Mocked account browser flow passed: sign-up, invalid password, sign-in, reload, sign-out, profile, watchlist CRUD, two-account isolation and private data exports.");
   console.log("No real Neon endpoint, database, identity or credential was used.");
   await context.close();
 } finally {
