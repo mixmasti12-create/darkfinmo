@@ -216,7 +216,13 @@ def run_one(case: dict, output_dir: Path, timeout_seconds: int = 120) -> dict:
         row["global_polynomial_mse"] = report["baselines"]["degree3_polynomial_ridge"]["mse"]
     elif task == "1B":
         row["best_ood_mse"] = (report.get("best_discovery_hypothesis") or {}).get("mse")
+        comparison = report["post_refit_predictive_comparison"]
+        row["active_ood_mse"] = comparison["active"]["selected_model"]["mse"]
+        row["matched_random_ood_mse"] = comparison["matched_random"]["selected_model"]["mse"]
+        row["active_minus_random_ood_mse_improvement"] = comparison["active_minus_random_ood_mse_improvement"]
+        row["active_beats_random"] = comparison["active_beats_random"]
         row["active_random_disagreement_ratio"] = report["query_selection_ablation"]["active_to_random_disagreement_ratio"]
+        row["refits_after_initial_design"] = comparison["active"]["refit_count_after_initial_design"]
         row["committee_archive"] = artifact_report.get("committee_archive")
     else:
         row["estimated_boundary"] = report["estimated_boundary"]
