@@ -245,12 +245,13 @@ def main() -> None:
     decision_path = output_dir / "stage1c_expansion_decision.json"
     expansion_cases: list[dict] = []
     if initial_complete:
+        expected_decision = _expansion_decision(initial_cases, verified, output_dir)
         if decision_path.exists():
             decision = json.loads(decision_path.read_text(encoding="utf-8"))
-            if decision.get("protocol_id") != PROTOCOL_ID:
-                parser.error("Expansion decision belongs to another protocol")
+            if decision != expected_decision:
+                parser.error("Saved expansion decision does not match the verified initial 30-seed results")
         else:
-            decision = _expansion_decision(initial_cases, verified, output_dir)
+            decision = expected_decision
             atomic_write_json(decision_path, decision)
         expansion_cases = decision["expansion_cases"]
 
@@ -275,18 +276,21 @@ def main() -> None:
         verified, integrity_failures = _verified_rows(records, output_dir)
 
     initial_complete = initial_keys.issubset(verified)
-    if initial_complete and not decision_path.exists():
-        decision = _expansion_decision(initial_cases, verified, output_dir)
-        atomic_write_json(decision_path, decision)
+    if initial_complete:
+        expected_decision = _expansion_decision(initial_cases, verified, output_dir)
+        if decision_path.exists():
+            decision = json.loads(decision_path.read_text(encoding="utf-8"))
+            if decision != expected_decision:
+                raise RuntimeError("Saved expansion decision does not match the verified initial 30-seed results")
+        else:
+            decision = expected_decision
+            atomic_write_json(decision_path, decision)
         expansion_cases = decision["expansion_cases"]
-        all_cases = initial_cases + expansion_cases
-    elif decision_path.exists():
-        decision = json.loads(decision_path.read_text(encoding="utf-8"))
-        expansion_cases = decision["expansion_cases"]
-        all_cases = initial_cases + expansion_cases
     else:
         decision = None
+        expansion_cases = []
 
+    all_cases = initial_cases + expansion_cases
     verified, integrity_failures = _verified_rows(records, output_dir)
     remaining = [case for case in all_cases if case_key(case) not in verified]
     summary = {
