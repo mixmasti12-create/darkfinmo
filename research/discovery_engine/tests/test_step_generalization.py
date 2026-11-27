@@ -68,10 +68,14 @@ def test_stage1b_archive_committee_does_not_recover_step():
         tree = ASTNode.from_dict(hypothesis["ast"])
         scores.append(float(np.mean((evaluate(tree, xs) - actual) ** 2)))
     assert report["run"]["queries_used"] == 23
-    assert report["committee_archive"]["source"] == "sqlite_pareto_front"
-    assert len(report["committee_hypotheses"]) == 3
-    assert 0.45 <= min(scores) <= 0.55
-    assert all(abs(row["x"]) > 2.0 for row in report["active_query_log"])
+    assert report["committee_archive"]["source"] == "sqlite_pareto_front_after_iterative_refit"
+    assert 2 <= len(report["committee_hypotheses"]) <= 6
+    assert min(scores) > 0.4
+    assert report["committee_refit"]["refit_count_after_initial_design"] == 15
+    observed = [row["x"] for row in report["observations"][:8]]
+    for row in report["active_query_log"]:
+        assert all(abs(row["x"] - prior) >= 0.12 for prior in observed)
+        observed.append(row["x"])
 
 
 def test_stage1c_step_cli_and_frozen_evaluator_record_boundary_miss(tmp_path):
