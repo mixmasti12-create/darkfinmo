@@ -1,0 +1,42 @@
+name: DarkFinMo production release verification
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/probe-production-release.mjs"
+      - ".github/workflows/probe-production-release.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-production-release-probe
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify production homepage, assets, data gates and Neon configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Syntax-check production probe
+        run: node --check scripts/probe-production-release.mjs
+
+      - name: Verify hosted production release
+        run: node scripts/probe-production-release.mjs
+        env:
+          DARKFINMO_PRODUCTION_URL: https://darkfinmo-production.onrender.com
+          DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
+          DARKFINMO_EXPECTED_RENDER_COMMIT: 3903baddb4a1af1337ea294b0395f13f6ad1f57b
