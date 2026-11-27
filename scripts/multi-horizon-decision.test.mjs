@@ -76,6 +76,22 @@ test("validation and training outcomes are horizon-spaced and class counts recon
     assert.equal(result.asOf, report.asOf);
     assert.equal(result.validationStrideBars, result.horizonBars);
     assert.equal(result.validationNonOverlapping, true);
+    assert.equal(result.holdoutStrideBars, result.horizonBars);
+    assert.equal(result.holdoutNonOverlapping, true);
+    assert.ok(result.validationEndIndex + result.horizonBars <= result.holdoutStartIndex);
+    assert.ok(result.holdoutTrainingMaxTargetIndex <= result.holdoutStartIndex);
+    assert.ok(result.holdoutStartIndex >= 70 + result.horizonBars);
+    assert.ok(result.holdoutEndIndex < bars.length);
+    assert.equal(sumCounts(result.holdoutClassCounts), result.holdoutPredictionCount);
+    assert.ok(result.holdoutPredictionCount <= result.holdoutOriginsConsidered);
+    assert.ok(result.holdoutTrainingClassCounts.up >= 0);
+    assert.ok(result.holdoutTrainingClassCounts.down >= 0);
+    assert.ok(result.holdoutTrainingClassCounts.hold >= 0);
+    assert.ok(["candidate_beats_benchmarks", "not_better_than_benchmarks",
+      "insufficient_holdout_training_history", "insufficient_holdout_validation",
+      "insufficient_holdout_class_coverage"].includes(result.holdoutStatus));
+    assert.ok(["blocked_validation", "blocked_final_holdout",
+      "blocked_incomplete_trial_inventory", "eligible_research_candidate"].includes(result.decisionEligibilityStatus));
     assert.equal(result.minimumSettledOutcomesPerClass, MIN_SETTLED_OUTCOMES_PER_CLASS);
     assert.equal(sumCounts(result.validationClassCounts), result.validationPredictionCount);
     assert.ok(result.validationPredictionCount <= result.validationOriginsConsidered);
@@ -115,6 +131,9 @@ test("validation and training outcomes are horizon-spaced and class counts recon
   }
   assert.ok(report.limitations.some((item) => /not a production forecast/i.test(item)));
   assert.ok(report.limitations.some((item) => /non-overlapping/i.test(item)));
+  assert.ok(report.limitations.some((item) => /invalidates it as an untouched holdout/i.test(item)));
+  assert.equal(report.selectionBiasAudit.deflatedSharpeRatio, "not_computed");
+  assert.equal(report.selectionBiasAudit.probabilityOfBacktestOverfitting, "not_computed");
 });
 
 test("caller options cannot lower the 20-per-class and 60-total evidence floors", () => {
@@ -188,6 +207,99 @@ test("decision reports retain the canonical dataset hash without accepting verif
     horizons: [5],
     datasetManifest: { ...manifest, rows: bars },
   }), /raw market rows/i);
+});
+
+test("final holdout is a separate horizon-aligned window with a frozen pre-holdout training cutoff", () => {
+  const bars = makeBalancedBars(6000);
+  const report = buildMultiHorizonDecision(bars, {
+    horizons: [1, 5, 20],
+    minAnalogueSamples: 1,
+    minValidationPredictions: 1,
+    validationFraction: 0.65,
+    holdoutFraction: 0.2,
+    transactionCostBps: 5,
+    declaredTrialCount: 17,
+    trialInventoryComplete: true,
+  });
+  assert.equal(report.modelVersion, "regime-analogue-research-v4");
+  assert.equal(report.selectionBiasAudit.declaredTrialCount, 17);
+  assert.equal(report.selectionBiasAudit.trialInventoryComplete, true);
+  assert.equal(report.selectionBiasAudit.status, "self_declared_inventory");
+  assert.equal(report.selectionBiasAudit.deflatedSharpeRatio, "not_computed");
+  assert.equal(report.selectionBiasAudit.probabilityOfBacktestOverfitting, "not_computed");
+  for (const item of report.horizons) {
+    assert.equal(item.declaredTrialCount, 17);
+    assert.equal(item.trialInventoryComplete, true);
+    assert.equal(item.selectionBiasAuditStatus, "self_declared_inventory");
+    assert.equal(item.holdoutStrideBars, item.horizonBars);
+    assert.equal(item.holdoutNonOverlapping, true);
+    assert.equal((item.holdoutStartIndex - 70) % item.horizonBars, 0,
+      "holdout boundary must align to the horizon-spaced origin grid");
+    assert.ok(item.validationEndIndex + item.horizonBars <= item.holdoutStartIndex,
+      "the last validation outcome must finish no later than the first holdout origin");
+    assert.ok(item.holdoutTrainingMaxTargetIndex <= item.holdoutStartIndex,
+      "no training label may settle after the first holdout decision bar");
+    assert.equal(sumCounts(item.holdoutClassCounts), item.holdoutPredictionCount);
+    assert.ok(item.holdoutPredictionCount <= item.holdoutOriginsConsidered);
+    if (item.holdoutStatus === "candidate_beats_benchmarks") {
+      assert.ok(item.holdoutClassCounts.up >= 20);
+      assert.ok(item.holdoutClassCounts.down >= 20);
+      assert.ok(item.holdoutClassCounts.hold >= 20);
+      assert.ok(item.holdoutTrainingClassCounts.up >= 20);
+      assert.ok(item.holdoutTrainingClassCounts.down >= 20);
+      assert.ok(item.holdoutTrainingClassCounts.hold >= 20);
+      assert.ok(item.holdoutPredictionCount >= 60);
+      assert.ok(item.holdoutModelBrierScore < item.holdoutRollingPriorBrierScore);
+      assert.ok(item.holdoutModelBrierScore < item.holdoutUniformBrierScore);
+      assert.ok(item.holdoutModelLogLossScore < item.holdoutRollingPriorLogLossScore);
+      assert.ok(item.holdoutModelLogLossScore < item.holdoutUniformLogLossScore);
+    }
+    if (item.stance !== "ABSTAIN") {
+      assert.equal(item.decisionEligibilityStatus, "eligible_research_candidate");
+      assert.equal(item.validationStatus, "candidate_beats_benchmarks");
+      assert.equal(item.holdoutStatus, "candidate_beats_benchmarks");
+      assert.equal(item.trialInventoryComplete, true);
+    }
+  }
+});
+
+test("a missing or incomplete trial inventory can never produce a directional stance", () => {
+  const bars = makeBalancedBars(6000);
+  const report = buildMultiHorizonDecision(bars, {
+    horizons: [5],
+    minAnalogueSamples: 1,
+    minValidationPredictions: 1,
+    transactionCostBps: 5,
+  });
+  const item = report.horizons[0];
+  assert.equal(report.selectionBiasAudit.status, "missing_trial_count");
+  assert.equal(report.selectionBiasAudit.deflatedSharpeRatio, "not_computed");
+  assert.equal(item.selectionBiasAuditStatus, "missing_trial_count");
+  assert.equal(item.declaredTrialCount, null);
+  assert.equal(item.trialInventoryComplete, false);
+  assert.equal(item.stance, "ABSTAIN");
+  assert.notEqual(item.decisionEligibilityStatus, "eligible_research_candidate");
+  if (item.validationStatus === "candidate_beats_benchmarks" &&
+      item.holdoutStatus === "candidate_beats_benchmarks") {
+    assert.equal(item.decisionEligibilityStatus, "blocked_incomplete_trial_inventory");
+  }
+});
+
+test("holdout and trial-inventory controls reject invalid fractions and incomplete declarations", () => {
+  const bars = makeBars(1000);
+  assert.throws(() => buildMultiHorizonDecision(bars, { holdoutFraction: 0.05 }), /holdout fraction/i);
+  assert.throws(() => buildMultiHorizonDecision(bars, { holdoutFraction: 0.4 }), /holdout fraction/i);
+  assert.throws(() => buildMultiHorizonDecision(bars, {
+    validationFraction: 0.8, holdoutFraction: 0.25,
+  }), /validation fraction must end before/i);
+  assert.throws(() => buildMultiHorizonDecision(bars, { declaredTrialCount: 0 }), /trial count/i);
+  assert.throws(() => buildMultiHorizonDecision(bars, { declaredTrialCount: 1.2 }), /trial count/i);
+  assert.throws(() => buildMultiHorizonDecision(bars, {
+    trialInventoryComplete: true,
+  }), /requires a declared strategy trial count/i);
+  assert.throws(() => buildMultiHorizonDecision(bars, {
+    declaredTrialCount: 2, trialInventoryComplete: "yes",
+  }), /must be explicitly true or false/i);
 });
 
 test("invalid prices, timestamps and options are rejected", () => {

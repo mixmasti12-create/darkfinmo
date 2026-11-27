@@ -9,6 +9,23 @@ export type HorizonValidationStatus =
   | "insufficient_class_coverage"
   | "not_better_than_benchmarks"
   | "candidate_beats_benchmarks";
+export type HorizonHoldoutStatus =
+  | "insufficient_holdout_history"
+  | "insufficient_holdout_training_history"
+  | "insufficient_holdout_validation"
+  | "insufficient_holdout_class_coverage"
+  | "not_better_than_benchmarks"
+  | "candidate_beats_benchmarks";
+export type DecisionEligibilityStatus =
+  | "blocked_insufficient_history"
+  | "blocked_validation"
+  | "blocked_final_holdout"
+  | "blocked_incomplete_trial_inventory"
+  | "eligible_research_candidate";
+export type SelectionBiasAuditStatus =
+  | "missing_trial_count"
+  | "inventory_not_complete"
+  | "self_declared_inventory";
 
 export interface DecisionClassCounts {
   up: number;
@@ -37,7 +54,10 @@ export interface MultiHorizonDecisionOptions {
   minValidationPredictions?: number;
   transactionCostBps?: number;
   validationFraction?: number;
+  holdoutFraction?: number;
   directionThreshold?: number;
+  declaredTrialCount?: number | null;
+  trialInventoryComplete?: boolean;
   datasetManifest?: MarketDatasetManifest;
 }
 export interface MultiHorizonHorizonResult {
@@ -46,6 +66,8 @@ export interface MultiHorizonHorizonResult {
   currentRegime: string;
   stance: ResearchStance;
   validationStatus: HorizonValidationStatus;
+  holdoutStatus: HorizonHoldoutStatus;
+  decisionEligibilityStatus: DecisionEligibilityStatus;
   sampleCount: number;
   currentClassCounts: DecisionClassCounts;
   probabilityUpPct: number | null;
@@ -64,6 +86,8 @@ export interface MultiHorizonHorizonResult {
   minimumSettledOutcomesPerClass: number;
   validationClassCounts: DecisionClassCounts;
   trainingClassCounts: DecisionClassCounts;
+  validationStartIndex: number | null;
+  validationEndIndex: number | null;
   validationStart: string | null;
   validationEnd: string | null;
   modelBrierScore: number | null;
@@ -76,13 +100,51 @@ export interface MultiHorizonHorizonResult {
   brierImprovementPct: number | null;
   logLossImprovementPct: number | null;
   classCalibrationDiagnostics: ClassCalibrationDiagnostic[];
+  holdoutFraction: number;
+  holdoutStartIndex: number | null;
+  holdoutEndIndex: number | null;
+  holdoutStart: string | null;
+  holdoutEnd: string | null;
+  holdoutStrideBars: number;
+  holdoutNonOverlapping: true;
+  holdoutTrainingMaxTargetIndex: number | null;
+  holdoutTrainingClassCounts: DecisionClassCounts;
+  holdoutPredictionCount: number;
+  holdoutOriginsConsidered: number;
+  holdoutClassCounts: DecisionClassCounts;
+  holdoutModelBrierScore: number | null;
+  holdoutRollingPriorBrierScore: number | null;
+  holdoutUniformBrierScore: number | null;
+  holdoutModelLogLossScore: number | null;
+  holdoutRollingPriorLogLossScore: number | null;
+  holdoutUniformLogLossScore: number | null;
+  holdoutBrierImprovementPct: number | null;
+  holdoutLogLossImprovementPct: number | null;
+  holdoutClassCalibrationDiagnostics: ClassCalibrationDiagnostic[];
+  declaredTrialCount: number | null;
+  trialInventoryComplete: boolean;
+  selectionBiasAuditStatus: SelectionBiasAuditStatus;
+}
+export interface SelectionBiasAudit {
+  declaredTrialCount: number | null;
+  trialInventoryComplete: boolean;
+  status: SelectionBiasAuditStatus;
+  deflatedSharpeRatio: "not_computed";
+  probabilityOfBacktestOverfitting: "not_computed";
 }
 export interface MultiHorizonDecisionReport {
   engine: string;
   modelVersion: string;
-  status: "insufficient_history" | "insufficient_evidence" | "no_benchmark_edge" | "research_candidate_has_benchmark_edge";
+  status:
+    | "insufficient_history"
+    | "insufficient_evidence"
+    | "no_benchmark_edge"
+    | "blocked_final_holdout"
+    | "blocked_incomplete_trial_inventory"
+    | "eligible_research_candidate";
   sourceStatus: string;
   datasetManifest: MarketDatasetManifest | null;
+  selectionBiasAudit: SelectionBiasAudit;
   asOf: string | null;
   generatedAt: string;
   horizons: MultiHorizonHorizonResult[];

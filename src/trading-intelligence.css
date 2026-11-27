@@ -844,3 +844,27 @@
 @media(max-width:600px) {
   .ti-source-declaration-grid { grid-template-columns: 1fr; }
 }
+
+
+.ti-holdout-audit {
+  max-width: 820px;
+}
+.ti-form-grid .ti-trial-inventory-check {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: flex-start;
+  gap: 9px;
+  color: var(--text);
+  line-height: 1.45;
+}
+.ti-trial-inventory-check input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+}
+@media (max-width: 620px) {
+  .ti-holdout-audit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

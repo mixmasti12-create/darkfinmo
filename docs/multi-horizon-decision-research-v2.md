@@ -79,6 +79,8 @@ NSE's published EOD/historical subscription information and its 2026 domestic pr
 - [BSE market-data products](https://www.bseindia.com/marketdata-products).
 - [SEBI circular on securities market-data access and usage terms](https://www.sebi.gov.in/legal/circulars/feb-2022/approach-to-securities-market-data-access-and-terms-of-usage-of-data-provided-by-data-sources-in-indian-securities-market_56420.html).
 
-## Remaining Phase 5 work
+## Subsequent Phase 5 work
 
-This v2 work is only the validation/scoring slice. It does not complete Phase 5. Still required are a final untouched holdout, robust parameter-selection accounting and multiple-testing disclosure, event-driven portfolio backtesting, realistic cost/market-impact models, separate return-sequence bootstrap and intraday price-path simulations, and explicit gap/halts/liquidity stress scenarios.
+The frozen final-holdout and user-declared selection-audit slice is described in [multi-horizon decision research v4](multi-horizon-decision-research-v4.md). It adds a separate horizon-aligned final holdout and requires a disclosed, user-declared count of all strategy/parameter trials. That declaration is not an independent audit and is not a DSR/PBO correction.
+
+Phase 5 remains incomplete. Still required are an auditable trial-return matrix, defensible DSR/PBO calculation with documented assumptions, event-driven portfolio backtesting, realistic cost/market-impact models, independent return-sequence bootstrap, intraday price-path simulation and explicit gap/halts/liquidity stress scenarios.
