@@ -100,14 +100,15 @@ The underlying Trading Intelligence v1 analysis engine was merged through [PR #3
 - Keep each forecast immutable and tied to its model version, source declaration, corporate-action treatment, timestamp, reference close and horizon.
 - Reconcile only after the exact future horizon has elapsed and a later import matches the same source, interval, adjustment treatment and original reference close.
 - Score settled probabilities with multiclass Brier score and log loss; compare with a uniform baseline and keep scorecards separate by model, instrument and horizon.
-- Export the browser-local journal as JSON. The journal does not upload raw candle data or sync between devices.
+- Export the journal as JSON; explicit Sync private account writes forecasts and scored outcomes to a private Neon table using the signed-in account's RLS identity. Raw candle rows are not uploaded.
+- Anonymous and account-specific local journals use separate browser-local storage keys; cloud records remain separate from localStorage and are hidden on sign-out.
 
 ### Boundaries
 - Every imported price series remains user-supplied and unverified unless independently validated. No approved live equity/intraday provider is connected.
 - The first journal implementation is an evaluation mechanism, not an online training algorithm. It does not update model weights, promote models or prove future profitability.
 - The existing research engine may abstain or produce experimental probabilities. A shadow record is not a validated production forecast or investment recommendation.
-- The forecast journal is stored only in browser local storage; it is not the authenticated cloud forecast API or a restorable cloud backup.
-- The user-facing Paper Trading tab and simulated order ticket are removed in this feature branch. Existing paper-related source modules, database tables and records are retained for compatibility; no records are deleted and no database migration is run.
+- Migration 0006 defines an authenticated, owner-scoped forecast journal with immutable forecast payloads and a one-time pending-to-scored transition. The migration is committed but has not been applied to the production/default database; sync fails closed until installed on a validated environment.
+- The user-facing Paper Trading tab and simulated order ticket are removed in this feature branch. Existing paper-related modules, database tables and records are retained for compatibility; no records are deleted.
 - Historical strategy backtests and the Time Machine remain analytical simulations; they are not prospective model-learning evidence.
 - No broker adapter, live order API, margin, short selling or real exchange execution is introduced.
 - The existing UP/DOWN/HOLD evidence minimums and chronological validation gates remain unchanged.
