@@ -76,18 +76,18 @@ For each scored record, the journal calculates:
 
 Scorecards are grouped separately by model version, instrument, exchange, interval, source declaration, corporate-action treatment, dataset fingerprint and horizon. They must never pool different horizons or instruments into one headline score.
 
-The current first slice compares the model against a uniform three-class probability baseline. It can store the journal locally or, after migration 0006 is installed, in the signed-in user's private Neon account. A lower Brier/log-loss value is a descriptive diagnostic only. It is not proof of profitability, calibration in every regime, statistical significance, or permission to promote the model. A stronger rolling-prior baseline and reliability/calibration analysis remain planned.
+The current first slice compares the model against a uniform three-class probability baseline. It can store the journal locally or, after migration 0006 is installed and validated, in the signed-in user's private Neon account. A lower Brier/log-loss value is a descriptive diagnostic only. It is not proof of profitability, calibration in every regime, statistical significance, or permission to promote the model. A stronger rolling-prior baseline and reliability/calibration analysis remain planned.
 
 ### Storage and privacy
 
-- Unsynced forecasts are stored in browser-local storage and are exportable as JSON.
+- Unsynced forecasts are stored in account-partitioned browser-local storage and are exportable as JSON.
 - Migration 0006 adds an account-owned `forecast_learning_records` table. The Forecast Learning screen has an explicit **Sync private account** action using the existing Neon Auth session and Data API.
 - The table uses row-level security and the authenticated-user default for `user_id`; the client never supplies an owner ID.
 - The original forecast JSON is immutable. The database permits only a user's own pending row to transition once to scored, and the settlement trigger checks the supplied outcome source against the original forecast source.
 - Cloud records remain in cloud-only React state and are not written back into the shared browser-local journal. On sign-out they are removed from the visible in-memory state.
 - Unsynced local journal storage is partitioned by the signed-in account ID; anonymous device records use a separate key. Account-specific local records are hidden after sign-out and restored only when that account signs in again.
 - Cloud storage contains forecast probabilities, model/data identity and scored outcome metadata. Raw CSV candle arrays, credentials and browser files are not uploaded.
-- The migration is source-controlled but has **not** been applied to production or any default Neon branch. Until it is installed, the sync action fails closed and preserves local records.
+- The migration is source-controlled and is being validated only on the isolated `darkfinmo-active-preview-2026-11-26` branch. It has **not** been applied to production or any default Neon branch. Until validated and installed on a target environment, the sync action fails closed and preserves local records.
 
 ## 4. How this improves the AI
 
