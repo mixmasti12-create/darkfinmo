@@ -108,7 +108,7 @@ def evaluate_artifact(path: Path, task: str) -> dict:
     artifact = json.loads(path.read_text(encoding="utf-8"))
     if task == "1B":
         return evaluate_1b(artifact)
-    if task == "1C":
+    if task in {"1C", "1C-step"}:
         return evaluate_1c(artifact, task)
     xs = np.linspace(-5.0, -3.1, 40).tolist() + np.linspace(3.1, 5.0, 40).tolist()
     ys = np.asarray([truth(task, x) for x in xs], dtype=float)
@@ -157,7 +157,7 @@ def evaluate_artifact(path: Path, task: str) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("artifact", type=Path)
-    parser.add_argument("--task", choices=["1A", "1B", "1C"], default="1A")
+    parser.add_argument("--task", choices=["1A", "1B", "1C", "1C-step"], default="1A")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     result = evaluate_artifact(args.artifact, args.task)
