@@ -96,14 +96,39 @@ try {
     drawerBox.right < backdropBox.width - 8,
     "The mobile drawer must leave a tappable backdrop area beside it.",
   );
-  const backdropTapX = Math.min(
-    backdropBox.width - 4,
-    Math.ceil(drawerBox.right + 4),
-  );
-  assert.ok(backdropTapX > drawerBox.right, "Backdrop tap must land outside the open drawer.");
-  await backdrop.click({
-    position: { x: backdropTapX, y: Math.floor(backdropBox.height / 2) },
+  const geometry = await page.evaluate(() => {
+    const overlay = document.querySelector(".mobile-nav-backdrop");
+    const drawer = document.querySelector("#sidebar");
+    const overlayRect = overlay?.getBoundingClientRect();
+    const drawerRect = drawer?.getBoundingClientRect();
+    const x = window.innerWidth - 4;
+    const y = Math.floor(window.innerHeight / 2);
+    const hit = document.elementFromPoint(x, y);
+    return {
+      innerWidth: window.innerWidth,
+      clientWidth: document.documentElement.clientWidth,
+      overlay: overlayRect && { left: overlayRect.left, right: overlayRect.right, width: overlayRect.width, top: overlayRect.top, bottom: overlayRect.bottom, height: overlayRect.height },
+      drawer: drawerRect && { left: drawerRect.left, right: drawerRect.right, width: drawerRect.width, top: drawerRect.top, bottom: drawerRect.bottom, height: drawerRect.height },
+      hit: hit && { tag: hit.tagName, id: (hit as HTMLElement).id, className: (hit as HTMLElement).className },
+      x,
+      y,
+    };
   });
+  console.log("Mobile backdrop geometry: " + JSON.stringify(geometry));
+  assert.ok(
+    geometry.overlay && geometry.overlay.width > 0 && geometry.innerWidth > 0,
+    "Mobile backdrop must cover a measurable viewport.",
+  );
+  assert.ok(
+    geometry.drawer && geometry.drawer.right < geometry.innerWidth - 1,
+    "The mobile drawer must leave a tappable area outside it: " + JSON.stringify(geometry),
+  );
+  assert.equal(
+    geometry.hit?.className,
+    "mobile-nav-backdrop",
+    "The backdrop must receive pointer input outside the drawer: " + JSON.stringify(geometry),
+  );
+  await page.mouse.click(geometry.x, geometry.y);
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
   assert.equal(await page.evaluate(() => document.activeElement?.id), "menuBtn");
 
