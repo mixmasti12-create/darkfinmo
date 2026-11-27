@@ -20,6 +20,28 @@ def metrics(pred: np.ndarray, actual: np.ndarray) -> dict:
     return {"mse": mse, "nmse": mse / max(denom, 1e-12)}
 
 
+def random_separated_inputs(
+    candidates: np.ndarray, observed_x: list[float], count: int, *,
+    min_distance: float, seed: int,
+) -> np.ndarray:
+    """Uniform random query design under the same spacing constraint as active selection."""
+    grid = np.asarray(candidates, dtype=float)
+    blocked = [float(value) for value in observed_x]
+    rng = np.random.default_rng(seed)
+    selected: list[float] = []
+    for _ in range(count):
+        eligible = np.ones(grid.shape, dtype=bool)
+        for previous in blocked:
+            eligible &= np.abs(grid - previous) >= min_distance
+        indices = np.flatnonzero(eligible)
+        if len(indices) == 0:
+            raise ValueError("Random baseline cannot satisfy the query count under the spacing constraint")
+        x = float(grid[int(rng.choice(indices))])
+        selected.append(x)
+        blocked.append(x)
+    return np.asarray(selected, dtype=float)
+
+
 def evaluate_1b(artifact: dict) -> dict:
     xs = np.linspace(-5.0, -3.1, 40).tolist() + np.linspace(3.1, 5.0, 40).tolist()
     actual = np.asarray([truth("1B", x) for x in xs], dtype=float)
@@ -39,11 +61,16 @@ def evaluate_1b(artifact: dict) -> dict:
     active_log = artifact.get("active_query_log", [])
     active_disagreement = [float(row["committee_variance"]) for row in active_log]
     seed = int(artifact["run"]["seed"])
-    candidate_grid = np.linspace(-4.0, 4.0, 1601)
-    random_indices = np.random.default_rng(seed).choice(
-        len(candidate_grid), size=len(active_log), replace=False,
+    policy = artifact.get("query_policy", {})
+    candidate_domain = policy.get("candidate_domain", [-4.0, 4.0])
+    candidate_grid = np.linspace(float(candidate_domain[0]), float(candidate_domain[1]), 1601)
+    initial_count = int(policy.get("initial_queries", 8))
+    initial_xs = [float(row["x"]) for row in artifact["observations"][:initial_count]]
+    min_distance = float(policy.get("minimum_separation", 0.12))
+    random_xs = random_separated_inputs(
+        candidate_grid, initial_xs, len(active_log),
+        min_distance=min_distance, seed=seed,
     )
-    random_xs = candidate_grid[random_indices]
     random_scores, _ = committee_disagreement(trees, random_xs)
     active_mean = float(np.mean(active_disagreement)) if active_disagreement else 0.0
     random_mean = float(np.mean(random_scores)) if len(random_scores) else 0.0
@@ -59,11 +86,19 @@ def evaluate_1b(artifact: dict) -> dict:
             "active_query_count": len(active_log),
             "active_query_inputs": [float(row["x"]) for row in active_log],
             "mean_active_disagreement": active_mean,
-            "random_15_query_disagreement_mean": random_mean,
+            "random_query_inputs": random_xs.tolist(),
+            "random_query_count": len(random_xs),
+            "random_disagreement_mean": random_mean,
             "active_to_random_disagreement_ratio": active_mean / max(random_mean, 1e-12),
+            "random_design_constraints": {
+                "same_candidate_domain": candidate_domain,
+                "same_initial_observations_excluded": True,
+                "same_minimum_separation": min_distance,
+            },
         },
         "warning": (
             "The committee is selected from a SQLite Pareto archive of generic grammar candidates. "
+            "Active and random query designs use the same initial exclusions and spacing constraint. "
             "Disagreement is an acquisition score, not calibrated epistemic uncertainty."
         ),
     }
