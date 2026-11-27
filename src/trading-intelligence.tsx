@@ -845,6 +845,9 @@ export function TradingIntelligence() {
           rightsEvidenceReference,
         },
       });
+      if (validatedTrialMatrix && validatedTrialMatrix.datasetHash !== datasetManifest.contentHash.toLowerCase()) {
+        throw new Error("Trial matrix dataset SHA-256 does not match the currently imported OHLCV dataset. Re-import a matrix for this exact dataset before running research.");
+      }
       const report = buildMultiHorizonDecision(selectedBars, {
         horizons: [1, 5, 20],
         minAnalogueSamples: 60,
