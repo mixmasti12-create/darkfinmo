@@ -70,7 +70,17 @@ assert.ok(tradingEngineSource.includes("export function analyzeRegimePerformance
 assert.ok(tradingStoreSource.includes("trading_paper_orders"), "Trading persistence uses its dedicated paper-only ledger");
 const tradingMigrationSource = await readFile(new URL("./db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
 assert.ok(tradingMigrationSource.includes("enforce_trading_paper_order_limits"), "Database migration guards paper cash and long-only inventory");
-assert.ok(mainSource.includes('const TradingIntelligence = lazy(() =>') && mainSource.includes('import("./trading-intelligence")') && mainSource.includes("function TradingIntelligenceGate()"), "Trading Intelligence is lazy-loaded when its page is opened");
+assert.ok(mainSource.includes("function LazyWorkspaceGate(") && mainSource.includes('document.addEventListener("darkfinmo:page-changed", onPageChanged)'), "A shared navigation gate loads hidden workspaces on first use");
+for (const [moduleName, pageId] of [
+  ["data-studio", "data-studio"],
+  ["ml-workbench", "ml-workbench"],
+  ["scientist-lab", "scientist-lab"],
+  ["research-desk", "research"],
+  ["market-history-panel", "markets"],
+  ["trading-intelligence", "trading"],
+]) {
+  assert.ok(mainSource.includes(`import("./${moduleName}")`) && mainSource.includes(`page="${pageId}"`), `${moduleName} is lazy-loaded when its navigation item is opened`);
+}
 assert.ok(mainSource.includes('createRoot(tradingHost)'), "Trading Intelligence mounts into the existing app shell");
 const themeSource = await readFile(new URL("./src/theme-toggle-label.tsx", import.meta.url), "utf8");
 assert.ok(mainSource.includes('import { ThemeToggleLabel } from "./theme-toggle-label";'), "Theme label is part of the React build");
