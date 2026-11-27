@@ -429,10 +429,45 @@ function checkFacts(facts, metadata, warnings = []) {
   return [...new Set(warnings)];
 }
 
+function validateNamespaceBindings(root) {
+  const xmlNamespace = "http://www.w3.org/XML/1998/namespace";
+  const walk = (node, inherited) => {
+    const bindings = new Map(inherited);
+    for (const [name, value] of Object.entries(node.attributes ?? {})) {
+      if (name === "xmlns") {
+        bindings.set("", value);
+      } else if (name.startsWith("xmlns:")) {
+        const prefix = name.slice(6);
+        if (!prefix || !value) throw fail("invalid_xml_namespace", "An XML namespace declaration has an empty prefix or namespace URI.");
+        bindings.set(prefix, value);
+      }
+    }
+    const checkQualifiedName = (name, isAttribute = false) => {
+      const separator = name.indexOf(":");
+      if (separator < 0) return;
+      const prefix = name.slice(0, separator);
+      if (isAttribute && prefix === "xmlns") return;
+      if (!bindings.has(prefix)) {
+        throw fail("unbound_xml_namespace_prefix", "The XML uses an undeclared namespace prefix: " + prefix + ".");
+      }
+    };
+    checkQualifiedName(node.name);
+    for (const name of Object.keys(node.attributes ?? {})) checkQualifiedName(name, true);
+    for (const child of node.children) walk(child, bindings);
+  };
+  walk(root, new Map([["xml", xmlNamespace]]));
+}
+
 function parseXbrl(source, metadata) {
   const root = parseXmlDocument(source);
+  validateNamespaceBindings(root);
   if (localName(root.name).toLowerCase() !== "xbrl") {
     throw fail("unsupported_xbrl_format", "Choose an XBRL instance XML file. Inline XBRL HTML and ZIP packages are not supported by this importer.");
+  }
+  const rootPrefix = root.name.includes(":") ? root.name.slice(0, root.name.indexOf(":")) : "";
+  const rootNamespace = rootPrefix ? root.attributes["xmlns:" + rootPrefix] : root.attributes.xmlns;
+  if (rootNamespace !== "http://www.xbrl.org/2003/instance") {
+    throw fail("unsupported_xbrl_namespace", "The XML root must use the standard XBRL instance namespace.");
   }
   const { contexts, entityIdentifiers } = parseXbrlPeriods(root);
   const units = parseXbrlUnits(root);
