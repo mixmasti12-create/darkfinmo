@@ -225,6 +225,19 @@ function formatPct(value?: number) {
   return (value > 0 ? "+" : "") + value.toFixed(2) + "%";
 }
 
+const DIRECT_SEARCH_PROVIDERS = [
+  { name: "Google", href: "https://www.google.com/search" },
+  { name: "Bing", href: "https://www.bing.com/search" },
+  { name: "DuckDuckGo", href: "https://html.duckduckgo.com/html/" },
+  { name: "Brave Search", href: "https://search.brave.com/search" },
+] as const;
+
+function directSearchHref(base: string, query: string): string {
+  const url = new URL(base);
+  url.searchParams.set("q", query);
+  return url.toString();
+}
+
 function capabilityLabel(status: string) {
   return status.replaceAll("_", " ");
 }
@@ -625,7 +638,22 @@ export function MarketHistoryPanel() {
                 ))}
               </div>
             ) : (
-              <p className="tiny muted">No web sources were returned. Use the direct search links in Research Desk or try again later.</p>
+              <div className="si-search-fallbacks">
+                <p className="tiny muted">The in-app metasearch service returned no sources. Continue with a direct search; open the publisher or exchange document and verify its date and contents.</p>
+                <div className="si-search-fallback-links" aria-label="Direct web search alternatives">
+                  {DIRECT_SEARCH_PROVIDERS.map((provider) => {
+                    const instrument = report.resolution.instrument;
+                    const phrase = instrument
+                      ? instrument.symbol + " " + instrument.name + " official filings financial results"
+                      : report.query;
+                    return (
+                      <a key={provider.name} href={directSearchHref(provider.href, phrase)} target="_blank" rel="noopener noreferrer">
+                        {provider.name}
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
             )}
             <p className="tiny muted">{report.research.warning}</p>
           </section>
