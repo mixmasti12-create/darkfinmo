@@ -36,7 +36,7 @@ function downloadCsvTemplate() {
     "in-ci:RevenueFromOperations,1000000,iso4217:INR,2026-04-01,2026-09-30,duration,H1-2026,-3,,Revenue from operations",
     "in-ci:ProfitLoss,125000,iso4217:INR,2026-04-01,2026-09-30,duration,H1-2026,-3,,Profit or loss",
     "in-ci:Assets,2500000,iso4217:INR,,2026-09-30,instant,Q2-2026,-3,,Total assets",
-  ].join("\\n") + "\\n";
+  ].join("\n") + "\n";
   const url = URL.createObjectURL(new Blob([template], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
