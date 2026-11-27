@@ -1653,6 +1653,7 @@ export function TradingIntelligence() {
                     Frozen training outcomes end at bar index {item.holdoutTrainingMaxTargetIndex ?? "not available"}; first holdout decision index {item.holdoutStartIndex ?? "not available"}.
                     Stride: {item.holdoutStrideBars} bars; considered origins: {item.holdoutOriginsConsidered}; scored holdout outcomes: {item.holdoutPredictionCount}.
                     Holdout UP/DOWN/HOLD: {item.holdoutClassCounts.up}/{item.holdoutClassCounts.down}/{item.holdoutClassCounts.hold}.
+                    Holdout evidence status: {item.holdoutStatus.replaceAll("_", " ")}.
                     Model Brier: {item.holdoutModelBrierScore === null ? "not available" : item.holdoutModelBrierScore.toFixed(4)}; rolling prior: {item.holdoutRollingPriorBrierScore === null ? "not available" : item.holdoutRollingPriorBrierScore.toFixed(4)}; uniform: {item.holdoutUniformBrierScore === null ? "not available" : item.holdoutUniformBrierScore.toFixed(4)}.
                     Selection gate: {item.decisionEligibilityStatus.replaceAll("_", " ")}.
                   </p>
