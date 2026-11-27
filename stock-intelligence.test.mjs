@@ -240,3 +240,21 @@ test("resolves a lower-case standalone ticker but does not resolve a partial com
   assert.equal(partialResult.resolution.instrument, null);
   assert.equal(calls.history.length, 1);
 });
+
+test("NSE and BSE equity research exposes official filing portals without inventing imported fundamentals", async () => {
+  const nse = createDeps({ rows: [instrument("TCS", "Tata Consultancy Services", "nse-equity")] });
+  const nseReport = await nse.service.research("TCS");
+  assert.equal(nseReport.resolution.status, "matched_reference_catalog");
+  assert.equal(nseReport.officialFilings.exchangeId, "nse-equity");
+  assert.ok(nseReport.officialFilings.links.some((link) => link.url === "https://www.nseindia.in/companies-listing/corporate-filings-annual-reports"));
+  assert.equal(nseReport.officialFilings.dataImported, false);
+  assert.equal(nseReport.officialFilings.numericFactsAvailable, false);
+  assert.equal(nseReport.fundamentals.data, null);
+
+  const bseInstrument = { ...instrument("500209", "Infosys Limited", "bse-equity"), exchange: "BSE" };
+  const bse = createDeps({ rows: [bseInstrument] });
+  const bseReport = await bse.service.research("500209");
+  assert.equal(bseReport.officialFilings.exchangeId, "bse-equity");
+  assert.ok(bseReport.officialFilings.links.some((link) => link.url === "https://www.bseindia.com/corporates/Comp_Resultsnew.aspx"));
+  assert.equal(bseReport.officialFilings.dataImported, false);
+});

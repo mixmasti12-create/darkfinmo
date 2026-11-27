@@ -59,3 +59,12 @@ The `main` commit's full CI passed: [run 46002855676](https://github.com/mixmast
 ## Deployment boundary
 
 This release did not alter provider secrets, market-data permission flags, Neon default/production branches or service configuration. The existing Render production service still uses the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled. This release was mirrored and explicitly deployed: Render reports deploy `dep-dc4nutgu01pc73eolbjg` as live, using mirror commit `460740828c40ebb4f99adc3ef9bb637666290d6a` (`deploy: add Stock Intelligence search and API`). Future GitHub changes will still require a reviewed mirror sync and an explicit Render deploy.
+
+## Official exchange document fallback for Indian equities
+
+When a resolved NSE or BSE equity has no automated fundamentals adapter, Stock Intelligence now includes an official filing-source guide instead of ending at a generic reference-only message. NSE links go to the exchange's Annual Reports page and Integrated Filing—Financials page, which exposes CSV and XBRL attachment options. BSE links go to its corporate-filings and financial-results pages, with SEBI's corporate-filings directory as a navigation reference.
+
+This path requires no API key and does not scrape exchange pages or bypass access controls. It returns navigation links and instructions only: it does **not** download, parse or import filing values. Users must verify issuer identity, reporting period, original/revised status, audit status, and standalone/consolidated basis in the source document. No unverified values flow into scenarios, forecasts or investment plans.
+
+The next implementation step is a user-controlled import of issuer-provided XBRL/CSV documents with currency, period, units, consolidated/standalone basis and filing URL preserved as provenance. Imported facts must pass schema and reconciliation checks before any model can consume them.
+

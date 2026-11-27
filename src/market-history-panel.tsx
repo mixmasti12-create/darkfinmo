@@ -139,6 +139,20 @@ function secFilingUrl(cik: string, fact: SecFactSource | null): string | null {
   return "https://www.sec.gov/Archives/edgar/data/" + Number(cik) + "/" + accessionPath + "/" + fact.accessionNumber + "-index.html";
 }
 
+type OfficialFilingGuide = {
+  status: string;
+  exchangeId: string;
+  exchange: string;
+  symbol: string;
+  companyName: string;
+  preparedAt: string;
+  links: Array<{ label: string; url: string; purpose: string }>;
+  instructions: string;
+  evidenceNote: string;
+  dataImported: boolean;
+  numericFactsAvailable: boolean;
+};
+
 type IntelligenceReport = {
   schemaVersion: number;
   query: string;
@@ -171,6 +185,7 @@ type IntelligenceReport = {
     realTimeQuote: false;
   };
   fiveYearHistory: { status: string; message: string };
+  officialFilings?: OfficialFilingGuide | null;
   fundamentals: {
     status: string;
     message: string;
@@ -463,6 +478,31 @@ export function MarketHistoryPanel() {
               <p>{report.forecast.reason}</p>
             </article>
           </div>
+
+          {report.officialFilings ? (
+            <section className="si-official-filings-panel" aria-label="Official exchange filing sources">
+              <div className="si-official-filings-heading">
+                <div>
+                  <div className="eyebrow">Alternative primary-source route</div>
+                  <h3>{report.officialFilings.exchange} filings for {report.officialFilings.symbol}</h3>
+                  <p>{report.officialFilings.companyName} · official exchange document portals</p>
+                </div>
+                <span className="si-official-filings-stamp">No API key · documents only</span>
+              </div>
+              <p className="si-official-filings-instructions">{report.officialFilings.instructions}</p>
+              <div className="si-official-filings-links">
+                {report.officialFilings.links.map((link) => (
+                  <a key={link.url} href={link.url} target="_blank" rel="noreferrer">
+                    <strong>{link.label}</strong>
+                    <small>{link.purpose}</small>
+                  </a>
+                ))}
+              </div>
+              <p className="si-official-filings-note">
+                {report.officialFilings.evidenceNote} No statement values have been imported, so this panel does not feed the forecast or investment-plan engine.
+              </p>
+            </section>
+          ) : null}
 
           {secFundamentals && secFundamentals.annualPeriods.length > 0 ? (
             <section className="si-fundamentals-panel" aria-label="SEC annual company fundamentals">

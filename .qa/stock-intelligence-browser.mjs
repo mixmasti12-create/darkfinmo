@@ -113,6 +113,47 @@ const report = {
   limitations: ["No live market prices or recommendation are produced."],
 };
 
+
+const indiaReport = {
+  ...report,
+  query: "TCS",
+  resolution: {
+    ...report.resolution,
+    instrument: {
+      ...report.resolution.instrument,
+      symbol: "TCS",
+      name: "Tata Consultancy Services",
+      market: "India",
+      exchange: "NSE",
+      exchangeId: "nse-equity",
+      currency: "INR",
+    },
+  },
+  fundamentals: {
+    status: "issuer_filings_reference_only",
+    message: "Automated fundamentals are not connected for this issuer. Use the official exchange documents below.",
+    data: null,
+  },
+  officialFilings: {
+    schemaVersion: 1,
+    status: "official_portal_guide_only",
+    exchangeId: "nse-equity",
+    exchange: "National Stock Exchange of India",
+    symbol: "TCS",
+    companyName: "Tata Consultancy Services",
+    preparedAt: "2026-11-27T12:00:00.000Z",
+    links: [
+      { label: "NSE annual reports", url: "https://www.nseindia.in/companies-listing/corporate-filings-annual-reports", purpose: "Annual reports submitted by listed companies." },
+      { label: "NSE financial results and XBRL", url: "https://www.nseindia.in/companies-listing/corporate-integrated-filing", purpose: "Financial results with CSV and XBRL attachment options." },
+      { label: "SEBI corporate-filings directory", url: "https://www.sebi.gov.in/curation/corporate_filings.html", purpose: "Official exchange-filing navigation." },
+    ],
+    instructions: "Search the resolved symbol or company name on the NSE page. Select the correct period and verify whether the filing is original or revised and whether it is standalone or consolidated.",
+    evidenceNote: "NSE states that annual reports shown on its portal are based on company submissions. DarkFinMo links to the source portal but does not download, parse or independently validate those filings.",
+    dataImported: false,
+    numericFactsAvailable: false,
+  },
+};
+
 try {
   await context.route("**/api/v1/intelligence/search/status", async (route) => {
     await route.fulfill({
@@ -134,10 +175,12 @@ try {
     });
   });
   await context.route("**/api/v1/intelligence/search?*", async (route) => {
+    const requestUrl = new URL(route.request().url());
+    const payload = requestUrl.searchParams.get("q") === "TCS" ? indiaReport : report;
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(report),
+      body: JSON.stringify(payload),
     });
   });
 
@@ -175,9 +218,22 @@ try {
   assert.equal(scrollState.canScroll, true, "the fundamentals table should scroll inside its own container on mobile");
   const bodyOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   assert.equal(bodyOverflow, false, "the page should not gain horizontal overflow from the fundamentals table");
+
+  await page.locator("#si-query").fill("TCS");
+  await page.getByRole("button", { name: "Run intelligence search" }).click();
+  await page.getByRole("heading", { name: "National Stock Exchange of India filings for TCS" }).waitFor();
+  const nseAnnualReports = page.getByRole("link", { name: "NSE annual reports" });
+  assert.equal(await nseAnnualReports.getAttribute("href"), "https://www.nseindia.in/companies-listing/corporate-filings-annual-reports");
+  const nseXbrl = page.getByRole("link", { name: "NSE financial results and XBRL" });
+  assert.equal(await nseXbrl.getAttribute("href"), "https://www.nseindia.in/companies-listing/corporate-integrated-filing");
+  assert.equal(await page.locator(".si-fundamentals-table").count(), 0, "document links must not appear as imported numeric fundamentals");
+  const officialLinks = page.locator(".si-official-filings-links");
+  assert.equal(await officialLinks.locator("a").count(), 3);
+  const finalBodyOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+  assert.equal(finalBodyOverflow, false, "the official filing guide should remain within the mobile viewport");
   assert.deepEqual(pageErrors, [], "the Stock Intelligence page should not throw browser errors");
 
-  console.log("PASS: Stock Intelligence SEC fundamentals, original filing links and 390px mobile table scrolling.");
+  console.log("PASS: Stock Intelligence SEC fundamentals, official NSE filing fallback and 390px responsive layouts.");
 } finally {
   await context.close();
   await browser.close();
