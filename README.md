@@ -1,5 +1,19 @@
 # DarkFinMo — AI Scientist & Data Intelligence Workspace
 
+## Live beta — 27 November 2026
+
+**Public website:** https://darkfinmo-production.onrender.com
+
+This is the separate free-tier DarkFinMo beta, using its own Neon project/database/Auth branch. Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`); release deploy: `dep-dc4l60u1egvs738s0slg`. The beta is deployed from the private GitLab mirror snapshot `3903baddb4a1af1337ea294b0395f13f6ad1f57b` (GitHub application source `46043ca6bdd1ede3a495c1da04dc5932defeced2`). Automatic deploy is intentionally disabled; later application changes require a reviewed GitLab mirror sync and explicit Render deploy.
+
+- Hosted production probe passed: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45977984863
+- Full main-branch CI passed: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45978927791
+- Isolated production-schema Neon Auth/Data API browser test passed for two-user sign-up/sign-in, private profiles, dataset/experiment save and reload, watchlist isolation and lost-session handling: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45978927958. Synthetic users were removed and the test branch was reset to zero rows. Production email OTP delivery and restart/restore durability remain unverified.
+- The beta remains local-first and paper-only. Licensed live NSE/BSE/US/crypto feeds, validated finance forecasts, autonomous model promotion and broker execution are disabled. The Finance Overview and sample instruments remain illustrative.
+- Render Free can spin down after inactivity and wake slowly. This is a public beta, not an always-on production SLA. No paid upgrade or new paid provider was added. See https://render.com/docs/free.
+
+---
+
 ## Run
 
 Requirements: Node.js 22.12 or newer.
@@ -18,7 +32,7 @@ The Node server serves `dist/index.html` when a production build exists and fall
 
 ## API
 
-- `GET /api/health` reports service health in `local_first_research` mode, explicit availability for local data analysis, model evaluation and Scientist tools, market-provider permission state, the disabled validated forecast engine and broker execution, and whether Neon Auth/Data API endpoints are configured. It includes Render branch/commit identifiers when available. Auth and private workspace persistence have passed real-browser sign-up/sign-in, save/reload and two-user RLS acceptance on the isolated preview branch; the health route itself reports configuration, not a live forecast or trading capability.
+- `GET /api/health` reports service health in `local_first_research` mode, explicit availability for local data analysis, model evaluation and Scientist tools, market-provider permission state, the disabled validated forecast engine and broker execution, and whether Neon Auth/Data API endpoints are configured. It includes Render branch/commit identifiers when available. The production schema/Auth/Data API passed a real-browser two-user acceptance run on a dedicated child branch derived from the new production database; the production default branch itself was not seeded with test users. Email OTP delivery and persistence across a Render restart/redeploy remain unverified. The health route reports configuration, not a live forecast or trading capability.
 - `GET /api/v1/instruments` returns instrument metadata only (symbol, market, exchange, currency, type); optional `q` and `market` filters are supported. No prices are returned.
 - Canonical market-data provenance records use schema version 1 across crypto exchange snapshots, daily equity history, API-supplied series, and browser-local CSV imports. Each record distinguishes source event/bar time from actual provider retrieval time, browser/server receipt time, validation time, and cache age. Provider failures keep retrieval time null. Records include instrument, exchange, currency, interval, freshness, quality flags, verification status, and data-use rights status. Unknown listing currency or exchange remains null instead of being guessed.
 - Public API access is not proof of commercial display or redistribution permission. Coinbase/Kraken and Alpha Vantage approval flags are operator declarations, not independent verification of written rights. Their market-data outputs remain disabled by default until applicable use terms or permissions are confirmed.
