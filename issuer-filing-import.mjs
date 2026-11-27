@@ -23,7 +23,7 @@ function fail(code, message) {
 }
 
 function validDate(value, field) {
-  if (typeof value !== "string" || !/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
     throw fail("invalid_filing_metadata", field + " must use YYYY-MM-DD.");
   }
   const date = new Date(value + "T00:00:00.000Z");
@@ -39,7 +39,7 @@ function safeText(value, field, maxLength, required = false) {
     return "";
   }
   const clean = value.trim();
-  if ((required && !clean) || clean.length > maxLength || /[\\u0000-\\u001f\\u007f]/.test(clean)) {
+  if ((required && !clean) || clean.length > maxLength || /[\u0000-\u001f\u007f]/.test(clean)) {
     throw fail("invalid_filing_metadata", field + " is missing or invalid.");
   }
   return clean;
@@ -138,7 +138,7 @@ function normalizeMetadata(input, fileName, fileBytes) {
 }
 
 function decodeXmlText(value) {
-  return value.replace(/&(#x[0-9a-fA-F]+|#\\d+|amp|lt|gt|quot|apos);/g, (whole, entity) => {
+  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|amp|lt|gt|quot|apos);/g, (whole, entity) => {
     if (entity === "amp") return "&";
     if (entity === "lt") return "<";
     if (entity === "gt") return ">";
@@ -152,7 +152,7 @@ function decodeXmlText(value) {
       throw fail("invalid_xbrl_xml", "The XBRL XML contains an invalid character reference.");
     }
     return String.fromCodePoint(codePoint);
-  }).replace(/&[^;\\s]{1,80};/g, () => {
+  }).replace(/&[^;\s]{1,80};/g, () => {
     throw fail("unsupported_xml_entity", "The XBRL XML contains an entity other than the five predefined XML entities or numeric character references.");
   });
 }
@@ -161,9 +161,9 @@ function parseAttributes(source) {
   const attrs = {};
   let offset = 0;
   while (offset < source.length) {
-    while (/\\s/.test(source[offset] ?? "")) offset += 1;
+    while (/\s/.test(source[offset] ?? "")) offset += 1;
     if (offset >= source.length) break;
-    const matcher = /([A-Za-z_][A-Za-z0-9_.:-]*)\\s*=\\s*("([^"]*)"|'([^']*)')/y;
+    const matcher = /([A-Za-z_][A-Za-z0-9_.:-]*)\s*=\s*("([^"]*)"|'([^']*)')/y;
     matcher.lastIndex = offset;
     const match = matcher.exec(source);
     if (!match) throw fail("invalid_xbrl_xml", "An XBRL XML element has malformed attributes.");
@@ -175,7 +175,7 @@ function parseAttributes(source) {
 }
 
 function parseXmlDocument(source) {
-  if (/<!\\s*(?:DOCTYPE|ENTITY)/i.test(source)) {
+  if (/<!\s*(?:DOCTYPE|ENTITY)/i.test(source)) {
     throw fail("unsafe_xbrl_xml", "DOCTYPE and custom XML entities are not accepted.");
   }
   const documentNode = { name: "#document", attributes: {}, text: "", children: [] };
@@ -242,9 +242,9 @@ function parseXmlDocument(source) {
       continue;
     }
 
-    const selfClosing = /\\/$/.test(raw);
+    const selfClosing = /\/$/.test(raw);
     const opening = selfClosing ? raw.slice(0, -1).trim() : raw;
-    const tagMatch = /^([A-Za-z_][A-Za-z0-9_.:-]*)([\\s\\S]*)$/.exec(opening);
+    const tagMatch = /^([A-Za-z_][A-Za-z0-9_.:-]*)([\s\S]*)$/.exec(opening);
     if (!tagMatch) throw fail("invalid_xbrl_xml", "The XBRL XML contains an invalid element name.");
     const node = {
       name: tagMatch[1],
@@ -358,7 +358,7 @@ function parseXbrlUnits(root) {
 
 function parseNumericValue(value, field) {
   const clean = String(value ?? "").trim();
-  if (!/^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$/.test(clean)) {
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(clean)) {
     throw fail("invalid_numeric_fact", field + " is not a plain numeric value.");
   }
   const number = Number(clean);
@@ -371,7 +371,7 @@ function parseNumericValue(value, field) {
 function validateDecimals(value) {
   if (value === undefined || value === null || value === "") return null;
   const clean = String(value).trim().toUpperCase();
-  if (clean !== "INF" && !/^-?\\d{1,3}$/.test(clean)) {
+  if (clean !== "INF" && !/^-?\d{1,3}$/.test(clean)) {
     throw fail("invalid_fact_decimals", "A fact's decimals attribute must be INF or an integer.");
   }
   return clean;
