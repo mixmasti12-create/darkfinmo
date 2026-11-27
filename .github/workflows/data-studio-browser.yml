@@ -64,6 +64,9 @@ jobs:
       - name: Test local analysis, reporting, AI runtime readiness and accessibility
         run: node .qa/data-studio-browser.mjs
 
+      - name: Test mobile navigation, responsive layout and accessibility
+        run: node .qa/mobile-navigation-browser.mjs
+
       - name: Test Trading Intelligence synthetic data, risk, paper ledger, mobile and accessibility
         run: node .qa/trading-intelligence-browser.mjs
 
