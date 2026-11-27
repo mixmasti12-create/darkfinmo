@@ -8,9 +8,13 @@ export function GlobalSearchFields() {
       event.preventDefault();
       event.stopImmediatePropagation();
       const input = form.querySelector<HTMLInputElement>("#symbolInput");
-      const symbol = input?.value.trim().toUpperCase() ?? "";
+      const query = input?.value.trim() ?? "";
+      if (query.length < 2) {
+        input?.focus();
+        return;
+      }
       document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "markets" }));
-      document.dispatchEvent(new CustomEvent<string>("darkfinmo:market-search", { detail: symbol }));
+      document.dispatchEvent(new CustomEvent<string>("darkfinmo:market-search", { detail: query }));
     };
     form.addEventListener("submit", onSubmit, true);
     return () => form.removeEventListener("submit", onSubmit, true);
@@ -21,12 +25,12 @@ export function GlobalSearchFields() {
       <span aria-hidden="true">⌕</span>
       <input
         id="symbolInput"
-        aria-label="Search a US ticker"
-        placeholder="US ticker, e.g. AAPL"
-        defaultValue="AAPL"
+        aria-label="Search stocks, companies and financial topics"
+        placeholder="Search a stock, company or money topic"
+        defaultValue=""
         autoComplete="off"
-        autoCapitalize="characters"
-        maxLength={16}
+        autoCapitalize="none"
+        maxLength={220}
       />
       <button className="btn primary" type="submit">Research</button>
     </>
