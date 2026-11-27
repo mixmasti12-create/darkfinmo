@@ -283,6 +283,30 @@ def main() -> None:
 
     all_cases = initial_cases + expansion_cases
     pending = [case for case in all_cases if case_key(case) not in verified]
+    if args.verify_only:
+        if not verified:
+            parser.error("--verify-only requires at least one SHA-256-verified completed slice")
+        verification = {
+            "protocol_id": PROTOCOL_ID,
+            "manifest_valid": True,
+            "execution_source_hashes_match": True,
+            "verified_completed_runs": len(verified),
+            "remaining_registered_runs": len(pending),
+            "failed_attempts": sum(row.get("status") == "failed" for row in records),
+            "integrity_failures": integrity_failures,
+            "validation_test_sources_changed_since_manifest": validation_sources_changed,
+            "validation_test_source_sha256_at_manifest": validation_hash_at_start,
+            "validation_test_source_sha256_current": validation_hash_current,
+            "note": (
+                "Test-only source changes do not invalidate benchmark artifacts or block resume; "
+                "they are disclosed separately. Re-run pytest before starting a new sweep or before "
+                "treating a changed validation suite as passed."
+            ),
+        }
+        atomic_write_json(output_dir / "sweep_verification.json", verification)
+        print(json.dumps(verification, sort_keys=True))
+        return
+
     chunk = pending[:args.chunk_size]
     for case in chunk:
         key = case_key(case)
@@ -328,6 +352,9 @@ def main() -> None:
         "remaining_runs": len(remaining),
         "failed_attempts": sum(row.get("status") == "failed" for row in records),
         "integrity_failures": integrity_failures,
+        "validation_test_sources_changed_since_manifest": validation_sources_changed,
+        "validation_test_source_sha256_at_manifest": validation_hash_at_start,
+        "validation_test_source_sha256_current": validation_hash_current,
         "expansion_decision_recorded": decision is not None,
         "expansion_decision": decision,
         "track_summaries": (
