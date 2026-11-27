@@ -130,6 +130,8 @@ function normalizeMetadata(input, fileName, fileBytes) {
       statementBasis,
       sourceFileName: cleanFileName,
       sourceFileBytes: fileBytes,
+      contentHashAlgorithm: "SHA-256",
+      contentHash,
       sourceVerification: "user_supplied_unverified",
       rightsStatus: "user_supplied_rights_unverified",
     },
@@ -255,7 +257,10 @@ function parseXmlDocument(source) {
     stack[stack.length - 1].children.push(node);
     nodeCount += 1;
     if (nodeCount > 250_000) throw fail("xbrl_too_complex", "The XBRL XML contains too many elements for a local preview.");
-    if (!selfClosing) stack.push(node);
+    if (!selfClosing) {
+      if (stack.length >= 128) throw fail("xbrl_nesting_too_deep", "The XBRL XML nesting exceeds the 128-level safety limit.");
+      stack.push(node);
+    }
   }
 
   if (stack.length !== 1 || documentNode.children.length !== 1) {
@@ -446,7 +451,10 @@ function parseXbrl(source, metadata) {
       if (!nil) {
         const concept = node.name;
         const decimals = validateDecimals(node.attributes.decimals);
-        facts.push({
+        if (facts.length >= ISSUER_FILING_MAX_FACTS) {
+        throw fail("too_many_numeric_facts", "The filing contains more than 20,000 numeric facts.");
+      }
+      facts.push({
           concept,
           localName: localName(concept),
           label: null,
@@ -536,6 +544,13 @@ function parseCsvFacts(source) {
   return { format: "darkfinmo_normalized_csv", entityIdentifiers: [], facts, warnings: parsed.warnings };
 }
 
+async function sha256Hex(source) {
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) return null;
+  const digest = await subtle.digest("SHA-256", new TextEncoder().encode(source));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 export async function parseIssuerFilingFile(source, options = {}) {
   if (typeof source !== "string" || source.trim() === "") {
     throw fail("empty_filing_file", "Choose a non-empty XBRL instance or normalized CSV file.");
@@ -544,7 +559,8 @@ export async function parseIssuerFilingFile(source, options = {}) {
   if (fileBytes > ISSUER_FILING_MAX_BYTES) {
     throw fail("filing_file_too_large", "The selected filing exceeds the 5 MiB local-import limit.");
   }
-  const metadata = normalizeMetadata(options, options.fileName, options.fileBytes ?? fileBytes);
+  const metadata = normalizeMetadata(options, options.fileName, fileBytes);
+  const contentHash = await sha256Hex(source);
   const format = options.format;
   let parsed;
   if (format === "csv") parsed = parseCsvFacts(source);
