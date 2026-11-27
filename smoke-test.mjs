@@ -21,6 +21,10 @@ for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element r
 const requiredPages = ["data-studio", "ml-workbench", "scientist-lab", "markets", "trading", "portfolio", "research", "risk", "settings"];
 assert.ok(html.includes('<aside class="side" id="sidebar"></aside>'), "React navigation has a stable mount point");
 assert.ok(html.includes('src="/src/main.tsx"'), "Vite entry point is wired");
+assert.ok(html.includes("Research before you decide.") && html.includes("Stock Intelligence"), "Public homepage leads with the real research workflow");
+assert.ok(!html.includes('id="page-paper"') && !html.includes('id="paperForm"'), "The simulated Paper Trading Arena and order form are retired");
+assert.ok(html.includes("One-Click Analysis has moved"), "The legacy demo analyzer redirects users into Stock Intelligence");
+assert.ok(!match[1].includes("renderPaper") && !match[1].includes("paperForm"), "Legacy simulated order handlers are removed from the client script");
 assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
 assert.ok(html.includes('<section class="page active" id="page-data-studio">'), "Data Studio is the default landing page");
 assert.ok(!html.includes('<section class="page active" id="page-overview">'), "Fictional finance overview is not the default landing page");
@@ -291,6 +295,10 @@ assert.ok(marketPanelSource.includes("report.scenarios.message") && marketPanelS
 assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("rawCandlesReturned: false"), "The report abstains from unvalidated forecasts and declares raw candles unavailable");
 assert.ok(marketPanelSource.includes("report.resolution.candidates") && marketPanelSource.includes("Research this instrument"), "Ambiguous stock symbols can be disambiguated by exchange");
 assert.ok(marketPanelSource.includes("report.research.results.map") && marketPanelSource.includes("source.url"), "Research results link to original publishers");
+assert.ok(marketPanelSource.includes("DIRECT_SEARCH_PROVIDERS") && marketPanelSource.includes("si-search-fallback-links"), "Stock Intelligence exposes direct search alternatives when metasearch has no results");
+for (const searchHost of ["www.google.com/search", "www.bing.com/search", "html.duckduckgo.com/html", "search.brave.com/search"]) {
+  assert.ok(marketPanelSource.includes(searchHost), "Missing direct search fallback provider: " + searchHost);
+}
 assert.ok(marketPanelSource.includes("report.marketData.summary.sample?.windowEnd") && marketPanelSource.includes("report.marketData.summary.retrievedAt"), "Derived historical summaries expose source event time and retrieval time");
 assert.ok(marketPanelSource.includes("report.marketData.summary.metrics.dailyReturnStdDevPct") && marketPanelSource.includes("report.marketData.summary.metrics.maxDrawdownPct"), "Derived history metrics are displayed without implying raw candle access");
 assert.ok(marketPanelSource.includes("personalised financial advice") && marketPanelSource.includes("report.research.warning") && stockIntelligenceSource.includes("Search titles and excerpts are unverified source-discovery material"), "Search output discloses source verification and advice limitations");
