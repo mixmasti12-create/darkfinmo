@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { neonClient } from "./auth-client";
 import { createMarketDatasetManifest } from "../market-dataset.mjs";
+import { normalizeExchangeBhavcopyFiles, type ExchangeBhavcopyVenue } from "../exchange-bhavcopy-import.mjs";
 import {
   applyCorporateActions,
   summarizeCorporateActionTreatment,
@@ -149,6 +150,7 @@ function isDecisionResearchReport(value: unknown): value is ReturnType<typeof bu
 export function TradingIntelligence() {
   const [tab, setTab] = useState<TradingTab>("scanner");
   const [data, setData] = useState<ImportedTradingData | null>(null);
+  const [importFormat, setImportFormat] = useState<"standard" | "nse-udiff" | "bse-udiff">("standard");
   const [activeInstrumentKey, setActiveInstrumentKey] = useState("");
   const [fileName, setFileName] = useState("");
   const [barInterval, setBarInterval] = useState("");
@@ -379,8 +381,8 @@ export function TradingIntelligence() {
 
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const fileInput = event.currentTarget;
-    const file = fileInput.files?.[0];
-    if (!file) return;
+    const files = Array.from(fileInput.files ?? []);
+    if (!files.length) return;
     setBusy(true);
     setError("");
     setBacktest(null);
@@ -389,21 +391,55 @@ export function TradingIntelligence() {
     setDecisionReport(null);
     setDecisionSaveStatus("");
     try {
-      const text = await file.text();
-      const parsed = parseOhlcvCsv(text);
+      let parsed: ImportedTradingData;
+      let interval = "";
+      let source = "User-supplied source";
+      let sourceReferenceValue = "";
+      let displayName = files[0].name;
+      let importMessage = "";
+
+      if (importFormat === "standard") {
+        if (files.length !== 1) throw new Error("Choose one standard OHLCV CSV file at a time.");
+        parsed = parseOhlcvCsv(await files[0].text());
+        importMessage = "Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.instruments.length + " symbol/exchange instrument(s). Exchange identity stays separate; source and listing status remain unverified.";
+      } else {
+        const venue: ExchangeBhavcopyVenue = importFormat === "nse-udiff" ? "NSE" : "BSE";
+        const inputs = await Promise.all(files.map(async (file) => ({
+          fileName: file.name,
+          text: await file.text(),
+        })));
+        const normalized = normalizeExchangeBhavcopyFiles(inputs, venue);
+        parsed = parseOhlcvCsv(normalized.csv);
+        interval = "1d";
+        source = venue + " Capital Market UDiFF Bhavcopy (user-selected files)";
+        sourceReferenceValue = venue === "NSE"
+          ? "https://www.nseindia.in/all-reports"
+          : "https://www.bseindia.com/markets/marketinfo/bhavcopy";
+        displayName = venue + " UDiFF · " + normalized.fileCount + " daily files";
+        importMessage = "Imported " + normalized.importedRows.toLocaleString("en-IN") +
+          " daily bar(s) for " + normalized.instrumentCount.toLocaleString("en-IN") +
+          " EQ-series instrument(s) from " + normalized.fileCount + " " + venue + " UDiFF file(s). " +
+          normalized.skippedNonCashRows.toLocaleString("en-IN") + " non-cash row(s), " +
+          normalized.skippedNonStockRows.toLocaleString("en-IN") + " non-stock row(s), " +
+          normalized.skippedNonEqSeriesRows.toLocaleString("en-IN") + " non-EQ series row(s), " +
+          normalized.skippedUnpricedRows.toLocaleString("en-IN") + " unpriced row(s), and " +
+          normalized.droppedSingleObservationSymbols.toLocaleString("en-IN") +
+          " single-observation instrument(s) were excluded. Data and rights remain user-supplied and unverified; nothing was uploaded.";
+      }
+
       setRawBars(parsed.bars);
       setData(parsed);
       setAppliedCorporateActions(null);
       setCorporateActionJson("[]");
-      setBarInterval("");
+      setBarInterval(interval);
       setAdjustmentTreatment("unknown_unverified");
-      setSourceName("User-supplied source");
-      setSourceReference("");
+      setSourceName(source);
+      setSourceReference(sourceReferenceValue);
       setRightsClaim("unknown_unverified");
       setRightsEvidenceReference("");
       setActiveInstrumentKey(parsed.instruments[0]?.key ?? "");
-      setFileName(file.name);
-      setMessage("Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.instruments.length + " symbol/exchange instrument(s). Exchange identity stays separate; source and listing status remain unverified.");
+      setFileName(displayName);
+      setMessage(importMessage);
     } catch (caught) {
       setData(null);
       setRawBars([]);
@@ -1029,9 +1065,31 @@ export function TradingIntelligence() {
             </>
           ) : null}
         </div>
+        <label className="ti-adjustment-field">
+          Historical file format
+          <select
+            aria-label="Historical file format"
+            value={importFormat}
+            disabled={busy}
+            onChange={(event) => setImportFormat(event.currentTarget.value as typeof importFormat)}
+          >
+            <option value="standard">Standard OHLCV CSV</option>
+            <option value="nse-udiff">NSE CM UDiFF Bhavcopy CSV</option>
+            <option value="bse-udiff">BSE Equity UDiFF Bhavcopy CSV</option>
+          </select>
+          <small>
+            UDiFF imports require CSV files from at least two trading dates. For NSE, download “CM-UDiFF Common Bhavcopy Final” and extract each ZIP first. Only CM / STK / EQ rows are imported; other series are excluded. Files stay in this browser, and exchange download access does not grant public display or redistribution rights.
+          </small>
+        </label>
         <label className="ti-file-button">
-          <input type="file" accept=".csv,text/csv" onChange={(event) => void importFile(event)} disabled={busy}/>
-          {busy ? "Processing…" : "Choose OHLCV CSV"}
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            multiple={importFormat !== "standard"}
+            onChange={(event) => void importFile(event)}
+            disabled={busy}
+          />
+          {busy ? "Processing…" : importFormat === "standard" ? "Choose OHLCV CSV" : "Choose UDiFF CSV file(s)"}
         </label>
       </section>
 
