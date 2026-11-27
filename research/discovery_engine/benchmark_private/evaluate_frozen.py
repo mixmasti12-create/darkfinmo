@@ -33,12 +33,16 @@ def evaluate_1b(artifact: dict) -> dict:
             "complexity": raw["complexity"],
             **metrics(evaluate(tree, np.asarray(xs)), actual),
         })
+    if len(trees) < 2:
+        raise ValueError("Stage 1B evaluation requires the archive-selected committee in the run artifact")
     committee_rows.sort(key=lambda row: (row["mse"], row["complexity"]))
     active_log = artifact.get("active_query_log", [])
     active_disagreement = [float(row["committee_variance"]) for row in active_log]
     seed = int(artifact["run"]["seed"])
     candidate_grid = np.linspace(-4.0, 4.0, 1601)
-    random_indices = np.random.default_rng(seed).choice(len(candidate_grid), size=len(active_log), replace=False)
+    random_indices = np.random.default_rng(seed).choice(
+        len(candidate_grid), size=len(active_log), replace=False,
+    )
     random_xs = candidate_grid[random_indices]
     random_scores, _ = committee_disagreement(trees, random_xs)
     active_mean = float(np.mean(active_disagreement)) if active_disagreement else 0.0
@@ -50,6 +54,7 @@ def evaluate_1b(artifact: dict) -> dict:
         "frozen_ood_count": len(xs),
         "best_discovery_hypothesis": committee_rows[0] if committee_rows else None,
         "committee_scores": committee_rows,
+        "committee_provenance": artifact.get("committee_archive"),
         "query_selection_ablation": {
             "active_query_count": len(active_log),
             "active_query_inputs": [float(row["x"]) for row in active_log],
@@ -57,7 +62,10 @@ def evaluate_1b(artifact: dict) -> dict:
             "random_15_query_disagreement_mean": random_mean,
             "active_to_random_disagreement_ratio": active_mean / max(random_mean, 1e-12),
         },
-        "warning": "The candidate pool is preregistered and diversity-filtered on initial data; this is not yet an archive-evolved or calibrated ensemble.",
+        "warning": (
+            "The committee is selected from a SQLite Pareto archive of generic grammar candidates. "
+            "Disagreement is an acquisition score, not calibrated epistemic uncertainty."
+        ),
     }
 
 
@@ -133,7 +141,9 @@ def evaluate_artifact(path: Path, task: str) -> dict:
     ridge_coeff = np.linalg.solve(train_design.T @ train_design + penalty, train_design.T @ train_y)
     ridge_pred = test_design @ ridge_coeff
     return {
-        "schema_version": "1.0.0", "task": task, "frozen_ood_count": len(xs),
+        "schema_version": "1.0.0",
+        "task": task,
+        "frozen_ood_count": len(xs),
         "best_discovery_hypothesis": rows[0] if rows else None,
         "discovery_pareto_scores": rows,
         "baselines": {
