@@ -88,7 +88,7 @@ def evaluate_1b(artifact: dict) -> dict:
         raise ValueError("Stage 1B final refitted committee must contain at least two hypotheses")
     seed = int(artifact["run"]["seed"])
     min_distance = float(policy.get("minimum_separation", 0.12))
-    candidate_domain = policy.get("candidate_domain", [-4.0, 4.0])
+    candidate_domain = policy.get("candidate_domain", [-3.0, 3.0])
     candidate_grid = np.linspace(float(candidate_domain[0]), float(candidate_domain[1]), 1201)
     initial_rows = artifact["observations"][:initial_count]
     initial_xs = [float(row["x"]) for row in initial_rows]
@@ -98,6 +98,8 @@ def evaluate_1b(artifact: dict) -> dict:
     )
     active_xs = [float(row["x"]) for row in active_log]
     lower, upper = float(candidate_domain[0]), float(candidate_domain[1])
+    if any(lower <= right and upper >= left for left, right in [(-5.0, -3.1), (3.1, 5.0)]):
+        raise ValueError("Registered Stage 1B candidate domain overlaps a frozen OOD evaluation interval")
     if any(not lower <= x <= upper for x in active_xs + random_xs.tolist()):
         raise ValueError("Active or random Stage 1B training query escaped the registered candidate domain")
     ood_intervals = [(-5.0, -3.1), (3.1, 5.0)]
