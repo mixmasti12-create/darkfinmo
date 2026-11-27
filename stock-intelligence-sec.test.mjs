@@ -4,7 +4,7 @@ import { createStockIntelligenceService } from "./stock-intelligence.mjs";
 
 function instrument(symbol, name, exchangeId = "nasdaq-equity") {
   return {
-    instrumentId: "sec-test-" + symbol,
+    instrumentId: "sec-test-" + symbol + "-" + exchangeId,
     symbol,
     name,
     market: "United States",
@@ -95,6 +95,7 @@ test("stock intelligence attaches SEC fundamentals only to an unambiguous resolv
   assert.equal(report.fundamentals.data.annualPeriods[0].revenue, 400_000_000_000);
   assert.equal(calls.fundamentals.length, 1);
   assert.deepEqual(calls.fundamentals[0], {
+    instrumentId: "sec-test-AAPL-nasdaq-equity",
     symbol: "AAPL",
     name: "Apple Inc.",
     market: "United States",
