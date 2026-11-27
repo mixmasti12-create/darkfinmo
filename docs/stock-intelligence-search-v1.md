@@ -68,3 +68,11 @@ This path requires no API key and does not scrape exchange pages or bypass acces
 
 The next implementation step is a user-controlled import of issuer-provided XBRL/CSV documents with currency, period, units, consolidated/standalone basis and filing URL preserved as provenance. Imported facts must pass schema and reconciliation checks before any model can consume them.
 
+## Research workspace homepage and search fallback
+
+The public overview now routes users to Stock Intelligence, Research Desk, Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence. It does not display generated paper balances or illustrative portfolio returns. The old local demo analyzer now routes to Stock Intelligence, and the legacy simulated paper-trading page has been removed from the user-facing application.
+
+When public metasearch returns no records, the Stock Intelligence evidence panel provides direct Google, Bing, DuckDuckGo and Brave Search links for the current query. These links open external search pages; they are not API-backed results and do not make snippets verified evidence. Users must open the publisher or exchange source and review the original material.
+
+The homepage labels live quotes, validated forecasts and broker execution as unavailable until those capabilities are independently configured and verified. Forecast Learning remains an outcome-evaluation journal rather than an automatic model-weight training service.
+
