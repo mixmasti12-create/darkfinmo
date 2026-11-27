@@ -34,22 +34,22 @@ TARGETS: Final = {
     "OG-HARMONIC-MIXTURE": {
         "family": "harmonic-mixture",
         "formula": "sin(x) + 0.25*sin(3*x) + 0.03*tanh(2.5*x)",
-        "description": "Two harmonics with a fixed 1:3 frequency ratio",
+        "description": "Two harmonics plus a small unsupported tanh component",
     },
     "OG-MODULATED-TRIG": {
         "family": "amplitude-modulation",
         "formula": "(1 + 0.20*tanh(0.7*x))*sin(1.40*x)",
-        "description": "Linear amplitude modulation of a non-unit-frequency sine",
+        "description": "Tanh-shaped amplitude modulation of a non-unit-frequency sine",
     },
     "OG-PRODUCT-OSCILLATION": {
         "family": "product-oscillation",
         "formula": "sin(x)*atan(1.70*x) + 0.10*cos(0.30*x)",
-        "description": "Product of two oscillatory components at different frequencies",
+        "description": "Sine times an arctangent envelope plus a low-frequency cosine",
     },
     "OG-POLY-TRIG-MIXTURE": {
         "family": "polynomial-trigonometric-mixture",
         "formula": "0.15*x**2 + sin(1.30*x) + 0.04*tanh(2*x)",
-        "description": "Quadratic trend plus a non-unit-frequency sinusoid",
+        "description": "Quadratic trend plus a non-unit-frequency sinusoid and tanh perturbation",
     },
 }
 
