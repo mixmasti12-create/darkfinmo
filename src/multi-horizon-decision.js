@@ -147,7 +147,7 @@ function evaluateHorizon(bars, regimes, horizon, options) {
 
   // Freeze the final holdout boundary on the same horizon-spaced origin grid.
   const rawHoldoutStart = Math.floor(bars.length * (1 - options.holdoutFraction));
-  const holdoutStart = 70 + Math.ceil((rawHoldoutStart - 70) / horizon) * horizon;
+  const holdoutStart = 70 + Math.max(1, Math.ceil((rawHoldoutStart - 70) / horizon)) * horizon;
   const holdoutEnd = bars.length - horizon - 1;
 
   // Current-regime frequencies used for the displayed research stance are
