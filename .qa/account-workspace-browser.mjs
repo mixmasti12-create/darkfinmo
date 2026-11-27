@@ -417,7 +417,7 @@ try {
     page.waitForEvent("download"),
     page.getByRole("button", { name: "Download private account data", exact: true }).click(),
   ]);
-  assert.match(accountADownload.suggestedFilename(), /^darkfinmo-account-data-\\d{4}-\\d{2}-\\d{2}\\.json$/);
+  assert.match(accountADownload.suggestedFilename(), /^darkfinmo-account-data-\d{4}-\d{2}-\d{2}\.json$/);
   const accountAPath = await accountADownload.path();
   assert.ok(accountAPath, "Account A export must produce a downloadable file.");
   const accountAArchive = JSON.parse(await readFile(accountAPath, "utf8"));
