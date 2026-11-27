@@ -84,6 +84,8 @@ test("cloud sync inserts missing forecasts, settles only pending rows and preser
   assert.match(store, /\.eq\("status", "pending"\)/);
   assert.match(store, /if \(cloudRow\.status === "scored"\)/);
   assert.match(store, /Cloud history wins/);
+  assert.match(store, /sameFrozenShadowForecast/);
+  assert.match(store, /A local forecast conflicts with an existing cloud prediction/);
   assert.match(store, /normalizeLocalRecords/);
   assert.match(store, /No partial cloud history was merged/);
 });
