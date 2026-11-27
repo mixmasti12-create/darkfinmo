@@ -292,45 +292,63 @@ function rollingPriorIdentity(record) {
   ]);
 }
 
+function buildRollingPriorCohort(records) {
+  const byOrigin = new Map();
+  for (const record of records) {
+    const originTime = Date.parse(record.asOf);
+    if (!byOrigin.has(originTime)) byOrigin.set(originTime, []);
+    byOrigin.get(originTime).push({
+      targetTime: Date.parse(record.outcome.targetTimestamp),
+      settledTime: Date.parse(record.outcome.scoredAt),
+      actualClass: record.outcome.actualClass,
+    });
+  }
+  return [...byOrigin.entries()]
+    .map(([originTime, observations]) => ({ originTime, observations }))
+    .sort((left, right) => right.originTime - left.originTime);
+}
+
 function rollingPriorProbabilities(record, cohort) {
   const captureTime = Date.parse(record.recordedAt);
   const asOfTime = Date.parse(record.asOf);
-  const byOrigin = new Map();
-
-  for (const candidate of cohort) {
-    if (candidate === record) continue;
-    const candidateAsOf = Date.parse(candidate.asOf);
-    const targetTime = Date.parse(candidate.outcome.targetTimestamp);
-    const settledTime = Date.parse(candidate.outcome.scoredAt);
-
-    // Both the target outcome and its settlement must have been known when
-    // this later forecast was captured. This prevents future-outcome leakage.
-    if (!(candidateAsOf < asOfTime && targetTime <= asOfTime && settledTime <= captureTime)) {
-      continue;
-    }
-
-    if (!byOrigin.has(candidateAsOf)) byOrigin.set(candidateAsOf, new Set());
-    byOrigin.get(candidateAsOf).add(candidate.outcome.actualClass);
-  }
-
-  // Different model versions may have forecast the same candle. Count that
-  // realised market observation once; discard conflicting labels for an
-  // identical origin rather than allowing duplicates to bias the baseline.
-  const priorClasses = [];
-  for (const [asOfTime, classes] of byOrigin.entries()) {
-    if (classes.size === 1) priorClasses.push({ asOfTime, actualClass: [...classes][0] });
-  }
-  priorClasses.sort((left, right) => left.asOfTime - right.asOfTime);
-  const recent = priorClasses.slice(-ROLLING_PRIOR_WINDOW);
   const counts = { up: 0, down: 0, hold: 0 };
-  for (const item of recent) counts[item.actualClass] += 1;
-  const total = recent.length + CLASS_NAMES.length;
+  let historyCount = 0;
+
+  // Cohorts are pre-indexed newest-first. Binary search skips all observations
+  // at or after this forecast's origin before checking settlement eligibility.
+  let low = 0;
+  let high = cohort.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    if (cohort[middle].originTime >= asOfTime) low = middle + 1;
+    else high = middle;
+  }
+
+  for (let index = low; index < cohort.length && historyCount < ROLLING_PRIOR_WINDOW; index += 1) {
+    const origin = cohort[index];
+    const eligibleClasses = new Set();
+    for (const observation of origin.observations) {
+      // Both the target candle and settlement must have been known when the
+      // later forecast was recorded; otherwise the observation cannot inform it.
+      if (observation.targetTime <= asOfTime && observation.settledTime <= captureTime) {
+        eligibleClasses.add(observation.actualClass);
+      }
+    }
+    // Different model versions for one origin count once. Conflicting labels
+    // from eligible records are excluded rather than resolved arbitrarily.
+    if (eligibleClasses.size !== 1) continue;
+    const actualClass = eligibleClasses.values().next().value;
+    counts[actualClass] += 1;
+    historyCount += 1;
+  }
+
+  const total = historyCount + CLASS_NAMES.length;
   const probabilities = {
     up: (counts.up + 1) / total,
     down: (counts.down + 1) / total,
     hold: (counts.hold + 1) / total,
   };
-  return { probabilities, historyCount: recent.length };
+  return { probabilities, historyCount };
 }
 
 function summarizeCalibration(records) {
@@ -396,6 +414,10 @@ export function summarizeShadowForecasts(records) {
     const key = rollingPriorIdentity(record);
     if (!cohorts.has(key)) cohorts.set(key, []);
     cohorts.get(key).push(record);
+  }
+
+  for (const [key, cohortRecords] of cohorts.entries()) {
+    cohorts.set(key, buildRollingPriorCohort(cohortRecords));
   }
 
   const groups = new Map();
