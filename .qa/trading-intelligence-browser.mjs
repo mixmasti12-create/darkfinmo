@@ -81,7 +81,8 @@ try {
     { name: "nse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + udiffRow2 + "\n") },
   ]);
   await page.waitForFunction(() =>
-    document.querySelector(".ti-source-meta") || document.querySelector(".ti-error"),
+    document.querySelector(".ti-source-meta")?.textContent?.includes("2 bars") === true ||
+      document.querySelector(".ti-error") !== null,
     null,
     { timeout: 15000 },
   );
