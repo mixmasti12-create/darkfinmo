@@ -13,7 +13,6 @@ function options(overrides = {}) {
   return {
     format: "xml",
     fileName: "tcs-integrated-filing.xml",
-    fileBytes: 1000,
     instrument,
     currency: "INR",
     filing: {
@@ -62,6 +61,10 @@ test("parses XBRL instance contexts, units, facts and entity identifiers without
   assert.equal(result.xbrl.taxonomyConceptsMapped, false);
   assert.equal(result.validation.status, "ready_for_manual_review");
   assert.equal(result.validation.sourceVerified, false);
+  assert.match(result.filing.contentHash, /^[a-f0-9]{64}$/);
+  assert.equal(result.filing.contentHashAlgorithm, "SHA-256");
+  assert.equal(result.facts[0].entityIdentifier, "L12345MH2000PLC123456");
+  assert.equal(result.facts[0].rawValue, "1234567");
 });
 
 test("parses only the documented normalized CSV schema and preserves units and periods", async () => {
@@ -151,4 +154,23 @@ test("rejects malformed fact values and preserves a multi-currency warning", asy
   ).replace("</xbrli:xbrl>", '<in-ci:ForeignRevenue contextRef="D2026Q2" unitRef="USD">10</in-ci:ForeignRevenue></xbrli:xbrl>');
   const result = await parseIssuerFilingFile(mixedCurrency, options());
   assert.ok(result.validation.warnings.some((warning) => /more than one currency/i.test(warning)));
+});
+
+test("rejects a caller-declared file size that differs from decoded UTF-8 bytes", async () => {
+  await assert.rejects(
+    parseIssuerFilingFile(xbrl, options({ fileBytes: 1 })),
+    (error) => error.code === "filing_file_size_mismatch",
+  );
+});
+
+test("keeps the source record blocked from any forecast or actionable use", async () => {
+  const result = await parseIssuerFilingFile(csv, options({
+    format: "csv",
+    fileName: "tcs-normalized-facts.csv",
+  }));
+  assert.equal(result.validation.actionability, "not_eligible_for_forecasting");
+  assert.equal(result.validation.sourceVerified, false);
+  assert.equal(result.validation.rightsVerified, false);
+  assert.equal(result.xbrl.automaticFundamentalMapping, false);
+  assert.equal(result.facts[0].entityIdentifier, null);
 });
