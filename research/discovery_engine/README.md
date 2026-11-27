@@ -7,7 +7,7 @@ An isolated, zero-LLM symbolic-discovery research prototype. It does not run ins
 | Component | Status | Evidence / boundary |
 |---|---|---|
 | Stage 0 contracts and artifact validation | **Complete** | Typed AST, restricted evaluator, versioned JSON artifact |
-| SQLite hypothesis archive | **Complete** | Canonical-expression deduplication and accuracy/complexity Pareto retention |
+| SQLite hypothesis archive | **Complete** | Evaluator-structure deduplication and accuracy/complexity Pareto retention |
 | Separate simulator and frozen evaluator | **Complete** | Private oracle RPC subprocess; evaluator runs after solver exit |
 | Stage 1A smooth symbolic recovery | **Complete (prototype)** | 40-query noisy nonlinear target with frozen OOD scoring |
 | Stage 1B active disagreement | **Complete (prototype)** | Initial observations, archive-derived diverse committee, active query selection |

@@ -86,6 +86,27 @@ def test_resume_requires_both_outputs_and_matching_hashes(tmp_path):
     assert "artifact SHA-256 mismatch" in failures[0]["reasons"]
 
 
+def test_summary_lists_only_individually_verified_completion_records(tmp_path):
+    runs = tmp_path / "runs"
+    runs.mkdir()
+    artifact = runs / "ok.json"
+    evaluation = runs / "ok_evaluation.json"
+    artifact.write_text('{"artifact": "valid"}', encoding="utf-8")
+    evaluation.write_text('{"evaluation": "valid"}', encoding="utf-8")
+    valid = {
+        "key": "same-slice", "status": "complete",
+        "artifact": "runs/ok.json", "evaluation": "runs/ok_evaluation.json",
+        "artifact_sha256": sha256_file(artifact),
+        "evaluation_sha256": sha256_file(evaluation),
+    }
+    legacy = {"key": "same-slice", "status": "complete"}
+
+    summary = write_summary(tmp_path, [legacy, valid], expected_runs=1)
+    assert summary["completed_runs"] == 1
+    assert summary["unverified_completion_count"] == 1
+    assert summary["results"] == [valid]
+
+
 def test_legacy_completion_without_hashes_is_not_reused(tmp_path):
     row = {"key": "legacy", "status": "complete"}
     verified, failures = verified_completed_keys([row], tmp_path)
