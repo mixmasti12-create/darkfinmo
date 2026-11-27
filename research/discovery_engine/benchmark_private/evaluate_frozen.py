@@ -69,8 +69,24 @@ def evaluate_1b(artifact: dict) -> dict:
     active_log = artifact.get("active_query_log", [])
     policy = artifact.get("query_policy", {})
     provenance = artifact.get("committee_archive", {})
-    seed = int(artifact["run"]["seed"])
+    refit_info = artifact.get("committee_refit", {})
+    if refit_info.get("strategy") != "refit_fixed_candidate_pool_after_every_observation":
+        raise ValueError("Stage 1B artifact does not record the iterative observation-to-refit strategy")
     initial_count = int(policy.get("initial_queries", 8))
+    expected_history = list(range(initial_count, initial_count + len(active_log) + 1))
+    recorded_history = [
+        int(row.get("observation_count", -1))
+        for row in refit_info.get("history", [])
+    ]
+    if recorded_history != expected_history:
+        raise ValueError("Stage 1B refit history does not cover every active observation")
+    if refit_info.get("refit_count_after_initial_design") != len(active_log):
+        raise ValueError("Stage 1B refit count does not match the active query count")
+    if len(artifact.get("observations", [])) != initial_count + len(active_log):
+        raise ValueError("Stage 1B observation count does not match its query budget")
+    if len(artifact.get("committee_hypotheses", [])) < 2:
+        raise ValueError("Stage 1B final refitted committee must contain at least two hypotheses")
+    seed = int(artifact["run"]["seed"])
     min_distance = float(policy.get("minimum_separation", 0.12))
     candidate_domain = policy.get("candidate_domain", [-4.0, 4.0])
     candidate_grid = np.linspace(float(candidate_domain[0]), float(candidate_domain[1]), 1201)
@@ -80,6 +96,13 @@ def evaluate_1b(artifact: dict) -> dict:
         candidate_grid, initial_xs, len(active_log),
         min_distance=min_distance, seed=seed,
     )
+    active_xs = [float(row["x"]) for row in active_log]
+    lower, upper = float(candidate_domain[0]), float(candidate_domain[1])
+    if any(not lower <= x <= upper for x in active_xs + random_xs.tolist()):
+        raise ValueError("Active or random Stage 1B training query escaped the registered candidate domain")
+    ood_intervals = [(-5.0, -3.1), (3.1, 5.0)]
+    if any(any(left <= x <= right for left, right in ood_intervals) for x in active_xs + random_xs.tolist()):
+        raise ValueError("Stage 1B training queries overlap the frozen OOD evaluation intervals")
 
     active_model = _stage1b_model_score(
         artifact.get("committee_hypotheses", []), xs, actual,
@@ -153,6 +176,10 @@ def evaluate_1b(artifact: dict) -> dict:
             },
             "matched_random": {
                 "selected_model": random_model["selected_by_training_loss"],
+                "query_observations": [
+                    {"x": float(x), "y": float(truth("1B", float(x))), "query_index": initial_count + i + 1}
+                    for i, x in enumerate(random_xs)
+                ],
                 "refit_count_after_initial_design": len(random_xs),
                 "final_observation_count": len(random_observations),
                 "refit_history": random_refit_history,
@@ -176,6 +203,18 @@ def evaluate_1b(artifact: dict) -> dict:
                 "same_initial_observations_excluded": True,
                 "same_minimum_separation": min_distance,
             },
+        },
+        "evaluation_protocol": {
+            "initial_observations_shared": True,
+            "oracle_query_count_matched": len(active_log) == len(random_xs),
+            "candidate_pool_size_matched": True,
+            "refit_count_matched": len(active_log) == len(random_xs),
+            "query_domain_matched": True,
+            "query_domain_disjoint_from_ood": True,
+            "active_candidate_scores_per_query": len(candidate_grid),
+            "random_candidate_scores_per_query": 1,
+            "compute_matched": False,
+            "compute_note": "Active selection scores the full candidate grid; random selection samples one admissible grid point. Query budget, pool and refit cadence match, but acquisition compute does not.",
         },
         "warning": (
             "The active and matched-random policies both refit the same fixed generic candidate pool "
