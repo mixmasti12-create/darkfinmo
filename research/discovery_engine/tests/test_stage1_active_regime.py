@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import random
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / "src"
+sys.path.insert(0, str(SRC))
+
+from darkfinmo_discovery.active import seeded_disagreement_committee, select_max_disagreement
+from darkfinmo_discovery.runner import _archive_path_for_output, _prepare_archive_path, discover_stage1b, discover_stage1c
+
+
+class SyntheticSimulator:
+    def __init__(self, task: str, seed: int = 17, noise: float = 0.05, budget: int = 100):
+        self.task, self.rng, self.noise, self.budget, self.count = task, random.Random(seed), noise, budget, 0
+
+    def query(self, x: float):
+        if self.count >= self.budget:
+            raise RuntimeError("Simulator query budget exhausted")
+        self.count += 1
+        if self.task == "1B":
+            value, sigma = math.sin(x), 0.0
+        elif self.task == "1C":
+            value, sigma = (x * x if x <= 2.0 else 4.0 + 3.0 * (x - 2.0)), self.noise
+        else:
+            raise ValueError(self.task)
+        return value + self.rng.gauss(0.0, sigma), self.count
+
+
+def test_1b_disagreement_selects_distant_inputs_across_seeds():
+    committee = seeded_disagreement_committee()
+    first_x, first_score, predictions = select_max_disagreement(
+        committee, np.linspace(-4.0, 4.0, 1601), list(np.linspace(-1.0, 1.0, 8)),
+    )
+    assert abs(first_x) > 2.0 and first_score > 1.0 and len(predictions) == 3
+    for seed in (1, 17, 42, 99):
+        report = discover_stage1b(SyntheticSimulator("1B", seed=seed, budget=23), seed=seed, budget=23)
+        assert report["run"]["queries_used"] == 23
+        assert report["query_policy"]["initial_queries"] == 8
+        assert report["query_policy"]["active_queries"] == 15
+        assert all(abs(row["x"]) > 2.0 for row in report["active_query_log"])
+
+
+def test_1b_cli_and_frozen_evaluator_validate_query_selection(tmp_path):
+    env = dict(os.environ); env["PYTHONPATH"] = str(SRC)
+    artifact = tmp_path / "1b.json"
+    run = subprocess.run(
+        [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1B", "--seed", "17", "--budget", "23", "--output", str(artifact)],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+    evaluation = tmp_path / "1b_evaluation.json"
+    scored = subprocess.run(
+        [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"), str(artifact), "--task", "1B", "--output", str(evaluation)],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert scored.returncode == 0, scored.stderr
+    result = json.loads(evaluation.read_text())
+    assert result["query_selection_ablation"]["active_to_random_disagreement_ratio"] > 1.5
+    assert result["best_discovery_hypothesis"]["expression"] == "sin(x)"
+    assert result["best_discovery_hypothesis"]["mse"] == 0.0
+
+
+def test_1c_boundary_is_stable_across_four_seeds_at_sigma_005():
+    boundaries = []
+    for seed in (1, 17, 42, 99):
+        report = discover_stage1c(SyntheticSimulator("1C", seed=seed, noise=0.05, budget=40),
+                                  seed=seed, budget=40, noise=0.05)
+        model = report["regime_analysis"]
+        boundaries.append(model["estimated_boundary"])
+        assert model["selected_model"] == "piecewise" and model["bic_advantage_for_piecewise"] > 6.0
+    assert max(abs(value - 2.0) for value in boundaries) <= 0.12
+
+
+def test_1c_high_noise_failure_is_retained():
+    misses = 0
+    for seed in (1, 17, 42, 99):
+        report = discover_stage1c(SyntheticSimulator("1C", seed=seed, noise=0.15, budget=40),
+                                  seed=seed, budget=40, noise=0.15)
+        misses += abs(report["regime_analysis"]["estimated_boundary"] - 2.0) > 0.12
+    assert misses >= 1
+
+
+def test_1c_cli_and_frozen_evaluator_score_boundary(tmp_path):
+    env = dict(os.environ); env["PYTHONPATH"] = str(SRC)
+    artifact = tmp_path / "1c.json"
+    run = subprocess.run(
+        [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1C", "--seed", "17", "--budget", "40", "--noise", "0.05", "--output", str(artifact)],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert run.returncode == 0, run.stderr
+    evaluation = tmp_path / "1c_evaluation.json"
+    scored = subprocess.run(
+        [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"), str(artifact), "--task", "1C", "--output", str(evaluation)],
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+    )
+    assert scored.returncode == 0, scored.stderr
+    result = json.loads(evaluation.read_text())
+    assert result["boundary_within_two_percent_target"] is True
+    assert result["holdout_scores"]["piecewise_regime_model"]["mse"] < result["holdout_scores"]["global_cubic_baseline"]["mse"]
+
+
+def test_archive_paths_are_isolated_per_artifact(tmp_path):
+    first = _archive_path_for_output(tmp_path / "first.json")
+    second = _archive_path_for_output(tmp_path / "second.json")
+    assert first != second and first.name == "first_hypotheses.sqlite" and second.name == "second_hypotheses.sqlite"
+
+
+def test_reused_artifact_path_starts_with_fresh_archive(tmp_path):
+    artifact = tmp_path / "repeat.json"
+    ledger = _archive_path_for_output(artifact)
+    ledger.write_text("old ledger")
+    Path(str(ledger) + "-wal").write_text("old wal")
+    prepared = _prepare_archive_path(artifact)
+    assert prepared == ledger and not ledger.exists() and not Path(str(ledger) + "-wal").exists()
