@@ -144,7 +144,7 @@ def _expansion_decision(initial_cases: list[dict], verified: dict[str, dict],
                         output_dir: Path) -> dict:
     track_decisions = {}
     expansion_cases = []
-    for target_id in TARGETS:
+    for target_id in TARGET_IDS:
         for noise in NOISE_TRACKS:
             rows = _track_evaluations(target_id, noise, initial_cases, verified, output_dir)
             summary = summarize_track(rows)
@@ -167,7 +167,7 @@ def _final_track_summaries(initial_cases: list[dict], expansion_cases: list[dict
                            verified: dict[str, dict], output_dir: Path) -> dict:
     summaries = {}
     all_cases = initial_cases + expansion_cases
-    for target_id in TARGETS:
+    for target_id in TARGET_IDS:
         for noise in NOISE_TRACKS:
             rows = _track_evaluations(target_id, noise, all_cases, verified, output_dir)
             key = f"{target_id}|noise={noise:.2f}"
