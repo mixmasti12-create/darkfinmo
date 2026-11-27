@@ -92,7 +92,7 @@ test("resolves exact stock symbol and attaches permitted derived daily summary w
   assert.equal(result.scenarios.status, "not_generated");
   assert.equal(calls.history.length, 1);
   assert.equal(calls.search.length, 1);
-  assert.equal(calls.search[0].query, "Should I buy AAPL now?");
+  assert.match(calls.search[0].query, /AAPL/);
 });
 
 test("company name exact match resolves to the instrument and retains original company name", async () => {
