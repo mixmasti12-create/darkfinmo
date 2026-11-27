@@ -14,6 +14,8 @@ def truth(task: str, x: float) -> float:
         return math.sin(x)
     if task == "1C":
         return x * x if x <= 2.0 else 4.0 + 3.0 * (x - 2.0)
+    if task == "1C-step":
+        return 0.0 if x <= 2.0 else 1.0
     raise ValueError(f"Unknown task: {task}")
 
 
@@ -49,7 +51,7 @@ def serve(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--serve", action="store_true")
-    parser.add_argument("--task", choices=["1A", "1B", "1C"], default="1A")
+    parser.add_argument("--task", choices=["1A", "1B", "1C", "1C-step"], default="1A")
     parser.add_argument("--seed", type=int, default=17)
     parser.add_argument("--budget", type=int, default=40)
     parser.add_argument("--noise", type=float, default=0.05)
