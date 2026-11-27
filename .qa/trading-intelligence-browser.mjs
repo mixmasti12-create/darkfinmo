@@ -62,6 +62,12 @@ try {
   await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
+  const intervalInput = page.getByLabel("Bar interval (self-declared)");
+  assert.equal(await intervalInput.inputValue(), "");
+  assert.match(await page.locator(".ti-source-meta").innerText(), /Interval: not declared/);
+  await intervalInput.fill("5m");
+  assert.match(await page.locator(".ti-source-meta").innerText(), /Interval: 5m/);
+  assert.match(await page.locator(".ti-adjustment-field").innerText(), /not inferred from timestamps/i);
   assert.equal(
     await page.getByRole("combobox", { name: "Active instrument" }).inputValue(),
     JSON.stringify(["TREND", "NSE"]),
