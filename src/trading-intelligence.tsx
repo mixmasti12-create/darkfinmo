@@ -43,6 +43,7 @@ import {
 } from "./trading-store";
 import { listWorkspaceRecords, saveWorkspaceRecord, type WorkspaceRecord } from "./workspace-store";
 import { buildMultiHorizonDecision } from "./multi-horizon-decision.js";
+import { validateStrategyTrialLedgerSet } from "./strategy-trial-ledger.mjs";
 import "./trading-intelligence.css";
 
 type DatasetRightsClaim =
@@ -240,8 +241,10 @@ export function TradingIntelligence() {
   const [council, setCouncil] = useState<ReturnType<typeof buildTradingCouncil> | null>(null);
   const [decisionReport, setDecisionReport] =
     useState<ReturnType<typeof buildMultiHorizonDecision> | null>(null);
-  const [declaredTrialCount, setDeclaredTrialCount] = useState("");
   const [trialInventoryComplete, setTrialInventoryComplete] = useState(false);
+  const [trialMatrixJson, setTrialMatrixJson] = useState("");
+  const [trialMatrixStatus, setTrialMatrixStatus] = useState("No comparable trial-return matrix has been validated.");
+  const [validatedTrialMatrix, setValidatedTrialMatrix] = useState<ReturnType<typeof validateStrategyTrialLedgerSet> | null>(null);
   const [decisionSaveStatus, setDecisionSaveStatus] = useState("");
   const [savedDecisionReports, setSavedDecisionReports] = useState<SavedDecisionReport[]>([]);
   const [libraryStatus, setLibraryStatus] = useState("Saved decision reports are private to your signed-in account.");
@@ -796,6 +799,22 @@ export function TradingIntelligence() {
     }
   }
 
+  function validateTrialMatrix() {
+    setValidatedTrialMatrix(null);
+    try {
+      const parsed = JSON.parse(trialMatrixJson);
+      const matrix = validateStrategyTrialLedgerSet(parsed);
+      setValidatedTrialMatrix(matrix);
+      setTrialMatrixStatus(
+        "Comparable horizon matrices validated: " + matrix.trialCount + " trials; " +
+        matrix.horizons.map((ledger) => ledger.horizonBars + "-bar: " + ledger.observationCount + " aligned returns").join("; ") +
+        ". DSR/PBO are still not computed.",
+      );
+    } catch (caught) {
+      setTrialMatrixStatus(caught instanceof Error ? caught.message : "Trial matrix validation failed.");
+    }
+  }
+
   async function runDecisionResearch() {
     if (!selectedBars.length) return;
     setBusy(true);
@@ -819,14 +838,17 @@ export function TradingIntelligence() {
           rightsEvidenceReference,
         },
       });
+      if (validatedTrialMatrix && validatedTrialMatrix.datasetHash !== datasetManifest.contentHash.toLowerCase()) {
+        throw new Error("Trial matrix dataset SHA-256 does not match the currently imported OHLCV dataset. Re-import a matrix for this exact dataset before running research.");
+      }
       const report = buildMultiHorizonDecision(selectedBars, {
         horizons: [1, 5, 20],
         minAnalogueSamples: 60,
         minValidationPredictions: 60,
         transactionCostBps: 2 * (Number(feeBps) + Number(slippageBps)),
         holdoutFraction: 0.2,
-        declaredTrialCount: declaredTrialCount.trim() ? Number(declaredTrialCount) : null,
-        trialInventoryComplete,
+        declaredTrialCount: validatedTrialMatrix ? validatedTrialMatrix.trialCount : null,
+        trialInventoryComplete: trialInventoryComplete && Boolean(validatedTrialMatrix),
         datasetManifest,
       });
       setDecisionReport(report);
@@ -1563,19 +1585,29 @@ export function TradingIntelligence() {
             </div>
             <StatusTag tone="warn">Research candidate · imported data</StatusTag>
           </div>
-          <div className="ti-form-grid ti-form-grid-small ti-holdout-audit">
-            <label>Total strategy / parameter trials attempted
-              <input
-                type="number"
-                min="1"
-                max="1000000"
-                step="1"
-                value={declaredTrialCount}
-                onChange={(event) => setDeclaredTrialCount(event.currentTarget.value)}
-                placeholder="Enter every configuration tested"
-                aria-label="Total strategy and parameter trials attempted"
+          <p className="ti-helper">First run research without a trial matrix to obtain the canonical dataset SHA-256. Then prepare matching 1-, 5- and 20-bar net-return matrices for that exact dataset, paste the combined JSON below, validate it, attest that it includes every attempted configuration, and rerun research.</p>
+          <div className="ti-holdout-audit">
+            <label>Comparable strategy trial-return matrix (JSON)
+              <textarea
+                value={trialMatrixJson}
+                onChange={(event) => {
+                  setTrialMatrixJson(event.currentTarget.value);
+                  setValidatedTrialMatrix(null);
+                  setTrialMatrixStatus("Matrix changed; validate it again before running research.");
+                }}
+                rows={7}
+                maxLength={2000000}
+                placeholder='{"schemaVersion":1,"datasetHash":"64-character SHA-256","ledgers":[{"horizonBars":1,"returnUnit":"percent","trials":[...]},{"horizonBars":5,"returnUnit":"percent","trials":[...]},{"horizonBars":20,"returnUnit":"percent","trials":[...]}]}'
+                aria-label="Comparable strategy trial-return matrix JSON"
               />
             </label>
+            <div className="ti-actions">
+              <button className="btn" type="button" onClick={validateTrialMatrix} disabled={!trialMatrixJson.trim() || busy}>Validate trial matrix</button>
+            </div>
+            <p className="ti-helper" role="status">{trialMatrixStatus}</p>
+            {validatedTrialMatrix ? (
+              <p className="ti-helper">Validated {validatedTrialMatrix.trialCount} unique configurations across 1-, 5- and 20-bar return matrices. Dataset and strategy provenance remain user-supplied; completeness still requires your attestation below.</p>
+            ) : null}
             <label className="ti-trial-inventory-check">
               <input
                 type="checkbox"
@@ -1583,10 +1615,10 @@ export function TradingIntelligence() {
                 onChange={(event) => setTrialInventoryComplete(event.currentTarget.checked)}
                 aria-label="I have included every strategy and parameter trial"
               />
-              I have included every strategy and parameter trial, including discarded variants
+              I attest that the matrix includes every strategy and parameter trial, including discarded variants
             </label>
           </div>
-          <p className="ti-helper">This trial count and completeness flag are your disclosure, not independently audited. Do not count only the winning variants. DSR and PBO remain unavailable until a complete comparable trial-return matrix exists.</p>
+          <p className="ti-helper">The matrix validator checks comparable return dates and structure; it cannot discover omitted experiments or authenticate reported returns. Deflated Sharpe Ratio and Probability of Backtest Overfitting remain unavailable until the complete trial matrix and calculation assumptions are independently reviewed.</p>
           <div className="ti-actions">
             <button className="btn primary" type="button" onClick={runDecisionResearch} disabled={!selectedBars.length || busy}>Run decision research</button>
             <button className="btn" type="button" onClick={() => decisionReport && downloadJson("darkfinmo-decision-research-" + activeSymbol + ".json", decisionReport)} disabled={!decisionReport}>Export report</button>
