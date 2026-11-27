@@ -62,49 +62,60 @@ def sha256_file(path: Path, *, sync: bool = False) -> str:
     return digest.hexdigest()
 
 
-def verified_completed_keys(
+def _completion_problems(row: dict, root: Path) -> list[str]:
+    problems = []
+    for path_field, digest_field in (
+        ("artifact", "artifact_sha256"),
+        ("evaluation", "evaluation_sha256"),
+    ):
+        relative = row.get(path_field)
+        expected = row.get(digest_field)
+        if not isinstance(relative, str) or not relative:
+            problems.append(f"missing {path_field} path")
+            continue
+        if (
+            not isinstance(expected, str) or len(expected) != 64
+            or any(char not in "0123456789abcdef" for char in expected)
+        ):
+            problems.append(f"missing or malformed {digest_field}")
+            continue
+        try:
+            candidate = (root / relative).resolve()
+            candidate.relative_to(root)
+        except (OSError, RuntimeError, ValueError):
+            problems.append(f"{path_field} path is invalid or escapes output directory")
+            continue
+        if not candidate.is_file():
+            problems.append(f"{path_field} file is missing")
+            continue
+        if sha256_file(candidate) != expected:
+            problems.append(f"{path_field} SHA-256 mismatch")
+    return problems
+
+
+def verified_completed_records(
     records: list[dict], output_dir: Path,
-) -> tuple[set[str], list[dict]]:
-    """Only skip a slice when both outputs exist and match checkpoint SHA-256 digests."""
+) -> tuple[list[dict], list[dict]]:
+    """Return individually verified completion entries and integrity failures."""
     root = output_dir.resolve()
-    verified: set[str] = set()
-    failures: list[dict] = []
+    verified_rows = []
+    failures = []
     for row in records:
         if row.get("status") != "complete":
             continue
-        key = str(row.get("key", ""))
-        problems = []
-        for path_field, digest_field in (
-            ("artifact", "artifact_sha256"),
-            ("evaluation", "evaluation_sha256"),
-        ):
-            relative = row.get(path_field)
-            expected = row.get(digest_field)
-            if not isinstance(relative, str) or not relative:
-                problems.append(f"missing {path_field} path")
-                continue
-            if (
-                not isinstance(expected, str) or len(expected) != 64
-                or any(char not in "0123456789abcdef" for char in expected)
-            ):
-                problems.append(f"missing or malformed {digest_field}")
-                continue
-            candidate = (root / relative).resolve()
-            try:
-                candidate.relative_to(root)
-            except ValueError:
-                problems.append(f"{path_field} path escapes output directory")
-                continue
-            if not candidate.is_file():
-                problems.append(f"{path_field} file is missing")
-                continue
-            if sha256_file(candidate) != expected:
-                problems.append(f"{path_field} SHA-256 mismatch")
+        problems = _completion_problems(row, root)
         if not problems:
-            verified.add(key)
-        elif key:
-            failures.append({"key": key, "reasons": problems})
-    return verified, failures
+            verified_rows.append(row)
+        elif row.get("key"):
+            failures.append({"key": str(row["key"]), "reasons": problems})
+    return verified_rows, failures
+
+
+def verified_completed_keys(
+    records: list[dict], output_dir: Path,
+) -> tuple[set[str], list[dict]]:
+    verified_rows, failures = verified_completed_records(records, output_dir)
+    return {str(row["key"]) for row in verified_rows if row.get("key")}, failures
 
 
 def read_checkpoint(path: Path) -> list[dict]:
@@ -216,11 +227,8 @@ def run_one(case: dict, output_dir: Path, timeout_seconds: int = 120) -> dict:
 
 
 def write_summary(output_dir: Path, records: list[dict], expected_runs: int) -> dict:
-    verified_keys, integrity_failures = verified_completed_keys(records, output_dir)
-    completed = [
-        row for row in records
-        if row.get("status") == "complete" and row.get("key") in verified_keys
-    ]
+    completed, integrity_failures = verified_completed_records(records, output_dir)
+    verified_keys = {str(row["key"]) for row in completed if row.get("key")}
     failed_attempts = [row for row in records if row.get("status") == "failed"]
     completed_count = len(verified_keys)
     summary = {
