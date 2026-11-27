@@ -1,4 +1,4 @@
-# DarkFinMo Discovery Engine 0.3
+# DarkFinMo Discovery Engine 0.4
 
 An isolated, zero-LLM symbolic-discovery research prototype. It does not run inside the Node/TypeScript web application and has no connection to Render, external market APIs, brokers, or user data.
 
@@ -10,13 +10,13 @@ An isolated, zero-LLM symbolic-discovery research prototype. It does not run ins
 | SQLite hypothesis archive | **Complete** | Evaluator-structure deduplication and accuracy/complexity Pareto retention |
 | Separate simulator and frozen evaluator | **Complete** | Private oracle RPC subprocess; evaluator runs after solver exit |
 | Stage 1A smooth symbolic recovery | **Complete (prototype)** | 40-query noisy nonlinear target with frozen OOD scoring |
-| Stage 1B active disagreement | **Complete (prototype)** | Initial observations, archive-derived diverse committee, active query selection |
+| Stage 1B active disagreement | **Implemented (0.4)** | Archive committee is refitted after every returned active observation; fixed candidate pool; matched random control refits on the same schedule |
 | Stage 1C regime boundary | **Complete (prototype)** | BIC comparison of global cubic vs continuous quadratic-left/linear-right model |
 | Stage 1B SQLite committee provenance | **Implemented (prototype)** | Generic grammar candidates are scored on the first 8 observations, stored in SQLite, and selected from its Pareto front |
 | Chunked / resumable benchmark runner | **Implemented** | Per-slice JSONL checkpoint, fsync, atomic summary, manifest validation, failed-slice retry |
-| Fresh combined multi-seed / noise sweep | **Complete (20/20)** | Four seeds; 1A/1C at σ=0.05 and 0.15; 1B noiseless; zero failed or unverified slices; see `BENCHMARK_RESULTS_V0_3.md` |
+| Stage 1B closed-loop active-vs-random sweep | **Pending** | Requires fresh seeds and OOD evaluation after the observation-to-refit loop was added |\n| Prototype 0.3 multi-seed / noise sweep | **Complete (20/20)** | Historical baseline: four seeds; 1A/1C at σ=0.05 and 0.15; 1B noiseless; see `BENCHMARK_RESULTS_V0_3.md` |
 | Scientist Lab integration | **Deferred** | Synthetic evidence is promising but narrow; Stage 1B does not refit after active queries and Stage 1C misses high-noise boundary tolerance in 3/4 seeds |
-| Local full pytest suite | **Passed (snapshot-verified)** | 29/29 passed on code revision `e2a9123`; all 18 suite/harness file Git blob hashes matched |
+| Local full pytest suite | **Pending (0.4 changes)** | Prototype 0.3 passed 29/29 on `e2a9123`; new refit/evaluator changes require fresh runtime execution |
 | GitHub Actions | **Blocked / unverified** | Latest run failed before any steps; local pytest evidence is separate and does not repair the hosted Actions runner |
 
 ## Reproduce locally
@@ -81,13 +81,20 @@ The previous prototype 0.2 results on one synthetic target used 40 queries per s
 
 These are prior documented results, not a fresh prototype 0.3 sweep. All four beat the two baselines on this one synthetic target; this is not a broad generalisation claim.
 
-## Stage 1B — archive-backed active disagreement
+## Stage 1B — iterative archive-backed active disagreement
 
-The first 8 queries are clustered across [-1, 1]. A target-agnostic candidate pool is generated from the existing AST grammar, seeded mutations, and random ASTs. Each candidate is fitted and scored using only those initial observations, inserted into SQLite, and deduplicated with guarded SymPy canonicalization for the active grammar. Archive canonicalization explicitly rejects protected division and clipped exponential nodes because their evaluator semantics differ from ordinary symbolic operations. Those operators remain unavailable to the search path until evaluator-aware canonicalization is designed and tested. The committee is selected from the retrieved accuracy/complexity Pareto front using a training-loss tolerance and predictive diversity over [-4, 4]. The next 15 queries maximize variance across the selected archive members while excluding inputs near prior queries.
+The first 8 queries are clustered across [-1, 1]. A target-agnostic candidate pool is generated once from the existing AST grammar, seeded mutations, and random ASTs. Each candidate is fitted and scored using only observations already returned by the simulator, inserted into a fresh SQLite archive, and deduplicated with guarded SymPy canonicalization for the active grammar. Archive canonicalization explicitly rejects protected division and clipped exponential nodes because their evaluator semantics differ from ordinary symbolic operations.
 
-The frozen evaluator's random baseline now uses the same candidate grid, excludes the same initial observations, and enforces the same minimum query separation as the active policy. The artifact records the random inputs and constraints alongside the disagreement ratio, so the comparison does not benefit from random samples clustering near already-queried points.
+The Stage 1B 0.4 loop now performs a complete observation-to-refit cycle:
+1. Fit the fixed candidate pool to the current observations and build a SQLite accuracy/complexity Pareto front.
+2. Select a diverse committee from that front and choose one new query by predictive disagreement.
+3. Ask the private simulator for that observation, append it to the training set, and refit the entire candidate pool.
+4. Rebuild the archive and committee before choosing the next query.
+5. Persist the final refitted archive and all per-query refit provenance in the solver artifact.
 
-This closes the manual-committee data path, but it does not create a persistent cross-run knowledge base or transfer Stage 1A archive contents into Stage 1B. It remains a small synthetic experiment, not a calibrated uncertainty estimator. The frozen evaluator compares active queries with a random design that uses the same candidate grid, excludes the same initial observations, and applies the same minimum separation; both random inputs and design constraints are stored in the evaluation artifact.
+The frozen evaluator reconstructs a matched random trajectory from the same initial observations, candidate pool, query count, candidate grid and minimum-separation rule. It refits the pool after every random observation too. Both final models are selected by their training MSE before the frozen OOD set is scored; the OOD values are not used to select the winner. Active-vs-random OOD improvement is reported directly. The evaluator also retains acquisition disagreement as a separate diagnostic, not as a proxy for predictive improvement.
+
+The candidate pool remains fixed during a run; later observations refit constants but do not evolve new structural candidates. The archive is still per-run, not persistent across runs. The committee remains small and disagreement is not a calibrated epistemic uncertainty estimate. This remains a synthetic experiment, not a general active-learning or discovery system.
 
 ## Stage 1C — regime-boundary discovery
 
