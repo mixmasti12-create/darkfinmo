@@ -551,9 +551,14 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
   }
   const regimes = classifyMarketRegimes(bars);
   const horizonResults = normalizedHorizons.map((horizon) => evaluateHorizon(bars, regimes, horizon, normalized));
+  const hasEligibleCandidate = horizonResults.some(
+    (result) => result.decisionEligibilityStatus === "eligible_research_candidate",
+  );
+  const hasPairedValidationAndHoldoutPass = horizonResults.some(
+    (result) => result.validationStatus === "candidate_beats_benchmarks" &&
+      result.holdoutStatus === "candidate_beats_benchmarks",
+  );
   const hasValidationPass = horizonResults.some((result) => result.validationStatus === "candidate_beats_benchmarks");
-  const hasHoldoutPass = horizonResults.some((result) => result.holdoutStatus === "candidate_beats_benchmarks");
-  const hasEligibleCandidate = horizonResults.some((result) => result.decisionEligibilityStatus === "eligible_research_candidate");
   const allValidationInsufficient = horizonResults.every((result) =>
     ["insufficient_history", "insufficient_current_regime_history", "insufficient_training_class_history",
       "insufficient_validation", "insufficient_class_coverage"].includes(result.validationStatus),
@@ -564,8 +569,8 @@ export function buildMultiHorizonDecision(inputBars, options = {}) {
   );
   const allInsufficient = allValidationInsufficient || allHoldoutInsufficient;
   const status = hasEligibleCandidate ? "eligible_research_candidate"
-    : hasValidationPass && !hasHoldoutPass ? "blocked_final_holdout"
-      : hasValidationPass && hasHoldoutPass ? "blocked_incomplete_trial_inventory"
+    : hasValidationPass && !hasPairedValidationAndHoldoutPass ? "blocked_final_holdout"
+      : hasPairedValidationAndHoldoutPass ? "blocked_incomplete_trial_inventory"
         : allInsufficient ? "insufficient_evidence"
           : "no_benchmark_edge";
   return {
