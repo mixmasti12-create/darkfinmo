@@ -104,3 +104,12 @@ BSE other segments, BSE 2027, NSE 2027 and Nasdaq 2027 are not inferred or borro
 - Nasdaq daylight-saving conversion in winter and summer.
 - Explicit supported/uncovered calendar years, official holiday, early-close, Muhurat-hours-unavailable and no-live-market status.
 - HTTP routes for instrument, exchange, calendar coverage, date lookup and session metadata.
+
+
+## Browser-local exchange reference file import (2026-11-27)
+
+Market Research now accepts a user-selected exchange reference CSV/TXT file for NSE, BSE, Nasdaq, NYSE or NYSE Arca. Parsing, exchange filtering, symbol/name/ISIN/series extraction, lot/tick parsing, duplicate checks and the SHA-256 fingerprint run entirely in the browser. Nasdaq pipe-delimited symbol-directory files are supported, including exclusion of the generated File Creation Time footer. BSE Scrip Master parsing keeps the numeric Scrip Code separate from the Instrument Code symbol. Nasdaq `otherlisted.txt` rows are filtered by the selected exchange code (NYSE N, NYSE Arca P).
+
+The import is in-memory for the current browser session only. The file is not uploaded or saved to the account or service. The manifest marks source and rights as user-supplied/unverified; no listing, ISIN, current status, lot/tick value or rights grant is independently validated. The catalogue does not feed price, forecasting, paper-order or broker workflows. The parser fails closed on unsupported exchange, missing symbol column, duplicate exchange/symbol/series keys, invalid numeric lot/tick values, oversized input and unavailable SHA-256.
+
+Official format and policy references surfaced in this review: [NSE securities available for trading](https://www.nseindia.in/static/market-data/securities-available-for-trading), [NSE Data Sharing & Usage Policy](https://www.nseindia.in/static/market-data/nse-data-policy), [BSE Standardised Security Master file format](https://www.bseindia.com/markets/MarketInfo/DownloadAttach.aspx?attachedId=e99e2ca5-95d7-4173-83da-7774412bbb2d&id=20220531-44) and [Nasdaq Symbol Directory definitions](https://nasdaqtrader.com/Trader.aspx?id=SymbolDirDefs). These pages describe available formats/field definitions or policy; they do not make a user-selected file independently verified or grant blanket redistribution permission.
