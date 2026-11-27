@@ -23,14 +23,14 @@ from stage1c_config import (
     INITIAL_SEEDS,
     NOISE_TRACKS,
     PROTOCOL_ID,
-    TARGETS,
+    TARGET_IDS,
 )
 
 
 def build_cases(seeds: tuple[int, ...]) -> list[dict]:
     return [
         {"target_id": target_id, "seed": seed, "noise": float(noise)}
-        for target_id in TARGETS
+        for target_id in TARGET_IDS
         for noise in NOISE_TRACKS
         for seed in seeds
     ]
@@ -161,7 +161,7 @@ def main() -> None:
     checkpoint_path = output_dir / "checkpoint.jsonl"
     config = {
         "protocol_id": PROTOCOL_ID,
-        "targets": list(TARGETS),
+        "targets": list(TARGET_IDS),
         "noise_tracks": list(NOISE_TRACKS),
         "initial_seeds": list(INITIAL_SEEDS),
         "expansion_seeds": list(EXPANSION_SEEDS),
