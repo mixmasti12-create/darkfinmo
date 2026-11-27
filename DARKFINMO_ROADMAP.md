@@ -1,5 +1,44 @@
 # DarkFinmo product roadmap
 
+## Free-tier live beta release — 2026-11-27
+
+**Status: a separate DarkFinMo website is live and has passed an independent hosted production probe. This is a free-tier beta, not an always-on paid production service and not completion of the full Phase 1 roadmap.**
+
+### Deployment and source identity
+- Public beta: https://darkfinmo-production.onrender.com
+- Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`); deploy `dep-dc4l60u1egvs738s0slg` reached Render status `live` on 2026-11-27 09:54:11 UTC.
+- Render dashboard: https://dashboard.render.com/web/srv-dc4l60e1egvs738s0r2g
+- Render uses the existing private GitLab mirror, branch `deploy/github-main-snapshot-2026-11-11`, source snapshot commit `3903baddb4a1af1337ea294b0395f13f6ad1f57b`, corresponding to GitHub application source `46043ca6bdd1ede3a495c1da04dc5932defeced2`.
+- Free Singapore plan; automatic deployment remains off. Code/test/documentation-only commits on GitHub `main` do not update this service. A reviewed mirror sync and explicit deploy are required for later application changes.
+- Build command runs locked dependency installation, TypeScript check, full tests, Vite build and built-server smoke. The initial Render build completed with 352 tests passed, zero failures, production client build and built-server smoke all successful.
+- Render startup was observed; no app error/warning logs were returned in the checked window.
+
+### Separate production database and security baseline
+- New Neon project: `darkfinmo-production` (`summer-thunder-19070390`), Singapore, PostgreSQL 18, with its own default `main` branch (`br-withered-dust-big1cizz`). The existing preview/test Neon project and its default branch were not modified.
+- Neon Auth and the Data API are configured for the new project. Auth trusts only `https://darkfinmo-production.onrender.com`; localhost is disabled; email sign-up requires verification; session revocation on password reset is enabled.
+- The Data API exposes only the `public` schema, has OpenAPI disabled and CORS restricted to the beta origin.
+- Source-controlled migrations 0001–0005 were first applied to a temporary child branch and then applied in order to the new empty production branch.
+- Read-only verification: 13 public tables, all 13 with row-level security enabled, 26 owner policies, exchange-aware paper-order index and exchange-aware database trigger present. Production Auth user count was zero at inspection; no user records were copied or synthetic accounts created.
+- Only the public Neon Auth and Data API client URLs are in the Render service configuration. No database password, secret, paid API key or market-data credential was added.
+- Auth/database setup is **configured, not end-to-end accepted**: real sign-up, email delivery, session, saved-record persistence after restart/redeploy, and cross-user isolation still need an isolated browser test. Do not claim these flows are fully accepted yet.
+
+### Hosted acceptance evidence
+- Render deploy `dep-dc4l60u1egvs738s0slg`: `live`.
+- Production public probe: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45977984863 — passed on 2026-11-27. It fetched the production homepage and compiled assets (HTTP 200), checked exact Render branch/commit, verified the production Neon client URLs in the built bundle, tested health/instrument/exchange endpoints, and confirmed unsupported quote/history/forecast routes abstain.
+- Full GitHub CI: https://github.com/mixmasti12-create/darkfinmo/actions/runs/45977984865 — passed typecheck, locked install, complete test/smoke suite, Vite build and built-server/API smoke on GitHub `main` commit `b6d6a0ecbb72cf2ce5d8173e45007f417a758cd6`.
+- The two CI/probe commits after the application snapshot add only the read-only production probe and workflow; they do not change deployed application source. Render auto-deploy remains off.
+
+### Honest capability classification and remaining gates
+- **Available in the beta:** local-first Data Studio, ML Workbench, Scientist Lab, Research Desk, Market Research and Trading Intelligence code paths; local CSV/data analysis; instrument/exchange reference metadata; free search path; paper-only workflows.
+- **Still unavailable or intentionally gated:** live crypto quotes, live NSE/BSE/US quotes, licensed equity data feed, validated financial forecasting, autonomous model promotion and broker/exchange execution. The historical US derived-summary route is disabled on this service. Finance Overview/demo instruments remain visibly illustrative.
+- **Remaining Phase 1 release work:** isolated end-to-end Auth and persistence tests; physical Android Chrome and iOS Safari checks; manual browser/keyboard/accessibility acceptance; restore test; remaining exchange/calendar/source-rights and market-data provenance requirements; production operating/backup monitoring.
+- Keep the existing preview separate. Do not point this service at the preview database, apply future migrations to old Neon branches, enable providers, or add live orders to make the beta appear more complete.
+
+### Free-tier limitation
+This service is intentionally on Render's free plan to preserve the no-additional-spend constraint. Free web services can spin down after inactivity and take time to wake; free-tier operation is suitable for a live beta/preview but is not a reliable always-on production guarantee. The Render free instance-hour allowance is shared with other services in the workspace. No paid upgrade has been made. See https://render.com/docs/free and https://neon.com/docs/introduction/plans.
+
+---
+
 
 ## Trading Intelligence v1 + Phase 1 data-foundation release — 2026-11-26
 
