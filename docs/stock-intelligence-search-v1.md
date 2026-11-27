@@ -76,3 +76,7 @@ When public metasearch returns no records, the Stock Intelligence evidence panel
 
 The homepage labels live quotes, validated forecasts and broker execution as unavailable until those capabilities are independently configured and verified. Forecast Learning remains an outcome-evaluation journal rather than an automatic model-weight training service.
 
+## Default research workspace landing page
+
+The public entry page is now the Overview/Research Workspace page, not the imported-data workspace. It states the current capability boundaries and links to Stock Intelligence, Research Desk, Data Studio, ML Workbench, Scientist Lab and Forecast Intelligence. The sidebar exposes Overview as its first navigation item; Data Studio remains available as a separate workspace.
+

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 type PageId =
+  | "overview"
   | "data-studio"
   | "ml-workbench"
   | "scientist-lab"
@@ -14,6 +15,7 @@ type PageId =
 type NavigationItem = { page: PageId; icon: string; label: string };
 
 const workspaceItems: NavigationItem[] = [
+  { page: "overview", icon: "⌂", label: "Overview" },
   { page: "data-studio", icon: "▥", label: "Data Studio" },
   { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
   { page: "scientist-lab", icon: "✧", label: "Scientist Lab" },
@@ -55,7 +57,7 @@ function NavigationGroup({ title, items, activePage }: {
 }
 
 export function Navigation() {
-  const [activePage, setActivePage] = useState<PageId>("data-studio");
+  const [activePage, setActivePage] = useState<PageId>("overview");
 
   useEffect(() => {
     const onPageChanged = (event: Event) => {

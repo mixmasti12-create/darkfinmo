@@ -140,9 +140,11 @@ try {
   await page.goto(baseURL, { waitUntil: "networkidle" });
   const navigationLabels = await page.locator("#sidebar .nav button").evaluateAll((buttons) => buttons.map((button) => button.textContent?.replace(button.querySelector(".ico")?.textContent ?? "", "").trim() ?? ""));
   assert.deepEqual(navigationLabels, [
-    "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
+    "Overview", "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
     "Stock Intelligence", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
   ], "the sidebar should contain only implemented workspaces and tools");
+  assert.equal(await page.locator("#page-overview").getAttribute("class"), "page active", "the evidence-first Overview must be the actual first screen");
+  assert.equal(await page.locator("#page-data-studio").getAttribute("class"), "page", "Data Studio remains a separate workspace");
 
   await page.getByRole("button", { name: "Stock Intelligence", exact: true }).click();
   await page.locator("#page-markets").waitFor({ state: "visible" });
