@@ -122,7 +122,7 @@ def discover(
     return {
         "schema_version": "1.0.0",
         "engine": "darkfinmo-discovery",
-        "engine_version": "0.3.0",
+        "engine_version": "0.4.0",
         "run": {
             "task": "1A", "seed": seed, "query_budget": budget,
             "queries_used": len(observations),
@@ -180,7 +180,7 @@ def _refit_stage1b_archive(
     *,
     archive_path: str | Path = ":memory:",
     fit_rounds: int = 3,
-) -> tuple[list[dict], list[ASTNode], list[dict], int]:
+ ) -> tuple[list[dict], list[ASTNode], list[dict], int, float]:
     """Refit the fixed candidate pool on every observation and select a fresh committee."""
     persistent = str(archive_path) != ":memory:"
     if persistent:
@@ -401,7 +401,7 @@ def discover_stage1c(
     return {
         "schema_version": "1.0.0",
         "engine": "darkfinmo-discovery",
-        "engine_version": "0.3.0",
+        "engine_version": "0.4.0",
         "run": {
             "task": task, "seed": seed, "query_budget": budget,
             "queries_used": len(observations), "noise_sigma": noise,
