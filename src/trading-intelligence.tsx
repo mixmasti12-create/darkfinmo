@@ -234,7 +234,7 @@ export function TradingIntelligence() {
   const [cloudOrders, setCloudOrders] = useState<PaperOrder[]>([]);
   const [paperSide, setPaperSide] = useState<"buy" | "sell">("buy");
   const [paperBusy, setPaperBusy] = useState(false);
-  const [paperStatus, setPaperStatus] = useState("Browser-local simulated account. Sign in and install migration 0004 on the isolated validation branch to use private cloud storage.");
+  const [paperStatus, setPaperStatus] = useState("Browser-local simulated account. Private cloud paper storage requires database migrations 0004 and 0005 in order; migration 0005 is not applied to this deployment.");
   const [localAlerts, setLocalAlerts] = useState<LocalAlert[]>(localInitial.alerts ?? []);
   const [alertCondition, setAlertCondition] = useState<"above" | "below">("above");
   const [alertPrice, setAlertPrice] = useState("");
