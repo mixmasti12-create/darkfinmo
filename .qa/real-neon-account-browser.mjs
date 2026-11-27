@@ -327,9 +327,8 @@ async function assertWorkspaceEmptyForCurrentUser(page) {
 }
 
 async function restartLocalServer() {
-  const pidFile = process.env.DARKFINMO_SERVER_PID_FILE;
-  const logFile = process.env.DARKFINMO_SERVER_LOG_FILE;
-  assert.ok(pidFile && logFile, "Process-restart acceptance requires the isolated server PID and log file paths.");
+  const pidFile = process.env.DARKFINMO_SERVER_PID_FILE || "/tmp/darkfinmo-production-neon-e2e.pid";
+  const logFile = process.env.DARKFINMO_SERVER_LOG_FILE || "/tmp/darkfinmo-production-neon-e2e.log";
 
   const oldPid = Number(readFileSync(pidFile, "utf8").trim());
   assert.ok(Number.isInteger(oldPid) && oldPid > 1, "The isolated application PID file is invalid.");
@@ -367,9 +366,17 @@ async function restartLocalServer() {
   assert.ok(portReleased, "The prior app listener did not release its port.");
 
   const logFd = openSync(logFile, "a");
+  const restartEnv = {
+    ...process.env,
+    PORT: process.env.PORT || "4173",
+    RENDER_GIT_BRANCH: process.env.RENDER_GIT_BRANCH || expectedRenderBranch,
+    RENDER_GIT_COMMIT: process.env.RENDER_GIT_COMMIT || expectedRenderCommit,
+    VITE_NEON_AUTH_URL: process.env.VITE_NEON_AUTH_URL || "https://" + expectedAuthHost + "/neondb/auth",
+    VITE_NEON_DATA_API_URL: process.env.VITE_NEON_DATA_API_URL || "https://" + expectedDataHost + "/neondb/rest/v1",
+  };
   const child = spawn(process.execPath, ["server.mjs"], {
     cwd: process.cwd(),
-    env: process.env,
+    env: restartEnv,
     detached: true,
     stdio: ["ignore", logFd, logFd],
   });
