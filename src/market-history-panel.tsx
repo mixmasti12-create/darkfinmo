@@ -416,6 +416,18 @@ export function MarketHistoryPanel() {
             </button>
           </div>
         </form>
+        {query.trim().length >= 2 ? (
+          <p className="tiny muted">
+            <a
+              className="btn secondary"
+              href={"https://www.google.com/search?q=" + encodeURIComponent(query.trim() + " historical stock data OHLCV CSV")}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Search Google for historical data
+            </a>
+          </p>
+        ) : null}
         <p className="mh-status" role="status" aria-live="polite">{busy ? "Researching…" : status}</p>
         {error ? <div className="mh-error" role="alert">{error}</div> : null}
         <div className="si-capability-line">
