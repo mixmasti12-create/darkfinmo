@@ -186,6 +186,16 @@ try {
 
   page.on("pageerror", (error) => pageErrors.push(error.message));
   await page.goto(baseURL, { waitUntil: "networkidle" });
+  const overviewText = (await page.locator("#page-overview").textContent()) ?? "";
+  assert.match(overviewText, /Research before you decide/);
+  assert.match(overviewText, /Stock Intelligence/);
+  assert.match(overviewText, /Forecast Intelligence/);
+  assert.doesNotMatch(overviewText, /Finance preview|Paper balance|Portfolio trajectory|Demo only/);
+  assert.equal(await page.locator("#page-paper").count(), 0, "the legacy simulated paper-trading screen should be removed");
+  const retiredAnalysisText = (await page.locator("#page-analysis").textContent()) ?? "";
+  assert.match(retiredAnalysisText, /One-Click Analysis has moved/);
+  const retiredAnalysisCard = (await page.locator("#page-analysis > .card").textContent()) ?? "";
+  assert.doesNotMatch(retiredAnalysisCard, /Paper Trading Arena|Simulated order ticket|Run a local demo report/);
   await page.locator('button[data-page="markets"]').click();
   await page.getByRole("heading", { name: "Stock & Financial Intelligence" }).waitFor();
 
@@ -229,6 +239,12 @@ try {
   assert.equal(await page.locator(".si-fundamentals-table").count(), 0, "document links must not appear as imported numeric fundamentals");
   const officialLinks = page.locator(".si-official-filings-links");
   assert.equal(await officialLinks.locator("a").count(), 3);
+  const directSearchLinks = page.locator(".si-search-fallback-links a");
+  assert.equal(await directSearchLinks.count(), 4, "direct search alternatives should remain available when metasearch returns no results");
+  const googleSearch = page.getByRole("link", { name: "Google", exact: true });
+  assert.match(await googleSearch.getAttribute("href"), /google\.com\/search\?q=TCS/);
+  const braveSearch = page.getByRole("link", { name: "Brave Search", exact: true });
+  assert.match(await braveSearch.getAttribute("href"), /search\.brave\.com\/search\?q=TCS/);
   const finalBodyOverflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
   assert.equal(finalBodyOverflow, false, "the official filing guide should remain within the mobile viewport");
   assert.deepEqual(pageErrors, [], "the Stock Intelligence page should not throw browser errors");

@@ -286,3 +286,33 @@
   .si-official-filings-heading { flex-direction: column; }
   .si-official-filings-links { grid-template-columns: 1fr; }
 }
+
+
+.si-search-fallbacks {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel2);
+}
+.si-search-fallbacks > p { margin: 0; }
+.si-search-fallback-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.si-search-fallback-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 7px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--blue);
+  background: var(--panel);
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.si-search-fallback-links a:hover { border-color: var(--blue); }

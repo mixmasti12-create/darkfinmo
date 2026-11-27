@@ -21,6 +21,10 @@ for (const id of new Set(selectors)) assert.ok(idSet.has(id), "Missing element r
 const requiredPages = ["data-studio", "ml-workbench", "scientist-lab", "markets", "trading", "portfolio", "research", "risk", "settings"];
 assert.ok(html.includes('<aside class="side" id="sidebar"></aside>'), "React navigation has a stable mount point");
 assert.ok(html.includes('src="/src/main.tsx"'), "Vite entry point is wired");
+assert.ok(html.includes("Research before you decide.") && html.includes("Stock Intelligence"), "Public homepage leads with the real research workflow");
+assert.ok(!html.includes('id="page-paper"') && !html.includes('id="paperForm"'), "The simulated Paper Trading Arena and order form are retired");
+assert.ok(html.includes("One-Click Analysis has moved"), "The legacy demo analyzer redirects users into Stock Intelligence");
+assert.ok(!match[1].includes("renderPaper") && !match[1].includes("paperForm"), "Legacy simulated order handlers are removed from the client script");
 assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
 assert.ok(html.includes('<section class="page active" id="page-data-studio">'), "Data Studio is the default landing page");
 assert.ok(!html.includes('<section class="page active" id="page-overview">'), "Fictional finance overview is not the default landing page");
@@ -133,7 +137,7 @@ assert.ok(match[1].includes('document.addEventListener("darkfinmo:navigation-mou
 assert.ok(match[1].includes('darkfinmo:page-changed'), "The legacy router synchronizes the React navigation active state");
 assert.ok(match[1].includes('if(page==="portfolio")renderWatchlist()'), "Portfolio Studio refreshes through the existing watchlist renderer");
 assert.ok(!match[1].includes("renderPortfolio()"), "Navigation must not call an undefined Portfolio Studio renderer");
-for (const phrase of ["LOCAL RESEARCH · MARKET DATA LIMITED", "not connected to live markets", "No real trades", "No model trained", "localStorage", "Position size calculator"]) {
+for (const phrase of ["LOCAL RESEARCH · MARKET DATA LIMITED", "Live market quotes", "No real orders or connected broker account", "No model trained", "localStorage", "Position size calculator"]) {
   assert.ok(html.includes(phrase), "Missing disclosure or interaction: " + phrase);
 }
 for (const id of ["connectionOverallStatus", "connectionAuthStatus", "connectionPersistenceStatus"]) {
@@ -146,8 +150,6 @@ assert.ok(!html.includes("Neon Auth and the owner-scoped private workspace are c
 assert.ok(html.includes("Approved provider display is not enabled"), "Finance-data permission gate stays visible");
 assert.ok(html.includes("No promoted finance forecasting model"), "Unvalidated finance forecasts remain explicitly disabled");
 assert.ok(html.includes("A configured account backend does not imply live market prices"), "Backend readiness must not be mistaken for finance readiness");
-assert.ok(html.includes('value="DARKFINMO-DEMO"'), "INR demo instrument is present");
-assert.ok(!html.includes('value="AAPL">AAPL · NASDAQ (demo)'), "USD assets cannot be ordered from the INR-only paper account");
 assert.ok(html.includes("Math.pow(f.p-(f.direction===f.outcome?1:0),2)"), "Selected-class outcome score is used");
 assert.ok([...html.matchAll(/<script\s+type="module"\s+src="([^"]+)"/gi)].every((m) => m[1].startsWith("/") && !m[1].startsWith("//")), "Module scripts must be same-origin");
 assert.ok(html.includes('id="csvImportForm"'), "CSV import form exists");
@@ -159,7 +161,8 @@ assert.ok(html.includes('src="/csv-import.mjs"'), "CSV UI module is wired");
 assert.ok(match[1].includes('known:false'), "Unknown input is explicitly marked unresolved");
 assert.ok(match[1].includes('No verified instrument mapping'), "Unknown input is not assigned an invented instrument name");
 assert.ok(match[1].includes('price:null,move:null'), "Unknown input has no fabricated price or percentage move");
-assert.ok(match[1].includes("No quote, percentage move, price path, or forecast has been generated."), "Analysis abstains for an unresolved instrument");
+assert.ok(match[1].includes('function runAnalysis(raw){const symbol=String(raw??"").trim();if(symbol.length<2)return;navigate("markets");document.dispatchEvent(new CustomEvent("darkfinmo:market-search",{detail:symbol}))}'), "Legacy analysis entry point hands off to Stock Intelligence instead of generating a local demo report");
+assert.ok(!match[1].includes('runAnalysis(b.dataset.analyze);navigate("analysis")'), "Legacy instrument clicks must not override the Stock Intelligence navigation handoff");
 assert.ok(match[1].includes('No price') && match[1].includes('Needs mapping'), "Unknown watchlist symbols do not display invented quotes");
 assert.ok(html.includes('grid-template-areas:"ticker price" "ticker change" "actions actions"'), "Watchlist actions reflow into a dedicated row on narrow screens");
 assert.ok(html.includes(".watchlist-row .watch-actions{grid-area:actions;justify-content:flex-end}"), "Mobile watchlist actions remain reachable and right-aligned");
@@ -267,8 +270,9 @@ assert.ok(html.includes("Fresh search response"), "Uncached research is labelled
 assert.ok(html.includes("Publication date: not provided by search source"), "Missing publication dates are explicitly labelled");
 
 assert.ok(html.includes('id="researchEngineLinks"'), "Direct public search engine links are rendered");
-assert.ok(html.includes('id="positionRows"') && html.includes('id="orderRows"') && html.includes('id="forecastRows"'), "Paper and learning history tables exist");
-assert.ok((html.match(/class="tablewrap" tabindex="0" role="region" aria-label=/g)||[]).length >= 3, "Scrollable paper and forecast tables have keyboard focus and accessible region names");
+assert.ok(!html.includes('id="page-paper"') && !html.includes('id="paperForm"'), "Simulated paper trading page and order ticket are removed");
+assert.ok(html.includes('id="forecastRows"'), "Outcome-evaluation journal remains available");
+assert.ok((html.match(/class="tablewrap" tabindex="0" role="region" aria-label=/g)||[]).length >= 1, "Remaining scrollable forecast journal table has keyboard focus and an accessible region name");
 assert.ok(html.includes('id="researchEngineLinks" role="navigation" aria-label="Direct search engine links"'), "Search-engine links expose a named navigation landmark");
 assert.ok(html.includes('id="optionalMetasearch"'), "Community metasearch is opt-in rather than the default");
 assert.ok(html.includes('id="researchEvidenceForm"') && html.includes('id="researchEvidenceList"'), "Local source-note capture and listing exist");
@@ -292,6 +296,10 @@ assert.ok(marketPanelSource.includes("report.scenarios.message") && marketPanelS
 assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("rawCandlesReturned: false"), "The report abstains from unvalidated forecasts and declares raw candles unavailable");
 assert.ok(marketPanelSource.includes("report.resolution.candidates") && marketPanelSource.includes("Research this instrument"), "Ambiguous stock symbols can be disambiguated by exchange");
 assert.ok(marketPanelSource.includes("report.research.results.map") && marketPanelSource.includes("source.url"), "Research results link to original publishers");
+assert.ok(marketPanelSource.includes("DIRECT_SEARCH_PROVIDERS") && marketPanelSource.includes("si-search-fallback-links"), "Stock Intelligence exposes direct search alternatives when metasearch has no results");
+for (const searchHost of ["www.google.com/search", "www.bing.com/search", "html.duckduckgo.com/html", "search.brave.com/search"]) {
+  assert.ok(marketPanelSource.includes(searchHost), "Missing direct search fallback provider: " + searchHost);
+}
 assert.ok(marketPanelSource.includes("report.marketData.summary.sample?.windowEnd") && marketPanelSource.includes("report.marketData.summary.retrievedAt"), "Derived historical summaries expose source event time and retrieval time");
 assert.ok(marketPanelSource.includes("report.marketData.summary.metrics.dailyReturnStdDevPct") && marketPanelSource.includes("report.marketData.summary.metrics.maxDrawdownPct"), "Derived history metrics are displayed without implying raw candle access");
 assert.ok(marketPanelSource.includes("personalised financial advice") && marketPanelSource.includes("report.research.warning") && stockIntelligenceSource.includes("Search titles and excerpts are unverified source-discovery material"), "Search output discloses source verification and advice limitations");
