@@ -1588,6 +1588,7 @@ export function TradingIntelligence() {
             </div>
             <StatusTag tone="warn">Research candidate · imported data</StatusTag>
           </div>
+          <p className="ti-helper">First run research without a trial matrix to obtain the canonical dataset SHA-256. Then prepare matching 1-, 5- and 20-bar net-return matrices for that exact dataset, paste the combined JSON below, validate it, attest that it includes every attempted configuration, and rerun research.</p>
           <div className="ti-holdout-audit">
             <label>Comparable strategy trial-return matrix (JSON)
               <textarea
