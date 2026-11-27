@@ -805,7 +805,6 @@ export function TradingIntelligence() {
       const parsed = JSON.parse(trialMatrixJson);
       const matrix = validateStrategyTrialLedgerSet(parsed);
       setValidatedTrialMatrix(matrix);
-      setDeclaredTrialCount(String(matrix.trialCount));
       setTrialMatrixStatus(
         "Comparable horizon matrices validated: " + matrix.trialCount + " trials; " +
         matrix.horizons.map((ledger) => ledger.horizonBars + "-bar: " + ledger.observationCount + " aligned returns").join("; ") +
