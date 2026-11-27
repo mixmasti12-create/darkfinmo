@@ -14,10 +14,10 @@ An isolated, zero-LLM symbolic-discovery research prototype. It does not run ins
 | Stage 1C regime boundary | **Complete (prototype)** | BIC comparison of global cubic vs continuous quadratic-left/linear-right model |
 | Stage 1B SQLite committee provenance | **Implemented (0.4)** | Fixed generic candidate pool is refitted on all observations and reselected from a rebuilt SQLite Pareto front after every query |
 | Chunked / resumable benchmark runner | **Implemented** | Per-slice JSONL checkpoint, fsync, atomic summary, manifest validation, failed-slice retry |
-| Stage 1B closed-loop active-vs-random sweep | **Pending** | Requires fresh seeds and OOD evaluation after the observation-to-refit loop was added |
+| Stage 1B closed-loop active-vs-random sweep | **Complete (4/4)** | Active and random each scored 0.000 OOD MSE on the in-grammar sine target; 4/4 ties, no active predictive gain; see `BENCHMARK_RESULTS_V0_4_STAGE1B.md` |
 | Prototype 0.3 multi-seed / noise sweep | **Complete (20/20)** | Historical baseline: four seeds; 1A/1C at σ=0.05 and 0.15; 1B noiseless; see `BENCHMARK_RESULTS_V0_3.md` |
 | Scientist Lab integration | **Deferred** | Closed-loop refitting is now implemented, but the fixed candidate pool and narrow synthetic task set do not establish broad discovery reliability |
-| Local full pytest suite | **Pending (0.4 changes)** | Prototype 0.3 passed 29/29 on `e2a9123`; new refit/evaluator changes require fresh runtime execution |
+| Local full pytest suite | **Passed (29/29)** | Exact 0.4 package/test snapshot at `31ec712`; exit code 0, 41.23 seconds; all 18 source/test/config files blob-verified |
 | GitHub Actions | **Blocked / unverified** | Latest run failed before any steps; local pytest evidence is separate and does not repair the hosted Actions runner |
 
 ## Reproduce locally
@@ -67,7 +67,7 @@ PYTHONPATH=src python benchmark_private/run_sweep.py \
 
 The same `--output-dir` and sweep configuration are required. `checkpoint.jsonl` records each completed or failed slice and is flushed to disk before the next slice. Each completed record stores SHA-256 digests for both the solver artifact and frozen evaluation output, after both files are synced. Resume skips a completed key only when both files exist inside the sweep directory and match their recorded digests; legacy records without hashes and missing or modified outputs are rerun. `sweep_summary.json` is atomically refreshed after every attempt. The manifest rejects accidental changes to task, seed, noise, or query-budget settings. Increase `--chunk-size` only when local runtime allows it; the default is one slice per invocation. The per-process timeout can be adjusted with `--timeout-seconds`.
 
-See [`BENCHMARK_RESULTS_V0_3.md`](BENCHMARK_RESULTS_V0_3.md) for historical 0.3 results. A new 0.4 active-vs-random sweep is required before drawing a conclusion about the refit loop.
+See [`BENCHMARK_RESULTS_V0_3.md`](BENCHMARK_RESULTS_V0_3.md) for historical 0.3 results and [`BENCHMARK_RESULTS_V0_4_STAGE1B.md`](BENCHMARK_RESULTS_V0_4_STAGE1B.md) for the closed-loop 0.4 active-vs-random null result.
 
 ## Stage 1A — smooth symbolic recovery
 
@@ -95,7 +95,7 @@ The Stage 1B 0.4 loop now performs a complete observation-to-refit cycle:
 
 The active query grid is restricted to [-3, 3], leaving a 0.1-unit gap before the frozen OOD split at [-5, -3.1] and [3.1, 5]. Neither active nor random training queries can enter the OOD scoring intervals. The frozen evaluator reconstructs a matched random trajectory from the same initial observations, candidate pool, query count, candidate grid and minimum-separation rule. It refits the pool after every random observation too. Both final models are selected by their training MSE before the frozen OOD set is scored; the OOD values are not used to select the winner. Active-vs-random OOD improvement is reported directly. The evaluator also retains acquisition disagreement as a separate diagnostic, not as a proxy for predictive improvement. The comparison is query-budget/refit matched, not compute matched: active selection scores all 1,201 admissible points per step, whereas random selection samples one admissible point.
 
-The candidate pool remains fixed during a run; later observations refit constants but do not evolve new structural candidates. The archive is still per-run, not persistent across runs. The committee remains small and disagreement is not a calibrated epistemic uncertainty estimate. This remains a synthetic experiment, not a general active-learning or discovery system.
+The official v0.4 four-seed sine-target comparison completed with 0.000 OOD MSE for both active and matched-random policies in every seed. The sine function is already in the grammar, so this validates the refit/evaluation path but demonstrates no active predictive gain. See the v0.4 report before interpreting the result. The candidate pool remains fixed during a run; later observations refit constants but do not evolve new structural candidates. The archive is still per-run, not persistent across runs. The committee remains small and disagreement is not a calibrated epistemic uncertainty estimate. This remains a synthetic experiment, not a general active-learning or discovery system.
 
 ## Stage 1C — regime-boundary discovery
 
