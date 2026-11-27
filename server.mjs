@@ -10,6 +10,7 @@ import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
+import { createStockIntelligenceService } from './stock-intelligence.mjs';
 import { buildContentSecurityPolicy } from './content-security-policy.mjs';
 import { getExchangeCalendarContext, getRegularSessionContext, listExchangeCalendarCoverage, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
 import { getMarketSegmentCalendarContext, listMarketSegmentCalendarCoverage } from './market-segment-calendars.mjs';
@@ -65,6 +66,12 @@ export function createDarkFinmoServer(options = {}) {
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
   const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
   const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
+  const stockIntelligence = options.stockIntelligence || createStockIntelligenceService({
+    instrumentLookup: options.instrumentLookup,
+    webSearch,
+    marketHistory,
+    now: options.now,
+  });
   const sourceBackupToken = options.sourceBackupToken ?? (process.env.DARKFINMO_SOURCE_BACKUP_TOKEN || '');
   return nodeCreateServer(async (req, res) => {
     const requestUrl = new URL(req.url || '/', 'http://localhost');
@@ -326,6 +333,29 @@ export function createDarkFinmoServer(options = {}) {
         });
         archive.stdout.pipe(res);
         req.once('aborted', () => archive.kill('SIGTERM'));
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/intelligence/search/status') {
+        sendJson(res, 200, stockIntelligence.status());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/intelligence/search') {
+        const query = requestUrl.searchParams.get('q') || '';
+        const timeRange = requestUrl.searchParams.get('time_range') || '';
+        try {
+          sendJson(res, 200, await stockIntelligence.research(query, { timeRange }));
+        } catch (error) {
+          const known = new Set(['invalid_query', 'invalid_time_range']);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 400, {
+              error: error.code,
+              message: String(error.message || 'The financial research query is invalid.').slice(0, 220),
+              forecastGenerated: false,
+            });
+            return;
+          }
+          throw error;
+        }
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/research/search/status') {
