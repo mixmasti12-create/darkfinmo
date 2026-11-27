@@ -274,7 +274,7 @@
   text-decoration: none;
 }
 .si-official-filings-links a strong {
-  color: var(--accent);
+  color: var(--blue);
   font-size: 11px;
 }
 .si-official-filings-links a small {
