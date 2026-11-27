@@ -238,3 +238,12 @@ A new forward migration, `0005_paper_ledger_exchange_identity.sql`, updates the 
 ### 2026-11-27 — import interval provenance
 
 Trading Intelligence now captures an optional bar interval at CSV import. Blank is retained as `not_declared`; user-entered values are tagged `user_declared_unverified` and included in both backtest and decision-research canonical dataset hashes. The UI does not infer frequency from timestamp spacing and resets the declaration on a new import. This records the user's asserted dataset cadence without treating it as verified source metadata.
+
+
+### 2026-11-27 — downstream exchange identity regression coverage
+
+Canonical dataset manifests now have explicit regression coverage for interleaved rows of the same ticker on NSE and BSE, independent per-listing chronology/counts, and venue-sensitive content hashes. Corporate-action tests prove that a split entered for NSE does not transform the same ticker's BSE observations. The Trading Intelligence paper-storage status now states that migrations 0004 and 0005 are required in order; migration 0005 remains unapplied to the live database.
+
+### 2026-11-27 — official 2027 calendar recheck
+
+NYSE / NYSE Arca 2027 schedule remains covered. No exact, verifiable 2027 schedule could be retrieved from the official NSE, BSE or Nasdaq pages reviewed in this pass; those venue/year combinations remain uncovered and are not inferred from another exchange.

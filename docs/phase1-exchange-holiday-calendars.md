@@ -161,3 +161,20 @@ Tests cover:
 - Unsupported year and venue status, including no NSE 2027 and no BSE 2026 calendar.
 - Calendar source/coverage listing and invalid date rejection.
 - API response behavior for coverage, holidays and early closes.
+
+
+## 2027 coverage review — 2026-11-27
+
+The 2027 coverage was rechecked against the exchange pages available during this review. NYSE and NYSE Arca already have the official 2027 schedule loaded in this repository. For the remaining venues, no sufficiently retrievable and independently validated 2027 schedule was available to add safely:
+
+- **NSE Capital Market:** the official Market Timings & Holidays page reviewed during this check still displayed its 2026 schedule note. No official 2027 Capital Market holiday circular was verified. NSE 2027 therefore remains `year_not_covered`.
+- **BSE equity:** no official 2027 equity holiday circular was verified from the BSE sources reviewed. BSE 2027 remains `year_not_covered`; the BSE 2026 schedule is not carried forward.
+- **Nasdaq Stock Market:** the official U.S. holiday page content retrieved during this check showed the 2026 table. Its indexed preview mentioned a 2027 trading-calendar download, but the exact 2027 holiday document and dates could not be retrieved and checked from the primary page in this review. Nasdaq 2027 remains `year_not_covered` rather than being inferred from NYSE.
+
+Primary pages checked:
+- NSE — [Market Timings & Holidays](https://www.nseindia.com/resources/exchange-communication-holidays)
+- BSE — [Market Data / official data portal](https://marketdata.bseindia.com/) and [BSE Equity Segment Master Circular](https://www.bseindia.com/markets/MarketInfo/DownloadAttach.aspx?attachedId=8a7fec3a-95bc-4bd2-82de-76e2a84e2915&id=20250429-51)
+- Nasdaq — [U.S. Market Holidays & Trading Hours](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule) and [Nasdaq Trader Calendar](https://www.nasdaqtrader.com/Trader.aspx?id=Calendar)
+- NYSE — [Holidays & Trading Hours](https://www.nyse.com/trade/hours-calendars)
+
+The absence of a verifiable schedule in this review is not proof that a venue has not issued one. The calendar API must continue to expose the venue/year as uncovered until the exact official schedule is retrieved, reconciled and covered by tests.
