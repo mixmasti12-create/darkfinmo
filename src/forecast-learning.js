@@ -22,11 +22,13 @@ function normalizeOptionalText(value, maxLength = 500) {
 }
 
 function normalizeProbabilities(value) {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object" ||
+      !["up", "down", "hold"].every((key) =>
+        typeof value[key] === "number" && Number.isFinite(value[key]))) return null;
   const probabilities = {
-    up: Number(value.up),
-    down: Number(value.down),
-    hold: Number(value.hold),
+    up: value.up,
+    down: value.down,
+    hold: value.hold,
   };
   const entries = Object.values(probabilities);
   if (!entries.every((item) => Number.isFinite(item) && item >= 0 && item <= 1)) return null;
@@ -85,11 +87,19 @@ export function createShadowForecastRecords(report, context) {
   for (const horizon of report.horizons) {
     const horizonBars = Number(horizon?.horizonBars);
     const asOf = horizon?.asOf ?? report.asOf;
-    const probabilities = normalizeProbabilities({
-      up: Number(horizon?.probabilityUpPct) / 100,
-      down: Number(horizon?.probabilityDownPct) / 100,
-      hold: Number(horizon?.probabilityFlatPct) / 100,
-    });
+    const rawPercentages = [
+      horizon?.probabilityUpPct,
+      horizon?.probabilityDownPct,
+      horizon?.probabilityFlatPct,
+    ];
+    const probabilities = rawPercentages.every((value) =>
+      typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100)
+      ? normalizeProbabilities({
+          up: rawPercentages[0] / 100,
+          down: rawPercentages[1] / 100,
+          hold: rawPercentages[2] / 100,
+        })
+      : null;
     if (!Number.isInteger(horizonBars) || horizonBars < 1 || horizonBars > 252 ||
         !validTimestamp(asOf) || !probabilities) continue;
 
@@ -128,19 +138,38 @@ function isStoredRecord(record) {
   return Boolean(record && typeof record === "object" &&
     record.schemaVersion === 1 && record.kind === "shadow_forecast" &&
     typeof record.id === "string" && record.id.length <= 100 &&
-    typeof record.instrument === "string" &&
-    (record.exchange === null || typeof record.exchange === "string") &&
-    typeof record.interval === "string" &&
-    typeof record.sourceName === "string" &&
-    typeof record.sourceReference === "string" &&
-    typeof record.adjustmentTreatment === "string" &&
-    typeof record.modelVersion === "string" &&
+    typeof record.instrument === "string" && record.instrument.length > 0 && record.instrument.length <= 64 &&
+    (record.exchange === null || (typeof record.exchange === "string" && record.exchange.length <= 32)) &&
+    typeof record.interval === "string" && record.interval.length > 0 && record.interval.length <= 32 &&
+    typeof record.sourceName === "string" && record.sourceName.length > 0 && record.sourceName.length <= 160 &&
+    typeof record.sourceReference === "string" && record.sourceReference.length <= 500 &&
+    typeof record.adjustmentTreatment === "string" && record.adjustmentTreatment.length > 0 && record.adjustmentTreatment.length <= 64 &&
+    typeof record.modelVersion === "string" && record.modelVersion.length > 0 && record.modelVersion.length <= 100 &&
+    typeof record.reportStatus === "string" && typeof record.researchEligibilityStatus === "string" &&
+    typeof record.stance === "string" &&
+    (record.datasetFingerprint === null || typeof record.datasetFingerprint === "string") &&
     validTimestamp(record.asOf) && validTimestamp(record.recordedAt) &&
     Number.isFinite(record.asOfClose) && record.asOfClose > 0 &&
-    Number.isInteger(record.horizonBars) && record.horizonBars > 0 &&
+    Number.isInteger(record.horizonBars) && record.horizonBars > 0 && record.horizonBars <= 252 &&
     normalizeProbabilities(record.probabilities) !== null &&
+    Number.isFinite(record.transactionCostAssumptionBpsRoundTrip) &&
+    record.transactionCostAssumptionBpsRoundTrip >= 0 &&
     ["pending", "scored"].includes(record.status) &&
-    (record.status !== "scored" || Boolean(record.outcome && typeof record.outcome === "object")));
+    (record.status === "pending" ? record.outcome === null : isValidOutcome(record.outcome)));
+}
+
+function isValidOutcome(outcome) {
+  return Boolean(outcome && typeof outcome === "object" &&
+    validTimestamp(outcome.targetTimestamp) &&
+    Number.isFinite(outcome.targetClose) && outcome.targetClose > 0 &&
+    Number.isFinite(outcome.actualReturnPct) &&
+    ["up", "down", "hold"].includes(outcome.actualClass) &&
+    Number.isFinite(outcome.brierScore) && outcome.brierScore >= 0 && outcome.brierScore <= 2 / 3 + 1e-9 &&
+    Number.isFinite(outcome.logLossScore) && outcome.logLossScore >= 0 &&
+    validTimestamp(outcome.scoredAt) &&
+    typeof outcome.outcomeSourceName === "string" &&
+    typeof outcome.outcomeSourceReference === "string" &&
+    outcome.sourceVerified === false);
 }
 
 /** Returns only structurally valid records from a browser-local JSON journal. */
@@ -164,13 +193,20 @@ export function reconcileShadowForecasts(records, bars, identity, options = {}) 
   if (!Array.isArray(records) || !Array.isArray(bars)) fail("Forecast records and OHLCV bars must be arrays.");
   const scoredAt = options.scoredAt ?? new Date().toISOString();
   if (!validTimestamp(scoredAt)) fail("The scoring timestamp must include a timezone.");
+  if (!identity || typeof identity !== "object" ||
+      typeof identity.instrument !== "string" || typeof identity.interval !== "string" ||
+      typeof identity.sourceName !== "string" || typeof identity.adjustmentTreatment !== "string") {
+    fail("A complete instrument, interval, source and adjustment identity is required.");
+  }
   const indexByTimestamp = new Map();
+  let previousBarTime = -Infinity;
   for (let index = 0; index < bars.length; index += 1) {
     const timestamp = bars[index]?.timestamp;
-    if (validTimestamp(timestamp)) {
-      if (indexByTimestamp.has(timestamp)) fail("The imported OHLCV series contains duplicate timestamps.");
-      indexByTimestamp.set(timestamp, index);
-    }
+    if (!validTimestamp(timestamp)) fail("Every outcome candle must have a timezone-aware timestamp.");
+    const time = Date.parse(timestamp);
+    if (time <= previousBarTime) fail("Outcome candles must be strictly chronological with no duplicate timestamps.");
+    previousBarTime = time;
+    indexByTimestamp.set(timestamp, index);
   }
 
   let newlyScored = 0;
@@ -222,13 +258,19 @@ export function summarizeShadowForecasts(records) {
   const groups = new Map();
   for (const record of Array.isArray(records) ? records : []) {
     if (!isStoredRecord(record) || record.status !== "scored") continue;
-    const key = [record.modelVersion, record.instrument, record.exchange ?? "", record.interval, record.horizonBars].join("|");
+    const key = [
+      record.modelVersion, record.instrument, record.exchange ?? "", record.interval,
+      record.sourceName, record.sourceReference, record.adjustmentTreatment, record.horizonBars,
+    ].join("|");
     if (!groups.has(key)) {
       groups.set(key, {
         modelVersion: record.modelVersion,
         instrument: record.instrument,
         exchange: record.exchange,
         interval: record.interval,
+        sourceName: record.sourceName,
+        sourceReference: record.sourceReference,
+        adjustmentTreatment: record.adjustmentTreatment,
         horizonBars: record.horizonBars,
         count: 0,
         brierTotal: 0,
@@ -255,6 +297,9 @@ export function summarizeShadowForecasts(records) {
       instrument: group.instrument,
       exchange: group.exchange,
       interval: group.interval,
+      sourceName: group.sourceName,
+      sourceReference: group.sourceReference,
+      adjustmentTreatment: group.adjustmentTreatment,
       horizonBars: group.horizonBars,
       count: group.count,
       meanBrierScore,
