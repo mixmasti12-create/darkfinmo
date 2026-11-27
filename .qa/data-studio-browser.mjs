@@ -144,7 +144,7 @@ try {
     "Market Research", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
   ], "the sidebar should contain only implemented workspaces and tools");
 
-  await page.getByRole("button", { name: "Market Research", exact: true }).click();
+  await page.getByRole("button", { name: "Stock Intelligence", exact: true }).click();
   await page.locator("#page-markets").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Stock & Financial Intelligence", exact: true }).waitFor();
   await page.getByLabel("Search stocks, companies and financial topics").waitFor({ state: "visible" });
@@ -457,7 +457,7 @@ try {
   assert.match(researchDownload.suggestedFilename(), /darkfinmo-research-results\.json$/);
 
   // Import and search an NSE reference file entirely in the browser.
-  await page.getByRole("button", { name: "Market Research", exact: true }).click();
+  await page.getByRole("button", { name: "Stock Intelligence", exact: true }).click();
   await page.locator("#page-markets").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Stock & Financial Intelligence", exact: true }).waitFor();
   await page.getByLabel("Instrument reference exchange").selectOption("NSE");
