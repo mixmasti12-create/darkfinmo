@@ -129,6 +129,8 @@ def run_one(case: dict, output_dir: Path, timeout_seconds: int) -> dict:
         "random_committee_prediction_evaluations": compute["random_committee_prediction_evaluations"],
         "active_ood_nmse": report["active_ood"]["nmse"],
         "random_ood_nmse": report["random_ood"]["nmse"],
+        "active_solver_wall_clock_seconds": report["runtime_metrics"]["active_solver_wall_clock_seconds"],
+        "random_control_replay_wall_clock_seconds": report["runtime_metrics"]["random_control_replay_wall_clock_seconds"],
     }
 
 
