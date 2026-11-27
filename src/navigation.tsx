@@ -18,7 +18,7 @@ const workspaceItems: NavigationItem[] = [
   { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
   { page: "scientist-lab", icon: "✧", label: "Scientist Lab" },
   { page: "research", icon: "⌘", label: "Research Desk" },
-  { page: "markets", icon: "↗", label: "Market Research" },
+  { page: "markets", icon: "↗", label: "Stock Intelligence" },
   { page: "trading", icon: "◈", label: "Forecast Intelligence" },
 ];
 
