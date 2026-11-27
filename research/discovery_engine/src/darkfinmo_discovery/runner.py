@@ -223,7 +223,7 @@ def _refit_stage1b_archive(
         used_tolerance = None
         for tolerance in (0.02, 0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 50.0, 1e30):
             committee, selection = select_diverse_committee(
-                archive_trees, train_x, train_y, np.linspace(-4.0, 4.0, 1601),
+                archive_trees, train_x, train_y, np.linspace(-3.0, 3.0, 1201),
                 loss_tolerance=tolerance, max_size=6,
             )
             if len(committee) >= 2:
@@ -286,7 +286,7 @@ def discover_stage1b(
 
     for step in range(budget - initial_count):
         query_x, score, predictions = select_max_disagreement(
-            committee, np.linspace(-4.0, 4.0, 1601), queried, min_distance=0.12,
+            committee, np.linspace(-3.0, 3.0, 1201), queried, min_distance=0.12,
         )
         observed_y, query_index = sim.query(query_x)
         active_log.append({
@@ -361,7 +361,7 @@ def discover_stage1b(
         "query_policy": {
             "name": "archive_pareto_iterative_refit_disagreement",
             "initial_domain": [-1.0, 1.0],
-            "candidate_domain": [-4.0, 4.0],
+            "candidate_domain": [-3.0, 3.0],
             "initial_queries": initial_count,
             "active_queries": budget - initial_count,
             "minimum_separation": 0.12,
