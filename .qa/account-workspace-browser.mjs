@@ -427,8 +427,10 @@ try {
   assert.equal(accountAArchive.recordCounts.workspace_records, 1);
   assert.equal(accountAArchive.recordCounts.trading_paper_orders, 1);
   assert.equal(accountAArchive.data.trading_paper_orders[0].owner_marker, "test-user-1");
-  assert.equal(accountAArchive.data.trading_paper_orders[0].user_id, undefined);
-  assert.match(accountAArchive.restoreNotice, /cannot be imported back/i);
+  for (const rows of Object.values(accountAArchive.data)) {
+    for (const row of rows) assert.equal(row.user_id, undefined, "Exported rows must omit the internal owner ID.");
+  }
+  assert.match(accountAArchive.restoreNotice, /imported back/i);
   await page.getByText(/Account data export prepared:/).waitFor();
 
   // Sign-out must clear the client view and invalidate the mock session.
