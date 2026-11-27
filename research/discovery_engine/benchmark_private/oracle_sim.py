@@ -6,9 +6,12 @@ import math
 import random
 import sys
 
+from stage1c_registry import is_target_id, target_value
+
 
 def truth(task: str, x: float) -> float:
-    if is_target_id(task):\n        return target_value(task, x)\n    if task == "1A":
+    if is_target_id(task):
+        return target_value(task, x)\n    if task == "1A":
         return 2.5 * math.sin(1.5 * x) + 0.4 * x * x
     if task == "1B":
         return math.sin(x)
