@@ -59,7 +59,16 @@ try {
     mimeType: "text/csv",
     buffer: Buffer.from(buildSyntheticOhlcvCsv(), "utf8"),
   });
-  await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
+  await page.waitForFunction(() =>
+    document.querySelector(".ti-source-meta") || document.querySelector(".ti-error"),
+    null,
+    { timeout: 15000 },
+  );
+  assert.ok(
+    await page.locator(".ti-source-meta").count(),
+    "Standard OHLCV import failed: " + await page.locator(".ti-import-status").innerText() +
+      " " + await page.locator(".ti-error").allInnerTexts().then((items) => items.join(" ")),
+  );
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
 
@@ -71,7 +80,16 @@ try {
     { name: "nse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\\n" + udiffRow1 + "\\n") },
     { name: "nse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\\n" + udiffRow2 + "\\n") },
   ]);
-  await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
+  await page.waitForFunction(() =>
+    document.querySelector(".ti-source-meta") || document.querySelector(".ti-error"),
+    null,
+    { timeout: 15000 },
+  );
+  assert.ok(
+    await page.locator(".ti-source-meta").count(),
+    "NSE UDiFF import failed: " + await page.locator(".ti-import-status").innerText() +
+      " " + await page.locator(".ti-error").allInnerTexts().then((items) => items.join(" ")),
+  );
   assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
   assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["TCS", "NSE"]));
   assert.equal(await page.getByLabel("Bar interval (self-declared)").inputValue(), "1d");
