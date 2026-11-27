@@ -90,6 +90,17 @@ The solver queries evenly spaced points over [-1, 5]. It compares a global cubic
 
 In prototype 0.2 at noise σ=0.05, seeds 1, 17, 42 and 99 selected boundary 2.0 at the query grid's resolution. For seed 17, piecewise BIC was better by 69.03; frozen holdout MSE was 0.001796 versus 5.94099 for the global cubic. At σ=0.15, three of four seeds missed the 2%-of-training-span tolerance (0.12). These are prior results; the new chunked sweep must rerun them before making a current robustness claim.
 
+
+## Out-of-family step-function stress test
+
+The discontinuous target is 0 for x ≤ 2 and 1 for x > 2. It is deliberately outside the smooth Stage 1A grammar and the continuous Stage 1C model class. The frozen check uses 80 points split across [-5, -3.1] and [3.1, 5], after the solver exits.
+
+- **Stage 1A:** with 40 noisy observations (seed 17, σ=0.05), the best retained smooth-expression hypothesis scores **0.12285 OOD MSE**. It partially approximates the target but does not recover the step.
+- **Stage 1B:** the archive-backed committee starts with eight observations entirely to the left of the threshold, then spends 15 active queries. The selected three hypotheses are near-constant fits; their best frozen step MSE is **0.49337**. High disagreement is not useful when the candidate archive does not represent the target structure.
+- **Stage 1C:** the continuous-kink detector estimates boundary **2.61538**, an error of **0.61538** against the **0.12** tolerance. BIC still favors its piecewise model by **11.08**; frozen holdout MSE is **0.49609** versus **2.07776** for the global cubic. The fit improves prediction relative to the cubic, but its boundary estimate fails.
+
+These are deterministic seed-17 stress measurements, not broad performance estimates. They make the model-class limitation explicit: none of the three tracks is currently a reliable discontinuity or generic threshold detector.
+
 ## Isolation and limitations
 
 - The solver package does not import the private oracle or frozen evaluator. The private oracle is queried through newline-delimited JSON RPC, and frozen scoring begins after solver exit.
