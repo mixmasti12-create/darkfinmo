@@ -659,10 +659,10 @@ export function TradingIntelligence() {
         idPrefix,
       });
       const existingKeys = new Set(shadowForecasts.map((record) =>
-        [record.instrument, record.exchange ?? "", record.modelVersion, record.asOf, record.horizonBars, record.interval, record.sourceName, record.sourceReference, record.adjustmentTreatment].join("|"),
+        [record.instrument, record.exchange ?? "", record.modelVersion, record.asOf, record.horizonBars, record.interval, record.sourceName, record.sourceReference, record.adjustmentTreatment, record.datasetFingerprint ?? ""].join("|"),
       ));
       const additions = candidates.filter((record) => !existingKeys.has(
-        [record.instrument, record.exchange ?? "", record.modelVersion, record.asOf, record.horizonBars, record.interval, record.sourceName, record.sourceReference, record.adjustmentTreatment].join("|"),
+        [record.instrument, record.exchange ?? "", record.modelVersion, record.asOf, record.horizonBars, record.interval, record.sourceName, record.sourceReference, record.adjustmentTreatment, record.datasetFingerprint ?? ""].join("|"),
       ));
       if (!additions.length) {
         setShadowForecastStatus(candidates.length
@@ -1335,15 +1335,15 @@ export function TradingIntelligence() {
           {forecastScorecards.length ? (
             <div className="ti-table-wrap">
               <table className="ti-table">
-                <thead><tr><th>Instrument</th><th>Model</th><th>Horizon</th><th>Scored</th><th>Source / adjustment</th><th>Brier · model / uniform</th><th>Log loss · model / uniform</th><th>Outcome mix</th><th>Diagnostic</th></tr></thead>
+                <thead><tr><th>Instrument</th><th>Model</th><th>Horizon</th><th>Scored</th><th>Source / adjustment / dataset</th><th>Brier · model / uniform</th><th>Log loss · model / uniform</th><th>Outcome mix</th><th>Diagnostic</th></tr></thead>
                 <tbody>
                   {forecastScorecards.map((score) => (
-                    <tr key={[score.modelVersion, score.instrument, score.exchange ?? "", score.interval, score.sourceName, score.sourceReference, score.adjustmentTreatment, score.horizonBars].join("|")}>
+                    <tr key={[score.modelVersion, score.instrument, score.exchange ?? "", score.interval, score.sourceName, score.sourceReference, score.adjustmentTreatment, score.datasetFingerprint ?? "", score.horizonBars].join("|")}>
                       <td>{score.instrument}{score.exchange ? " · " + score.exchange : ""}</td>
                       <td>{score.modelVersion}</td>
                       <td>{score.horizonBars} bars</td>
                       <td>{number(score.count, 0)}</td>
-                      <td>{score.sourceName} · {score.adjustmentTreatment}</td>
+                      <td>{score.sourceName} · {score.adjustmentTreatment}{score.datasetFingerprint ? " · " + score.datasetFingerprint.slice(0, 10) : ""}</td>
                       <td>{score.meanBrierScore.toFixed(4)} / {score.uniformBrierScore.toFixed(4)}</td>
                       <td>{score.meanLogLossScore.toFixed(4)} / {score.uniformLogLossScore.toFixed(4)}</td>
                       <td>UP {score.classCounts.up} · DOWN {score.classCounts.down} · HOLD {score.classCounts.hold}</td>
