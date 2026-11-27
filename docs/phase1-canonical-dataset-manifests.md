@@ -135,3 +135,8 @@ The CSV import, scanner, active-instrument selector, backtest input, local paper
 The CSV parser validates strictly increasing timestamps per symbol/exchange pair and preserves a separate instrument list even when a ticker appears on multiple exchanges. The scanner emits the compound key, and the UI selection uses it rather than a ticker-only value. Paper portfolio valuation is keyed by the same instrument identity. Existing browser-local alerts without an exchange migrate to an explicit null exchange; they are not silently assigned to a venue.
 
 This corrects identity isolation but does not authenticate a listing. Imported exchange codes remain user-supplied, instrument reference matches remain unverified, and no market-data provider or exchange feed has been connected. The current private alert table has no exchange column, so saving a venue-specific browser alert to cloud is blocked rather than losing its venue identity. No database migration was applied in this slice.
+
+
+## User-declared bar interval in Trading Intelligence (2026-11-27)
+
+The OHLCV import workspace now collects an optional bar-interval declaration (for example, 5m, 1h or 1d). Blank remains `not_declared`; the application never infers a timeframe from timestamp spacing, since missing sessions, gaps and exchange holidays can make that inference misleading. A non-empty value is recorded as `user_declared_unverified` and is included in the canonical SHA-256 payload for both saved backtests and multi-horizon decision research. Changing the declaration clears prior computed research and invalidates the prior trial-matrix validation state. Selecting an interval does not validate the source or confirm that the bars actually match that interval.
