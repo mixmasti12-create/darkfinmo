@@ -46,6 +46,12 @@ const MATCH_STOP_WORDS = new Set([
 
 function candidateLookupTerms(query) {
   const terms = [query];
+  const trimmed = query.trim();
+  // A standalone lower-case ticker is safe to normalise because no natural-
+  // language context is being discarded.
+  if (!/\s/.test(trimmed) && /^[a-z0-9.^:_-]{2,16}$/i.test(trimmed)) {
+    terms.push(trimmed.toUpperCase());
+  }
   for (const token of query.split(/\s+/)) {
     const normalized = token.replace(/^[^A-Za-z0-9.^:_-]+|[^A-Za-z0-9.^:_-]+$/g, "");
     if (normalized.length < 2 || normalized.length > 24 || MATCH_STOP_WORDS.has(normalized.toLowerCase())) continue;
@@ -172,7 +178,7 @@ export function createStockIntelligenceService(options = {}) {
 
     const topScore = ranked[0]?.score ?? 0;
     const topMatches = ranked.filter((item) => item.score === topScore);
-    const isStrongMatch = topScore >= 86;
+    const isStrongMatch = topScore >= 98;
     const resolved = isStrongMatch && topMatches.length === 1 ? topMatches[0] : null;
     const resolutionStatus = resolved
       ? "matched_reference_catalog"
