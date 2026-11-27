@@ -241,7 +241,6 @@ export function TradingIntelligence() {
   const [council, setCouncil] = useState<ReturnType<typeof buildTradingCouncil> | null>(null);
   const [decisionReport, setDecisionReport] =
     useState<ReturnType<typeof buildMultiHorizonDecision> | null>(null);
-  const [declaredTrialCount, setDeclaredTrialCount] = useState("");
   const [trialInventoryComplete, setTrialInventoryComplete] = useState(false);
   const [trialMatrixJson, setTrialMatrixJson] = useState("");
   const [trialMatrixStatus, setTrialMatrixStatus] = useState("No comparable trial-return matrix has been validated.");
@@ -802,7 +801,6 @@ export function TradingIntelligence() {
 
   function validateTrialMatrix() {
     setValidatedTrialMatrix(null);
-    setDeclaredTrialCount("");
     try {
       const parsed = JSON.parse(trialMatrixJson);
       const matrix = validateStrategyTrialLedgerSet(parsed);
@@ -1596,7 +1594,6 @@ export function TradingIntelligence() {
                 onChange={(event) => {
                   setTrialMatrixJson(event.currentTarget.value);
                   setValidatedTrialMatrix(null);
-                  setDeclaredTrialCount("");
                   setTrialMatrixStatus("Matrix changed; validate it again before running research.");
                 }}
                 rows={7}
