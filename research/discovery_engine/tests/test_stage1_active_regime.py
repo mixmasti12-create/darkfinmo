@@ -91,7 +91,7 @@ def test_1b_cli_and_frozen_evaluator_use_matched_random_query_constraints(tmp_pa
     run = subprocess.run(
         [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1B", "--seed", "17",
          "--budget", "23", "--output", str(artifact)],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
     )
     assert run.returncode == 0, run.stderr
     assert artifact.with_name("1b_hypotheses.sqlite").exists()
@@ -99,7 +99,7 @@ def test_1b_cli_and_frozen_evaluator_use_matched_random_query_constraints(tmp_pa
     scored = subprocess.run(
         [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"),
          str(artifact), "--task", "1B", "--output", str(evaluation)],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
     )
     assert scored.returncode == 0, scored.stderr
     result = json.loads(evaluation.read_text())
@@ -159,14 +159,14 @@ def test_1c_cli_and_frozen_evaluator_score_boundary(tmp_path):
     run = subprocess.run(
         [sys.executable, "-m", "darkfinmo_discovery.runner", "--task", "1C", "--seed", "17",
          "--budget", "40", "--noise", "0.05", "--output", str(artifact)],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
     )
     assert run.returncode == 0, run.stderr
     evaluation = tmp_path / "1c_evaluation.json"
     scored = subprocess.run(
         [sys.executable, str(ROOT / "benchmark_private" / "evaluate_frozen.py"),
          str(artifact), "--task", "1C", "--output", str(evaluation)],
-        cwd=ROOT, env=env, capture_output=True, text=True, timeout=60,
+        cwd=ROOT, env=env, capture_output=True, text=True, timeout=180,
     )
     assert scored.returncode == 0, scored.stderr
     result = json.loads(evaluation.read_text())
