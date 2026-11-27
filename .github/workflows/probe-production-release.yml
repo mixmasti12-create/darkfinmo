@@ -39,4 +39,4 @@ jobs:
         env:
           DARKFINMO_PRODUCTION_URL: https://darkfinmo-production.onrender.com
           DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
-          DARKFINMO_EXPECTED_RENDER_COMMIT: 05c130455dcdee539f6fc0d7bff59707532f48ed
+          DARKFINMO_EXPECTED_RENDER_COMMIT: 24718c746b497797767d29be4bfd37843943a767
