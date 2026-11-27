@@ -3,6 +3,8 @@
 **Implementation branch:** `feat/stock-intelligence-search-v1`  
 **Status:** Merged to GitHub `main` in commit `9ce70439867d2538a59498ee247d2ca9ca1971d0` and included in the live Render production deployment `dep-dc4nutgu01pc73eolbjg` (reported `live` 2026-11-27 13:03:46 UTC).
 
+**Current production release (27 November 2026):** DarkFinMo is live at `https://darkfinmo-production.onrender.com` on Render deployment `dep-dc4pkjdg1s2s73fbqr9g`, mirror commit `9a50920cf5e39662c999da3c9c3a67f40c9cba5a`, corresponding to GitHub `main` merge commit `665226a72fdeb577068603f6b6f2fea24f0ea740`. The evidence-first Overview is the first screen. PR #80 adds official NSE/BSE document-navigation links; PR #84 removes the user-facing simulated Paper Trading Arena and adds direct web-search links; PR #85 makes Overview the actual landing page. The public release probe now checks the NSE TCS filing fallback and the direct search-provider list.
+
 ## Product flow
 
 The global search accepts a ticker, company name, asset name or general finance question. It navigates to the Stock Intelligence workspace and calls the same-origin `GET /api/v1/intelligence/search` endpoint.
@@ -58,7 +60,7 @@ The `main` commit's full CI passed: [run 46002855676](https://github.com/mixmast
 
 ## Deployment boundary
 
-This release did not alter provider secrets, market-data permission flags, Neon default/production branches or service configuration. The existing Render production service still uses the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled. This release was mirrored and explicitly deployed: Render reports deploy `dep-dc4nutgu01pc73eolbjg` as live, using mirror commit `460740828c40ebb4f99adc3ef9bb637666290d6a` (`deploy: add Stock Intelligence search and API`). Future GitHub changes will still require a reviewed mirror sync and an explicit Render deploy.
+This release and the subsequent UI releases did not alter provider secrets, market-data permission flags, Neon default/production branches or the Render service configuration. The production service still uses the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled. The current live deployment is `dep-dc4pkjdg1s2s73fbqr9g`, using mirror commit `9a50920cf5e39662c999da3c9c3a67f40c9cba5a` (`deploy: make evidence-first Overview the default landing page`). Future GitHub changes will still require a reviewed mirror sync and an explicit Render deploy.
 
 ## Official exchange document fallback for Indian equities
 

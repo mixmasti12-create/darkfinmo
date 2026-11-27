@@ -116,6 +116,12 @@ if (!companyFundamentalsStatus.userAgentContactConfigured) {
   assert.equal(companyFundamentalsStatus.enabled, false, "SEC access must stay disabled without its contact identity.");
 }
 
+const directFallbacks = intelligenceStatus.value.webResearch?.directFallbacks;
+assert.ok(Array.isArray(directFallbacks), "Direct web-search fallbacks must be discoverable when public metasearch is unavailable.");
+for (const provider of ["Google", "Bing", "DuckDuckGo", "Brave Search"]) {
+  assert.ok(directFallbacks.some((item) => item.name === provider), "Missing direct search fallback: " + provider);
+}
+
 const stockResearch = await json("/api/v1/intelligence/search?q=AAPL");
 assert.equal(stockResearch.response.status, 200, "AAPL Stock Intelligence query must return a report.");
 assert.equal(stockResearch.value.schemaVersion, 1);
@@ -144,6 +150,20 @@ if (stockResearch.value.fundamentals.status === "available") {
   assert.ok(Array.isArray(stockResearch.value.fundamentals.data?.annualPeriods));
   assert.ok(stockResearch.value.fundamentals.data.annualPeriods.length > 0);
 }
+ 
+const indianResearch = await json("/api/v1/intelligence/search?q=TCS");
+assert.equal(indianResearch.response.status, 200, "TCS Stock Intelligence query must return a report.");
+assert.equal(indianResearch.value.schemaVersion, 1);
+assert.equal(indianResearch.value.resolution?.status, "matched_reference_catalog");
+assert.equal(indianResearch.value.resolution?.instrument?.symbol, "TCS");
+assert.equal(indianResearch.value.resolution?.instrument?.exchangeId, "nse-equity");
+assert.equal(indianResearch.value.fundamentals?.data, null, "The NSE source guide must not masquerade as imported fundamentals.");
+assert.equal(indianResearch.value.officialFilings?.status, "official_portal_guide_only");
+assert.equal(indianResearch.value.officialFilings?.dataImported, false);
+assert.equal(indianResearch.value.officialFilings?.numericFactsAvailable, false);
+assert.ok(indianResearch.value.officialFilings?.links?.some((item) => item.url === "https://www.nseindia.in/companies-listing/corporate-filings-annual-reports"));
+assert.ok(indianResearch.value.officialFilings?.links?.some((item) => item.url === "https://www.nseindia.in/companies-listing/corporate-integrated-filing"));
+
 
 const moneyTopic = await json("/api/v1/intelligence/search?q=RBI%20repo%20rate");
 assert.equal(moneyTopic.response.status, 200, "General financial-topic search must return a report.");
