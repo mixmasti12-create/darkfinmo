@@ -53,7 +53,7 @@ test("Nasdaq pipe-delimited directory excludes and captures the File Creation Ti
     "Symbol|Security Name|Market Category|Test Issue|Financial Status|Round Lot Size|ETF|NextShares",
     "AAPL|Apple Inc. - Common Stock|Q|N|N|100|N|N",
     "AAXJ|iShares MSCI All Country Asia ex Japan Index Fund|G|N|N|100|Y|N",
-    "File Creation Time: 112720260915|||||||"
+    "File Creation Time: 1127202609:15|||||||"
   ].join("\n");
   const result = await parseInstrumentReferenceFile(text, { exchange: "NASDAQ", crypto: webcrypto });
   assert.equal(result.delimiter, "|");
