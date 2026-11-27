@@ -1559,7 +1559,7 @@ export function TradingIntelligence() {
           <div className="ti-section-head">
             <div>
               <h2>Multi-horizon decision research</h2>
-              <p>Compare 1-, 5- and 20-bar historical regime analogues. Each horizon has non-overlapping training, validation and a separate final 20% holdout. All UP, DOWN and HOLD classes need at least 20 settled outcomes in each required evidence set.</p>
+              <p>Compare 1-, 5- and 20-bar historical regime analogues. Each horizon has non-overlapping training and validation plus a separate final 20% holdout. UP, DOWN and HOLD each need at least 20 settled outcomes in the training set, validation set and separate 20% final holdout.</p>
             </div>
             <StatusTag tone="warn">Research candidate · imported data</StatusTag>
           </div>
