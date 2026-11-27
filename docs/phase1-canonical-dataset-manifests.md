@@ -135,3 +135,12 @@ The CSV import, scanner, active-instrument selector, backtest input, local paper
 The CSV parser validates strictly increasing timestamps per symbol/exchange pair and preserves a separate instrument list even when a ticker appears on multiple exchanges. The scanner emits the compound key, and the UI selection uses it rather than a ticker-only value. Paper portfolio valuation is keyed by the same instrument identity. Existing browser-local alerts without an exchange migrate to an explicit null exchange; they are not silently assigned to a venue.
 
 This corrects identity isolation but does not authenticate a listing. Imported exchange codes remain user-supplied, instrument reference matches remain unverified, and no market-data provider or exchange feed has been connected. The current private alert table has no exchange column, so saving a venue-specific browser alert to cloud is blocked rather than losing its venue identity. No database migration was applied in this slice.
+
+
+## Cross-exchange identity regression coverage — 2026-11-27
+
+The canonical manifest uses normalized symbol plus normalized exchange as the instrument key for chronology checks, duplicate-bar detection, canonical row ordering and instrument summaries. Two listings with the same ticker can therefore carry observations at the same timestamp without being merged. The exchange field is part of the canonical SHA-256 payload, so changing the declared venue changes the dataset fingerprint.
+
+The corporate-action engine applies a declared event only to bars whose normalized symbol and exchange both match the event. Regression tests now cover interleaved same-ticker NSE/BSE rows in the manifest and a split event for NSE leaving the BSE listing unchanged.
+
+These tests establish deterministic identity isolation, not listing authenticity. Instrument-reference mappings and imported source declarations remain unverified until corroborated by an authorised exchange or provider source.
