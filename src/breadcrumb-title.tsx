@@ -20,7 +20,7 @@ const PAGE_LABELS: Record<PageId, string> = {
   "data-studio": "Data Studio",
   "ml-workbench": "ML Workbench",
   "scientist-lab": "Scientist Lab",
-  overview: "Finance Overview",
+  overview: "Overview",
   analysis: "One-Click Analysis",
   markets: "Stock Intelligence",
   trading: "Forecast Intelligence",
@@ -34,7 +34,7 @@ const PAGE_LABELS: Record<PageId, string> = {
 };
 
 export function BreadcrumbTitle() {
-  const [activePage, setActivePage] = useState<PageId>("data-studio");
+  const [activePage, setActivePage] = useState<PageId>("overview");
 
   useEffect(() => {
     const onPageChanged = (event: Event) => {
