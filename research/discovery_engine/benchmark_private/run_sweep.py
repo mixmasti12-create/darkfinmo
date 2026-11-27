@@ -270,7 +270,7 @@ def main() -> None:
     parser.add_argument("--budget-1b", type=int, default=23)
     parser.add_argument("--budget-1c", type=int, default=40)
     parser.add_argument("--chunk-size", type=int, default=1, help="Maximum slices to attempt in this invocation")
-    parser.add_argument("--timeout-seconds", type=int, default=120)
+    parser.add_argument("--timeout-seconds", type=int, default=300)
     parser.add_argument("--output-dir", type=Path, default=None)
     parser.add_argument("--resume", action="store_true", help="Continue an existing sweep with the same manifest")
     args = parser.parse_args()
