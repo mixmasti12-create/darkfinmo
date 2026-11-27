@@ -393,6 +393,23 @@ test('financial intelligence endpoint keeps NSE data import-only and does not us
   assert.equal(result.forecast.generated, false);
 });
 
+test('financial intelligence endpoint lets a user select the intended exchange for a duplicate symbol', async () => {
+  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=ABC&exchange=nse-equity');
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.query, 'ABC');
+  assert.equal(result.requestedExchange, 'nse-equity');
+  assert.equal(result.resolution.status, 'matched_reference_catalog');
+  assert.equal(result.resolution.instrument.exchangeId, 'nse-equity');
+  assert.equal(result.marketData.status, 'user_import_required');
+});
+
+test('financial intelligence endpoint rejects malformed exchange selectors', async () => {
+  const response = await fetch(baseUrl + '/api/v1/intelligence/search?q=AAPL&exchange=https%3A%2F%2Fexample.com');
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'invalid_exchange');
+});
+
 test('financial intelligence endpoint rejects invalid queries and exposes capability status', async () => {
   const invalid = await fetch(baseUrl + '/api/v1/intelligence/search?q=x');
   assert.equal(invalid.status, 400);
