@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import "./market-history-panel.css";
 import { IssuerFilingImporter } from "./issuer-filing-importer";
+import { StockPicker } from "./stock-picker";
 import {
   parseInstrumentReferenceFile,
   SUPPORTED_REFERENCE_EXCHANGES,
@@ -254,6 +255,7 @@ export function MarketHistoryPanel() {
   const [referenceStatus, setReferenceStatus] = useState("Choose an exchange reference CSV/TXT file to build a browser-local catalogue.");
   const [searchStatus, setSearchStatus] = useState<SearchStatus | null>(null);
   const [query, setQuery] = useState("");
+  const [selectedExchangeId, setSelectedExchangeId] = useState<string | null>(null);
   const [report, setReport] = useState<IntelligenceReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -298,6 +300,7 @@ export function MarketHistoryPanel() {
       const value = (event as CustomEvent<unknown>).detail;
       if (typeof value === "string" && value.trim().length >= 2) {
         setQuery(value);
+        setSelectedExchangeId(null);
         void runResearch(value);
       }
     };
@@ -397,13 +400,13 @@ export function MarketHistoryPanel() {
           </div>
           <span className="badge">{searchStatus?.webResearch?.apiKeyRequired === false ? "No search API key" : "Source discovery"}</span>
         </div>
-        <form className="si-search-form" onSubmit={(event) => { event.preventDefault(); void runResearch(query); }}>
+        <form className="si-search-form" onSubmit={(event) => { event.preventDefault(); void runResearch(query, selectedExchangeId); }}>
           <label className="si-query-label" htmlFor="si-query">Stock, company, asset or financial question</label>
           <div className="si-query-row">
             <input
               id="si-query"
               value={query}
-              onChange={(event) => setQuery(event.currentTarget.value)}
+              onChange={(event) => { setQuery(event.currentTarget.value); setSelectedExchangeId(null); }}
               placeholder="Search a ticker, company or money topic…"
               maxLength={220}
               autoComplete="off"
@@ -413,6 +416,18 @@ export function MarketHistoryPanel() {
             </button>
           </div>
         </form>
+        {query.trim().length >= 2 ? (
+          <p className="tiny muted">
+            <a
+              className="btn secondary"
+              href={"https://www.google.com/search?q=" + encodeURIComponent(query.trim() + " historical stock data OHLCV CSV")}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Search Google for historical data
+            </a>
+          </p>
+        ) : null}
         <p className="mh-status" role="status" aria-live="polite">{busy ? "Researching…" : status}</p>
         {error ? <div className="mh-error" role="alert">{error}</div> : null}
         <div className="si-capability-line">
@@ -421,6 +436,17 @@ export function MarketHistoryPanel() {
           <span>Validated forecasts: not enabled</span>
         </div>
       </section>
+
+      <StockPicker
+        localReferences={referenceCatalog?.records ?? []}
+        onSelect={(instrument) => {
+          setQuery(instrument.symbol);
+          setSelectedExchangeId(instrument.exchangeId);
+          setError("");
+          setReport(null);
+          setStatus("Selected " + instrument.symbol + " (" + instrument.exchange + "). Review the reference status, then run intelligence search.");
+        }}
+      />
 
       {report ? (
         <section className="si-report" aria-labelledby="si-report-title">

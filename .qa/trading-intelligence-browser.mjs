@@ -59,9 +59,104 @@ try {
     mimeType: "text/csv",
     buffer: Buffer.from(buildSyntheticOhlcvCsv(), "utf8"),
   });
-  await page.locator(".ti-source-meta").waitFor({ timeout: 15000 });
+  await page.waitForFunction(() =>
+    document.querySelector(".ti-source-meta") || document.querySelector(".ti-error"),
+    null,
+    { timeout: 15000 },
+  );
+  assert.ok(
+    await page.locator(".ti-source-meta").count(),
+    "Standard OHLCV import failed: " + await page.locator(".ti-import-status").innerText() +
+      " " + await page.locator(".ti-error").allInnerTexts().then((items) => items.join(" ")),
+  );
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
+
+  await page.getByLabel("Historical file format").selectOption("google-sheets");
+  await page.getByLabel("Google Finance ticker").fill("MSFT");
+  await page.getByLabel("Google Finance exchange prefix").fill("NASDAQ");
+  await page.getByText(/GOOGLEFINANCE\("NASDAQ:MSFT"/).waitFor();
+  const googleFinanceCsv = [
+    "Date,Open,High,Low,Close,Volume",
+    "2026-11-25,100,102,99,101,1000",
+    "2026-11-26,101,103,100,102,1200",
+  ].join("\n");
+  await page.locator(".ti-file-button input[type=file]").setInputFiles({
+    name: "google-finance-msft.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(googleFinanceCsv, "utf8"),
+  });
+  await page.waitForFunction(() =>
+    document.querySelector(".ti-source-meta")?.textContent?.includes("Google Sheets · NASDAQ:MSFT") === true ||
+      document.querySelector(".ti-error") !== null,
+    null,
+    { timeout: 15000 },
+  );
+  assert.ok(
+    await page.locator(".ti-source-meta").textContent().then((value) => value?.includes("Google Sheets · NASDAQ:MSFT")),
+    "Google Sheets CSV import failed: " + await page.locator(".ti-import-status").innerText() +
+      " " + await page.locator(".ti-error").allInnerTexts().then((items) => items.join(" ")),
+  );
+  assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
+  assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["MSFT", "NASDAQ"]));
+  assert.equal(await page.getByLabel("Bar interval (self-declared)").inputValue(), "1d");
+  assert.match(await page.locator(".ti-import-status").innerText(), /manually exported Google Sheets CSV/i);
+
+  await page.getByLabel("Historical file format").selectOption("nse-udiff");
+  const udiffHeader = "TradDt,Sgmt,FinInstrmTp,TckrSymb,SctySrs,OpnPric,HghPric,LwPric,ClsPric,TtlTradgVol,ISIN,FinInstrmNm";
+  const udiffRow1 = "2026-11-25,CM,STK,TCS,EQ,3199,3202,3198,3200,1000,INE467B01029,Tata Consultancy Services Limited";
+  const udiffRow2 = "2026-11-26,CM,STK,TCS,EQ,3204,3212,3201,3210,1100,INE467B01029,Tata Consultancy Services Limited";
+  await page.locator(".ti-file-button input[type=file]").setInputFiles([
+    { name: "nse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + udiffRow1 + "\n") },
+    { name: "nse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + udiffRow2 + "\n") },
+  ]);
+  await page.waitForFunction(() =>
+    document.querySelector(".ti-source-meta")?.textContent?.includes("2 bars") === true ||
+      document.querySelector(".ti-error") !== null,
+    null,
+    { timeout: 15000 },
+  );
+  assert.ok(
+    await page.locator(".ti-source-meta").count(),
+    "NSE UDiFF import failed: " + await page.locator(".ti-import-status").innerText() +
+      " " + await page.locator(".ti-error").allInnerTexts().then((items) => items.join(" ")),
+  );
+  assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
+  assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["TCS", "NSE"]));
+  assert.equal(await page.getByLabel("Bar interval (self-declared)").inputValue(), "1d");
+  assert.match(await page.locator(".ti-source-declaration").innerText(), /user assertions only/i);
+  assert.match(await page.locator(".ti-source-meta").innerText(), /user-supplied \/ unverified/i);
+
+  await page.getByLabel("Historical file format").selectOption("bse-udiff");
+  const bseRow1 = "2026-11-25,CM,STK,RELIANCE,A,1300,1310,1295,1305,220000,INE002A01018,RELIANCE INDUSTRIES LTD.";
+  const bseRow2 = "2026-11-26,CM,STK,RELIANCE,A,1305,1320,1300,1315,240000,INE002A01018,RELIANCE INDUSTRIES LTD.";
+  await page.locator(".ti-file-button input[type=file]").setInputFiles([
+    { name: "bse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + bseRow1 + "\n") },
+    { name: "bse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + bseRow2 + "\n") },
+  ]);
+  await page.waitForFunction(() =>
+    document.querySelector('select[aria-label="Active instrument"]')?.value === '["RELIANCE","BSE"]',
+    null,
+    { timeout: 15000 },
+  );
+  assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
+  assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["RELIANCE", "BSE"]));
+  assert.equal(await page.getByLabel("Bar interval (self-declared)").inputValue(), "1d");
+  assert.match(await page.locator(".ti-import-status").innerText(), /0 unsupported series\/group row\(s\)/);
+  assert.match(await page.locator(".ti-source-declaration").innerText(), /user assertions only/i);
+
+  await page.getByLabel("Historical file format").selectOption("standard");
+  await page.locator(".ti-file-button input[type=file]").setInputFiles({
+    name: "synthetic-nse-ohlcv.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(buildSyntheticOhlcvCsv(), "utf8"),
+  });
+  await page.waitForFunction(
+    () => document.querySelector(".ti-source-meta")?.textContent?.includes("180 bars") === true,
+    null,
+    { timeout: 15000 },
+  );
+  assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   const intervalInput = page.getByLabel("Bar interval (self-declared)");
   assert.equal(await intervalInput.inputValue(), "");
   assert.match(await page.locator(".ti-source-meta").innerText(), /Interval: not declared/);

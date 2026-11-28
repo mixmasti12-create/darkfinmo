@@ -4,12 +4,22 @@ const BASE_URL = "https://getmarkethistory.com";
 const FETCH_TIMEOUT_MS = 6_000;
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 const MAX_RESPONSE_BYTES = 500_000;
-const MAX_PREVIEW_BARS = 100;
+const MAX_PREVIEW_BARS = 600;
+const MAX_HISTORY_DAYS = 730;
 const MAX_BAR_AGE_HOURS = 24 * 7;
 const DEFAULT_REQUESTS_PER_HOUR = 30;
 const MIN_PROVIDER_REQUEST_INTERVAL_MS = 30_000;
 const MAX_CACHE_ENTRIES = 250;
 const MAX_SYMBOL_LENGTH = 16;
+
+function providerDateRange(nowMs) {
+  const end = new Date(nowMs);
+  const start = new Date(nowMs - MAX_HISTORY_DAYS * 24 * 60 * 60 * 1000);
+  return {
+    start: start.toISOString().slice(0, 10),
+    end: end.toISOString().slice(0, 10),
+  };
+}
 
 function fail(code, message, statusCode = 503) {
   const error = new Error(message);
@@ -246,7 +256,8 @@ export function createMarketHistoryPreviewService(options = {}) {
       enabled,
       apiKeyRequired: false,
       dataset: "stocks/us",
-      endpoint: "https://getmarkethistory.com/api/v1/bars/stocks/us/{ticker}/1d?format=json",
+      endpoint: "https://getmarkethistory.com/api/v1/bars/stocks/us/{ticker}/1d?start={start}&end={end}",
+      maximumHistoryDays: MAX_HISTORY_DAYS,
       coverage: "US exchange-listed stocks and ETFs in the provider's stocks/us dataset; OTC is excluded. India/NSE/BSE datasets are not used. Coverage for an individual ticker is confirmed by the provider response.",
       sourceVenue: "US consolidated tape (all US exchanges)",
       interval: "1d",
@@ -263,7 +274,7 @@ export function createMarketHistoryPreviewService(options = {}) {
       rightsStatus: "terms_permitted_derived_outputs",
       forecastGenerated: false,
       limitations: [
-        "Historical daily bars only; not streaming, live, intraday, broker or execution prices.",
+        "Historical daily bars only; the keyless date-range sample covers up to two years; not streaming, live, intraday, broker or execution prices.",
         "The provider guide describes sessions as published at least 48 hours after the session, but the Terms provide no latency guarantee and warn data may be late or revised; each result exposes the actual latest-bar timestamp and age, and is never labelled a live quote.",
         "The keyless provider endpoint allows at most one request per IP address every 30 seconds; DarkFinMo enforces the same spacing plus a stricter 30-request rolling-hour budget per process. A fresh process waits 30 seconds before its first upstream request so a restart cannot reset the provider-address cooldown.",
         "The limiter is process-local; do not horizontally scale this adapter without replacing it with a shared per-egress-IP limiter.",
@@ -304,7 +315,9 @@ export function createMarketHistoryPreviewService(options = {}) {
   }
 
   async function retrieveBars(symbol) {
-    const url = BASE_URL + "/api/v1/bars/stocks/us/" + encodeURIComponent(symbol) + "/1d?format=json";
+    const range = providerDateRange(now());
+    const url = BASE_URL + "/api/v1/bars/stocks/us/" + encodeURIComponent(symbol) +
+      "/1d?start=" + range.start + "&end=" + range.end;
     let response;
     try {
       const signal = typeof AbortSignal?.timeout === "function" ? AbortSignal.timeout(timeoutMs) : undefined;

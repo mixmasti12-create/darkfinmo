@@ -4,7 +4,7 @@
 
 This adapter adds an optional, no-key **historical daily research summary** for symbols present in GetMarketHistory's `stocks/us` dataset. It is not a live quote feed, not an Indian-market feed, and not a forecasting or trading integration.
 
-Provider documentation says `stocks/us` contains exchange-listed US stocks and ETFs from the US consolidated tape, with OTC excluded. A no-key request to the daily-bars route returns the newest 100 daily bars for one ticker. Individual ticker support is still confirmed only by the actual provider response.
+Provider documentation says `stocks/us` contains exchange-listed US stocks and ETFs from the US consolidated tape, with OTC excluded. A no-key request without dates returns the newest 100 daily bars for one ticker. Supplying `start` and `end` allows a one-ticker daily request over the last two years, subject to the provider's 30-second per-address interval. Individual ticker support is still confirmed only by the actual provider response.
 
 - Provider: [GetMarketHistory API reference](https://getmarkethistory.com/docs/api/reference)
 - Stock dataset coverage: [Historical US stock market data](https://getmarkethistory.com/docs/guides/historical-stock-market-data/)
@@ -15,9 +15,9 @@ Provider documentation says `stocks/us` contains exchange-listed US stocks and E
 
 The adapter uses:
 
-`GET https://getmarkethistory.com/api/v1/bars/stocks/us/{ticker}/1d?format=json`
+`GET https://getmarkethistory.com/api/v1/bars/stocks/us/{ticker}/1d?start=YYYY-MM-DD&end=YYYY-MM-DD`
 
-No API key is required. The free daily sample is limited to one ticker and the newest 100 daily bars; the provider documents one keyless sample request per address every 30 seconds.
+No API key is required. The free date-range sample is limited to one ticker and a maximum two-year daily window (up to 600 returned bars in DarkFinMo's bounded parser); the provider documents one keyless sample request per address every 30 seconds. Requests without a date range return the newest 100 bars; DarkFinMo uses the documented date-range form.
 
 The provider Terms of Service effective 23 November 2026 grant keyless `/api/v1/` users the same data license as account users. It permits internal research/backtesting/operations and the distribution of derived works (signals, indicators, models, charts, analyses) only where recipients cannot reconstruct raw bar series in bulk. Republishing or redistributing raw data is prohibited. The adapter therefore keeps the OHLCV rows server-side and returns only aggregated percentage statistics and metadata.
 
@@ -42,7 +42,7 @@ The source response is schema-checked, but not independently cross-checked again
 - DarkFinMo local budget: at most 30 upstream requests per rolling hour per process.
 - Cold-start cooldown: wait 30 seconds after service start before the first outbound request, so a process restart cannot immediately bypass the provider-address interval.
 - Cache: six hours, in-memory, keyed by ticker; concurrent requests for the same ticker are coalesced.
-- Response guard: 500 KB maximum body, 100 bars maximum, six-second default timeout.
+- Response guard: 500 KB maximum body, 600 bars maximum, six-second default timeout. The requested interval is clamped to the most recent two years.
 - Stale rule: actual latest bar age greater than seven days.
 - The request limiter is process-local. Keep the Render service single-instance; do not horizontally scale this adapter until a shared per-egress-IP limiter is implemented.
 

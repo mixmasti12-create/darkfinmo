@@ -8,7 +8,7 @@ const METADATA_STATUSES = new Set([
   "provider_verified",
   "exchange_verified"
 ]);
-const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9 ._:-]{0,39}$/;
+const SYMBOL_PATTERN = /^[A-Z0-9][A-Z0-9 ._:&-]{0,39}$/;
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 

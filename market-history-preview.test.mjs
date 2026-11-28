@@ -72,7 +72,7 @@ test("fetches the documented keyless daily US-stock sample and returns derived-o
     }
   });
   const result = await service.getSummary("aapl");
-  assert.equal(calledUrl, "https://getmarkethistory.com/api/v1/bars/stocks/us/AAPL/1d?format=json");
+  assert.equal(calledUrl, "https://getmarkethistory.com/api/v1/bars/stocks/us/AAPL/1d?start=2024-11-26&end=2026-11-26");
   assert.equal(calledHeaders.accept, "application/json");
   assert.equal("authorization" in calledHeaders, false);
   assert.equal(calledInit.method, "GET");
@@ -160,7 +160,9 @@ test("source registry describes the free dataset, rate limits and derived-only t
   assert.equal(sources.enabled, true);
   assert.equal(sources.status, "enabled_historical_daily_summary");
   assert.equal(sources.dataset, "stocks/us");
-  assert.equal(sources.maximumBars, 100);
+  assert.equal(sources.maximumBars, 600);
+  assert.equal(sources.maximumHistoryDays, 730);
+  assert.match(sources.endpoint, /start=\{start\}&end=\{end\}/);
   assert.equal(sources.localRequestIntervalSeconds, 30);
   assert.equal(sources.providerAddressLimitSeconds, 30);
   assert.equal(sources.singleInstanceRateLimiter, true);
@@ -298,4 +300,34 @@ test("NDJSON samples are normalized without returning raw bars", async () => {
   const result = await service.getSummary("AAPL");
   assert.equal(result.metrics.windowReturnPct, 9);
   assert.equal(result.rawBarsReturnedToClient, false);
+});
+
+test("requests the full documented two-year date range while returning only derived summaries", async () => {
+  let url = "";
+  const service = createTestService({
+    enabled: true,
+    now: () => NOW,
+    fetchImpl: async (requestedUrl) => { url = requestedUrl; return response(sampleBars()); }
+  });
+  const result = await service.getSummary("AAPL");
+  assert.equal(url, "https://getmarkethistory.com/api/v1/bars/stocks/us/AAPL/1d?start=2024-11-26&end=2026-11-26");
+  assert.equal(result.rawBarsReturnedToClient, false);
+  assert.equal(result.forecastGenerated, false);
+  assert.equal("bars" in result, false);
+});
+
+test("rejects an upstream response larger than the 600-bar safety cap", async () => {
+  const manyBars = Array.from({ length: 601 }, (_, index) => {
+    const date = new Date(Date.UTC(2025, 0, 1 + index)).toISOString();
+    return {
+      timestamp: date, symbol: "AAPL", open: 100, high: 102,
+      low: 99, close: 101, volume: 1000, is_gap: false, gap_fill_method: 0
+    };
+  });
+  const service = createTestService({
+    enabled: true,
+    now: () => NOW,
+    fetchImpl: async () => response(manyBars)
+  });
+  await assert.rejects(service.getSummary("AAPL"), (error) => error.code === "invalid_upstream_payload");
 });

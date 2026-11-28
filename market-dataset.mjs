@@ -33,7 +33,7 @@ function invalid(code, message) {
 
 function normalizeSymbol(value) {
   const symbol = typeof value === "string" ? value.trim().toUpperCase() : "";
-  if (!/^[A-Z0-9][A-Z0-9 .:_-]{0,39}$/.test(symbol)) {
+  if (!/^[A-Z0-9][A-Z0-9 .:_&-]{0,39}$/.test(symbol)) {
     throw invalid("invalid_dataset_symbol", "Every dataset bar must have a valid instrument symbol.");
   }
   return symbol;

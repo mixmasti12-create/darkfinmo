@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { neonClient } from "./auth-client";
 import { createMarketDatasetManifest } from "../market-dataset.mjs";
+import { normalizeExchangeBhavcopyFiles, type ExchangeBhavcopyVenue } from "../exchange-bhavcopy-import.mjs";
 import {
   applyCorporateActions,
   summarizeCorporateActionTreatment,
@@ -149,6 +150,9 @@ function isDecisionResearchReport(value: unknown): value is ReturnType<typeof bu
 export function TradingIntelligence() {
   const [tab, setTab] = useState<TradingTab>("scanner");
   const [data, setData] = useState<ImportedTradingData | null>(null);
+  const [importFormat, setImportFormat] = useState<"standard" | "google-sheets" | "nse-udiff" | "bse-udiff">("standard");
+  const [googleImportSymbol, setGoogleImportSymbol] = useState("AAPL");
+  const [googleImportExchange, setGoogleImportExchange] = useState("NASDAQ");
   const [activeInstrumentKey, setActiveInstrumentKey] = useState("");
   const [fileName, setFileName] = useState("");
   const [barInterval, setBarInterval] = useState("");
@@ -379,8 +383,8 @@ export function TradingIntelligence() {
 
   async function importFile(event: ChangeEvent<HTMLInputElement>) {
     const fileInput = event.currentTarget;
-    const file = fileInput.files?.[0];
-    if (!file) return;
+    const files = Array.from(fileInput.files ?? []);
+    if (!files.length) return;
     setBusy(true);
     setError("");
     setBacktest(null);
@@ -389,21 +393,75 @@ export function TradingIntelligence() {
     setDecisionReport(null);
     setDecisionSaveStatus("");
     try {
-      const text = await file.text();
-      const parsed = parseOhlcvCsv(text);
+      let parsed: ImportedTradingData;
+      let interval = "";
+      let source = "User-supplied source";
+      let sourceReferenceValue = "";
+      let displayName = files[0].name;
+      let importMessage = "";
+
+      if (importFormat === "standard" || importFormat === "google-sheets") {
+        if (files.length !== 1) throw new Error("Choose one OHLCV CSV file at a time.");
+        const csvText = await files[0].text();
+        if (importFormat === "google-sheets") {
+          const symbol = googleImportSymbol.trim().toUpperCase();
+          const exchange = googleImportExchange.trim().toUpperCase();
+          if (!symbol || !exchange) throw new Error("Enter the exact Google Finance ticker and exchange prefix used in the formula.");
+          parsed = parseOhlcvCsv(csvText, { defaultSymbol: symbol, defaultExchange: exchange });
+          if (parsed.instruments.length !== 1 ||
+              parsed.instruments[0].symbol !== symbol ||
+              parsed.instruments[0].exchange !== exchange) {
+            throw new Error("The CSV does not match the single ticker and exchange declared above. Export one GOOGLEFINANCE result only.");
+          }
+          interval = "1d";
+          source = "Google Sheets GOOGLEFINANCE (manual CSV export)";
+          sourceReferenceValue = "https://support.google.com/docs/answer/3093281";
+          displayName = "Google Sheets · " + exchange + ":" + symbol;
+          importMessage = "Imported " + parsed.rows.toLocaleString("en-IN") +
+            " daily bar(s) for " + exchange + ":" + symbol +
+            " from a manually exported Google Sheets CSV. The source, historical values and use rights remain unverified; this is not a live quote feed, no data was uploaded, and professional/public display use is not enabled.";
+        } else {
+          parsed = parseOhlcvCsv(csvText);
+          importMessage = "Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.instruments.length + " symbol/exchange instrument(s). Exchange identity stays separate; source and listing status remain unverified.";
+        }
+      } else {
+        const venue: ExchangeBhavcopyVenue = importFormat === "nse-udiff" ? "NSE" : "BSE";
+        const inputs = await Promise.all(files.map(async (file) => ({
+          fileName: file.name,
+          text: await file.text(),
+        })));
+        const normalized = normalizeExchangeBhavcopyFiles(inputs, venue);
+        parsed = parseOhlcvCsv(normalized.csv);
+        interval = "1d";
+        source = venue + " Capital Market UDiFF Bhavcopy (user-selected files)";
+        sourceReferenceValue = venue === "NSE"
+          ? "https://www.nseindia.in/all-reports"
+          : "https://www.bseindia.com/markets/marketinfo/bhavcopy";
+        displayName = venue + " UDiFF · " + normalized.fileCount + " daily files";
+        importMessage = "Imported " + normalized.importedRows.toLocaleString("en-IN") +
+          " daily bar(s) for " + normalized.instrumentCount.toLocaleString("en-IN") +
+          " stock instrument(s) from " + normalized.fileCount + " " + venue + " UDiFF file(s). " +
+          normalized.skippedNonCashRows.toLocaleString("en-IN") + " non-cash row(s), " +
+          normalized.skippedNonStockRows.toLocaleString("en-IN") + " non-stock row(s), " +
+          normalized.skippedUnsupportedSeriesRows.toLocaleString("en-IN") + " unsupported series/group row(s), " +
+          normalized.skippedUnpricedRows.toLocaleString("en-IN") + " unpriced row(s), and " +
+          normalized.droppedSingleObservationSymbols.toLocaleString("en-IN") +
+          " single-observation instrument(s) were excluded. Data and rights remain user-supplied and unverified; nothing was uploaded.";
+      }
+
       setRawBars(parsed.bars);
       setData(parsed);
       setAppliedCorporateActions(null);
       setCorporateActionJson("[]");
-      setBarInterval("");
+      setBarInterval(interval);
       setAdjustmentTreatment("unknown_unverified");
-      setSourceName("User-supplied source");
-      setSourceReference("");
+      setSourceName(source);
+      setSourceReference(sourceReferenceValue);
       setRightsClaim("unknown_unverified");
       setRightsEvidenceReference("");
       setActiveInstrumentKey(parsed.instruments[0]?.key ?? "");
-      setFileName(file.name);
-      setMessage("Imported " + parsed.rows.toLocaleString("en-IN") + " chronological bar(s) across " + parsed.instruments.length + " symbol/exchange instrument(s). Exchange identity stays separate; source and listing status remain unverified.");
+      setFileName(displayName);
+      setMessage(importMessage);
     } catch (caught) {
       setData(null);
       setRawBars([]);
@@ -900,7 +958,7 @@ export function TradingIntelligence() {
         <div className="ti-import-copy">
           <div className="eyebrow">Start with evidence</div>
           <h2 id="ti-import-title">Import OHLCV history</h2>
-          <p>CSV columns: timestamp, open, high, low, close; optional symbol, exchange and volume. Date-times need an explicit timezone. Up to 100,000 rows and 2 MiB.</p>
+          <p>Standard CSV columns: timestamp, open, high, low, close; optional symbol, exchange and volume. Or import NSE/BSE CM UDiFF daily bhavcopy files (EQ-series only, from at least two dates). Extract NSE ZIP files before selection. Standard CSV date-times need an explicit timezone. Up to 100,000 rows and 2 MiB.</p>
           <div className="ti-import-status" role="status" aria-live="polite">{message}</div>
           {error ? <div className="ti-error" role="alert">{error}</div> : null}
           {data ? (
@@ -1029,9 +1087,68 @@ export function TradingIntelligence() {
             </>
           ) : null}
         </div>
+        <label className="ti-adjustment-field">
+          Historical file format
+          <select
+            aria-label="Historical file format"
+            value={importFormat}
+            disabled={busy}
+            onChange={(event) => setImportFormat(event.currentTarget.value as typeof importFormat)}
+          >
+            <option value="standard">Standard OHLCV CSV</option>
+            <option value="google-sheets">Google Sheets · GOOGLEFINANCE CSV</option>
+            <option value="nse-udiff">NSE CM UDiFF Bhavcopy CSV</option>
+            <option value="bse-udiff">BSE Equity UDiFF Bhavcopy CSV</option>
+          </select>
+          <small>
+            {importFormat === "google-sheets" ? (
+              <>
+                In Google Sheets, enter this formula in an empty sheet:
+                {" "}
+                <code>{'=GOOGLEFINANCE("' + googleImportExchange.trim().toUpperCase() + ":" + googleImportSymbol.trim().toUpperCase() + '","all",TODAY()-730,TODAY(),"DAILY")'}</code>
+                {" "}
+                The formula returns Date, Open, High, Low, Close and Volume where supported. Format the Date column as YYYY-MM-DD, then use File → Download → CSV. Import only one ticker per file. This is a manual personal-research path, not an automated Google feed. Google says historical values are not available through the Sheets API or Apps Script, most international exchanges are unsupported, and the service is not for financial-industry professional use. Check Google’s terms before using the data for other purposes.
+              </>
+            ) : (
+              <>
+                UDiFF imports require CSV files from at least two trading dates. For NSE, download “CM-UDiFF Common Bhavcopy Final” and extract each ZIP first. NSE imports accept EQ series; BSE imports use the Scrip Group field in SctySrs. Only CM / STK rows are imported. Files stay in this browser, and exchange download access does not grant public display or redistribution rights.
+              </>
+            )}
+          </small>
+        </label>
+        {importFormat === "google-sheets" ? (
+          <div className="ti-form-grid ti-form-grid-small">
+            <label>
+              Google Finance ticker
+              <input
+                value={googleImportSymbol}
+                maxLength={32}
+                onChange={(event) => setGoogleImportSymbol(event.currentTarget.value.toUpperCase())}
+                placeholder="AAPL"
+                autoComplete="off"
+              />
+            </label>
+            <label>
+              Google Finance exchange prefix
+              <input
+                value={googleImportExchange}
+                maxLength={32}
+                onChange={(event) => setGoogleImportExchange(event.currentTarget.value.toUpperCase())}
+                placeholder="NASDAQ"
+                autoComplete="off"
+              />
+            </label>
+          </div>
+        ) : null}
         <label className="ti-file-button">
-          <input type="file" accept=".csv,text/csv" onChange={(event) => void importFile(event)} disabled={busy}/>
-          {busy ? "Processing…" : "Choose OHLCV CSV"}
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            multiple={importFormat === "nse-udiff" || importFormat === "bse-udiff"}
+            onChange={(event) => void importFile(event)}
+            disabled={busy}
+          />
+          {busy ? "Processing…" : importFormat === "standard" ? "Choose OHLCV CSV" : importFormat === "google-sheets" ? "Choose Google Sheets CSV" : "Choose UDiFF CSV file(s)"}
         </label>
       </section>
 

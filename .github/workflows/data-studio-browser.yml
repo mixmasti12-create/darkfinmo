@@ -25,7 +25,6 @@ permissions:
   contents: read
 
 concurrency:
-  # Isolate commits so an older stalled browser run cannot block a newer source snapshot.
   group: darkfinmo-data-studio-browser-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: true
 
@@ -70,16 +69,33 @@ jobs:
           exit 1
 
       - name: Test local analysis, reporting, AI runtime readiness and accessibility
-        run: node .qa/data-studio-browser.mjs
+        run: |
+          set -o pipefail
+          node .qa/data-studio-browser.mjs 2>&1 | tee /tmp/darkfinmo-data-studio-browser.log
 
       - name: Test mobile navigation, responsive layout and accessibility
-        run: node .qa/mobile-navigation-browser.mjs
+        run: |
+          set -o pipefail
+          node .qa/mobile-navigation-browser.mjs 2>&1 | tee /tmp/darkfinmo-mobile-browser.log
 
       - name: Test Forecast Intelligence synthetic data, risk, shadow forecast learning, mobile and accessibility
-        run: node .qa/trading-intelligence-browser.mjs
+        run: |
+          set -o pipefail
+          node .qa/trading-intelligence-browser.mjs 2>&1 | tee /tmp/darkfinmo-trading-intelligence-browser.log
 
       - name: Test Stock Intelligence SEC fundamentals, filing links and mobile table
-        run: node .qa/stock-intelligence-browser.mjs
+        run: |
+          set -o pipefail
+          node .qa/stock-intelligence-browser.mjs 2>&1 | tee /tmp/darkfinmo-stock-intelligence-browser.log
+
+      - name: Preserve browser failure logs for diagnosis
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: darkfinmo-browser-failure-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/darkfinmo-*.log
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Stop the no-auth browser target
         if: always()
@@ -109,9 +125,20 @@ jobs:
           exit 1
 
       - name: Test sign-up, sign-in, persistence, sign-out and account isolation
-        run: node .qa/account-workspace-browser.mjs
+        run: |
+          set -o pipefail
+          DARKFINMO_AUTH_E2E_URL=http://127.0.0.1:4174 node .qa/account-workspace-browser.mjs 2>&1 | tee /tmp/darkfinmo-account-workspace-browser.log
         env:
           DARKFINMO_AUTH_E2E_URL: http://127.0.0.1:4174
+
+      - name: Preserve mock-auth failure logs for diagnosis
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: darkfinmo-account-browser-failure-logs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: /tmp/darkfinmo-*.log
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Stop mock-auth browser target
         if: always()

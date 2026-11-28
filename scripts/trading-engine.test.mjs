@@ -60,6 +60,27 @@ test("OHLCV CSV import validates required columns, timezones, chronology and OHL
   assert.throws(() => parseOhlcvCsv("timestamp,open,high,low,close\n2026-01-02T00:00:00Z,1,2,0.5,1.5\n2026-01-01T00:00:00Z,1,2,0.5,1.5"), /increasing/i);
 });
 
+test("Google Sheets-style OHLCV CSV applies the user-declared ticker and exchange when absent from columns", () => {
+  const input = [
+    "Date,Open,High,Low,Close,Volume",
+    "2026-01-01,100,102,99,101,1000",
+    "2026-01-02,101,103,100,102,1200",
+  ].join("\n");
+  const result = parseOhlcvCsv(input, { defaultSymbol: "AAPL", defaultExchange: "NASDAQ" });
+  assert.equal(result.rows, 2);
+  assert.deepEqual(result.symbols, ["AAPL"]);
+  assert.deepEqual(result.instruments, [{
+    key: getInstrumentKey("AAPL", "NASDAQ"),
+    symbol: "AAPL",
+    exchange: "NASDAQ",
+  }]);
+  assert.equal(result.bars[0].sourceStatus, "user_supplied_unverified");
+  assert.throws(() => parseOhlcvCsv(input, {
+    defaultSymbol: "AAPL",
+    defaultExchange: "NASDAQ;DROP",
+  }), /default exchange is invalid/i);
+});
+
 test("scanner reports current rule matches without turning them into recommendations", () => {
   const bars = makeBars(24, { 23: { open: 100.5, close: 102, high: 102.5, low: 100 } });
   const result = scanMarket(bars);
