@@ -4,6 +4,7 @@ import {
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus,
   validateEntityGoalProposals, isAllowedEntityResearchQuery,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
+  summarizeEntityLearning, scoreEntityGoalForLearning,
 } from '../src/autonomous-entity-core.ts';
 
 const observations = [
@@ -225,4 +226,79 @@ test('reflection cycles convert cited local-model proposals into provisional wor
   assert.ok(receivedContext.recentMemories.some((item) => item.id === 'memory-a'));
   assert.equal(result.state.hypotheses?.length, 1);
   assert.equal(result.state.hypotheses?.[0].status, 'needs-corroboration');
+});
+
+
+test('operational learning records tool yield without treating it as scientific accuracy', async () => {
+  const state = setEntityStatus(createInitialEntityState(), 'running');
+  const result = await runAutonomousEntityCycle(state, ports({
+    proposeGoals: async () => [{
+      title: 'Research autonomous agent memory systems',
+      rationale: 'Collect several source leads to support later evidence review.',
+      action: 'search-public-web',
+      query: 'persistent memory architectures for autonomous AI agents',
+      priority: 2,
+    }],
+    execute: async () => ({
+      summary: 'Collected three unverified source leads.',
+      memories: [
+        { kind: 'research', title: 'Agent memory paper A', content: 'Excerpt A', source: 'Search A', sourceUrl: 'https://example.org/a', confidence: 0.3, verification: 'unverified-source' },
+        { kind: 'research', title: 'Agent memory paper B', content: 'Excerpt B', source: 'Search B', sourceUrl: 'https://example.net/b', confidence: 0.3, verification: 'unverified-source' },
+        { kind: 'research', title: 'Agent memory paper C', content: 'Excerpt C', source: 'Search C', sourceUrl: 'https://example.org/c', confidence: 0.3, verification: 'unverified-source' },
+      ],
+    }),
+  }));
+  const record = result.state.learningRecords?.at(-1);
+  assert.equal(record?.action, 'search-public-web');
+  assert.equal(record?.outcome, 'useful-progress');
+  assert.equal(record?.evidenceCount, 3);
+  assert.equal(record?.newMemoryCount, 3);
+  assert.equal(record?.independentSourceCount, 2);
+  assert.equal(record?.acceptedHypothesisCount, 0);
+  assert.ok((record?.operationalYield ?? 0) > 0.5);
+  assert.match(record?.note ?? '', /source truth was not evaluated/);
+});
+
+test('blocked goals create explicit zero-yield learning records', async () => {
+  const result = await runAutonomousEntityCycle(setEntityStatus(createInitialEntityState(), 'running'), ports({
+    proposeGoals: async () => [{
+      title: 'Research safe autonomous agent planning',
+      rationale: 'Collect an AI safety source lead.',
+      action: 'search-public-web',
+      query: 'safe planning methods for autonomous AI agents',
+      priority: 2,
+    }],
+    execute: async () => { throw new Error('public search node unavailable'); },
+  }));
+  const record = result.state.learningRecords?.at(-1);
+  assert.equal(record?.outcome, 'blocked');
+  assert.equal(record?.operationalYield, 0);
+  assert.match(record?.note ?? '', /blocked/);
+});
+
+test('action learning profiles affect tie-breaking but do not override objective priority', () => {
+  const now = '2026-11-28T18:00:00.000Z';
+  const searchGoal = {
+    id: 'goal-search', title: 'Research AI agents', rationale: 'Collect public evidence.',
+    action: 'search-public-web', priority: 2, query: 'autonomous AI agent memory research',
+    status: 'queued', origin: 'local-model', createdAt: now, updatedAt: now,
+    completedAt: null, outcome: null,
+  };
+  const auditGoal = {
+    id: 'goal-audit', title: 'Audit platform', rationale: 'Check capabilities.',
+    action: 'audit-platform', priority: 2, status: 'queued', origin: 'fallback-policy',
+    createdAt: now, updatedAt: now, completedAt: null, outcome: null,
+  };
+  const blockedHistory = Array.from({ length: 4 }, (_, index) => ({
+    id: 'learning-' + index, goalId: 'goal-search', action: 'search-public-web',
+    outcome: 'blocked', operationalYield: 0, evidenceCount: 0, newMemoryCount: 0,
+    independentSourceCount: 0, acceptedHypothesisCount: 0, evidenceMemoryIds: [],
+    note: 'Search unavailable.', recordedAt: now,
+  }));
+  assert.ok(scoreEntityGoalForLearning(auditGoal, blockedHistory) > scoreEntityGoalForLearning(searchGoal, blockedHistory));
+  const lowerPriority = { ...searchGoal, priority: 1, action: 'reflect-memory' };
+  assert.ok(scoreEntityGoalForLearning(auditGoal, blockedHistory) > scoreEntityGoalForLearning(lowerPriority, blockedHistory));
+  const profile = summarizeEntityLearning(blockedHistory).find((item) => item.action === 'search-public-web');
+  assert.equal(profile?.sampleCount, 4);
+  assert.equal(profile?.blockedRate, 1);
 });
