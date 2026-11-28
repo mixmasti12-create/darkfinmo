@@ -315,4 +315,12 @@ assert.ok(match[1].includes('const checksumBlob=new Blob([digest+"  "+archiveNam
 assert.ok(match[1].includes('archiveName+".sha256"'), "Source recovery downloader exports a checksum sidecar");
 assert.ok(match[1].includes("A checksum match verifies file integrity, not a successful restore"), "Source recovery discloses what checksum verification does and does not prove");
 
+const stockPickerSource = await readFile(new URL("./src/stock-picker.tsx", import.meta.url), "utf8");
+const stockPickerStyle = await readFile(new URL("./src/stock-picker.css", import.meta.url), "utf8");
+assert.ok(stockPickerSource.includes("catalogLoading") && stockPickerSource.includes("Loading starter instrument catalogue"), "Stock picker distinguishes catalogue loading from an empty result");
+assert.ok(stockPickerSource.includes('role="group" aria-label="Filter instruments by market"'), "Market filters expose a named control group");
+assert.ok(stockPickerSource.includes('role="status" aria-live="polite"') && stockPickerSource.includes("selected. Run intelligence search above"), "Instrument selection is announced with the next action");
+assert.ok(stockPickerSource.includes("Use in search"), "Instrument selection wording matches its actual prefill behavior");
+assert.ok(stockPickerStyle.includes(":focus-visible") && stockPickerStyle.includes("prefers-reduced-motion"), "Stock picker controls have visible keyboard focus and reduced-motion support");
+
 console.log("DarkFinmo smoke checks passed: UI, search, market-source disclosures, canonical OHLCV provenance and deployment boundaries.");
