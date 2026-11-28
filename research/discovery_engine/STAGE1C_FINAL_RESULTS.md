@@ -53,17 +53,23 @@ All seven expanded tracks' final 95% intervals include zero. The one result with
 
 ## Test evidence and limitation
 
-Fresh grouped test executions recorded:
+**Current controlled verification — 2026-11-28:** the exact PR #95 source snapshot at `159d479bc772192f65d30b6b6c59448de943ad8d` was retrieved from GitHub. All 17 execution-critical source/configuration paths matched their Git blob hashes, and the executed source tree is identical to the tree at merge commit `0c4d9000f3e8f7d8ec3afea1b5ec715fd6819eba`.
 
-| Test group | Result |
-|---|---:|
-| Pareto fallback regressions + Stage 1C suite | 18 passed |
-| AST operations + isolation | 6 passed |
-| Stage 1 loop | 3 passed |
-| Step generalization + sweep checkpoint | 12 passed |
-| Active-regime test module, earlier isolated run | 8 passed |
+| Current test group | Result | Duration |
+|---|---:|---:|
+| Pareto fallback regressions + Stage 1C suite | 19 passed | 6.74 s |
+| AST operations, isolation, Stage 1 loop, step generalization and sweep checkpoint | 21 passed | 15.89 s |
+| **Current controlled total** | **40 passed across 7 modules; 0 failures** | **22.63 s** |
 
-Thus 47 tests were observed passing across separately executed groups. A later sequential rerun stalled in the active-regime module, and a monolithic pytest invocation did not complete in the available container. No clean single-process full-suite pass is claimed. The four new regression tests are included in the 18-test fallback/Stage1C group.
+The 19-test group includes the fifth post-run compatibility-adapter regression. It checks legacy strict-front artifact replay through a temporary normalized copy and rejection of partial/mixed provenance without changing the source artifact or frozen evaluator.
+
+The current 40-test total **does not include** `tests/test_stage1_active_regime.py`. An earlier isolated eight-test pass for that module remains historical evidence only; a later sequential run stalled while executing it. A monolithic pytest invocation also did not complete. No clean all-tests-in-one-process result or full-suite pass is claimed.
+
+Earlier grouped executions recorded 47 observed passes (18 + 6 + 3 + 12 + 8) across separate runs. Those historical counts are retained in `STAGE1C_TEST_VALIDATION.md` and are not a substitute for the current 40-test controlled result or for the excluded module.
+
+Hosted CI is not green: the relevant GitHub Actions attempts failed before recording executable steps or logs, and the current repository CI workflow does not run the Python discovery-engine pytest suite. No successful hosted Python test run is claimed.
+
+The current test verification did not rerun the 450 benchmark slices. The 450/450 benchmark accounting and mixed-source execution provenance above refer to the previously completed and audited sweep, not to this test follow-up.
 
 ## Reproducibility and audit bundle
 
