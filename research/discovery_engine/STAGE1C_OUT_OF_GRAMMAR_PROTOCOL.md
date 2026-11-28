@@ -1,7 +1,7 @@
 # Stage 1C — Pre-registered out-of-grammar benchmark protocol
 
 **Protocol ID:** `stage1c-og-v1`  
-**Status:** Protocol, active runner, frozen evaluator and resumable sweep harness implemented; no benchmark slices have been run.  
+**Status:** Initial 30-seed sweep partially executed on pinned solver commit `9232e8f`; 229/240 initial slices verified, with 11 product-oscillation slices blocked by a one-point Pareto-front committee assumption. A separately pinned engineering correction is under test; no expansion seeds have been started.  
 **Scope:** isolated synthetic symbolic-discovery research. This suite does not change the legacy Stage 1C regime-boundary task (`1C`) or discontinuity diagnostic (`1C-step`).
 
 ## 1. Registered target IDs and exact functions
@@ -68,3 +68,17 @@ A confidence interval crossing zero triggers only the pre-declared seed expansio
 5. Keep the suite isolated. No Scientist Lab integration, merge to `main`, PR #93 changes, Render production changes, workers, secrets, live market feeds or trades are permitted in this experiment.
 
 This synthetic benchmark establishes no real-world scientific, forecasting or financial predictive capability.
+
+
+## 7. Engineering erratum — degenerate Pareto-front committee retention (2026-11-28)
+
+The initial sweep exposed a solver/evaluator error condition, not an absence of fitted hypotheses. For some `OG-PRODUCT-OSCILLATION` refits, the strict two-objective SQLite Pareto front contained exactly one point: a low-complexity constant model dominated other hypotheses on training MSE and AST complexity. The archive nevertheless retained dozens of distinct, finite, fitted candidates. The original implementation incorrectly treated a one-point Pareto front as proof that a two-member committee could not be formed. The same refit helper is used for both the active trajectory and the evaluator's matched-random replay, so the condition could block either path.
+
+The correction is narrowly scoped to committee selection when `len(strict_pareto_front) == 1`:
+
+1. Keep the strict Pareto front unchanged and continue reporting it as `pareto_hypotheses` / `pareto_front_size`.
+2. Use the complete, deterministically ranked, canonical-deduplicated, finite fitted hypotheses already retained in the same SQLite run archive as the committee diversity pool. No candidates are generated, seeded, or fabricated by this fallback.
+3. Apply the existing diversity selector, loss-tolerance ladder (`0.02` through `1e30`) and maximum committee size (`6`) without changing them. The solver still fails closed if the SQLite archive itself contains fewer than two usable candidates.
+4. Record `committee_selection_source`, strict Pareto-front size, and committee-candidate-pool size in every active refit history record and in the final archive metadata. The frozen random-control replay records the same provenance per refit.
+
+This is an implementation correction for an invalid failure assumption; it does not change target formulas, target ordering, noise tracks, initial or expansion seeds, initial design, query domain, query spacing, observation budget, candidate-grid size, candidate-pool construction, fit rounds, OOD intervals, model-selection rule, outcome/tie rule, bootstrap procedure, or conditional expansion gate. Completed initial slices could only have passed the original solver/evaluator if every one of their active and matched-random refits formed a committee from the strict Pareto front, so this fallback is not used for those previously completed paths. The 11 incomplete keys must be rerun end-to-end with this corrected and separately hashed source before being counted as complete. This amendment and its source commit must remain explicit in the audit record; the corrected run must not be described as byte-for-byte identical to the original solver implementation.
