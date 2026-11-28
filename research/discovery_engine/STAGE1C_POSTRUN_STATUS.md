@@ -43,10 +43,24 @@ This is a bounded finding on one synthetic out-of-grammar target. It does not es
 
 The frozen `benchmark_private/evaluate_stage1c_suite.py` is likewise retained byte-for-byte at the benchmark-pinned version. Original artifacts use the pre-fallback strict-Pareto metadata shape. They can be replayed using the separate post-run adapter `benchmark_private/evaluate_legacy_stage1c.py`, which accepts only artifacts whose archive and every active refit prove a strict Pareto front with at least two members. It rejects partial or mixed provenance. The adapter creates a temporary normalized copy and does not alter the input artifact or the pinned evaluator.
 
-## Validation and remaining release gate
+## Validation and release boundary (updated 2026-11-28)
 
-The historical grouped execution record contains 47 observed passing tests across separate groups. No clean monolithic pytest pass is claimed. The additional legacy-adapter regression was added after those grouped runs and remains pending execution on a controlled Python runner.
+A later controlled Python/container execution used the exact PR #95 source snapshot, with the 17 execution-critical source files matched to their Git blob hashes. The PR head tree is identical to the tree at the merge commit:
 
-The automatic GitHub Actions run on the PR head failed before recording executable steps or logs. The repository's current workflow runs Node/TypeScript checks, not the Python Stage 1C test suite. No manual retry was initiated.
+- Focused fallback regressions plus the adjacent Stage 1C suite: **19 passed**. This includes the fifth regression for legacy strict-front artifact replay and rejection of partial/mixed provenance.
+- Adjacent AST, isolation, Stage 1 loop, step-generalization and sweep-checkpoint modules: **21 passed**.
+- Current controlled total: **40 passed across 7 test modules, 0 failures**.
 
-PR #95 remains open and unmerged. No changes were made to `main`, PR #93, draft PR #94 or Render production as part of this work.
+This is grouped local runner evidence, not a clean all-tests-in-one-process pass. The active-regime test module is not included in the current 40-test total; an earlier isolated 8-test pass was recorded historically, but a later sequential run stalled in that module. No full-suite success is claimed.
+
+The automatic GitHub Actions run associated with the PR head failed before recording executable steps or logs. The merge commit has no reported combined status checks or associated workflow runs in the current connector view. This is **not a green hosted CI result**, and the current repository workflow does not execute this Python pytest suite. No manual Actions retry was initiated.
+
+### Git repository state
+
+- PR #95, `Fix degenerate Pareto-front committee fallback in Stage 1C`, is **closed and merged** into `feat/stage1c-preregistered-benchmark` at merge commit `0c4d9000f3e8f7d8ec3afea1b5ec715fd6819eba`.
+- The Stage 1C feature branch currently points to that exact merge commit. It is 167 commits ahead of `main` and 0 behind; its 35-file delta from `main` is confined to `research/discovery_engine/`.
+- `main` remains at `cb96000126ac0ce238b3cbc3397a07d4d886974d`. PR #95 did **not** merge to `main`.
+- The Stage 1C branch is stacked on the earlier `feat/discovery-engine-stage0-1` line (PR #94's branch); the Stage 1C feature branch contains 94 commits beyond that branch. PR #94 remains open. PR #93's stock-picker / historical-data branch is independent and diverges from the Stage 1C branch at `main`; it is not included in this research-package delta.
+- No production promotion or Render deployment was triggered by PR #95. No secrets, workers, market integrations, or trading behavior were changed.
+
+The 450-slice benchmark accounting above is the previously completed and audited result. This documentation update does not rerun those 450 slices, change the pre-registration, or convert synthetic benchmark outcomes into evidence of financial forecasting or trading performance.
