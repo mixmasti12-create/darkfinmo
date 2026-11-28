@@ -145,14 +145,14 @@ The active run reuses the v0.4 observation-to-refit loop with the registered pri
 
 The protocol fixes two independent noise tracks (`0.00`, `0.05`), seeds 1–30 initially, and seeds 31–60 only for a target/noise track whose 95% paired bootstrap interval includes zero. A paired result is a tie when `abs(random_mse-active_mse) <= max(1e-8, 0.01*max(active_mse, random_mse))`. Each track uses 10,000 paired percentile-bootstrap resamples with RNG seed 20261128. Neither the targets nor thresholds may be tuned after results are observed.
 
-Run one isolated slice:
+Run the package test suite first:
 
 ```bash
-PYTHONPATH=src python benchmark_private/run_stage1c_suite.py --target OG-HARMONIC-MIXTURE --seed 1 --noise 0.00 --output /tmp/og_harmonic_seed1.json
-PYTHONPATH=src python benchmark_private/evaluate_stage1c_suite.py /tmp/og_harmonic_seed1.json
+cd research/discovery_engine
+python -m pytest
 ```
 
-Run the single preregistered smoke slice through the sweep harness. Seed 1/noiseless is also the first official slice, so the hash-verified result is reused rather than duplicated when the full sweep starts:
+After the suite passes, run exactly one preregistered smoke slice through the resumable harness. Its first case is `OG-HARMONIC-MIXTURE`, seed 1, noise 0.00. This is also the first official sweep case, so its SHA-256-verified artifact and evaluator output are reused rather than duplicated:
 
 ```bash
 PYTHONPATH=src python benchmark_private/run_stage1c_sweep.py --chunk-size 1 --output-dir artifacts/stage1c-og-v1
