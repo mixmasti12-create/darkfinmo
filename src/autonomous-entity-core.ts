@@ -218,7 +218,7 @@ export function validateEntityHypothesisProposals(
     const candidate = raw as Record<string, unknown>;
     const statement = cleanText(candidate.statement, 420);
     const rationale = cleanText(candidate.rationale, 260);
-    if (statement.length < 24 || !rationale) continue;
+    if (statement.length < 24 || !rationale || !AI_RESEARCH_TERMS.test(statement) || DISALLOWED_QUERY_TERMS.test(statement)) continue;
     const supportRaw = Array.isArray(candidate.supportingMemoryIds) ? candidate.supportingMemoryIds.slice(0, 6) : [];
     const contradictRaw = Array.isArray(candidate.contradictingMemoryIds) ? candidate.contradictingMemoryIds.slice(0, 6) : [];
     const supportingMemoryIds = [...new Set(supportRaw.filter((id): id is string => typeof id === "string" && evidenceIds.has(id)))];
