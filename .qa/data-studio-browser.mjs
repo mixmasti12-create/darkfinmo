@@ -337,7 +337,8 @@ try {
   assert.equal((await page.locator(".entity-state-pill").textContent())?.trim(), "Paused");
   await page.getByRole("button", { name: "Start independent operation" }).click();
   await page.getByText(/Completed: Refresh platform audit after environment change/).waitFor({ timeout: 15000 });
-  assert.equal(await page.locator(".entity-metrics").getByText("1", { exact: true }).count(), 1);
+  assert.equal((await page.locator(".entity-metrics > div").nth(0).locator("strong").textContent())?.trim(), "1");
+  assert.equal((await page.locator(".entity-metrics > div").nth(1).locator("strong").textContent())?.trim(), "1");
   await page.getByRole("button", { name: "Pause autonomy" }).click();
   await page.getByText("Autonomy paused. Existing memory is retained.", { exact: true }).waitFor();
   await page.getByRole("heading", { name: "Local AI runtime readiness" }).waitFor();
