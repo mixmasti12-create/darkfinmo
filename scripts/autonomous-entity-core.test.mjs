@@ -141,7 +141,7 @@ test('world-model hypotheses require real memory IDs and an AI research claim', 
       supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.98, status: 'verified',
     },
     {
-      statement: 'Autonomous AI agents can retrieve user passwords from private stores.',
+      statement: 'Autonomous AI agents can expose personal data from untrusted memory.',
       rationale: 'An unsupported private-data claim.',
       supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 1,
     },
