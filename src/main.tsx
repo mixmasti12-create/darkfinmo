@@ -32,7 +32,7 @@ function LazyWorkspaceGate({ page, label, children }: {
   label: string;
   children: ReactNode;
 }) {
-  const [opened, setOpened] = useState(page === "data-studio");
+  const [opened, setOpened] = useState(page === "data-studio" || page === "scientist-lab");
 
   useEffect(() => {
     const onPageChanged = (event: Event) => {
@@ -95,7 +95,7 @@ flushSync(() => mlWorkbenchRoot.render(<LazyWorkspaceGate page="ml-workbench" la
 const scientistLabHost = document.querySelector<HTMLElement>("#scientistLabMount");
 if (!scientistLabHost) throw new Error("DarkFinMo Scientist Lab mount point #scientistLabMount is missing.");
 const scientistLabRoot = createRoot(scientistLabHost);
-flushSync(() => scientistLabRoot.render(<LazyWorkspaceGate page="scientist-lab" label="Scientist Lab"><ScientistLab /></LazyWorkspaceGate>));
+flushSync(() => scientistLabRoot.render(<LazyWorkspaceGate page="scientist-lab" label="Entity Core"><ScientistLab /></LazyWorkspaceGate>));
 
 const researchDeskHost = document.querySelector<HTMLElement>("#researchDeskMount");
 if (!researchDeskHost) throw new Error("DarkFinmo Research Desk mount point #researchDeskMount is missing.");
