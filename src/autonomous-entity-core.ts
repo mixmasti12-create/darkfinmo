@@ -68,7 +68,7 @@ export interface EntityLearningRecord {
   evidenceCount: number;
   newMemoryCount: number;
   independentSourceCount: number;
-  newHypothesisCount: number;
+  acceptedHypothesisCount: number;
   evidenceMemoryIds: string[];
   note: string;
   recordedAt: string;
@@ -412,7 +412,7 @@ function createLearningRecord(
   goal: EntityGoal,
   candidates: Array<Omit<EntityMemoryItem, "id" | "recordedAt">>,
   newMemories: readonly EntityMemoryItem[],
-  newHypothesisCount: number,
+  acceptedHypothesisCount: number,
   blockedReason: string | null,
   now: string,
   makeId: (prefix: string) => string,
@@ -443,8 +443,8 @@ function createLearningRecord(
     note = research.length + " source lead(s) from " + sourceHosts.size + " distinct host(s) were collected; source truth was not evaluated.";
   } else if (goal.action === "reflect-memory") {
     const reflectionCount = candidates.filter((item) => item.kind === "reflection").length;
-    operationalYield = Math.min(1, (reflectionCount ? 0.35 : 0) + Math.min(0.65, newHypothesisCount * 0.13));
-    note = reflectionCount + " reflection note(s) and " + newHypothesisCount + " accepted provisional hypothesis proposal(s); no claim was verified.";
+    operationalYield = Math.min(1, (reflectionCount ? 0.35 : 0) + Math.min(0.65, acceptedHypothesisCount * 0.13));
+    note = reflectionCount + " reflection note(s) and " + acceptedHypothesisCount + " accepted provisional hypothesis proposal(s); no claim was verified.";
   }
   operationalYield = Math.max(0, Math.min(1, operationalYield));
   const outcome = blockedReason ? "blocked" : operationalYield >= 0.5 ? "useful-progress" : "limited-progress";
@@ -457,7 +457,7 @@ function createLearningRecord(
     evidenceCount: candidates.length,
     newMemoryCount: newMemories.length,
     independentSourceCount: sourceHosts.size,
-    newHypothesisCount,
+    acceptedHypothesisCount,
     evidenceMemoryIds: newMemories.map((memory) => memory.id).slice(0, 12),
     note: cleanText(note, 260),
     recordedAt: now,
