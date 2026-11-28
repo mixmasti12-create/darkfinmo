@@ -152,9 +152,16 @@ export function isAllowedEntityResearchQuery(value: unknown): value is string {
 export function validateEntityGoalProposals(
   values: unknown,
   existingGoals: readonly EntityGoal[] = [],
+  now = new Date(),
 ): EntityGoalProposal[] {
   if (!Array.isArray(values)) return [];
-  const seen = new Set(existingGoals.map((goal) => proposalFingerprint(goal)));
+  const nowMs = now.getTime();
+  const activeHistory = existingGoals.filter((goal) => {
+    if (goal.action !== "search-public-web" || (goal.status !== "completed" && goal.status !== "blocked")) return true;
+    const terminalAt = Date.parse(goal.completedAt ?? goal.updatedAt);
+    return !Number.isFinite(terminalAt) || nowMs - terminalAt < ENTITY_RESEARCH_COOLDOWN_MS;
+  });
+  const seen = new Set(activeHistory.map((goal) => proposalFingerprint(goal)));
   const result: EntityGoalProposal[] = [];
   for (const raw of values.slice(0, ENTITY_MAX_GOALS)) {
     if (!raw || typeof raw !== "object") continue;
@@ -311,7 +318,7 @@ export async function runAutonomousEntityCycle(
   let modelProposalError: string | null = null;
   if (ports.proposeGoals) {
     try {
-      proposals = validateEntityGoalProposals(await ports.proposeGoals(context), state.goals);
+      proposals = validateEntityGoalProposals(await ports.proposeGoals(context), state.goals, nowDate);
       if (proposals.length) state = { ...state, reasoningMode: "local-model" };
     } catch (error) {
       modelProposalError = cleanText(error instanceof Error ? error.message : "Local model goal generation failed.", 220);
@@ -321,10 +328,14 @@ export async function runAutonomousEntityCycle(
     goal.action === "search-public-web" && (goal.status === "queued" || goal.status === "in-progress"));
   if (hasPendingResearch) proposals = proposals.filter((proposal) => proposal.action !== "search-public-web");
   if (!proposals.length) {
-    proposals = validateEntityGoalProposals(fallbackProposals(state, observations, nowDate), state.goals);
+    proposals = validateEntityGoalProposals(fallbackProposals(state, observations, nowDate), state.goals, nowDate);
     state = { ...state, reasoningMode: "deterministic-fallback" };
   }
-  const existing = new Set(state.goals.map((goal) => proposalFingerprint(goal)));
+  const existing = new Set(state.goals.filter((goal) => {
+    if (goal.action !== "search-public-web" || (goal.status !== "completed" && goal.status !== "blocked")) return true;
+    const terminalAt = Date.parse(goal.completedAt ?? goal.updatedAt);
+    return !Number.isFinite(terminalAt) || nowDate.getTime() - terminalAt < ENTITY_RESEARCH_COOLDOWN_MS;
+  }).map((goal) => proposalFingerprint(goal)));
   const additions = proposals.filter((proposal) => !existing.has(proposalFingerprint(proposal))).slice(0, 3);
   const newGoals: EntityGoal[] = additions.map((proposal) => ({
     ...proposal, id: makeId("goal"), status: "queued",
