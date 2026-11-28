@@ -30,7 +30,7 @@ This completion is explicitly mixed-source:
 - **All 210 conditional expansion slices** were executed from that same isolated fix worktree. Exact executable-source SHA-256 values are recorded in `expansion_sweep/sweep_manifest.json` in the audit bundle.
 - The corrected source files included in the review branch are byte-for-byte matched against the execution-critical SHA-256 values in the expansion manifest. Committing them afterwards preserves the execution provenance; it does not retroactively turn the mixed-source benchmark into a single-commit run.
 
-The original preregistered protocol file is retained byte-for-byte; its hash is part of the run manifest. This document records final outcomes separately and does not amend the protocol or its gates.
+The protocol document version used by the corrected reruns and expansion is retained byte-for-byte; its SHA-256 is part of the expansion manifest. The appended engineering erratum records the one-member-front correction without changing any preregistered target, seed, metric, tie, bootstrap, or expansion rule. This final-results document records the completed outcomes separately.
 
 ## Preregistered track results
 
