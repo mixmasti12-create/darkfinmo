@@ -317,7 +317,7 @@ assert.ok(match[1].includes("A checksum match verifies file integrity, not a suc
 
 const stockPickerSource = await readFile(new URL("./src/stock-picker.tsx", import.meta.url), "utf8");
 const stockPickerStyle = await readFile(new URL("./src/stock-picker.css", import.meta.url), "utf8");
-assert.ok(stockPickerSource.includes("catalogLoading") && stockPickerSource.includes("Loading starter instrument catalogue"), "Stock picker distinguishes catalogue loading from an empty result");
+assert.ok(stockPickerSource.includes("catalogLoading") && stockPickerSource.includes("Loading the starter instrument catalogue"), "Stock picker distinguishes catalogue loading from an empty result");
 assert.ok(stockPickerSource.includes('role="group" aria-label="Filter instruments by market"'), "Market filters expose a named control group");
 assert.ok(stockPickerSource.includes('role="status" aria-live="polite"') && stockPickerSource.includes("selected. Run intelligence search above"), "Instrument selection is announced with the next action");
 assert.ok(stockPickerSource.includes("Use in search"), "Instrument selection wording matches its actual prefill behavior");
