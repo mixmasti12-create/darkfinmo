@@ -195,3 +195,34 @@ test('world-model updates merge provenance instead of duplicating the same state
   assert.equal(updated.length, 1);
   assert.deepEqual(updated[0].supportingMemoryIds, ['memory-a', 'memory-b']);
 });
+
+
+test('reflection cycles convert cited local-model proposals into provisional world-model entries', async () => {
+  const now = new Date('2026-11-28T18:00:00.000Z');
+  const fingerprint = JSON.stringify(observations.map((item) => [
+    item.source, item.title, item.content,
+  ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const initial = createInitialEntityState();
+  const seeded = {
+    ...initial,
+    memories: evidenceMemories,
+    lastAuditFingerprint: fingerprint,
+    lastModelCheckAt: now.toISOString(),
+    lastResearchAt: now.toISOString(),
+  };
+  let receivedContext;
+  const result = await runAutonomousEntityCycle(setEntityStatus(seeded, 'running'), ports({
+    proposeHypotheses: async (context) => {
+      receivedContext = context;
+      return [{
+        statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+        rationale: 'A saved source lead explicitly discusses memory retrieval.',
+        supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.6,
+      }];
+    },
+  }));
+  assert.equal(result.goal?.action, 'reflect-memory');
+  assert.ok(receivedContext.recentMemories.some((item) => item.id === 'memory-a'));
+  assert.equal(result.state.hypotheses?.length, 1);
+  assert.equal(result.state.hypotheses?.[0].status, 'needs-corroboration');
+});
