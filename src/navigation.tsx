@@ -89,8 +89,8 @@ export function Navigation() {
       <div className="sidefoot">
         <div className="health">
           <div className="healthtop"><span className="dot" />Platform status</div>
-          <small id="apiHealthStatus">API status: checking…</small>
-          <small id="marketApiStatus">Market source: checking…</small>
+          <small id="apiHealthStatus" role="status" aria-live="polite" aria-atomic="true">API status: checking…</small>
+          <small id="marketApiStatus" role="status" aria-live="polite" aria-atomic="true">Market source: checking…</small>
           <small>Research tools available · live quotes and execution gated</small>
         </div>
         <div className="side-version">DARKFINMO <span>·</span> LOCAL-FIRST</div>
