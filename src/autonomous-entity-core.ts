@@ -249,6 +249,8 @@ export function validateEntityHypothesisProposals(
     const contradictingMemoryIds = [...new Set(contradictRaw.filter((id): id is string => typeof id === "string" && evidenceIds.has(id)))];
     const allIds = [...supportingMemoryIds, ...contradictingMemoryIds];
     if (!allIds.length) continue;
+    // One saved memory cannot support and contradict the same claim at once.
+    if (supportingMemoryIds.some((id) => contradictingMemoryIds.includes(id))) continue;
     // Reject unsupported IDs instead of silently treating an invented citation as evidence.
     if (supportRaw.some((id) => typeof id !== "string" || !evidenceIds.has(id))
       || contradictRaw.some((id) => typeof id !== "string" || !evidenceIds.has(id))) continue;
@@ -278,24 +280,33 @@ export function mergeEntityHypotheses(
 ): EntityHypothesis[] {
   const result = [...existing];
   for (const proposal of proposals) {
+    const proposedSupportingMemoryIds = [...new Set(proposal.supportingMemoryIds)].slice(0, 12);
+    const proposedContradictingMemoryIds = [...new Set(proposal.contradictingMemoryIds)].slice(0, 12);
+    // Defend this boundary even when callers bypass validateEntityHypothesisProposals().
+    if (proposedSupportingMemoryIds.some((id) => proposedContradictingMemoryIds.includes(id))) continue;
     const fingerprint = proposal.statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     const index = result.findIndex((item) =>
       item.statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === fingerprint);
     if (index < 0) {
       result.push({
         ...proposal,
-        supportingMemoryIds: [...new Set(proposal.supportingMemoryIds)].slice(0, 12),
-        contradictingMemoryIds: [...new Set(proposal.contradictingMemoryIds)].slice(0, 12),
+        supportingMemoryIds: proposedSupportingMemoryIds,
+        contradictingMemoryIds: proposedContradictingMemoryIds,
         id: makeId("hypothesis"),
-        status: proposal.contradictingMemoryIds.length ? "contested" : "needs-corroboration",
+        status: proposedContradictingMemoryIds.length ? "contested" : "needs-corroboration",
         createdAt: now,
         updatedAt: now,
       });
       continue;
     }
     const prior = result[index];
-    const supportingMemoryIds = [...new Set([...prior.supportingMemoryIds, ...proposal.supportingMemoryIds])].slice(0, 12);
-    const contradictingMemoryIds = [...new Set([...prior.contradictingMemoryIds, ...proposal.contradictingMemoryIds])].slice(0, 12);
+    const priorSupportingIds = new Set(prior.supportingMemoryIds);
+    const priorContradictingIds = new Set(prior.contradictingMemoryIds);
+    // Keep an evidence ID's original role. A model disagreement must not silently relabel it.
+    if (proposedSupportingMemoryIds.some((id) => priorContradictingIds.has(id))
+      || proposedContradictingMemoryIds.some((id) => priorSupportingIds.has(id))) continue;
+    const supportingMemoryIds = [...new Set([...prior.supportingMemoryIds, ...proposedSupportingMemoryIds])].slice(0, 12);
+    const contradictingMemoryIds = [...new Set([...prior.contradictingMemoryIds, ...proposedContradictingMemoryIds])].slice(0, 12);
     result[index] = {
       ...prior,
       rationale: proposal.rationale,
