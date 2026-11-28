@@ -169,6 +169,35 @@ test('contradictory citations keep a hypothesis contested, never verified', () =
   assert.ok(!('verified' in hypotheses[0]));
 });
 
+test('one memory cannot be both supporting and contradicting evidence', () => {
+  const proposal = {
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The same source was assigned to both sides by an invalid model response.',
+    supportingMemoryIds: ['memory-a'], contradictingMemoryIds: ['memory-a'], confidence: 0.6,
+  };
+  assert.deepEqual(validateEntityHypothesisProposals([proposal], evidenceMemories), []);
+  assert.deepEqual(mergeEntityHypotheses([], [proposal], '2026-11-28T18:05:00.000Z'), []);
+});
+
+test('a later proposal cannot silently reverse a stored memory classification', () => {
+  const first = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The first model response classified this source as supporting evidence.',
+    supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.4,
+  }], evidenceMemories);
+  const second = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The later model response attempts to relabel the same source.',
+    supportingMemoryIds: ['memory-b'], contradictingMemoryIds: ['memory-a'], confidence: 0.6,
+  }], evidenceMemories);
+  const initial = mergeEntityHypotheses([], first, '2026-11-28T18:05:00.000Z', (prefix) => prefix + '-1');
+  const updated = mergeEntityHypotheses(initial, second, '2026-11-28T18:06:00.000Z', (prefix) => prefix + '-2');
+  assert.deepEqual(updated[0].supportingMemoryIds, ['memory-a']);
+  assert.deepEqual(updated[0].contradictingMemoryIds, []);
+  assert.equal(updated[0].rationale, initial[0].rationale);
+  assert.equal(updated[0].updatedAt, initial[0].updatedAt);
+});
+
 test('a non-contradicted hypothesis remains provisional even with multiple source leads', () => {
   const proposals = validateEntityHypothesisProposals([{
     statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
