@@ -281,32 +281,62 @@ def evaluate_artifact(path: Path) -> dict:
     ):
         raise ValueError("Artifact final committee archive does not meet registered criteria")
 
-    def valid_committee_provenance(row: dict) -> bool:
-        front_size = int(row.get("pareto_front_size", -1))
-        pool_size = int(row.get("committee_candidate_pool_size", -1))
-        source = row.get("committee_selection_source")
-        if int(row.get("selected_committee_size", 0)) < 2 or pool_size < 2 or front_size < 1:
-            return False
-        if source == "sqlite_pareto_front":
-            return front_size >= 2 and pool_size == front_size
-        if source == "sqlite_full_archive_fallback_single_point_pareto_front":
-            return front_size == 1 and pool_size >= 2
-        return False
+    provenance_fields = ("committee_selection_source", "committee_candidate_pool_size")
+    has_new_archive_provenance = any(field in archive_meta for field in provenance_fields)
+    has_new_history_provenance = any(
+        any(field in row for field in provenance_fields) for row in history
+    )
+    legacy_strict_pareto_artifact = (
+        archive_meta.get("source") == "sqlite_pareto_front_after_iterative_refit"
+        and not has_new_archive_provenance
+        and not has_new_history_provenance
+    )
 
-    if not valid_committee_provenance(archive_meta):
-        raise ValueError("Final committee selection source or Pareto/archive size provenance is invalid")
-    if archive_meta.get("source") != (
-        "sqlite_pareto_front_after_iterative_refit"
-        if archive_meta.get("committee_selection_source") == "sqlite_pareto_front"
-        else "sqlite_pareto_front_with_sqlite_archive_diversity_fallback"
-    ):
-        raise ValueError("Final committee archive source label disagrees with selection provenance")
-    if any(
-        row.get("candidate_pool_size") != CANDIDATE_POOL_SIZE
-        or not valid_committee_provenance(row)
-        for row in history
-    ):
-        raise ValueError("A refit history entry has invalid candidate or committee provenance")
+    if legacy_strict_pareto_artifact:
+        # The 229 initial slices produced before the committee-fallback patch
+        # predate explicit source/pool fields. Accept that schema only when
+        # every recorded active refit demonstrably used a >=2-member strict
+        # Pareto front and the final archive still reports the legacy source.
+        legacy_front_size = int(archive_meta.get("pareto_front_size", 0))
+        archived_front = artifact.get("pareto_hypotheses", [])
+        if legacy_front_size < 2 or len(archived_front) != legacy_front_size:
+            raise ValueError("Legacy committee provenance does not prove a complete strict Pareto front")
+        if any(
+            row.get("candidate_pool_size") != CANDIDATE_POOL_SIZE
+            or int(row.get("pareto_front_size", 0)) < 2
+            or int(row.get("selected_committee_size", 0)) < 2
+            for row in history
+        ):
+            raise ValueError("Legacy refit history does not prove strict Pareto committee selection")
+        active_committee_provenance_validation = "legacy_strict_pareto_front"
+    else:
+        def valid_committee_provenance(row: dict) -> bool:
+            front_size = int(row.get("pareto_front_size", -1))
+            pool_size = int(row.get("committee_candidate_pool_size", -1))
+            source = row.get("committee_selection_source")
+            if int(row.get("selected_committee_size", 0)) < 2 or pool_size < 2 or front_size < 1:
+                return False
+            if source == "sqlite_pareto_front":
+                return front_size >= 2 and pool_size == front_size
+            if source == "sqlite_full_archive_fallback_single_point_pareto_front":
+                return front_size == 1 and pool_size >= 2
+            return False
+
+        if not valid_committee_provenance(archive_meta):
+            raise ValueError("Final committee selection source or Pareto/archive size provenance is invalid")
+        if archive_meta.get("source") != (
+            "sqlite_pareto_front_after_iterative_refit"
+            if archive_meta.get("committee_selection_source") == "sqlite_pareto_front"
+            else "sqlite_pareto_front_with_sqlite_archive_diversity_fallback"
+        ):
+            raise ValueError("Final committee archive source label disagrees with selection provenance")
+        if any(
+            row.get("candidate_pool_size") != CANDIDATE_POOL_SIZE
+            or not valid_committee_provenance(row)
+            for row in history
+        ):
+            raise ValueError("A refit history entry has invalid candidate or committee provenance")
+        active_committee_provenance_validation = "explicit_sqlite_committee_provenance"
 
     ood_x = np.asarray(
         np.concatenate([
@@ -468,6 +498,7 @@ def evaluate_artifact(path: Path) -> dict:
         "training_domain": list(TRAIN_DOMAIN),
         "frozen_ood_intervals": [list(interval) for interval in OOD_INTERVALS],
         "source_commit": artifact.get("run", {}).get("git_commit", "unknown"),
+        "active_committee_provenance_validation": active_committee_provenance_validation,
         "active_ood": active_model["selected_model"],
         "random_ood": random_model["selected_model"],
         "random_initial_refit": random_initial_refit,
