@@ -10,7 +10,7 @@ from .contracts import Hypothesis
 
 
 class HypothesisArchive:
-    """Small SQLite ledger retaining a non-dominated accuracy/complexity front."""
+    """SQLite ledger retaining fitted hypotheses and exposing their Pareto front."""
     def __init__(self, path: str | Path = ":memory:") -> None:
         self.db = sqlite3.connect(str(path))
         self.db.execute("PRAGMA journal_mode=WAL")
@@ -35,6 +35,27 @@ class HypothesisArchive:
             front = [(p, m, c) for p, m, c in front if not (mse <= m and complexity <= c and (mse < m or complexity < c))]
             front.append((payload, mse, complexity))
         return [json.loads(p) for p, _, _ in sorted(front, key=lambda row: (row[1], row[2]))[:limit]]
+
+    def all_hypotheses(self, limit: int | None = None) -> list[dict]:
+        """Return every retained fitted hypothesis in deterministic rank order.
+
+        The Pareto front can legitimately contain one point when a simple model
+        dominates every other fitted model. Committee construction still needs
+        alternatives, so callers may use this complete SQLite ledger as a
+        diversity pool without inventing or hand-seeding candidates.
+        """
+        query = (
+            "SELECT payload FROM hypotheses "
+            "ORDER BY mse ASC, complexity ASC, canonical ASC"
+        )
+        params: tuple[int, ...] = ()
+        if limit is not None:
+            if limit < 1:
+                raise ValueError("limit must be positive when supplied")
+            query += " LIMIT ?"
+            params = (int(limit),)
+        rows = self.db.execute(query, params).fetchall()
+        return [json.loads(row[0]) for row in rows]
 
     def close(self) -> None:
         self.db.close()
