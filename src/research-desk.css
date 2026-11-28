@@ -147,3 +147,38 @@
 .research-saved-item>div{display:grid;gap:4px;min-width:0}
 .research-saved-item strong{font-size:12px;overflow-wrap:anywhere}
 .research-saved-item a{color:var(--text);text-decoration:underline;text-underline-offset:3px}
+
+/* Keyboard and compact-screen refinements */
+.research-desk-v1 :is(input,button,a):focus-visible{
+  outline:2px solid var(--mint);
+  outline-offset:3px;
+  border-radius:8px;
+}
+.research-desk-item{
+  transition:border-color .15s ease,background-color .15s ease;
+}
+.research-desk-item:hover{
+  border-color:var(--mint);
+  background:var(--panel2);
+}
+.research-desk-actions .research-desk-actions{
+  justify-content:flex-end;
+  gap:8px;
+}
+.research-desk-actions button{min-height:36px}
+.research-saved-item a:focus-visible,
+.research-desk-item h3 a:focus-visible{
+  outline-offset:4px;
+}
+@media(max-width:640px){
+  .research-desk-actions{align-items:stretch}
+  .research-desk-actions .research-desk-actions{
+    width:100%;
+    justify-content:flex-start;
+  }
+  .research-desk-actions .research-desk-actions button{flex:1 1 auto}
+  .research-desk-item{padding:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  .research-desk-item{transition:none}
+}
