@@ -17,6 +17,7 @@ from darkfinmo_discovery.ast_ops import canonical, node_count
 from darkfinmo_discovery.contracts import ASTNode, Hypothesis, ValidityDomain
 from darkfinmo_discovery.runner import _refit_stage1b_archive
 from evaluate_stage1c_suite import evaluate_artifact
+from evaluate_legacy_stage1c import evaluate_legacy_artifact
 from run_stage1c_suite import run_target
 
 
@@ -142,8 +143,11 @@ def test_legacy_strict_pareto_artifact_schema_remains_replayable(tmp_path):
         row.pop("committee_candidate_pool_size")
     artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
 
-    evaluation = evaluate_artifact(artifact_path)
-    assert evaluation["active_committee_provenance_validation"] == "legacy_strict_pareto_front"
+    with pytest.raises(ValueError, match="provenance"):
+        evaluate_artifact(artifact_path)
+    evaluation = evaluate_legacy_artifact(artifact_path)
+    assert evaluation["active_committee_provenance_validation"] == "legacy_strict_pareto_front_adapter"
+    assert evaluation["compatibility_adapter"] == "evaluate_legacy_stage1c.py"
     assert len(evaluation["random_query_log"]) == 15
     assert len(evaluation["random_refit_history"]) == 15
     assert all(
@@ -155,4 +159,4 @@ def test_legacy_strict_pareto_artifact_schema_remains_replayable(tmp_path):
     artifact["committee_refit"]["history"][0]["committee_candidate_pool_size"] = 2
     artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
     with pytest.raises(ValueError, match="provenance"):
-        evaluate_artifact(artifact_path)
+        evaluate_legacy_artifact(artifact_path)
