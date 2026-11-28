@@ -57,6 +57,9 @@ test('world-model proposal uses only source IDs supplied to the local model', as
   }];
   const result = await proposeEntityHypothesesWithOllama('qwen2.5:0.5b', {
     cycleCount: 4, now: '2026-11-28T18:00:00.000Z', observations: [], recentGoals: [],
+    recentLearning: [{ action: 'search-public-web', outcome: 'blocked', operationalYield: 0, evidenceCount: 0, independentSourceCount: 0, note: 'Search endpoint unavailable.', recordedAt: '2026-11-28T17:55:00.000Z' }],
+    actionProfiles: [{ action: 'search-public-web', sampleCount: 3, meanOperationalYield: 0, blockedRate: 1 }],
+    recentHypotheses: [{ id: 'hypothesis-1', statement: 'Prior hypothesis about AI memory systems.', status: 'contested', supportingMemoryIds: ['memory-1'], contradictingMemoryIds: [] }],
     recentMemories: [{
       id: 'memory-1', kind: 'research', title: 'Agent memory',
       content: 'A source excerpt concerning memory retrieval.', source: 'Research source',
@@ -73,4 +76,6 @@ test('world-model proposal uses only source IDs supplied to the local model', as
   assert.deepEqual(result, hypotheses);
   assert.equal(requestBody.format.type, 'object');
   assert.match(requestBody.messages[0].content, /Never invent IDs/);
+  assert.match(requestBody.messages[1].content, /Search endpoint unavailable/);
+  assert.match(requestBody.messages[1].content, /Prior hypothesis about AI memory systems/);
 });
