@@ -89,3 +89,29 @@ test('failed actions are marked blocked without granting new permissions', async
   assert.match(result.goal?.outcome ?? '', /unavailable/);
   assert.equal(result.state.status, 'running');
 });
+
+
+test('completed and blocked research goals become eligible again after the cooldown', () => {
+  const oldGoal = {
+    id: 'goal-old-research',
+    title: 'Research persistent agent memory',
+    rationale: 'A previous search result was saved for this question.',
+    action: 'search-public-web',
+    query: 'persistent memory architectures for autonomous AI agents',
+    priority: 2,
+    status: 'completed',
+    origin: 'fallback-policy',
+    createdAt: '2026-11-28T17:00:00.000Z',
+    updatedAt: '2026-11-28T17:00:00.000Z',
+    completedAt: '2026-11-28T17:00:00.000Z',
+    outcome: 'Saved two unverified source leads.',
+  };
+  const proposal = {
+    title: oldGoal.title, rationale: oldGoal.rationale, action: oldGoal.action,
+    query: oldGoal.query, priority: 2,
+  };
+  const beforeCooldown = validateEntityGoalProposals([proposal], [oldGoal], new Date('2026-11-28T17:10:00.000Z'));
+  const afterCooldown = validateEntityGoalProposals([proposal], [oldGoal], new Date('2026-11-28T17:20:00.000Z'));
+  assert.equal(beforeCooldown.length, 0);
+  assert.equal(afterCooldown.length, 1);
+});
