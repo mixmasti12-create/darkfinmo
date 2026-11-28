@@ -33,6 +33,7 @@ SOURCE_PATHS = (
     "benchmark_private/oracle_sim.py",
     "benchmark_private/run_stage1c_suite.py",
     "benchmark_private/evaluate_stage1c_suite.py",
+    "benchmark_private/evaluate_frozen.py",
     "benchmark_private/run_stage1c_sweep.py",
     "benchmark_private/run_sweep.py",
     "src/darkfinmo_discovery/runner.py",
@@ -45,6 +46,7 @@ SOURCE_PATHS = (
 
 VALIDATION_SOURCE_PATHS = (
     "tests/test_stage1c_suite.py",
+    "tests/test_pareto_committee_fallback.py",
 )
 
 

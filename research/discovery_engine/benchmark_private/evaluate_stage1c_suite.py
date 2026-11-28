@@ -280,12 +280,33 @@ def evaluate_artifact(path: Path) -> dict:
         or archive_meta.get("selected_committee_size", 0) < 2
     ):
         raise ValueError("Artifact final committee archive does not meet registered criteria")
+
+    def valid_committee_provenance(row: dict) -> bool:
+        front_size = int(row.get("pareto_front_size", -1))
+        pool_size = int(row.get("committee_candidate_pool_size", -1))
+        source = row.get("committee_selection_source")
+        if int(row.get("selected_committee_size", 0)) < 2 or pool_size < 2 or front_size < 1:
+            return False
+        if source == "sqlite_pareto_front":
+            return front_size >= 2 and pool_size == front_size
+        if source == "sqlite_full_archive_fallback_single_point_pareto_front":
+            return front_size == 1 and pool_size >= 2
+        return False
+
+    if not valid_committee_provenance(archive_meta):
+        raise ValueError("Final committee selection source or Pareto/archive size provenance is invalid")
+    if archive_meta.get("source") != (
+        "sqlite_pareto_front_after_iterative_refit"
+        if archive_meta.get("committee_selection_source") == "sqlite_pareto_front"
+        else "sqlite_pareto_front_with_sqlite_archive_diversity_fallback"
+    ):
+        raise ValueError("Final committee archive source label disagrees with selection provenance")
     if any(
         row.get("candidate_pool_size") != CANDIDATE_POOL_SIZE
-        or row.get("selected_committee_size", 0) < 2
+        or not valid_committee_provenance(row)
         for row in history
     ):
-        raise ValueError("A refit history entry has invalid candidate or committee size")
+        raise ValueError("A refit history entry has invalid candidate or committee provenance")
 
     ood_x = np.asarray(
         np.concatenate([
@@ -355,9 +376,17 @@ def evaluate_artifact(path: Path) -> dict:
     ]
     random_train_x = np.asarray([row[0] for row in random_observations], dtype=float)
     random_train_y = np.asarray([row[1] for row in random_observations], dtype=float)
-    random_front, random_committee, _, _, _ = _refit_stage1b_archive(
+    random_front, random_candidates, random_committee, _, _, random_initial_tolerance, random_initial_source = _refit_stage1b_archive(
         candidates, random_train_x, random_train_y, fit_rounds=8,
     )
+    random_initial_refit = {
+        "observation_count": INITIAL_OBSERVATIONS,
+        "selected_committee_size": len(random_committee),
+        "selection_loss_tolerance": random_initial_tolerance,
+        "pareto_front_size": len(random_front),
+        "committee_candidate_pool_size": len(random_candidates),
+        "committee_selection_source": random_initial_source,
+    }
     query_rng = np.random.default_rng(seed + 161803)
     noise_rng = random.Random(seed)
     for _ in range(INITIAL_OBSERVATIONS):
@@ -389,12 +418,12 @@ def evaluate_artifact(path: Path) -> dict:
         })
         random_train_x = np.asarray([row[0] for row in random_observations], dtype=float)
         random_train_y = np.asarray([row[1] for row in random_observations], dtype=float)
-        random_front, random_committee, _, _, tolerance = _refit_stage1b_archive(
+        random_front, random_candidates, random_committee, _, _, tolerance, random_source = _refit_stage1b_archive(
             candidates, random_train_x, random_train_y, fit_rounds=3,
         )
         selected = {canonical(tree) for tree in random_committee}
         selected_rows = [
-            row for row in random_front if row["canonical_expr"] in selected
+            row for row in random_candidates if row["canonical_expr"] in selected
         ]
         selected_rows.sort(key=lambda row: (row["train_mse"], row["complexity"], row["canonical_expr"]))
         random_refit_history.append({
@@ -402,10 +431,13 @@ def evaluate_artifact(path: Path) -> dict:
             "selected_committee_size": len(random_committee),
             "best_training_mse": selected_rows[0]["train_mse"] if selected_rows else None,
             "selection_loss_tolerance": tolerance,
+            "pareto_front_size": len(random_front),
+            "committee_candidate_pool_size": len(random_candidates),
+            "committee_selection_source": random_source,
         })
 
     random_selected = {canonical(tree) for tree in random_committee}
-    random_rows = [row for row in random_front if row["canonical_expr"] in random_selected]
+    random_rows = [row for row in random_candidates if row["canonical_expr"] in random_selected]
     random_train_x = np.asarray([row[0] for row in random_observations], dtype=float)
     random_train_y = np.asarray([row[1] for row in random_observations], dtype=float)
     random_model = _score_committee(random_rows, random_train_x, random_train_y, ood_x, actual)
@@ -438,6 +470,7 @@ def evaluate_artifact(path: Path) -> dict:
         "source_commit": artifact.get("run", {}).get("git_commit", "unknown"),
         "active_ood": active_model["selected_model"],
         "random_ood": random_model["selected_model"],
+        "random_initial_refit": random_initial_refit,
         "active_committee_training_scores": active_model["committee_training_scores"],
         "random_committee_training_scores": random_model["committee_training_scores"],
         "paired_result": outcome,

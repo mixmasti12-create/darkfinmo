@@ -180,7 +180,7 @@ def _refit_stage1b_archive(
     *,
     archive_path: str | Path = ":memory:",
     fit_rounds: int = 3,
-) -> tuple[list[dict], list[ASTNode], list[dict], int, float]:
+) -> tuple[list[dict], list[dict], list[ASTNode], list[dict], int, float, str]:
     """Refit the fixed candidate pool on every observation and select a fresh committee."""
     persistent = str(archive_path) != ":memory:"
     if persistent:
@@ -212,11 +212,20 @@ def _refit_stage1b_archive(
             archived_count += int(archive.add(hypothesis))
 
         archive_front = archive.pareto_front(limit=100)
-        archive_trees = [ASTNode.from_dict(row["ast"]) for row in archive_front]
+        committee_candidates = archive_front
+        committee_source = "sqlite_pareto_front"
+        if len(committee_candidates) < 2:
+            # A one-point Pareto front is a valid outcome: one simple model may
+            # dominate every other fitted candidate on (MSE, complexity). The
+            # archive still contains real, refitted alternatives. Use those
+            # only for diversity selection; never fabricate or hand-seed one.
+            committee_candidates = archive.all_hypotheses(limit=100)
+            committee_source = "sqlite_full_archive_fallback_single_point_pareto_front"
+        archive_trees = [ASTNode.from_dict(row["ast"]) for row in committee_candidates]
         if len(archive_trees) < 2:
             raise RuntimeError(
-                "SQLite Pareto archive produced fewer than two committee candidates; "
-                "refusing to fall back to a hand-seeded committee"
+                "SQLite archive retained fewer than two fitted committee candidates; "
+                "refusing to fabricate or hand-seed a committee"
             )
         committee = []
         selection = []
@@ -230,8 +239,11 @@ def _refit_stage1b_archive(
                 used_tolerance = tolerance
                 break
         if len(committee) < 2:
-            raise RuntimeError("Refitted SQLite Pareto front cannot support a two-member disagreement committee")
-        return archive_front, committee, selection, archived_count, used_tolerance
+            raise RuntimeError("Refitted SQLite candidate pool cannot support a two-member disagreement committee")
+        return (
+            archive_front, committee_candidates, committee, selection,
+            archived_count, used_tolerance, committee_source,
+        )
     finally:
         archive.close()
 
@@ -240,16 +252,20 @@ def _stage1b_refit_record(
     observation_count: int,
     candidate_pool_size: int,
     archive_front: list[dict],
+    committee_candidates: list[dict],
     committee: list[ASTNode],
+    committee_source: str,
 ) -> dict:
     selected = {canonical(tree) for tree in committee}
-    selected_rows = [row for row in archive_front if row["canonical_expr"] in selected]
+    selected_rows = [row for row in committee_candidates if row["canonical_expr"] in selected]
     selected_rows.sort(key=lambda row: (row["train_mse"], row["complexity"]))
     best = selected_rows[0] if selected_rows else None
     return {
         "observation_count": observation_count,
         "candidate_pool_size": candidate_pool_size,
         "pareto_front_size": len(archive_front),
+        "committee_candidate_pool_size": len(committee_candidates),
+        "committee_selection_source": committee_source,
         "selected_committee_size": len(committee),
         "best_training_expression": best["canonical_expr"] if best else None,
         "best_training_mse": best["train_mse"] if best else None,
@@ -275,11 +291,14 @@ def discover_stage1b(
     candidates = _stage1b_candidates(seed, candidate_count)
     train_x = np.asarray([row[0] for row in observations], dtype=float)
     train_y = np.asarray([row[1] for row in observations], dtype=float)
-    archive_front, committee, selection, archived_count, selection_tolerance = _refit_stage1b_archive(
+    archive_front, committee_candidates, committee, selection, archived_count, selection_tolerance, committee_source = _refit_stage1b_archive(
         candidates, train_x, train_y, fit_rounds=8,
     )
     refit_history = [
-        _stage1b_refit_record(len(observations), len(candidates), archive_front, committee)
+        _stage1b_refit_record(
+            len(observations), len(candidates), archive_front,
+            committee_candidates, committee, committee_source,
+        )
     ]
     queried = [float(x) for x in initial_xs]
     active_log = []
@@ -304,13 +323,16 @@ def discover_stage1b(
         train_x = np.asarray([row[0] for row in observations], dtype=float)
         train_y = np.asarray([row[1] for row in observations], dtype=float)
         final_refit = step == budget - initial_count - 1
-        archive_front, committee, selection, archived_count, selection_tolerance = _refit_stage1b_archive(
+        archive_front, committee_candidates, committee, selection, archived_count, selection_tolerance, committee_source = _refit_stage1b_archive(
             candidates, train_x, train_y,
             archive_path=archive_path if final_refit else ":memory:",
             fit_rounds=3,
         )
         refit_history.append(
-            _stage1b_refit_record(len(observations), len(candidates), archive_front, committee)
+            _stage1b_refit_record(
+                len(observations), len(candidates), archive_front,
+                committee_candidates, committee, committee_source,
+            )
         )
         active_log[-1]["post_refit_observation_count"] = len(observations)
         active_log[-1]["post_refit_committee_size"] = len(committee)
@@ -318,7 +340,7 @@ def discover_stage1b(
 
     selected_canonical = {canonical(tree) for tree in committee}
     hypotheses = [
-        row for row in archive_front
+        row for row in committee_candidates
         if row["canonical_expr"] in selected_canonical
     ]
     hypotheses.sort(key=lambda item: (item["train_mse"], item["complexity"]))
@@ -349,11 +371,17 @@ def discover_stage1b(
         },
         "committee_archive": {
             "backend": "sqlite",
-            "source": "sqlite_pareto_front_after_iterative_refit",
+            "source": (
+                "sqlite_pareto_front_after_iterative_refit"
+                if committee_source == "sqlite_pareto_front"
+                else "sqlite_pareto_front_with_sqlite_archive_diversity_fallback"
+            ),
+            "committee_selection_source": committee_source,
             "archive_file": None if str(archive_path) == ":memory:" else Path(archive_path).name,
             "candidate_pool_size": len(candidates),
             "unique_hypotheses_archived": archived_count,
             "pareto_front_size": len(archive_front),
+            "committee_candidate_pool_size": len(committee_candidates),
             "selected_committee_size": len(committee),
             "selection_loss_tolerance": selection_tolerance,
             "final_training_observation_count": len(observations),
@@ -365,12 +393,18 @@ def discover_stage1b(
             "initial_queries": initial_count,
             "active_queries": budget - initial_count,
             "minimum_separation": 0.12,
-            "disagreement_metric": "variance across a diverse committee selected from the refitted SQLite Pareto front",
+            "disagreement_metric": (
+                "variance across a diverse committee selected from the refitted SQLite Pareto front; "
+                "when that front contains one candidate, selection uses the full deduplicated fitted SQLite archive"
+            ),
             "committee_selection": selection,
+            "committee_selection_source": committee_source,
             "committee_note": (
                 "A fixed target-agnostic pool of grammar templates, seeded mutations and random ASTs "
                 "is fitted on the initial observations, then fully refitted and reselected after every "
-                "active oracle response. The candidate pool itself is held fixed across the trajectory."
+                "active oracle response. The candidate pool itself is held fixed across the trajectory. "
+                "If a single candidate dominates the Pareto front, committee diversity selection uses "
+                "the complete deduplicated fitted SQLite archive and records that fallback explicitly."
             ),
         },
         "falsification_log": [],
