@@ -24,7 +24,7 @@ const workspaceItems: NavigationItem[] = [
 const toolItems: NavigationItem[] = [
   { page: "data-studio", icon: "▦", label: "Data Studio" },
   { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
-  { page: "scientist-lab", icon: "✧", label: "Scientist Lab" },
+  { page: "scientist-lab", icon: "✧", label: "Entity Core" },
 ];
 
 const manageItems: NavigationItem[] = [
