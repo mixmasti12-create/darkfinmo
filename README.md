@@ -11,6 +11,7 @@ DarkFinMo's Scientist Lab now includes an experimental autonomous research entit
 - If no local model is available, the entity uses a deterministic fallback. That fallback is not generative reasoning or evidence of learning.
 - Its current action allowlist is limited to read-only platform checks, local model availability checks, free public AI-related research search, and memory reflection. It cannot run shell commands, edit source code, access private account records, trade, change permissions, or deploy.
 - It cycles about every three minutes while the page is visible. It is not an always-on server worker; pausing the page or closing the browser suspends operation.
+- During reflection, the local model may propose provisional world-model hypotheses, but every hypothesis must cite memory IDs that already exist. Unknown IDs are rejected; conflicting evidence is retained as contested; non-conflicting claims remain marked as needing corroboration. The model cannot verify its own claims.
 - Retrieved snippets are stored as unverified research leads, not established facts. This experimental feature does not establish consciousness, independent scientific discovery, investment skill, or profitability.
 
 The deterministic Scientist Council remains a separate evidence-review component. Its model-evaluation baselines and promotion safeguards are unchanged.
