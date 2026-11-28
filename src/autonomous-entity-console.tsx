@@ -5,7 +5,7 @@ import {
   type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
-import { inspectLocalOllama, proposeGoalsWithOllama } from "./local-ollama-runtime";
+import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama } from "./local-ollama-runtime";
 import "./autonomous-entity-console.css";
 
 const CYCLE_INTERVAL = 180_000;
@@ -177,6 +177,7 @@ export function AutonomousEntityConsole() {
       const result = await runAutonomousEntityCycle(current, {
         observe: observePlatform,
         proposeGoals: selectedModel ? (context: EntityCycleContext) => proposeGoalsWithOllama(selectedModel, context) : undefined,
+        proposeHypotheses: selectedModel ? (context: EntityCycleContext) => proposeEntityHypothesesWithOllama(selectedModel, context) : undefined,
         execute: (goal) => executeGoal(goal, current),
       });
       const latestIntent = stateRef.current?.status;
@@ -191,7 +192,7 @@ export function AutonomousEntityConsole() {
         : result.outcome === "executed"
         ? "Completed: " + (result.goal?.title ?? "an autonomous objective")
         : result.outcome === "idle" ? "No useful new task is available; the entity is waiting." : "Entity is paused.");
-      if (result.modelProposalError) setModelMessage("Local model failed; fallback used: " + result.modelProposalError);
+      if (result.modelProposalError) setModelMessage("Local model reasoning step failed; deterministic fallback remains available: " + result.modelProposalError);
     } catch (error) {
       const failed: EntityState = { ...current, cycleCount: current.cycleCount + 1, lastCycleAt: new Date().toISOString(), lastDecision: "error", lastError: error instanceof Error ? error.message.slice(0, 220) : "Autonomous cycle failed." };
       await persist(failed);
@@ -235,6 +236,7 @@ export function AutonomousEntityConsole() {
   const blocked = state.goals.filter((goal) => goal.status === "blocked").length;
   const recentGoals = [...state.goals].slice(-5).reverse();
   const memories = [...state.memories].slice(-5).reverse();
+  const hypotheses = [...(state.hypotheses ?? [])].slice(-5).reverse();
   const persistence = inspectEntityPersistence();
 
   return <section className="card entity-console" aria-labelledby="entity-console-title">
@@ -288,6 +290,33 @@ export function AutonomousEntityConsole() {
         <small>{item.verification.replace(/-/g, " ")} · confidence {Math.round(item.confidence * 100)}%</small>
         {item.sourceUrl ? <a href={item.sourceUrl} target="_blank" rel="noreferrer">Open source</a> : null}
       </li>)}</ul> : <p className="entity-muted">No memory recorded yet.</p>}</div>
+    </div>
+    <div className="entity-hypothesis-panel">
+      <div className="entity-hypothesis-head">
+        <h3>Provisional world model</h3>
+        <span className="entity-memory-kind">{(state.hypotheses ?? []).length} hypotheses recorded</span>
+      </div>
+      <p className="entity-muted">Local-model hypotheses must cite saved memory IDs. Conflicting source IDs are preserved. A model cannot verify its own claims; every item remains provisional until independently reviewed.</p>
+      {hypotheses.length ? <ul>{hypotheses.map((hypothesis) => {
+        const evidenceIds = [...new Set([...hypothesis.supportingMemoryIds, ...hypothesis.contradictingMemoryIds])];
+        return <li key={hypothesis.id}>
+          <div><strong>{hypothesis.statement}</strong>
+            <span className={"entity-goal-status " + (hypothesis.status === "contested" ? "goal-blocked" : "goal-queued")}>{hypothesis.status.replace(/-/g, " ")}</span></div>
+          <p>{hypothesis.rationale}</p>
+          <small>Model confidence (capped, not a truth score): {Math.round(hypothesis.confidence * 100)}%</small>
+          <div className="entity-hypothesis-sources">
+            {evidenceIds.map((id) => {
+              const evidence = state.memories.find((item) => item.id === id);
+              if (!evidence) return null;
+              const contradictory = hypothesis.contradictingMemoryIds.includes(id);
+              return <span key={id} className="entity-hypothesis-source">
+                {contradictory ? "Contradicting: " : "Supporting: "}{evidence.title}
+                {evidence.sourceUrl ? <> · <a href={evidence.sourceUrl} target="_blank" rel="noreferrer">source</a></> : null}
+              </span>;
+            })}
+          </div>
+        </li>;
+      })}</ul> : <p className="entity-muted">No hypotheses yet. A connected local model can propose source-cited hypotheses during evidence reflection.</p>}
     </div>
   </section>;
 }
