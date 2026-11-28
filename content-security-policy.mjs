@@ -12,7 +12,7 @@ function validatedHttpsOrigin(value) {
 }
 
 export function buildContentSecurityPolicy(env = process.env) {
-  const connectSources = new Set(["'self'"]);
+  const connectSources = new Set(["'self'", "http://127.0.0.1:11434", "http://localhost:11434"]);
   for (const name of NEON_ENDPOINT_ENV) {
     const origin = validatedHttpsOrigin(env?.[name]);
     if (origin) connectSources.add(origin);
