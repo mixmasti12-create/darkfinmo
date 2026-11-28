@@ -45,6 +45,20 @@ export interface EntityObservation {
   source: string;
   sourceUrl?: string;
 }
+export type EntityHypothesisStatus = "needs-corroboration" | "contested";
+export interface EntityHypothesisProposal {
+  statement: string;
+  rationale: string;
+  supportingMemoryIds: string[];
+  contradictingMemoryIds: string[];
+  confidence: number;
+}
+export interface EntityHypothesis extends EntityHypothesisProposal {
+  id: string;
+  status: EntityHypothesisStatus;
+  createdAt: string;
+  updatedAt: string;
+}
 export interface EntityState {
   schemaVersion: typeof ENTITY_SCHEMA_VERSION;
   entityId: "darkfinmo-autonomous-entity";
@@ -52,6 +66,7 @@ export interface EntityState {
   cycleCount: number;
   goals: EntityGoal[];
   memories: EntityMemoryItem[];
+  hypotheses?: EntityHypothesis[];
   lastCycleAt: string | null;
   lastResearchAt: string | null;
   lastAuditFingerprint: string | null;
@@ -71,12 +86,13 @@ export interface EntityCycleContext {
   now: string;
   observations: EntityObservation[];
   recentGoals: Array<Pick<EntityGoal, "title" | "action" | "status" | "outcome">>;
-  recentMemories: Array<Pick<EntityMemoryItem, "kind" | "title" | "content" | "source">>;
+  recentMemories: Array<Pick<EntityMemoryItem, "id" | "kind" | "title" | "content" | "source" | "sourceUrl" | "confidence" | "verification">>;
   lastResearchAt: string | null;
 }
 export interface EntityCyclePorts {
   observe: () => Promise<EntityObservation[]>;
   proposeGoals?: (context: EntityCycleContext) => Promise<EntityGoalProposal[]>;
+  proposeHypotheses?: (context: EntityCycleContext) => Promise<unknown>;
   execute: (goal: EntityGoal) => Promise<EntityExecutionResult>;
   now?: () => Date;
   makeId?: (prefix: string) => string;
@@ -189,6 +205,86 @@ export function validateEntityGoalProposals(
   return result;
 }
 
+export function validateEntityHypothesisProposals(
+  values: unknown,
+  evidenceMemories: readonly EntityMemoryItem[],
+): EntityHypothesisProposal[] {
+  if (!Array.isArray(values)) return [];
+  const evidenceIds = new Set(evidenceMemories.map((memory) => memory.id));
+  const result: EntityHypothesisProposal[] = [];
+  const seen = new Set<string>();
+  for (const raw of values.slice(0, 8)) {
+    if (!raw || typeof raw !== "object") continue;
+    const candidate = raw as Record<string, unknown>;
+    const statement = cleanText(candidate.statement, 420);
+    const rationale = cleanText(candidate.rationale, 260);
+    if (statement.length < 24 || !rationale) continue;
+    const supportRaw = Array.isArray(candidate.supportingMemoryIds) ? candidate.supportingMemoryIds.slice(0, 6) : [];
+    const contradictRaw = Array.isArray(candidate.contradictingMemoryIds) ? candidate.contradictingMemoryIds.slice(0, 6) : [];
+    const supportingMemoryIds = [...new Set(supportRaw.filter((id): id is string => typeof id === "string" && evidenceIds.has(id)))];
+    const contradictingMemoryIds = [...new Set(contradictRaw.filter((id): id is string => typeof id === "string" && evidenceIds.has(id)))];
+    const allIds = [...supportingMemoryIds, ...contradictingMemoryIds];
+    if (!allIds.length) continue;
+    // Reject unsupported IDs instead of silently treating an invented citation as evidence.
+    if (supportRaw.some((id) => typeof id !== "string" || !evidenceIds.has(id))
+      || contradictRaw.some((id) => typeof id !== "string" || !evidenceIds.has(id))) continue;
+    const fingerprint = statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+    const proposedConfidence = typeof candidate.confidence === "number" && Number.isFinite(candidate.confidence)
+      ? candidate.confidence : 0.25;
+    result.push({
+      statement,
+      rationale,
+      supportingMemoryIds,
+      contradictingMemoryIds,
+      // A model's self-reported confidence is not a truth score.
+      confidence: Math.min(0.65, Math.max(0, proposedConfidence)),
+    });
+    if (result.length >= 5) break;
+  }
+  return result;
+}
+
+export function mergeEntityHypotheses(
+  existing: readonly EntityHypothesis[],
+  proposals: readonly EntityHypothesisProposal[],
+  now: string,
+  makeId: (prefix: string) => string = defaultId,
+): EntityHypothesis[] {
+  const result = [...existing];
+  for (const proposal of proposals) {
+    const fingerprint = proposal.statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const index = result.findIndex((item) =>
+      item.statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === fingerprint);
+    if (index < 0) {
+      result.push({
+        ...proposal,
+        supportingMemoryIds: [...new Set(proposal.supportingMemoryIds)].slice(0, 12),
+        contradictingMemoryIds: [...new Set(proposal.contradictingMemoryIds)].slice(0, 12),
+        id: makeId("hypothesis"),
+        status: proposal.contradictingMemoryIds.length ? "contested" : "needs-corroboration",
+        createdAt: now,
+        updatedAt: now,
+      });
+      continue;
+    }
+    const prior = result[index];
+    const supportingMemoryIds = [...new Set([...prior.supportingMemoryIds, ...proposal.supportingMemoryIds])].slice(0, 12);
+    const contradictingMemoryIds = [...new Set([...prior.contradictingMemoryIds, ...proposal.contradictingMemoryIds])].slice(0, 12);
+    result[index] = {
+      ...prior,
+      rationale: proposal.rationale,
+      supportingMemoryIds,
+      contradictingMemoryIds,
+      confidence: Math.min(0.65, Math.max(0, (prior.confidence + proposal.confidence) / 2)),
+      status: contradictingMemoryIds.length ? "contested" : "needs-corroboration",
+      updatedAt: now,
+    };
+  }
+  return result.slice(-80);
+}
+
 export function createInitialEntityState(): EntityState {
   return {
     schemaVersion: ENTITY_SCHEMA_VERSION,
@@ -197,6 +293,7 @@ export function createInitialEntityState(): EntityState {
     cycleCount: 0,
     goals: [],
     memories: [],
+    hypotheses: [],
     lastCycleAt: null,
     lastResearchAt: null,
     lastAuditFingerprint: null,
@@ -280,7 +377,9 @@ function buildContext(state: EntityState, observations: EntityObservation[], now
       ...(safeSourceUrl(item.sourceUrl) ? { sourceUrl: safeSourceUrl(item.sourceUrl)! } : {}),
     })),
     recentGoals: state.goals.slice(-12).map(({ title, action, status, outcome }) => ({ title, action, status, outcome })),
-    recentMemories: state.memories.slice(-12).map(({ kind, title, content, source }) => ({ kind, title, content: content.slice(0, 420), source })),
+    recentMemories: state.memories.slice(-12).map(({ id, kind, title, content, source, sourceUrl, confidence, verification }) => ({
+      id, kind, title, content: content.slice(0, 650), source, sourceUrl, confidence, verification,
+    })),
     lastResearchAt: state.lastResearchAt,
   };
 }
@@ -364,9 +463,26 @@ export async function runAutonomousEntityCycle(
       ...memory, confidence: Math.max(0, Math.min(1, memory.confidence)),
     }));
     state = { ...state, memories: addUniqueMemories(state.memories, memories, now, makeId) };
+    let executionSummary = cleanText(execution.summary, 280);
+    if (inProgress.action === "reflect-memory" && ports.proposeHypotheses) {
+      try {
+        const rawHypotheses = await ports.proposeHypotheses(buildContext(state, observations, now));
+        const validHypotheses = validateEntityHypothesisProposals(rawHypotheses, state.memories);
+        const priorCount = (state.hypotheses ?? []).length;
+        const merged = mergeEntityHypotheses(state.hypotheses ?? [], validHypotheses, now, makeId);
+        state = { ...state, hypotheses: merged };
+        const changedCount = Math.max(0, merged.length - priorCount);
+        if (validHypotheses.length) {
+          executionSummary += " The local model proposed " + validHypotheses.length + " provisional hypothesis item(s); "
+            + changedCount + " new item(s) added. All remain unverified.";
+        }
+      } catch (error) {
+        modelProposalError = cleanText(error instanceof Error ? error.message : "World-model reflection failed.", 220);
+      }
+    }
     completedGoal = {
       ...inProgress, status: "completed", updatedAt: now, completedAt: now,
-      outcome: cleanText(execution.summary, 360),
+      outcome: cleanText(executionSummary, 360),
     };
     if (completedGoal.action === "search-public-web") state.lastResearchAt = now;
     if (completedGoal.action === "audit-platform") state.lastAuditFingerprint = observationFingerprint(observations);
