@@ -88,6 +88,16 @@ def evaluate_legacy_artifact(artifact_path: Path) -> dict:
         )
         evaluation = evaluate_artifact(normalized_path)
 
+    random_refits = [evaluation.get("random_initial_refit", {})] + evaluation.get("random_refit_history", [])
+    if not random_refits or any(
+        row.get("committee_selection_source") != "sqlite_pareto_front"
+        or int(row.get("committee_candidate_pool_size", -1)) != int(row.get("pareto_front_size", -2))
+        for row in random_refits
+    ):
+        raise ValueError(
+            "Legacy matched-random replay did not reproduce strict Pareto-front committee selection"
+        )
+
     # This marker describes a post-run compatibility validation, not a
     # benchmark execution source or a change to the frozen protocol evaluator.
     evaluation["active_committee_provenance_validation"] = "legacy_strict_pareto_front_adapter"
