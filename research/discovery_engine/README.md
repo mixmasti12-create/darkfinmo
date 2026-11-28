@@ -149,6 +149,7 @@ Run the package test suite first:
 
 ```bash
 cd research/discovery_engine
+python -m pip install -e ".[test]"
 python -m pytest
 ```
 
