@@ -59,6 +59,26 @@ export interface EntityHypothesis extends EntityHypothesisProposal {
   createdAt: string;
   updatedAt: string;
 }
+export interface EntityLearningRecord {
+  id: string;
+  goalId: string;
+  action: EntityGoalAction;
+  outcome: "useful-progress" | "limited-progress" | "blocked";
+  operationalYield: number;
+  evidenceCount: number;
+  newMemoryCount: number;
+  independentSourceCount: number;
+  newHypothesisCount: number;
+  evidenceMemoryIds: string[];
+  note: string;
+  recordedAt: string;
+}
+export interface EntityActionLearningProfile {
+  action: EntityGoalAction;
+  sampleCount: number;
+  meanOperationalYield: number;
+  blockedRate: number;
+}
 export interface EntityState {
   schemaVersion: typeof ENTITY_SCHEMA_VERSION;
   entityId: "darkfinmo-autonomous-entity";
@@ -67,6 +87,7 @@ export interface EntityState {
   goals: EntityGoal[];
   memories: EntityMemoryItem[];
   hypotheses?: EntityHypothesis[];
+  learningRecords?: EntityLearningRecord[];
   lastCycleAt: string | null;
   lastResearchAt: string | null;
   lastAuditFingerprint: string | null;
@@ -87,6 +108,9 @@ export interface EntityCycleContext {
   observations: EntityObservation[];
   recentGoals: Array<Pick<EntityGoal, "title" | "action" | "status" | "outcome">>;
   recentMemories: Array<Pick<EntityMemoryItem, "id" | "kind" | "title" | "content" | "source" | "sourceUrl" | "confidence" | "verification">>;
+  recentLearning?: Array<Pick<EntityLearningRecord, "action" | "outcome" | "operationalYield" | "evidenceCount" | "independentSourceCount" | "note" | "recordedAt">>;
+  actionProfiles?: EntityActionLearningProfile[];
+  recentHypotheses?: Array<Pick<EntityHypothesis, "id" | "statement" | "status" | "supportingMemoryIds" | "contradictingMemoryIds">>;
   lastResearchAt: string | null;
 }
 export interface EntityCyclePorts {
@@ -294,6 +318,7 @@ export function createInitialEntityState(): EntityState {
     goals: [],
     memories: [],
     hypotheses: [],
+    learningRecords: [],
     lastCycleAt: null,
     lastResearchAt: null,
     lastAuditFingerprint: null,
@@ -369,6 +394,88 @@ function fallbackProposals(state: EntityState, observations: EntityObservation[]
   }
   return results.slice(0, 3);
 }
+export function summarizeEntityLearning(records: readonly EntityLearningRecord[]): EntityActionLearningProfile[] {
+  const actions: EntityGoalAction[] = ["audit-platform", "check-local-model", "search-public-web", "reflect-memory"];
+  return actions.map((action) => {
+    const recent = records.filter((record) => record.action === action).slice(-12);
+    const meanOperationalYield = recent.length
+      ? recent.reduce((sum, record) => sum + Math.max(0, Math.min(1, record.operationalYield)), 0) / recent.length
+      : 0;
+    const blockedRate = recent.length
+      ? recent.filter((record) => record.outcome === "blocked").length / recent.length
+      : 0;
+    return { action, sampleCount: recent.length, meanOperationalYield, blockedRate };
+  });
+}
+
+function createLearningRecord(
+  goal: EntityGoal,
+  candidates: Array<Omit<EntityMemoryItem, "id" | "recordedAt">>,
+  newMemories: readonly EntityMemoryItem[],
+  newHypothesisCount: number,
+  blockedReason: string | null,
+  now: string,
+  makeId: (prefix: string) => string,
+): EntityLearningRecord {
+  const research = candidates.filter((item) => item.kind === "research" && safeSourceUrl(item.sourceUrl));
+  const sourceHosts = new Set(research.flatMap((item) => {
+    const safe = safeSourceUrl(item.sourceUrl);
+    if (!safe) return [];
+    try { return [new URL(safe).hostname.toLowerCase()]; } catch { return []; }
+  }));
+  const observations = candidates.filter((item) => item.kind === "observation");
+  const reachableObservations = observations.filter((item) => !/^(unavailable|error):/i.test(item.content.trim()));
+  let operationalYield = 0;
+  let note = "";
+  if (blockedReason) {
+    note = "The permitted operation was blocked; no positive result is inferred.";
+  } else if (goal.action === "audit-platform") {
+    operationalYield = observations.length ? reachableObservations.length / observations.length : 0;
+    note = reachableObservations.length + " of " + observations.length + " read-only capability checks returned a response.";
+  } else if (goal.action === "check-local-model") {
+    const detail = candidates.find((item) => item.title === "Local reasoning runtime check")?.content ?? "";
+    operationalYield = /available; installed models:/i.test(detail) ? 1 : /probe failed|unavailable/i.test(detail) ? 0.35 : 0.55;
+    note = "Runtime availability was checked; this measures diagnostic completion, not model intelligence.";
+  } else if (goal.action === "search-public-web") {
+    operationalYield = research.length
+      ? Math.min(1, (Math.min(research.length, 5) / 5) * 0.8 + (Math.min(sourceHosts.size, 4) / 4) * 0.2)
+      : 0;
+    note = research.length + " source lead(s) from " + sourceHosts.size + " distinct host(s) were collected; source truth was not evaluated.";
+  } else if (goal.action === "reflect-memory") {
+    const reflectionCount = candidates.filter((item) => item.kind === "reflection").length;
+    operationalYield = Math.min(1, (reflectionCount ? 0.35 : 0) + Math.min(0.65, newHypothesisCount * 0.13));
+    note = reflectionCount + " reflection note(s) and " + newHypothesisCount + " accepted provisional hypothesis proposal(s); no claim was verified.";
+  }
+  operationalYield = Math.max(0, Math.min(1, operationalYield));
+  const outcome = blockedReason ? "blocked" : operationalYield >= 0.5 ? "useful-progress" : "limited-progress";
+  return {
+    id: makeId("learning"),
+    goalId: goal.id,
+    action: goal.action,
+    outcome,
+    operationalYield,
+    evidenceCount: candidates.length,
+    newMemoryCount: newMemories.length,
+    independentSourceCount: sourceHosts.size,
+    newHypothesisCount,
+    evidenceMemoryIds: newMemories.map((memory) => memory.id).slice(0, 12),
+    note: cleanText(note, 260),
+    recordedAt: now,
+  };
+}
+
+export function scoreEntityGoalForLearning(
+  goal: EntityGoal,
+  records: readonly EntityLearningRecord[],
+): number {
+  const profile = summarizeEntityLearning(records).find((item) => item.action === goal.action);
+  if (!profile || profile.sampleCount === 0) return goal.priority * 10 + 0.5;
+  const explorationBonus = profile.sampleCount < 3 ? 0.5 : 0;
+  const yieldBonus = (profile.meanOperationalYield - 0.5) * 2;
+  const blockedPenalty = profile.blockedRate * 3;
+  return goal.priority * 10 + explorationBonus + yieldBonus - blockedPenalty;
+}
+
 function buildContext(state: EntityState, observations: EntityObservation[], now: string): EntityCycleContext {
   return {
     cycleCount: state.cycleCount, now,
@@ -379,6 +486,13 @@ function buildContext(state: EntityState, observations: EntityObservation[], now
     recentGoals: state.goals.slice(-12).map(({ title, action, status, outcome }) => ({ title, action, status, outcome })),
     recentMemories: state.memories.slice(-12).map(({ id, kind, title, content, source, sourceUrl, confidence, verification }) => ({
       id, kind, title, content: content.slice(0, 650), source, sourceUrl, confidence, verification,
+    })),
+    recentLearning: (state.learningRecords ?? []).slice(-12).map(({ action, outcome, operationalYield, evidenceCount, independentSourceCount, note, recordedAt }) => ({
+      action, outcome, operationalYield, evidenceCount, independentSourceCount, note, recordedAt,
+    })),
+    actionProfiles: summarizeEntityLearning(state.learningRecords ?? []),
+    recentHypotheses: (state.hypotheses ?? []).slice(-8).map(({ id, statement, status, supportingMemoryIds, contradictingMemoryIds }) => ({
+      id, statement, status, supportingMemoryIds, contradictingMemoryIds,
     })),
     lastResearchAt: state.lastResearchAt,
   };
@@ -447,7 +561,9 @@ export async function runAutonomousEntityCycle(
     .filter((goal) => goal.status === "queued")
     .filter((goal) => goal.action !== "search-public-web" || !state.lastResearchAt
       || nowDate.getTime() - Date.parse(state.lastResearchAt) >= ENTITY_RESEARCH_COOLDOWN_MS)
-    .sort((a, b) => b.priority - a.priority || Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    .sort((a, b) => scoreEntityGoalForLearning(b, state.learningRecords ?? [])
+      - scoreEntityGoalForLearning(a, state.learningRecords ?? [])
+      || Date.parse(a.createdAt) - Date.parse(b.createdAt));
   const selected = eligible[0] ?? null;
   if (!selected) {
     state = { ...state, cycleCount: state.cycleCount + 1, lastCycleAt: now, lastDecision: "idle" };
@@ -457,24 +573,26 @@ export async function runAutonomousEntityCycle(
   const inProgress: EntityGoal = { ...selected, status: "in-progress", updatedAt: now };
   state = { ...state, goals: state.goals.map((goal) => goal.id === inProgress.id ? inProgress : goal) };
   let completedGoal: EntityGoal;
+  let learningRecord: EntityLearningRecord;
   try {
     const execution = await ports.execute(inProgress);
     const memories = (execution.memories ?? []).map((memory) => ({
       ...memory, confidence: Math.max(0, Math.min(1, memory.confidence)),
     }));
+    const priorMemoryIds = new Set(state.memories.map((memory) => memory.id));
     state = { ...state, memories: addUniqueMemories(state.memories, memories, now, makeId) };
+    const newMemories = state.memories.filter((memory) => !priorMemoryIds.has(memory.id));
     let executionSummary = cleanText(execution.summary, 280);
+    let acceptedHypotheses = 0;
     if (inProgress.action === "reflect-memory" && ports.proposeHypotheses) {
       try {
         const rawHypotheses = await ports.proposeHypotheses(buildContext(state, observations, now));
         const validHypotheses = validateEntityHypothesisProposals(rawHypotheses, state.memories);
-        const priorCount = (state.hypotheses ?? []).length;
+        acceptedHypotheses = validHypotheses.length;
         const merged = mergeEntityHypotheses(state.hypotheses ?? [], validHypotheses, now, makeId);
         state = { ...state, hypotheses: merged };
-        const changedCount = Math.max(0, merged.length - priorCount);
         if (validHypotheses.length) {
-          executionSummary += " The local model proposed " + validHypotheses.length + " provisional hypothesis item(s); "
-            + changedCount + " new item(s) added. All remain unverified.";
+          executionSummary += " The local model proposed " + validHypotheses.length + " provisional hypothesis update(s). All remain unverified.";
         }
       } catch (error) {
         modelProposalError = cleanText(error instanceof Error ? error.message : "World-model reflection failed.", 220);
@@ -488,14 +606,18 @@ export async function runAutonomousEntityCycle(
     if (completedGoal.action === "audit-platform") state.lastAuditFingerprint = observationFingerprint(observations);
     if (completedGoal.action === "check-local-model") state.lastModelCheckAt = now;
     if (completedGoal.action === "reflect-memory") state.lastReflectionAt = now;
+    learningRecord = createLearningRecord(inProgress, memories, newMemories, acceptedHypotheses, null, now, makeId);
   } catch (error) {
+    const blockedReason = cleanText(error instanceof Error ? error.message : "The action could not be completed.", 360);
     completedGoal = {
       ...inProgress, status: "blocked", updatedAt: now, completedAt: null,
-      outcome: cleanText(error instanceof Error ? error.message : "The action could not be completed.", 360),
+      outcome: blockedReason,
     };
+    learningRecord = createLearningRecord(inProgress, [], [], 0, blockedReason, now, makeId);
   }
   state = {
     ...state,
+    learningRecords: [...(state.learningRecords ?? []), learningRecord].slice(-80),
     goals: state.goals.map((goal) => goal.id === completedGoal.id ? completedGoal : goal),
     cycleCount: state.cycleCount + 1, lastCycleAt: now, lastDecision: "executed-goal",
     lastError: completedGoal.status === "blocked" ? completedGoal.outcome : null,
