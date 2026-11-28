@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  createInitialEntityState, runAutonomousEntityCycle, setEntityStatus,
+  createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, summarizeEntityLearning,
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal,
   type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
@@ -237,6 +237,8 @@ export function AutonomousEntityConsole() {
   const recentGoals = [...state.goals].slice(-5).reverse();
   const memories = [...state.memories].slice(-5).reverse();
   const hypotheses = [...(state.hypotheses ?? [])].slice(-5).reverse();
+  const recentLearning = [...(state.learningRecords ?? [])].slice(-5).reverse();
+  const actionProfiles = summarizeEntityLearning(state.learningRecords ?? []);
   const persistence = inspectEntityPersistence();
 
   return <section className="card entity-console" aria-labelledby="entity-console-title">
@@ -290,6 +292,25 @@ export function AutonomousEntityConsole() {
         <small>{item.verification.replace(/-/g, " ")} · confidence {Math.round(item.confidence * 100)}%</small>
         {item.sourceUrl ? <a href={item.sourceUrl} target="_blank" rel="noreferrer">Open source</a> : null}
       </li>)}</ul> : <p className="entity-muted">No memory recorded yet.</p>}</div>
+    </div>
+    <div className="entity-learning-panel">
+      <div className="entity-hypothesis-head">
+        <h3>Operational learning loop</h3>
+        <span className="entity-memory-kind">{(state.learningRecords ?? []).length} outcome records</span>
+      </div>
+      <p className="entity-muted">The entity tracks which permitted tools produce usable observations and source leads, then uses that history when ranking its next objectives. This measures tool yield and availability, not factual accuracy, scientific validity or model intelligence.</p>
+      <div className="entity-learning-grid">
+        {actionProfiles.map((profile) => <div key={profile.action}>
+          <span>{profile.action.replace(/-/g, " ")}</span>
+          <strong>{profile.sampleCount ? Math.round(profile.meanOperationalYield * 100) + "%" : "No runs"}</strong>
+          <small>{profile.sampleCount} samples · {Math.round(profile.blockedRate * 100)}% blocked</small>
+        </div>)}
+      </div>
+      {recentLearning.length ? <ul className="entity-learning-history">{recentLearning.map((record) => <li key={record.id}>
+        <div><strong>{record.action.replace(/-/g, " ")}</strong><span className={"entity-goal-status " + (record.outcome === "blocked" ? "goal-blocked" : record.outcome === "useful-progress" ? "goal-completed" : "goal-queued")}>{record.outcome.replace(/-/g, " ")}</span></div>
+        <p>{record.note}</p>
+        <small>{record.evidenceCount} candidate evidence item(s) · {record.independentSourceCount} source host(s) · operational yield {Math.round(record.operationalYield * 100)}%</small>
+      </li>)}</ul> : <p className="entity-muted">No completed or blocked objectives have been evaluated yet.</p>}
     </div>
     <div className="entity-hypothesis-panel">
       <div className="entity-hypothesis-head">
