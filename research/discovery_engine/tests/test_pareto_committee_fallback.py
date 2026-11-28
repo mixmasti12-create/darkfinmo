@@ -118,3 +118,41 @@ def test_stage1c_solver_and_frozen_random_replay_handle_both_collapse_paths(
     assert evaluation["evaluation_protocol"]["query_budget_matched"] is True
     assert np.isfinite(evaluation["active_ood"]["mse"])
     assert np.isfinite(evaluation["random_ood"]["mse"])
+
+
+def test_legacy_strict_pareto_artifact_schema_remains_replayable(tmp_path):
+    artifact_path = tmp_path / "legacy-harmonic-seed1.json"
+    run_target("OG-HARMONIC-MIXTURE", 1, 0.0, artifact_path, budget=23)
+    artifact = json.loads(artifact_path.read_text(encoding="utf-8"))
+
+    # Seed 1 is a previously completed strict-front smoke case. Recast its
+    # metadata to the exact pre-fallback schema emitted by the original runner.
+    archive = artifact["committee_archive"]
+    assert archive["committee_selection_source"] == "sqlite_pareto_front"
+    assert archive["source"] == "sqlite_pareto_front_after_iterative_refit"
+    assert all(
+        row["committee_selection_source"] == "sqlite_pareto_front"
+        for row in artifact["committee_refit"]["history"]
+    )
+    assert len(artifact["pareto_hypotheses"]) == archive["pareto_front_size"]
+    archive.pop("committee_selection_source")
+    archive.pop("committee_candidate_pool_size")
+    for row in artifact["committee_refit"]["history"]:
+        row.pop("committee_selection_source")
+        row.pop("committee_candidate_pool_size")
+    artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
+
+    evaluation = evaluate_artifact(artifact_path)
+    assert evaluation["active_committee_provenance_validation"] == "legacy_strict_pareto_front"
+    assert len(evaluation["random_query_log"]) == 15
+    assert len(evaluation["random_refit_history"]) == 15
+    assert all(
+        row["committee_selection_source"] == "sqlite_pareto_front"
+        for row in evaluation["random_refit_history"]
+    )
+
+    # Partial/mixed provenance must not be silently downgraded to legacy mode.
+    artifact["committee_refit"]["history"][0]["committee_candidate_pool_size"] = 2
+    artifact_path.write_text(json.dumps(artifact), encoding="utf-8")
+    with pytest.raises(ValueError, match="provenance"):
+        evaluate_artifact(artifact_path)
