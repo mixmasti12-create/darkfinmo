@@ -334,6 +334,7 @@ try {
   await page.getByRole("heading", { name: "Skeptical Evidence Reviewer" }).waitFor();
   await page.getByText("deterministic-local", { exact: true }).waitFor();
   await page.getByRole("heading", { name: "Independent Entity Core" }).waitFor();
+  await page.getByRole("heading", { name: "Provisional world model" }).waitFor();
   assert.equal((await page.locator(".entity-state-pill").textContent())?.trim(), "Paused");
   await page.getByRole("button", { name: "Start independent operation" }).click();
   await page.getByText(/Completed: Refresh platform audit after environment change/).waitFor({ timeout: 15000 });
