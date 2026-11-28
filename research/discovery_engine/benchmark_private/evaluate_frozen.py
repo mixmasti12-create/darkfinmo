@@ -100,9 +100,9 @@ def evaluate_1b(artifact: dict) -> dict:
     lower, upper = float(candidate_domain[0]), float(candidate_domain[1])
     if any(lower <= right and upper >= left for left, right in [(-5.0, -3.1), (3.1, 5.0)]):
         raise ValueError("Registered Stage 1B candidate domain overlaps a frozen OOD evaluation interval")
+    ood_intervals = [(-5.0, -3.1), (3.1, 5.0)]
     if any(not lower <= x <= upper for x in active_xs + random_xs.tolist()):
         raise ValueError("Active or random Stage 1B training query escaped the registered candidate domain")
-    ood_intervals = [(-5.0, -3.1), (3.1, 5.0)]
     if any(any(left <= x <= right for left, right in ood_intervals) for x in active_xs + random_xs.tolist()):
         raise ValueError("Stage 1B training queries overlap the frozen OOD evaluation intervals")
 
@@ -226,6 +226,7 @@ def evaluate_1b(artifact: dict) -> dict:
             "OOD scoring; disagreement is an acquisition score, not calibrated epistemic uncertainty."
         ),
     }
+
 
 def evaluate_1c(artifact: dict, task: str) -> dict:
     model = artifact["regime_analysis"]
