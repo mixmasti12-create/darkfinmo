@@ -2,6 +2,19 @@
 
 ## Live beta — 27 November 2026
 
+## Experimental Independent Entity Core
+
+DarkFinMo's Scientist Lab now includes an experimental autonomous research entity. When explicitly started by the user, it can observe selected read-only DarkFinMo capability endpoints, generate its own research objectives, select and execute a small allowlisted action, preserve local memory, and decide when no useful task is available. The entity is part of DarkFinMo; it is not a separate product or repository.
+
+- State, goal history and memory are saved in IndexedDB in the current browser profile. They are not uploaded or synced across devices.
+- An optional Ollama connection can provide model-based goal proposals from a model running on the user's own computer. The browser connects only to the loopback address `127.0.0.1:11434`; the local Ollama service must allow the exact website origin. Do not use wildcard CORS origins.
+- If no local model is available, the entity uses a deterministic fallback. That fallback is not generative reasoning or evidence of learning.
+- Its current action allowlist is limited to read-only platform checks, local model availability checks, free public AI-related research search, and memory reflection. It cannot run shell commands, edit source code, access private account records, trade, change permissions, or deploy.
+- It cycles about every three minutes while the page is visible. It is not an always-on server worker; pausing the page or closing the browser suspends operation.
+- Retrieved snippets are stored as unverified research leads, not established facts. This experimental feature does not establish consciousness, independent scientific discovery, investment skill, or profitability.
+
+The deterministic Scientist Council remains a separate evidence-review component. Its model-evaluation baselines and promotion safeguards are unchanged.
+
 **Public website:** https://darkfinmo-production.onrender.com
 
 This is the dedicated free-tier DarkFinMo production beta, using its own Neon project/database/Auth branch. Render service: `darkfinmo-production` (`srv-dc4l60e1egvs738s0r2g`). The latest active deployment is `dep-dc4qbgnhud4s73e87pm0`, reported `live` at 2026-11-27 15:47:56 UTC; its GitLab mirror commit is `a88c80cd77dab4ea01ce4c58b7016c8660eae8d7` (`sync: add local NSE and BSE issuer filing importer from GitHub main`), corresponding to GitHub `main` commit `fab26be4654df4a2d9d4fb01143080e4270657ce` (PR #88). The previous release `dep-dc4pkjdg1s2s73fbqr9g` introduced the evidence-first Overview as the actual first screen. GitHub CI run `46027327478` and browser acceptance run `46027327552` passed on the #88 source. Render's active production build ran 428 tests with zero failures, then completed the Vite build and built-server smoke checks. The live release includes the user-controlled browser-local NSE/BSE XBRL instance XML and normalized facts CSV importer; imported facts remain unmapped and cannot feed scenarios, forecasts or investment plans. The service remains connected to the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11` with automatic deploy disabled; later source changes require a reviewed mirror sync and explicit Render deploy.
