@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inspectLocalOllama, proposeGoalsWithOllama } from '../src/local-ollama-runtime.ts';
+import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama } from '../src/local-ollama-runtime.ts';
 
 function response(payload, status = 200) {
   return { ok: status >= 200 && status < 300, status, json: async () => payload };
@@ -43,4 +43,34 @@ test('local model connection failure is surfaced rather than treated as live', a
   const result = await inspectLocalOllama({ fetcher: async () => { throw new Error('connection refused'); } });
   assert.equal(result.connected, false);
   assert.match(result.error ?? '', /connection refused/);
+});
+
+
+test('world-model proposal uses only source IDs supplied to the local model', async () => {
+  let requestBody;
+  const hypotheses = [{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The cited memory record discusses persistent retrieval.',
+    supportingMemoryIds: ['memory-1'],
+    contradictingMemoryIds: [],
+    confidence: 0.6,
+  }];
+  const result = await proposeEntityHypothesesWithOllama('qwen2.5:0.5b', {
+    cycleCount: 4, now: '2026-11-28T18:00:00.000Z', observations: [], recentGoals: [],
+    recentMemories: [{
+      id: 'memory-1', kind: 'research', title: 'Agent memory',
+      content: 'A source excerpt concerning memory retrieval.', source: 'Research source',
+      sourceUrl: 'https://example.org/memory', confidence: 0.3, verification: 'unverified-source',
+    }],
+    lastResearchAt: null,
+  }, {
+    fetcher: async (url, init) => {
+      assert.equal(url, 'http://127.0.0.1:11434/api/chat');
+      requestBody = JSON.parse(init.body);
+      return response({ message: { content: JSON.stringify({ hypotheses }) } });
+    },
+  });
+  assert.deepEqual(result, hypotheses);
+  assert.equal(requestBody.format.type, 'object');
+  assert.match(requestBody.messages[0].content, /Never invent IDs/);
 });
