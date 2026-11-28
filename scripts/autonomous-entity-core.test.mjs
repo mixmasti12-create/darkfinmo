@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus,
   validateEntityGoalProposals, isAllowedEntityResearchQuery,
+  validateEntityHypothesisProposals, mergeEntityHypotheses,
 } from '../src/autonomous-entity-core.ts';
 
 const observations = [
@@ -114,4 +115,83 @@ test('completed and blocked research goals become eligible again after the coold
   const afterCooldown = validateEntityGoalProposals([proposal], [oldGoal], new Date('2026-11-28T17:20:00.000Z'));
   assert.equal(beforeCooldown.length, 0);
   assert.equal(afterCooldown.length, 1);
+});
+
+
+const evidenceMemories = [
+  {
+    id: 'memory-a', kind: 'research', title: 'Agent memory study',
+    content: 'Research excerpt about memory retrieval in long-running agents.',
+    source: 'Research source A', sourceUrl: 'https://example.org/a',
+    confidence: 0.3, verification: 'unverified-source', recordedAt: '2026-11-28T18:00:00.000Z',
+  },
+  {
+    id: 'memory-b', kind: 'research', title: 'Continual learning study',
+    content: 'Research excerpt describing limitations of persistent memory retrieval.',
+    source: 'Research source B', sourceUrl: 'https://example.net/b',
+    confidence: 0.3, verification: 'unverified-source', recordedAt: '2026-11-28T18:01:00.000Z',
+  },
+];
+
+test('world-model hypotheses require real memory IDs and an AI research claim', () => {
+  const proposals = validateEntityHypothesisProposals([
+    {
+      statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+      rationale: 'Two saved source leads discuss memory retrieval and long-running agents.',
+      supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.98, status: 'verified',
+    },
+    {
+      statement: 'Autonomous AI agents can retrieve user passwords from private stores.',
+      rationale: 'An unsupported private-data claim.',
+      supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 1,
+    },
+    {
+      statement: 'AI agents have persistent memory capabilities.',
+      rationale: 'The model invented a citation.',
+      supportingMemoryIds: ['made-up-memory-id'], contradictingMemoryIds: [], confidence: 0.8,
+    },
+  ], evidenceMemories);
+  assert.equal(proposals.length, 1);
+  assert.deepEqual(proposals[0].supportingMemoryIds, ['memory-a']);
+  assert.ok(proposals[0].confidence <= 0.65);
+});
+
+test('contradictory citations keep a hypothesis contested, never verified', () => {
+  const proposals = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'One source supports the claim and another source raises a limitation.',
+    supportingMemoryIds: ['memory-a'], contradictingMemoryIds: ['memory-b'], confidence: 0.7,
+  }], evidenceMemories);
+  const hypotheses = mergeEntityHypotheses([], proposals, '2026-11-28T18:05:00.000Z', (prefix) => prefix + '-1');
+  assert.equal(hypotheses[0].status, 'contested');
+  assert.deepEqual(hypotheses[0].contradictingMemoryIds, ['memory-b']);
+  assert.ok(!('verified' in hypotheses[0]));
+});
+
+test('a non-contradicted hypothesis remains provisional even with multiple source leads', () => {
+  const proposals = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'Multiple unverified source leads appear relevant but require independent review.',
+    supportingMemoryIds: ['memory-a', 'memory-b'], contradictingMemoryIds: [], confidence: 0.99,
+  }], evidenceMemories);
+  const hypotheses = mergeEntityHypotheses([], proposals, '2026-11-28T18:05:00.000Z', (prefix) => prefix + '-2');
+  assert.equal(hypotheses[0].status, 'needs-corroboration');
+  assert.ok(hypotheses[0].confidence <= 0.65);
+});
+
+test('world-model updates merge provenance instead of duplicating the same statement', () => {
+  const first = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The first source discusses retrieval.',
+    supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.4,
+  }], evidenceMemories);
+  const second = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'A second source lead was collected.',
+    supportingMemoryIds: ['memory-b'], contradictingMemoryIds: [], confidence: 0.6,
+  }], evidenceMemories);
+  const initial = mergeEntityHypotheses([], first, '2026-11-28T18:05:00.000Z', (prefix) => prefix + '-1');
+  const updated = mergeEntityHypotheses(initial, second, '2026-11-28T18:06:00.000Z', (prefix) => prefix + '-2');
+  assert.equal(updated.length, 1);
+  assert.deepEqual(updated[0].supportingMemoryIds, ['memory-a', 'memory-b']);
 });
