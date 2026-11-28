@@ -140,7 +140,7 @@ try {
   await page.goto(baseURL, { waitUntil: "networkidle" });
   const navigationLabels = await page.locator("#sidebar .nav button").evaluateAll((buttons) => buttons.map((button) => button.textContent?.replace(button.querySelector(".ico")?.textContent ?? "", "").trim() ?? ""));
   assert.deepEqual(navigationLabels, [
-    "Overview", "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
+    "Overview", "Data Studio", "ML Workbench", "Entity Core", "Research Desk",
     "Stock Intelligence", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
   ], "the sidebar should contain only implemented workspaces and tools");
   assert.equal(await page.locator("#page-overview").getAttribute("class"), "page active", "the evidence-first Overview must be the actual first screen");
@@ -303,7 +303,7 @@ try {
   ]);
   assert.match(experimentDownload.suggestedFilename(), /sample-experiment\.json$/);
 
-  await page.getByRole("button", { name: "Scientist Lab" }).click();
+  await page.getByRole("button", { name: "Entity Core" }).click();
   await page.locator("#page-scientist-lab").waitFor({ state: "visible" });
   await page.getByLabel("Research question (optional)").fill("Does visitor count help explain revenue?");
   await page.getByRole("button", { name: "Generate research report" }).click();
