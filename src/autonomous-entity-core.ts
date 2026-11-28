@@ -214,7 +214,7 @@ function fallbackProposals(state: EntityState, observations: EntityObservation[]
   const fingerprint = observationFingerprint(observations);
   if (fingerprint !== state.lastAuditFingerprint) {
     results.push({
-      title: "Audit the platform's current capabilities",
+      title: "Refresh platform audit after environment change " + state.cycleCount,
       rationale: "A fresh system observation is available; refresh the entity's internal picture of its environment.",
       action: "audit-platform", priority: 3,
     });
@@ -222,7 +222,7 @@ function fallbackProposals(state: EntityState, observations: EntityObservation[]
   const modelDue = !state.lastModelCheckAt || now.getTime() - Date.parse(state.lastModelCheckAt) >= 24 * 60 * 60 * 1000;
   if (modelDue) {
     results.push({
-      title: "Check the local reasoning runtime",
+      title: "Check local reasoning runtime on day " + Math.floor(now.getTime() / 86400000),
       rationale: "Confirm whether a private on-device reasoning model is available without contacting a paid service.",
       action: "check-local-model", priority: 2,
     });
@@ -236,6 +236,14 @@ function fallbackProposals(state: EntityState, observations: EntityObservation[]
       "autonomous AI agents persistent memory self-generated goals world models evaluation",
       "continual learning and reflection methods for self-directed artificial intelligence agents",
       "safe autonomy planning and evidence-grounded reasoning for AI agents",
+      "AI world models for long-horizon planning and prediction",
+      "agent memory retrieval and provenance for grounded language models",
+      "calibration and uncertainty estimation in autonomous AI systems",
+      "benchmarking long-running AI agents for reliability and useful progress",
+      "continual learning without catastrophic forgetting in AI agents",
+      "human oversight and corrigibility for increasingly autonomous AI systems",
+      "multi-step reasoning and planning benchmarks for language-model agents",
+      "causal world models and counterfactual reasoning in artificial intelligence",
     ];
     const researchCount = state.goals.filter((goal) => goal.action === "search-public-web").length;
     results.push({
@@ -250,7 +258,7 @@ function fallbackProposals(state: EntityState, observations: EntityObservation[]
     goal.action === "reflect-memory" && (goal.status === "queued" || goal.status === "in-progress"));
   if (newMemories.length >= 3 && !reflectionPending) {
     results.push({
-      title: "Reflect on newly collected evidence",
+      title: "Reflect on new evidence batch " + (newMemories[0]?.recordedAt ?? state.cycleCount),
       rationale: "Review recent observations and sources for gaps, contradictions and the next useful question.",
       action: "reflect-memory", priority: 1,
     });
