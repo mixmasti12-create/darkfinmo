@@ -135,3 +135,33 @@ These are deterministic seed-17 stress measurements, not broad performance estim
 - These synthetic experiments do not establish scientific discovery, general intelligence, or financial predictive capability.
 
 Do not connect this package to live market routes, Render production, user data, trading, or Scientist Lab until broader benchmarks and stronger process isolation have been separately reviewed.
+
+
+## Stage 1C — pre-registered out-of-grammar benchmark
+
+The new out-of-grammar suite is separate from the existing continuous regime-boundary detector (`1C`) and step-function diagnostic (`1C-step`). Its four task IDs are `OG-HARMONIC-MIXTURE`, `OG-MODULATED-TRIG`, `OG-PRODUCT-OSCILLATION` and `OG-POLY-TRIG-MIXTURE`. Each frozen function requires `tanh` or `atan`, operators not supported by the solver AST grammar. The exact formulae and evaluation rules are locked in [STAGE1C_OUT_OF_GRAMMAR_PROTOCOL.md](STAGE1C_OUT_OF_GRAMMAR_PROTOCOL.md).
+
+The active run reuses the v0.4 observation-to-refit loop with the registered private oracle target. Its runner receives task IDs plus training/query configuration only; target formulas, family labels, OOD interval coordinates and statistical decision settings remain in the oracle/evaluator-only registry. The frozen evaluator validates active observations against the private target and seeded noise stream, then reconstructs a paired random control from the same eight initial observations, candidate pool and noise stream. The control computes committee disagreement across the complete 1,201-point candidate grid before drawing uniformly from admissible locations; it does not use the disagreement values for selection. Both policies have 23 total observations and 15 refit/query steps. Committee prediction counts and wall-clock are also reported because committee size can differ between trajectories even though full-grid location scoring is matched.
+
+The protocol fixes two independent noise tracks (`0.00`, `0.05`), seeds 1–30 initially, and seeds 31–60 only for a target/noise track whose 95% paired bootstrap interval includes zero. A paired result is a tie when `abs(random_mse-active_mse) <= max(1e-8, 0.01*max(active_mse, random_mse))`. Each track uses 10,000 paired percentile-bootstrap resamples with RNG seed 20261128. Neither the targets nor thresholds may be tuned after results are observed.
+
+Run the package test suite first:
+
+```bash
+cd research/discovery_engine
+python -m pip install -e ".[test]"
+python -m pytest
+```
+
+After the suite passes, run exactly one preregistered smoke slice through the resumable harness. Its first case is `OG-HARMONIC-MIXTURE`, seed 1, noise 0.00. This is also the first official sweep case, so its SHA-256-verified artifact and evaluator output are reused rather than duplicated:
+
+```bash
+PYTHONPATH=src python benchmark_private/run_stage1c_sweep.py --chunk-size 1 --output-dir artifacts/stage1c-og-v1
+PYTHONPATH=src python benchmark_private/run_stage1c_sweep.py --chunk-size 1 --output-dir artifacts/stage1c-og-v1 --resume --verify-only
+```
+
+The second command validates the manifest, strict execution-source pins and the first slice's artifact/evaluator SHA-256 checkpoints without running seed 2. When starting the full sweep, omit `--verify-only`; the verified seed-1 artifact is reused and execution continues with the next incomplete case.
+
+The manifest strictly pins executable/protocol sources (registry, oracle, solver, evaluator, sweep harness, core algorithm, schema and dependency files). A functional or protocol change invalidates resume. The pytest file is recorded separately as validation provenance, so a test-only assertion edit does not invalidate benchmark artifacts; however, rerun pytest before claiming the changed suite passes. The sweep also records runtime versions and checkpoints solver/evaluator outputs before marking a case complete. It first finishes all 30-seed initial tracks, records a per-track expansion decision, then runs only the registered 31–60 expansions required by that decision.
+
+The suite has been implemented but **no Stage 1C out-of-grammar benchmark slices have been run**. Run the full pytest suite and inspect its results before launching the smoke slice.
