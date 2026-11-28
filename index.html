@@ -1453,18 +1453,57 @@ table td { color:var(--text) !important;padding:12px 9px !important;border-color
 #page-overview > .card.sectionspace .step p { line-height:1.55; }
 .light #page-overview > .card.sectionspace .step { background:#f6fafb; }
 
-/* Workspace components inherit the same product language. */
-.sp-shell,.ds-shell,.trading-intelligence,.mlw-shell,.sl-shell,.rd-shell { border-radius:17px; }
-.sp-shell,.ti-panel,.ds-section,.ds-import { min-width:0; }
-.sp-item,.ti-metric,.ds-metric,.ti-context-row>div,.ti-context-row>label {
+/* Shared product language, mapped to the actual React workspace roots. */
+.ds-shell,.ml-shell,.scientist-shell,.research-desk-v1,.mh-shell,.trading-intelligence {
+  min-width:0;
+}
+.ds-import,.ds-section,.ml-config,.ml-results,.scientist-setup,.scientist-section,
+.mh-source,.mh-query,.mh-results,.mh-reference,.ti-import,.ti-panel {
+  min-width:0;
+  border-radius:15px !important;
+}
+.ds-privacy,.ml-privacy,.scientist-privacy,.research-desk-disclosure,
+.ti-disclosure,.mh-reference-note {
   border-radius:12px !important;
+  line-height:1.6;
+}
+.ds-metric,.ml-metric-grid>div,.scientist-metric,.mh-metric,.ti-metric,
+.ti-context-row>div,.ti-context-row>label {
+  border-radius:12px !important;
+}
+:is(.ds-table-wrap,.ml-table-wrap,.scientist-table-wrap,.ti-table-wrap,
+  .tablewrap,.si-candidate-table,.si-fundamentals-table-wrap,
+  .research-desk-results,.csv-output,.csv-chart-figure) {
+  max-width:100%;
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+}
+:is(.ds-table,.ml-table,.scientist-table,.ti-table,
+  .si-candidate-table,.si-fundamentals-table) {
+  min-width:580px;
+}
+:is(.ds-actions,.ds-export-actions,.ml-actions,.ml-export,
+  .scientist-actions,.scientist-export,.research-desk-actions,
+  .ti-actions,.ti-source-meta,.mh-links) {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:9px;
+}
+:is(.ds-shell,.ml-shell,.scientist-shell,.research-desk-v1,.mh-shell,
+  .trading-intelligence) :is(input,select,textarea) {
+  max-width:100%;
+  border-radius:10px;
 }
 .ti-tabs button,.sp-market-filters button,.chartcontrols button {
   border-radius:9px !important;
 }
-.ti-tabs button.active { background:rgba(85,223,180,.1) !important;border-color:rgba(85,223,180,.38) !important;color:var(--mint2) !important; }
+.ti-tabs button.active {
+  background:rgba(85,223,180,.1) !important;
+  border-color:rgba(85,223,180,.38) !important;
+  color:var(--mint2) !important;
+}
 .sp-item:hover { border-color:rgba(85,223,180,.42) !important; }
-.ti-disclosure { border-radius:12px !important;line-height:1.65 !important; }
 .accountPopover,.accountMenu,.accountPanel { border-radius:14px !important; }
 
 /* Mobile and tablet: retain the drawer pattern, but give the workspace breathing room. */
