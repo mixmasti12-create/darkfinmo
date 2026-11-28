@@ -150,6 +150,7 @@ def test_legacy_strict_pareto_artifact_schema_remains_replayable(tmp_path):
     assert evaluation["compatibility_adapter"] == "evaluate_legacy_stage1c.py"
     assert len(evaluation["random_query_log"]) == 15
     assert len(evaluation["random_refit_history"]) == 15
+    assert evaluation["random_initial_refit"]["committee_selection_source"] == "sqlite_pareto_front"
     assert all(
         row["committee_selection_source"] == "sqlite_pareto_front"
         for row in evaluation["random_refit_history"]
