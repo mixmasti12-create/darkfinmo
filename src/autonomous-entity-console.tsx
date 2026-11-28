@@ -179,8 +179,16 @@ export function AutonomousEntityConsole() {
         proposeGoals: selectedModel ? (context: EntityCycleContext) => proposeGoalsWithOllama(selectedModel, context) : undefined,
         execute: (goal) => executeGoal(goal, current),
       });
-      await persist(result.state);
-      setStatusMessage(result.outcome === "executed"
+      const latestIntent = stateRef.current?.status;
+      const finalState = {
+        ...result.state,
+        status: latestIntent === "paused" ? "paused" as const : result.state.status,
+        selectedModel: selectedModel || null,
+      };
+      await persist(finalState);
+      setStatusMessage(finalState.status === "paused"
+        ? "Autonomy paused after the current read-only action completed."
+        : result.outcome === "executed"
         ? "Completed: " + (result.goal?.title ?? "an autonomous objective")
         : result.outcome === "idle" ? "No useful new task is available; the entity is waiting." : "Entity is paused.");
       if (result.modelProposalError) setModelMessage("Local model failed; fallback used: " + result.modelProposalError);
