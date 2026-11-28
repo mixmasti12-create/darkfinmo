@@ -117,7 +117,7 @@ def evaluate_1b(artifact: dict) -> dict:
     ]
     train_x = np.asarray([row[0] for row in random_observations], dtype=float)
     train_y = np.asarray([row[1] for row in random_observations], dtype=float)
-    _, random_committee, _, _, _ = _refit_stage1b_archive(
+    _, random_candidates, random_committee, _, _, _, _ = _refit_stage1b_archive(
         candidates, train_x, train_y, fit_rounds=8,
     )
 
@@ -133,12 +133,12 @@ def evaluate_1b(artifact: dict) -> dict:
         ))
         train_x = np.asarray([row[0] for row in random_observations], dtype=float)
         train_y = np.asarray([row[1] for row in random_observations], dtype=float)
-        random_front, random_committee, _, _, random_tolerance = _refit_stage1b_archive(
+        _, random_candidates, random_committee, _, _, random_tolerance, random_source = _refit_stage1b_archive(
             candidates, train_x, train_y, fit_rounds=3,
         )
         selected_canonical = {canonical(tree) for tree in random_committee}
         selected_random = sorted(
-            (row for row in random_front if row["canonical_expr"] in selected_canonical),
+            (row for row in random_candidates if row["canonical_expr"] in selected_canonical),
             key=lambda row: (row["train_mse"], row["complexity"]),
         )
         random_refit_history.append({
@@ -146,11 +146,12 @@ def evaluate_1b(artifact: dict) -> dict:
             "selected_committee_size": len(random_committee),
             "selection_loss_tolerance": random_tolerance,
             "best_training_mse": selected_random[0]["train_mse"] if selected_random else None,
+            "committee_selection_source": random_source,
         })
 
     random_canonical = {canonical(tree) for tree in random_committee}
     random_final_rows = [
-        row for row in random_front if row["canonical_expr"] in random_canonical
+        row for row in random_candidates if row["canonical_expr"] in random_canonical
     ]
     random_model = _stage1b_model_score(random_final_rows, xs, actual)
     active_disagreement = [float(row["committee_variance"]) for row in active_log]
