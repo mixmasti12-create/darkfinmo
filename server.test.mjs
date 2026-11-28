@@ -600,21 +600,21 @@ test('unknown API routes return 404 with security headers', async () => {
 
 test('CSP allows only configured HTTPS Neon origins and defaults to same-origin', () => {
   const lockedDown = buildContentSecurityPolicy({});
-  assert.match(lockedDown, /connect-src 'self'/);
+  assert.match(lockedDown, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434/);
   assert.doesNotMatch(lockedDown, /neonauth|apirest|attacker/);
 
   const configured = buildContentSecurityPolicy({
     VITE_NEON_AUTH_URL: 'https://auth-validation.example.test/neondb/auth',
     VITE_NEON_DATA_API_URL: 'https://data-validation.example.test/neondb/rest/v1'
   });
-  assert.match(configured, /connect-src 'self' https:\/\/auth-validation\.example\.test https:\/\/data-validation\.example\.test/);
+  assert.match(configured, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434 https:\/\/auth-validation\.example\.test https:\/\/data-validation\.example\.test/);
   assert.doesNotMatch(configured, /attacker\.example/);
 
   const rejectsUnsafe = buildContentSecurityPolicy({
     VITE_NEON_AUTH_URL: 'http://insecure.example.test/auth',
     VITE_NEON_DATA_API_URL: 'https://user:password@private.example.test/rest'
   });
-  assert.match(rejectsUnsafe, /connect-src 'self'/);
+  assert.match(rejectsUnsafe, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434/);
   assert.doesNotMatch(rejectsUnsafe, /insecure\.example|private\.example/);
 });
 
