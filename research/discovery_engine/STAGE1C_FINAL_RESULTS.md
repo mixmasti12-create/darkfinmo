@@ -68,3 +68,9 @@ Thus 47 tests were observed passing across separately executed groups. A later s
 ## Reproducibility and audit bundle
 
 The audit bundle contains the original 229-slice checkpoint and artifacts, the 11 recovered retry artifacts and SQLite archives, all 210 expansion solver/evaluator outputs, per-slice checkpoint records, manifests, source-hash verification, root-cause traces, and final track summaries. Its ZIP integrity check passed. The machine-readable final status recorded 450 verified pairs, 0 integrity failures, and 0 remaining registered runs.
+
+## Post-run status and protocol hash preservation
+
+The current completion status is recorded in [`STAGE1C_POSTRUN_STATUS.md`](STAGE1C_POSTRUN_STATUS.md): 450/450 verified pairs, zero remaining and zero artifact-integrity failures. The pre-registered protocol document and frozen evaluator remain byte-for-byte at their benchmark-pinned versions; their in-progress wording is a historical snapshot and has not been edited after execution, preserving the execution-source provenance.
+
+The original strict-Pareto artifact schema is supported by the separate post-run utility `benchmark_private/evaluate_legacy_stage1c.py`. This adapter validates that every recorded active refit had a strict Pareto front of at least two members, normalizes only a temporary copy for replay, and rejects partial/new provenance. It is not part of the pinned benchmark execution path.
