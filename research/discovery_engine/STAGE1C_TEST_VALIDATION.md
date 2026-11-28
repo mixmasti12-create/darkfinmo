@@ -11,3 +11,7 @@ Environment: Python 3.13.5, pytest 9.0.2; tests executed from the isolated Stage
 | `tests/test_stage1_active_regime.py` (earlier isolated execution) | 8 passed | earlier run |
 
 These results account for 47 passing tests across independently executed file/group runs. A later sequential rerun stalled in the active-regime module after five progress markers. A single monolithic pytest process also timed out in the container. Therefore no clean all-tests-in-one-process result is claimed. The four new committee-fallback regression tests are included in the 18-test fallback/Stage1C group.
+
+## PR #95 review follow-up — compatibility regression added
+
+The review follow-up adds a regression that converts a deterministic completed strict-front Stage 1C artifact to the original pre-fallback metadata shape, replays it through the current frozen evaluator, and verifies that partially populated new provenance fields are rejected rather than misclassified as legacy. This test was added after the grouped runs above; **it is not included in the 47 previously observed passes and has not yet been executed**. A fresh controlled-runner execution is required before merge.
