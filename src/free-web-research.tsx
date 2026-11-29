@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   listRecoveredResearchPages,
   removeRecoveredResearchPage,
@@ -137,7 +137,7 @@ export function FreeWebResearch() {
     return () => { mounted = false; };
   }, []);
 
-  async function runSearch(event: React.FormEvent<HTMLFormElement>) {
+  async function runSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const cleanQuery = query.trim();
     if (cleanQuery.length < 2) {
@@ -238,7 +238,7 @@ export function FreeWebResearch() {
     try {
       await removeRecoveredResearchPage(page.sourceUrl);
       setSavedPages((current) => current.filter((item) => item.sourceUrl !== page.sourceUrl));
-      setSavedNotice("Saved page removed from this browser.");
+      setSaveNotice("Saved page removed from this browser.");
     } catch (error) {
       setSavedError(error instanceof Error ? error.message : "Saved page could not be removed.");
     }
