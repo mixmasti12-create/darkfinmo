@@ -128,14 +128,14 @@ function parseHtmlResults(html, engineName = "Public HTML search") {
   }
 
   // SearXNG and DuckDuckGo HTML themes both place the result link in a heading.
-  for (const match of html.matchAll(/<h[23]\\b[^>]*>([\\s\\S]*?)<\\/h[23]>/gi)) {
-    const anchor = match[1].match(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
+  for (const match of html.matchAll(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/gi)) {
+    const anchor = match[1].match(/<a\b([^>]*)>([\s\S]*?)<\/a>/i);
     if (anchor) add(anchor[1], anchor[2], (match.index ?? 0) + match[0].length);
     if (results.length >= MAX_RESULTS) break;
   }
   // Keep support for HTML search themes where the result link is not wrapped in h2/h3.
   if (results.length < MAX_RESULTS) {
-    for (const match of html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)) {
+    for (const match of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
       if (!/result__a/i.test(readAnchorAttribute(match[1], "class"))) continue;
       add(match[1], match[2], (match.index ?? 0) + match[0].length);
       if (results.length >= MAX_RESULTS) break;
