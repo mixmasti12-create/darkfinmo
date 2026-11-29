@@ -30,10 +30,10 @@ test("searches a no-key public metasearch node and normalizes results safely", a
   assert.equal(result.resultCount, 1);
   assert.equal(result.results[0].title, "Market report");
   assert.equal(result.results[0].snippet, "Report summary");
-  assert.equal(result.results[0].engine, "duckduckgo");
+  assert.equal(result.results[0].engine, "search.example.test HTML results");
   assert.equal(result.results[0].url, "https://example.com/report");
-  assert.equal(result.results[0].publishedDate, "2026-10-15");
-  assert.equal(result.results[0].publicationDateStatus, "available");
+  assert.equal(result.results[0].publishedDate, null);
+  assert.equal(result.results[0].publicationDateStatus, "not_provided");
   assert.equal(result.results[0].retrievedAt, "2026-10-16T12:00:00.000Z");
   assert.equal(result.retrievedAt, "2026-10-16T12:00:00.000Z");
   assert.equal(result.cache.hit, false);
