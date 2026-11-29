@@ -445,6 +445,9 @@ try {
 
   await page.getByRole("button", { name: "Research Desk" }).click();
   await page.locator("#page-research").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Search → Bring back → Analyze" }).waitFor();
+  await page.getByLabel("Search the public web").waitFor({ state: "visible" });
+  await page.getByText(/No paid search provider is used/).waitFor();
   await page.getByLabel("Scholarly topic, method, author or DOI").fill("time-series forecasting under concept drift");
   await page.getByRole("button", { name: "Search scholarly works" }).click();
   await page.getByRole("heading", { name: "A benchmark for concept drift in time series" }).waitFor();
