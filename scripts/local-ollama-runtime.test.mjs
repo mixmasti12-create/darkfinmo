@@ -64,6 +64,15 @@ test('world-model proposal uses only source IDs supplied to the local model', as
       id: 'memory-1', kind: 'research', title: 'Agent memory',
       content: 'A source excerpt concerning memory retrieval.', source: 'Research source',
       sourceUrl: 'https://example.org/memory', confidence: 0.3, verification: 'unverified-source',
+    }, {
+      id: 'reflection-1', kind: 'reflection', title: 'Prior internal reflection',
+      content: 'This is not eligible evidence and must not be cited.', source: 'Internal reflection',
+      sourceUrl: null, confidence: 0.2, verification: 'internal-reflection',
+    }],
+    evidenceMemories: [{
+      id: 'memory-1', kind: 'research', title: 'Agent memory',
+      content: 'A source excerpt concerning memory retrieval.', source: 'Research source',
+      sourceUrl: 'https://example.org/memory', confidence: 0.3, verification: 'unverified-source',
     }],
     lastResearchAt: null,
   }, {
@@ -78,4 +87,6 @@ test('world-model proposal uses only source IDs supplied to the local model', as
   assert.match(requestBody.messages[0].content, /Never invent IDs/);
   assert.match(requestBody.messages[1].content, /Search endpoint unavailable/);
   assert.match(requestBody.messages[1].content, /Prior hypothesis about AI memory systems/);
+  assert.match(requestBody.messages[1].content, /memory-1/);
+  assert.doesNotMatch(requestBody.messages[1].content, /reflection-1|This is not eligible evidence/);
 });
