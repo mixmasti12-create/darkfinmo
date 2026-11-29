@@ -182,3 +182,19 @@ test("reports direct search-engine fallbacks when public nodes are unavailable",
   assert.ok(status.directFallbacks.some((x) => x.name === "Google"));
   assert.ok(status.directFallbacks.some((x) => x.name === "DuckDuckGo"));
 });
+
+test("extracts snippets when DuckDuckGo renders result__snippet as an anchor", async () => {
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/html; charset=utf-8" },
+      text: async () => '<html><body><div class="result"><h2><a class="result__a" href="https://example.org/rbi-policy">RBI monetary policy</a></h2><a class="result__snippet" href="https://example.org/rbi-policy">The Reserve Bank of India publishes monetary policy decisions and related reports.</a></div></body></html>'
+    })
+  });
+  const result = await service.search("RBI monetary policy snippet");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "RBI monetary policy");
+  assert.equal(result.results[0].snippet, "The Reserve Bank of India publishes monetary policy decisions and related reports.");
+});
