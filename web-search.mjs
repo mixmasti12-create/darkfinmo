@@ -108,7 +108,9 @@ function resultUrl(raw, base) {
 }
 function snippetAfter(html, offset) {
   const tail = html.slice(offset, offset + 2200);
-  const match = tail.match(/<(?:div|p|span)\b[^>]*class=["'][^"']*(?:result__snippet|content|snippet)[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|p|span)>/i);
+  // DuckDuckGo may render result__snippet as an anchor, while SearXNG themes
+  // commonly use div, p or span. Support both without needing a DOM package.
+  const match = tail.match(/<(?:a|div|p|span|td)\b[^>]*(?:class=["'][^"']*(?:result__snippet|content|snippet)[^"']*["']|data-result=["']snippet["'])[^>]*>([\s\S]*?)<\/(?:a|div|p|span|td)>/i);
   return match ? cleanText(match[1], 700) : "";
 }
 function parseHtmlResults(html, engineName = "Public HTML search") {
