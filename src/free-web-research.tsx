@@ -366,7 +366,7 @@ export function FreeWebResearch() {
           />
         </label>
         <button className="btn small" type="submit" disabled={Boolean(importingUrl) || manualUrl.trim().length < 10}>
-          {importingUrl && importingUrl === manualUrl.trim() ? "Recovering…" : "Import pasted URL"}
+          {importingUrl ? "Recovering…" : "Import pasted URL"}
         </button>
       </form>
 
