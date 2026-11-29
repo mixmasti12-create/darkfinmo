@@ -447,6 +447,8 @@ try {
   await page.locator("#page-research").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Search → Bring back → Analyze" }).waitFor();
   await page.getByLabel("Search the public web").waitFor({ state: "visible" });
+  await page.getByLabel("Paste a public page URL from Google or another search engine").waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Import pasted URL" }).waitFor();
   await page.getByText(/No paid search provider is used/).waitFor();
   await page.getByLabel("Scholarly topic, method, author or DOI").fill("time-series forecasting under concept drift");
   await page.getByRole("button", { name: "Search scholarly works" }).click();
