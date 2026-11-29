@@ -25,7 +25,7 @@ function mastodonPost(overrides = {}) {
     url: "https://mastodon.social/@trader/123",
     visibility: "public",
     created_at: "2026-11-29T10:00:00.000Z",
-    content: "<p>Public <strong>finance</strong> discussion &amp; risk review.</p>",
+    content: "<p>Public <strong>markets finance</strong> discussion &amp; risk review.</p>",
     account: { acct: "trader@mastodon.social", username: "trader", display_name: "Market Trader" },
     reblogs_count: 2, favourites_count: 8, replies_count: 1,
     ...overrides,
@@ -77,7 +77,7 @@ test("collects public Mastodon hashtags and excludes private posts and reblogs",
   const result = await service.search("markets", { hashtags: "#finance" });
   assert.match(requested, /timelines\/tag\/finance/);
   assert.equal(result.resultCount, 1);
-  assert.equal(result.results[0].text, "Public finance discussion & risk review.");
+  assert.equal(result.results[0].text, "Public markets finance discussion & risk review.");
   assert.equal(result.results[0].hashtag, "#finance");
   assert.equal(result.results[0].evidenceStatus, "unverified_social_post");
 });
@@ -141,4 +141,21 @@ test("locally rate-limits uncached collection requests", async () => {
   });
   for (let index = 0; index < 20; index += 1) await service.search("topic " + index);
   await assert.rejects(service.search("topic 21"), (error) => error.code === "social_rate_limited" && error.statusCode === 429);
+});
+
+
+test("filters Mastodon hashtag noise against meaningful search terms and reports matched words", async () => {
+  const service = createSocialResearchService({
+    blueskyHosts: [],
+    mastodonInstances: ["https://mastodon.social"],
+    fetchImpl: async () => jsonResponse([
+      mastodonPost({ content: "<p>RBI policy update from the central bank</p>", id: "rbi-match" }),
+      mastodonPost({ content: "<p>New stock picks and market outlook</p>", id: "market-noise" }),
+      mastodonPost({ content: "<p>Finance community promotion and subscription deal</p>", id: "tag-noise" }),
+    ]),
+  });
+  const result = await service.search("RBI monetary policy", { hashtags: "finance" });
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].id, "rbi-match");
+  assert.deepEqual(result.results[0].matchedTerms, ["rbi", "policy"]);
 });

@@ -6,6 +6,7 @@ type SocialPost = {
   platform: "Bluesky" | "Mastodon";
   source: string;
   hashtag?: string;
+  matchedTerms?: string[];
   author: string;
   handle: string;
   text: string;
@@ -147,7 +148,7 @@ export function SocialResearch() {
           {loading ? "Collecting…" : "Collect public posts"}
         </button>
       </form>
-      <p className="social-research-hint">Bluesky searches the phrase. Mastodon searches only hashtags entered here because public full-text search is not consistently available across instances.</p>
+      <p className="social-research-hint">Bluesky searches the phrase. Mastodon searches only the hashtags entered here, then keeps posts matching at least one meaningful word from your topic.</p>
       {capabilities?.sources?.length ? (
         <div className="social-research-capabilities" aria-label="Configured public sources">
           {capabilities.sources.map((source) => (
@@ -178,7 +179,7 @@ export function SocialResearch() {
               {result.results.map((post) => (
                 <article className="social-research-item" key={post.platform + post.id}>
                   <div className="social-research-item-top"><span className="badge">{post.platform}</span><span className="tiny muted">{post.source}</span></div>
-                  <p className="social-research-author"><strong>{post.author}</strong>{post.handle ? " · " + post.handle : ""}{post.hashtag ? " · " + post.hashtag : ""}</p>
+                  <p className="social-research-author"><strong>{post.author}</strong>{post.handle ? " · " + post.handle : ""}{post.hashtag ? " · " + post.hashtag : ""}{post.matchedTerms?.length ? " · topic match: " + post.matchedTerms.join(", ") : ""}</p>
                   <p className="social-research-post-text">{post.text}</p>
                   <div className="social-research-meta">
                     <span>Posted {displayTime(post.publishedAt)}</span>

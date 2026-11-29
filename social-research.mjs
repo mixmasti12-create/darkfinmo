@@ -158,12 +158,37 @@ function mapBlueskyPost(raw, retrievedAt) {
   };
 }
 
-function mapMastodonPost(raw, instance, hashtag, retrievedAt) {
+const TOPIC_STOP_WORDS = new Set([
+  "about", "after", "again", "against", "also", "among", "and", "are", "because",
+  "been", "before", "being", "between", "both", "but", "can", "could", "did",
+  "does", "doing", "down", "each", "for", "from", "further", "had", "has", "have",
+  "having", "here", "how", "into", "its", "just", "more", "most", "not", "now",
+  "off", "once", "only", "other", "our", "out", "over", "own", "same", "should",
+  "some", "such", "than", "that", "the", "their", "them", "then", "there", "these",
+  "they", "this", "those", "through", "too", "under", "until", "up", "upon", "very",
+  "was", "were", "what", "when", "where", "which", "while", "who", "why", "will",
+  "with", "would", "you", "your",
+]);
+
+function topicTerms(query) {
+  return [...new Set(query.toLowerCase().match(/[a-z0-9]+/g) || [])]
+    .filter((term) => term.length >= 2 && !TOPIC_STOP_WORDS.has(term));
+}
+
+function matchingTopicTerms(text, terms) {
+  if (!terms.length) return [];
+  const words = new Set(cleanText(text).toLowerCase().match(/[a-z0-9]+/g) || []);
+  return terms.filter((term) => words.has(term));
+}
+
+function mapMastodonPost(raw, instance, hashtag, retrievedAt, terms) {
   if (!raw || typeof raw !== "object" || raw.visibility !== "public" || raw.reblog) return null;
   const url = safeHttpsUrl(raw.url);
   const account = raw.account && typeof raw.account === "object" ? raw.account : {};
   const text = cleanText(raw.content);
   if (!url || !text) return null;
+  const matchedTerms = matchingTopicTerms(text, terms);
+  if (!matchedTerms.length) return null;
   const handle = cleanText(account.acct || account.username, 180);
   return {
     id: typeof raw.uri === "string" ? raw.uri : String(raw.id || url),
@@ -174,6 +199,7 @@ function mapMastodonPost(raw, instance, hashtag, retrievedAt) {
     author: cleanText(account.display_name || account.username || handle, 100),
     handle: handle ? "@" + handle : "",
     text,
+    matchedTerms,
     url,
     publishedAt: isoDate(raw.created_at),
     retrievedAt,
@@ -232,6 +258,7 @@ export function createSocialResearchService(options = {}) {
       throw fail("invalid_query", "Topic must contain between 2 and " + MAX_QUERY + " characters.");
     }
     const hashtags = normalizeHashtags(searchOptions.hashtags);
+    const terms = topicTerms(query);
     const limit = normalizeLimit(searchOptions.limit);
     const cacheKey = JSON.stringify([query.toLowerCase(), hashtags, limit]);
     const current = now();
@@ -286,7 +313,7 @@ export function createSocialResearchService(options = {}) {
           url.searchParams.set("limit", String(Math.min(limit, 20)));
           const payload = await fetchJson(fetchImpl, url.toString(), timeoutMs);
           if (!Array.isArray(payload)) throw fail("invalid_upstream_response", "Mastodon returned an unexpected timeline.", 502);
-          const posts = payload.map((item) => mapMastodonPost(item, instance, hashtag, retrievedAt)).filter(Boolean);
+          const posts = payload.map((item) => mapMastodonPost(item, instance, hashtag, retrievedAt, terms)).filter(Boolean);
           return { instance, hashtag, posts, error: null };
         } catch (error) {
           return { instance, hashtag, posts: [], error };
