@@ -1,0 +1,24 @@
+.social-research{display:grid;gap:12px;min-width:0;padding:15px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.social-research-head,.social-research-results-head{display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.social-research-head h3{margin:4px 0;font-size:16px}
+.social-research-head p{margin:0;max-width:720px}
+.social-research-disclosure{padding:10px 12px;border:1px solid var(--line);border-radius:9px;color:var(--muted);background:var(--panel);font-size:12px;line-height:1.5}
+.social-research-form{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;align-items:end;gap:10px}
+.social-research-field{display:grid;gap:6px;color:var(--muted);font-size:12px;font-weight:650}
+.social-research-field input{width:100%;min-height:40px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--panel);font:inherit;font-weight:400}
+.social-research-hint,.social-research-capabilities,.social-research-author,.social-research-meta,.social-research-link-row{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
+.social-research-capabilities{display:grid;gap:4px}
+.social-research-capabilities strong{color:var(--text)}
+.social-research-results{display:grid;gap:10px;min-width:0}
+.social-research-source-status{display:flex;flex-wrap:wrap;gap:6px}
+.social-research-source-status span{padding:5px 8px;border:1px solid var(--line);border-radius:7px;color:var(--muted);background:var(--panel);font-size:11px}
+.social-research-source-status .is-available{border-color:color-mix(in srgb,var(--mint) 55%,var(--line))}
+.social-research-source-status .is-unavailable{border-style:dashed}
+.social-research-list{display:grid;gap:8px}
+.social-research-item{display:grid;gap:7px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
+.social-research-item-top,.social-research-meta,.social-research-link-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px}
+.social-research-author strong{color:var(--text)}
+.social-research-post-text{margin:0;color:var(--text);font-size:13px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-wrap}
+.social-research-link-row a{color:var(--text);font-size:12px;text-decoration:underline;text-underline-offset:3px}
+.social-research :is(input,button,a):focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+@media(max-width:760px){.social-research-form{grid-template-columns:minmax(0,1fr)}.social-research-form>button{width:100%}.social-research-item{padding:10px}}

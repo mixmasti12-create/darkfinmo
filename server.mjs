@@ -9,6 +9,7 @@ import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
 import { createResearchPageService } from './research-page.mjs';
+import { createSocialResearchService } from './social-research.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { createStockIntelligenceService } from './stock-intelligence.mjs';
@@ -67,6 +68,7 @@ export function createDarkFinmoServer(options = {}) {
   const equityData = options.equityData || createEquityDataService(options.equityDataOptions);
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
   const researchPage = options.researchPage || createResearchPageService(options.researchPageOptions);
+  const socialResearch = options.socialResearch || createSocialResearchService(options.socialResearchOptions);
   const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
   const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
   const secCompanyFacts = options.secCompanyFacts || createSecCompanyFactsService(options.secCompanyFactsOptions);
@@ -381,6 +383,31 @@ export function createDarkFinmoServer(options = {}) {
               message: String(error.message || 'Free web search is unavailable.').slice(0, 220),
               apiKeyRequired: false,
               fallbackAvailable: true
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/social/status') {
+        sendJson(res, 200, socialResearch.status());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/social/search') {
+        const query = requestUrl.searchParams.get('q') || '';
+        const hashtags = requestUrl.searchParams.get('hashtags') || '';
+        const limit = requestUrl.searchParams.get('limit') || undefined;
+        try {
+          sendJson(res, 200, await socialResearch.search(query, { hashtags, limit }));
+        } catch (error) {
+          const known = new Set(['invalid_query', 'invalid_hashtags', 'invalid_result_limit']);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 400, {
+              error: error.code,
+              message: String(error.message || 'Social research query is invalid.').slice(0, 220),
+              apiKeyRequired: false,
+              paidProviderRequired: false
             });
             return;
           }
