@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { listResearchEvidence, saveResearchEvidence, type ResearchEvidenceRecord } from "./workspace-store";
+import { FreeWebResearch } from "./free-web-research";
 import "./research-desk.css";
 
 type ResearchWork = {
@@ -208,6 +209,7 @@ export function ResearchDesk() {
 
   return (
     <section className="research-desk-v1 card" aria-labelledby="research-desk-v1-title">
+      <FreeWebResearch />
       <div className="research-desk-head">
         <div>
           <div className="eyebrow">Scholarly discovery · Phase 6</div>
