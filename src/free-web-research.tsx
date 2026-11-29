@@ -105,6 +105,7 @@ function downloadJson(fileName: string, payload: unknown) {
 export function FreeWebResearch() {
   const [query, setQuery] = useState("");
   const [timeRange, setTimeRange] = useState("");
+  const [manualUrl, setManualUrl] = useState("");
   const [results, setResults] = useState<FreeSearchResult[]>([]);
   const [searchNode, setSearchNode] = useState("");
   const [searchedAt, setSearchedAt] = useState("");
@@ -209,6 +210,31 @@ export function FreeWebResearch() {
     } finally {
       setImportingUrl("");
     }
+  }
+
+  async function importManualUrl(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    let parsed: URL;
+    try {
+      parsed = new URL(manualUrl.trim());
+    } catch {
+      setImportError("Paste a complete public HTTPS page URL.");
+      return;
+    }
+    if (parsed.protocol !== "https:" || !parsed.hostname) {
+      setImportError("Only public HTTPS page URLs can be imported.");
+      return;
+    }
+    const item: FreeSearchResult = {
+      title: parsed.hostname,
+      url: parsed.toString(),
+      snippet: "User-supplied page link",
+      engine: "Manual public URL",
+      publishedDate: null,
+      publicationDateStatus: "not_provided",
+      retrievedAt: new Date().toISOString(),
+    };
+    await importPage(item);
   }
 
   async function savePage() {
@@ -328,6 +354,21 @@ export function FreeWebResearch() {
           ))}
         </div>
       </div>
+      <form className="free-web-manual-import" onSubmit={(event) => void importManualUrl(event)}>
+        <label>
+          Paste a public page URL from Google or another search engine
+          <input
+            type="url"
+            value={manualUrl}
+            onChange={(event) => setManualUrl(event.currentTarget.value)}
+            placeholder="https://example.com/research-page"
+            aria-label="Paste a public page URL from Google or another search engine"
+          />
+        </label>
+        <button className="btn small" type="submit" disabled={Boolean(importingUrl) || manualUrl.trim().length < 10}>
+          {importingUrl && importingUrl === manualUrl.trim() ? "Recovering…" : "Import pasted URL"}
+        </button>
+      </form>
 
       {importNotice ? <p className="free-web-status" role="status" aria-live="polite">{importNotice}</p> : null}
       {importError ? <p className="free-web-error" role="alert">{importError}</p> : null}
