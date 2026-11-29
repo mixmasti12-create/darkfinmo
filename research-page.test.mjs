@@ -1,0 +1,155 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  createResearchPageService,
+  extractReadablePage
+} from "./research-page.mjs";
+
+const articleHtml = [
+  "<!doctype html><html><head>",
+  "<title>Public research article</title>",
+  '<meta name="description" content="A readable public research summary.">',
+  '<meta property="article:published_time" content="2026-11-20">',
+  '<link rel="canonical" href="https://publisher.example/article">',
+  "</head><body><nav>Navigation links that should be removed</nav>",
+  "<main><h1>Public research article</h1><h2>Method</h2>",
+  "<p>This is a public article paragraph with enough words to demonstrate safe extraction from a normal HTML page. It includes a readable explanation of a research method and why the reported observations matter.</p>",
+  "<p>The second paragraph describes a limitation, a source boundary, and the need to review original evidence before using any result in a later analysis.</p>",
+  "<script>window.secret = 'not page text';</script><footer>Footer noise</footer>",
+  "</main></body></html>"
+].join("");
+
+test("extracts page title, description, date, headings and readable text while removing page chrome", () => {
+  const result = extractReadablePage(articleHtml, "https://publisher.example/article", "2026-11-29T09:00:00.000Z");
+  assert.equal(result.title, "Public research article");
+  assert.equal(result.description, "A readable public research summary.");
+  assert.equal(result.publishedAt, "2026-11-20");
+  assert.deepEqual(result.headings, ["Public research article", "Method"]);
+  assert.ok(result.text.includes("reported observations matter"));
+  assert.ok(!result.text.includes("window.secret"));
+  assert.ok(!result.text.includes("Navigation links"));
+  assert.ok(!result.text.includes("Footer noise"));
+  assert.equal(result.wordCount > 20, true);
+  assert.equal(result.retrievedAt, "2026-11-29T09:00:00.000Z");
+  assert.equal(result.status, "extracted_unverified_public_page");
+});
+
+test("rejects insecure, credentialed and IP-literal page URLs before DNS or network access", async () => {
+  let lookups = 0;
+  let requests = 0;
+  const service = createResearchPageService({
+    lookupAll: async () => { lookups += 1; return [{ address: "93.184.216.34", family: 4 }]; },
+    requestImpl: async () => { requests += 1; return {}; }
+  });
+  for (const url of [
+    "http://publisher.example/article",
+    "https://user:pass@publisher.example/article",
+    "https://127.0.0.1/private",
+    "https://localhost/private",
+    "https://service.internal/secret",
+    "https://publisher.example:8443/article"
+  ]) {
+    await assert.rejects(service.retrieve(url), (error) =>
+      ["unsafe_page_url", "invalid_page_url"].includes(error.code));
+  }
+  assert.equal(lookups, 0);
+  assert.equal(requests, 0);
+});
+
+test("rejects DNS answers in private, loopback, link-local and reserved IPv4 ranges", async () => {
+  for (const address of ["10.1.2.3", "127.0.0.1", "169.254.10.20", "192.168.1.4", "100.64.0.2", "203.0.113.8"]) {
+    let requests = 0;
+    const service = createResearchPageService({
+      lookupAll: async () => [{ address, family: 4 }],
+      requestImpl: async () => { requests += 1; return {}; }
+    });
+    await assert.rejects(service.retrieve("https://publisher.example/article"), (error) => error.code === "unsafe_page_destination");
+    assert.equal(requests, 0);
+  }
+});
+
+test("pins each request to a checked public address and validates every redirect hop", async () => {
+  const requestedHosts = [];
+  const requestedUrls = [];
+  const service = createResearchPageService({
+    lookupAll: async (host) => {
+      requestedHosts.push(host);
+      return [{ address: "93.184.216.34", family: 4 }];
+    },
+    requestImpl: async (url, address) => {
+      requestedUrls.push({ url: url.toString(), address });
+      if (url.hostname === "publisher.example") {
+        return { statusCode: 302, location: "https://www.publisher.example/article", headers: {}, body: "" };
+      }
+      return { statusCode: 200, contentType: "text/html; charset=utf-8", body: articleHtml };
+    },
+    now: () => Date.parse("2026-11-29T09:00:00.000Z")
+  });
+  const result = await service.retrieve("https://publisher.example/article#top");
+  assert.deepEqual(requestedHosts, ["publisher.example", "www.publisher.example"]);
+  assert.equal(requestedUrls.length, 2);
+  assert.ok(requestedUrls.every((item) => item.address === "93.184.216.34"));
+  assert.equal(result.sourceUrl, "https://publisher.example/article");
+  assert.equal(result.finalUrl, "https://www.publisher.example/article");
+  assert.equal(result.title, "Public research article");
+});
+
+test("refuses a redirect to an insecure or internal address", async () => {
+  let requests = 0;
+  const service = createResearchPageService({
+    lookupAll: async () => [{ address: "93.184.216.34", family: 4 }],
+    requestImpl: async () => {
+      requests += 1;
+      return { statusCode: 302, location: "http://127.0.0.1/admin", headers: {}, body: "" };
+    }
+  });
+  await assert.rejects(service.retrieve("https://publisher.example/article"), (error) => error.code === "unsafe_page_url");
+  assert.equal(requests, 1);
+});
+
+test("only extracts normal HTML/plain text and fails on pages without enough readable content", async () => {
+  const empty = createResearchPageService({
+    lookupAll: async () => [{ address: "93.184.216.34", family: 4 }],
+    requestImpl: async () => ({ statusCode: 200, contentType: "application/pdf", body: "%PDF" })
+  });
+  await assert.rejects(empty.retrieve("https://publisher.example/file.pdf"), (error) => error.code === "unsupported_page_type");
+
+  const jsOnly = createResearchPageService({
+    lookupAll: async () => [{ address: "93.184.216.34", family: 4 }],
+    requestImpl: async () => ({ statusCode: 200, contentType: "text/html", body: "<html><body><div id='app'></div><script>render later</script></body></html>" })
+  });
+  await assert.rejects(jsOnly.retrieve("https://publisher.example/app"), (error) => error.code === "page_text_unavailable");
+});
+
+test("caches a recovered public page without changing its original retrieval timestamp", async () => {
+  let now = Date.parse("2026-11-29T09:00:00.000Z");
+  let requests = 0;
+  const service = createResearchPageService({
+    lookupAll: async () => [{ address: "93.184.216.34", family: 4 }],
+    requestImpl: async () => {
+      requests += 1;
+      return { statusCode: 200, contentType: "text/html", body: articleHtml };
+    },
+    now: () => now
+  });
+  const first = await service.retrieve("https://publisher.example/article");
+  now += 15_000;
+  const second = await service.retrieve("https://publisher.example/article");
+  assert.equal(requests, 1);
+  assert.equal(second.cache.hit, true);
+  assert.equal(second.cache.ageSeconds, 15);
+  assert.equal(second.retrievedAt, first.retrievedAt);
+});
+
+test("does not accept redirect chains beyond the configured cap", async () => {
+  let requests = 0;
+  const service = createResearchPageService({
+    lookupAll: async () => [{ address: "93.184.216.34", family: 4 }],
+    requestImpl: async (url) => {
+      requests += 1;
+      return { statusCode: 302, location: "https://publisher.example/next-" + requests, headers: {}, body: "" };
+    }
+  });
+  await assert.rejects(service.retrieve("https://publisher.example/start"), (error) => error.code === "page_redirect_limit");
+  assert.equal(requests, 3);
+});
