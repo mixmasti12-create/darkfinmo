@@ -10,6 +10,12 @@ test.before(async () => {
   const socialResearch = {
     status: () => ({ feature: "public_social_research_v1", apiKeyRequired: false, paidProviderRequired: false }),
     search: async (query, options = {}) => {
+      if (query === "rate limited") {
+        const error = new Error("Social collection is locally rate limited. Try again later.");
+        error.code = "social_rate_limited";
+        error.statusCode = 429;
+        throw error;
+      }
       if (query.length < 2) {
         const error = new Error("Topic must contain at least two characters.");
         error.code = "invalid_query";
@@ -65,5 +71,14 @@ test("social collection route returns controlled validation errors", async () =>
   const body = await response.json();
   assert.equal(response.status, 400);
   assert.equal(body.error, "invalid_query");
+  assert.equal(body.apiKeyRequired, false);
+});
+
+
+test("social collection route returns HTTP 429 for local throttling", async () => {
+  const response = await fetch(baseUrl + "/api/v1/research/social/search?q=rate%20limited");
+  const body = await response.json();
+  assert.equal(response.status, 429);
+  assert.equal(body.error, "social_rate_limited");
   assert.equal(body.apiKeyRequired, false);
 });

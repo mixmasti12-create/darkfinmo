@@ -401,7 +401,7 @@ export function createDarkFinmoServer(options = {}) {
         try {
           sendJson(res, 200, await socialResearch.search(query, { hashtags, limit }));
         } catch (error) {
-          const known = new Set(['invalid_query', 'invalid_hashtags', 'invalid_result_limit']);
+          const known = new Set(['invalid_query', 'invalid_hashtags', 'invalid_result_limit', 'social_rate_limited']);
           if (error && known.has(error.code)) {
             sendJson(res, Number(error.statusCode) || 400, {
               error: error.code,
