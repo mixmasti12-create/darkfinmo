@@ -157,6 +157,34 @@ test('world-model hypotheses require real memory IDs and an AI research claim', 
   assert.ok(proposals[0].confidence <= 0.65);
 });
 
+test('internal reflections cannot be cited as evidence for world-model claims', () => {
+  const reflectionMemories = [
+    {
+      ...evidenceMemories[0],
+      id: 'reflection-a',
+      kind: 'reflection',
+      verification: 'internal-reflection',
+      title: 'Prior model reflection',
+      content: 'The model previously generated a similar claim without external evidence.',
+    },
+    {
+      ...evidenceMemories[1],
+      id: 'reflection-b',
+      verification: 'internal-reflection',
+      title: 'Mislabelled internal reflection',
+    },
+  ];
+  const proposal = {
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The model cites its own earlier reflection as support.',
+    supportingMemoryIds: ['reflection-a'], contradictingMemoryIds: [], confidence: 0.5,
+  };
+  assert.deepEqual(validateEntityHypothesisProposals([proposal], [...evidenceMemories, ...reflectionMemories]), []);
+  assert.deepEqual(validateEntityHypothesisProposals([{
+    ...proposal, supportingMemoryIds: ['reflection-b'],
+  }], [...evidenceMemories, ...reflectionMemories]), []);
+});
+
 test('contradictory citations keep a hypothesis contested, never verified', () => {
   const proposals = validateEntityHypothesisProposals([{
     statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
@@ -253,10 +281,62 @@ test('reflection cycles convert cited local-model proposals into provisional wor
   }));
   assert.equal(result.goal?.action, 'reflect-memory');
   assert.ok(receivedContext.recentMemories.some((item) => item.id === 'memory-a'));
+  assert.ok(receivedContext.evidenceMemories?.some((item) => item.id === 'memory-a'));
   assert.equal(result.state.hypotheses?.length, 1);
   assert.equal(result.state.hypotheses?.[0].status, 'needs-corroboration');
+  assert.equal(result.state.learningRecords?.at(-1).acceptedHypothesisCount, 1);
 });
 
+
+
+test('a rejected evidence-role reversal does not count as an accepted learning update', async () => {
+  const now = new Date('2026-11-28T18:00:00.000Z');
+  const statement = 'Persistent memory retrieval can improve continuity in autonomous AI agents.';
+  const priorHypothesis = {
+    id: 'hypothesis-existing',
+    statement,
+    rationale: 'Earlier provisional classification from an unverified research lead.',
+    supportingMemoryIds: ['memory-a'],
+    contradictingMemoryIds: [],
+    confidence: 0.4,
+    status: 'needs-corroboration',
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  };
+  const thirdMemory = {
+    ...evidenceMemories[1],
+    id: 'memory-c',
+    title: 'Agent planning study',
+    content: 'A third unverified study about planning in autonomous AI agents.',
+    source: 'Research source C',
+    sourceUrl: 'https://example.com/c',
+    recordedAt: '2026-11-28T18:02:00.000Z',
+  };
+  const fingerprint = JSON.stringify(observations.map((item) => [
+    item.source, item.title, item.content,
+  ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const seeded = {
+    ...createInitialEntityState(),
+    memories: [...evidenceMemories, thirdMemory],
+    hypotheses: [priorHypothesis],
+    lastAuditFingerprint: fingerprint,
+    lastModelCheckAt: now.toISOString(),
+    lastResearchAt: now.toISOString(),
+  };
+  const result = await runAutonomousEntityCycle(setEntityStatus(seeded, 'running'), ports({
+    proposeHypotheses: async () => [{
+      statement,
+      rationale: 'The model attempts to reverse the earlier memory classification.',
+      supportingMemoryIds: ['memory-b'],
+      contradictingMemoryIds: ['memory-a'],
+      confidence: 0.6,
+    }],
+  }));
+  assert.equal(result.goal?.action, 'reflect-memory');
+  assert.deepEqual(result.state.hypotheses?.[0].supportingMemoryIds, ['memory-a']);
+  assert.deepEqual(result.state.hypotheses?.[0].contradictingMemoryIds, []);
+  assert.equal(result.state.learningRecords?.at(-1).acceptedHypothesisCount, 0);
+});
 
 test('operational learning records tool yield without treating it as scientific accuracy', async () => {
   const state = setEntityStatus(createInitialEntityState(), 'running');
