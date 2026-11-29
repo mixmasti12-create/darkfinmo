@@ -57,3 +57,8 @@
  .free-web-analysis-metrics{grid-template-columns:1fr}
 }
 @media(prefers-reduced-motion:reduce){.free-web-research *{scroll-behavior:auto}}
+
+.free-web-manual-import{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:9px;padding:11px 12px;border:1px dashed var(--line);border-radius:11px;background:var(--panel2)}
+.free-web-manual-import label{display:grid;gap:6px;min-width:0;color:var(--muted);font-size:10px;font-weight:650}
+.free-web-manual-import input{width:100%;min-width:0;min-height:38px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel);color:var(--text)}
+@media(max-width:540px){.free-web-manual-import{grid-template-columns:1fr}.free-web-manual-import button{width:100%}}
