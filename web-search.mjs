@@ -92,17 +92,54 @@ function normalizeResults(payload) {
   }
   return results;
 }
-function parseHtmlResults(html) {
+function readAnchorAttribute(attributes, name) {
+  const match = attributes.match(new RegExp("\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+  return match ? (match[1] ?? match[2] ?? match[3] ?? "") : "";
+}
+function resultUrl(raw, base) {
+  if (typeof raw !== "string") return null;
+  let candidate;
+  try { candidate = new URL(raw.replace(/&amp;/gi, "&"), base); } catch { return null; }
+  if (candidate.hostname.endsWith("duckduckgo.com") && candidate.pathname.startsWith("/l/")) {
+    const target = candidate.searchParams.get("uddg");
+    if (target) return safeHttpUrl(target);
+  }
+  return safeHttpUrl(candidate.toString());
+}
+function snippetAfter(html, offset) {
+  const tail = html.slice(offset, offset + 2200);
+  const match = tail.match(/<(?:div|p|span)\b[^>]*class=["'][^"']*(?:result__snippet|content|snippet)[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|p|span)>/i);
+  return match ? cleanText(match[1], 700) : "";
+}
+function parseHtmlResults(html, engineName = "Public HTML search") {
   if (typeof html !== "string") return [];
   const results = [];
-  // SearXNG's ordinary HTML theme contains result titles as h3/h2 links.
-  const pattern = /<h[23]\b[^>]*>\s*<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>\s*<\/h[23]>/gi;
-  for (const match of html.matchAll(pattern)) {
-    const url = safeHttpUrl(match[1].replace(/&amp;/gi, "&"));
-    const title = cleanText(match[2], 240);
-    if (!url || !title || results.some((r) => r.url === url)) continue;
-    results.push({ title, url, snippet: "", engine: "SearXNG web results", ...normalizePublishedDate(null) });
+  const seen = new Set();
+  function add(attributes, titleMarkup, offset) {
+    const href = readAnchorAttribute(attributes, "href");
+    const url = resultUrl(href, "https://html.duckduckgo.com/");
+    const title = cleanText(titleMarkup, 240);
+    if (!url || !title || seen.has(url)) return;
+    seen.add(url);
+    results.push({
+      title, url, snippet: snippetAfter(html, offset),
+      engine: engineName, ...normalizePublishedDate(null)
+    });
+  }
+
+  // SearXNG and DuckDuckGo HTML themes both place the result link in a heading.
+  for (const match of html.matchAll(/<h[23]\\b[^>]*>([\\s\\S]*?)<\\/h[23]>/gi)) {
+    const anchor = match[1].match(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/i);
+    if (anchor) add(anchor[1], anchor[2], (match.index ?? 0) + match[0].length);
     if (results.length >= MAX_RESULTS) break;
+  }
+  // Keep support for HTML search themes where the result link is not wrapped in h2/h3.
+  if (results.length < MAX_RESULTS) {
+    for (const match of html.matchAll(/<a\\b([^>]*)>([\\s\\S]*?)<\\/a>/gi)) {
+      if (!/result__a/i.test(readAnchorAttribute(match[1], "class"))) continue;
+      add(match[1], match[2], (match.index ?? 0) + match[0].length);
+      if (results.length >= MAX_RESULTS) break;
+    }
   }
   return results;
 }
@@ -111,8 +148,8 @@ async function fetchWithTimeout(fetchImpl, url, timeoutMs) {
   return fetchImpl(url, {
     method: "GET",
     headers: {
-      accept: "application/json, text/html;q=0.9",
-      "user-agent": "DarkFinmoFreeWebSearch/1.0 (+https://darkfinmo-preview.onrender.com)"
+      accept: "text/html,application/xhtml+xml;q=0.9",
+      "user-agent": "DarkFinmoFreeHtmlSearch/1.0 (+https://darkfinmo-preview.onrender.com)"
     },
     ...(signal ? { signal } : {})
   });
@@ -125,56 +162,42 @@ function normalizeTimeRange(raw) {
   return raw;
 }
 async function queryInstance(fetchImpl, base, query, timeoutMs, timeRange = "") {
-  const search = new URL("/search", base);
-  search.searchParams.set("q", query);
-  search.searchParams.set("format", "json");
-  search.searchParams.set("language", "en-US");
-  search.searchParams.set("safesearch", "1");
-  if (timeRange) search.searchParams.set("time_range", timeRange);
-  let response;
-  try {
-    response = await fetchWithTimeout(fetchImpl, search.toString(), timeoutMs);
-  } catch {
-    throw makeError("search_node_unavailable", "A free search node could not be reached.");
-  }
-  if (response?.ok) {
-    const contentType = response.headers?.get?.("content-type") || "";
-    if (contentType.includes("json")) {
-      try {
-        const payload = await response.json();
-        const results = normalizeResults(payload);
-        if (results.length) return results;
-      } catch {}
-    } else {
-      let body = "";
-      try { body = await response.text(); } catch {}
-      if (body.trim().startsWith("{")) {
-        try {
-          const results = normalizeResults(JSON.parse(body));
-          if (results.length) return results;
-        } catch {}
-      }
-    }
-  }
-
-  // Public instances may disable JSON output; try their ordinary HTML search page.
   const htmlUrl = new URL("/search", base);
   htmlUrl.searchParams.set("q", query);
   htmlUrl.searchParams.set("language", "en-US");
   htmlUrl.searchParams.set("safesearch", "1");
   if (timeRange) htmlUrl.searchParams.set("time_range", timeRange);
-  try {
-    response = await fetchWithTimeout(fetchImpl, htmlUrl.toString(), timeoutMs);
-  } catch {
-    throw makeError("search_node_unavailable", "A free search node could not be reached.");
-  }
-  if (!response?.ok) throw makeError("search_node_unavailable", "A free search node did not return results.");
+  let response;
+  try { response = await fetchWithTimeout(fetchImpl, htmlUrl.toString(), timeoutMs); }
+  catch { throw makeError("search_node_unavailable", "A free HTML search page could not be reached."); }
+  if (!response?.ok) throw makeError("search_node_unavailable", "A free HTML search page did not return results.");
   const contentType = response.headers?.get?.("content-type") || "";
-  if (!contentType.includes("html")) throw makeError("search_node_unavailable", "A free search node returned an unsupported format.");
+  if (!contentType.includes("html")) throw makeError("search_node_unavailable", "The search page returned an unsupported format.");
   let html = "";
   try { html = await response.text(); } catch {}
-  const results = parseHtmlResults(html);
-  if (!results.length) throw makeError("search_node_no_results", "A free search node returned no parseable results.");
+  const results = parseHtmlResults(html, new URL(base).hostname + " HTML results");
+  if (!results.length) throw makeError("search_node_no_results", "The free HTML search page returned no parseable results.");
+  return results;
+}
+async function queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange = "") {
+  const url = new URL("/html/", "https://html.duckduckgo.com");
+  url.searchParams.set("q", query);
+  url.searchParams.set("kl", "us-en");
+  url.searchParams.set("kp", "1");
+  if (timeRange) {
+    const days = timeRange === "day" ? "d" : timeRange === "month" ? "m" : "y";
+    url.searchParams.set("df", days);
+  }
+  let response;
+  try { response = await fetchWithTimeout(fetchImpl, url.toString(), timeoutMs); }
+  catch { throw makeError("search_node_unavailable", "DuckDuckGo's free HTML search page could not be reached."); }
+  if (!response?.ok) throw makeError("search_node_unavailable", "DuckDuckGo's free HTML search page did not return results.");
+  const contentType = response.headers?.get?.("content-type") || "";
+  if (!contentType.includes("html")) throw makeError("search_node_unavailable", "DuckDuckGo returned an unsupported format.");
+  let html = "";
+  try { html = await response.text(); } catch {}
+  const results = parseHtmlResults(html, "DuckDuckGo HTML");
+  if (!results.length) throw makeError("search_node_no_results", "DuckDuckGo returned no parseable HTML results.");
   return results;
 }
 
@@ -197,9 +220,11 @@ export function createFreeWebSearchService(options = {}) {
 
   function status() {
     return {
-      mode: "free_public_web_metasearch",
+      mode: "free_public_html_search",
       apiKeyRequired: false,
-      metasearchNodesConfigured: instances.length,
+      paidProviderRequired: false,
+      searchMethod: "ordinary HTML search pages; no provider JSON/search API",
+      metasearchNodesConfigured: instances.length + 1,
       directFallbacks: [
         { name: "Google", url: "https://www.google.com/search?q=" },
         { name: "Bing", url: "https://www.bing.com/search?q=" },
@@ -208,9 +233,9 @@ export function createFreeWebSearchService(options = {}) {
         { name: "Wikipedia", url: "https://en.wikipedia.org/w/index.php?search=" }
       ],
       limitations: [
-        "Public metasearch instances are third-party community services; uptime, enabled result formats, search engines and rate limits can change.",
-        "Search excerpts are unverified summaries. Open and verify the original page before relying on a claim.",
-        "DarkFinmo does not scrape Google or bypass CAPTCHAs, authentication, or provider access controls.",
+        "Public SearXNG nodes and DuckDuckGo HTML are third-party search pages; uptime, result formats and rate limits can change.",
+        "Search excerpts are unverified summaries. Bring the original public page into DarkFinMo and review the extracted text before relying on a claim.",
+        "DarkFinMo does not scrape Google, bypass CAPTCHAs, access accounts, or defeat paywalls.",
         "No search result is treated as a verified market price or trading signal."
       ]
     };
@@ -221,7 +246,7 @@ export function createFreeWebSearchService(options = {}) {
     if (query.length < 2) throw makeError("invalid_query", "Enter at least 2 characters to search.", 400);
     if (query.length > MAX_QUERY_LENGTH) throw makeError("invalid_query", "Search query must be 220 characters or fewer.", 400);
     const timeRange = normalizeTimeRange(options?.timeRange);
-    if (!instances.length) throw makeError("search_unavailable", "No public metasearch nodes are configured.");
+    // DuckDuckGo HTML remains a no-key fallback even when every community metasearch node is offline.
     const key = timeRange + "\\n" + query.toLowerCase();
     const currentMs = now();
     const cached = cache.get(key);
@@ -237,14 +262,19 @@ export function createFreeWebSearchService(options = {}) {
     }
     callsInWindow += 1;
 
-    // Query several independent public nodes concurrently and accept the first valid response.
+    // Query public SearXNG HTML pages first. No JSON, token or provider API is used.
     const attempts = instances.map((base) => queryInstance(fetchImpl, base, query, timeoutMs, timeRange)
-      .then((results) => ({ results, source: new URL(base).hostname })));
-    let selected;
-    try {
-      selected = await Promise.any(attempts);
-    } catch {
-      throw makeError("search_unavailable", "Free in-app search nodes are unavailable right now. Use one of the direct search-engine links instead.");
+      .then((results) => ({ results, source: new URL(base).hostname + " (HTML)" })));
+    let selected = null;
+    if (attempts.length) {
+      try { selected = await Promise.any(attempts); } catch {}
+    }
+    if (!selected) {
+      try {
+        selected = { results: await queryDuckDuckGoHtml(fetchImpl, query, timeoutMs, timeRange), source: "DuckDuckGo HTML" };
+      } catch {
+        throw makeError("search_unavailable", "Free HTML search pages are unavailable right now. Open Google, Bing or DuckDuckGo directly using the fallback links.");
+      }
     }
     const retrievedAt = new Date(now()).toISOString();
     // This is when DarkFinmo received the search metadata, not the page's publication time.
@@ -252,7 +282,7 @@ export function createFreeWebSearchService(options = {}) {
     const value = {
       query,
       status: "ok",
-      provider: "SearXNG public metasearch",
+      provider: "Free public HTML search",
       searchNode: selected.source,
       generatedAt: retrievedAt,
       retrievedAt,
