@@ -2,8 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createFreeWebSearchService } from "./web-search.mjs";
 
+function htmlEscape(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
 function jsonResponse(payload) {
-  return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => payload, text: async () => JSON.stringify(payload) };
+  const html = (payload.results ?? []).map((item) =>
+    "<article class=\"result\"><h3><a href=\"" + htmlEscape(item.url) + "\">" + htmlEscape(item.title) + "</a></h3>"
+      + "<p class=\"content\">" + htmlEscape(item.content || item.snippet || "") + "</p></article>"
+  ).join("");
+  return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "<html><body>" + html + "</body></html>" };
 }
 test("searches a no-key public metasearch node and normalizes results safely", async () => {
   let called = "";
@@ -17,7 +24,8 @@ test("searches a no-key public metasearch node and normalizes results safely", a
     now: () => Date.parse("2026-10-16T12:00:00Z")
   });
   const result = await service.search("NSE stocks");
-  assert.match(called, /format=json/);
+  assert.match(called, /\/search\?/);
+  assert.doesNotMatch(called, /format=json/);
   assert.equal(result.apiKeyRequired, false);
   assert.equal(result.resultCount, 1);
   assert.equal(result.results[0].title, "Market report");
@@ -73,22 +81,24 @@ test("time-range filters are part of the cache key", async () => {
   assert.equal(new URL(urls[1]).searchParams.get("time_range"), "month");
   assert.equal(month.timeRange, "month");
 });
-test("falls back to human-readable HTML when a public instance disables JSON", async () => {
+test("uses the ordinary SearXNG HTML page and does not request a JSON search format", async () => {
   let calls = 0;
+  let requestedUrl = "";
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (url) => {
       calls += 1;
-      if (url.includes("format=json")) return { ok: false, status: 403, headers: { get: () => "text/html" }, text: async () => "JSON disabled" };
-      return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => '<html><h3><a href="https://finance.example.com/page">Finance result</a></h3></html>' };
+      requestedUrl = url;
+      return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => '<html><h3><a href="https://finance.example.com/page">Finance result</a></h3><p class="content">A public finance page summary.</p></html>' };
     }
   });
   const result = await service.search("finance news");
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
+  assert.doesNotMatch(requestedUrl, /format=json/);
   assert.equal(result.results[0].title, "Finance result");
+  assert.equal(result.results[0].snippet, "A public finance page summary.");
   assert.equal(result.results[0].publishedDate, null);
   assert.equal(result.results[0].publicationDateStatus, "not_provided");
-  assert.equal(typeof result.results[0].retrievedAt, "string");
   assert.ok(Number.isFinite(Date.parse(result.results[0].retrievedAt)));
 });
 test("validates queries before making requests", async () => {
@@ -145,6 +155,30 @@ test("uses a five-minute cache to avoid repeating external searches", async () =
   assert.equal(next.cache.ageSeconds, 12);
   assert.equal(next.retrievedAt, first.retrievedAt, "cached results retain their original retrieval timestamp");
   assert.equal(next.results[0].retrievedAt, first.results[0].retrievedAt);
+});
+
+test("falls back to DuckDuckGo's free HTML search page when community nodes are down", async () => {
+  const requested = [];
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes("offline.example.test")) throw new Error("offline");
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/html; charset=utf-8" },
+        text: async () => '<html><h2><a class="result__a" href="https://example.org/public-page">Recovered page title</a></h2><div class="result__snippet">A result snippet returned in ordinary HTML.</div></html>'
+      };
+    }
+  });
+  const result = await service.search("public page recovery");
+  assert.equal(result.provider, "Free public HTML search");
+  assert.equal(result.searchNode, "DuckDuckGo HTML");
+  assert.equal(result.results[0].url, "https://example.org/public-page");
+  assert.equal(result.results[0].title, "Recovered page title");
+  assert.ok(requested.some((url) => url.startsWith("https://html.duckduckgo.com/html/")));
+  assert.ok(requested.every((url) => !url.includes("format=json")));
 });
 test("reports direct search-engine fallbacks when public nodes are unavailable", async () => {
   const service = createFreeWebSearchService({ instances: ["https://search.example.test"], fetchImpl: async () => { throw new Error("offline"); } });
