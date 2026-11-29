@@ -108,6 +108,7 @@ export interface EntityCycleContext {
   observations: EntityObservation[];
   recentGoals: Array<Pick<EntityGoal, "title" | "action" | "status" | "outcome">>;
   recentMemories: Array<Pick<EntityMemoryItem, "id" | "kind" | "title" | "content" | "source" | "sourceUrl" | "confidence" | "verification">>;
+  evidenceMemories?: Array<Pick<EntityMemoryItem, "id" | "kind" | "title" | "content" | "source" | "sourceUrl" | "confidence" | "verification">>;
   recentLearning?: Array<Pick<EntityLearningRecord, "action" | "outcome" | "operationalYield" | "evidenceCount" | "independentSourceCount" | "note" | "recordedAt">>;
   actionProfiles?: EntityActionLearningProfile[];
   recentHypotheses?: Array<Pick<EntityHypothesis, "id" | "statement" | "status" | "supportingMemoryIds" | "contradictingMemoryIds">>;
@@ -229,12 +230,16 @@ export function validateEntityGoalProposals(
   return result;
 }
 
+function isEligibleHypothesisEvidence(memory: Pick<EntityMemoryItem, "kind" | "verification">): boolean {
+  return memory.kind !== "reflection" && memory.verification !== "internal-reflection";
+}
+
 export function validateEntityHypothesisProposals(
   values: unknown,
   evidenceMemories: readonly EntityMemoryItem[],
 ): EntityHypothesisProposal[] {
   if (!Array.isArray(values)) return [];
-  const evidenceIds = new Set(evidenceMemories.map((memory) => memory.id));
+  const evidenceIds = new Set(evidenceMemories.filter(isEligibleHypothesisEvidence).map((memory) => memory.id));
   const result: EntityHypothesisProposal[] = [];
   const seen = new Set<string>();
   for (const raw of values.slice(0, 8)) {
@@ -318,6 +323,22 @@ export function mergeEntityHypotheses(
     };
   }
   return result.slice(-80);
+}
+
+function countAcceptedHypothesisUpdates(
+  existing: readonly EntityHypothesis[],
+  merged: readonly EntityHypothesis[],
+): number {
+  const fingerprint = (statement: string) => statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const previousByStatement = new Map(existing.map((item) => [fingerprint(item.statement), item]));
+  return merged.filter((item) => {
+    const prior = previousByStatement.get(fingerprint(item.statement));
+    if (!prior) return true;
+    const priorSupporting = new Set(prior.supportingMemoryIds);
+    const priorContradicting = new Set(prior.contradictingMemoryIds);
+    return item.supportingMemoryIds.some((id) => !priorSupporting.has(id))
+      || item.contradictingMemoryIds.some((id) => !priorContradicting.has(id));
+  }).length;
 }
 
 export function createInitialEntityState(): EntityState {
@@ -498,6 +519,9 @@ function buildContext(state: EntityState, observations: EntityObservation[], now
     recentMemories: state.memories.slice(-12).map(({ id, kind, title, content, source, sourceUrl, confidence, verification }) => ({
       id, kind, title, content: content.slice(0, 650), source, sourceUrl, confidence, verification,
     })),
+    evidenceMemories: state.memories.filter(isEligibleHypothesisEvidence).slice(-12).map(({ id, kind, title, content, source, sourceUrl, confidence, verification }) => ({
+      id, kind, title, content: content.slice(0, 650), source, sourceUrl, confidence, verification,
+    })),
     recentLearning: (state.learningRecords ?? []).slice(-12).map(({ action, outcome, operationalYield, evidenceCount, independentSourceCount, note, recordedAt }) => ({
       action, outcome, operationalYield, evidenceCount, independentSourceCount, note, recordedAt,
     })),
@@ -599,11 +623,12 @@ export async function runAutonomousEntityCycle(
       try {
         const rawHypotheses = await ports.proposeHypotheses(buildContext(state, observations, now));
         const validHypotheses = validateEntityHypothesisProposals(rawHypotheses, state.memories);
-        acceptedHypotheses = validHypotheses.length;
-        const merged = mergeEntityHypotheses(state.hypotheses ?? [], validHypotheses, now, makeId);
+        const previousHypotheses = state.hypotheses ?? [];
+        const merged = mergeEntityHypotheses(previousHypotheses, validHypotheses, now, makeId);
+        acceptedHypotheses = countAcceptedHypothesisUpdates(previousHypotheses, merged);
         state = { ...state, hypotheses: merged };
-        if (validHypotheses.length) {
-          executionSummary += " The local model proposed " + validHypotheses.length + " provisional hypothesis update(s). All remain unverified.";
+        if (acceptedHypotheses) {
+          executionSummary += " The local model added " + acceptedHypotheses + " provisional hypothesis change(s) with new evidence. All remain unverified.";
         }
       } catch (error) {
         modelProposalError = cleanText(error instanceof Error ? error.message : "World-model reflection failed.", 220);
