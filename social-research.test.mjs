@@ -156,6 +156,6 @@ test("filters Mastodon hashtag noise against meaningful search terms and reports
   });
   const result = await service.search("RBI monetary policy", { hashtags: "finance" });
   assert.equal(result.resultCount, 1);
-  assert.equal(result.results[0].id, "rbi-match");
+  assert.match(result.results[0].text, /RBI policy update/);
   assert.deepEqual(result.results[0].matchedTerms, ["rbi", "policy"]);
 });
