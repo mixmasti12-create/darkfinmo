@@ -8,6 +8,7 @@ import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
+import { createResearchPageService } from './research-page.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { createStockIntelligenceService } from './stock-intelligence.mjs';
@@ -65,6 +66,7 @@ export function createDarkFinmoServer(options = {}) {
   const marketData = options.marketData || createMarketDataService(options.marketDataOptions);
   const equityData = options.equityData || createEquityDataService(options.equityDataOptions);
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
+  const researchPage = options.researchPage || createResearchPageService(options.researchPageOptions);
   const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
   const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
   const secCompanyFacts = options.secCompanyFacts || createSecCompanyFactsService(options.secCompanyFactsOptions);
@@ -379,6 +381,34 @@ export function createDarkFinmoServer(options = {}) {
               message: String(error.message || 'Free web search is unavailable.').slice(0, 220),
               apiKeyRequired: false,
               fallbackAvailable: true
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/page/status') {
+        sendJson(res, 200, researchPage.status());
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/research/page') {
+        const body = await readJson(req);
+        try {
+          sendJson(res, 200, await researchPage.retrieve(body.url));
+        } catch (error) {
+          const known = new Set([
+            'invalid_page_url', 'unsafe_page_url', 'unsafe_page_destination', 'page_host_unavailable',
+            'page_fetch_failed', 'page_timeout', 'page_too_large', 'page_rate_limited',
+            'page_redirect_loop', 'page_redirect_limit', 'page_redirect_invalid',
+            'unsupported_page_type', 'page_text_unavailable'
+          ]);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 503, {
+              error: error.code,
+              message: String(error.message || 'The public page could not be imported.').slice(0, 240),
+              apiKeyRequired: false,
+              paidProviderRequired: false
             });
             return;
           }
