@@ -348,6 +348,10 @@ export function createResearchPageService(options = {}) {
       if (response?.statusCode === 415) throw makeError("unsupported_page_type", "Only public HTML and plain-text pages can be imported.", 415);
       throw makeError("page_fetch_failed", "The public page returned an unavailable response. Sign-in and paywall pages are not bypassed.");
     }
+    const responseContentType = String(response.contentType || response.headers?.["content-type"] || "").toLowerCase();
+    if (!(responseContentType.includes("text/html") || responseContentType.includes("application/xhtml+xml") || responseContentType.startsWith("text/plain"))) {
+      throw makeError("unsupported_page_type", "Only public HTML and plain-text pages can be imported.", 415);
+    }
     const retrievedAt = new Date(now()).toISOString();
     const page = extractReadablePage(response.body, currentUrl.toString(), retrievedAt);
     page.sourceUrl = cacheKey;
