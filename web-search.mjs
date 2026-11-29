@@ -224,7 +224,9 @@ export function createFreeWebSearchService(options = {}) {
       apiKeyRequired: false,
       paidProviderRequired: false,
       searchMethod: "ordinary HTML search pages; no provider JSON/search API",
-      metasearchNodesConfigured: instances.length + 1,
+      metasearchNodesConfigured: instances.length,
+      duckDuckGoHtmlFallbackConfigured: true,
+      searchPagesConfigured: instances.length + 1,
       directFallbacks: [
         { name: "Google", url: "https://www.google.com/search?q=" },
         { name: "Bing", url: "https://www.bing.com/search?q=" },
