@@ -148,7 +148,7 @@ export function SocialResearch() {
           {loading ? "Collecting…" : "Collect public posts"}
         </button>
       </form>
-      <p className="social-research-hint">Bluesky searches the phrase. Mastodon searches only the hashtags entered here, then keeps posts matching at least one meaningful word from your topic.</p>
+      <p className="social-research-hint">Bluesky searches the phrase. Mastodon searches only the hashtags entered here, then requires two topic words (or the only word in a one-word topic) to match.</p>
       {capabilities?.sources?.length ? (
         <div className="social-research-capabilities" aria-label="Configured public sources">
           {capabilities.sources.map((source) => (

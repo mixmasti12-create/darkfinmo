@@ -178,7 +178,9 @@ function topicTerms(query) {
 function matchingTopicTerms(text, terms) {
   if (!terms.length) return [];
   const words = new Set(cleanText(text).toLowerCase().match(/[a-z0-9]+/g) || []);
-  return terms.filter((term) => words.has(term));
+  const matched = terms.filter((term) => words.has(term));
+  const requiredMatches = terms.length > 1 ? 2 : 1;
+  return matched.length >= requiredMatches ? matched : [];
 }
 
 function mapMastodonPost(raw, instance, hashtag, retrievedAt, terms) {

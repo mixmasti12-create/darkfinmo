@@ -159,3 +159,24 @@ test("filters Mastodon hashtag noise against meaningful search terms and reports
   assert.match(result.results[0].text, /RBI policy update/);
   assert.deepEqual(result.results[0].matchedTerms, ["rbi", "policy"]);
 });
+
+
+test("requires two topic words for multi-word Mastodon queries to reduce hashtag noise", async () => {
+  const service = createSocialResearchService({
+    blueskyHosts: [],
+    mastodonInstances: ["https://mastodon.social"],
+    fetchImpl: async () => jsonResponse([
+      mastodonPost({
+        uri: "https://mastodon.social/users/trader/statuses/stock-market",
+        content: "<p>A stock-market bottom is forming after a volatile week.</p>",
+      }),
+      mastodonPost({
+        uri: "https://mastodon.social/users/trader/statuses/market-only",
+        content: "<p>Market update and general discussion.</p>",
+      }),
+    ]),
+  });
+  const result = await service.search("stock market", { hashtags: "finance" });
+  assert.equal(result.resultCount, 1);
+  assert.deepEqual(result.results[0].matchedTerms, ["stock", "market"]);
+});
