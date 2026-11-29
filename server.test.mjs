@@ -92,6 +92,23 @@ test.before(async () => {
         };
       }
     },
+    researchPage: {
+      status: () => ({ mode: 'test_public_html_extraction', apiKeyRequired: false, paidProviderRequired: false }),
+      retrieve: async (url) => {
+        if (url === 'http://127.0.0.1/private') {
+          const error = new Error('Only public HTTPS websites can be imported.');
+          error.code = 'unsafe_page_url'; error.statusCode = 400; throw error;
+        }
+        return {
+          sourceUrl: url, finalUrl: url, canonicalUrl: url, title: 'Recovered test page',
+          description: 'A sample public HTML page.', publishedAt: null, headings: ['Recovered test page'],
+          text: 'A recovered public article contains enough text for a local analysis flow and source review. This text remains unverified page content.',
+          wordCount: 23, paragraphCount: 1, paragraphs: ['A recovered public article contains enough text for a local analysis flow and source review.'],
+          retrievedAt: '2026-11-29T09:00:00.000Z', contentType: 'text/html',
+          status: 'extracted_unverified_public_page', apiKeyRequired: false
+        };
+      }
+    },
     webSearch: {
       search: async (query, options = {}) => {
         if (options.timeRange && !['day', 'month', 'year'].includes(options.timeRange)) {
@@ -421,6 +438,39 @@ test('financial intelligence endpoint rejects invalid queries and exposes capabi
   assert.equal(capabilities.feature, 'stock_intelligence_search_v1');
   assert.equal(capabilities.apiKeyRequired, false);
   assert.equal(capabilities.validatedForecasts, 'not_generated');
+});
+
+test('public page recovery route returns extracted source text with provenance and no provider key', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/page', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url: 'https://example.com/research' })
+  });
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.sourceUrl, 'https://example.com/research');
+  assert.equal(result.title, 'Recovered test page');
+  assert.equal(result.status, 'extracted_unverified_public_page');
+  assert.equal(result.apiKeyRequired, false);
+  assert.equal(result.retrievedAt, '2026-11-29T09:00:00.000Z');
+  assert.ok(result.text.includes('remains unverified'));
+});
+test('public page recovery route rejects an unsafe URL without fetching it', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/page', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url: 'http://127.0.0.1/private' })
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'unsafe_page_url');
+});
+
+test('public page recovery status reports no provider key requirement', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/page/status');
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.apiKeyRequired, false);
+  assert.equal(result.paidProviderRequired, false);
 });
 
 test('free web search route returns linked public search results without API keys', async () => {
