@@ -8,7 +8,7 @@ Research Desk includes a user-controlled workflow for finding public web pages, 
 
 1. The browser submits a query to DarkFinMo's own /api/v1/research/search route.
 2. The server searches ordinary HTML pages from a small set of community SearXNG nodes. If those fail, it tries DuckDuckGo's ordinary HTML search page. It does not request SearXNG JSON search output or scrape Google result pages.
-3. The user opens the original result in a separate tab or selects Bring into analysis.
+3. The user opens the original result in a separate tab or selects Bring into analysis. When community search is unavailable, the user can search directly in Google/Bing/Brave and paste a copied public source URL into the manual import field.
 4. The server retrieves only a public HTTPS page on port 443. It resolves the host, rejects private/reserved IPv4 destinations, pins the connection to the checked public address, validates redirects, and limits the page to 1 MB and two redirects with a bounded timeout.
 5. DarkFinMo extracts the page title, description, optional unambiguous publication date, headings and readable text. It records original URL, final URL, canonical URL and DarkFinMo's retrieval timestamp.
 6. The browser computes descriptive text metrics locally. The user can save the page in browser IndexedDB and export a JSON capture.
