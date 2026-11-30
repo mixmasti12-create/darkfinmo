@@ -196,6 +196,18 @@ export function createAgentOS(options = {}) {
     writeTrace({ agentId: input.createdByAgentId ?? "commander", eventType: "tool.registered", summary: "Registered a disabled candidate tool definition.", details: { toolId, domain, permissionKey, version }, createdAt: now });
     return listTools().find(item => item.toolId === toolId);
   }
+  function setToolEnabled(input = {}) {
+    const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
+    hasPermission(actorId, "tools.manage");
+    const toolId = clean(input.toolId, 100, "tool_id");
+    if (typeof input.enabled !== "boolean") throw fail("invalid_tool_state", "enabled must be a boolean.");
+    const row = db.prepare("SELECT * FROM agent_tools WHERE tool_id=?").get(toolId);
+    if (!row) throw fail("tool_not_found", "Tool was not found.", 404);
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_tools SET enabled=?,updated_at=? WHERE tool_id=?").run(input.enabled ? 1 : 0, now, toolId);
+    writeTrace({ agentId: actorId, eventType: "tool.status_changed", summary: input.enabled ? "Commander enabled a registered tool." : "Commander disabled a registered tool.", details: { toolId, enabled: input.enabled }, createdAt: now });
+    return listTools().find(item => item.toolId === toolId);
+  }
   function bindTool(input = {}) {
     const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
     hasPermission(actorId, "tools.manage");
@@ -642,7 +654,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, setAgentStatus, listTools, registerTool, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    dbPath, db, listAgents, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
     completeTask, failTask, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, listTrace, listArtifacts, getSnapshot,
