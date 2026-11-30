@@ -3,6 +3,11 @@ import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal }
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export interface LocalOllamaModel { name: string; size: number | null; modifiedAt: string | null }
 export interface LocalOllamaStatus { connected: boolean; origin: string; checkedAt: string; models: LocalOllamaModel[]; error: string | null }
+export interface LocalOllamaUsageSample {
+  promptTokens: number | null;
+  generatedTokens: number | null;
+  inferenceTimeMs: number | null;
+}
 interface FetchResponseLike { ok: boolean; status: number; json(): Promise<unknown> }
 export type LocalFetch = (input: string, init?: RequestInit) => Promise<FetchResponseLike>;
 
@@ -27,6 +32,27 @@ async function requestJson(fetcher: LocalFetch, url: string, init: RequestInit =
 }
 function objectValue(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+function optionalNonNegativeInteger(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? Math.floor(value) : null;
+}
+function reportOllamaUsage(
+  payload: Record<string, unknown> | null,
+  callback?: (sample: LocalOllamaUsageSample) => void,
+): void {
+  if (!payload || !callback) return;
+  const promptTokens = optionalNonNegativeInteger(payload.prompt_eval_count);
+  const generatedTokens = optionalNonNegativeInteger(payload.eval_count);
+  const durationNs = optionalNonNegativeInteger(payload.total_duration);
+  if (promptTokens === null && generatedTokens === null && durationNs === null) return;
+  try {
+    callback({
+      promptTokens,
+      generatedTokens,
+      inferenceTimeMs: durationNs === null ? null : durationNs / 1_000_000,
+    });
+  } catch { /* telemetry must never break an inference result */ }
 }
 export async function inspectLocalOllama(options: { origin?: string; fetcher?: LocalFetch; now?: () => Date } = {}): Promise<LocalOllamaStatus> {
   const checkedAt = (options.now ?? (() => new Date()))().toISOString();
@@ -61,7 +87,7 @@ const ENTITY_GOALS_SCHEMA = {
 export async function proposeGoalsWithOllama(
   modelName: string,
   context: EntityCycleContext,
-  options: { origin?: string; fetcher?: LocalFetch; timeoutMs?: number } = {},
+  options: { origin?: string; fetcher?: LocalFetch; timeoutMs?: number; onUsage?: (sample: LocalOllamaUsageSample) => void } = {},
 ): Promise<EntityGoalProposal[]> {
   const model = modelName.trim().slice(0, 120);
   if (!model) throw new Error("Choose an installed local model before autonomous reasoning.");
@@ -88,6 +114,7 @@ export async function proposeGoalsWithOllama(
       ],
     }),
   }, options.timeoutMs ?? 18000));
+  reportOllamaUsage(payload, options.onUsage);
   const message = objectValue(payload?.message);
   if (typeof message?.content !== "string") throw new Error("The local model returned no structured goal response.");
   let decoded: unknown;
@@ -115,7 +142,7 @@ const ENTITY_HYPOTHESES_SCHEMA = {
 export async function proposeEntityHypothesesWithOllama(
   modelName: string,
   context: EntityCycleContext,
-  options: { origin?: string; fetcher?: LocalFetch; timeoutMs?: number } = {},
+  options: { origin?: string; fetcher?: LocalFetch; timeoutMs?: number; onUsage?: (sample: LocalOllamaUsageSample) => void } = {},
 ): Promise<EntityHypothesisProposal[]> {
   const model = modelName.trim().slice(0, 120);
   if (!model) throw new Error("Choose an installed local model before world-model reflection.");
@@ -145,6 +172,7 @@ export async function proposeEntityHypothesesWithOllama(
       ],
     }),
   }, options.timeoutMs ?? 22000));
+  reportOllamaUsage(payload, options.onUsage);
   const message = objectValue(payload?.message);
   if (typeof message?.content !== "string") throw new Error("The local model returned no structured hypothesis response.");
   let decoded: unknown;
