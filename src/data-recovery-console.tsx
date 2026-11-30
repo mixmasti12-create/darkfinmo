@@ -680,7 +680,7 @@ export function DataRecoveryConsole() {
 
       <section className="card dr-ledger-card dr-trades-ledger-card">
         <div className="cardhead">
-          <div><h2>Historical time-and-sales ledger</h2><p className="tiny muted">Provider timestamps remain separate from local retrieval times. Trade IDs are not supplied in this REST response schema.</p></div>
+          <div><h2>Historical time-and-sales ledger</h2><p className="tiny muted">Provider timestamps remain separate from local retrieval times. The current API returns provider trade IDs; older rows without an ID are explicitly marked.</p></div>
           <span className="badge">{selectedHistoricalTrades.length.toLocaleString("en-IN")} stored</span>
         </div>
         {selectedHistoricalTrades.length ? (
