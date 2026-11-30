@@ -13,6 +13,7 @@ export const DATA_RECOVERY_LIMITS = Object.freeze({
   maximumSourceAgeMs: 120_000,
   maximumFutureSkewMs: 30_000,
   maximumMinuteBars: 20_000,
+  maximumHistoricalCandles: 20_000,
 });
 
 const SOURCE_ID = "kraken-spot-public-websocket-v2";
