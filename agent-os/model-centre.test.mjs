@@ -121,10 +121,31 @@ test("Model Gateway requires an explicit model assignment and JSON schema and re
   assert.equal(result.usage.generatedTokens, 18);
   assert.equal(result.cloudFallbackUsed, false);
   assert.equal(result.toolsProvidedToModel, false);
+  assert.match(result.outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(result.runId, /^infer_/);
+  const invocation = centre.listInvocations({ agentId: "data-scout" })[0];
+  assert.equal(invocation.runId, result.runId);
+  assert.equal(invocation.status, "succeeded");
+  assert.equal(invocation.outputHash, result.outputHash);
+  assert.equal(invocation.usage.promptTokens, 31);
   const chat = fake.calls.find(call => call.url.endsWith("/api/chat"));
   assert.equal(chat.body.model, "qwen2.5:0.5b");
   assert.equal(chat.body.stream, false);
   assert.equal(typeof chat.body.format, "object");
+});
+
+test("paused agents cannot use the Model Gateway", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  centre.assignModel({ agentId: "data-scout", modelName: "qwen2.5:0.5b" });
+  core.setAgentStatus({ agentId: "data-scout", status: "paused" });
+  await assert.rejects(
+    centre.generate({ agentId: "data-scout", messages: [{ role: "user", content: "test" }], format: { type: "object" } }),
+    error => error.code === "agent_paused",
+  );
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 0);
 });
 
 test("local Model Centre benchmark persists structured planning, evidence and permission checks", async (t) => {
