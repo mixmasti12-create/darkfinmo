@@ -1,7 +1,9 @@
 const DATABASE_NAME = "darkfinmo-data-recovery-dot-ledger";
-const DATABASE_VERSION = 1;
+const DATABASE_VERSION = 2;
 const STORE_NAME = "observations";
 const MAX_RECORDS = 5_000;
+const HISTORY_STORE_NAME = "historicalCandles";
+const MAX_HISTORY_RECORDS = 20_000;
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -17,6 +19,11 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!database.objectStoreNames.contains(STORE_NAME)) {
         const store = database.createObjectStore(STORE_NAME, { keyPath: "dotId" });
         store.createIndex("receivedAt", "receivedAt", { unique: false });
+      }
+      if (!database.objectStoreNames.contains(HISTORY_STORE_NAME)) {
+        const history = database.createObjectStore(HISTORY_STORE_NAME, { keyPath: "identityKey" });
+        history.createIndex("sourceTimestamp", "sourceTimestamp", { unique: false });
+        history.createIndex("symbolInterval", ["symbol", "intervalMinutes"], { unique: false });
       }
     };
     request.onsuccess = () => {
@@ -94,6 +101,89 @@ export async function getDataRecoveryDotCount(): Promise<number> {
   const count = await new Promise<number>((resolve, reject) => {
     request.onsuccess = () => resolve(Number(request.result) || 0);
     request.onerror = () => reject(request.error ?? new Error("The local observation count could not be read."));
+  });
+  await transactionDone(transaction);
+  return count;
+}
+
+export async function listDataRecoveryHistoricalCandles(limit = MAX_HISTORY_RECORDS): Promise<any[]> {
+  const database = await openDatabase();
+  const transaction = database.transaction(HISTORY_STORE_NAME, "readonly");
+  const request = transaction.objectStore(HISTORY_STORE_NAME).getAll();
+  const rows = await new Promise<any[]>((resolve, reject) => {
+    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+    request.onerror = () => reject(request.error ?? new Error("Historical candles could not be read."));
+  });
+  await transactionDone(transaction);
+  return rows
+    .sort((left, right) =>
+      String(left.symbol).localeCompare(String(right.symbol)) ||
+      Number(left.intervalMinutes) - Number(right.intervalMinutes) ||
+      String(left.sourceTimestamp).localeCompare(String(right.sourceTimestamp))
+    )
+    .slice(-Math.max(1, Math.min(MAX_HISTORY_RECORDS, limit)));
+}
+
+export async function saveDataRecoveryHistoricalCandles(records: any[]): Promise<{ saved: number; revised: number }> {
+  const incoming = Array.isArray(records)
+    ? records.filter((record) =>
+      record &&
+      typeof record.identityKey === "string" &&
+      typeof record.dotId === "string" &&
+      record.isCommitted === true
+    )
+    : [];
+  if (!incoming.length) return { saved: 0, revised: 0 };
+  const database = await openDatabase();
+  const transaction = database.transaction(HISTORY_STORE_NAME, "readwrite");
+  const store = transaction.objectStore(HISTORY_STORE_NAME);
+  let revised = 0;
+  for (const record of incoming) {
+    const prior = await new Promise<any>((resolve, reject) => {
+      const request = store.get(record.identityKey);
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(request.error ?? new Error("An existing historical candle could not be checked."));
+    });
+    const value = prior && prior.contentHash !== record.contentHash
+      ? {
+          ...record,
+          revision: Number(prior.revision || 1) + 1,
+          supersedesContentHash: prior.contentHash,
+          previousRetrievedAt: prior.retrievedAt,
+          quality: { ...record.quality, checks: [...record.quality.checks, "previous_candle_revision_replaced"] },
+        }
+      : { ...record, revision: Number(prior?.revision || 1) };
+    if (prior && prior.contentHash !== record.contentHash) revised += 1;
+    store.put(value);
+  }
+  await transactionDone(transaction);
+
+  const read = database.transaction(HISTORY_STORE_NAME, "readonly");
+  const allRequest = read.objectStore(HISTORY_STORE_NAME).getAll();
+  const all = await new Promise<any[]>((resolve, reject) => {
+    allRequest.onsuccess = () => resolve(Array.isArray(allRequest.result) ? allRequest.result : []);
+    allRequest.onerror = () => reject(allRequest.error ?? new Error("Historical retention check failed."));
+  });
+  await transactionDone(read);
+  if (all.length > MAX_HISTORY_RECORDS) {
+    const oldest = all
+      .sort((left, right) => String(left.retrievedAt).localeCompare(String(right.retrievedAt)))
+      .slice(0, all.length - MAX_HISTORY_RECORDS);
+    const prune = database.transaction(HISTORY_STORE_NAME, "readwrite");
+    const pruneStore = prune.objectStore(HISTORY_STORE_NAME);
+    for (const record of oldest) pruneStore.delete(record.identityKey);
+    await transactionDone(prune);
+  }
+  return { saved: incoming.length, revised };
+}
+
+export async function getDataRecoveryHistoricalCandleCount(): Promise<number> {
+  const database = await openDatabase();
+  const transaction = database.transaction(HISTORY_STORE_NAME, "readonly");
+  const request = transaction.objectStore(HISTORY_STORE_NAME).count();
+  const count = await new Promise<number>((resolve, reject) => {
+    request.onsuccess = () => resolve(Number(request.result) || 0);
+    request.onerror = () => reject(request.error ?? new Error("Historical candle count could not be read."));
   });
   await transactionDone(transaction);
   return count;
