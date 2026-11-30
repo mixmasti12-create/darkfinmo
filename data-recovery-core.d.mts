@@ -26,6 +26,39 @@ export interface DataRecoveryMinuteBar {
   quoteVolume: number; tradeCount: number; firstSourceTimestamp: string; lastSourceTimestamp: string;
 }
 export interface DataRecoveryAgent { id: string; name: string; status: string; detail: string }
+export interface DataRecoveryHistoricalTrade {
+  schemaVersion: number;
+  source: { id: "kraken-spot-public-rest-trades"; name: string; url: string; mode: "public_rest_history"; authentication: "not_required"; usageScope: "personal_research_only"; pageCursor: string; pageNextCursor: string; rowIndex: number };
+  symbol: "BTC/USD" | "ETH/USD";
+  exchange: "KRAKEN";
+  currency: "USD";
+  eventType: "historical_trade";
+  providerTradeId: null;
+  providerTradeIdStatus: "not_provided_by_endpoint";
+  side: "buy" | "sell";
+  orderType: "limit" | "market";
+  price: number;
+  quantity: number;
+  sourceTimestamp: string;
+  sourceTimestampOriginal: string;
+  sourceTimestampNanoseconds: string;
+  sourceTimestampType: "provider_trade_timestamp_unix_seconds";
+  retrievedAt: string;
+  receivedAt: string;
+  dotId: string;
+  contentHash: string;
+  identityKey: string;
+  quality: { status: "accepted"; checks: string[] };
+}
+export const KRAKEN_PUBLIC_REST_TRADES_URL: string;
+export const KRAKEN_PUBLIC_REST_TRADES_DOCS: string;
+export function normalizeKrakenHistoricalTradesResponse(payload: unknown, options: {
+  symbol: string; pageCursor: string; now?: number; crypto?: Crypto;
+}): Promise<{
+  symbol: string; exchange: "KRAKEN"; pageCursor: string; nextCursor: string; retrievedAt: string;
+  receivedRows: number; trades: DataRecoveryHistoricalTrade[]; cursorAdvanced: boolean;
+  providerTradeIdAvailable: false; sourceCoverage: string; limitations: string[];
+}>;
 export interface DataRecoveryHistoricalCandle {
   schemaVersion: number;
   source: { id: "kraken-spot-public-rest-ohlc"; name: string; url: string; mode: "public_rest"; authentication: "not_required"; usageScope: "personal_research_only" };
@@ -70,10 +103,10 @@ export const DATA_RECOVERY_LIMITS: Readonly<{ maximumStoredRecords: number; maxi
 export function normalizeKrakenTrade(trade: unknown, options?: { now?: number }): Omit<DataRecoveryDotRecord, "dotId" | "contentHash" | "identityKey">;
 export function createDotRecord(trade: unknown, options?: { now?: number; crypto?: Crypto }): Promise<DataRecoveryDotRecord>;
 export function deduplicateDotRecords(records: readonly DataRecoveryDotRecord[]): { records: DataRecoveryDotRecord[]; duplicates: number };
-export function buildMinuteBars(records: readonly DataRecoveryDotRecord[]): DataRecoveryMinuteBar[];
-export function exportMinuteBarsCsv(records: readonly DataRecoveryDotRecord[]): { csv: string; bars: DataRecoveryMinuteBar[]; instrumentCount: number; droppedSingleBarInstruments: number };
-export function assessDataRecoveryAgents(records: readonly DataRecoveryDotRecord[], options?: { now?: number; rejectedCount?: number; historicalCandleCount?: number; connectionStatus?: string }): {
-  connectionStatus: string; observations: number; duplicateIds: number; rejected: number; minuteBars: number; historicalCandleCount: number; instrumentCount: number;
+export function buildMinuteBars(records: readonly (DataRecoveryDotRecord | DataRecoveryHistoricalTrade)[]): DataRecoveryMinuteBar[];
+export function exportMinuteBarsCsv(records: readonly (DataRecoveryDotRecord | DataRecoveryHistoricalTrade)[]): { csv: string; bars: DataRecoveryMinuteBar[]; instrumentCount: number; droppedSingleBarInstruments: number };
+export function assessDataRecoveryAgents(records: readonly DataRecoveryDotRecord[], options?: { now?: number; rejectedCount?: number; historicalCandleCount?: number; historicalTradeCount?: number; connectionStatus?: string }): {
+  connectionStatus: string; observations: number; duplicateIds: number; rejected: number; minuteBars: number; historicalCandleCount: number; historicalTradeCount: number; instrumentCount: number;
   latestSourceTimestamp: string | null; latestReceivedAt: string | null; ageMs: number | null; freshness: string;
   agents: DataRecoveryAgent[]; forecastStatus: "abstain"; forecastGenerated: false;
 };
