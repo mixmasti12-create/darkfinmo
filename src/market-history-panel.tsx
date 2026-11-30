@@ -695,6 +695,13 @@ export function MarketHistoryPanel() {
                 </div>
               </div>
             )}
+            <div className="si-search-fallbacks" aria-label="Official Indian daily market data source">
+              <p className="tiny muted"><strong>Official India EOD data route:</strong> Open NSE All Reports, choose “CM-UDiFF Common Bhavcopy Final (ZIP)”, extract its CSV and import the permitted file through Forecast Intelligence. This is daily end-of-day data, not a live quote; verify the report date and NSE data-use policy before relying on or redistributing it.</p>
+              <div className="si-search-fallback-links">
+                <a href="https://www.nseindia.in/all-reports" target="_blank" rel="noopener noreferrer">NSE daily reports / Bhavcopy</a>
+                <a href="https://www.nseindia.in/static/market-data/nse-data-policy" target="_blank" rel="noopener noreferrer">NSE data-use policy</a>
+              </div>
+            </div>
             <p className="tiny muted">{report.research.warning}</p>
           </section>
 
