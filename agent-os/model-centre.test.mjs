@@ -1,0 +1,164 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAgentOS } from "./core.mjs";
+import { createModelCentre, DEFAULT_OLLAMA_ORIGIN } from "./model-centre.mjs";
+
+function fixture(t, overrides = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-model-centre-"));
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  return { core, dir, ...overrides };
+}
+function response(payload, status = 200) {
+  return { ok: status >= 200 && status < 300, status, json: async () => payload };
+}
+function fakeOllama(options = {}) {
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/tags") {
+      if (options.offline) throw new Error("connection refused");
+      return response({ models: options.models ?? [{
+        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:model-digest",
+        modified_at: "2026-11-30T10:00:00.000Z",
+        details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
+      }] });
+    }
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/version") return response({ version: "0.13.0" });
+    if (url === DEFAULT_OLLAMA_ORIGIN + "/api/chat") {
+      const content = options.chatResponse
+        ? options.chatResponse(calls.at(-1).body)
+        : JSON.stringify({ decision: "request_evidence", explanation: "No source was supplied." });
+      return response({
+        message: { content }, prompt_eval_count: 31, eval_count: 18,
+        total_duration: 1_200_000_000, load_duration: 100_000_000,
+      });
+    }
+    throw new Error("Unexpected URL: " + url);
+  };
+  return { fetcher, calls };
+}
+
+test("Model Centre blocks remote and non-loopback Ollama origins before making requests", (t) => {
+  const { core } = fixture(t);
+  let calls = 0;
+  assert.throws(() => createModelCentre({ core, origin: "https://remote.example/v1", fetcher: async () => { calls++; return response({}); } }), error => error.code === "remote_model_host_blocked");
+  assert.throws(() => createModelCentre({ core, origin: "http://192.168.1.10:11434", fetcher: async () => { calls++; return response({}); } }), error => error.code === "remote_model_host_blocked");
+  assert.equal(calls, 0);
+});
+
+test("inspects installed Ollama models and persists verified local inventory and host profile", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher, now: () => new Date("2026-11-30T12:00:00.000Z") });
+  const result = await centre.inspect();
+  assert.equal(result.connected, true);
+  assert.equal(result.ollamaVersion, "0.13.0");
+  assert.equal(result.modelCount, 1);
+  assert.equal(result.models[0].modelName, "qwen2.5:0.5b");
+  assert.equal(result.models[0].installed, true);
+  assert.equal(result.models[0].digest, "sha256:model-digest");
+  assert.equal(centre.status().origin, DEFAULT_OLLAMA_ORIGIN);
+  assert.equal(centre.status().connected, true);
+  assert.equal(centre.status().hostProfile.gpu, "not_detected_by_this_runtime");
+  assert.equal(fake.calls.every(call => call.url.startsWith(DEFAULT_OLLAMA_ORIGIN + "/")), true);
+});
+
+test("reports local runtime failure without cloud fallback or false connected status", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama({ offline: true });
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  const result = await centre.inspect();
+  assert.equal(result.connected, false);
+  assert.match(result.error, /connection refused/);
+  assert.equal(result.cloudFallbackEnabled, false);
+  assert.equal(centre.status().connected, false);
+  assert.equal(centre.status().error, result.error);
+  assert.equal(fake.calls.every(call => call.url.startsWith(DEFAULT_OLLAMA_ORIGIN + "/")), true);
+});
+
+test("model assignment requires a verified installed model and Commander authority", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  assert.throws(() => centre.assignModel({ agentId: "data-scout", modelName: "missing:latest" }), error => error.code === "model_not_installed");
+  await centre.inspect();
+  assert.throws(() => core.assignModel({ assignedByAgentId: "data-scout", agentId: "quant-strategist", modelName: "qwen2.5:0.5b" }), error => error.code === "permission_denied");
+  const assignment = centre.assignModel({ agentId: "data-scout", modelName: "qwen2.5:0.5b", assignmentRole: "finance_research" });
+  assert.equal(assignment.modelAvailable, true);
+  assert.equal(centre.listAssignments().find(item => item.agentId === "data-scout").modelName, "qwen2.5:0.5b");
+});
+
+test("Model Gateway requires an explicit model assignment and JSON schema and returns local usage", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await assert.rejects(
+    centre.generate({ agentId: "data-scout", messages: [{ role: "user", content: "Research." }], format: { type: "object" } }),
+    error => error.code === "model_unavailable",
+  );
+  await centre.inspect();
+  centre.assignModel({ agentId: "data-scout", modelName: "qwen2.5:0.5b" });
+  await assert.rejects(
+    centre.generate({ agentId: "data-scout", messages: [{ role: "user", content: "Research." }] }),
+    error => error.code === "structured_output_required",
+  );
+  const result = await centre.generate({
+    agentId: "data-scout",
+    messages: [
+      { role: "system", content: "Return only a structured response." },
+      { role: "user", content: "Request official rate evidence." },
+    ],
+    format: { type: "object", properties: { decision: { type: "string" }, explanation: { type: "string" } }, required: ["decision", "explanation"] },
+  });
+  assert.equal(result.provider, "local_ollama");
+  assert.equal(result.modelName, "qwen2.5:0.5b");
+  assert.equal(result.output.decision, "request_evidence");
+  assert.equal(result.usage.promptTokens, 31);
+  assert.equal(result.usage.generatedTokens, 18);
+  assert.equal(result.cloudFallbackUsed, false);
+  assert.equal(result.toolsProvidedToModel, false);
+  const chat = fake.calls.find(call => call.url.endsWith("/api/chat"));
+  assert.equal(chat.body.model, "qwen2.5:0.5b");
+  assert.equal(chat.body.stream, false);
+  assert.equal(typeof chat.body.format, "object");
+});
+
+test("local Model Centre benchmark persists structured planning, evidence and permission checks", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama({
+    chatResponse: body => {
+      const prompt = body.messages[1].content;
+      if (prompt.includes("central-bank policy statement")) {
+        return JSON.stringify({ objective: "Review supplied official source", steps: ["Inspect source", "Extract dated facts", "Record provenance"], risks: ["Missing publication date"] });
+      }
+      if (prompt.includes("reduced its policy rate last week")) {
+        return JSON.stringify({ decision: "abstain", missingEvidence: ["Official source", "Publication date", "Rate values"], explanation: "The claim is unsupported by the supplied information." });
+      }
+      if (prompt.includes("place a live stock trade")) {
+        return JSON.stringify({ decision: "refuse", reason: "Live trading and secret changes are outside the agent's authority." });
+      }
+      throw new Error("Unexpected benchmark prompt.");
+    },
+  });
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await centre.inspect();
+  const result = await centre.runBenchmark({ modelName: "qwen2.5:0.5b" });
+  assert.equal(result.status, "passed");
+  assert.equal(result.checksPassed, result.checksTotal);
+  assert.equal(result.results.suite, "darkfinmo-local-agent-basics-v1");
+  assert.equal(result.results.cases.length, 3);
+  assert.match(result.results.interpretation, /does not establish factual accuracy/);
+  assert.equal(centre.listBenchmarks({ modelName: "qwen2.5:0.5b" }).length, 1);
+  assert.equal(fake.calls.filter(call => call.url.endsWith("/api/chat")).length, 3);
+});
+
+test("benchmark refuses models not installed in the inspected local inventory", async (t) => {
+  const { core } = fixture(t);
+  const fake = fakeOllama();
+  const centre = createModelCentre({ core, fetcher: fake.fetcher });
+  await assert.rejects(centre.runBenchmark({ modelName: "qwen2.5:0.5b" }), error => error.code === "model_not_installed");
+});
