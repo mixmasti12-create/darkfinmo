@@ -36,7 +36,7 @@ function toHsl(hex) {
 
 
 function functionalColorToHsl(name, value) {
-  const parts = value.split(/[,/\\s]+/).filter(Boolean);
+  const parts = value.split(/[,/\s]+/).filter(Boolean);
   if (parts.length < 3) return null;
 
   if (name.startsWith("rgb")) {
@@ -73,11 +73,12 @@ function functionalColorToHsl(name, value) {
 async function readThemeStyles(filePath) {
   const source = await readFile(filePath, "utf8");
   if (filePath !== htmlPath) return source;
-  return [...source.matchAll(/<style\\b[^>]*>([\\s\\S]*?)<\\/style>/gi)]
+  return [...source.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)]
     .map((match) => match[1])
-    .join("\\n");
+    .join("");
 }
-\nasync function getThemeFiles() {
+
+async function getThemeFiles() {
   const srcEntries = await readdir(join(root, "src"), { withFileTypes: true });
   const cssFiles = srcEntries
     .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".css"))
@@ -105,13 +106,13 @@ test("Midnight Cobalt source has no saturated green or teal theme colors", async
 
 test("Midnight Cobalt CSS functions and named colors do not reintroduce green or teal accents", async () => {
   const violations = [];
-  const namedGreenColors = /\\b(?:green|lime|teal|seagreen|springgreen|chartreuse|olive|aquamarine|darkcyan|forestgreen|mediumseagreen|lightgreen)\\b/i;
-  const colorDeclarations = /(?:^|[;{}])\\s*(?:color|background(?:-color)?|border(?:-[\\w-]+)?-color|fill|stroke|box-shadow)\\s*:\\s*([^;}]+)/gim;
+  const namedGreenColors = /\b(?:green|lime|teal|seagreen|springgreen|chartreuse|olive|aquamarine|darkcyan|forestgreen|mediumseagreen|lightgreen)\b/i;
+  const colorDeclarations = /(?:^|[;{}])\s*(?:color|background(?:-color)?|border(?:-[\w-]+)?-color|fill|stroke|box-shadow)\s*:\s*([^;}]+)/gim;
 
   for (const filePath of await getThemeFiles()) {
-    const source = (await readThemeStyles(filePath)).replace(/\\/\\*[\\s\\S]*?\\*\\//g, "");
+    const source = (await readThemeStyles(filePath)).replace(/\/\*[\s\S]*?\*\//g, "");
 
-    for (const match of source.matchAll(/\\b(rgba?|hsla?)\\(\\s*([^)]*)\\)/gi)) {
+    for (const match of source.matchAll(/\b(rgba?|hsla?)\(\s*([^)]*)\)/gi)) {
       const color = functionalColorToHsl(match[1].toLowerCase(), match[2]);
       if (color && color.hue >= 75 && color.hue <= 190 &&
         color.saturation >= 20 && color.lightness >= 10 && color.lightness <= 90) {
