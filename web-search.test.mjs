@@ -198,3 +198,51 @@ test("extracts snippets when DuckDuckGo renders result__snippet as an anchor", a
   assert.equal(result.results[0].title, "RBI monetary policy");
   assert.equal(result.results[0].snippet, "The Reserve Bank of India publishes monetary policy decisions and related reports.");
 });
+
+test("falls back to Google News RSS after all public HTML search pages fail", async () => {
+  const requested = [];
+  const fixedNow = Date.parse("2026-11-30T12:00:00Z");
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel><item>'
+    + '<title>RBI keeps policy rate unchanged - Example Finance</title>'
+    + '<link>https://news.google.com/rss/articles/example-story</link>'
+    + '<pubDate>Mon, 30 Nov 2026 09:00:00 GMT</pubDate>'
+    + '<description><![CDATA[The central bank kept its policy rate unchanged &amp; highlighted inflation risks.]]></description>'
+    + '<source url="https://example.finance/">Example Finance</source>'
+    + '</item><item><title>Unsafe result</title><link>javascript:alert(1)</link><description>must be ignored</description></item></channel></rss>';
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes("offline.example.test") || url.includes("html.duckduckgo.com")) throw new Error("HTML search source unavailable");
+      assert.equal(new URL(url).hostname, "news.google.com");
+      return {
+        ok: true, status: 200,
+        headers: { get: () => "application/rss+xml; charset=utf-8" },
+        text: async () => xml
+      };
+    },
+    now: () => fixedNow
+  });
+  const result = await service.search("RBI monetary policy", { timeRange: "day" });
+  const feedUrl = requested.find((url) => url.includes("news.google.com"));
+  assert.ok(feedUrl);
+  assert.match(new URL(feedUrl).searchParams.get("q"), /when:1d/);
+  assert.equal(result.provider, "Free public RSS search");
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.searchNode, "Google News RSS (news-only fallback)");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "RBI keeps policy rate unchanged");
+  assert.equal(result.results[0].engine, "Example Finance");
+  assert.equal(result.results[0].publishedDate, "2026-11-30T09:00:00.000Z");
+  assert.equal(result.results[0].publicationDateStatus, "available");
+  assert.equal(result.results[0].retrievedAt, result.retrievedAt);
+  assert.match(result.warning, /News-only fallback/);
+});
+test("advertises the public RSS fallback and its news-only limitation", () => {
+  const service = createFreeWebSearchService({ instances: [], fetchImpl: async () => { throw new Error("offline"); } });
+  const status = service.status();
+  assert.equal(status.googleNewsRssFallbackConfigured, true);
+  assert.ok(status.directFallbacks.some((item) => item.name === "Google News RSS (news only)"));
+  assert.ok(status.limitations.some((item) => /news-only fallback/i.test(item)));
+});
