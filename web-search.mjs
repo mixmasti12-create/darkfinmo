@@ -295,10 +295,10 @@ export function createFreeWebSearchService(options = {}) {
 
   function status() {
     return {
-      mode: "free_public_html_search",
+      mode: "free_public_html_and_rss_search",
       apiKeyRequired: false,
       paidProviderRequired: false,
-      searchMethod: "ordinary HTML search pages; no provider JSON/search API",
+      searchMethod: "ordinary public HTML pages and a news RSS feed; no paid provider API key",
       metasearchNodesConfigured: instances.length,
       duckDuckGoHtmlFallbackConfigured: true,
       googleNewsRssFallbackConfigured: true,
