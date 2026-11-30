@@ -79,13 +79,44 @@ export function createAgentOS(options = {}) {
     "CREATE TABLE IF NOT EXISTS agent_schedules (schedule_id TEXT PRIMARY KEY, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), objective TEXT NOT NULL, interval_seconds INTEGER NOT NULL CHECK(interval_seconds BETWEEN 60 AND 86400), next_run_at TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), last_mission_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS risk_vetoes (veto_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), issued_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), reason TEXT NOT NULL, critical INTEGER NOT NULL CHECK(critical IN (0,1)), status TEXT NOT NULL CHECK(status IN ('open','resolved_by_human')), created_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS agent_trace (trace_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), task_id TEXT REFERENCES agent_tasks(task_id), agent_id TEXT REFERENCES agent_registry(agent_id), event_type TEXT NOT NULL, summary TEXT NOT NULL, details_json TEXT NOT NULL, created_at TEXT NOT NULL);",
-    "CREATE INDEX IF NOT EXISTS agent_trace_mission_idx ON agent_trace(mission_id, created_at);"
+    "CREATE INDEX IF NOT EXISTS agent_trace_mission_idx ON agent_trace(mission_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS agent_tools (tool_id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT NOT NULL, input_schema_json TEXT NOT NULL, permission_key TEXT NOT NULL, domain TEXT NOT NULL CHECK(domain IN ('finance','website')), version TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_tool_bindings (agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), tool_id TEXT NOT NULL REFERENCES agent_tools(tool_id), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), bound_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL, PRIMARY KEY(agent_id,tool_id));",
+    "CREATE TABLE IF NOT EXISTS agent_skills (skill_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), name TEXT NOT NULL, version TEXT NOT NULL, description TEXT NOT NULL, tool_ids_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('candidate','approved','disabled')), test_status TEXT NOT NULL CHECK(test_status IN ('pending','passed','failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS agent_skills_agent_idx ON agent_skills(agent_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS task_checkpoints (checkpoint_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), run_id TEXT NOT NULL REFERENCES agent_runs(run_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), checkpoint_name TEXT NOT NULL, state_json TEXT NOT NULL, state_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS task_checkpoints_task_idx ON task_checkpoints(task_id, created_at);"
   ].join("\n"));
 
   const now = iso(options.now ? options.now() : new Date(), "now");
   const insertAgent = db.prepare("INSERT OR IGNORE INTO agent_registry(agent_id,display_name,role,status,permissions_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)");
   for (const agent of DEFAULT_AGENT_PROFILES) {
-    insertAgent.run(agent.agentId, agent.displayName, agent.role, "registered", JSON.stringify(agent.permissions), now, now);
+    const permissions = [...new Set([...agent.permissions, "skills.propose", ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage"] : [])])];
+    insertAgent.run(agent.agentId, agent.displayName, agent.role, "registered", JSON.stringify(permissions), now, now);
+  }
+  const builtinTools = [
+    ["finance.public_search", "Public finance search", "Search permitted public finance sources and return source leads.", "finance.research", "finance"],
+    ["finance.source_fetch", "Public source fetch", "Fetch a permitted public financial source for inspection.", "finance.research", "finance"],
+    ["finance.evidence.record", "Evidence recording", "Record a timestamped finance evidence item with provenance.", "evidence.create", "finance"],
+    ["quant.decimal.calculate", "Deterministic calculation", "Run an allowlisted deterministic financial calculation.", "finance.calculate", "finance"],
+    ["quant.scenario.create", "Scenario builder", "Build labelled Bull, Base and Stress scenarios from supplied inputs.", "scenarios.create", "finance"],
+    ["risk.artifact.verify", "Independent artifact verification", "Recalculate or validate a specialist output independently.", "audit.verify", "finance"],
+    ["ux.telemetry.read", "First-party telemetry read", "Read privacy-safe first-party route performance metrics.", "telemetry.read", "website"],
+    ["ux.feedback.aggregate", "Customer feedback aggregation", "Aggregate privacy-safe first-party feedback by route and issue.", "telemetry.read", "website"]
+  ];
+  const insertTool = db.prepare("INSERT OR IGNORE INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
+  for (const [toolId, name, description, permissionKey, domain] of builtinTools) {
+    insertTool.run(toolId, name, description, JSON.stringify({ type: "object", additionalProperties: true }), permissionKey, domain, "1.0.0", 1, now, now);
+  }
+  const builtinBindings = {
+    "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
+    "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create"],
+    "risk-auditor": ["risk.artifact.verify"],
+    "ux-intelligence": ["ux.telemetry.read", "ux.feedback.aggregate"]
+  };
+  const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
+  for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
+    for (const toolId of toolIds) insertBinding.run(agentId, toolId, now);
   }
 
   function transaction(fn) {
@@ -128,6 +159,101 @@ export function createAgentOS(options = {}) {
   function listAgents() {
     return db.prepare("SELECT * FROM agent_registry ORDER BY CASE agent_id WHEN 'commander' THEN 0 ELSE 1 END, agent_id").all().map(parseAgent);
   }
+  function setAgentStatus(input = {}) {
+    const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
+    hasPermission(actorId, "tools.manage");
+    const targetId = clean(input.agentId, 80, "agent_id");
+    const status = input.status;
+    if (!["registered", "active", "paused"].includes(status)) throw fail("invalid_agent_status", "Agent status must be registered, active or paused.");
+    agentRow(targetId);
+    if (targetId === "commander" && status === "paused") throw fail("commander_cannot_pause_itself", "The Commander cannot pause itself through the Agent OS.");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_registry SET status=?,updated_at=? WHERE agent_id=?").run(status, now, targetId);
+    writeTrace({ agentId: actorId, eventType: "agent.status_changed", summary: "Commander changed a registered agent's operating status.", details: { targetAgentId: targetId, status }, createdAt: now });
+    return parseAgent(agentRow(targetId));
+  }
+  function listTools(agentId) {
+    if (agentId) {
+      agentRow(agentId);
+      return db.prepare("SELECT t.*,b.enabled AS binding_enabled FROM agent_tools t JOIN agent_tool_bindings b ON b.tool_id=t.tool_id WHERE b.agent_id=? ORDER BY t.tool_id")
+        .all(agentId).map(row => ({ toolId: row.tool_id, name: row.name, description: row.description, inputSchema: json(row.input_schema_json), permissionKey: row.permission_key, domain: row.domain, version: row.version, enabled: Boolean(row.enabled && row.binding_enabled) }));
+    }
+    return db.prepare("SELECT * FROM agent_tools ORDER BY tool_id").all().map(row => ({ toolId: row.tool_id, name: row.name, description: row.description, inputSchema: json(row.input_schema_json), permissionKey: row.permission_key, domain: row.domain, version: row.version, enabled: Boolean(row.enabled) }));
+  }
+  function registerTool(input = {}) {
+    hasPermission(input.createdByAgentId ?? "commander", "tools.manage");
+    const toolId = clean(input.toolId, 100, "tool_id");
+    const name = clean(input.name, 120, "tool_name");
+    const description = clean(input.description, 600, "tool_description");
+    const permissionKey = clean(input.permissionKey, 80, "permission_key");
+    const domain = input.domain;
+    if (!["finance", "website"].includes(domain)) throw fail("tool_domain_not_allowed", "Tools must belong to the finance or first-party website domain.");
+    const inputSchemaJson = objectJson(input.inputSchema ?? { type: "object", additionalProperties: false }, "tool_input_schema", 12_000);
+    const version = clean(input.version ?? "1.0.0", 32, "tool_version");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,?,?)")
+      .run(toolId, name, description, inputSchemaJson, permissionKey, domain, version, now, now);
+    writeTrace({ agentId: input.createdByAgentId ?? "commander", eventType: "tool.registered", summary: "Registered a disabled candidate tool definition.", details: { toolId, domain, permissionKey, version }, createdAt: now });
+    return listTools().find(item => item.toolId === toolId);
+  }
+  function bindTool(input = {}) {
+    const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
+    hasPermission(actorId, "tools.manage");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const agent = agentRow(agentId);
+    const toolId = clean(input.toolId, 100, "tool_id");
+    const tool = db.prepare("SELECT * FROM agent_tools WHERE tool_id=?").get(toolId);
+    if (!tool) throw fail("tool_not_found", "Tool was not found.", 404);
+    const permissions = json(agent.permissions_json) ?? [];
+    if (!permissions.includes(tool.permission_key)) throw fail("agent_missing_tool_permission", "Agent lacks the permission required by this tool; permission escalation is not automatic.", 403);
+    const enabled = input.enabled === true;
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("INSERT INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,?,?,?) ON CONFLICT(agent_id,tool_id) DO UPDATE SET enabled=excluded.enabled,bound_by_agent_id=excluded.bound_by_agent_id")
+      .run(agentId, toolId, enabled ? 1 : 0, actorId, now);
+    writeTrace({ agentId: actorId, eventType: "tool.binding_changed", summary: "Commander changed a specialist tool binding.", details: { agentId, toolId, enabled }, createdAt: now });
+    return listTools(agentId).find(item => item.toolId === toolId) ?? { agentId, toolId, enabled };
+  }
+  function proposeSkill(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "skills.propose");
+    const name = clean(input.name, 120, "skill_name");
+    const version = clean(input.version ?? "0.1.0", 32, "skill_version");
+    const description = clean(input.description, 1000, "skill_description");
+    const toolIds = Array.isArray(input.toolIds) ? [...new Set(input.toolIds.slice(0, 20).map(value => clean(value, 100, "tool_id")))] : [];
+    if (!toolIds.length) throw fail("skill_requires_tools", "A proposed skill must list at least one existing tool binding.");
+    for (const toolId of toolIds) {
+      const bound = db.prepare("SELECT 1 AS found FROM agent_tool_bindings b JOIN agent_tools t ON t.tool_id=b.tool_id WHERE b.agent_id=? AND b.tool_id=? AND b.enabled=1 AND t.enabled=1").get(agentId, toolId);
+      if (!bound) throw fail("skill_tool_not_bound", "A proposed skill can use only tools already enabled for that agent.");
+    }
+    const skillId = id("skill");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO agent_skills(skill_id,agent_id,name,version,description,tool_ids_json,status,test_status,created_at,updated_at) VALUES(?,?,?,?,?,?,'candidate','pending',?,?)")
+      .run(skillId, agentId, name, version, description, JSON.stringify(toolIds), now, now);
+    writeTrace({ agentId, eventType: "skill.proposed", summary: "Agent proposed a candidate skill using only its current tool bindings.", details: { skillId, name, version, toolIds }, createdAt: now });
+    return listSkills(agentId).find(item => item.skillId === skillId);
+  }
+  function listSkills(agentId) {
+    if (agentId) agentRow(agentId);
+    const rows = agentId
+      ? db.prepare("SELECT * FROM agent_skills WHERE agent_id=? ORDER BY created_at DESC").all(agentId)
+      : db.prepare("SELECT * FROM agent_skills ORDER BY created_at DESC").all();
+    return rows.map(row => ({ skillId: row.skill_id, agentId: row.agent_id, name: row.name, version: row.version, description: row.description, toolIds: json(row.tool_ids_json) ?? [], status: row.status, testStatus: row.test_status, createdAt: row.created_at, updatedAt: row.updated_at }));
+  }
+  function reviewSkill(input = {}) {
+    const reviewerId = clean(input.reviewedByAgentId ?? "commander", 80, "reviewed_by_agent_id");
+    hasPermission(reviewerId, "skills.approve");
+    const skillId = clean(input.skillId, 100, "skill_id");
+    const row = db.prepare("SELECT * FROM agent_skills WHERE skill_id=?").get(skillId);
+    if (!row) throw fail("skill_not_found", "Skill candidate was not found.", 404);
+    if (!["passed", "failed"].includes(input.testStatus)) throw fail("invalid_skill_test_status", "A skill review must report passed or failed deterministic tests.");
+    if (input.status === "approved" && input.testStatus !== "passed") throw fail("skill_tests_required", "A skill cannot be approved until deterministic tests pass.", 409);
+    if (!["candidate", "approved", "disabled"].includes(input.status)) throw fail("invalid_skill_status", "Skill status must be candidate, approved or disabled.");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_skills SET status=?,test_status=?,updated_at=? WHERE skill_id=?").run(input.status, input.testStatus, now, skillId);
+    writeTrace({ agentId: reviewerId, eventType: "skill.reviewed", summary: input.status === "approved" ? "Commander approved a skill after its reported tests passed." : "Commander reviewed a skill candidate.", details: { skillId, status: input.status, testStatus: input.testStatus }, createdAt: now });
+    return listSkills(row.agent_id).find(item => item.skillId === skillId);
+  }
+
   function createMission(input = {}) {
     const createdByAgentId = input.createdByAgentId ?? "commander";
     hasPermission(createdByAgentId, "missions.create");
@@ -203,7 +329,7 @@ export function createAgentOS(options = {}) {
       db.prepare("INSERT INTO agent_runs(run_id,task_id,agent_id,status,started_at) VALUES(?,?,?,?,?)")
         .run(runId, row.task_id, agentId, "running", now);
       writeTrace({ missionId: row.mission_id, taskId: row.task_id, agentId, eventType: "task.claimed", summary: "Agent claimed its next queued task and opened a run record.", details: { runId, attempt: row.attempts + 1, leaseUntil }, createdAt: now });
-      return { ...parseTask(taskRow(row.task_id)), runId };
+      return { ...parseTask(taskRow(row.task_id)), runId, latestCheckpoint: listCheckpoints({ taskId: row.task_id, limit: 1 })[0] ?? null };
     });
   }
   function completeTask(input = {}) {
@@ -441,6 +567,36 @@ export function createAgentOS(options = {}) {
       return created;
     });
   }
+  function saveCheckpoint(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const runId = clean(input.runId, 100, "run_id");
+    const checkpointName = clean(input.checkpointName, 120, "checkpoint_name");
+    const task = taskRow(taskId);
+    if (task.agent_id !== agentId || task.status !== "running") throw fail("checkpoint_task_not_owned", "Only the assigned agent can checkpoint its running task.", 403);
+    const run = db.prepare("SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=? AND status='running'").get(runId, taskId, agentId);
+    if (!run) throw fail("checkpoint_run_not_active", "Checkpoint must refer to this agent's active run.", 409);
+    const stateJson = objectJson(input.state ?? {}, "checkpoint_state", 64_000);
+    const checkpointId = id("ckpt");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    const stateHash = sha256(stateJson);
+    db.prepare("INSERT INTO task_checkpoints(checkpoint_id,task_id,run_id,agent_id,checkpoint_name,state_json,state_hash,created_at) VALUES(?,?,?,?,?,?,?,?)")
+      .run(checkpointId, taskId, runId, agentId, checkpointName, stateJson, stateHash, now);
+    writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.checkpoint_saved", summary: "Saved a bounded task checkpoint for recovery.", details: { checkpointId, runId, checkpointName, stateHash }, createdAt: now });
+    return { checkpointId, taskId, runId, agentId, checkpointName, state: json(stateJson), stateHash, createdAt: now };
+  }
+  function listCheckpoints(input = {}) {
+    const taskId = input.taskId ? clean(input.taskId, 100, "task_id") : null;
+    const agentId = input.agentId ? clean(input.agentId, 80, "agent_id") : null;
+    const limit = Math.max(1, Math.min(100, Number.isInteger(input.limit) ? input.limit : 50));
+    const rows = taskId
+      ? db.prepare("SELECT * FROM task_checkpoints WHERE task_id=? ORDER BY created_at DESC LIMIT ?").all(taskId, limit)
+      : agentId
+        ? db.prepare("SELECT * FROM task_checkpoints WHERE agent_id=? ORDER BY created_at DESC LIMIT ?").all(agentId, limit)
+        : db.prepare("SELECT * FROM task_checkpoints ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({ checkpointId: row.checkpoint_id, taskId: row.task_id, runId: row.run_id, agentId: row.agent_id, checkpointName: row.checkpoint_name, state: json(row.state_json) ?? {}, stateHash: row.state_hash, createdAt: row.created_at }));
+  }
   function listRuns(input = {}) {
     const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
     const rows = input.taskId
@@ -476,8 +632,8 @@ export function createAgentOS(options = {}) {
     const journalMode = db.prepare("PRAGMA journal_mode").get().journal_mode;
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
-      agents: listAgents(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+      agents: listAgents(), tools: listTools(), metrics: {
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
@@ -486,8 +642,8 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, createMission, getMission, listMissions, enqueueTask, claimNextTask,
-    completeTask, failTask, verifyTask, hasCriticalVeto, listRuns, recordEvidence, listEvidence,
+    dbPath, db, listAgents, setAgentStatus, listTools, registerTool, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    completeTask, failTask, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, listTrace, listArtifacts, getSnapshot,
     close() { db.close(); },
