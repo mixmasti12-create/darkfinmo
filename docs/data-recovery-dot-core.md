@@ -69,19 +69,20 @@ Replayed trade IDs are idempotently deduplicated. Provider timestamps are never 
 ## Operating agents
 
 These are deterministic, bounded software agents—not independent LLMs or background workers:
-1. Source Scout — displays the configured public source and connection state.
-2. Collection Operator — receives only the requested trade channel and two allowed symbols.
-3. Provenance Clerk — fingerprints each accepted event and records timestamp lineage.
-4. Integrity Auditor — rejects stale/future/malformed events and suppresses duplicates.
-5. Research Analyst — aggregates received trades into one-minute OHLCV bars without filling gaps.
-6. Forecast Gatekeeper — exports data for evaluation but does not issue a prediction or bypass the existing forecast/holdout evidence gates.
-7. Rights Steward — keeps the collector personal-use-only and records the source terms.
+1. Source Scout — displays the configured public WebSocket/REST source and connection state.
+2. Collection Operator — receives only the user-requested trade channel and two allowed symbols.
+3. Provenance Clerk — fingerprints accepted events/candles and records provider-to-retrieval timestamp lineage. A local hash is not a provider signature.
+4. Integrity Auditor — rejects malformed/future/stale trade events, validates OHLC ranges/chronology and suppresses duplicate identities.
+5. History Retriever — fetches user-requested public OHLC candles, excludes the current open candle, keeps historical OHLC records separate from live ticks and records any local candle revisions.
+6. Research Analyst — aggregates live trades into one-minute OHLCV bars and inspects historical candles without filling gaps.
+7. Forecast Gatekeeper — exports data for evaluation but does not issue a prediction or bypass the existing forecast/holdout evidence gates.
+8. Rights Steward — keeps the collector personal-use-only and records the source terms.
 
 The stream only runs after an explicit user click and stops when the user pauses it or leaves the page. No server worker, broker, order API or trading action is involved.
 
 ## Forecast handoff
 
-The CSV contains one-minute bars reconstructed from actual received trades. It is not a full historical backfill. Missing trading minutes are not invented. The exported file can be imported in Forecast Intelligence and then evaluated with that system's existing chronological, non-overlapping validation, baseline comparisons, final holdout and class-count constraints. The Dot Ledger itself never says that a forecast is accurate or profitable.
+The live-trade CSV contains one-minute bars reconstructed from actual received trades. It is not a full historical backfill. A separate historical CSV can be exported from the committed REST OHLC candle ledger for one selected market and interval. Missing candles are not invented. Both exports can be imported in Forecast Intelligence and then evaluated with that system's existing chronological, non-overlapping validation, baseline comparisons, final holdout and class-count constraints. The Dot Ledger itself never says that a forecast is accurate or profitable.
 
 ## Sources that remain gated
 
