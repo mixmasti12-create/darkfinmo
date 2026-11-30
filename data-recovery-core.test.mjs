@@ -7,6 +7,8 @@ import {
   createDotRecord,
   deduplicateDotRecords,
   exportMinuteBarsCsv,
+  exportKrakenHistoricalOhlcCsv,
+  normalizeKrakenOhlcResponse,
   normalizeKrakenTrade,
 } from "./data-recovery-core.mjs";
 
@@ -116,4 +118,87 @@ test("excludes instruments with only one complete minute bar from export", async
   assert.equal(exported.instrumentCount, 1);
   assert.equal(exported.droppedSingleBarInstruments, 1);
   assert.doesNotMatch(exported.csv, /ETH-USD/);
+});
+
+function ohlcPayload() {
+  return {
+    error: [],
+    result: {
+      "BTC/USD": [
+        [Date.parse("2026-11-30T10:00:00.000Z") / 1000, "64000", "64100", "63900", "64050", "64020", "12.5", 120],
+        [Date.parse("2026-11-30T10:01:00.000Z") / 1000, "64050", "64200", "64000", "64150", "64100", "8.25", 95],
+        // This last row is intentionally an unfinished current candle and must be excluded.
+        [Date.parse("2026-11-30T10:02:00.000Z") / 1000, "64150", "65000", "64000", "64900", "64500", "3.5", 22],
+      ],
+      last: Date.parse("2026-11-30T10:02:00.000Z") / 1000,
+    },
+  };
+}
+
+test("imports only committed Kraken REST OHLC bars with provider timestamps and dot fingerprints", async () => {
+  const now = Date.parse("2026-11-30T10:03:00.000Z");
+  const result = await normalizeKrakenOhlcResponse(ohlcPayload(), {
+    symbol: "BTC/USD",
+    intervalMinutes: 1,
+    now,
+    crypto: webcrypto,
+  });
+  assert.equal(result.responseRows, 3);
+  assert.equal(result.committedRows, 2);
+  assert.equal(result.excludedOpenCandleRows, 1);
+  assert.equal(result.latestCommittedTimestamp, "2026-11-30T10:01:00.000Z");
+  assert.equal(result.candles[0].sourceTimestamp, "2026-11-30T10:00:00.000Z");
+  assert.equal(result.candles[0].sourceTimestampOriginal, String(Date.parse("2026-11-30T10:00:00.000Z") / 1000));
+  assert.equal(result.candles[0].retrievedAt, "2026-11-30T10:03:00.000Z");
+  assert.equal(result.candles[0].isCommitted, true);
+  assert.match(result.candles[0].dotId, /^DFM\\.DOT\\.v1\\.[a-f0-9]{32}$/);
+  assert.equal(result.candles[0].close, 64050);
+  assert.equal(result.candles[0].volume, 12.5);
+});
+
+test("exports historical Kraken OHLC in the canonical Forecast Intelligence CSV shape", async () => {
+  const result = await normalizeKrakenOhlcResponse(ohlcPayload(), {
+    symbol: "BTC/USD",
+    intervalMinutes: 1,
+    now: Date.parse("2026-11-30T10:03:00.000Z"),
+    crypto: webcrypto,
+  });
+  const exported = exportKrakenHistoricalOhlcCsv(result.candles);
+  assert.match(exported.csv, /^timestamp,symbol,exchange,open,high,low,close,volume\\n/);
+  assert.match(exported.csv, /2026-11-30T10:00:00\\.000Z,BTC-USD,KRAKEN,64000,64100,63900,64050,12\\.5/);
+  assert.equal(exported.rows, 2);
+  assert.equal(exported.intervalMinutes, 1);
+  assert.equal(exported.lastTimestamp, "2026-11-30T10:01:00.000Z");
+});
+
+test("rejects malformed, duplicate, mixed or inconsistent Kraken OHLC data", async () => {
+  const now = Date.parse("2026-11-30T10:03:00.000Z");
+  await assert.rejects(
+    normalizeKrakenOhlcResponse({ error: ["EGeneral:Invalid arguments"], result: {} }, {
+      symbol: "BTC/USD", intervalMinutes: 1, now, crypto: webcrypto,
+    }),
+    (error) => error.code === "kraken_ohlc_error",
+  );
+  await assert.rejects(
+    normalizeKrakenOhlcResponse(ohlcPayload(), {
+      symbol: "RELIANCE", intervalMinutes: 1, now, crypto: webcrypto,
+    }),
+    (error) => error.code === "unsupported_ohlc_symbol",
+  );
+  const duplicate = ohlcPayload();
+  duplicate.result["BTC/USD"][1][0] = duplicate.result["BTC/USD"][0][0];
+  await assert.rejects(
+    normalizeKrakenOhlcResponse(duplicate, {
+      symbol: "BTC/USD", intervalMinutes: 1, now, crypto: webcrypto,
+    }),
+    (error) => error.code === "invalid_ohlc_chronology",
+  );
+  const inconsistent = ohlcPayload();
+  inconsistent.result["BTC/USD"][0][2] = "63950";
+  await assert.rejects(
+    normalizeKrakenOhlcResponse(inconsistent, {
+      symbol: "BTC/USD", intervalMinutes: 1, now, crypto: webcrypto,
+    }),
+    (error) => error.code === "invalid_ohlc_range",
+  );
 });
