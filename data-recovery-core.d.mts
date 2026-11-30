@@ -26,6 +26,40 @@ export interface DataRecoveryMinuteBar {
   quoteVolume: number; tradeCount: number; firstSourceTimestamp: string; lastSourceTimestamp: string;
 }
 export interface DataRecoveryAgent { id: string; name: string; status: string; detail: string }
+export interface DataRecoveryHistoricalCandle {
+  schemaVersion: number;
+  source: { id: "kraken-spot-public-rest-ohlc"; name: string; url: string; mode: "public_rest"; authentication: "not_required"; usageScope: "personal_research_only" };
+  symbol: "BTC/USD" | "ETH/USD";
+  exchange: "KRAKEN";
+  currency: "USD";
+  eventType: "historical_ohlc_candle";
+  intervalMinutes: number;
+  sourceTimestamp: string;
+  sourceTimestampOriginal: string;
+  sourceTimestampType: "provider_interval_start_epoch_seconds";
+  isCommitted: true;
+  open: number; high: number; low: number; close: number; vwap: number; volume: number; tradeCount: number;
+  retrievedAt: string; receivedAt: string;
+  dotId: string; contentHash: string; identityKey: string;
+  quality: { status: "accepted"; checks: string[] };
+}
+export const KRAKEN_PUBLIC_REST_OHLC_URL: string;
+export const KRAKEN_PUBLIC_REST_OHLC_DOCS: string;
+export const KRAKEN_HISTORICAL_ARCHIVE_DOCS: string;
+export const DATA_RECOVERY_SUPPORTED_INTERVALS: readonly number[];
+export function normalizeKrakenOhlcResponse(payload: unknown, options: {
+  symbol: string; intervalMinutes: number; now?: number; crypto?: Crypto;
+}): Promise<{
+  symbol: string; exchange: "KRAKEN"; intervalMinutes: number; retrievedAt: string;
+  responseRows: number; committedRows: number; excludedOpenCandleRows: 1;
+  latestCommittedTimestamp: string | null;
+  candles: DataRecoveryHistoricalCandle[];
+  sourceCoverage: "latest_720_response_window_only";
+  limitations: string[];
+}>;
+export function exportKrakenHistoricalOhlcCsv(candles: readonly DataRecoveryHistoricalCandle[]): {
+  csv: string; symbol: string; intervalMinutes: number; rows: number; firstTimestamp: string; lastTimestamp: string;
+};
 export const DATA_RECOVERY_SCHEMA_VERSION: number;
 export const KRAKEN_PUBLIC_WS_URL: string;
 export const KRAKEN_PUBLIC_WS_DOCS: string;
