@@ -1,0 +1,200 @@
+import { createServer } from "node:http";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { createAgentOS } from "./core.mjs";
+
+function send(res, status, body) {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+  });
+  res.end(JSON.stringify(body));
+}
+function isLoopbackAddress(value) {
+  return value === "::1" || value === "127.0.0.1" || value === "::ffff:127.0.0.1";
+}
+function isLoopbackHost(value) {
+  try {
+    const hostname = new URL("http://" + String(value ?? "")).hostname.toLowerCase();
+    return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "[::1]" || hostname === "::1";
+  } catch { return false; }
+}
+function safeTokenEqual(provided, expected) {
+  if (typeof provided !== "string" || typeof expected !== "string") return false;
+  const a = Buffer.from(provided, "utf8"), b = Buffer.from(expected, "utf8");
+  return a.length === b.length && a.length >= 32 && timingSafeEqual(a, b);
+}
+async function readBody(req) {
+  const parts = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size > 64_000) {
+      const error = new Error("Request body is too large.");
+      error.statusCode = 413;
+      throw error;
+    }
+    parts.push(part);
+  }
+  if (size === 0) return {};
+  let value;
+  try { value = JSON.parse(Buffer.concat(parts).toString("utf8")); }
+  catch {
+    const error = new Error("Request body must be valid JSON.");
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    const error = new Error("Request body must be a JSON object.");
+    error.statusCode = 400;
+    throw error;
+  }
+  return value;
+}
+function authToken(req, token) {
+  const value = req.headers.authorization ?? "";
+  return typeof value === "string" && value.startsWith("Bearer ") && safeTokenEqual(value.slice(7), token);
+}
+
+export function createLocalAgentOsServer(options = {}) {
+  const host = options.host ?? "127.0.0.1";
+  if (host !== "127.0.0.1" && host !== "::1" && host !== "localhost") throw new Error("The Agent OS companion may bind only to loopback.");
+  const token = options.token ?? process.env.DARKFINMO_AGENT_OS_TOKEN ?? randomBytes(32).toString("hex");
+  if (typeof token !== "string" || token.length < 32) throw new Error("DARKFINMO_AGENT_OS_TOKEN must contain at least 32 characters.");
+  const core = options.core ?? createAgentOS({
+    dbPath: options.dbPath ?? process.env.DARKFINMO_AGENT_OS_DB_PATH ?? resolve(join(homedir(), ".darkfinmo", "agent-os.sqlite")),
+  });
+  const tickMs = options.schedulerIntervalMs ?? 15_000;
+  let scheduler = null;
+  const server = createServer(async (req, res) => {
+    try {
+      if (!isLoopbackAddress(req.socket.remoteAddress) || !isLoopbackHost(req.headers.host)) {
+        send(res, 403, { error: "loopback_only", message: "Agent OS is available only through a local loopback connection." });
+        return;
+      }
+      const origin = req.headers.origin;
+      if (origin) {
+        let originHost = "";
+        try { originHost = new URL(origin).host; } catch { /* reject below */ }
+        if (!isLoopbackHost(originHost)) {
+          send(res, 403, { error: "origin_not_allowed", message: "Cross-origin requests are not enabled for the local companion." });
+          return;
+        }
+      }
+      const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const path = url.pathname;
+      if (req.method === "GET" && path === "/health") {
+        send(res, 200, {
+          service: "darkfinmo-agent-os", status: "ok", mode: "local_only",
+          authentication: "bearer_required_for_operations",
+          scheduler: scheduler ? "running" : "stopped",
+          storage: core.getSnapshot().storage,
+        });
+        return;
+      }
+      if (!authToken(req, token)) {
+        send(res, 401, { error: "unauthorized", message: "A valid local Agent OS bearer token is required." });
+        return;
+      }
+      if (req.method === "GET" && path === "/agents") { send(res, 200, { agents: core.listAgents() }); return; }
+      if (req.method === "GET" && path === "/snapshot") { send(res, 200, core.getSnapshot()); return; }
+      if (req.method === "GET" && path === "/missions") { send(res, 200, { missions: core.listMissions(Number(url.searchParams.get("limit") ?? 50)) }); return; }
+      if (req.method === "POST" && path === "/missions") { send(res, 201, core.createMission(await readBody(req))); return; }
+      const missionTaskMatch = path.match(/^\/missions\/([A-Za-z0-9_-]+)\/tasks$/);
+      if (req.method === "POST" && missionTaskMatch) {
+        const body = await readBody(req);
+        send(res, 201, core.enqueueTask({ ...body, missionId: missionTaskMatch[1] }));
+        return;
+      }
+      if (req.method === "POST" && path === "/tasks/claim") { const body = await readBody(req); send(res, 200, { task: core.claimNextTask(body.agentId) }); return; }
+      const taskActionMatch = path.match(/^\/tasks\/([A-Za-z0-9_-]+)\/(complete|fail|verify)$/);
+      if (req.method === "POST" && taskActionMatch) {
+        const body = await readBody(req);
+        const taskId = taskActionMatch[1], action = taskActionMatch[2];
+        if (action === "complete") { send(res, 200, core.completeTask({ ...body, taskId })); return; }
+        if (action === "fail") { send(res, 200, core.failTask({ ...body, taskId })); return; }
+        send(res, 200, core.verifyTask({ ...body, taskId }));
+        return;
+      }
+      if (req.method === "GET" && path === "/evidence") { send(res, 200, { evidence: core.listEvidence(url.searchParams.get("missionId") ?? null, Number(url.searchParams.get("limit") ?? 100)) }); return; }
+      if (req.method === "POST" && path === "/evidence") { send(res, 201, core.recordEvidence(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/messages") {
+        const agentId = url.searchParams.get("agentId");
+        if (!agentId) { send(res, 400, { error: "agent_id_required", message: "agentId is required." }); return; }
+        send(res, 200, { messages: core.listMessages(agentId, Number(url.searchParams.get("limit") ?? 50)) });
+        return;
+      }
+      if (req.method === "POST" && path === "/messages") { send(res, 201, core.sendMessage(await readBody(req))); return; }
+      if (req.method === "POST" && path === "/messages/status") { send(res, 200, core.updateMessageStatus(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/memory") {
+        const agentId = url.searchParams.get("agentId");
+        if (!agentId) { send(res, 400, { error: "agent_id_required", message: "agentId is required." }); return; }
+        send(res, 200, { items: core.listMemory(agentId, Number(url.searchParams.get("limit") ?? 50)) });
+        return;
+      }
+      if (req.method === "POST" && path === "/memory") { send(res, 201, core.recordMemory(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/schedules") { send(res, 200, { schedules: core.listSchedules() }); return; }
+      if (req.method === "POST" && path === "/schedules") { send(res, 201, core.createSchedule(await readBody(req))); return; }
+      if (req.method === "POST" && path === "/schedules/tick") { send(res, 200, { created: core.runDueSchedules() }); return; }
+      if (req.method === "GET" && path === "/trace") {
+        send(res, 200, { trace: core.listTrace({ missionId: url.searchParams.get("missionId") ?? undefined, limit: Number(url.searchParams.get("limit") ?? 100) }) });
+        return;
+      }
+      if (req.method === "GET" && path === "/artifacts") {
+        const missionId = url.searchParams.get("missionId");
+        if (!missionId) { send(res, 400, { error: "mission_id_required", message: "missionId is required." }); return; }
+        send(res, 200, { artifacts: core.listArtifacts(missionId) });
+        return;
+      }
+      send(res, 404, { error: "not_found", message: "Unknown Agent OS route." });
+    } catch (error) {
+      const statusCode = Number(error?.statusCode) || 500;
+      send(res, statusCode, { error: error?.code ?? "agent_os_error", message: statusCode >= 500 ? "Agent OS request could not be completed." : String(error.message).slice(0, 500) });
+    }
+  });
+  function start(port = Number(process.env.DARKFINMO_AGENT_OS_PORT ?? 4317)) {
+    return new Promise((resolveStart, rejectStart) => {
+      server.once("error", rejectStart);
+      server.listen(port, host, () => {
+        server.removeListener("error", rejectStart);
+        scheduler = setInterval(() => {
+          try { core.runDueSchedules(); }
+          catch (error) { process.stderr.write("Agent OS scheduler tick failed: " + String(error?.message ?? error).slice(0, 300) + "\n"); }
+        }, tickMs);
+        scheduler.unref?.();
+        resolveStart({ host, port: server.address()?.port, token });
+      });
+    });
+  }
+  async function close() {
+    if (scheduler) clearInterval(scheduler);
+    if (server.listening) await new Promise(resolveClose => server.close(resolveClose));
+    if (!options.core) core.close();
+  }
+  return { server, core, token, start, close };
+}
+
+const invokedPath = process.argv[1] ? new URL(import.meta.url).pathname === process.argv[1] : false;
+if (invokedPath) {
+  const companion = createLocalAgentOsServer();
+  const port = Number(process.env.DARKFINMO_AGENT_OS_PORT ?? 4317);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    process.stderr.write("DARKFINMO_AGENT_OS_PORT must be an integer between 1 and 65535.\n");
+    process.exitCode = 1;
+  } else {
+    companion.start(port).then(({ host: bindHost, port: actualPort, token }) => {
+      process.stdout.write("DarkFinMo Agent OS listening on http://" + bindHost + ":" + actualPort + "\n");
+      process.stdout.write("LOCAL BEARER TOKEN (keep private): " + token + "\n");
+      process.stdout.write("SQLite WAL file: " + companion.core.dbPath + "\n");
+      process.stdout.write("No LLM is connected in this phase; the service manages agent identities, missions, tasks, evidence, messages, schedules and trace records.\n");
+    }).catch(error => {
+      process.stderr.write("Could not start local Agent OS: " + String(error?.message ?? error) + "\n");
+      process.exitCode = 1;
+      companion.close();
+    });
+  }
+}
