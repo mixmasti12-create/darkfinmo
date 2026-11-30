@@ -68,6 +68,8 @@ export function createAgentOS(options = {}) {
     "CREATE TABLE IF NOT EXISTS missions (mission_id TEXT PRIMARY KEY, objective TEXT NOT NULL, scope TEXT NOT NULL CHECK(scope = 'finance_only'), status TEXT NOT NULL CHECK(status IN ('queued','running','blocked','completed','cancelled')), priority INTEGER NOT NULL CHECK(priority BETWEEN 1 AND 5), created_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS agent_tasks (task_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), requested_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), task_type TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL CHECK(priority BETWEEN 1 AND 5), input_json TEXT NOT NULL, output_json TEXT, output_hash TEXT, verification_status TEXT NOT NULL DEFAULT 'pending' CHECK(verification_status IN ('pending','passed','failed')), attempts INTEGER NOT NULL DEFAULT 0, lease_until TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT);",
     "CREATE INDEX IF NOT EXISTS agent_tasks_queue_idx ON agent_tasks(agent_id, status, priority DESC, created_at);",
+    "CREATE TABLE IF NOT EXISTS agent_runs (run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), status TEXT NOT NULL CHECK(status IN ('running','completed','failed','recovered')), started_at TEXT NOT NULL, finished_at TEXT, summary TEXT);",
+    "CREATE INDEX IF NOT EXISTS agent_runs_task_idx ON agent_runs(task_id, started_at);"
     "CREATE TABLE IF NOT EXISTS task_artifacts (artifact_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(task_id), artifact_type TEXT NOT NULL, content_json TEXT NOT NULL, content_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS task_messages (message_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), sender_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), recipient_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), message_type TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','read','completed','rejected')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS task_messages_inbox_idx ON task_messages(recipient_agent_id, status, created_at);",
@@ -187,12 +189,21 @@ export function createAgentOS(options = {}) {
     const now = iso(nowDate, "now");
     const leaseUntil = new Date(nowDate.getTime() + (options.leaseMs ?? 120_000)).toISOString();
     return transaction(() => {
+      const expired = db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, now);
+      for (const abandoned of expired) {
+        db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='running'").run(now, abandoned.task_id);
+        db.prepare("UPDATE agent_runs SET status='recovered',finished_at=?,summary='Lease expired; task returned to queue.' WHERE task_id=? AND status='running'").run(now, abandoned.task_id);
+        writeTrace({ missionId: abandoned.mission_id, taskId: abandoned.task_id, agentId, eventType: "task.lease_expired", summary: "Expired task lease was recovered and returned to the queue.", details: {}, createdAt: now });
+      }
       const row = db.prepare("SELECT * FROM agent_tasks WHERE agent_id=? AND status='queued' ORDER BY priority DESC, created_at ASC LIMIT 1").get(agentId);
       if (!row) return null;
       db.prepare("UPDATE agent_tasks SET status='running',attempts=attempts+1,lease_until=?,updated_at=? WHERE task_id=? AND status='queued'")
         .run(leaseUntil, now, row.task_id);
-      writeTrace({ missionId: row.mission_id, taskId: row.task_id, agentId, eventType: "task.claimed", summary: "Agent claimed its next queued task.", details: { attempt: row.attempts + 1, leaseUntil }, createdAt: now });
-      return parseTask(taskRow(row.task_id));
+      const runId = id("run");
+      db.prepare("INSERT INTO agent_runs(run_id,task_id,agent_id,status,started_at) VALUES(?,?,?,?,?)")
+        .run(runId, row.task_id, agentId, "running", now);
+      writeTrace({ missionId: row.mission_id, taskId: row.task_id, agentId, eventType: "task.claimed", summary: "Agent claimed its next queued task and opened a run record.", details: { runId, attempt: row.attempts + 1, leaseUntil }, createdAt: now });
+      return { ...parseTask(taskRow(row.task_id)), runId };
     });
   }
   function completeTask(input = {}) {
@@ -208,6 +219,8 @@ export function createAgentOS(options = {}) {
       if (task.status !== "running") throw fail("task_not_running", "Only a running task can be completed.", 409);
       db.prepare("UPDATE agent_tasks SET status='completed',output_json=?,output_hash=?,lease_until=NULL,updated_at=?,completed_at=? WHERE task_id=?")
         .run(outputJson, outputHash, now, now, taskId);
+      db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task completed with a persisted result artifact.' WHERE run_id=(SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1)")
+        .run(now, taskId);
       db.prepare("INSERT INTO task_artifacts(artifact_id,mission_id,task_id,artifact_type,content_json,content_hash,created_at) VALUES(?,?,?,?,?,?,?)")
         .run(id("art"), task.mission_id, taskId, clean(input.artifactType ?? "agent_result", 64, "artifact_type"), outputJson, outputHash, now);
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.completed", summary: "Agent produced a result artifact.", details: { outputHash }, createdAt: now });
@@ -225,6 +238,8 @@ export function createAgentOS(options = {}) {
       if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can update this task.", 403);
       if (task.status !== "running") throw fail("task_not_running", "Only a running task can be failed.", 409);
       db.prepare("UPDATE agent_tasks SET status='failed',lease_until=NULL,updated_at=? WHERE task_id=?").run(now, taskId);
+      db.prepare("UPDATE agent_runs SET status='failed',finished_at=?,summary=? WHERE run_id=(SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1)")
+        .run(now, reason, taskId);
       writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.failed", summary: reason, details: {}, createdAt: now });
       return parseTask(taskRow(taskId));
     });
@@ -426,6 +441,18 @@ export function createAgentOS(options = {}) {
       return created;
     });
   }
+  function listRuns(input = {}) {
+    const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
+    const rows = input.taskId
+      ? db.prepare("SELECT * FROM agent_runs WHERE task_id=? ORDER BY started_at DESC LIMIT ?").all(input.taskId, limit)
+      : input.agentId
+        ? db.prepare("SELECT * FROM agent_runs WHERE agent_id=? ORDER BY started_at DESC LIMIT ?").all(input.agentId, limit)
+        : db.prepare("SELECT * FROM agent_runs ORDER BY started_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({
+      runId: row.run_id, taskId: row.task_id, agentId: row.agent_id, status: row.status,
+      startedAt: row.started_at, finishedAt: row.finished_at, summary: row.summary,
+    }));
+  }
   function listTrace(input = {}) {
     const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
     const rows = input.missionId
@@ -450,7 +477,7 @@ export function createAgentOS(options = {}) {
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
       agents: listAgents(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
@@ -460,7 +487,7 @@ export function createAgentOS(options = {}) {
   }
   return {
     dbPath, db, listAgents, createMission, getMission, listMissions, enqueueTask, claimNextTask,
-    completeTask, failTask, verifyTask, hasCriticalVeto, recordEvidence, listEvidence,
+    completeTask, failTask, verifyTask, hasCriticalVeto, listRuns, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, listTrace, listArtifacts, getSnapshot,
     close() { db.close(); },
