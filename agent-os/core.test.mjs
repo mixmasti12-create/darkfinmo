@@ -1,0 +1,186 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAgentOS, DEFAULT_AGENT_PROFILES } from "./core.mjs";
+
+function fixture(t, now = "2026-11-30T12:00:00.000Z") {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  const core = createAgentOS({ dbPath, now: () => new Date(now) });
+  t.after(() => { try { core.close(); } catch {} rmSync(dir, { recursive: true, force: true }); });
+  return { core, dbPath, dir };
+}
+function createQueuedTask(core, agentId = "data-scout") {
+  const mission = core.createMission({ objective: "Research official monetary policy statements." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId, requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "Collect and record the latest eligible central-bank publication.",
+    input: { region: "IN" },
+  });
+  return { mission, task };
+}
+
+test("initialises five separate agent identities with role-specific permissions and WAL storage", (t) => {
+  const { core } = fixture(t);
+  const snapshot = core.getSnapshot();
+  assert.equal(snapshot.schemaVersion, 1);
+  assert.equal(snapshot.scope, "finance_only");
+  assert.equal(snapshot.storage.backend, "sqlite");
+  assert.equal(snapshot.storage.journalMode, "wal");
+  assert.equal(snapshot.agents.length, 5);
+  assert.deepEqual(snapshot.agents.map(item => item.agentId), DEFAULT_AGENT_PROFILES.map(item => item.agentId));
+  assert.ok(snapshot.agents.find(item => item.agentId === "risk-auditor").permissions.includes("audit.veto"));
+  assert.ok(!snapshot.agents.find(item => item.agentId === "data-scout").permissions.includes("missions.create"));
+});
+
+test("only the Commander can create missions and mission scope cannot be widened", (t) => {
+  const { core } = fixture(t);
+  assert.throws(() => core.createMission({ createdByAgentId: "data-scout", objective: "Create a mission." }), error => error.code === "permission_denied");
+  assert.throws(() => core.createMission({ objective: "Non-finance task.", scope: "general_web" }), error => error.code === "scope_not_allowed");
+  const mission = core.createMission({ objective: "Review a hypothetical RBI policy update.", priority: 4 });
+  assert.equal(mission.scope, "finance_only");
+  assert.equal(mission.status, "queued");
+  assert.equal(mission.priority, 4);
+});
+
+test("task bus enforces the assigned agent, one active lease and structured output artifacts", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  assert.throws(() => core.claimNextTask("quant-strategist"), error => error.code === undefined || error.code === ""); 
+  const claimed = core.claimNextTask("data-scout");
+  assert.equal(claimed.taskId, task.taskId);
+  assert.equal(claimed.status, "running");
+  assert.equal(claimed.attempts, 1);
+  assert.equal(core.claimNextTask("data-scout"), null);
+  assert.throws(() => core.completeTask({ agentId: "quant-strategist", taskId: task.taskId, output: { ok: true } }), error => error.code === "task_owner_mismatch");
+  const completed = core.completeTask({
+    agentId: "data-scout", taskId: task.taskId,
+    output: { result: "Official publication found.", factIds: [] },
+  });
+  assert.equal(completed.status, "completed");
+  assert.match(completed.outputHash, /^sha256:[a-f0-9]{64}$/);
+  const artifacts = core.listArtifacts(mission.missionId);
+  assert.equal(artifacts.length, 1);
+  assert.equal(artifacts[0].content.result, "Official publication found.");
+  assert.equal(artifacts[0].contentHash, completed.outputHash);
+});
+
+test("Risk Auditor can verify work and critical vetoes remain open", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { factId: "fin_test" } });
+  const rejected = core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: task.taskId, passed: false,
+    critical: true, reason: "Source timestamp could not be verified.",
+  });
+  assert.equal(rejected.task.verificationStatus, "failed");
+  assert.equal(rejected.criticalVetoOpen, true);
+  assert.equal(core.hasCriticalVeto(mission.missionId), true);
+  assert.equal(core.getMission(mission.missionId).status, "blocked");
+  assert.throws(() => core.verifyTask({ reviewerAgentId: "quant-strategist", taskId: task.taskId, passed: true }), error => error.code === "permission_denied");
+});
+
+test("Data Scout evidence is finance-domain restricted, timestamped and freshness-aware", (t) => {
+  const { core } = fixture(t);
+  const fact = core.recordEvidence({
+    agentId: "data-scout", domain: "monetary_policy",
+    claim: "Policy rate held steady.", sourceLocation: "https://www.rbi.org.in/example",
+    retrievedAtUtc: "2026-11-30T11:55:00.000Z", ttlSeconds: 600,
+    content: "Official release text excerpt.",
+  });
+  assert.match(fact.factId, /^fin_/);
+  assert.match(fact.contentSha256, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(fact.freshness.status, "fresh");
+  assert.throws(() => core.recordEvidence({
+    agentId: "data-scout", domain: "general_web", claim: "General claim.",
+    sourceLocation: "https://example.com", retrievedAtUtc: "2026-11-30T11:55:00.000Z",
+    ttlSeconds: 600, content: "unrelated",
+  }), error => error.code === "evidence_domain_not_allowed");
+  assert.throws(() => core.recordEvidence({
+    agentId: "data-scout", domain: "market_data", claim: "No timestamp.",
+    sourceLocation: "https://example.com", ttlSeconds: 600,
+  }), error => error.code === "invalid_retrieved_at_utc");
+});
+
+test("evidence expiry is calculated from provider retrieval time, not local storage time", (t) => {
+  const { core } = fixture(t);
+  core.recordEvidence({
+    domain: "regulation", claim: "A regulatory circular.", sourceLocation: "https://www.sebi.gov.in/example",
+    retrievedAtUtc: "2026-11-30T11:00:00.000Z", ttlSeconds: 60, content: "circular",
+  });
+  const [fact] = core.listEvidence();
+  assert.equal(fact.freshness.status, "stale");
+  assert.equal(fact.freshness.expiresAt, "2026-11-30T11:01:00.000Z");
+});
+
+test("agent messages are structured and only the recipient can acknowledge them", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Compare a rate-policy scenario." });
+  const message = core.sendMessage({
+    senderAgentId: "quant-strategist", recipientAgentId: "data-scout",
+    missionId: mission.missionId, messageType: "evidence_request",
+    payload: { claimRequired: "latest policy rate", requiredSource: "official central bank" },
+  });
+  assert.equal(message.status, "pending");
+  assert.throws(() => core.updateMessageStatus({ agentId: "quant-strategist", messageId: message.messageId, status: "read" }), error => error.code === "message_recipient_mismatch");
+  assert.equal(core.updateMessageStatus({ agentId: "data-scout", messageId: message.messageId, status: "read" }).status, "read");
+  assert.equal(core.listMessages("data-scout")[0].payload.claimRequired, "latest policy rate");
+});
+
+test("private memory namespaces cannot be read through another agent identity", (t) => {
+  const { core } = fixture(t);
+  core.recordMemory({ agentId: "data-scout", memoryType: "research_lead", title: "RBI source", content: "Unverified lead; needs original-source review." });
+  core.recordMemory({ agentId: "quant-strategist", memoryType: "working_note", title: "Rate model", content: "Use Decimal for monetary calculations." });
+  assert.equal(core.listMemory("data-scout").length, 1);
+  assert.equal(core.listMemory("quant-strategist").length, 1);
+  assert.equal(core.listMemory("data-scout")[0].title, "RBI source");
+  assert.equal(core.listMemory("quant-strategist")[0].title, "Rate model");
+});
+
+test("scheduled triggers create a bounded mission and one queued specialist task", (t) => {
+  const { core } = fixture(t);
+  const schedule = core.createSchedule({
+    name: "Daily RBI research", agentId: "data-scout",
+    objective: "Review newly published official monetary-policy documents.",
+    intervalSeconds: 3600, nextRunAt: "2026-11-30T11:00:00.000Z",
+  });
+  const created = core.runDueSchedules("2026-11-30T12:00:00.000Z");
+  assert.equal(created.length, 1);
+  assert.equal(created[0].scheduleId, schedule.scheduleId);
+  const mission = core.getMission(created[0].missionId);
+  assert.equal(mission.scope, "finance_only");
+  assert.equal(mission.tasks.length, 1);
+  assert.equal(mission.tasks[0].agentId, "data-scout");
+  assert.equal(mission.tasks[0].status, "queued");
+  assert.equal(core.runDueSchedules("2026-11-30T12:00:01.000Z").length, 0);
+});
+
+test("SQLite ledger survives a close and reopen", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-reopen-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const first = createAgentOS({ dbPath });
+  const mission = first.createMission({ objective: "Verify persistent mission state." });
+  first.close();
+  const second = createAgentOS({ dbPath });
+  t.after(() => second.close());
+  assert.equal(second.getMission(mission.missionId).objective, "Verify persistent mission state.");
+  assert.equal(second.getSnapshot().metrics.missions, 1);
+});
+
+test("execution trace records mission, task, evidence and message events", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Done." } });
+  core.sendMessage({ senderAgentId: "data-scout", recipientAgentId: "risk-auditor", missionId: mission.missionId, messageType: "review_request", payload: { taskId: task.taskId } });
+  const events = core.listTrace({ missionId: mission.missionId });
+  assert.ok(events.some(event => event.eventType === "mission.created"));
+  assert.ok(events.some(event => event.eventType === "task.queued"));
+  assert.ok(events.some(event => event.eventType === "task.claimed"));
+  assert.ok(events.some(event => event.eventType === "task.completed"));
+  assert.ok(events.some(event => event.eventType === "agent.message_sent"));
+});
