@@ -253,11 +253,11 @@ export async function saveDataRecoveryHistoricalTradePage(
   nextCursor: string,
   pageCursor: string,
 ): Promise<{ saved: number; totalStored: number; nextCursor: string }> {
-  if (!/^\\d{1,32}$/.test(symbol === "BTC/USD" || symbol === "ETH/USD" ? nextCursor : "")) {
   if (!/^\d{1,32}$/.test(symbol === "BTC/USD" || symbol === "ETH/USD" ? nextCursor : "")) {
+    throw new Error("The next historical trade cursor must be a decimal nanosecond string for an enabled market.");
   }
-  if (!/^\\d{1,32}$/.test(pageCursor)) {
   if (!/^\d{1,32}$/.test(pageCursor)) {
+    throw new Error("The historical trade request cursor must be a decimal nanosecond string.");
   }
   const incoming = Array.isArray(records)
     ? records.filter((record) =>
