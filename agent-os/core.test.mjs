@@ -193,6 +193,83 @@ test("SQLite ledger survives a close and reopen", (t) => {
   assert.equal(second.getSnapshot().metrics.missions, 1);
 });
 
+test("tool registry is role-bound and permission checks prevent tool access escalation", (t) => {
+  const { core } = fixture(t);
+  const scoutTools = core.listTools("data-scout");
+  assert.deepEqual(scoutTools.map(tool => tool.toolId).sort(), [
+    "finance.evidence.record", "finance.public_search", "finance.source_fetch",
+  ]);
+  assert.equal(core.listTools("quant-strategist").some(tool => tool.toolId === "finance.public_search"), false);
+  assert.throws(() => core.bindTool({ agentId: "data-scout", toolId: "quant.decimal.calculate", enabled: true }), error => error.code === "agent_missing_tool_permission");
+  const candidate = core.registerTool({
+    toolId: "finance.policy.compare", name: "Policy comparison", description: "Compare verified policy-rate records.",
+    permissionKey: "finance.research", domain: "finance", version: "1.0.0",
+    inputSchema: { type: "object", properties: { factIds: { type: "array", items: { type: "string" } } }, required: ["factIds"], additionalProperties: false },
+  });
+  assert.equal(candidate.enabled, false, "new tool definitions are disabled by default");
+  core.bindTool({ agentId: "data-scout", toolId: candidate.toolId, enabled: true });
+  assert.equal(core.listTools("data-scout").find(tool => tool.toolId === candidate.toolId).enabled, false, "disabled tool cannot run from a binding alone");
+  core.setToolEnabled({ toolId: candidate.toolId, enabled: true });
+  assert.equal(core.listTools("data-scout").find(tool => tool.toolId === candidate.toolId).enabled, true);
+});
+
+test("agents can propose skills but only Commander can approve after deterministic tests pass", (t) => {
+  const { core } = fixture(t);
+  const candidate = core.proposeSkill({
+    agentId: "data-scout", name: "Central-bank policy evidence pack", version: "0.1.0",
+    description: "Collect official central-bank policy releases and return provenance-backed leads.",
+    toolIds: ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
+  });
+  assert.equal(candidate.status, "candidate");
+  assert.equal(candidate.testStatus, "pending");
+  assert.throws(() => core.reviewSkill({ reviewedByAgentId: "data-scout", skillId: candidate.skillId, testStatus: "passed", status: "approved" }), error => error.code === "permission_denied");
+  assert.throws(() => core.reviewSkill({ skillId: candidate.skillId, testStatus: "failed", status: "approved" }), error => error.code === "skill_tests_required");
+  const approved = core.reviewSkill({ skillId: candidate.skillId, testStatus: "passed", status: "approved" });
+  assert.equal(approved.status, "approved");
+  assert.equal(approved.testStatus, "passed");
+  assert.throws(() => core.proposeSkill({
+    agentId: "data-scout", name: "Unapproved arbitrary tool", description: "Must not use an unbound or disabled tool.",
+    toolIds: ["risk.artifact.verify"],
+  }), error => error.code === "skill_tool_not_bound");
+});
+
+test("Commander can pause or activate an agent but specialists cannot change runtime status", (t) => {
+  const { core } = fixture(t);
+  const paused = core.setAgentStatus({ agentId: "data-scout", status: "paused" });
+  assert.equal(paused.status, "paused");
+  assert.throws(() => core.claimNextTask("data-scout"), error => error.code === "agent_paused");
+  assert.throws(() => core.setAgentStatus({ updatedByAgentId: "data-scout", agentId: "quant-strategist", status: "active" }), error => error.code === "agent_paused" || error.code === "permission_denied");
+  const resumed = core.setAgentStatus({ agentId: "data-scout", status: "active" });
+  assert.equal(resumed.status, "active");
+});
+
+test("task checkpoints are bound to the active run and restored after lease recovery", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-checkpoint-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  let clock = new Date("2026-11-30T12:00:00.000Z");
+  const core = createAgentOS({ dbPath, now: () => new Date(clock), leaseMs: 100 });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: "Recover an interrupted research collection." });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect official source and preserve state." });
+  const first = core.claimNextTask("data-scout");
+  const checkpoint = core.saveCheckpoint({
+    agentId: "data-scout", taskId: task.taskId, runId: first.runId,
+    checkpointName: "after-source-discovery",
+    state: { nextCursor: "page-4", sourcesReviewed: 12, pendingSourceIds: ["src-a", "src-b"] },
+  });
+  assert.match(checkpoint.stateHash, /^sha256:[a-f0-9]{64}$/);
+  assert.throws(() => core.saveCheckpoint({
+    agentId: "quant-strategist", taskId: task.taskId, runId: first.runId,
+    checkpointName: "foreign", state: {},
+  }), error => error.code === "task_owner_mismatch" || error.code === "checkpoint_task_not_owned");
+  clock = new Date(clock.getTime() + 500);
+  const resumed = core.claimNextTask("data-scout");
+  assert.notEqual(resumed.runId, first.runId);
+  assert.equal(resumed.latestCheckpoint.checkpointId, checkpoint.checkpointId);
+  assert.equal(resumed.latestCheckpoint.state.nextCursor, "page-4");
+  assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 1);
+});
+
 test("execution trace records mission, task, evidence and message events", (t) => {
   const { core } = fixture(t);
   const { mission, task } = createQueuedTask(core);
