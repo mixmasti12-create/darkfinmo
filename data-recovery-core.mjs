@@ -190,17 +190,25 @@ export async function normalizeKrakenHistoricalTradesResponse(payload, options =
       throw fail("invalid_history_trade_order_type", "Historical trade row " + (index + 1) + " has an unsupported order type.");
     }
     const misc = typeof row[5] === "string" ? row[5].slice(0, 120) : "";
+    const providerTradeId = row.length >= 7 && row[6] !== null && row[6] !== undefined
+      ? String(row[6]).trim()
+      : null;
+    if (providerTradeId !== null && !/^\\d{1,32}$/.test(providerTradeId)) {
+      throw fail("invalid_history_provider_trade_id", "Historical trade row " + (index + 1) + " has an invalid provider trade ID.");
+    }
     const canonicalRow = JSON.stringify([symbol, sourceTimestampNanoseconds, price, quantity, rawSide, rawOrderType, misc]);
     const ordinal = identicalRowOrdinals.get(canonicalRow) ?? 0;
     identicalRowOrdinals.set(canonicalRow, ordinal + 1);
-    const identityKey = "kraken-spot-public-rest-trades:" + canonicalRow + ":" + ordinal;
-    const digest = await sha256Hex(identityKey, options.crypto ?? globalThis.crypto);
+    const identityKey = providerTradeId !== null
+      ? "kraken-spot-public-rest-trades:" + symbol + ":trade-id:" + providerTradeId
+      : "kraken-spot-public-rest-trades:" + canonicalRow + ":" + ordinal;
+    const digest = await sha256Hex(JSON.stringify([identityKey, canonicalRow]), options.crypto ?? globalThis.crypto);
     trades.push(Object.freeze({
       schemaVersion: DATA_RECOVERY_SCHEMA_VERSION,
       source: {
         id: "kraken-spot-public-rest-trades",
         name: "Kraken Spot public REST Trades",
-        url: "https://docs.kraken.com/api/docs/rest-api/get-trades",
+        url: KRAKEN_PUBLIC_REST_TRADES_DOCS,
         mode: "public_rest_history",
         authentication: "not_required",
         usageScope: "personal_research_only",
@@ -212,8 +220,8 @@ export async function normalizeKrakenHistoricalTradesResponse(payload, options =
       exchange: "KRAKEN",
       currency: "USD",
       eventType: "historical_trade",
-      providerTradeId: null,
-      providerTradeIdStatus: "not_provided_by_endpoint",
+      providerTradeId,
+      providerTradeIdStatus: providerTradeId === null ? "not_provided_by_endpoint" : "provided_by_endpoint",
       side: rawSide === "b" ? "buy" : "sell",
       orderType: rawOrderType === "l" ? "limit" : "market",
       price,
@@ -229,7 +237,7 @@ export async function normalizeKrakenHistoricalTradesResponse(payload, options =
       identityKey,
       quality: {
         status: "accepted",
-        checks: ["valid_symbol", "positive_price", "positive_quantity", "provider_trade_timestamp", "chronological_page", "stable_trade_content_identity", "provider_trade_id_not_supplied"],
+        checks: ["valid_symbol", "positive_price", "positive_quantity", "provider_trade_timestamp", "chronological_page", "stable_trade_content_identity", ...(providerTradeId === null ? ["provider_trade_id_not_supplied"] : ["provider_trade_id_preserved"])],
       },
     }));
   }
@@ -242,7 +250,8 @@ export async function normalizeKrakenHistoricalTradesResponse(payload, options =
     receivedRows: rows.length,
     trades,
     cursorAdvanced: BigInt(nextCursor) > BigInt(pageCursor),
-    providerTradeIdAvailable: false,
+    providerTradeIdAvailable: trades.some((trade) => trade.providerTradeId !== null),
+    tradesWithProviderTradeId: trades.filter((trade) => trade.providerTradeId !== null).length,
     sourceCoverage: pageCursor === "0" ? "requested_from_earliest_timestamp" : "resumed_from_saved_cursor",
     limitations: [
       "Each response contains at most 1,000 trades; historical recovery must continue with the returned last cursor.",
