@@ -135,28 +135,38 @@ export async function saveDataRecoveryHistoricalCandles(records: any[]): Promise
     : [];
   if (!incoming.length) return { saved: 0, revised: 0 };
   const database = await openDatabase();
-  const transaction = database.transaction(HISTORY_STORE_NAME, "readwrite");
-  const store = transaction.objectStore(HISTORY_STORE_NAME);
+
+  // Read existing identities in a separate completed transaction before writing.
+  // This avoids awaiting IndexedDB requests while a readwrite transaction is open.
+  const readExisting = database.transaction(HISTORY_STORE_NAME, "readonly");
+  const existingRequest = readExisting.objectStore(HISTORY_STORE_NAME).getAll();
+  const existing = await new Promise<any[]>((resolve, reject) => {
+    existingRequest.onsuccess = () => resolve(Array.isArray(existingRequest.result) ? existingRequest.result : []);
+    existingRequest.onerror = () => reject(existingRequest.error ?? new Error("Existing historical candles could not be checked."));
+  });
+  await transactionDone(readExisting);
+  const byIdentity = new Map(existing.map((record) => [record.identityKey, record]));
+
   let revised = 0;
-  for (const record of incoming) {
-    const prior = await new Promise<any>((resolve, reject) => {
-      const request = store.get(record.identityKey);
-      request.onsuccess = () => resolve(request.result ?? null);
-      request.onerror = () => reject(request.error ?? new Error("An existing historical candle could not be checked."));
-    });
-    const value = prior && prior.contentHash !== record.contentHash
-      ? {
-          ...record,
-          revision: Number(prior.revision || 1) + 1,
-          supersedesContentHash: prior.contentHash,
-          previousRetrievedAt: prior.retrievedAt,
-          quality: { ...record.quality, checks: [...record.quality.checks, "previous_candle_revision_replaced"] },
-        }
-      : { ...record, revision: Number(prior?.revision || 1) };
-    if (prior && prior.contentHash !== record.contentHash) revised += 1;
-    store.put(value);
-  }
-  await transactionDone(transaction);
+  const values = incoming.map((record) => {
+    const prior = byIdentity.get(record.identityKey);
+    if (prior && prior.contentHash !== record.contentHash) {
+      revised += 1;
+      return {
+        ...record,
+        revision: Number(prior.revision || 1) + 1,
+        supersedesContentHash: prior.contentHash,
+        previousRetrievedAt: prior.retrievedAt,
+        quality: { ...record.quality, checks: [...record.quality.checks, "previous_candle_revision_replaced"] },
+      };
+    }
+    return { ...record, revision: Number(prior?.revision || 1) };
+  });
+
+  const write = database.transaction(HISTORY_STORE_NAME, "readwrite");
+  const store = write.objectStore(HISTORY_STORE_NAME);
+  for (const record of values) store.put(record);
+  await transactionDone(write);
 
   const read = database.transaction(HISTORY_STORE_NAME, "readonly");
   const allRequest = read.objectStore(HISTORY_STORE_NAME).getAll();
