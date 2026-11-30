@@ -4,16 +4,25 @@ import {
   createDotRecord,
   deduplicateDotRecords,
   exportMinuteBarsCsv,
+  exportKrakenHistoricalOhlcCsv,
+  normalizeKrakenOhlcResponse,
   KRAKEN_API_GUIDE,
+  KRAKEN_HISTORICAL_ARCHIVE_DOCS,
+  KRAKEN_PUBLIC_REST_OHLC_DOCS,
+  KRAKEN_PUBLIC_REST_OHLC_URL,
   KRAKEN_PUBLIC_WS_DOCS,
   KRAKEN_PUBLIC_WS_URL,
   KRAKEN_TERMS_URL,
   DATA_RECOVERY_LIMITS,
+  DATA_RECOVERY_SUPPORTED_INTERVALS,
   type DataRecoveryDotRecord,
+  type DataRecoveryHistoricalCandle,
 } from "../data-recovery-core.mjs";
 import {
   listDataRecoveryDots,
+  listDataRecoveryHistoricalCandles,
   saveDataRecoveryDots,
+  saveDataRecoveryHistoricalCandles,
 } from "./data-recovery-store";
 import "./data-recovery-console.css";
 
@@ -62,6 +71,12 @@ export function DataRecoveryConsole() {
   const [consentAccepted, setConsentAccepted] = useState(false);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionState>("stopped");
   const [records, setRecords] = useState<DataRecoveryDotRecord[]>([]);
+  const [historicalCandles, setHistoricalCandles] = useState<DataRecoveryHistoricalCandle[]>([]);
+  const [historySymbol, setHistorySymbol] = useState<"BTC/USD" | "ETH/USD">("BTC/USD");
+  const [historyInterval, setHistoryInterval] = useState(60);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyStatus, setHistoryStatus] = useState("No historical Kraken candles have been backfilled in this browser yet.");
+  const [historyError, setHistoryError] = useState("");
   const [rejectedCount, setRejectedCount] = useState(0);
   const [lastMessageAt, setLastMessageAt] = useState<string | null>(null);
   const [storeReady, setStoreReady] = useState(false);
@@ -73,23 +88,28 @@ export function DataRecoveryConsole() {
   const recordsRef = useRef<DataRecoveryDotRecord[]>([]);
   const processingRef = useRef<Promise<void>>(Promise.resolve());
   const mountedRef = useRef(true);
+  const lastRestRequestAtRef = useRef(0);
 
   useEffect(() => {
     mountedRef.current = true;
     let active = true;
-    void listDataRecoveryDots(DATA_RECOVERY_LIMITS.maximumStoredRecords)
-      .then((saved) => {
+    void Promise.all([
+      listDataRecoveryDots(DATA_RECOVERY_LIMITS.maximumStoredRecords),
+      listDataRecoveryHistoricalCandles(DATA_RECOVERY_LIMITS.maximumHistoricalCandles),
+    ])
+      .then(([saved, savedHistory]) => {
         if (!active) return;
         const normalized = deduplicateDotRecords(saved).records as DataRecoveryDotRecord[];
         recordsRef.current = normalized;
         setRecords(normalized);
+        setHistoricalCandles(savedHistory as DataRecoveryHistoricalCandle[]);
         setStoreReady(true);
-        setStoreStatus(normalized.length + " saved observation(s) loaded from this browser.");
+        setStoreStatus(normalized.length + " live observation(s) and " + savedHistory.length + " historical candle(s) loaded from this browser.");
       })
       .catch((error) => {
         if (!active) return;
         setStoreError(error instanceof Error ? error.message : "The browser-local ledger could not be loaded.");
-        setStoreStatus("Local storage is not ready. Live capture remains disabled until the ledger can be opened.");
+        setStoreStatus("Local storage is not ready. Live capture and historical backfill remain disabled until the ledger can be opened.");
       });
     return () => {
       active = false;
@@ -105,7 +125,8 @@ export function DataRecoveryConsole() {
   const agentReport = useMemo(() => assessDataRecoveryAgents(records, {
     connectionStatus,
     rejectedCount,
-  }), [records, connectionStatus, rejectedCount]);
+    historicalCandleCount: historicalCandles.length,
+  }), [records, connectionStatus, rejectedCount, historicalCandles.length]);
 
   const lastPriceBySymbol = useMemo(() => {
     const result: Record<string, DataRecoveryDotRecord> = {};
@@ -120,6 +141,81 @@ export function DataRecoveryConsole() {
 
   const exportResult = useMemo(() => exportMinuteBarsCsv(records), [records]);
   const canExport = exportResult.bars.length >= 2 && exportResult.instrumentCount > 0;
+
+  const selectedHistoryCandles = useMemo(() => historicalCandles.filter((candle) =>
+    candle.symbol === historySymbol && candle.intervalMinutes === historyInterval
+  ), [historicalCandles, historySymbol, historyInterval]);
+  const historyExportResult = useMemo(() =>
+    selectedHistoryCandles.length ? exportKrakenHistoricalOhlcCsv(selectedHistoryCandles) : null,
+    [selectedHistoryCandles]
+  );
+
+  async function fetchHistoricalOhlc() {
+    if (!storeReady || !consentAccepted || historyBusy) return;
+    setHistoryBusy(true);
+    setHistoryError("");
+    setNotice("Preparing a user-triggered public REST OHLC backfill. No API key or private account endpoint is used.");
+    try {
+      const elapsed = Date.now() - lastRestRequestAtRef.current;
+      if (elapsed < 1_100) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1_100 - elapsed));
+      }
+      const pair = historySymbol === "BTC/USD" ? "XBTUSD" : "ETHUSD";
+      const params = new URLSearchParams({
+        pair,
+        assetVersion: "1",
+        interval: String(historyInterval),
+      });
+      const endpoint = KRAKEN_PUBLIC_REST_OHLC_URL + "?" + params.toString();
+      const signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(15_000) : undefined;
+      lastRestRequestAtRef.current = Date.now();
+      const response = await fetch(endpoint, {
+        method: "GET",
+        cache: "no-store",
+        credentials: "omit",
+        headers: { accept: "application/json" },
+        ...(signal ? { signal } : {}),
+      });
+      if (!response.ok) {
+        throw new Error("Kraken public OHLC returned HTTP " + response.status + ". Try again later; no other provider will be contacted automatically.");
+      }
+      const payload = await response.json() as unknown;
+      const normalized = await normalizeKrakenOhlcResponse(payload, {
+        symbol: historySymbol,
+        intervalMinutes: historyInterval,
+      });
+      const saved = await saveDataRecoveryHistoricalCandles(normalized.candles);
+      const refreshed = await listDataRecoveryHistoricalCandles(DATA_RECOVERY_LIMITS.maximumHistoricalCandles);
+      if (!mountedRef.current) return;
+      setHistoricalCandles(refreshed as DataRecoveryHistoricalCandle[]);
+      setHistoryStatus(
+        "Stored " + normalized.committedRows.toLocaleString("en-IN") + " committed " +
+        historyInterval + "-minute candle(s) for " + historySymbol + ". " +
+        normalized.excludedOpenCandleRows + " current open candle was excluded. " +
+        saved.revised.toLocaleString("en-IN") + " existing candle(s) received a corrected source revision."
+      );
+      setNotice("Historical backfill completed. The saved candles remain local to this browser and can be exported for Forecast Intelligence.");
+    } catch (error) {
+      if (mountedRef.current) {
+        setHistoryError(error instanceof Error ? error.message : "Historical OHLC backfill failed.");
+        setHistoryStatus("No new historical records were accepted. Check the provider status and retry manually.");
+      }
+    } finally {
+      if (mountedRef.current) setHistoryBusy(false);
+    }
+  }
+
+  function exportHistoricalForForecast() {
+    if (!historyExportResult || historyExportResult.rows < 2) return;
+    downloadCsv(
+      "darkfinmo-kraken-" + historySymbol.replace("/", "-") + "-" + historyInterval + "m-history.csv",
+      historyExportResult.csv
+    );
+    setNotice(
+      "Exported " + historyExportResult.rows.toLocaleString("en-IN") +
+      " committed historical candles at " + historyInterval + "-minute intervals. The endpoint provides only the latest 720-candle window."
+    );
+  }
 
   function stopStream() {
     const socket = socketRef.current;
@@ -278,12 +374,58 @@ export function DataRecoveryConsole() {
       </header>
 
       <section className="dr-legal-notice" role="note">
-        <strong>Personal research only.</strong> This collector is local to this browser and is not a public data service. Kraken's public feed does not need an API key, but its usage terms still apply. Do not use this path for shared or commercial display, redistribution or third-party access without the provider's written permission. It does not collect NSE/BSE website content or bypass access controls.
+        <strong>Personal research only.</strong> This collector is local to this browser and is not a public data service. Kraken's public WebSocket and OHLC market-data endpoints do not require an API key, but the provider's usage terms still apply. Do not use this path for shared or commercial display, redistribution or third-party access without written permission. It does not collect NSE/BSE website content or bypass access controls. Dot hashes are local fingerprints, not provider signatures or proof of authenticity.
         <div className="dr-source-links">
           <a href={KRAKEN_PUBLIC_WS_DOCS} target="_blank" rel="noopener noreferrer">Kraken trade-feed documentation</a>
+          <a href={KRAKEN_PUBLIC_REST_OHLC_DOCS} target="_blank" rel="noopener noreferrer">Kraken public OHLC documentation</a>
+          <a href={KRAKEN_HISTORICAL_ARCHIVE_DOCS} target="_blank" rel="noopener noreferrer">Kraken historical OHLCVT archives</a>
           <a href={KRAKEN_API_GUIDE} target="_blank" rel="noopener noreferrer">Kraken API use guidance</a>
           <a href={KRAKEN_TERMS_URL} target="_blank" rel="noopener noreferrer">Kraken terms</a>
         </div>
+      </section>
+
+      <section className="card dr-control-card dr-history-card" aria-labelledby="dr-history-title">
+        <div className="cardhead">
+          <div>
+            <h2 id="dr-history-title">Historical OHLC backfill</h2>
+            <p className="tiny muted">One public request per click · no API key · up to 720 recent candles per pair and interval</p>
+          </div>
+          <span className="badge">Public REST · bounded</span>
+        </div>
+        <div className="dr-history-form">
+          <label>
+            Market
+            <select value={historySymbol} onChange={(event) => setHistorySymbol(event.currentTarget.value as "BTC/USD" | "ETH/USD")} disabled={historyBusy}>
+              <option value="BTC/USD">BTC/USD · Kraken</option>
+              <option value="ETH/USD">ETH/USD · Kraken</option>
+            </select>
+          </label>
+          <label>
+            Candle interval
+            <select value={String(historyInterval)} onChange={(event) => setHistoryInterval(Number(event.currentTarget.value))} disabled={historyBusy}>
+              {DATA_RECOVERY_SUPPORTED_INTERVALS.map((value) => (
+                <option key={value} value={String(value)}>
+                  {value < 60 ? value + " minute(s)" : value === 60 ? "1 hour" : value === 240 ? "4 hours" : value === 1440 ? "1 day" : value === 10080 ? "1 week" : value === 21600 ? "15 days" : value + " minutes"}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="dr-actions">
+          <button className="btn primary" type="button" onClick={() => void fetchHistoricalOhlc()} disabled={!storeReady || !consentAccepted || historyBusy}>
+            {historyBusy ? "Retrieving historical candles…" : "Fetch latest committed candles"}
+          </button>
+          <button className="btn" type="button" onClick={exportHistoricalForForecast} disabled={!historyExportResult || historyExportResult.rows < 2}>
+            Export historical OHLC for Forecast Intelligence
+          </button>
+        </div>
+        <p className="dr-status" role="status" aria-live="polite">{historyStatus}</p>
+        {historyError ? <p className="dr-error" role="alert">{historyError}</p> : null}
+        <p className="tiny muted">
+          Stored for this selection: {selectedHistoryCandles.length.toLocaleString("en-IN")} committed candle(s).
+          {historyExportResult ? " Coverage: " + displayDate(historyExportResult.firstTimestamp) + " → " + displayDate(historyExportResult.lastTimestamp) + "." : ""}
+          {" "}Kraken's endpoint cannot retrieve older candles beyond its latest 720 entries. For deeper history, the official OHLCVT archive is linked above; it requires a manual download and extraction.
+        </p>
       </section>
 
       <section className="card dr-control-card" aria-labelledby="dr-control-title">
@@ -302,7 +444,7 @@ export function DataRecoveryConsole() {
           <button className="btn primary" type="button" onClick={startStream} disabled={!storeReady || !consentAccepted || connectionStatus === "connected" || connectionStatus === "connecting"}>Start public capture</button>
           <button className="btn" type="button" onClick={stopStream} disabled={connectionStatus !== "connected" && connectionStatus !== "connecting"}>Pause capture</button>
           <button className="btn" type="button" onClick={exportForForecast} disabled={!canExport}>Export OHLCV for Forecast Intelligence</button>
-          <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-dot-ledger.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", source: "Kraken Spot public trade feed", observations: records })} disabled={!records.length}>Backup Dot Ledger JSON</button>
+          <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-dot-ledger.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", liveSource: "Kraken Spot public trade feed", historicalSource: "Kraken Spot public REST OHLC", observations: records, historicalCandles })} disabled={!records.length && !historicalCandles.length}>Backup Dot Ledger JSON</button>
         </div>
         <p className="dr-status" role="status" aria-live="polite">{notice}</p>
         {connectionError ? <p className="dr-error" role="alert">{connectionError}</p> : null}
@@ -311,7 +453,8 @@ export function DataRecoveryConsole() {
 
       <section className="grid stats dr-stats">
         <article className="card"><span className="dr-metric-label">Saved observations</span><strong>{agentReport.observations.toLocaleString("en-IN")}</strong><small>Browser-local dot ledger</small></article>
-        <article className="card"><span className="dr-metric-label">One-minute bars</span><strong>{agentReport.minuteBars.toLocaleString("en-IN")}</strong><small>No gap filling or interpolation</small></article>
+        <article className="card"><span className="dr-metric-label">One-minute live bars</span><strong>{agentReport.minuteBars.toLocaleString("en-IN")}</strong><small>No gap filling or interpolation</small></article>
+        <article className="card"><span className="dr-metric-label">Historical candles</span><strong>{agentReport.historicalCandleCount.toLocaleString("en-IN")}</strong><small>Separate provider OHLC history</small></article>
         <article className="card"><span className="dr-metric-label">Source freshness</span><strong>{agentReport.freshness.replaceAll("_", " ")}</strong><small>{agentReport.ageMs === null ? "No trade received" : Math.round(agentReport.ageMs / 1000) + " seconds since latest provider event"}</small></article>
         <article className="card"><span className="dr-metric-label">Rejected / duplicate</span><strong>{agentReport.rejected.toLocaleString("en-IN")} / {agentReport.duplicateIds.toLocaleString("en-IN")}</strong><small>Invalid or repeated events are not counted twice</small></article>
       </section>
@@ -348,6 +491,35 @@ export function DataRecoveryConsole() {
             ))}
           </div>
         </div>
+      </section>
+
+      <section className="card dr-ledger-card dr-history-ledger-card">
+        <div className="cardhead">
+          <div><h2>Historical candle ledger</h2><p className="tiny muted">Provider interval-start timestamps and browser receipt times. Each committed candle is stored separately from live trades.</p></div>
+          <span className="badge">{selectedHistoryCandles.length.toLocaleString("en-IN")} selected</span>
+        </div>
+        {selectedHistoryCandles.length ? (
+          <div className="tablewrap">
+            <table className="dr-ledger-table">
+              <thead><tr><th>Dot ID</th><th>Instrument / interval</th><th>Open</th><th>High</th><th>Low</th><th>Close</th><th>Volume</th><th>Provider candle time</th><th>Retrieved</th></tr></thead>
+              <tbody>
+                {[...selectedHistoryCandles].sort((left, right) => right.sourceTimestamp.localeCompare(left.sourceTimestamp)).slice(0, 15).map((candle) => (
+                  <tr key={candle.identityKey}>
+                    <td><code title={candle.contentHash}>{candle.dotId.slice(0, 23)}…</code></td>
+                    <td>{candle.symbol} · {candle.intervalMinutes}m</td>
+                    <td>{formatPrice(candle.open)}</td>
+                    <td>{formatPrice(candle.high)}</td>
+                    <td>{formatPrice(candle.low)}</td>
+                    <td>{formatPrice(candle.close)}</td>
+                    <td>{candle.volume}</td>
+                    <td>{displayDate(candle.sourceTimestamp)}</td>
+                    <td>{displayDate(candle.retrievedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <div className="empty">No historical candles are saved for this selected market and interval.</div>}
       </section>
 
       <section className="card dr-ledger-card">
