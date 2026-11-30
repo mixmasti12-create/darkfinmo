@@ -65,6 +65,29 @@ test("task bus enforces the assigned agent, one active lease and structured outp
   assert.equal(artifacts.length, 1);
   assert.equal(artifacts[0].content.result, "Official publication found.");
   assert.equal(artifacts[0].contentHash, completed.outputHash);
+  assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
+  assert.equal(core.getSnapshot().metrics.runs, 1);
+});
+
+test("expired task leases are recovered into a new independently traced run", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-lease-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  let clock = new Date("2026-11-30T12:00:00.000Z");
+  const core = createAgentOS({ dbPath, now: () => new Date(clock), leaseMs: 100 });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: "Resume an interrupted evidence collection task." });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect official evidence." });
+  const first = core.claimNextTask("data-scout");
+  clock = new Date(clock.getTime() + 500);
+  const second = core.claimNextTask("data-scout");
+  assert.equal(second.taskId, task.taskId);
+  assert.equal(second.attempts, 2);
+  assert.notEqual(second.runId, first.runId);
+  const runs = core.listRuns({ taskId: task.taskId });
+  assert.equal(runs.length, 2);
+  assert.equal(runs[0].status, "running");
+  assert.equal(runs[1].status, "recovered");
+  assert.ok(core.listTrace({ missionId: mission.missionId }).some(item => item.eventType === "task.lease_expired"));
 });
 
 test("Risk Auditor can verify work and critical vetoes remain open", (t) => {
