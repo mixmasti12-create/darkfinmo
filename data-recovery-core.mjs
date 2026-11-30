@@ -303,7 +303,7 @@ export function exportKrakenHistoricalOhlcCsv(candles) {
     row.volume,
   ].map(csvCell).join(","));
   return {
-    csv: header + "\\n" + lines.join("\\n") + "\\n",
+    csv: header + "\n" + lines.join("\n") + "\n",
     symbol,
     intervalMinutes,
     rows: ordered.length,
