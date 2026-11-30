@@ -323,3 +323,26 @@ export async function getDataRecoveryHistoricalTradeCount(): Promise<number> {
   await transactionDone(transaction);
   return count;
 }
+
+export async function clearDataRecoveryHistoricalTradesForSymbol(symbol: string): Promise<number> {
+  if (symbol !== "BTC/USD" && symbol !== "ETH/USD") {
+    throw new Error("Only BTC/USD and ETH/USD historical trade archives can be cleared here.");
+  }
+  const database = await openDatabase();
+  const transaction = database.transaction(HISTORY_TRADE_STORE_NAME, "readwrite");
+  const store = transaction.objectStore(HISTORY_TRADE_STORE_NAME);
+  const request = store.getAll();
+  let deleted = 0;
+  request.onsuccess = () => {
+    for (const record of Array.isArray(request.result) ? request.result : []) {
+      if (record?.symbol === symbol && typeof record.identityKey === "string") {
+        store.delete(record.identityKey);
+        deleted += 1;
+      }
+    }
+  };
+  await transactionDone(transaction);
+  // The historicalTradeCursors object store is intentionally not touched:
+  // after the user exports a backup and clears these rows, the next batch resumes.
+  return deleted;
+}
