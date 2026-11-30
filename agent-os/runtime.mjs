@@ -214,6 +214,18 @@ export function createAgentRuntime(options = {}) {
   }
 
   async function runNext(agentId) {
+    const agent = core.listAgents().find(item => item.agentId === agentId);
+    if (!agent) throw fail("agent_not_found", "Agent identity is not registered.", 404);
+    if (agent.status === "paused") return { status: "blocked", agentId, reasonCode: "agent_paused", reason: "This agent is paused." };
+    if (!core.listTools(agentId).some(tool => tool.enabled)) {
+      return { status: "blocked", agentId, reasonCode: "no_enabled_tools", reason: "No trusted tool is enabled for this agent." };
+    }
+    if (typeof modelCentre.listAssignments === "function") {
+      const assignment = modelCentre.listAssignments().find(item => item.agentId === agentId);
+      if (!assignment?.modelName || !assignment.modelAvailable) {
+        return { status: "blocked", agentId, reasonCode: "model_assignment_required", reason: "Assign an installed local model in the Model Centre before running this agent." };
+      }
+    }
     const claimed = core.claimNextTask(agentId);
     if (!claimed) return { status: "idle", agentId };
     return executeClaimedTask(agentId, claimed);
