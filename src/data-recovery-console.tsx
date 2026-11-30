@@ -529,7 +529,7 @@ export function DataRecoveryConsole() {
       <section className="card dr-control-card dr-trades-history-card" aria-labelledby="dr-trades-history-title">
         <div className="cardhead">
           <div>
-            <h2 id="dr-trades-history-title">Full historical trade recovery</h2>
+            <h2 id="dr-trades-history-title">Historical time-and-sales recovery</h2>
             <p className="tiny muted">Public REST · no API key · up to 1,000 trades per request · three requests per click</p>
           </div>
           <span className="badge">Resumable cursor</span>
@@ -563,7 +563,7 @@ export function DataRecoveryConsole() {
         <p className="tiny muted">
           Stored for {historySymbol}: {selectedHistoricalTrades.length.toLocaleString("en-IN")} trade(s) · {Number(selectedTradeCursor.pagesCompleted || 0).toLocaleString("en-IN")} page(s) completed ·
           {selectedTradeCursor.lastUpdatedAt ? " last updated " + displayDate(selectedTradeCursor.lastUpdatedAt) : " not yet started"}.
-          Each press makes at most three requests with over one second between them. Active markets can require many batches. The API response does not provide a unique trade ID, so the ledger explicitly records that fact and fingerprints the provider fields plus duplicate occurrence order.
+          Each press makes at most three requests with over one second between them. Browser-local retention is capped at 100,000 historical trades; active markets may need many batches and the cap can prevent complete recovery. The API response does not provide a unique trade ID, so the ledger explicitly records that fact and fingerprints the provider fields plus duplicate occurrence order.
         </p>
       </section>
 
