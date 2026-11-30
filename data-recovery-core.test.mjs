@@ -307,3 +307,30 @@ test("rejects invalid Kraken historical timestamps, cursor regressions, and malf
     (error) => error.code === "history_cursor_did_not_advance",
   );
 });
+
+test("orders historical trades by provider nanoseconds when timestamps share one millisecond", async () => {
+  const payload = {
+    error: [],
+    result: {
+      XXBTZUSD: [
+        ["100.00", "1.0", 1688669597.8277369, "b", "m", "", 9001],
+        ["101.00", "1.0", 1688669597.8277370, "s", "m", "", 9002],
+      ],
+      last: "1688669597827737000",
+    },
+  };
+  const normalized = await normalizeKrakenHistoricalTradesResponse(payload, {
+    symbol: "BTC/USD",
+    pageCursor: "0",
+    now: Date.parse("2026-11-30T11:30:00.000Z"),
+    crypto: webcrypto,
+  });
+  assert.equal(normalized.trades[0].sourceTimestamp, normalized.trades[1].sourceTimestamp);
+  const bars = buildMinuteBars([...normalized.trades].reverse());
+  assert.equal(bars.length, 1);
+  assert.equal(bars[0].open, 100);
+  assert.equal(bars[0].close, 101);
+  assert.equal(bars[0].high, 101);
+  assert.equal(bars[0].low, 100);
+  assert.equal(bars[0].tradeCount, 2);
+});
