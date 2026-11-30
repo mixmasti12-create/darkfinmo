@@ -423,13 +423,14 @@ export function assessDataRecoveryAgents(records, options = {}) {
     bySymbol.get(record.symbol).push(record);
   }
   const rejected = Number.isFinite(options.rejectedCount) ? Math.max(0, options.rejectedCount) : 0;
+  const historicalCandleCount = Number.isFinite(options.historicalCandleCount) ? Math.max(0, options.historicalCandleCount) : 0;
   const socket = options.connectionStatus || "stopped";
   const agents = [
     {
       id: "source-scout",
       name: "Source Scout",
       status: socket === "connected" ? "active" : socket === "connecting" ? "working" : "idle",
-      detail: "Kraken public spot trade feed · BTC/USD and ETH/USD · no API key.",
+      detail: "Kraken public WebSocket trades plus user-triggered REST OHLC backfill · BTC/USD and ETH/USD · no API key.",
     },
     {
       id: "collection-operator",
@@ -440,7 +441,7 @@ export function assessDataRecoveryAgents(records, options = {}) {
     {
       id: "provenance-clerk",
       name: "Provenance & Dot Ledger",
-      status: unique.length ? "verified_structure" : "waiting",
+      status: unique.length ? "structure_validated" : "waiting",
       detail: "Each accepted event has a stable dot ID, SHA-256 fingerprint, provider timestamp and local receipt timestamp.",
     },
     {
@@ -450,10 +451,16 @@ export function assessDataRecoveryAgents(records, options = {}) {
       detail: rejected + " rejected event(s), " + deduped.duplicates + " duplicate record(s) ignored.",
     },
     {
+      id: "history-retriever",
+      name: "History Retriever",
+      status: historicalCandleCount > 0 ? "ready_for_review" : "waiting",
+      detail: historicalCandleCount + " committed historical OHLC candle(s) saved separately from live trade events. Public REST provides up to 720 recent candles per pair and interval.",
+    },
+    {
       id: "research-analyst",
       name: "Research Analyst",
-      status: bars.length >= 2 ? "ready_for_review" : "collecting",
-      detail: bars.length + " one-minute bar(s) reconstructed from provider-timestamped trades. No gap filling or price interpolation.",
+      status: bars.length >= 2 || historicalCandleCount >= 2 ? "ready_for_review" : "collecting",
+      detail: bars.length + " live one-minute bar(s) reconstructed from trades and " + historicalCandleCount + " historical OHLC candle(s) available. No gap filling or interpolation.",
     },
     {
       id: "forecast-gatekeeper",
@@ -474,6 +481,7 @@ export function assessDataRecoveryAgents(records, options = {}) {
     duplicateIds: deduped.duplicates,
     rejected,
     minuteBars: bars.length,
+    historicalCandleCount,
     instrumentCount: bySymbol.size,
     latestSourceTimestamp: last?.sourceTimestamp ?? null,
     latestReceivedAt: last?.receivedAt ?? null,
