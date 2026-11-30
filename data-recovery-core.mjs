@@ -486,6 +486,14 @@ export function deduplicateDotRecords(records) {
   return { records: unique, duplicates };
 }
 
+function observationTimeNanoseconds(record) {
+  if (typeof record?.sourceTimestampNanoseconds === "string" && /^\\d{1,32}$/.test(record.sourceTimestampNanoseconds)) {
+    return BigInt(record.sourceTimestampNanoseconds);
+  }
+  const milliseconds = Date.parse(record?.sourceTimestamp);
+  return Number.isFinite(milliseconds) ? BigInt(milliseconds) * 1_000_000n : 0n;
+}
+
 export function buildMinuteBars(records) {
   const valid = (Array.isArray(records) ? records : []).filter((record) =>
     record &&
@@ -494,9 +502,11 @@ export function buildMinuteBars(records) {
     Number.isFinite(record.price) && record.price > 0 &&
     Number.isFinite(record.quantity) && record.quantity > 0
   );
-  const ordered = [...valid].sort((left, right) =>
-    Date.parse(left.sourceTimestamp) - Date.parse(right.sourceTimestamp)
-  );
+  const ordered = [...valid].sort((left, right) => {
+    const leftTime = observationTimeNanoseconds(left);
+    const rightTime = observationTimeNanoseconds(right);
+    return leftTime < rightTime ? -1 : leftTime > rightTime ? 1 : 0;
+  });
   const bars = new Map();
   for (const record of ordered) {
     const sourceMs = Date.parse(record.sourceTimestamp);
