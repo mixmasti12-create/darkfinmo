@@ -250,7 +250,7 @@ test("recovers paginated Kraken historical trades with exact provider time and p
   assert.equal(result.trades[0].side, "buy");
   assert.equal(result.trades[0].orderType, "market");
   assert.equal(result.trades[0].sourceTimestampNanoseconds, "1688669597827736900");
-  assert.equal(result.trades[0].sourceTimestamp, "2023-07-06T11:13:17.827Z");
+  assert.equal(result.trades[0].sourceTimestamp, "2023-07-06T18:53:17.827Z");
   assert.equal(result.trades[0].retrievedAt, "2026-11-30T11:30:00.000Z");
   assert.ok(result.trades[0].dotId.startsWith("DFM.DOT.v1."));
   assert.equal(result.trades[0].quality.checks.includes("provider_trade_id_preserved"), true);
