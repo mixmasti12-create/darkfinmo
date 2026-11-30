@@ -1,9 +1,12 @@
 const DATABASE_NAME = "darkfinmo-data-recovery-dot-ledger";
-const DATABASE_VERSION = 2;
+const DATABASE_VERSION = 3;
 const STORE_NAME = "observations";
 const MAX_RECORDS = 5_000;
 const HISTORY_STORE_NAME = "historicalCandles";
 const MAX_HISTORY_RECORDS = 20_000;
+const HISTORY_TRADE_STORE_NAME = "historicalTrades";
+const TRADE_CURSOR_STORE_NAME = "historicalTradeCursors";
+const MAX_HISTORY_TRADE_RECORDS = 100_000;
 
 let databasePromise: Promise<IDBDatabase> | null = null;
 
@@ -24,6 +27,14 @@ function openDatabase(): Promise<IDBDatabase> {
         const history = database.createObjectStore(HISTORY_STORE_NAME, { keyPath: "identityKey" });
         history.createIndex("sourceTimestamp", "sourceTimestamp", { unique: false });
         history.createIndex("symbolInterval", ["symbol", "intervalMinutes"], { unique: false });
+      }
+      if (!database.objectStoreNames.contains(HISTORY_TRADE_STORE_NAME)) {
+        const trades = database.createObjectStore(HISTORY_TRADE_STORE_NAME, { keyPath: "identityKey" });
+        trades.createIndex("sourceTimestamp", "sourceTimestamp", { unique: false });
+        trades.createIndex("symbol", "symbol", { unique: false });
+      }
+      if (!database.objectStoreNames.contains(TRADE_CURSOR_STORE_NAME)) {
+        database.createObjectStore(TRADE_CURSOR_STORE_NAME, { keyPath: "symbol" });
       }
     };
     request.onsuccess = () => {
@@ -194,6 +205,115 @@ export async function getDataRecoveryHistoricalCandleCount(): Promise<number> {
   const count = await new Promise<number>((resolve, reject) => {
     request.onsuccess = () => resolve(Number(request.result) || 0);
     request.onerror = () => reject(request.error ?? new Error("Historical candle count could not be read."));
+  });
+  await transactionDone(transaction);
+  return count;
+}
+
+export async function listDataRecoveryHistoricalTrades(limit = MAX_HISTORY_TRADE_RECORDS): Promise<any[]> {
+  const database = await openDatabase();
+  const transaction = database.transaction(HISTORY_TRADE_STORE_NAME, "readonly");
+  const request = transaction.objectStore(HISTORY_TRADE_STORE_NAME).getAll();
+  const rows = await new Promise<any[]>((resolve, reject) => {
+    request.onsuccess = () => resolve(Array.isArray(request.result) ? request.result : []);
+    request.onerror = () => reject(request.error ?? new Error("Historical trade rows could not be read."));
+  });
+  await transactionDone(transaction);
+  return rows
+    .sort((left, right) =>
+      String(left.symbol).localeCompare(String(right.symbol)) ||
+      (BigInt(left.sourceTimestampNanoseconds) < BigInt(right.sourceTimestampNanoseconds) ? -1 :
+        BigInt(left.sourceTimestampNanoseconds) > BigInt(right.sourceTimestampNanoseconds) ? 1 : 0)
+    )
+    .slice(-Math.max(1, Math.min(MAX_HISTORY_TRADE_RECORDS, limit)));
+}
+
+export async function getDataRecoveryHistoricalTradeCursor(symbol: string): Promise<any> {
+  const database = await openDatabase();
+  const transaction = database.transaction(TRADE_CURSOR_STORE_NAME, "readonly");
+  const request = transaction.objectStore(TRADE_CURSOR_STORE_NAME).get(symbol);
+  const cursor = await new Promise<any>((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result ?? null);
+    request.onerror = () => reject(request.error ?? new Error("The saved historical trade cursor could not be read."));
+  });
+  await transactionDone(transaction);
+  return cursor ?? {
+    symbol,
+    nextCursor: "0",
+    pagesCompleted: 0,
+    storedTrades: 0,
+    lastUpdatedAt: null,
+    caughtUpAt: null,
+  };
+}
+
+export async function saveDataRecoveryHistoricalTradePage(
+  symbol: string,
+  records: any[],
+  nextCursor: string,
+  pageCursor: string,
+): Promise<{ saved: number; totalStored: number; nextCursor: string }> {
+  if (!/^\\d{1,32}$/.test(symbol === "BTC/USD" || symbol === "ETH/USD" ? nextCursor : "")) {
+    throw new Error("The next historical trade cursor must be a decimal nanosecond string for an enabled market.");
+  }
+  if (!/^\\d{1,32}$/.test(pageCursor)) {
+    throw new Error("The historical trade request cursor must be a decimal nanosecond string.");
+  }
+  const incoming = Array.isArray(records)
+    ? records.filter((record) =>
+      record &&
+      record.symbol === symbol &&
+      typeof record.identityKey === "string" &&
+      typeof record.dotId === "string" &&
+      record.eventType === "historical_trade"
+    )
+    : [];
+  const database = await openDatabase();
+  const read = database.transaction(HISTORY_TRADE_STORE_NAME, "readonly");
+  const allRequest = read.objectStore(HISTORY_TRADE_STORE_NAME).getAll();
+  const existing = await new Promise<any[]>((resolve, reject) => {
+    allRequest.onsuccess = () => resolve(Array.isArray(allRequest.result) ? allRequest.result : []);
+    allRequest.onerror = () => reject(allRequest.error ?? new Error("The historical trade retention check failed."));
+  });
+  await transactionDone(read);
+  const known = new Set(existing.map((record) => record.identityKey));
+  const uniqueIncoming = incoming.filter((record) => !known.has(record.identityKey));
+  const totalStored = existing.length + uniqueIncoming.length;
+  if (totalStored > MAX_HISTORY_TRADE_RECORDS) {
+    throw new Error(
+      "The browser-local historical trade limit of " + MAX_HISTORY_TRADE_RECORDS.toLocaleString("en-IN") +
+      " records would be exceeded. Export a backup and stop recovery; no page or cursor was saved."
+    );
+  }
+
+  const write = database.transaction([HISTORY_TRADE_STORE_NAME, TRADE_CURSOR_STORE_NAME], "readwrite");
+  const tradesStore = write.objectStore(HISTORY_TRADE_STORE_NAME);
+  for (const record of uniqueIncoming) tradesStore.put(record);
+  const cursorStore = write.objectStore(TRADE_CURSOR_STORE_NAME);
+  const oldCursorRequest = cursorStore.get(symbol);
+  oldCursorRequest.onsuccess = () => {
+    const prior = oldCursorRequest.result ?? { pagesCompleted: 0, storedTrades: 0 };
+    const advanced = BigInt(nextCursor) > BigInt(pageCursor);
+    cursorStore.put({
+      symbol,
+      nextCursor: advanced ? nextCursor : pageCursor,
+      pagesCompleted: Number(prior.pagesCompleted || 0) + 1,
+      storedTrades: Number(prior.storedTrades || 0) + uniqueIncoming.length,
+      lastUpdatedAt: new Date().toISOString(),
+      caughtUpAt: records.length === 0 ? new Date().toISOString() : null,
+    });
+  };
+  await transactionDone(write);
+  return { saved: uniqueIncoming.length, totalStored, nextCursor };
+}
+
+export async function getDataRecoveryHistoricalTradeCount(): Promise<number> {
+  const database = await openDatabase();
+  const transaction = database.transaction(HISTORY_TRADE_STORE_NAME, "readonly");
+  const request = transaction.objectStore(HISTORY_TRADE_STORE_NAME).count();
+  const count = await new Promise<number>((resolve, reject) => {
+    request.onsuccess = () => resolve(Number(request.result) || 0);
+    request.onerror = () => reject(request.error ?? new Error("Historical trade count could not be read."));
   });
   await transactionDone(transaction);
   return count;
