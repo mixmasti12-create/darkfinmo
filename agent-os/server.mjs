@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAgentOS } from "./core.mjs";
+import { createModelCentre } from "./model-centre.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -68,6 +69,13 @@ export function createLocalAgentOsServer(options = {}) {
   const core = options.core ?? createAgentOS({
     dbPath: options.dbPath ?? process.env.DARKFINMO_AGENT_OS_DB_PATH ?? resolve(join(homedir(), ".darkfinmo", "agent-os.sqlite")),
   });
+  const modelCentre = options.modelCentre ?? createModelCentre({
+    core,
+    origin: options.ollamaOrigin ?? process.env.DARKFINMO_OLLAMA_ORIGIN,
+    fetcher: options.ollamaFetch,
+    now: options.now,
+    timeoutMs: options.ollamaTimeoutMs,
+  });
   const tickMs = options.schedulerIntervalMs ?? 15_000;
   let scheduler = null;
   const server = createServer(async (req, res) => {
@@ -115,6 +123,17 @@ export function createLocalAgentOsServer(options = {}) {
       }
       if (req.method === "POST" && path === "/skills") { send(res, 201, core.proposeSkill(await readBody(req))); return; }
       if (req.method === "POST" && path === "/skills/review") { send(res, 200, core.reviewSkill(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/models") { send(res, 200, { models: modelCentre.listModels() }); return; }
+      if (req.method === "GET" && path === "/models/status") { send(res, 200, modelCentre.status()); return; }
+      if (req.method === "POST" && path === "/models/inspect") { send(res, 200, await modelCentre.inspect()); return; }
+      if (req.method === "GET" && path === "/models/assignments") { send(res, 200, { assignments: modelCentre.listAssignments() }); return; }
+      if (req.method === "POST" && path === "/models/assign") { send(res, 200, modelCentre.assignModel(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/models/benchmarks") {
+        send(res, 200, { benchmarks: modelCentre.listBenchmarks({ modelName: url.searchParams.get("modelName") ?? undefined, limit: Number(url.searchParams.get("limit") ?? 50) }) });
+        return;
+      }
+      if (req.method === "POST" && path === "/models/benchmark") { send(res, 200, await modelCentre.runBenchmark(await readBody(req))); return; }
+      if (req.method === "POST" && path === "/models/chat") { send(res, 200, await modelCentre.generate(await readBody(req))); return; }
       if (req.method === "GET" && path === "/snapshot") { send(res, 200, core.getSnapshot()); return; }
       if (req.method === "GET" && path === "/missions") { send(res, 200, { missions: core.listMissions(Number(url.searchParams.get("limit") ?? 50)) }); return; }
       if (req.method === "POST" && path === "/missions") { send(res, 201, core.createMission(await readBody(req))); return; }
@@ -203,7 +222,7 @@ export function createLocalAgentOsServer(options = {}) {
     if (server.listening) await new Promise(resolveClose => server.close(resolveClose));
     if (!options.core) core.close();
   }
-  return { server, core, token, start, close };
+  return { server, core, modelCentre, token, start, close };
 }
 
 const invokedPath = process.argv[1] ? new URL(import.meta.url).pathname === process.argv[1] : false;
