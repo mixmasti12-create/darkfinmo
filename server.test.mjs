@@ -651,6 +651,7 @@ test('unknown API routes return 404 with security headers', async () => {
 test('CSP allows only configured HTTPS Neon origins and defaults to same-origin', () => {
   const lockedDown = buildContentSecurityPolicy({});
   assert.match(lockedDown, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434/);
+  assert.match(lockedDown, /wss:\/\/ws\.kraken\.com/, "the documented user-started public research WebSocket must be allowed by CSP");
   assert.doesNotMatch(lockedDown, /neonauth|apirest|attacker/);
 
   const configured = buildContentSecurityPolicy({
