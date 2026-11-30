@@ -1,16 +1,51 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, summarizeEntityLearning,
+  createInitialEntityState, createInitialEntityModelUsage, runAutonomousEntityCycle, setEntityStatus, summarizeEntityLearning,
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal,
-  type EntityObservation, type EntityState,
+  type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
-import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama } from "./local-ollama-runtime";
+import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama, type LocalOllamaUsageSample } from "./local-ollama-runtime";
 import "./autonomous-entity-console.css";
 
 const CYCLE_INTERVAL = 180_000;
 const MODEL_KEY = "darkfinmo-entity-local-model-v1";
 type JsonObject = Record<string, unknown>;
+interface EntityCycleModelUsage {
+  goalCalls: number;
+  hypothesisCalls: number;
+  successfulCalls: number;
+  failedCalls: number;
+  promptTokens: number;
+  generatedTokens: number;
+  inferenceTimeMs: number;
+  usageReports: number;
+  lastCallAt: string | null;
+}
+function mergeModelUsage(previous: EntityModelUsage | undefined, cycle: EntityCycleModelUsage, usedFallback: boolean, modelName: string): EntityModelUsage {
+  const base = previous ?? createInitialEntityModelUsage();
+  return {
+    ...base,
+    goalCalls: base.goalCalls + cycle.goalCalls,
+    hypothesisCalls: base.hypothesisCalls + cycle.hypothesisCalls,
+    successfulCalls: base.successfulCalls + cycle.successfulCalls,
+    failedCalls: base.failedCalls + cycle.failedCalls,
+    promptTokens: base.promptTokens + cycle.promptTokens,
+    generatedTokens: base.generatedTokens + cycle.generatedTokens,
+    inferenceTimeMs: base.inferenceTimeMs + cycle.inferenceTimeMs,
+    usageReports: base.usageReports + cycle.usageReports,
+    modelAssistedCycles: base.modelAssistedCycles + (cycle.successfulCalls > 0 ? 1 : 0),
+    deterministicFallbackCycles: base.deterministicFallbackCycles + (usedFallback ? 1 : 0),
+    lastCallAt: cycle.lastCallAt ?? base.lastCallAt,
+    lastModelName: cycle.lastCallAt ? modelName : base.lastModelName,
+  };
+}
+function formatCount(value: number): string {
+  return new Intl.NumberFormat().format(value);
+}
+function formatInferenceTime(value: number): string {
+  return value >= 1000 ? (value / 1000).toFixed(1) + " s" : Math.round(value) + " ms";
+}
 
 async function getJson(path: string): Promise<JsonObject> {
   const response = await fetch(path, { headers: { Accept: "application/json" }, cache: "no-store" });
@@ -173,16 +208,57 @@ export function AutonomousEntityConsole() {
     runningRef.current = true;
     setCycleBusy(true);
     setStatusMessage("Observing DarkFinMo and deciding what to investigate next…");
+    const cycleUsage: EntityCycleModelUsage = {
+      goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+      promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
+      lastCallAt: null,
+    };
+    const onUsage = (sample: LocalOllamaUsageSample) => {
+      if (sample.promptTokens !== null) cycleUsage.promptTokens += sample.promptTokens;
+      if (sample.generatedTokens !== null) cycleUsage.generatedTokens += sample.generatedTokens;
+      if (sample.inferenceTimeMs !== null) cycleUsage.inferenceTimeMs += sample.inferenceTimeMs;
+      cycleUsage.usageReports += 1;
+    };
+    const proposeGoals = async (context: EntityCycleContext) => {
+      cycleUsage.goalCalls += 1;
+      cycleUsage.lastCallAt = new Date().toISOString();
+      try {
+        const result = await proposeGoalsWithOllama(selectedModel, context, { onUsage });
+        cycleUsage.successfulCalls += 1;
+        return result;
+      } catch (error) {
+        cycleUsage.failedCalls += 1;
+        throw error;
+      }
+    };
+    const proposeHypotheses = async (context: EntityCycleContext) => {
+      cycleUsage.hypothesisCalls += 1;
+      cycleUsage.lastCallAt = new Date().toISOString();
+      try {
+        const result = await proposeEntityHypothesesWithOllama(selectedModel, context, { onUsage });
+        cycleUsage.successfulCalls += 1;
+        return result;
+      } catch (error) {
+        cycleUsage.failedCalls += 1;
+        throw error;
+      }
+    };
     try {
       const result = await runAutonomousEntityCycle(current, {
         observe: observePlatform,
-        proposeGoals: selectedModel ? (context: EntityCycleContext) => proposeGoalsWithOllama(selectedModel, context) : undefined,
-        proposeHypotheses: selectedModel ? (context: EntityCycleContext) => proposeEntityHypothesesWithOllama(selectedModel, context) : undefined,
+        proposeGoals: selectedModel ? proposeGoals : undefined,
+        proposeHypotheses: selectedModel ? proposeHypotheses : undefined,
         execute: (goal) => executeGoal(goal, current),
       });
       const latestIntent = stateRef.current?.status;
+      const modelUsage = mergeModelUsage(
+        current.modelUsage, cycleUsage,
+        result.state.reasoningMode === "deterministic-fallback",
+        selectedModel,
+      );
       const finalState = {
         ...result.state,
+        modelUsage,
         status: latestIntent === "paused" ? "paused" as const : result.state.status,
         selectedModel: selectedModel || null,
       };
@@ -194,7 +270,14 @@ export function AutonomousEntityConsole() {
         : result.outcome === "idle" ? "No useful new task is available; the entity is waiting." : "Entity is paused.");
       if (result.modelProposalError) setModelMessage("Local model reasoning step failed; deterministic fallback remains available: " + result.modelProposalError);
     } catch (error) {
-      const failed: EntityState = { ...current, cycleCount: current.cycleCount + 1, lastCycleAt: new Date().toISOString(), lastDecision: "error", lastError: error instanceof Error ? error.message.slice(0, 220) : "Autonomous cycle failed." };
+      const failed: EntityState = {
+        ...current,
+        modelUsage: mergeModelUsage(current.modelUsage, cycleUsage, true, selectedModel),
+        cycleCount: current.cycleCount + 1,
+        lastCycleAt: new Date().toISOString(),
+        lastDecision: "error",
+        lastError: error instanceof Error ? error.message.slice(0, 220) : "Autonomous cycle failed.",
+      };
       await persist(failed);
       setStatusMessage(failed.lastError ?? "Autonomous cycle failed.");
     } finally {
@@ -240,6 +323,8 @@ export function AutonomousEntityConsole() {
   const recentLearning = [...(state.learningRecords ?? [])].slice(-5).reverse();
   const actionProfiles = summarizeEntityLearning(state.learningRecords ?? []);
   const persistence = inspectEntityPersistence();
+  const modelUsage = state.modelUsage ?? createInitialEntityModelUsage();
+  const totalModelCalls = modelUsage.goalCalls + modelUsage.hypothesisCalls;
 
   return <section className="card entity-console" aria-labelledby="entity-console-title">
     <div className="entity-console-head">
@@ -270,6 +355,22 @@ export function AutonomousEntityConsole() {
         </ol>
         <p className="entity-muted">Preview: <code>https://darkfinmo-preview.onrender.com</code>. Production: <code>https://darkfinmo-production.onrender.com</code>. Only platform observations and recent entity memory are sent to the local model to propose objectives.</p>
       </details>
+    </div>
+    <div className="entity-ai-activity">
+      <div className="entity-hypothesis-head">
+        <h3>AI processing activity</h3>
+        <span className="entity-memory-kind">{totalModelCalls ? modelUsage.lastModelName ?? "Local Ollama" : "No inference recorded"}</span>
+      </div>
+      <div className="entity-ai-activity-grid">
+        <div><span>Local model calls</span><strong>{formatCount(totalModelCalls)}</strong><small>{formatCount(modelUsage.successfulCalls)} successful · {formatCount(modelUsage.failedCalls)} failed</small></div>
+        <div><span>Prompt tokens reported</span><strong>{formatCount(modelUsage.promptTokens)}</strong><small>Ollama usage metadata</small></div>
+        <div><span>Output tokens reported</span><strong>{formatCount(modelUsage.generatedTokens)}</strong><small>Generated response tokens</small></div>
+        <div><span>Reported runtime</span><strong>{formatInferenceTime(modelUsage.inferenceTimeMs)}</strong><small>{formatCount(modelUsage.usageReports)} usage reports</small></div>
+        <div><span>Model-assisted cycles</span><strong>{formatCount(modelUsage.modelAssistedCycles)}</strong><small>At least one successful model call</small></div>
+        <div><span>Fallback cycles</span><strong>{formatCount(modelUsage.deterministicFallbackCycles)}</strong><small>Deterministic policy selected</small></div>
+      </div>
+      <p className="entity-muted">This usage is counted only when local Ollama returns it. It measures model calls and reported processing, not hidden thoughts, intelligence or trading accuracy. It is saved in this browser profile; cloud inference is not included.</p>
+      <small className="entity-ai-last-call">{modelUsage.lastCallAt ? "Last local inference attempt: " + formatDate(modelUsage.lastCallAt) : "No local-model inference attempt recorded yet."}</small>
     </div>
     <div className="entity-actions">
       {state.status === "running" ? <button type="button" className="btn" onClick={() => void pause()}>Pause autonomy</button>
