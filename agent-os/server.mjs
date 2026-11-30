@@ -101,6 +101,20 @@ export function createLocalAgentOsServer(options = {}) {
         return;
       }
       if (req.method === "GET" && path === "/agents") { send(res, 200, { agents: core.listAgents() }); return; }
+      if (req.method === "POST" && path === "/agents/status") { send(res, 200, core.setAgentStatus(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/tools") {
+        send(res, 200, { tools: core.listTools(url.searchParams.get("agentId") ?? undefined) });
+        return;
+      }
+      if (req.method === "POST" && path === "/tools") { send(res, 201, core.registerTool(await readBody(req))); return; }
+      if (req.method === "POST" && path === "/tools/enabled") { send(res, 200, core.setToolEnabled(await readBody(req))); return; }
+      if (req.method === "POST" && path === "/tools/bind") { send(res, 200, core.bindTool(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/skills") {
+        send(res, 200, { skills: core.listSkills(url.searchParams.get("agentId") ?? undefined) });
+        return;
+      }
+      if (req.method === "POST" && path === "/skills") { send(res, 201, core.proposeSkill(await readBody(req))); return; }
+      if (req.method === "POST" && path === "/skills/review") { send(res, 200, core.reviewSkill(await readBody(req))); return; }
       if (req.method === "GET" && path === "/snapshot") { send(res, 200, core.getSnapshot()); return; }
       if (req.method === "GET" && path === "/missions") { send(res, 200, { missions: core.listMissions(Number(url.searchParams.get("limit") ?? 50)) }); return; }
       if (req.method === "POST" && path === "/missions") { send(res, 201, core.createMission(await readBody(req))); return; }
@@ -111,6 +125,20 @@ export function createLocalAgentOsServer(options = {}) {
         return;
       }
       if (req.method === "POST" && path === "/tasks/claim") { const body = await readBody(req); send(res, 200, { task: core.claimNextTask(body.agentId) }); return; }
+      const taskCheckpointMatch = path.match(/^\/tasks\/([A-Za-z0-9_-]+)\/checkpoints$/);
+      if (req.method === "POST" && taskCheckpointMatch) {
+        const body = await readBody(req);
+        send(res, 201, core.saveCheckpoint({ ...body, taskId: taskCheckpointMatch[1] }));
+        return;
+      }
+      if (req.method === "GET" && path === "/checkpoints") {
+        send(res, 200, { checkpoints: core.listCheckpoints({ taskId: url.searchParams.get("taskId") ?? undefined, agentId: url.searchParams.get("agentId") ?? undefined, limit: Number(url.searchParams.get("limit") ?? 50) }) });
+        return;
+      }
+      if (req.method === "GET" && path === "/runs") {
+        send(res, 200, { runs: core.listRuns({ taskId: url.searchParams.get("taskId") ?? undefined, agentId: url.searchParams.get("agentId") ?? undefined, limit: Number(url.searchParams.get("limit") ?? 100) }) });
+        return;
+      }
       const taskActionMatch = path.match(/^\/tasks\/([A-Za-z0-9_-]+)\/(complete|fail|verify)$/);
       if (req.method === "POST" && taskActionMatch) {
         const body = await readBody(req);
