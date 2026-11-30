@@ -174,17 +174,24 @@ export function DataRecoveryConsole() {
 
     socket.onopen = () => {
       if (socketRef.current !== socket) return;
-      setConnectionStatus("connected");
-      setNotice("Connected. Subscribing to provider-timestamped public trade events for BTC/USD and ETH/USD.");
-      socket.send(JSON.stringify({
-        method: "subscribe",
-        params: {
-          channel: "trade",
-          symbol: ["BTC/USD", "ETH/USD"],
-          snapshot: false,
-        },
-        req_id: 1,
-      }));
+      setConnectionStatus("connecting");
+      setNotice("Socket opened. Waiting for Kraken to acknowledge the public trade subscription.");
+      try {
+        socket.send(JSON.stringify({
+          method: "subscribe",
+          params: {
+            channel: "trade",
+            symbol: ["BTC/USD", "ETH/USD"],
+            snapshot: false,
+          },
+          req_id: 1,
+        }));
+      } catch {
+        socketRef.current = null;
+        setConnectionStatus("error");
+        setConnectionError("The public trade subscription could not be sent. No observations were collected.");
+        socket.close(1000, "Subscription send failed");
+      }
     };
 
     socket.onmessage = (event) => {
@@ -203,8 +210,17 @@ export function DataRecoveryConsole() {
       }
       if (payload?.success === false || payload?.error) {
         const message = typeof payload.error === "string" ? payload.error : "The provider declined the subscription.";
+        socketRef.current = null;
         setConnectionError(message.slice(0, 240));
         setConnectionStatus("error");
+        socket.close(1000, "Provider declined public trade subscription");
+        return;
+      }
+      if (payload?.method === "subscribe") {
+        if (payload.success === true && payload.result?.channel === "trade") {
+          setConnectionStatus("connected");
+          setNotice("Kraken acknowledged the trade subscription. Accepted events will be timestamped and saved in this browser.");
+        }
         return;
       }
       if (payload?.channel !== "trade" || !Array.isArray(payload.data)) return;
