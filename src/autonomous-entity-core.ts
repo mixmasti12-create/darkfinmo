@@ -79,6 +79,28 @@ export interface EntityActionLearningProfile {
   meanOperationalYield: number;
   blockedRate: number;
 }
+export interface EntityModelUsage {
+  goalCalls: number;
+  hypothesisCalls: number;
+  successfulCalls: number;
+  failedCalls: number;
+  promptTokens: number;
+  generatedTokens: number;
+  inferenceTimeMs: number;
+  usageReports: number;
+  modelAssistedCycles: number;
+  deterministicFallbackCycles: number;
+  lastCallAt: string | null;
+  lastModelName: string | null;
+}
+export function createInitialEntityModelUsage(): EntityModelUsage {
+  return {
+    goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+    promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
+    modelAssistedCycles: 0, deterministicFallbackCycles: 0,
+    lastCallAt: null, lastModelName: null,
+  };
+}
 export interface EntityState {
   schemaVersion: typeof ENTITY_SCHEMA_VERSION;
   entityId: "darkfinmo-autonomous-entity";
@@ -88,6 +110,7 @@ export interface EntityState {
   memories: EntityMemoryItem[];
   hypotheses?: EntityHypothesis[];
   learningRecords?: EntityLearningRecord[];
+  modelUsage?: EntityModelUsage;
   lastCycleAt: string | null;
   lastResearchAt: string | null;
   lastAuditFingerprint: string | null;
@@ -351,6 +374,7 @@ export function createInitialEntityState(): EntityState {
     memories: [],
     hypotheses: [],
     learningRecords: [],
+    modelUsage: createInitialEntityModelUsage(),
     lastCycleAt: null,
     lastResearchAt: null,
     lastAuditFingerprint: null,
