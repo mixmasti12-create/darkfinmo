@@ -1,4 +1,5 @@
 import os from "node:os";
+import { createHash } from "node:crypto";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 
@@ -291,6 +292,10 @@ export function createModelCentre(options = {}) {
   }
   async function generate(input = {}) {
     const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
+    const agent = core.listAgents().find(item => item.agentId === agentId);
+    if (!agent) throw fail("agent_not_found", "The requested agent does not exist.", 404);
+    if (agent.status === "paused") throw fail("agent_paused", "This agent is paused and cannot request inference.", 409);
+    if (!agent.permissions.includes("tasks.execute")) throw fail("permission_denied", "This agent is not permitted to execute model-backed tasks.", 403);
     const assignment = core.listModelAssignments().find(item => item.agentId === agentId);
     if (!assignment?.modelName || !assignment.modelAvailable) {
       throw fail("model_unavailable", "No installed local model is assigned to this agent. Inspect Ollama and assign an installed model in the Model Centre.", 409);
@@ -308,15 +313,31 @@ export function createModelCentre(options = {}) {
     const encoded = JSON.stringify(format);
     if (Buffer.byteLength(encoded, "utf8") > 16_000 || format.type !== "object") throw fail("invalid_output_schema", "Model output schema must be a JSON object under 16 KiB.");
     return withModelLock(assignment.modelName, async () => {
-      const result = await postChat(assignment.modelName, messages, format, {
-        temperature: input.temperature, numPredict: input.numPredict, timeoutMs: input.timeoutMs,
-      });
-      if (!result.parsed || typeof result.parsed !== "object" || Array.isArray(result.parsed)) {
-        throw fail("invalid_model_json", "Local model did not return a JSON object matching the required output format.", 502);
+      let result;
+      try {
+        result = await postChat(assignment.modelName, messages, format, {
+          temperature: input.temperature, numPredict: input.numPredict, timeoutMs: input.timeoutMs,
+        });
+        if (!result.parsed || typeof result.parsed !== "object" || Array.isArray(result.parsed)) {
+          throw fail("invalid_model_json", "Local model did not return a JSON object matching the required output format.", 502);
+        }
+      } catch (error) {
+        try {
+          core.recordModelInvocation({
+            agentId, modelName: assignment.modelName, status: "failed",
+            usage: {}, error: String(error?.message ?? error).slice(0, 500),
+          });
+        } catch { /* logging failure must not hide the actual inference error */ }
+        throw error;
       }
+      const outputHash = "sha256:" + createHash("sha256").update(JSON.stringify(result.parsed)).digest("hex");
+      const invocation = core.recordModelInvocation({
+        agentId, modelName: assignment.modelName, status: "succeeded",
+        usage: result.usage, outputHash,
+      });
       return {
-        agentId, modelName: assignment.modelName, content: result.content,
-        output: result.parsed, usage: result.usage, provider: "local_ollama",
+        runId: invocation.runId, agentId, modelName: assignment.modelName, content: result.content,
+        output: result.parsed, usage: result.usage, outputHash, provider: "local_ollama",
         cloudFallbackUsed: false, toolsProvidedToModel: false,
       };
     });
@@ -330,6 +351,7 @@ export function createModelCentre(options = {}) {
     listAssignments: () => core.listModelAssignments(),
     assignModel: input => core.assignModel(input),
     listBenchmarks: input => core.listModelBenchmarks(input),
+    listInvocations: input => core.listModelInvocations(input),
     status: () => core.getModelCentreStatus(),
   };
 }
