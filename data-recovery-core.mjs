@@ -487,7 +487,7 @@ export function deduplicateDotRecords(records) {
 }
 
 function observationTimeNanoseconds(record) {
-  if (typeof record?.sourceTimestampNanoseconds === "string" && /^\\d{1,32}$/.test(record.sourceTimestampNanoseconds)) {
+  if (typeof record?.sourceTimestampNanoseconds === "string" && /^\d{1,32}$/.test(record.sourceTimestampNanoseconds)) {
     return BigInt(record.sourceTimestampNanoseconds);
   }
   const milliseconds = Date.parse(record?.sourceTimestamp);
