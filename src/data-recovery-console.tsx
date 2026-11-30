@@ -6,10 +6,13 @@ import {
   exportMinuteBarsCsv,
   exportKrakenHistoricalOhlcCsv,
   normalizeKrakenOhlcResponse,
+  normalizeKrakenHistoricalTradesResponse,
   KRAKEN_API_GUIDE,
   KRAKEN_HISTORICAL_ARCHIVE_DOCS,
   KRAKEN_PUBLIC_REST_OHLC_DOCS,
   KRAKEN_PUBLIC_REST_OHLC_URL,
+  KRAKEN_PUBLIC_REST_TRADES_DOCS,
+  KRAKEN_PUBLIC_REST_TRADES_URL,
   KRAKEN_PUBLIC_WS_DOCS,
   KRAKEN_PUBLIC_WS_URL,
   KRAKEN_TERMS_URL,
@@ -17,12 +20,16 @@ import {
   DATA_RECOVERY_SUPPORTED_INTERVALS,
   type DataRecoveryDotRecord,
   type DataRecoveryHistoricalCandle,
+  type DataRecoveryHistoricalTrade,
 } from "../data-recovery-core.mjs";
 import {
   listDataRecoveryDots,
   listDataRecoveryHistoricalCandles,
+  listDataRecoveryHistoricalTrades,
+  getDataRecoveryHistoricalTradeCursor,
   saveDataRecoveryDots,
   saveDataRecoveryHistoricalCandles,
+  saveDataRecoveryHistoricalTradePage,
 } from "./data-recovery-store";
 import "./data-recovery-console.css";
 
@@ -72,6 +79,11 @@ export function DataRecoveryConsole() {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionState>("stopped");
   const [records, setRecords] = useState<DataRecoveryDotRecord[]>([]);
   const [historicalCandles, setHistoricalCandles] = useState<DataRecoveryHistoricalCandle[]>([]);
+  const [historicalTrades, setHistoricalTrades] = useState<DataRecoveryHistoricalTrade[]>([]);
+  const [tradeCursors, setTradeCursors] = useState<Record<string, any>>({});
+  const [tradeHistoryBusy, setTradeHistoryBusy] = useState(false);
+  const [tradeHistoryStatus, setTradeHistoryStatus] = useState("No historical trades recovered yet. Begin from the earliest available timestamp.");
+  const [tradeHistoryError, setTradeHistoryError] = useState("");
   const [historySymbol, setHistorySymbol] = useState<"BTC/USD" | "ETH/USD">("BTC/USD");
   const [historyInterval, setHistoryInterval] = useState(60);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -96,15 +108,20 @@ export function DataRecoveryConsole() {
     void Promise.all([
       listDataRecoveryDots(DATA_RECOVERY_LIMITS.maximumStoredRecords),
       listDataRecoveryHistoricalCandles(DATA_RECOVERY_LIMITS.maximumHistoricalCandles),
+      listDataRecoveryHistoricalTrades(DATA_RECOVERY_LIMITS.maximumHistoricalTrades),
+      getDataRecoveryHistoricalTradeCursor("BTC/USD"),
+      getDataRecoveryHistoricalTradeCursor("ETH/USD"),
     ])
-      .then(([saved, savedHistory]) => {
+      .then(([saved, savedHistory, savedTrades, btcCursor, ethCursor]) => {
         if (!active) return;
         const normalized = deduplicateDotRecords(saved).records as DataRecoveryDotRecord[];
         recordsRef.current = normalized;
         setRecords(normalized);
         setHistoricalCandles(savedHistory as DataRecoveryHistoricalCandle[]);
+        setHistoricalTrades(savedTrades as DataRecoveryHistoricalTrade[]);
+        setTradeCursors({ "BTC/USD": btcCursor, "ETH/USD": ethCursor });
         setStoreReady(true);
-        setStoreStatus(normalized.length + " live observation(s) and " + savedHistory.length + " historical candle(s) loaded from this browser.");
+        setStoreStatus(normalized.length + " live observation(s), " + savedHistory.length + " OHLC candle(s), and " + savedTrades.length + " historical trade(s) loaded from this browser.");
       })
       .catch((error) => {
         if (!active) return;
@@ -126,7 +143,8 @@ export function DataRecoveryConsole() {
     connectionStatus,
     rejectedCount,
     historicalCandleCount: historicalCandles.length,
-  }), [records, connectionStatus, rejectedCount, historicalCandles.length]);
+    historicalTradeCount: historicalTrades.length,
+  }), [records, connectionStatus, rejectedCount, historicalCandles.length, historicalTrades.length]);
 
   const lastPriceBySymbol = useMemo(() => {
     const result: Record<string, DataRecoveryDotRecord> = {};
@@ -145,6 +163,21 @@ export function DataRecoveryConsole() {
   const selectedHistoryCandles = useMemo(() => historicalCandles.filter((candle) =>
     candle.symbol === historySymbol && candle.intervalMinutes === historyInterval
   ), [historicalCandles, historySymbol, historyInterval]);
+  const selectedHistoricalTrades = useMemo(() => historicalTrades.filter((trade) =>
+    trade.symbol === historySymbol
+  ), [historicalTrades, historySymbol]);
+  const selectedTradeCursor = tradeCursors[historySymbol] ?? {
+    symbol: historySymbol,
+    nextCursor: "0",
+    pagesCompleted: 0,
+    storedTrades: 0,
+    lastUpdatedAt: null,
+    caughtUpAt: null,
+  };
+  const historicalTradeExport = useMemo(() =>
+    selectedHistoricalTrades.length ? exportMinuteBarsCsv(selectedHistoricalTrades) : null,
+    [selectedHistoricalTrades]
+  );
   const historyExportResult = useMemo(() =>
     selectedHistoryCandles.length ? exportKrakenHistoricalOhlcCsv(selectedHistoryCandles) : null,
     [selectedHistoryCandles]
@@ -213,6 +246,115 @@ export function DataRecoveryConsole() {
     setNotice(
       "Exported " + historyExportResult.rows.toLocaleString("en-IN") +
       " committed historical candles at the selected interval. The endpoint provides at most 720 response rows; the open candle is excluded."
+    );
+  }
+
+  async function recoverHistoricalTradePages() {
+    if (!storeReady || !consentAccepted || tradeHistoryBusy) return;
+    setTradeHistoryBusy(true);
+    setTradeHistoryError("");
+    let cursor = String(selectedTradeCursor.nextCursor || "0");
+    let pagesWithTrades = 0;
+    let savedTrades = 0;
+    let requestsMade = 0;
+    let reachedCurrentEdge = false;
+    try {
+      for (let page = 0; page < DATA_RECOVERY_LIMITS.maximumTradePagesPerSession; page += 1) {
+        const elapsed = Date.now() - lastRestRequestAtRef.current;
+        if (elapsed < 1_100) {
+          await new Promise<void>((resolve) => { window.setTimeout(resolve, 1_100 - elapsed); });
+        }
+        const requestedCursor = cursor;
+        const pair = historySymbol === "BTC/USD" ? "XBTUSD" : "ETHUSD";
+        const params = new URLSearchParams({
+          pair,
+          count: "1000",
+          since: requestedCursor,
+        });
+        lastRestRequestAtRef.current = Date.now();
+        requestsMade += 1;
+        setTradeHistoryStatus(
+          "Requesting historical page " + (page + 1) + " of " +
+          DATA_RECOVERY_LIMITS.maximumTradePagesPerSession + " for " + historySymbol +
+          ". Saved cursor: " + requestedCursor + "."
+        );
+        const endpoint = KRAKEN_PUBLIC_REST_TRADES_URL + "?" + params.toString();
+        const signal = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(15_000) : undefined;
+        const response = await fetch(endpoint, {
+          method: "GET",
+          cache: "no-store",
+          credentials: "omit",
+          headers: { accept: "application/json" },
+          ...(signal ? { signal } : {}),
+        });
+        if (!response.ok) {
+          throw new Error("Kraken public Trades returned HTTP " + response.status + ". The saved cursor was not advanced.");
+        }
+        const payload = await response.json() as unknown;
+        const normalized = await normalizeKrakenHistoricalTradesResponse(payload, {
+          symbol: historySymbol,
+          pageCursor: requestedCursor,
+        });
+        const saved = await saveDataRecoveryHistoricalTradePage(
+          historySymbol,
+          normalized.trades,
+          normalized.nextCursor,
+          requestedCursor
+        );
+        cursor = saved.nextCursor;
+        savedTrades += saved.saved;
+        if (normalized.receivedRows > 0) pagesWithTrades += 1;
+        const [allTrades, newCursor] = await Promise.all([
+          listDataRecoveryHistoricalTrades(DATA_RECOVERY_LIMITS.maximumHistoricalTrades),
+          getDataRecoveryHistoricalTradeCursor(historySymbol),
+        ]);
+        if (!mountedRef.current) return;
+        setHistoricalTrades(allTrades as DataRecoveryHistoricalTrade[]);
+        setTradeCursors((prior) => ({ ...prior, [historySymbol]: newCursor }));
+        if (normalized.receivedRows === 0) {
+          reachedCurrentEdge = true;
+          break;
+        }
+        if (!normalized.cursorAdvanced) {
+          throw new Error("The provider did not advance the historical cursor. Recovery stopped to avoid duplicates.");
+        }
+      }
+      if (!mountedRef.current) return;
+      if (reachedCurrentEdge) {
+        setTradeHistoryStatus(
+          "Caught up to the current Kraken history boundary. " + savedTrades.toLocaleString("en-IN") +
+          " new historical trade(s) saved in " + requestsMade + " request(s). Resume later to check for newer trades."
+        );
+      } else {
+        setTradeHistoryStatus(
+          savedTrades.toLocaleString("en-IN") + " new historical trade(s) saved across " +
+          pagesWithTrades + " non-empty page(s). Cursor saved. Click Resume to continue from the next page."
+        );
+      }
+      setNotice(
+        "Historical recovery saved " + savedTrades.toLocaleString("en-IN") +
+        " new Kraken trade(s). Data remains in this browser; the next batch starts from the saved cursor."
+      );
+    } catch (error) {
+      if (mountedRef.current) {
+        setTradeHistoryError(error instanceof Error ? error.message : "Historical Trades recovery failed.");
+        setTradeHistoryStatus("Recovery stopped. The last successfully committed page and cursor remain saved locally.");
+      }
+    } finally {
+      if (mountedRef.current) setTradeHistoryBusy(false);
+    }
+  }
+
+  function exportHistoricalTradesForForecast() {
+    if (!historicalTradeExport || historicalTradeExport.bars.length < 2) return;
+    downloadCsv(
+      "darkfinmo-kraken-" + historySymbol.replace("/", "-") + "-historical-trades-ohlcv.csv",
+      historicalTradeExport.csv
+    );
+    setNotice(
+      "Exported " + historicalTradeExport.bars.length.toLocaleString("en-IN") +
+      " one-minute bars derived from " + selectedHistoricalTrades.length.toLocaleString("en-IN") +
+      " provider time-and-sales rows. No missing intervals were created."
     );
   }
 
@@ -377,10 +519,52 @@ export function DataRecoveryConsole() {
         <div className="dr-source-links">
           <a href={KRAKEN_PUBLIC_WS_DOCS} target="_blank" rel="noopener noreferrer">Kraken trade-feed documentation</a>
           <a href={KRAKEN_PUBLIC_REST_OHLC_DOCS} target="_blank" rel="noopener noreferrer">Kraken public OHLC documentation</a>
+          <a href={KRAKEN_PUBLIC_REST_TRADES_DOCS} target="_blank" rel="noopener noreferrer">Kraken historical Trades documentation</a>
           <a href={KRAKEN_HISTORICAL_ARCHIVE_DOCS} target="_blank" rel="noopener noreferrer">Kraken historical OHLCVT archives</a>
           <a href={KRAKEN_API_GUIDE} target="_blank" rel="noopener noreferrer">Kraken API use guidance</a>
           <a href={KRAKEN_TERMS_URL} target="_blank" rel="noopener noreferrer">Kraken terms</a>
         </div>
+      </section>
+
+      <section className="card dr-control-card dr-trades-history-card" aria-labelledby="dr-trades-history-title">
+        <div className="cardhead">
+          <div>
+            <h2 id="dr-trades-history-title">Full historical trade recovery</h2>
+            <p className="tiny muted">Public REST · no API key · up to 1,000 trades per request · three requests per click</p>
+          </div>
+          <span className="badge">Resumable cursor</span>
+        </div>
+        <div className="dr-history-form">
+          <label>
+            Market
+            <select value={historySymbol} onChange={(event) => setHistorySymbol(event.currentTarget.value as "BTC/USD" | "ETH/USD")} disabled={historyBusy || tradeHistoryBusy}>
+              <option value="BTC/USD">BTC/USD · Kraken</option>
+              <option value="ETH/USD">ETH/USD · Kraken</option>
+            </select>
+          </label>
+          <div className="dr-trade-cursor">
+            <span>Saved pagination cursor</span>
+            <code>{String(selectedTradeCursor.nextCursor || "0")}</code>
+          </div>
+        </div>
+        <div className="dr-actions">
+          <button className="btn primary" type="button" onClick={() => void recoverHistoricalTradePages()} disabled={!storeReady || !consentAccepted || tradeHistoryBusy || selectedHistoricalTrades.length >= DATA_RECOVERY_LIMITS.maximumHistoricalTrades}>
+            {tradeHistoryBusy ? "Recovering historical trades…" : selectedTradeCursor.nextCursor === "0" ? "Begin from earliest available trade" : "Resume historical recovery"}
+          </button>
+          <button className="btn" type="button" onClick={exportHistoricalTradesForForecast} disabled={!historicalTradeExport || historicalTradeExport.bars.length < 2}>
+            Export recovered trades as one-minute OHLCV
+          </button>
+          <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-kraken-historical-trades.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", source: "Kraken Spot public REST Trades", providerTradeIdAvailable: false, trades: selectedHistoricalTrades, cursor: selectedTradeCursor })} disabled={!selectedHistoricalTrades.length}>
+            Backup historical trades JSON
+          </button>
+        </div>
+        <p className="dr-status" role="status" aria-live="polite">{tradeHistoryStatus}</p>
+        {tradeHistoryError ? <p className="dr-error" role="alert">{tradeHistoryError}</p> : null}
+        <p className="tiny muted">
+          Stored for {historySymbol}: {selectedHistoricalTrades.length.toLocaleString("en-IN")} trade(s) · {Number(selectedTradeCursor.pagesCompleted || 0).toLocaleString("en-IN")} page(s) completed ·
+          {selectedTradeCursor.lastUpdatedAt ? " last updated " + displayDate(selectedTradeCursor.lastUpdatedAt) : " not yet started"}.
+          Each press makes at most three requests with over one second between them. Active markets can require many batches. The API response does not provide a unique trade ID, so the ledger explicitly records that fact and fingerprints the provider fields plus duplicate occurrence order.
+        </p>
       </section>
 
       <section className="card dr-control-card dr-history-card" aria-labelledby="dr-history-title">
@@ -443,7 +627,7 @@ export function DataRecoveryConsole() {
           <button className="btn primary" type="button" onClick={startStream} disabled={!storeReady || !consentAccepted || connectionStatus === "connected" || connectionStatus === "connecting"}>Start public capture</button>
           <button className="btn" type="button" onClick={stopStream} disabled={connectionStatus !== "connected" && connectionStatus !== "connecting"}>Pause capture</button>
           <button className="btn" type="button" onClick={exportForForecast} disabled={!canExport}>Export OHLCV for Forecast Intelligence</button>
-          <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-dot-ledger.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", liveSource: "Kraken Spot public trade feed", historicalSource: "Kraken Spot public REST OHLC", observations: records, historicalCandles })} disabled={!records.length && !historicalCandles.length}>Backup Dot Ledger JSON</button>
+          <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-dot-ledger.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", liveSource: "Kraken Spot public trade feed", historicalSources: ["Kraken Spot public REST OHLC", "Kraken Spot public REST Trades"], observations: records, historicalCandles, historicalTrades, tradeCursors })} disabled={!records.length && !historicalCandles.length && !historicalTrades.length}>Backup Dot Ledger JSON</button>
         </div>
         <p className="dr-status" role="status" aria-live="polite">{notice}</p>
         {connectionError ? <p className="dr-error" role="alert">{connectionError}</p> : null}
@@ -454,6 +638,7 @@ export function DataRecoveryConsole() {
         <article className="card"><span className="dr-metric-label">Saved observations</span><strong>{agentReport.observations.toLocaleString("en-IN")}</strong><small>Browser-local dot ledger</small></article>
         <article className="card"><span className="dr-metric-label">One-minute live bars</span><strong>{agentReport.minuteBars.toLocaleString("en-IN")}</strong><small>No gap filling or interpolation</small></article>
         <article className="card"><span className="dr-metric-label">Historical candles</span><strong>{agentReport.historicalCandleCount.toLocaleString("en-IN")}</strong><small>Separate provider OHLC history</small></article>
+        <article className="card"><span className="dr-metric-label">Historical trades</span><strong>{agentReport.historicalTradeCount.toLocaleString("en-IN")}</strong><small>Resumable time-and-sales pages</small></article>
         <article className="card"><span className="dr-metric-label">Source freshness</span><strong>{agentReport.freshness.replaceAll("_", " ")}</strong><small>{agentReport.ageMs === null ? "No trade received" : Math.round(agentReport.ageMs / 1000) + " seconds since latest provider event"}</small></article>
         <article className="card"><span className="dr-metric-label">Rejected / duplicate</span><strong>{agentReport.rejected.toLocaleString("en-IN")} / {agentReport.duplicateIds.toLocaleString("en-IN")}</strong><small>Invalid or repeated events are not counted twice</small></article>
       </section>
@@ -490,6 +675,33 @@ export function DataRecoveryConsole() {
             ))}
           </div>
         </div>
+      </section>
+
+      <section className="card dr-ledger-card dr-trades-ledger-card">
+        <div className="cardhead">
+          <div><h2>Historical time-and-sales ledger</h2><p className="tiny muted">Provider timestamps remain separate from local retrieval times. Trade IDs are not supplied in this REST response schema.</p></div>
+          <span className="badge">{selectedHistoricalTrades.length.toLocaleString("en-IN")} stored</span>
+        </div>
+        {selectedHistoricalTrades.length ? (
+          <div className="tablewrap">
+            <table className="dr-ledger-table">
+              <thead><tr><th>Dot ID</th><th>Instrument</th><th>Side</th><th>Price</th><th>Quantity</th><th>Provider time</th><th>Retrieved</th></tr></thead>
+              <tbody>
+                {[...selectedHistoricalTrades].sort((left, right) => right.sourceTimestampNanoseconds.localeCompare(left.sourceTimestampNanoseconds)).slice(0, 15).map((trade) => (
+                  <tr key={trade.identityKey}>
+                    <td><code title={trade.contentHash}>{trade.dotId.slice(0, 23)}…</code></td>
+                    <td>{trade.symbol} · {trade.exchange}</td>
+                    <td>{trade.side}</td>
+                    <td>{formatPrice(trade.price)}</td>
+                    <td>{trade.quantity}</td>
+                    <td>{displayDate(trade.sourceTimestamp)}</td>
+                    <td>{displayDate(trade.retrievedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <div className="empty">No historical time-and-sales rows have been saved for {historySymbol}.</div>}
       </section>
 
       <section className="card dr-ledger-card dr-history-ledger-card">
