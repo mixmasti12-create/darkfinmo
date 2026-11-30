@@ -21,7 +21,7 @@ Status: implementation candidate on the isolated feature branch. This is the ope
 
 ## Important phase boundary
 
-The five agents are registered operating identities in this phase. The LLM-powered independent reasoning loop, model assignments, specialist skills, execution runner, model benchmarks, Round Table debate and website UI are later phases. No agent is described as reasoning autonomously until its own runtime is implemented and tested.
+The five agents are registered operating identities in Phase 1. The Model Centre and assigned local inference gateway are now included as Phase 2 source components. Independent agent planning loops, specialist execution runners, evidence-aware Round Table debate and website UI are still later phases. No agent is described as reasoning autonomously until its own runtime is implemented and tested.
 
 The tool registry stores capability definitions and permission bindings; this first phase does not execute arbitrary registered code or model-generated code. Candidate skills are not executable until a later runtime phase implements and tests their actual tool adapters. The companion does not execute arbitrary shell commands, trades, production website changes or paid API calls. It does not scrape private or restricted sources. It supports first-party website telemetry only under a separately permitted data policy.
 
