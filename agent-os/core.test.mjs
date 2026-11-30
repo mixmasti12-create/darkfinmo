@@ -48,7 +48,7 @@ test("only the Commander can create missions and mission scope cannot be widened
 test("task bus enforces the assigned agent, one active lease and structured output artifacts", (t) => {
   const { core } = fixture(t);
   const { mission, task } = createQueuedTask(core);
-  assert.throws(() => core.claimNextTask("quant-strategist"), error => error.code === undefined || error.code === ""); 
+  assert.equal(core.claimNextTask("quant-strategist"), null, "an agent cannot claim another specialist's queued task");
   const claimed = core.claimNextTask("data-scout");
   assert.equal(claimed.taskId, task.taskId);
   assert.equal(claimed.status, "running");
@@ -161,12 +161,11 @@ test("scheduled triggers create a bounded mission and one queued specialist task
 test("SQLite ledger survives a close and reopen", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-reopen-"));
   const dbPath = join(dir, "agent-os.sqlite");
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
   const first = createAgentOS({ dbPath });
   const mission = first.createMission({ objective: "Verify persistent mission state." });
   first.close();
   const second = createAgentOS({ dbPath });
-  t.after(() => second.close());
+  t.after(() => { second.close(); rmSync(dir, { recursive: true, force: true }); });
   assert.equal(second.getMission(mission.missionId).objective, "Verify persistent mission state.");
   assert.equal(second.getSnapshot().metrics.missions, 1);
 });
