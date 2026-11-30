@@ -277,7 +277,12 @@ export async function saveDataRecoveryHistoricalTradePage(
   });
   await transactionDone(read);
   const known = new Set(existing.map((record) => record.identityKey));
-  const uniqueIncoming = incoming.filter((record) => !known.has(record.identityKey));
+  const incomingSeen = new Set<string>();
+  const uniqueIncoming = incoming.filter((record) => {
+    if (known.has(record.identityKey) || incomingSeen.has(record.identityKey)) return false;
+    incomingSeen.add(record.identityKey);
+    return true;
+  });
   const totalStored = existing.length + uniqueIncoming.length;
   if (totalStored > MAX_HISTORY_TRADE_RECORDS) {
     throw new Error(
