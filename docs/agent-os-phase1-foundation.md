@@ -12,6 +12,10 @@ Status: implementation candidate on the isolated feature branch. This is the ope
 - Private per-agent memory namespaces.
 - Evidence facts with a restricted finance/first-party-telemetry domain list, source location, UTC retrieval time, TTL and SHA-256 content fingerprint.
 - Recurring interval schedules that create bounded missions and queued tasks.
+- A governed tool registry with role-bound built-in tools; new tool definitions are disabled until the Commander enables them, and an agent cannot bind a tool whose permission it does not already hold.
+- Agent-proposed skill candidates that can use only that agent's already-enabled tools; the Commander can approve only after deterministic tests are reported as passed. Approved skills are registry records in Phase 1, not yet executable skill code.
+- Explicit agent registered/active/paused lifecycle controls.
+- Per-run task checkpoints with integrity hashes; a recovered task receives its latest checkpoint and the abandoned run is preserved as recovered.
 - A trace ledger containing action summaries, tool/evidence IDs and state changes. It does not store raw private model reasoning.
 - A loopback-only companion API protected by a bearer token.
 
@@ -19,7 +23,7 @@ Status: implementation candidate on the isolated feature branch. This is the ope
 
 The five agents are registered operating identities in this phase. The LLM-powered independent reasoning loop, model assignments, specialist skills, execution runner, model benchmarks, Round Table debate and website UI are later phases. No agent is described as reasoning autonomously until its own runtime is implemented and tested.
 
-The companion does not execute generated code, arbitrary shell commands, trades, production website changes or paid API calls. It does not scrape private or restricted sources. It supports first-party website telemetry only under a separately permitted data policy.
+The tool registry stores capability definitions and permission bindings; this first phase does not execute arbitrary registered code or model-generated code. Candidate skills are not executable until a later runtime phase implements and tests their actual tool adapters. The companion does not execute arbitrary shell commands, trades, production website changes or paid API calls. It does not scrape private or restricted sources. It supports first-party website telemetry only under a separately permitted data policy.
 
 ## Run the local companion
 
@@ -49,6 +53,12 @@ All operational endpoints require `Authorization: Bearer <local-token>` and acce
 | GET | `/health` | Companion health and SQLite mode |
 | GET | `/snapshot` | Agent registry and ledger counts |
 | GET | `/agents` | Five specialist profiles and permissions |
+| POST | `/agents/status` | Commander pauses or activates a registered specialist |
+| GET / POST | `/tools` | List role-bound tools or register a disabled candidate tool |
+| POST | `/tools/enabled` | Commander enables or disables a registered tool |
+| POST | `/tools/bind` | Commander binds an existing tool only if the agent already holds its permission |
+| GET / POST | `/skills` | List or propose a candidate skill |
+| POST | `/skills/review` | Commander records deterministic test outcome and approval state |
 | GET / POST | `/missions` | List or create a finance-only mission |
 | POST | `/missions/:missionId/tasks` | Queue bounded work for one specialist |
 | POST | `/tasks/claim` | Assigned agent claims its next queued task |
@@ -63,6 +73,8 @@ All operational endpoints require `Authorization: Bearer <local-token>` and acce
 | POST | `/schedules/tick` | Run a due-schedule check immediately |
 | GET | `/trace` | Inspect timestamped action summaries |
 | GET | `/artifacts?missionId=...` | Retrieve task output artifacts |
+| GET | `/runs` | Retrieve per-task or per-agent run history |
+| GET / POST | `/checkpoints` and `/tasks/:taskId/checkpoints` | List or persist a run-bound checkpoint |
 
 The companion rejects non-loopback hosts/clients and remote browser origins. CORS is not enabled. Mission scope cannot be widened beyond finance-only and first-party website operations. A critical Risk Auditor veto remains open in this phase; there is no API to dismiss it automatically.
 
