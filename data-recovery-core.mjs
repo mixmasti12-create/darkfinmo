@@ -1,5 +1,9 @@
 export const DATA_RECOVERY_SCHEMA_VERSION = 1;
 export const KRAKEN_PUBLIC_WS_URL = "wss://ws.kraken.com/v2";
+export const KRAKEN_PUBLIC_REST_OHLC_URL = "https://api.kraken.com/0/public/OHLC";
+export const KRAKEN_PUBLIC_REST_OHLC_DOCS = "https://docs.kraken.com/api/reference/market-data/get-ohlc-data";
+export const KRAKEN_HISTORICAL_ARCHIVE_DOCS = "https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data";
+export const DATA_RECOVERY_SUPPORTED_INTERVALS = Object.freeze([1, 5, 15, 30, 60, 240, 1440, 10080, 21600]);
 export const KRAKEN_PUBLIC_WS_DOCS = "https://docs.kraken.com/api/docs/websocket-v2/trade";
 export const KRAKEN_API_GUIDE = "https://docs-legacy.kraken.com/api/docs/guides/global-intro/";
 export const KRAKEN_TERMS_URL = "https://www.kraken.com/legal/global-terms";
@@ -130,6 +134,182 @@ export async function createDotRecord(trade, options = {}) {
     contentHash: "sha256:" + digest,
     identityKey: SOURCE_ID + ":" + normalized.symbol + ":" + normalized.providerTradeId,
   });
+}
+
+
+function finiteOhlcNumber(value, field, allowZero = false) {
+  const number = typeof value === "number" ? value : Number(String(value ?? "").trim());
+  if (!Number.isFinite(number) || (allowZero ? number < 0 : number <= 0)) {
+    throw fail("invalid_ohlc_" + field, "The Kraken OHLC row has an invalid " + field + " value.");
+  }
+  return number;
+}
+
+export async function normalizeKrakenOhlcResponse(payload, options = {}) {
+  const symbol = typeof options.symbol === "string" ? options.symbol.trim().toUpperCase() : "";
+  if (!SYMBOLS.has(symbol)) {
+    throw fail("unsupported_ohlc_symbol", "Only BTC/USD and ETH/USD are enabled in this personal-research collector.");
+  }
+  const intervalMinutes = Number(options.intervalMinutes);
+  if (!DATA_RECOVERY_SUPPORTED_INTERVALS.includes(intervalMinutes)) {
+    throw fail("unsupported_ohlc_interval", "Choose a Kraken-supported public OHLC interval.");
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || !payload.result || typeof payload.result !== "object") {
+    throw fail("invalid_ohlc_response", "Kraken returned an unsupported OHLC response.");
+  }
+  if (Array.isArray(payload.error) && payload.error.length > 0) {
+    throw fail("kraken_ohlc_error", String(payload.error[0]).slice(0, 240));
+  }
+  const resultEntries = Object.entries(payload.result).filter(([key, value]) => key !== "last" && Array.isArray(value));
+  if (resultEntries.length !== 1) {
+    throw fail("invalid_ohlc_pair_result", "The OHLC response did not contain exactly one market-pair candle list.");
+  }
+  const rows = resultEntries[0][1];
+  if (rows.length < 2) {
+    throw fail("insufficient_committed_ohlc", "Kraken returned no completed candles after excluding its current open candle.");
+  }
+  if (rows.length > 720) {
+    throw fail("ohlc_row_limit", "Kraken returned more than its documented 720-candle response limit.");
+  }
+
+  // Kraken documents the final response row as the still-open interval.
+  // Exclude it rather than presenting a partial candle as a settled observation.
+  const committedRows = rows.slice(0, -1);
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const retrievedAt = new Date(now).toISOString();
+  const candles = [];
+  const seen = new Set();
+  let previousTimestamp = -Infinity;
+
+  for (let index = 0; index < committedRows.length; index += 1) {
+    const row = committedRows[index];
+    if (!Array.isArray(row) || row.length < 8) {
+      throw fail("invalid_ohlc_row", "Kraken OHLC row " + (index + 1) + " is incomplete.");
+    }
+    const epochSeconds = Number(row[0]);
+    if (!Number.isSafeInteger(epochSeconds) || epochSeconds <= 0) {
+      throw fail("invalid_ohlc_timestamp", "Kraken OHLC row " + (index + 1) + " has an invalid epoch timestamp.");
+    }
+    const timestampMs = epochSeconds * 1000;
+    if (!Number.isSafeInteger(timestampMs) || timestampMs <= previousTimestamp) {
+      throw fail("invalid_ohlc_chronology", "Kraken OHLC candles must be strictly chronological with unique timestamps.");
+    }
+    previousTimestamp = timestampMs;
+    const sourceTimestamp = new Date(timestampMs).toISOString();
+    const open = finiteOhlcNumber(row[1], "open");
+    const high = finiteOhlcNumber(row[2], "high");
+    const low = finiteOhlcNumber(row[3], "low");
+    const close = finiteOhlcNumber(row[4], "close");
+    const vwap = finiteOhlcNumber(row[5], "vwap");
+    const volume = finiteOhlcNumber(row[6], "volume", true);
+    const tradeCount = Number(row[7]);
+    if (!Number.isSafeInteger(tradeCount) || tradeCount < 0) {
+      throw fail("invalid_ohlc_trade_count", "Kraken OHLC row " + (index + 1) + " has an invalid trade count.");
+    }
+    if (high < Math.max(open, close) || low > Math.min(open, close) || high < low) {
+      throw fail("invalid_ohlc_range", "Kraken OHLC row " + (index + 1) + " has inconsistent high/low values.");
+    }
+    const identityKey = "kraken-spot-public-rest-ohlc:" + symbol + ":" + intervalMinutes + ":" + epochSeconds;
+    if (seen.has(identityKey)) {
+      throw fail("duplicate_ohlc_timestamp", "Kraken returned duplicate candles for the same market and interval.");
+    }
+    seen.add(identityKey);
+    const identity = JSON.stringify([
+      identityKey, open, high, low, close, vwap, volume, tradeCount,
+    ]);
+    const digest = await sha256Hex(identity, options.crypto ?? globalThis.crypto);
+    candles.push(Object.freeze({
+      schemaVersion: DATA_RECOVERY_SCHEMA_VERSION,
+      source: {
+        id: "kraken-spot-public-rest-ohlc",
+        name: "Kraken Spot public REST OHLC",
+        url: KRAKEN_PUBLIC_REST_OHLC_DOCS,
+        mode: "public_rest",
+        authentication: "not_required",
+        usageScope: "personal_research_only",
+      },
+      symbol,
+      exchange: "KRAKEN",
+      currency: "USD",
+      eventType: "historical_ohlc_candle",
+      intervalMinutes,
+      sourceTimestamp,
+      sourceTimestampOriginal: String(epochSeconds),
+      sourceTimestampType: "provider_interval_start_epoch_seconds",
+      isCommitted: true,
+      open,
+      high,
+      low,
+      close,
+      vwap,
+      volume,
+      tradeCount,
+      retrievedAt,
+      receivedAt: retrievedAt,
+      dotId: "DFM.DOT.v1." + digest.slice(0, 32),
+      contentHash: "sha256:" + digest,
+      identityKey,
+      quality: {
+        status: "accepted",
+        checks: ["valid_symbol", "supported_interval", "provider_timestamp", "ohlc_range", "unique_timestamp", "open_candle_excluded"],
+      },
+    }));
+  }
+  return {
+    symbol,
+    exchange: "KRAKEN",
+    intervalMinutes,
+    retrievedAt,
+    responseRows: rows.length,
+    committedRows: candles.length,
+    excludedOpenCandleRows: 1,
+    latestCommittedTimestamp: candles.at(-1)?.sourceTimestamp ?? null,
+    candles,
+    sourceCoverage: "latest_720_response_window_only",
+    limitations: [
+      "Kraken REST OHLC returns at most the latest 720 candles for the selected pair and interval; older history is not available through this endpoint.",
+      "The last response row represents the still-open interval and was excluded.",
+      "These candles describe Kraken's venue only, not a consolidated market price.",
+      "Provider download/API access does not automatically grant third-party display, redistribution or commercial-use permission.",
+    ],
+  };
+}
+
+export function exportKrakenHistoricalOhlcCsv(candles) {
+  const rows = Array.isArray(candles) ? candles : [];
+  if (!rows.length) throw fail("empty_historical_ohlc", "No historical Kraken candles are available to export.");
+  const symbol = rows[0].symbol;
+  const intervalMinutes = rows[0].intervalMinutes;
+  const seen = new Set();
+  const ordered = [...rows].sort((left, right) => left.sourceTimestamp.localeCompare(right.sourceTimestamp));
+  for (const row of ordered) {
+    if (row.symbol !== symbol || row.intervalMinutes !== intervalMinutes || row.isCommitted !== true) {
+      throw fail("mixed_historical_ohlc_export", "Export one symbol and one interval of committed Kraken candles at a time.");
+    }
+    if (seen.has(row.sourceTimestamp)) {
+      throw fail("duplicate_historical_ohlc_export", "Historical export contains duplicate candle timestamps.");
+    }
+    seen.add(row.sourceTimestamp);
+  }
+  const header = "timestamp,symbol,exchange,open,high,low,close,volume";
+  const lines = ordered.map((row) => [
+    row.sourceTimestamp,
+    row.symbol.replace("/", "-"),
+    row.exchange,
+    row.open,
+    row.high,
+    row.low,
+    row.close,
+    row.volume,
+  ].map(csvCell).join(","));
+  return {
+    csv: header + "\\n" + lines.join("\\n") + "\\n",
+    symbol,
+    intervalMinutes,
+    rows: ordered.length,
+    firstTimestamp: ordered[0].sourceTimestamp,
+    lastTimestamp: ordered.at(-1).sourceTimestamp,
+  };
 }
 
 export function deduplicateDotRecords(records) {
