@@ -512,6 +512,24 @@ export function createAgentOS(options = {}) {
       return parseTask(taskRow(taskId));
     });
   }
+  function blockTaskForReview(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const reason = clean(input.reason, 500, "reason");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    return transaction(() => {
+      const task = taskRow(taskId);
+      if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can request review for this task.", 403);
+      if (task.status !== "running") throw fail("task_not_running", "Only a running task can be handed off for review.", 409);
+      db.prepare("UPDATE agent_tasks SET status='blocked',lease_until=NULL,updated_at=? WHERE task_id=?").run(now, taskId);
+      db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task handed to Commander for review.' WHERE run_id=(SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1)")
+        .run(now, taskId);
+      db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, task.mission_id);
+      writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.review_requested", summary: reason, details: { handoff: "commander_review" }, createdAt: now });
+      return parseTask(taskRow(taskId));
+    });
+  }
   function failTask(input = {}) {
     const agentId = clean(input.agentId, 80, "agent_id");
     hasPermission(agentId, "tasks.execute");
@@ -802,7 +820,7 @@ export function createAgentOS(options = {}) {
   }
   return {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
-    completeTask, failTask, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
+    completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, listTrace, listArtifacts, getSnapshot,
     close() { db.close(); },
