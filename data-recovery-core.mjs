@@ -256,14 +256,14 @@ export async function normalizeKrakenHistoricalTradesResponse(payload, options =
     limitations: [
       "Each response contains at most 1,000 trades; historical recovery must continue with the returned last cursor.",
       "Full history requires many sequential requests and may take a long time for active markets. This UI intentionally limits each user click to three pages.",
-      "The REST row schema does not provide a unique provider trade ID; the dot identity is derived from the source fields and occurrence order, not claimed as a provider identifier.",
+      "The current seven-field REST row schema includes a provider trade ID; older six-field rows can lack that ID and use an explicitly disclosed fallback identity.",
       "This data is specific to Kraken's venue and is not a consolidated/global market feed.",
       "Public endpoint access does not grant redistribution or commercial display rights.",
     ],
   };
 }
 
-function sha256Hex(text, cryptoProvider) {
+async function sha256Hex(text, cryptoProvider) {
   if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
     throw fail("dot_hash_unavailable", "SHA-256 is unavailable in this browser; the observation was not stored without its dot fingerprint.");
   }
