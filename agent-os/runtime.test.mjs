@@ -109,7 +109,8 @@ test("a specialist can request Commander review without inventing a successful a
   const result = await runtime.runNext("data-scout");
   assert.equal(result.status, "needs_review");
   assert.ok(result.messageId);
-  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "blocked");
+  assert.equal(core.getMission(task.missionId).status, "blocked");
   const message = core.listMessages("commander").find(item => item.messageId === result.messageId);
   assert.equal(message.messageType, "review_request");
   assert.equal(core.listArtifacts(task.missionId).length, 0);
@@ -181,5 +182,22 @@ test("idle specialist returns without claiming another agent's queue", async (t)
   const runtime = createAgentRuntime({ core, modelCentre: { generate: async () => { throw new Error("must not run"); } } });
   const idle = await runtime.runNext("data-scout");
   assert.equal(idle.status, "idle");
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "queued");
+});
+
+test("real Model Centre assignment is required before an agent claims a queued task", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core);
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: {
+      listAssignments: () => [{ agentId: "data-scout", modelName: null, modelAvailable: false }],
+      generate: async () => { throw new Error("must not call model"); },
+    },
+    toolExecutors: { "finance.public_search": async () => ({ summary: "not called", result: {} }) },
+  });
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "blocked");
+  assert.equal(result.reasonCode, "model_assignment_required");
   assert.equal(core.getMission(task.missionId).tasks[0].status, "queued");
 });
