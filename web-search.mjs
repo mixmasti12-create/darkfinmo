@@ -326,7 +326,7 @@ export function createFreeWebSearchService(options = {}) {
     if (query.length < 2) throw makeError("invalid_query", "Enter at least 2 characters to search.", 400);
     if (query.length > MAX_QUERY_LENGTH) throw makeError("invalid_query", "Search query must be 220 characters or fewer.", 400);
     const timeRange = normalizeTimeRange(options?.timeRange);
-    // DuckDuckGo HTML remains a no-key fallback even when every community metasearch node is offline.
+    // The cache is source-agnostic: a successful result keeps its original retrieval timestamp.
     const key = timeRange + "\\n" + query.toLowerCase();
     const currentMs = now();
     const cached = cache.get(key);
@@ -363,7 +363,8 @@ export function createFreeWebSearchService(options = {}) {
           provider: "Free public RSS search",
           newsOnly: true
         };
-      } catch {
+      } catch (rssError) {
+        console.warn("Google News RSS fallback unavailable:", rssError instanceof Error ? rssError.message : "unknown error");
         throw makeError("search_unavailable", "Free HTML and public RSS search sources are unavailable right now. Open Google, Bing, DuckDuckGo or Google News directly using the fallback links.");
       }
     }
