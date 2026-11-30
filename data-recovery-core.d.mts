@@ -77,6 +77,8 @@ export interface DataRecoveryHistoricalCandle {
   quality: { status: "accepted"; checks: string[] };
 }
 export const KRAKEN_PUBLIC_REST_OHLC_URL: string;
+export const KRAKEN_PUBLIC_REST_TRADES_URL: string;
+export const KRAKEN_PUBLIC_REST_TRADES_DOCS: string;
 export const KRAKEN_PUBLIC_REST_OHLC_DOCS: string;
 export const KRAKEN_HISTORICAL_ARCHIVE_DOCS: string;
 export const DATA_RECOVERY_SUPPORTED_INTERVALS: readonly number[];
@@ -99,7 +101,7 @@ export const KRAKEN_PUBLIC_WS_DOCS: string;
 export const KRAKEN_API_GUIDE: string;
 export const KRAKEN_TERMS_URL: string;
 export const DATA_RECOVERY_SUPPORTED_SYMBOLS: readonly string[];
-export const DATA_RECOVERY_LIMITS: Readonly<{ maximumStoredRecords: number; maximumSourceAgeMs: number; maximumFutureSkewMs: number; maximumMinuteBars: number; maximumHistoricalCandles: number }>;
+export const DATA_RECOVERY_LIMITS: Readonly<{ maximumStoredRecords: number; maximumSourceAgeMs: number; maximumFutureSkewMs: number; maximumMinuteBars: number; maximumHistoricalCandles: number; maximumHistoricalTrades: number; maximumTradePagesPerSession: number }>;
 export function normalizeKrakenTrade(trade: unknown, options?: { now?: number }): Omit<DataRecoveryDotRecord, "dotId" | "contentHash" | "identityKey">;
 export function createDotRecord(trade: unknown, options?: { now?: number; crypto?: Crypto }): Promise<DataRecoveryDotRecord>;
 export function deduplicateDotRecords(records: readonly DataRecoveryDotRecord[]): { records: DataRecoveryDotRecord[]; duplicates: number };
