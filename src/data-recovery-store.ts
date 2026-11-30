@@ -229,7 +229,7 @@ export async function listDataRecoveryHistoricalTrades(limit = MAX_HISTORY_TRADE
       if (leftTime > rightTime) return 1;
       const leftId = String(left.providerTradeId ?? "");
       const rightId = String(right.providerTradeId ?? "");
-      if (/^\\d+$/.test(leftId) && /^\\d+$/.test(rightId)) {
+      if (/^\d+$/.test(leftId) && /^\d+$/.test(rightId)) {
         const leftNumericId = BigInt(leftId);
         const rightNumericId = BigInt(rightId);
         if (leftNumericId < rightNumericId) return -1;
