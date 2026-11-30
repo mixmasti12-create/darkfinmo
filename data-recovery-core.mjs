@@ -2,7 +2,7 @@ export const DATA_RECOVERY_SCHEMA_VERSION = 1;
 export const KRAKEN_PUBLIC_WS_URL = "wss://ws.kraken.com/v2";
 export const KRAKEN_PUBLIC_REST_OHLC_URL = "https://api.kraken.com/0/public/OHLC";
 export const KRAKEN_PUBLIC_REST_TRADES_URL = "https://api.kraken.com/0/public/Trades";
-export const KRAKEN_PUBLIC_REST_TRADES_DOCS = "https://docs.kraken.com/api/docs/rest-api/get-trades";
+export const KRAKEN_PUBLIC_REST_TRADES_DOCS = "https://docs.kraken.com/api-reference/market-data/get-recent-trades";
 export const KRAKEN_PUBLIC_REST_OHLC_DOCS = "https://docs.kraken.com/api-reference/market-data/get-ohlc-data";
 export const KRAKEN_HISTORICAL_ARCHIVE_DOCS = "https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data";
 export const DATA_RECOVERY_SUPPORTED_INTERVALS = Object.freeze([1, 5, 15, 30, 60, 240, 1440, 10080, 21600]);
@@ -193,7 +193,7 @@ export async function normalizeKrakenHistoricalTradesResponse(payload, options =
     const providerTradeId = row.length >= 7 && row[6] !== null && row[6] !== undefined
       ? String(row[6]).trim()
       : null;
-    if (providerTradeId !== null && !/^\\d{1,32}$/.test(providerTradeId)) {
+    if (providerTradeId !== null && !/^\d{1,32}$/.test(providerTradeId)) {
       throw fail("invalid_history_provider_trade_id", "Historical trade row " + (index + 1) + " has an invalid provider trade ID.");
     }
     const canonicalRow = JSON.stringify([symbol, sourceTimestampNanoseconds, price, quantity, rawSide, rawOrderType, misc]);
