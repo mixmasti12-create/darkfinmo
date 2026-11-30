@@ -14,6 +14,8 @@ export const DATA_RECOVERY_LIMITS = Object.freeze({
   maximumFutureSkewMs: 30_000,
   maximumMinuteBars: 20_000,
   maximumHistoricalCandles: 20_000,
+  maximumHistoricalTrades: 100_000,
+  maximumTradePagesPerSession: 3,
 });
 
 const SOURCE_ID = "kraken-spot-public-websocket-v2";
@@ -108,7 +110,149 @@ export function normalizeKrakenTrade(trade, options = {}) {
   };
 }
 
-async function sha256Hex(text, cryptoProvider) {
+async function unixSecondsToNanoseconds(value) {
+  const text = String(value ?? "").trim();
+  const match = /^(\\d{1,12})(?:\\.(\\d{1,9}))?$/.exec(text);
+  if (!match) throw fail("invalid_history_trade_timestamp", "Historical trade timestamp must be Unix seconds with up to nine fractional digits.");
+  const whole = BigInt(match[1]);
+  const fraction = BigInt((match[2] ?? "").padEnd(9, "0") || "0");
+  return (whole * 1_000_000_000n + fraction).toString();
+}
+
+function sourceTimeFromNanoseconds(value) {
+  const nanoseconds = BigInt(value);
+  const milliseconds = Number(nanoseconds / 1_000_000n);
+  if (!Number.isSafeInteger(milliseconds) || milliseconds <= 0) {
+    throw fail("history_timestamp_out_of_range", "Historical trade timestamp is outside the supported JavaScript date range.");
+  }
+  return new Date(milliseconds).toISOString();
+}
+
+export async function normalizeKrakenHistoricalTradesResponse(payload, options = {}) {
+  const symbol = typeof options.symbol === "string" ? options.symbol.trim().toUpperCase() : "";
+  if (!SYMBOLS.has(symbol)) {
+    throw fail("unsupported_history_symbol", "Only BTC/USD and ETH/USD are enabled in this historical trade collector.");
+  }
+  const pageCursor = String(options.pageCursor ?? "").trim();
+  if (!/^\\d{1,32}$/.test(pageCursor)) {
+    throw fail("invalid_history_cursor", "The saved Kraken pagination cursor must be a decimal nanosecond string.");
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload) || !payload.result || typeof payload.result !== "object") {
+    throw fail("invalid_history_response", "Kraken returned an unsupported historical Trades response.");
+  }
+  if (Array.isArray(payload.error) && payload.error.length > 0) {
+    throw fail("kraken_history_error", String(payload.error[0]).slice(0, 240));
+  }
+  const entries = Object.entries(payload.result).filter(([key, value]) => key !== "last" && Array.isArray(value));
+  if (entries.length !== 1) {
+    throw fail("invalid_history_pair_result", "The historical Trades response did not contain exactly one market-pair list.");
+  }
+  const rows = entries[0][1];
+  if (rows.length > 1_000) {
+    throw fail("history_page_too_large", "Kraken returned more than 1,000 historical trades in a page.");
+  }
+  const nextCursor = String(payload.result.last ?? "").trim();
+  if (!/^\\d{1,32}$/.test(nextCursor)) {
+    throw fail("invalid_history_next_cursor", "Kraken did not return a usable nanosecond pagination cursor.");
+  }
+  if (rows.length > 0 && BigInt(nextCursor) <= BigInt(pageCursor)) {
+    throw fail("history_cursor_did_not_advance", "Kraken returned trades without advancing its pagination cursor.");
+  }
+
+  const now = Number.isFinite(options.now) ? options.now : Date.now();
+  const retrievedAt = new Date(now).toISOString();
+  const trades = [];
+  const identicalRowOrdinals = new Map();
+  let previousTimestamp = -1n;
+
+  for (let index = 0; index < rows.length; index += 1) {
+    const row = rows[index];
+    if (!Array.isArray(row) || row.length < 6) {
+      throw fail("invalid_history_trade_row", "Historical trade row " + (index + 1) + " is incomplete.");
+    }
+    const price = finitePositive(row[0], "history_price");
+    const quantity = finitePositive(row[1], "history_quantity");
+    const sourceTimestampNanoseconds = unixSecondsToNanoseconds(row[2]);
+    const timestampValue = BigInt(sourceTimestampNanoseconds);
+    if (timestampValue < previousTimestamp) {
+      throw fail("invalid_history_trade_chronology", "Historical trade rows must be in non-decreasing provider timestamp order.");
+    }
+    previousTimestamp = timestampValue;
+    const sourceTimestamp = sourceTimeFromNanoseconds(sourceTimestampNanoseconds);
+    const rawSide = String(row[3] ?? "").trim().toLowerCase();
+    const rawOrderType = String(row[4] ?? "").trim().toLowerCase();
+    if (rawSide !== "b" && rawSide !== "s") {
+      throw fail("invalid_history_trade_side", "Historical trade row " + (index + 1) + " has an unsupported side.");
+    }
+    if (rawOrderType !== "l" && rawOrderType !== "m") {
+      throw fail("invalid_history_trade_order_type", "Historical trade row " + (index + 1) + " has an unsupported order type.");
+    }
+    const misc = typeof row[5] === "string" ? row[5].slice(0, 120) : "";
+    const canonicalRow = JSON.stringify([symbol, sourceTimestampNanoseconds, price, quantity, rawSide, rawOrderType, misc]);
+    const ordinal = identicalRowOrdinals.get(canonicalRow) ?? 0;
+    identicalRowOrdinals.set(canonicalRow, ordinal + 1);
+    const identityKey = "kraken-spot-public-rest-trades:" + canonicalRow + ":" + ordinal;
+    const digest = await sha256Hex(identityKey, options.crypto ?? globalThis.crypto);
+    trades.push(Object.freeze({
+      schemaVersion: DATA_RECOVERY_SCHEMA_VERSION,
+      source: {
+        id: "kraken-spot-public-rest-trades",
+        name: "Kraken Spot public REST Trades",
+        url: "https://docs.kraken.com/api/docs/rest-api/get-trades",
+        mode: "public_rest_history",
+        authentication: "not_required",
+        usageScope: "personal_research_only",
+        pageCursor,
+        pageNextCursor: nextCursor,
+        rowIndex: index,
+      },
+      symbol,
+      exchange: "KRAKEN",
+      currency: "USD",
+      eventType: "historical_trade",
+      providerTradeId: null,
+      providerTradeIdStatus: "not_provided_by_endpoint",
+      side: rawSide === "b" ? "buy" : "sell",
+      orderType: rawOrderType === "l" ? "limit" : "market",
+      price,
+      quantity,
+      sourceTimestamp,
+      sourceTimestampOriginal: String(row[2]),
+      sourceTimestampNanoseconds,
+      sourceTimestampType: "provider_trade_timestamp_unix_seconds",
+      retrievedAt,
+      receivedAt: retrievedAt,
+      dotId: "DFM.DOT.v1." + digest.slice(0, 32),
+      contentHash: "sha256:" + digest,
+      identityKey,
+      quality: {
+        status: "accepted",
+        checks: ["valid_symbol", "positive_price", "positive_quantity", "provider_trade_timestamp", "chronological_page", "stable_trade_content_identity", "provider_trade_id_not_supplied"],
+      },
+    }));
+  }
+  return {
+    symbol,
+    exchange: "KRAKEN",
+    pageCursor,
+    nextCursor,
+    retrievedAt,
+    receivedRows: rows.length,
+    trades,
+    cursorAdvanced: BigInt(nextCursor) > BigInt(pageCursor),
+    providerTradeIdAvailable: false,
+    sourceCoverage: pageCursor === "0" ? "requested_from_earliest_timestamp" : "resumed_from_saved_cursor",
+    limitations: [
+      "Each response contains at most 1,000 trades; historical recovery must continue with the returned last cursor.",
+      "Full history requires many sequential requests and may take a long time for active markets. This UI intentionally limits each user click to three pages.",
+      "The REST row schema does not provide a unique provider trade ID; the dot identity is derived from the source fields and occurrence order, not claimed as a provider identifier.",
+      "This data is specific to Kraken's venue and is not a consolidated/global market feed.",
+      "Public endpoint access does not grant redistribution or commercial display rights.",
+    ],
+  };
+}
+
+function sha256Hex(text, cryptoProvider) {
   if (!cryptoProvider?.subtle || typeof cryptoProvider.subtle.digest !== "function") {
     throw fail("dot_hash_unavailable", "SHA-256 is unavailable in this browser; the observation was not stored without its dot fingerprint.");
   }
@@ -425,6 +569,7 @@ export function assessDataRecoveryAgents(records, options = {}) {
   }
   const rejected = Number.isFinite(options.rejectedCount) ? Math.max(0, options.rejectedCount) : 0;
   const historicalCandleCount = Number.isFinite(options.historicalCandleCount) ? Math.max(0, options.historicalCandleCount) : 0;
+  const historicalTradeCount = Number.isFinite(options.historicalTradeCount) ? Math.max(0, options.historicalTradeCount) : 0;
   const socket = options.connectionStatus || "stopped";
   const agents = [
     {
@@ -454,14 +599,14 @@ export function assessDataRecoveryAgents(records, options = {}) {
     {
       id: "history-retriever",
       name: "History Retriever",
-      status: historicalCandleCount > 0 ? "ready_for_review" : "waiting",
-      detail: historicalCandleCount + " committed historical OHLC candle(s) saved separately from live trade events. Public REST provides up to 720 recent candles per pair and interval.",
+      status: historicalCandleCount > 0 || historicalTradeCount > 0 ? "ready_for_review" : "waiting",
+      detail: historicalTradeCount.toLocaleString("en-IN") + " historical trade(s) and " + historicalCandleCount.toLocaleString("en-IN") + " committed OHLC candle(s) saved locally. The Trades endpoint pages up to 1,000 ticks per request.",
     },
     {
       id: "research-analyst",
       name: "Research Analyst",
-      status: bars.length >= 2 || historicalCandleCount >= 2 ? "ready_for_review" : "collecting",
-      detail: bars.length + " live one-minute bar(s) reconstructed from trades and " + historicalCandleCount + " historical OHLC candle(s) available. No gap filling or interpolation.",
+      status: bars.length >= 2 || historicalCandleCount >= 2 || historicalTradeCount >= 2 ? "ready_for_review" : "collecting",
+      detail: bars.length + " live one-minute bar(s), " + historicalTradeCount.toLocaleString("en-IN") + " historical trade(s), and " + historicalCandleCount.toLocaleString("en-IN") + " historical OHLC candle(s) available. No gap filling or interpolation.",
     },
     {
       id: "forecast-gatekeeper",
@@ -483,6 +628,7 @@ export function assessDataRecoveryAgents(records, options = {}) {
     rejected,
     minuteBars: bars.length,
     historicalCandleCount,
+    historicalTradeCount,
     instrumentCount: bySymbol.size,
     latestSourceTimestamp: last?.sourceTimestamp ?? null,
     latestReceivedAt: last?.receivedAt ?? null,
