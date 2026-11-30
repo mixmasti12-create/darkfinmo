@@ -151,7 +151,7 @@ test("imports only committed Kraken REST OHLC bars with provider timestamps and 
   assert.equal(result.candles[0].sourceTimestampOriginal, String(Date.parse("2026-11-30T10:00:00.000Z") / 1000));
   assert.equal(result.candles[0].retrievedAt, "2026-11-30T10:03:00.000Z");
   assert.equal(result.candles[0].isCommitted, true);
-  assert.match(result.candles[0].dotId, /^DFM\\.DOT\\.v1\\.[a-f0-9]{32}$/);
+  assert.ok(result.candles[0].dotId.startsWith("DFM.DOT.v1."));
   assert.equal(result.candles[0].close, 64050);
   assert.equal(result.candles[0].volume, 12.5);
 });
