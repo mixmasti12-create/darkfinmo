@@ -220,21 +220,24 @@ export async function listDataRecoveryHistoricalTrades(limit = MAX_HISTORY_TRADE
   });
   await transactionDone(transaction);
   return rows
-    .sort((left, right) =>
-      String(left.symbol).localeCompare(String(right.symbol)) ||
-      (BigInt(left.sourceTimestampNanoseconds) < BigInt(right.sourceTimestampNanoseconds) ? -1 :
-        BigInt(left.sourceTimestampNanoseconds) > BigInt(right.sourceTimestampNanoseconds) ? 1 :
-      (() => {
-        const leftId = String(left.providerTradeId ?? "");
-        const rightId = String(right.providerTradeId ?? "");
-        if (/^\d+$/.test(leftId) && /^\d+$/.test(rightId)) {
-          const leftNumericId = BigInt(leftId);
-          const rightNumericId = BigInt(rightId);
-          return leftNumericId < rightNumericId ? -1 : leftNumericId > rightNumericId ? 1 : 0;
-        }
-        return String(left.identityKey).localeCompare(String(right.identityKey));
-      })()
-
+    .sort((left, right) => {
+      const symbolOrder = String(left.symbol).localeCompare(String(right.symbol));
+      if (symbolOrder) return symbolOrder;
+      const leftTime = BigInt(left.sourceTimestampNanoseconds);
+      const rightTime = BigInt(right.sourceTimestampNanoseconds);
+      if (leftTime < rightTime) return -1;
+      if (leftTime > rightTime) return 1;
+      const leftId = String(left.providerTradeId ?? "");
+      const rightId = String(right.providerTradeId ?? "");
+      if (/^\\d+$/.test(leftId) && /^\\d+$/.test(rightId)) {
+        const leftNumericId = BigInt(leftId);
+        const rightNumericId = BigInt(rightId);
+        if (leftNumericId < rightNumericId) return -1;
+        if (leftNumericId > rightNumericId) return 1;
+      }
+      return String(left.identityKey).localeCompare(String(right.identityKey));
+    })
+    .slice(-Math.max(1, Math.min(MAX_HISTORY_TRADE_RECORDS, limit)));
 }
 
 export async function getDataRecoveryHistoricalTradeCursor(symbol: string): Promise<any> {
