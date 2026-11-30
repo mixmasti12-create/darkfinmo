@@ -223,7 +223,8 @@ export async function listDataRecoveryHistoricalTrades(limit = MAX_HISTORY_TRADE
     .sort((left, right) =>
       String(left.symbol).localeCompare(String(right.symbol)) ||
       (BigInt(left.sourceTimestampNanoseconds) < BigInt(right.sourceTimestampNanoseconds) ? -1 :
-        BigInt(left.sourceTimestampNanoseconds) > BigInt(right.sourceTimestampNanoseconds) ? 1 : 0)
+        BigInt(left.sourceTimestampNanoseconds) > BigInt(right.sourceTimestampNanoseconds) ? 1 :
+          String(left.providerTradeId ?? left.identityKey).localeCompare(String(right.providerTradeId ?? right.identityKey)))
     )
     .slice(-Math.max(1, Math.min(MAX_HISTORY_TRADE_RECORDS, limit)));
 }
