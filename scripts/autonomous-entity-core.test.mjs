@@ -28,6 +28,12 @@ test('entity begins paused with an empty versioned memory state', () => {
   assert.equal(state.cycleCount, 0);
   assert.deepEqual(state.goals, []);
   assert.deepEqual(state.memories, []);
+  assert.deepEqual(state.modelUsage, {
+    goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+    promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
+    modelAssistedCycles: 0, deterministicFallbackCycles: 0,
+    lastCallAt: null, lastModelName: null,
+  });
 });
 test('paused entity cannot observe, generate goals or execute actions', async () => {
   let calls = 0;
