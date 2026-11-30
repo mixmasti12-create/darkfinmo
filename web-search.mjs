@@ -217,7 +217,7 @@ function decodeXml(value) {
     .replace(/&apos;|&#39;/gi, "'").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">");
 }
 function xmlTagText(block, tag) {
-  const match = block.match(new RegExp("<" + tag + "(?:\\\\s[^>]*)?>([\\\\s\\\\S]*?)</" + tag + ">", "i"));
+  const match = block.match(new RegExp("<" + tag + "\\b[^>]*>([\\s\\S]*?)</" + tag + ">", "i"));
   return match ? decodeXml(match[1]).trim() : "";
 }
 function parseGoogleNewsRss(xml) {
