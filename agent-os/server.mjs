@@ -132,6 +132,10 @@ export function createLocalAgentOsServer(options = {}) {
         send(res, 200, { benchmarks: modelCentre.listBenchmarks({ modelName: url.searchParams.get("modelName") ?? undefined, limit: Number(url.searchParams.get("limit") ?? 50) }) });
         return;
       }
+      if (req.method === "GET" && path === "/models/invocations") {
+        send(res, 200, { invocations: modelCentre.listInvocations({ agentId: url.searchParams.get("agentId") ?? undefined, limit: Number(url.searchParams.get("limit") ?? 100) }) });
+        return;
+      }
       if (req.method === "POST" && path === "/models/benchmark") { send(res, 200, await modelCentre.runBenchmark(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/chat") { send(res, 200, await modelCentre.generate(await readBody(req))); return; }
       if (req.method === "GET" && path === "/snapshot") { send(res, 200, core.getSnapshot()); return; }
