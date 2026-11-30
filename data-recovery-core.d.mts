@@ -72,8 +72,8 @@ export function createDotRecord(trade: unknown, options?: { now?: number; crypto
 export function deduplicateDotRecords(records: readonly DataRecoveryDotRecord[]): { records: DataRecoveryDotRecord[]; duplicates: number };
 export function buildMinuteBars(records: readonly DataRecoveryDotRecord[]): DataRecoveryMinuteBar[];
 export function exportMinuteBarsCsv(records: readonly DataRecoveryDotRecord[]): { csv: string; bars: DataRecoveryMinuteBar[]; instrumentCount: number; droppedSingleBarInstruments: number };
-export function assessDataRecoveryAgents(records: readonly DataRecoveryDotRecord[], options?: { now?: number; rejectedCount?: number; connectionStatus?: string }): {
-  connectionStatus: string; observations: number; duplicateIds: number; rejected: number; minuteBars: number; instrumentCount: number;
+export function assessDataRecoveryAgents(records: readonly DataRecoveryDotRecord[], options?: { now?: number; rejectedCount?: number; historicalCandleCount?: number; connectionStatus?: string }): {
+  connectionStatus: string; observations: number; duplicateIds: number; rejected: number; minuteBars: number; historicalCandleCount: number; instrumentCount: number;
   latestSourceTimestamp: string | null; latestReceivedAt: string | null; ageMs: number | null; freshness: string;
   agents: DataRecoveryAgent[]; forecastStatus: "abstain"; forecastGenerated: false;
 };
