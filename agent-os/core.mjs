@@ -90,6 +90,9 @@ export function createAgentOS(options = {}) {
     "CREATE TABLE IF NOT EXISTS agent_model_assignments (agent_id TEXT PRIMARY KEY REFERENCES agent_registry(agent_id), model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), assignment_role TEXT NOT NULL, assigned_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), updated_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS model_benchmark_runs (benchmark_id TEXT PRIMARY KEY, model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), status TEXT NOT NULL CHECK(status IN ('passed','needs_review','failed')), checks_passed INTEGER NOT NULL, checks_total INTEGER NOT NULL, duration_ms REAL, prompt_tokens INTEGER, generated_tokens INTEGER, results_json TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS model_benchmark_model_idx ON model_benchmark_runs(model_name, created_at);",
+    "CREATE TABLE IF NOT EXISTS model_inference_runs (run_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), status TEXT NOT NULL CHECK(status IN ('succeeded','failed')), usage_json TEXT NOT NULL, output_hash TEXT, error TEXT, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS model_inference_agent_idx ON model_inference_runs(agent_id, created_at);"
+,
     "CREATE TABLE IF NOT EXISTS model_centre_status (singleton INTEGER PRIMARY KEY CHECK(singleton=1), connected INTEGER NOT NULL CHECK(connected IN (0,1)), origin TEXT NOT NULL, ollama_version TEXT, checked_at TEXT NOT NULL, host_profile_json TEXT NOT NULL, error TEXT);"
 
   ].join("\n"));
@@ -244,6 +247,32 @@ export function createAgentOS(options = {}) {
     const rows = db.prepare("SELECT a.*,m.installed FROM agent_model_assignments a LEFT JOIN local_model_registry m ON m.model_name=a.model_name ORDER BY a.agent_id").all();
     const byAgent = new Map(rows.map(row => [row.agent_id, { agentId: row.agent_id, modelName: row.model_name, assignmentRole: row.assignment_role, assignedByAgentId: row.assigned_by_agent_id, updatedAt: row.updated_at, modelAvailable: Boolean(row.installed) }]));
     return listAgents().map(agent => byAgent.get(agent.agentId) ?? { agentId: agent.agentId, modelName: null, assignmentRole: agent.role, assignedByAgentId: null, updatedAt: null, modelAvailable: false });
+  }
+  function recordModelInvocation(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const modelName = clean(input.modelName, 160, "model_name");
+    if (!db.prepare("SELECT 1 AS found FROM local_model_registry WHERE model_name=? AND installed=1").get(modelName)) {
+      throw fail("model_not_installed", "Inference records must refer to an installed local model.", 409);
+    }
+    if (!["succeeded", "failed"].includes(input.status)) throw fail("invalid_model_run_status", "Model invocation status must be succeeded or failed.");
+    const usage = input.usage && typeof input.usage === "object" && !Array.isArray(input.usage) ? input.usage : {};
+    const usageJson = objectJson(usage, "model_usage", 4000);
+    const outputHash = typeof input.outputHash === "string" && /^sha256:[a-f0-9]{64}$/.test(input.outputHash) ? input.outputHash : null;
+    const error = typeof input.error === "string" ? input.error.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 500) : null;
+    const runId = id("infer");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO model_inference_runs(run_id,agent_id,model_name,status,usage_json,output_hash,error,created_at) VALUES(?,?,?,?,?,?,?,?)")
+      .run(runId, agentId, modelName, input.status, usageJson, outputHash, error, now);
+    writeTrace({ agentId, eventType: input.status === "succeeded" ? "model.inference_succeeded" : "model.inference_failed", summary: input.status === "succeeded" ? "Recorded a local model invocation without retaining its prompt or response." : "Recorded a failed local model invocation.", details: { runId, modelName, usage, outputHash, error }, createdAt: now });
+    return { runId, agentId, modelName, status: input.status, usage, outputHash, error, createdAt: now };
+  }
+  function listModelInvocations(input = {}) {
+    const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
+    const rows = input.agentId
+      ? db.prepare("SELECT * FROM model_inference_runs WHERE agent_id=? ORDER BY created_at DESC LIMIT ?").all(input.agentId, limit)
+      : db.prepare("SELECT * FROM model_inference_runs ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({ runId: row.run_id, agentId: row.agent_id, modelName: row.model_name, status: row.status, usage: json(row.usage_json) ?? {}, outputHash: row.output_hash, error: row.error, createdAt: row.created_at }));
   }
   function recordModelBenchmark(input = {}) {
     const recordedByAgentId = clean(input.recordedByAgentId ?? "commander", 80, "recorded_by_agent_id");
@@ -763,7 +792,7 @@ export function createAgentOS(options = {}) {
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
       agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
@@ -772,7 +801,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
     completeTask, failTask, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, listTrace, listArtifacts, getSnapshot,
