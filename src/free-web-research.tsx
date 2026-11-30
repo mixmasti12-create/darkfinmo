@@ -25,6 +25,7 @@ type FreeSearchResponse = {
   results: FreeSearchResult[];
   cache: { hit: boolean; ageSeconds: number };
   warning: string;
+  newsOnlyFallback?: boolean;
 };
 type RecoveredResponse = RecoveredResearchPage & {
   cache?: { hit: boolean; ageSeconds: number };
@@ -112,7 +113,7 @@ export function FreeWebResearch() {
   const [searchCacheHit, setSearchCacheHit] = useState(false);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
-  const [searchNotice, setSearchNotice] = useState("Search public HTML pages using free community search pages. No paid search provider is used.");
+  const [searchNotice, setSearchNotice] = useState("Search free public HTML sources first, with Google News RSS as a news-only fallback. No paid search provider is used.");
   const [importingUrl, setImportingUrl] = useState("");
   const [importError, setImportError] = useState("");
   const [importNotice, setImportNotice] = useState("");
@@ -152,7 +153,7 @@ export function FreeWebResearch() {
     setSearchLoading(true);
     setSearchError("");
     setResults([]);
-    setSearchNotice("Searching public HTML pages…");
+    setSearchNotice("Searching free public sources…");
     setSearchNode("");
     setSearchedAt("");
     try {
@@ -172,9 +173,11 @@ export function FreeWebResearch() {
       setSearchNode(body.searchNode || body.provider || "Free HTML search");
       setSearchedAt(body.retrievedAt);
       setSearchCacheHit(body.cache?.hit === true);
-      setSearchNotice(body.results.length
-        ? "Found " + body.results.length + " result(s). Choose a public page to bring its readable text into DarkFinMo."
-        : "No results were returned. Try a different query or open a search engine directly below.");
+      setSearchNotice(body.newsOnlyFallback
+        ? "The general HTML search sources were unavailable. These are news-only Google News RSS results, not general web pages or market prices."
+        : body.results.length
+          ? "Found " + body.results.length + " result(s). Choose a public page to bring its readable text into DarkFinMo."
+          : "No results were returned. Try a different query or open a search engine directly below.");
     } catch (error) {
       setSearchError(error instanceof Error ? error.message : "Free search could not be completed.");
       setSearchNotice("Search could not complete. No result was invented.");
@@ -290,7 +293,7 @@ export function FreeWebResearch() {
       </div>
 
       <div className="free-web-disclosure" role="note">
-        Uses ordinary HTML search pages from community SearXNG nodes, with a DuckDuckGo HTML fallback. Google is a direct user-opened fallback only; DarkFinMo does not scrape Google or bypass sign-in, CAPTCHA, paywall or provider controls. No paid provider key or external AI model is used by this workflow.
+        Uses ordinary HTML search pages from community SearXNG nodes, then DuckDuckGo HTML. If both fail, it tries Google News RSS for news stories only. Google web search remains a direct user-opened fallback; DarkFinMo does not scrape Google or bypass sign-in, CAPTCHA, paywalls or provider controls. No paid search key or external AI model is used by this workflow.
       </div>
 
       <form className="free-web-search-form" onSubmit={(event) => void runSearch(event)}>
