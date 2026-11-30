@@ -27,6 +27,7 @@ import {
   listDataRecoveryHistoricalCandles,
   listDataRecoveryHistoricalTrades,
   getDataRecoveryHistoricalTradeCursor,
+  clearDataRecoveryHistoricalTradesForSymbol,
   saveDataRecoveryDots,
   saveDataRecoveryHistoricalCandles,
   saveDataRecoveryHistoricalTradePage,
@@ -346,6 +347,25 @@ export function DataRecoveryConsole() {
     }
   }
 
+  async function clearArchivedHistoricalTrades() {
+    if (!selectedHistoricalTrades.length) return;
+    setTradeHistoryError("");
+    try {
+      const deleted = await clearDataRecoveryHistoricalTradesForSymbol(historySymbol);
+      const remaining = await listDataRecoveryHistoricalTrades(DATA_RECOVERY_LIMITS.maximumHistoricalTrades);
+      if (!mountedRef.current) return;
+      setHistoricalTrades(remaining as DataRecoveryHistoricalTrade[]);
+      setTradeHistoryStatus(
+        "Cleared " + deleted.toLocaleString("en-IN") +
+        " local " + historySymbol + " trade row(s). The saved pagination cursor was preserved at " +
+        String(selectedTradeCursor.nextCursor || "0") +
+        ". Export a JSON backup before using this control; backup files are not automatically merged."
+      );
+    } catch (error) {
+      setTradeHistoryError(error instanceof Error ? error.message : "The local historical trade rows could not be cleared.");
+    }
+  }
+
   function exportHistoricalTradesForForecast() {
     if (!historicalTradeExport || historicalTradeExport.bars.length < 2) return;
     downloadCsv(
@@ -557,6 +577,9 @@ export function DataRecoveryConsole() {
           </button>
           <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-kraken-historical-trades.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", source: "Kraken Spot public REST Trades", providerTradeIdAvailable: selectedHistoricalTrades.some((trade) => trade.providerTradeId !== null), trades: selectedHistoricalTrades, cursor: selectedTradeCursor })} disabled={!selectedHistoricalTrades.length}>
             Backup historical trades JSON
+          </button>
+          <button className="btn ghost" type="button" onClick={() => void clearArchivedHistoricalTrades()} disabled={!selectedHistoricalTrades.length || tradeHistoryBusy}>
+            Clear saved tick rows (keep cursor)
           </button>
         </div>
         <p className="dr-status" role="status" aria-live="polite">{tradeHistoryStatus}</p>
