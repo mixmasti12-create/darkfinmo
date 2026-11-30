@@ -114,7 +114,7 @@ export function normalizeKrakenTrade(trade, options = {}) {
 
 function unixSecondsToNanoseconds(value) {
   const text = String(value ?? "").trim();
-  const match = /^(\\d{1,12})(?:\\.(\\d{1,9}))?$/.exec(text);
+  const match = /^(\d{1,12})(?:\.(\d{1,9}))?$/.exec(text);
   if (!match) throw fail("invalid_history_trade_timestamp", "Historical trade timestamp must be Unix seconds with up to nine fractional digits.");
   const whole = BigInt(match[1]);
   const fraction = BigInt((match[2] ?? "").padEnd(9, "0") || "0");
@@ -136,8 +136,8 @@ export async function normalizeKrakenHistoricalTradesResponse(payload, options =
     throw fail("unsupported_history_symbol", "Only BTC/USD and ETH/USD are enabled in this historical trade collector.");
   }
   const pageCursor = String(options.pageCursor ?? "").trim();
-  if (!/^\\d{1,32}$/.test(pageCursor)) {
   if (!/^\d{1,32}$/.test(pageCursor)) {
+    throw fail("invalid_history_cursor", "The saved Kraken pagination cursor must be a decimal nanosecond string.");
   }
   if (!payload || typeof payload !== "object" || Array.isArray(payload) || !payload.result || typeof payload.result !== "object") {
     throw fail("invalid_history_response", "Kraken returned an unsupported historical Trades response.");
@@ -154,8 +154,8 @@ export async function normalizeKrakenHistoricalTradesResponse(payload, options =
     throw fail("history_page_too_large", "Kraken returned more than 1,000 historical trades in a page.");
   }
   const nextCursor = String(payload.result.last ?? "").trim();
-  if (!/^\\d{1,32}$/.test(nextCursor)) {
   if (!/^\d{1,32}$/.test(nextCursor)) {
+    throw fail("invalid_history_next_cursor", "Kraken did not return a usable nanosecond pagination cursor.");
   }
   if (rows.length > 0 && BigInt(nextCursor) <= BigInt(pageCursor)) {
     throw fail("history_cursor_did_not_advance", "Kraken returned trades without advancing its pagination cursor.");
