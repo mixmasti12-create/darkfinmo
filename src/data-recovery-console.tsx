@@ -270,6 +270,7 @@ export function DataRecoveryConsole() {
           pair,
           count: "1000",
           since: requestedCursor,
+          assetVersion: "1",
         });
         lastRestRequestAtRef.current = Date.now();
         requestsMade += 1;
@@ -554,7 +555,7 @@ export function DataRecoveryConsole() {
           <button className="btn" type="button" onClick={exportHistoricalTradesForForecast} disabled={!historicalTradeExport || historicalTradeExport.bars.length < 2}>
             Export recovered trades as one-minute OHLCV
           </button>
-          <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-kraken-historical-trades.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", source: "Kraken Spot public REST Trades", providerTradeIdAvailable: false, trades: selectedHistoricalTrades, cursor: selectedTradeCursor })} disabled={!selectedHistoricalTrades.length}>
+          <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-kraken-historical-trades.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", source: "Kraken Spot public REST Trades", providerTradeIdAvailable: selectedHistoricalTrades.some((trade) => trade.providerTradeId !== null), trades: selectedHistoricalTrades, cursor: selectedTradeCursor })} disabled={!selectedHistoricalTrades.length}>
             Backup historical trades JSON
           </button>
         </div>
@@ -563,7 +564,7 @@ export function DataRecoveryConsole() {
         <p className="tiny muted">
           Stored for {historySymbol}: {selectedHistoricalTrades.length.toLocaleString("en-IN")} trade(s) · {Number(selectedTradeCursor.pagesCompleted || 0).toLocaleString("en-IN")} page(s) completed ·
           {selectedTradeCursor.lastUpdatedAt ? " last updated " + displayDate(selectedTradeCursor.lastUpdatedAt) : " not yet started"}.
-          Each press makes at most three requests with over one second between them. Browser-local retention is capped at 100,000 historical trades; active markets may need many batches and the cap can prevent complete recovery. The API response does not provide a unique trade ID, so the ledger explicitly records that fact and fingerprints the provider fields plus duplicate occurrence order.
+          Each press makes at most three requests with over one second between them. Browser-local retention is capped at 100,000 historical trades; active markets may need many batches and the cap can prevent complete recovery. Kraken's current seven-field rows include a provider trade ID; older six-field responses remain supported and are explicitly marked when the ID is absent.
         </p>
       </section>
 
@@ -685,11 +686,12 @@ export function DataRecoveryConsole() {
         {selectedHistoricalTrades.length ? (
           <div className="tablewrap">
             <table className="dr-ledger-table">
-              <thead><tr><th>Dot ID</th><th>Instrument</th><th>Side</th><th>Price</th><th>Quantity</th><th>Provider time</th><th>Retrieved</th></tr></thead>
+              <thead><tr><th>Dot ID</th><th>Provider trade ID</th><th>Instrument</th><th>Side</th><th>Price</th><th>Quantity</th><th>Provider time</th><th>Retrieved</th></tr></thead>
               <tbody>
                 {[...selectedHistoricalTrades].sort((left, right) => right.sourceTimestampNanoseconds.localeCompare(left.sourceTimestampNanoseconds)).slice(0, 15).map((trade) => (
                   <tr key={trade.identityKey}>
                     <td><code title={trade.contentHash}>{trade.dotId.slice(0, 23)}…</code></td>
+                    <td>{trade.providerTradeId ?? "Not supplied"}</td>
                     <td>{trade.symbol} · {trade.exchange}</td>
                     <td>{trade.side}</td>
                     <td>{formatPrice(trade.price)}</td>
