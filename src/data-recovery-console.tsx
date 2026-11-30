@@ -34,6 +34,18 @@ function agentLabel(status: string): string {
   return status.replaceAll("_", " ");
 }
 
+function downloadJson(fileName: string, payload: unknown) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function downloadCsv(fileName: string, csv: string) {
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -52,6 +64,7 @@ export function DataRecoveryConsole() {
   const [records, setRecords] = useState<DataRecoveryDotRecord[]>([]);
   const [rejectedCount, setRejectedCount] = useState(0);
   const [lastMessageAt, setLastMessageAt] = useState<string | null>(null);
+  const [storeReady, setStoreReady] = useState(false);
   const [storeStatus, setStoreStatus] = useState("Loading browser-local observation ledger…");
   const [storeError, setStoreError] = useState("");
   const [connectionError, setConnectionError] = useState("");
@@ -70,6 +83,7 @@ export function DataRecoveryConsole() {
         const normalized = deduplicateDotRecords(saved).records as DataRecoveryDotRecord[];
         recordsRef.current = normalized;
         setRecords(normalized);
+        setStoreReady(true);
         setStoreStatus(normalized.length + " saved observation(s) loaded from this browser.");
       })
       .catch((error) => {
@@ -134,6 +148,10 @@ export function DataRecoveryConsole() {
   }
 
   function startStream() {
+    if (!storeReady) {
+      setConnectionError("The browser-local ledger is not ready. No live data will be collected until storage is available.");
+      return;
+    }
     if (!consentAccepted) {
       setConnectionError("Accept the personal-research-only source scope before connecting.");
       return;
@@ -265,9 +283,10 @@ export function DataRecoveryConsole() {
           I will use this only for my personal research in this browser, will not share or redistribute the feed, and have reviewed the provider's current terms.
         </label>
         <div className="dr-actions">
-          <button className="btn primary" type="button" onClick={startStream} disabled={!consentAccepted || connectionStatus === "connected" || connectionStatus === "connecting"}>Start public capture</button>
+          <button className="btn primary" type="button" onClick={startStream} disabled={!storeReady || !consentAccepted || connectionStatus === "connected" || connectionStatus === "connecting"}>Start public capture</button>
           <button className="btn" type="button" onClick={stopStream} disabled={connectionStatus !== "connected" && connectionStatus !== "connecting"}>Pause capture</button>
           <button className="btn" type="button" onClick={exportForForecast} disabled={!canExport}>Export OHLCV for Forecast Intelligence</button>
+          <button className="btn ghost" type="button" onClick={() => downloadJson("darkfinmo-dot-ledger.json", { schemaVersion: 1, exportedAt: new Date().toISOString(), usageScope: "personal_research_only", source: "Kraken Spot public trade feed", observations: records })} disabled={!records.length}>Backup Dot Ledger JSON</button>
         </div>
         <p className="dr-status" role="status" aria-live="polite">{notice}</p>
         {connectionError ? <p className="dr-error" role="alert">{connectionError}</p> : null}
