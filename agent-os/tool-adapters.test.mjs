@@ -1,0 +1,235 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAgentOS } from "./core.mjs";
+import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+
+function fixture(t, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-tools-"));
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: options.objective ?? "Review official central-bank policy and financial market sources." });
+  return { core, dir, mission, context: { agentId: "data-scout", missionId: mission.missionId, missionObjective: mission.objective } };
+}
+function fakeResponse({ status = 200, body = "", contentType = "text/html; charset=utf-8", location = null } = {}) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    url: "",
+    headers: {
+      get(name) {
+        const key = name.toLowerCase();
+        if (key === "content-type") return contentType;
+        if (key === "content-length") return String(Buffer.byteLength(body));
+        if (key === "location") return location;
+        return null;
+      },
+    },
+    text: async () => body,
+    body: null,
+  };
+}
+
+test("public finance search records each returned lead as unverified, timestamped evidence", async (t) => {
+  const { core, mission, context } = fixture(t);
+  let searchArgs;
+  const webSearch = {
+    async search(query, options) {
+      searchArgs = { query, options };
+      return {
+        provider: "Free public HTML search",
+        searchNode: "searx.example (HTML)",
+        retrievedAt: "2026-11-30T12:00:00.000Z",
+        newsOnlyFallback: false,
+        results: [{
+          title: "Central bank policy statement",
+          url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx",
+          snippet: "A public statement excerpt.",
+          engine: "SearXNG",
+          publishedDate: null,
+          publicationDateStatus: "not_provided",
+          retrievedAt: "2026-11-30T12:00:00.000Z",
+        }],
+      };
+    },
+  };
+  const tools = createTrustedToolExecutors({ core, webSearch, now: () => new Date("2026-11-30T12:00:00.000Z") });
+  const result = await tools["finance.public_search"]({ query: "RBI monetary policy statement", limit: 3 }, context);
+  assert.equal(searchArgs.query, "RBI monetary policy statement");
+  assert.equal(searchArgs.options.timeRange, undefined);
+  assert.equal(result.result.results.length, 1);
+  assert.equal(result.result.results[0].evidenceStatus, "unverified_search_lead");
+  assert.equal(result.evidenceFactIds.length, 1);
+  const facts = core.listEvidence(mission.missionId);
+  assert.equal(facts.length, 1);
+  assert.match(facts[0].claim, /Unverified public search lead/);
+  assert.equal(facts[0].retrievedAtUtc, "2026-11-30T12:00:00.000Z");
+  assert.equal(JSON.parse(facts[0].content).evidenceStatus, "unverified_search_lead");
+});
+
+test("public search refuses non-finance missions and never stores non-HTTPS result URLs", async (t) => {
+  const { core, context } = fixture(t, { objective: "Research AI memory and agent reasoning architectures." });
+  let calls = 0;
+  const webSearch = { search: async () => { calls++; return { results: [] }; } };
+  const tools = createTrustedToolExecutors({ core, webSearch });
+  await assert.rejects(
+    tools["finance.public_search"]({ query: "general gardening advice" }, context),
+    error => error.code === "finance_scope_required",
+  );
+  assert.equal(calls, 0);
+});
+
+test("official source fetch extracts readable text and records a provenance fact", async (t) => {
+  const { core, mission, context } = fixture(t);
+  let requestedUrl = "";
+  const html = "<html><head><title>RBI official circular</title></head><body><script>secret()</script><h1>Official circular</h1><p>" +
+    "This official circular describes the regulatory framework and publication details for financial institutions. ".repeat(4) +
+    "</p></body></html>";
+  const fetchImpl = async (url, init) => {
+    requestedUrl = url;
+    assert.equal(init.redirect, "manual");
+    assert.equal(init.method, "GET");
+    return fakeResponse({ body: html });
+  };
+  const tools = createTrustedToolExecutors({ core, fetchImpl, webSearch: { search: async () => ({ results: [] }) } });
+  const result = await tools["finance.source_fetch"]({ url: "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx" }, context);
+  assert.match(requestedUrl, /^https:\/\/www\.rbi\.org\.in\//);
+  assert.equal(result.evidenceFactIds.length, 1);
+  assert.match(result.result.excerpt, /Official circular/);
+  assert.doesNotMatch(result.result.excerpt, /secret\(\)/);
+  assert.equal(result.result.publicationDate, null);
+  const fact = core.listEvidence(mission.missionId)[0];
+  assert.match(fact.claim, /Official-source page retrieved/);
+  assert.equal(JSON.parse(fact.content).publicationDateStatus, "not_extracted");
+});
+
+test("official source fetch blocks unapproved domains and cross-domain redirects before following them", async (t) => {
+  const { core, context } = fixture(t);
+  let calls = 0;
+  const fetchImpl = async (url) => {
+    calls++;
+    if (url === "https://www.rbi.org.in/start") return fakeResponse({ status: 302, location: "https://example.com/redirected" });
+    return fakeResponse({ body: "x".repeat(200) });
+  };
+  const tools = createTrustedToolExecutors({ core, fetchImpl, webSearch: { search: async () => ({ results: [] }) } });
+  await assert.rejects(
+    tools["finance.source_fetch"]({ url: "https://example.com/private" }, context),
+    error => error.code === "source_domain_not_allowlisted",
+  );
+  await assert.rejects(
+    tools["finance.source_fetch"]({ url: "https://www.rbi.org.in/start" }, context),
+    error => error.code === "source_domain_not_allowlisted",
+  );
+  assert.equal(calls, 1);
+});
+
+test("source fetch rejects PDF and oversized readable pages instead of pretending to extract them", async (t) => {
+  const { core, context } = fixture(t);
+  const pdfTool = createTrustedToolExecutors({
+    core, webSearch: { search: async () => ({ results: [] }) },
+    fetchImpl: async () => fakeResponse({ contentType: "application/pdf", body: "%PDF-" }),
+  });
+  await assert.rejects(
+    pdfTool["finance.source_fetch"]({ url: "https://www.rbi.org.in/report.pdf" }, context),
+    error => error.code === "unsupported_source_format",
+  );
+  const longBody = "a".repeat(1_000_002);
+  const largeTool = createTrustedToolExecutors({
+    core, webSearch: { search: async () => ({ results: [] }) },
+    fetchImpl: async () => fakeResponse({ body: longBody }),
+  });
+  await assert.rejects(
+    largeTool["finance.source_fetch"]({ url: "https://www.rbi.org.in/large" }, context),
+    error => error.code === "source_too_large",
+  );
+});
+
+test("evidence annotation can only reference a fact already recorded for the same mission", async (t) => {
+  const { core, mission, context } = fixture(t);
+  const fact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Unverified official-source lead.", sourceLocation: "https://www.rbi.org.in/",
+    retrievedAtUtc: "2026-11-30T12:00:00.000Z", ttlSeconds: 3600, content: "Source record excerpt.",
+  });
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const result = await tools["finance.evidence.record"]({ factId: fact.factId, note: "This source needs a primary-document date check." }, context);
+  assert.equal(result.result.factId, fact.factId);
+  assert.equal(core.listEvidence(mission.missionId).length, 1);
+  assert.equal(core.listMemory("data-scout").length, 1);
+  assert.deepEqual(core.listMemory("data-scout")[0].evidenceIds, [fact.factId]);
+  await assert.rejects(
+    tools["finance.evidence.record"]({ factId: "not-a-fact", note: "Cannot annotate missing facts." }, context),
+    error => error.code === "evidence_not_found",
+  );
+});
+
+test("deterministic calculator supports bounded percentage, growth, loan and risk/reward operations", async (t) => {
+  const { core, context } = fixture(t);
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const percent = await tools["quant.decimal.calculate"]({ operation: "percent_change", fromValue: 100, toValue: 125 }, context);
+  assert.equal(percent.result.percentChange, 25);
+  const growth = await tools["quant.decimal.calculate"]({ operation: "compound_growth", principal: 1000, annualRatePercent: 10, years: 2, compoundingPerYear: 1 }, context);
+  assert.equal(growth.result.futureValue, 1210);
+  const payment = await tools["quant.decimal.calculate"]({ operation: "loan_payment", principal: 120000, annualRatePercent: 0, months: 12 }, context);
+  assert.equal(payment.result.monthlyPayment, 10000);
+  const ratio = await tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 95, target: 115 }, context);
+  assert.equal(ratio.result.rewardToRiskRatio, 3);
+  await assert.rejects(
+    tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 105, target: 115 }, context),
+    error => error.code === "invalid_risk_reward_levels",
+  );
+  await assert.rejects(
+    tools["quant.decimal.calculate"]({ operation: "percent_change", fromValue: 0, toValue: 10 }, context),
+    error => error.code === "division_by_zero",
+  );
+});
+
+test("scenario builder labels user inputs as hypothetical and does not invent probabilities", async (t) => {
+  const { core, context } = fixture(t);
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const result = await tools["quant.scenario.create"]({
+    baseValue: 100, bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30,
+  }, context);
+  assert.deepEqual(result.result.scenarios.map(item => item.value), [120, 105, 70]);
+  assert.match(result.result.note, /not predictions, probabilities/);
+});
+
+test("Risk Auditor verifies stored artifact hash and mission evidence IDs before passing the task", async (t) => {
+  const { core, mission, context } = fixture(t);
+  const fact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "market_data",
+    claim: "A recorded source fact.", sourceLocation: "https://www.rbi.org.in/",
+    retrievedAtUtc: "2026-11-30T12:00:00.000Z", ttlSeconds: 3600, content: "Fact record.",
+  });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Produce a source-linked research artifact." });
+  core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Source lead.", evidenceFactIds: [fact.factId] } });
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const result = await tools["risk.artifact.verify"](
+    { targetTaskId: task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId, missionObjective: mission.objective },
+  );
+  assert.equal(result.result.checks.taskCompleted, true);
+  assert.equal(result.result.checks.artifactHashMatchesTask, true);
+  assert.equal(result.result.checks.evidenceLinksExist, true);
+  assert.equal(result.result.verificationStatus, "passed");
+  assert.equal(core.getMission(mission.missionId).tasks[0].verificationStatus, "passed");
+});
+
+test("Risk Auditor issues a critical veto when an artifact references missing evidence", async (t) => {
+  const { core, mission } = fixture(t);
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Create an artifact with an invalid evidence reference." });
+  core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Unsupported claim.", evidenceFactIds: ["fact_does_not_exist"] } });
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const result = await tools["risk.artifact.verify"](
+    { targetTaskId: task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId },
+  );
+  assert.equal(result.result.checks.evidenceLinksExist, false);
+  assert.equal(result.result.verificationStatus, "failed");
+  assert.ok(result.result.vetoId);
+  assert.equal(core.hasCriticalVeto(mission.missionId), true);
+});
