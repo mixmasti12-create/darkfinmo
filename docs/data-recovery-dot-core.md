@@ -20,11 +20,32 @@ The Dot Ledger is a user-started, browser-local observation collector. It is des
 
 The collector uses the provider's documented public WebSocket interface; it does not scrape Kraken webpages, imitate another browser, hide its identity, defeat Cloudflare, bypass authentication or evade provider controls.
 
+## Historical candle recovery
+
+The same workspace also supports a user-triggered public Kraken Spot REST OHLC request:
+
+- Endpoint: `https://api.kraken.com/0/public/OHLC`
+- No API key or account login is required for the documented public endpoint.
+- Supported symbols in this collector: BTC/USD and ETH/USD.
+- User-selected intervals: 1, 5, 15, 30, 60, 240, 1440, 10080 and 21600 minutes.
+- Kraken returns up to 720 most recent response rows. Its final row is the still-open interval; DarkFinMo excludes it and stores only committed candles. Thus the maximum committed rows can be one fewer than the 720-row response limit.
+- Older candles cannot be retrieved through this endpoint. This is a bounded recent-history backfill, not full market history.
+- Each candle keeps the provider interval-start timestamp, the local retrieval/receipt time, OHLC, VWAP, volume, trade count, source URL, selected interval, stable dot ID and SHA-256 content fingerprint.
+- Historical candles use a separate IndexedDB object store from live trades. Corrected provider records replace the same symbol/interval/timestamp identity while recording the previous hash and incrementing a local revision.
+- Export is available only for one symbol and one interval at a time, in Forecast Intelligence's canonical OHLCV CSV format.
+- The endpoint's currently open candle is excluded deliberately; missing intervals are not created or interpolated.
+
+For deeper history, Kraken publishes downloadable OHLCVT ZIP archives. These contain separate CSV files by pair and intervals from 1 minute to 1 day and beyond. The full archive is large and must be downloaded and extracted manually; the current Data Recovery REST button does not download multi-gigabyte archives or claim to import them automatically. Use the official archive page linked in the UI and inspect its manifest/source details before importing any data.
+
+The REST endpoint and archive both describe Kraken venue data only. They are not consolidated market prices or guaranteed global prices.
+
 ## Use boundary
 
-This collector is intended for one user's personal research in the current browser. It does not create a public or multi-user quote feed, redistribute provider data, enable paid resale, or train a shared/hosted AI model. Kraken's API guide states that prior permission may be needed for certain non-personal commercial uses of public-endpoint data. Obtain written permission before using the feed for a public, shared, commercial or third-party application. Read and comply with the provider's current terms before connecting.
+This collector is intended for one user's personal research in the current browser. It does not create a public or multi-user quote feed, redistribute provider data, enable paid resale, or train a shared/hosted AI model. Kraken's API guide and website terms may require prior written permission for third-party applications and non-personal/commercial use. Before enabling either REST backfill or the WebSocket stream, review the current provider terms and obtain any required written permission for this third-party interface. The consent control is an explicit user attestation; it is not proof that permission has been granted.
 
 - Public WebSocket feed documentation: https://docs.kraken.com/api/docs/websocket-v2/trade
+- Public REST OHLC documentation: https://docs.kraken.com/api/reference/market-data/get-ohlc-data
+- Downloadable historical OHLCVT archives: https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data
 - Kraken API use guidance: https://docs-legacy.kraken.com/api/docs/guides/global-intro/
 - Kraken terms: https://www.kraken.com/legal/global-terms
 
@@ -34,7 +55,7 @@ The provider's public stream is venue-specific: it represents trades on Kraken, 
 
 Each accepted observation contains:
 - schema version;
-- provider, endpoint and channel;
+- provider, endpoint and channel or REST request mode;
 - symbol and venue;
 - provider trade ID;
 - side, order type, price and quantity;
@@ -76,3 +97,4 @@ The CSV contains one-minute bars reconstructed from actual received trades. It i
 - The current live stream is crypto-only and Kraken-venue-specific.
 - The app must not turn provider API reachability into a claim that redistribution or commercial display is licensed.
 - The collector's IndexedDB is browser-local; clearing browser data or changing devices will not sync or restore it. Export backups regularly.
+- The REST OHLC endpoint is limited to the latest 720 response rows per pair/interval, and its open final candle is excluded. Downloaded OHLCVT archives are much larger and are not automatically imported by the current screen.
