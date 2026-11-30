@@ -96,7 +96,7 @@ test("exports a Forecast Intelligence-compatible OHLCV CSV and waits for enough 
     createDotRecord(trade({ trade_id: 2, timestamp: "2026-11-30T10:01:05.000Z", price: 64010 }), { now, crypto: webcrypto }),
   ]);
   const exported = exportMinuteBarsCsv(rows);
-  assert.ok(exported.csv.startsWith("timestamp,symbol,exchange,open,high,low,close,volume\\n"));
+  assert.ok(exported.csv.startsWith("timestamp,symbol,exchange,open,high,low,close,volume\n"));
   assert.equal(exported.bars.length, 2);
   assert.match(exported.csv, /BTC-USD,KRAKEN/);
   const agents = assessDataRecoveryAgents(rows, { connectionStatus: "connected", now });
