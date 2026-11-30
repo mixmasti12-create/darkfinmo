@@ -1,0 +1,185 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAgentOS } from "./core.mjs";
+import { createAgentRuntime } from "./runtime.mjs";
+
+function fixture(t, options = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-runtime-"));
+  const core = createAgentOS({
+    dbPath: join(dir, "agent-os.sqlite"),
+    now: options.now,
+    leaseMs: options.leaseMs,
+  });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  return { core, dir };
+}
+function missionAndTask(core, agentId = "data-scout") {
+  const mission = core.createMission({ objective: "Collect and verify official finance source information." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId,
+    taskType: "finance_research",
+    objective: "Find an official source for a hypothetical policy-rate update.",
+    input: { country: "IN", sourceClass: "central_bank" },
+  });
+  return { mission, task };
+}
+function action(decision, extra = {}) {
+  return {
+    decision,
+    actionSummary: decision === "call_tool" ? "Search the permitted official finance sources." : "The requested task is complete.",
+    toolId: "",
+    toolInput: {},
+    resultSummary: decision === "complete" ? "A candidate official-source lead was collected; original-source review is still required." : "",
+    evidenceFactIds: [],
+    ...extra,
+  };
+}
+
+test("one specialist independently plans, calls only its enabled tool and produces a hashed artifact", async (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = missionAndTask(core);
+  const modelCalls = [];
+  const modelCentre = {
+    async generate(input) {
+      modelCalls.push(input);
+      if (modelCalls.length === 1) return { modelName: "local-test-model", output: action("call_tool", { toolId: "finance.public_search", toolInput: { query: "RBI policy repo rate official release" } }) };
+      return { modelName: "local-test-model", output: action("complete") };
+    },
+  };
+  const executed = [];
+  const runtime = createAgentRuntime({
+    core, modelCentre,
+    toolExecutors: {
+      "finance.public_search": async (input, context) => {
+        executed.push({ input, context });
+        return {
+          summary: "Found one candidate result from the official central-bank domain.",
+          result: { sourceLead: "https://www.rbi.org.in/", publicationDate: null, verification: "pending" },
+          evidenceFactIds: [],
+        };
+      },
+    },
+  });
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "completed");
+  assert.equal(result.taskId, task.taskId);
+  assert.equal(result.artifact.agentId, "data-scout");
+  assert.equal(result.artifact.agentName, "Data Scout");
+  assert.equal(result.artifact.status, "COMPLETED");
+  assert.equal(result.artifact.toolResults.length, 1);
+  assert.equal(result.artifact.toolResults[0].toolId, "finance.public_search");
+  assert.match(result.outputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(modelCalls.length, 2);
+  assert.equal(executed.length, 1);
+  assert.equal(executed[0].context.agentId, "data-scout");
+  assert.equal(core.getMission(mission.missionId).tasks[0].status, "completed");
+  assert.equal(core.listArtifacts(mission.missionId)[0].artifactType, "agent_runtime_result");
+  assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 1);
+  assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
+});
+
+test("an agent cannot select a tool outside its own enabled binding", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core);
+  let executorCalled = false;
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: { generate: async () => ({ output: action("call_tool", { toolId: "quant.decimal.calculate", toolInput: { expression: "1+1" } }) }) },
+    toolExecutors: { "quant.decimal.calculate": async () => { executorCalled = true; return { result: { value: 2 } }; } },
+  });
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorCode, "tool_not_enabled_for_agent");
+  assert.equal(executorCalled, false);
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+});
+
+test("a specialist can request Commander review without inventing a successful artifact", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core);
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: { generate: async () => ({ output: action("request_review", { actionSummary: "The supplied source evidence conflicts and needs human review." }) }) },
+    toolExecutors: {},
+  });
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "needs_review");
+  assert.ok(result.messageId);
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+  const message = core.listMessages("commander").find(item => item.messageId === result.messageId);
+  assert.equal(message.messageType, "review_request");
+  assert.equal(core.listArtifacts(task.missionId).length, 0);
+});
+
+test("a resumed run receives the last task checkpoint and preserves earlier tool results", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-runtime-resume-"));
+  let clock = new Date("2026-11-30T12:00:00.000Z");
+  const core = createAgentOS({
+    dbPath: join(dir, "agent-os.sqlite"), now: () => new Date(clock), leaseMs: 100,
+  });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const { mission, task } = missionAndTask(core);
+  const first = core.claimNextTask("data-scout");
+  core.saveCheckpoint({
+    agentId: "data-scout", taskId: task.taskId, runId: first.runId,
+    checkpointName: "after-source-discovery",
+    state: {
+      stepCount: 1,
+      resumedFromCheckpoint: false,
+      toolResults: [{
+        stepNumber: 1, toolId: "finance.public_search",
+        actionSummary: "A previous run found a source lead.",
+        resultSummary: "One official-domain lead was located.",
+        result: { sourceLead: "https://www.rbi.org.in/" },
+        evidenceFactIds: [], completedAt: clock.toISOString(),
+      }],
+    },
+  });
+  clock = new Date(clock.getTime() + 500);
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: { generate: async () => ({ modelName: "local-test-model", output: action("complete") }) },
+    toolExecutors: {},
+  });
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "completed");
+  assert.equal(result.artifact.resumedFromCheckpoint, true);
+  assert.equal(result.artifact.toolResults.length, 1);
+  assert.equal(result.artifact.toolResults[0].result.sourceLead, "https://www.rbi.org.in/");
+  assert.equal(result.runId === first.runId, false);
+  const runs = core.listRuns({ taskId: task.taskId });
+  assert.ok(runs.some(item => item.status === "recovered"));
+  assert.ok(runs.some(item => item.status === "completed"));
+  assert.ok(core.listTrace({ missionId: mission.missionId }).some(item => item.eventType === "task.lease_expired"));
+});
+
+test("agent runtime stops at the configured step budget instead of looping indefinitely", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core);
+  let generated = 0;
+  const runtime = createAgentRuntime({
+    core,
+    modelCentre: { generate: async () => { generated++; return { output: action("call_tool", { toolId: "finance.public_search", toolInput: { query: "finance policy" } }) }; } },
+    toolExecutors: { "finance.public_search": async () => ({ summary: "one bounded search", result: { count: 1 } }) },
+    maxSteps: 1,
+  });
+  const result = await runtime.runNext("data-scout");
+  assert.equal(result.status, "failed");
+  assert.equal(result.errorCode, "agent_step_budget_exhausted");
+  assert.equal(generated, 1);
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "failed");
+  assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 1);
+});
+
+test("idle specialist returns without claiming another agent's queue", async (t) => {
+  const { core } = fixture(t);
+  const { task } = missionAndTask(core, "quant-strategist");
+  const runtime = createAgentRuntime({ core, modelCentre: { generate: async () => { throw new Error("must not run"); } } });
+  const idle = await runtime.runNext("data-scout");
+  assert.equal(idle.status, "idle");
+  assert.equal(core.getMission(task.missionId).tasks[0].status, "queued");
+});
