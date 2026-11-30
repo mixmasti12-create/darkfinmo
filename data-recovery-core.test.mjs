@@ -165,7 +165,7 @@ test("exports historical Kraken OHLC in the canonical Forecast Intelligence CSV 
   });
   const exported = exportKrakenHistoricalOhlcCsv(result.candles);
   assert.match(exported.csv, /^timestamp,symbol,exchange,open,high,low,close,volume\\n/);
-  assert.match(exported.csv, /2026-11-30T10:00:00\\.000Z,BTC-USD,KRAKEN,64000,64100,63900,64050,12\\.5/);
+  assert.match(exported.csv, /2026-11-30T10:00:00\.000Z,BTC-USD,KRAKEN,64000,64100,63900,64050,12\.5/);
   assert.equal(exported.rows, 2);
   assert.equal(exported.intervalMinutes, 1);
   assert.equal(exported.lastTimestamp, "2026-11-30T10:01:00.000Z");
@@ -201,4 +201,18 @@ test("rejects malformed, duplicate, mixed or inconsistent Kraken OHLC data", asy
     }),
     (error) => error.code === "invalid_ohlc_range",
   );
+});
+
+test("labels local hashes as structural validation and reports the history retriever separately", async () => {
+  const now = Date.parse("2026-11-30T10:03:00.000Z");
+  const live = await createDotRecord(trade(), { now, crypto: webcrypto });
+  const report = assessDataRecoveryAgents([live], {
+    connectionStatus: "connected",
+    historicalCandleCount: 719,
+    now,
+  });
+  assert.equal(report.historicalCandleCount, 719);
+  assert.equal(report.agents.find((agent) => agent.id === "provenance-clerk").status, "structure_validated");
+  assert.equal(report.agents.find((agent) => agent.id === "history-retriever").status, "ready_for_review");
+  assert.equal(report.forecastStatus, "abstain");
 });
