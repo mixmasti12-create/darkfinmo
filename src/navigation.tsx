@@ -7,6 +7,7 @@ type PageId =
   | "scientist-lab"
   | "markets"
   | "trading"
+  | "data-recovery"
   | "portfolio"
   | "research"
   | "risk"
@@ -25,6 +26,7 @@ const toolItems: NavigationItem[] = [
   { page: "data-studio", icon: "▦", label: "Data Studio" },
   { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
   { page: "scientist-lab", icon: "✧", label: "Entity Core" },
+  { page: "data-recovery", icon: "●", label: "Data Recovery" },
 ];
 
 const manageItems: NavigationItem[] = [
