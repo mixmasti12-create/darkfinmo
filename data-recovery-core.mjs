@@ -1,7 +1,7 @@
 export const DATA_RECOVERY_SCHEMA_VERSION = 1;
 export const KRAKEN_PUBLIC_WS_URL = "wss://ws.kraken.com/v2";
 export const KRAKEN_PUBLIC_REST_OHLC_URL = "https://api.kraken.com/0/public/OHLC";
-export const KRAKEN_PUBLIC_REST_OHLC_DOCS = "https://docs.kraken.com/api/reference/market-data/get-ohlc-data";
+export const KRAKEN_PUBLIC_REST_OHLC_DOCS = "https://docs.kraken.com/api-reference/market-data/get-ohlc-data";
 export const KRAKEN_HISTORICAL_ARCHIVE_DOCS = "https://support.kraken.com/articles/360047124832-downloadable-historical-ohlcvt-open-high-low-close-volume-trades-data";
 export const DATA_RECOVERY_SUPPORTED_INTERVALS = Object.freeze([1, 5, 15, 30, 60, 240, 1440, 10080, 21600]);
 export const KRAKEN_PUBLIC_WS_DOCS = "https://docs.kraken.com/api/docs/websocket-v2/trade";
