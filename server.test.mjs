@@ -658,7 +658,7 @@ test('CSP allows only configured HTTPS Neon origins and defaults to same-origin'
     VITE_NEON_AUTH_URL: 'https://auth-validation.example.test/neondb/auth',
     VITE_NEON_DATA_API_URL: 'https://data-validation.example.test/neondb/rest/v1'
   });
-  assert.match(configured, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434 wss:\/\/ws\.kraken\.com https:\/\/auth-validation\.example\.test https:\/\/data-validation\.example\.test/);
+  assert.match(configured, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434 wss:\/\/ws\.kraken\.com https:\/\/api\.kraken\.com https:\/\/auth-validation\.example\.test https:\/\/data-validation\.example\.test/);
   assert.doesNotMatch(configured, /attacker\.example/);
 
   const rejectsUnsafe = buildContentSecurityPolicy({
