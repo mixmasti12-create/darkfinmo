@@ -204,7 +204,11 @@ function csvCell(value) {
 }
 
 export function exportMinuteBarsCsv(records) {
-  const bars = buildMinuteBars(records);
+  const allBars = buildMinuteBars(records);
+  const counts = new Map();
+  for (const bar of allBars) counts.set(bar.symbol, (counts.get(bar.symbol) ?? 0) + 1);
+  const eligible = new Set([...counts.entries()].filter(([, count]) => count >= 2).map(([symbol]) => symbol));
+  const bars = allBars.filter((bar) => eligible.has(bar.symbol));
   const header = "timestamp,symbol,exchange,open,high,low,close,volume";
   const rows = bars.map((bar) => [
     bar.timestamp,
@@ -216,12 +220,18 @@ export function exportMinuteBarsCsv(records) {
     bar.close,
     bar.volume,
   ].map(csvCell).join(","));
-  return { csv: header + "\n" + rows.join("\n") + (rows.length ? "\n" : ""), bars, instrumentCount: new Set(bars.map((bar) => bar.symbol)).size };
+  return {
+    csv: header + "\n" + rows.join("\n") + (rows.length ? "\n" : ""),
+    bars,
+    instrumentCount: eligible.size,
+    droppedSingleBarInstruments: counts.size - eligible.size,
+  };
 }
 
 export function assessDataRecoveryAgents(records, options = {}) {
   const items = Array.isArray(records) ? records : [];
-  const unique = deduplicateDotRecords(items).records;
+  const deduped = deduplicateDotRecords(items);
+  const unique = deduped.records;
   const bars = buildMinuteBars(unique);
   const last = unique.at(-1) ?? null;
   const now = Number.isFinite(options.now) ? options.now : Date.now();
@@ -232,7 +242,6 @@ export function assessDataRecoveryAgents(records, options = {}) {
     if (!bySymbol.has(record.symbol)) bySymbol.set(record.symbol, []);
     bySymbol.get(record.symbol).push(record);
   }
-  const duplicateIds = new Set(items.map((record) => record?.dotId).filter(Boolean)).size;
   const rejected = Number.isFinite(options.rejectedCount) ? Math.max(0, options.rejectedCount) : 0;
   const socket = options.connectionStatus || "stopped";
   const agents = [
@@ -257,8 +266,8 @@ export function assessDataRecoveryAgents(records, options = {}) {
     {
       id: "integrity-auditor",
       name: "Integrity Auditor",
-      status: rejected > 0 ? "review" : unique.length ? "active" : "waiting",
-      detail: rejected + " rejected event(s); duplicates are removed by deterministic dot identity.",
+      status: rejected > 0 || deduped.duplicates > 0 ? "review" : unique.length ? "active" : "waiting",
+      detail: rejected + " rejected event(s), " + deduped.duplicates + " duplicate record(s) ignored.",
     },
     {
       id: "research-analyst",
@@ -282,7 +291,7 @@ export function assessDataRecoveryAgents(records, options = {}) {
   return {
     connectionStatus: socket,
     observations: unique.length,
-    duplicateIds,
+    duplicateIds: deduped.duplicates,
     rejected,
     minuteBars: bars.length,
     instrumentCount: bySymbol.size,
