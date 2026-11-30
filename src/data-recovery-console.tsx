@@ -158,7 +158,7 @@ export function DataRecoveryConsole() {
     try {
       const elapsed = Date.now() - lastRestRequestAtRef.current;
       if (elapsed < 1_100) {
-        await new Promise((resolve) => window.setTimeout(resolve, 1_100 - elapsed));
+        await new Promise<void>((resolve) => { window.setTimeout(resolve, 1_100 - elapsed); });
       }
       const pair = historySymbol === "BTC/USD" ? "XBTUSD" : "ETHUSD";
       const params = new URLSearchParams({
@@ -189,8 +189,7 @@ export function DataRecoveryConsole() {
       if (!mountedRef.current) return;
       setHistoricalCandles(refreshed as DataRecoveryHistoricalCandle[]);
       setHistoryStatus(
-        "Stored " + normalized.committedRows.toLocaleString("en-IN") + " committed " +
-        historyInterval + "-minute candle(s) for " + historySymbol + ". " +
+        "Stored " + normalized.committedRows.toLocaleString("en-IN") + " committed candle(s) for " + historySymbol + " at the selected interval. " +
         normalized.excludedOpenCandleRows + " current open candle was excluded. " +
         saved.revised.toLocaleString("en-IN") + " existing candle(s) received a corrected source revision."
       );
@@ -213,7 +212,7 @@ export function DataRecoveryConsole() {
     );
     setNotice(
       "Exported " + historyExportResult.rows.toLocaleString("en-IN") +
-      " committed historical candles at " + historyInterval + "-minute intervals. The endpoint provides only the latest 720-candle window."
+      " committed historical candles at the selected interval. The endpoint provides at most 720 response rows; the open candle is excluded."
     );
   }
 
@@ -388,7 +387,7 @@ export function DataRecoveryConsole() {
         <div className="cardhead">
           <div>
             <h2 id="dr-history-title">Historical OHLC backfill</h2>
-            <p className="tiny muted">One public request per click · no API key · up to 720 recent candles per pair and interval</p>
+            <p className="tiny muted">One public request per click · no API key · at most 720 response rows per pair and interval (the open candle is excluded)</p>
           </div>
           <span className="badge">Public REST · bounded</span>
         </div>
@@ -506,7 +505,7 @@ export function DataRecoveryConsole() {
                 {[...selectedHistoryCandles].sort((left, right) => right.sourceTimestamp.localeCompare(left.sourceTimestamp)).slice(0, 15).map((candle) => (
                   <tr key={candle.identityKey}>
                     <td><code title={candle.contentHash}>{candle.dotId.slice(0, 23)}…</code></td>
-                    <td>{candle.symbol} · {candle.intervalMinutes}m</td>
+                    <td>{candle.symbol} · {candle.intervalMinutes} min</td>
                     <td>{formatPrice(candle.open)}</td>
                     <td>{formatPrice(candle.high)}</td>
                     <td>{formatPrice(candle.low)}</td>
