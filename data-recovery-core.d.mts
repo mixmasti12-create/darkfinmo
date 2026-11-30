@@ -33,8 +33,8 @@ export interface DataRecoveryHistoricalTrade {
   exchange: "KRAKEN";
   currency: "USD";
   eventType: "historical_trade";
-  providerTradeId: null;
-  providerTradeIdStatus: "not_provided_by_endpoint";
+  providerTradeId: string | null;
+  providerTradeIdStatus: "provided_by_endpoint" | "not_provided_by_endpoint";
   side: "buy" | "sell";
   orderType: "limit" | "market";
   price: number;
@@ -57,7 +57,7 @@ export function normalizeKrakenHistoricalTradesResponse(payload: unknown, option
 }): Promise<{
   symbol: string; exchange: "KRAKEN"; pageCursor: string; nextCursor: string; retrievedAt: string;
   receivedRows: number; trades: DataRecoveryHistoricalTrade[]; cursorAdvanced: boolean;
-  providerTradeIdAvailable: false; sourceCoverage: string; limitations: string[];
+  providerTradeIdAvailable: boolean; tradesWithProviderTradeId: number; sourceCoverage: string; limitations: string[];
 }>;
 export interface DataRecoveryHistoricalCandle {
   schemaVersion: number;
