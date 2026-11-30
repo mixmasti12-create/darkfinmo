@@ -224,9 +224,17 @@ export async function listDataRecoveryHistoricalTrades(limit = MAX_HISTORY_TRADE
       String(left.symbol).localeCompare(String(right.symbol)) ||
       (BigInt(left.sourceTimestampNanoseconds) < BigInt(right.sourceTimestampNanoseconds) ? -1 :
         BigInt(left.sourceTimestampNanoseconds) > BigInt(right.sourceTimestampNanoseconds) ? 1 :
-          String(left.providerTradeId ?? left.identityKey).localeCompare(String(right.providerTradeId ?? right.identityKey)))
-    )
-    .slice(-Math.max(1, Math.min(MAX_HISTORY_TRADE_RECORDS, limit)));
+      (() => {
+        const leftId = String(left.providerTradeId ?? "");
+        const rightId = String(right.providerTradeId ?? "");
+        if (/^\d+$/.test(leftId) && /^\d+$/.test(rightId)) {
+          const leftNumericId = BigInt(leftId);
+          const rightNumericId = BigInt(rightId);
+          return leftNumericId < rightNumericId ? -1 : leftNumericId > rightNumericId ? 1 : 0;
+        }
+        return String(left.identityKey).localeCompare(String(right.identityKey));
+      })()
+
 }
 
 export async function getDataRecoveryHistoricalTradeCursor(symbol: string): Promise<any> {
