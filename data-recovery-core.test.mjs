@@ -164,7 +164,7 @@ test("exports historical Kraken OHLC in the canonical Forecast Intelligence CSV 
     crypto: webcrypto,
   });
   const exported = exportKrakenHistoricalOhlcCsv(result.candles);
-  assert.match(exported.csv, /^timestamp,symbol,exchange,open,high,low,close,volume\\n/);
+  assert.ok(exported.csv.startsWith("timestamp,symbol,exchange,open,high,low,close,volume\n"));
   assert.ok(exported.csv.includes("2026-11-30T10:00:00.000Z,BTC-USD,KRAKEN,64000,64100,63900,64050,12.5"));
   assert.equal(exported.rows, 2);
   assert.equal(exported.intervalMinutes, 1);
@@ -205,7 +205,7 @@ test("rejects malformed, duplicate, mixed or inconsistent Kraken OHLC data", asy
 
 test("labels local hashes as structural validation and reports the history retriever separately", async () => {
   const now = Date.parse("2026-11-30T10:03:00.000Z");
-  const live = await createDotRecord(trade(), { now, crypto: webcrypto });
+  const live = await createDotRecord(trade({ timestamp: new Date(now).toISOString() }), { now, crypto: webcrypto });
   const report = assessDataRecoveryAgents([live], {
     connectionStatus: "connected",
     historicalCandleCount: 719,
