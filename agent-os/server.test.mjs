@@ -101,3 +101,72 @@ test("companion exposes governed tool, skill, run and checkpoint controls", asyn
   const runs = await fetch(base + "/runs?agentId=data-scout", { headers });
   assert.equal((await runs.json()).runs.length, 1);
 });
+
+
+test("authenticated local companion exposes Model Centre inspection, assignment, benchmarking and inference history", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-model-api-"));
+  const calls = [];
+  const fakeOllama = async (url, init = {}) => {
+    calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+    if (url === "http://127.0.0.1:11434/api/tags") return {
+      ok: true, status: 200, json: async () => ({ models: [{
+        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:test-model",
+        modified_at: "2026-11-30T10:00:00.000Z",
+        details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
+      }] }),
+    };
+    if (url === "http://127.0.0.1:11434/api/version") return { ok: true, status: 200, json: async () => ({ version: "0.13.0" }) };
+    if (url === "http://127.0.0.1:11434/api/chat") return {
+      ok: true, status: 200,
+      json: async () => ({ message: { content: JSON.stringify({ result: "evidence_request" }) }, prompt_eval_count: 20, eval_count: 8, total_duration: 700_000_000 }),
+    };
+    throw new Error("Unexpected model endpoint: " + url);
+  };
+  const token = "test-agent-os-model-token-abcdefghijklmnopqrstuvwxyz-0123456789";
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"), token, ollamaFetch: fakeOllama, schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const unauthorized = await fetch(base + "/models/status");
+  assert.equal(unauthorized.status, 401);
+
+  const inspected = await fetch(base + "/models/inspect", { method: "POST", headers, body: "{}" });
+  assert.equal(inspected.status, 200);
+  const inventory = await inspected.json();
+  assert.equal(inventory.connected, true);
+  assert.equal(inventory.modelCount, 1);
+  assert.equal(inventory.models[0].modelName, "qwen2.5:0.5b");
+
+  const assigned = await fetch(base + "/models/assign", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "data-scout", modelName: "qwen2.5:0.5b" }),
+  });
+  assert.equal(assigned.status, 200);
+  assert.equal((await assigned.json()).modelAvailable, true);
+
+  const chat = await fetch(base + "/models/chat", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      agentId: "data-scout",
+      messages: [{ role: "user", content: "Return a JSON object." }],
+      format: { type: "object", properties: { result: { type: "string" } }, required: ["result"] },
+    }),
+  });
+  assert.equal(chat.status, 200);
+  const output = await chat.json();
+  assert.equal(output.output.result, "evidence_request");
+  assert.equal(output.provider, "local_ollama");
+  assert.equal(output.cloudFallbackUsed, false);
+
+  const invocations = await fetch(base + "/models/invocations?agentId=data-scout", { headers });
+  assert.equal(invocations.status, 200);
+  const history = await invocations.json();
+  assert.equal(history.invocations.length, 1);
+  assert.equal(history.invocations[0].runId, output.runId);
+  assert.equal(history.invocations[0].status, "succeeded");
+  assert.equal(history.invocations[0].outputHash, output.outputHash);
+  assert.ok(calls.every(call => call.url.startsWith("http://127.0.0.1:11434/")));
+});
