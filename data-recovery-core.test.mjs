@@ -9,6 +9,7 @@ import {
   exportMinuteBarsCsv,
   exportKrakenHistoricalOhlcCsv,
   normalizeKrakenOhlcResponse,
+  normalizeKrakenHistoricalTradesResponse,
   normalizeKrakenTrade,
 } from "./data-recovery-core.mjs";
 
@@ -215,4 +216,94 @@ test("labels local hashes as structural validation and reports the history retri
   assert.equal(report.agents.find((agent) => agent.id === "provenance-clerk").status, "structure_validated");
   assert.equal(report.agents.find((agent) => agent.id === "history-retriever").status, "ready_for_review");
   assert.equal(report.forecastStatus, "abstain");
+});
+
+function historicalTradesPayload() {
+  return {
+    error: [],
+    result: {
+      XXBTZUSD: [
+        ["30243.40000", "0.34507674", 1688669597.8277369, "b", "m", "", 61044952],
+        ["30243.30000", "0.00376960", 1688669598.2804112, "s", "l", "", 61044953],
+      ],
+      last: "1688671969993150842",
+    },
+  };
+}
+
+test("recovers paginated Kraken historical trades with exact provider time and provider trade IDs", async () => {
+  const now = Date.parse("2026-11-30T11:30:00.000Z");
+  const pageCursor = "0";
+  const result = await normalizeKrakenHistoricalTradesResponse(historicalTradesPayload(), {
+    symbol: "BTC/USD",
+    pageCursor,
+    now,
+    crypto: webcrypto,
+  });
+  assert.equal(result.receivedRows, 2);
+  assert.equal(result.cursorAdvanced, true);
+  assert.equal(result.nextCursor, "1688671969993150842");
+  assert.equal(result.providerTradeIdAvailable, true);
+  assert.equal(result.tradesWithProviderTradeId, 2);
+  assert.equal(result.trades[0].providerTradeId, "61044952");
+  assert.equal(result.trades[0].providerTradeIdStatus, "provided_by_endpoint");
+  assert.equal(result.trades[0].side, "buy");
+  assert.equal(result.trades[0].orderType, "market");
+  assert.equal(result.trades[0].sourceTimestampNanoseconds, "1688669597827736900");
+  assert.equal(result.trades[0].sourceTimestamp, "2023-07-06T11:13:17.827Z");
+  assert.equal(result.trades[0].retrievedAt, "2026-11-30T11:30:00.000Z");
+  assert.ok(result.trades[0].dotId.startsWith("DFM.DOT.v1."));
+  assert.equal(result.trades[0].quality.checks.includes("provider_trade_id_preserved"), true);
+});
+
+test("supports older six-field Kraken history rows without inventing trade IDs", async () => {
+  const payload = historicalTradesPayload();
+  payload.result.XXBTZUSD = [
+    ["30243.40000", "0.34507674", 1688669597.8277369, "b", "m", ""],
+  ];
+  const result = await normalizeKrakenHistoricalTradesResponse(payload, {
+    symbol: "BTC/USD",
+    pageCursor: "0",
+    now: Date.parse("2026-11-30T11:30:00.000Z"),
+    crypto: webcrypto,
+  });
+  assert.equal(result.providerTradeIdAvailable, false);
+  assert.equal(result.tradesWithProviderTradeId, 0);
+  assert.equal(result.trades[0].providerTradeId, null);
+  assert.equal(result.trades[0].providerTradeIdStatus, "not_provided_by_endpoint");
+  assert.equal(result.trades[0].quality.checks.includes("provider_trade_id_not_supplied"), true);
+});
+
+test("rejects invalid Kraken historical timestamps, cursor regressions, and malformed provider IDs", async () => {
+  const now = Date.parse("2026-11-30T11:30:00.000Z");
+  await assert.rejects(
+    normalizeKrakenHistoricalTradesResponse(historicalTradesPayload(), {
+      symbol: "BTC/USD", pageCursor: "not-a-cursor", now, crypto: webcrypto,
+    }),
+    (error) => error.code === "invalid_history_cursor",
+  );
+  const badTimestamp = historicalTradesPayload();
+  badTimestamp.result.XXBTZUSD[0][2] = "not-time";
+  await assert.rejects(
+    normalizeKrakenHistoricalTradesResponse(badTimestamp, {
+      symbol: "BTC/USD", pageCursor: "0", now, crypto: webcrypto,
+    }),
+    (error) => error.code === "invalid_history_trade_timestamp",
+  );
+  const badId = historicalTradesPayload();
+  badId.result.XXBTZUSD[0][6] = "trade-123";
+  await assert.rejects(
+    normalizeKrakenHistoricalTradesResponse(badId, {
+      symbol: "BTC/USD", pageCursor: "0", now, crypto: webcrypto,
+    }),
+    (error) => error.code === "invalid_history_provider_trade_id",
+  );
+  const stalledCursor = historicalTradesPayload();
+  stalledCursor.result.last = "0";
+  await assert.rejects(
+    normalizeKrakenHistoricalTradesResponse(stalledCursor, {
+      symbol: "BTC/USD", pageCursor: "0", now, crypto: webcrypto,
+    }),
+    (error) => error.code === "history_cursor_did_not_advance",
+  );
 });
