@@ -35,10 +35,11 @@ test("normalizes an allowed Kraken public trade with source and receipt timestam
 });
 
 test("rejects unsupported markets, invalid prices, malformed timestamps and unknown trade sides", () => {
-  assert.throws(() => normalizeKrakenTrade(trade({ symbol: "RELIANCE" })), (error) => error.code === "unsupported_trade_symbol");
-  assert.throws(() => normalizeKrakenTrade(trade({ price: 0 })), (error) => error.code === "invalid_trade_price");
-  assert.throws(() => normalizeKrakenTrade(trade({ timestamp: "yesterday" })), (error) => error.code === "invalid_trade_timestamp");
-  assert.throws(() => normalizeKrakenTrade(trade({ side: "unknown" })), (error) => error.code === "invalid_trade_side");
+  const now = Date.parse("2026-11-30T10:00:06.000Z");
+  assert.throws(() => normalizeKrakenTrade(trade({ symbol: "RELIANCE" }), { now }), (error) => error.code === "unsupported_trade_symbol");
+  assert.throws(() => normalizeKrakenTrade(trade({ price: 0 }), { now }), (error) => error.code === "invalid_trade_price");
+  assert.throws(() => normalizeKrakenTrade(trade({ timestamp: "yesterday" }), { now }), (error) => error.code === "invalid_trade_timestamp");
+  assert.throws(() => normalizeKrakenTrade(trade({ side: "unknown" }), { now }), (error) => error.code === "invalid_trade_side");
 });
 
 test("rejects stale and future-dated provider events instead of relabelling their timestamps", () => {
@@ -102,4 +103,17 @@ test("exports a Forecast Intelligence-compatible OHLCV CSV and waits for enough 
   assert.equal(agents.forecastStatus, "abstain");
   assert.equal(agents.forecastGenerated, false);
   assert.equal(agents.agents.find((item) => item.id === "forecast-gatekeeper").status, "blocked");
+});
+
+test("excludes instruments with only one complete minute bar from export", async () => {
+  const now = Date.parse("2026-11-30T10:02:00.000Z");
+  const rows = await Promise.all([
+    createDotRecord(trade({ trade_id: 1, timestamp: "2026-11-30T10:00:05.000Z" }), { now, crypto: webcrypto }),
+    createDotRecord(trade({ trade_id: 2, timestamp: "2026-11-30T10:01:05.000Z" }), { now, crypto: webcrypto }),
+    createDotRecord(trade({ symbol: "ETH/USD", trade_id: 3, timestamp: "2026-11-30T10:01:15.000Z" }), { now, crypto: webcrypto }),
+  ]);
+  const exported = exportMinuteBarsCsv(rows);
+  assert.equal(exported.instrumentCount, 1);
+  assert.equal(exported.droppedSingleBarInstruments, 1);
+  assert.doesNotMatch(exported.csv, /ETH-USD/);
 });
