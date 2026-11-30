@@ -83,7 +83,7 @@ export function DataRecoveryConsole() {
   const [storeStatus, setStoreStatus] = useState("Loading browser-local observation ledger…");
   const [storeError, setStoreError] = useState("");
   const [connectionError, setConnectionError] = useState("");
-  const [notice, setNotice] = useState("No market data is collected until you accept the personal-research scope and start the stream.");
+  const [notice, setNotice] = useState("No market data is collected until you accept the displayed personal-research scope and explicitly start a historical backfill or live stream.");
   const socketRef = useRef<WebSocket | null>(null);
   const recordsRef = useRef<DataRecoveryDotRecord[]>([]);
   const processingRef = useRef<Promise<void>>(Promise.resolve());
@@ -438,7 +438,7 @@ export function DataRecoveryConsole() {
         </div>
         <label className="dr-consent">
           <input type="checkbox" checked={consentAccepted} onChange={(event) => setConsentAccepted(event.currentTarget.checked)} disabled={connectionStatus === "connected" || connectionStatus === "connecting"} />
-          I will use this only for my personal research in this browser, will not share or redistribute the feed, and have reviewed the provider's current terms.
+          I will use this only for my personal research in this browser, will not share or redistribute the data, have reviewed the provider's current terms, and have obtained any written permission required for this third-party interface.
         </label>
         <div className="dr-actions">
           <button className="btn primary" type="button" onClick={startStream} disabled={!storeReady || !consentAccepted || connectionStatus === "connected" || connectionStatus === "connecting"}>Start public capture</button>
