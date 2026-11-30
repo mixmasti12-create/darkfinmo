@@ -65,6 +65,7 @@ export function createAgentRuntime(options = {}) {
     const agent = core.listAgents().find(item => item.agentId === agentId);
     if (!agent) throw fail("agent_not_found", "Agent identity is not registered.", 404);
     if (agent.status === "paused") throw fail("agent_paused", "Paused agents cannot run tasks.", 409);
+    const mission = core.getMission(task.missionId);
     const tools = core.listTools(agentId).filter(item => item.enabled);
     const memory = core.listMemory(agentId, 8).map(item => ({
       memoryId: item.memoryId, memoryType: item.memoryType, title: item.title, content: item.content.slice(0, 900), evidenceIds: item.evidenceIds,
@@ -74,7 +75,7 @@ export function createAgentRuntime(options = {}) {
       retrievedAtUtc: item.retrievedAtUtc, ttlSeconds: item.ttlSeconds, freshness: item.freshness.status,
       contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 900),
     }));
-    return { agent, tools, memory, evidence, state };
+    return { agent, mission, tools, memory, evidence, state };
   }
 
   async function askNextAction(agentId, task, context, state) {
@@ -83,7 +84,7 @@ export function createAgentRuntime(options = {}) {
     }));
     const payload = {
       agent: { agentId: context.agent.agentId, displayName: context.agent.displayName, role: context.agent.role, permissions: context.agent.permissions },
-      mission: { missionId: task.missionId, scope: "finance_only", objective: task.objective },
+      mission: { missionId: task.missionId, scope: "finance_only", objective: context.mission.objective },
       task: { taskId: task.taskId, type: task.taskType, objective: task.objective, input: task.input },
       availableTools,
       eligibleEvidence: context.evidence,
@@ -137,6 +138,7 @@ export function createAgentRuntime(options = {}) {
           const execution = object(await execute(input, {
             agentId, taskId: task.taskId, missionId: task.missionId, runId,
             toolId, tool, evidence: context.evidence, memory: context.memory,
+            completedSteps: state.toolResults, missionObjective: context.mission.objective,
           }), "tool_result", 12_000);
           const toolEvidenceIds = stringIds(execution.evidenceFactIds ?? [], "tool_evidence_fact_ids");
           validateEvidenceIds(task.missionId, toolEvidenceIds);
@@ -168,10 +170,11 @@ export function createAgentRuntime(options = {}) {
             messageType: "review_request",
             payload: { taskId: task.taskId, runId, reason: actionSummary, completedSteps: state.toolResults.length, evidenceFactIds: evidenceIds },
           });
-          core.failTask({ agentId, taskId: task.taskId, reason: "Agent requested Commander review: " + actionSummary });
+          core.blockTaskForReview({ agentId, taskId: task.taskId, reason: "Agent requested Commander review: " + actionSummary });
           return { status: "needs_review", taskId: task.taskId, runId, messageId: message.messageId, steps: summaries, reason: actionSummary };
         }
         if (decision === "complete") {
+          if (state.stepCount < 1) throw fail("agent_complete_without_work", "An agent must complete at least one validated tool step before submitting a result.", 409);
           const resultSummary = text(action.resultSummary, "result_summary", 2400);
           const usedEvidence = [...new Set([...state.toolResults.flatMap(item => item.evidenceFactIds), ...evidenceIds])];
           validateEvidenceIds(task.missionId, usedEvidence);
