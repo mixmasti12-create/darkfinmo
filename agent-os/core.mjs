@@ -85,14 +85,28 @@ export function createAgentOS(options = {}) {
     "CREATE TABLE IF NOT EXISTS agent_skills (skill_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), name TEXT NOT NULL, version TEXT NOT NULL, description TEXT NOT NULL, tool_ids_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('candidate','approved','disabled')), test_status TEXT NOT NULL CHECK(test_status IN ('pending','passed','failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS agent_skills_agent_idx ON agent_skills(agent_id, created_at);",
     "CREATE TABLE IF NOT EXISTS task_checkpoints (checkpoint_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), run_id TEXT NOT NULL REFERENCES agent_runs(run_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), checkpoint_name TEXT NOT NULL, state_json TEXT NOT NULL, state_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
-    "CREATE INDEX IF NOT EXISTS task_checkpoints_task_idx ON task_checkpoints(task_id, created_at);"
+    "CREATE INDEX IF NOT EXISTS task_checkpoints_task_idx ON task_checkpoints(task_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS local_model_registry (model_name TEXT PRIMARY KEY, size_bytes INTEGER, digest TEXT, modified_at TEXT, family TEXT, parameter_size TEXT, quantization_level TEXT, details_json TEXT NOT NULL, installed INTEGER NOT NULL CHECK(installed IN (0,1)), first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, last_verified_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_model_assignments (agent_id TEXT PRIMARY KEY REFERENCES agent_registry(agent_id), model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), assignment_role TEXT NOT NULL, assigned_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS model_benchmark_runs (benchmark_id TEXT PRIMARY KEY, model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), status TEXT NOT NULL CHECK(status IN ('passed','needs_review','failed')), checks_passed INTEGER NOT NULL, checks_total INTEGER NOT NULL, duration_ms REAL, prompt_tokens INTEGER, generated_tokens INTEGER, results_json TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS model_benchmark_model_idx ON model_benchmark_runs(model_name, created_at);",
+    "CREATE TABLE IF NOT EXISTS model_centre_status (singleton INTEGER PRIMARY KEY CHECK(singleton=1), connected INTEGER NOT NULL CHECK(connected IN (0,1)), origin TEXT NOT NULL, ollama_version TEXT, checked_at TEXT NOT NULL, host_profile_json TEXT NOT NULL, error TEXT);"
+
   ].join("\n"));
 
   const now = iso(options.now ? options.now() : new Date(), "now");
   const insertAgent = db.prepare("INSERT OR IGNORE INTO agent_registry(agent_id,display_name,role,status,permissions_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)");
   for (const agent of DEFAULT_AGENT_PROFILES) {
-    const permissions = [...new Set([...agent.permissions, "skills.propose", ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage"] : [])])];
+    const permissions = [...new Set([...agent.permissions, "skills.propose", ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage", "models.manage"] : [])])];
     insertAgent.run(agent.agentId, agent.displayName, agent.role, "registered", JSON.stringify(permissions), now, now);
+  }
+  const commanderPermissions = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='commander'").get();
+  if (commanderPermissions) {
+    const current = json(commanderPermissions.permissions_json) ?? [];
+    if (!current.includes("models.manage")) {
+      db.prepare("UPDATE agent_registry SET permissions_json=?,updated_at=? WHERE agent_id='commander'")
+        .run(JSON.stringify([...current, "models.manage"]), now);
+    }
   }
   const builtinTools = [
     ["finance.public_search", "Public finance search", "Search permitted public finance sources and return source leads.", "finance.research", "finance"],
@@ -158,6 +172,110 @@ export function createAgentOS(options = {}) {
 
   function listAgents() {
     return db.prepare("SELECT * FROM agent_registry ORDER BY CASE agent_id WHEN 'commander' THEN 0 ELSE 1 END, agent_id").all().map(parseAgent);
+  }
+  function syncLocalModels(input = {}) {
+    const inspectedByAgentId = clean(input.inspectedByAgentId ?? "commander", 80, "inspected_by_agent_id");
+    hasPermission(inspectedByAgentId, "models.manage");
+    const models = Array.isArray(input.models) ? input.models.slice(0, 50) : [];
+    const now = iso(options.now ? options.now() : new Date(), "verified_at");
+    const ollamaVersion = typeof input.ollamaVersion === "string" ? input.ollamaVersion.slice(0, 80) : null;
+    transaction(() => {
+      db.prepare("UPDATE local_model_registry SET installed=0,last_verified_at=?").run(now);
+      const upsert = db.prepare("INSERT INTO local_model_registry(model_name,size_bytes,digest,modified_at,family,parameter_size,quantization_level,details_json,installed,first_seen_at,last_seen_at,last_verified_at) VALUES(?,?,?,?,?,?,?, ?,1,?,?,?) ON CONFLICT(model_name) DO UPDATE SET size_bytes=excluded.size_bytes,digest=excluded.digest,modified_at=excluded.modified_at,family=excluded.family,parameter_size=excluded.parameter_size,quantization_level=excluded.quantization_level,details_json=excluded.details_json,installed=1,last_seen_at=excluded.last_seen_at,last_verified_at=excluded.last_verified_at");
+      for (const raw of models) {
+        const model = raw && typeof raw === "object" ? raw : {};
+        const modelName = clean(model.name, 160, "model_name");
+        const size = Number.isSafeInteger(model.size) && model.size >= 0 ? model.size : null;
+        const digest = typeof model.digest === "string" ? model.digest.slice(0, 160) : null;
+        const modifiedAt = typeof model.modifiedAt === "string" ? iso(model.modifiedAt, "model_modified_at") : null;
+        const details = objectJson(model.details ?? {}, "model_details", 8_000);
+        const family = typeof model.family === "string" ? model.family.slice(0, 80) : null;
+        const parameterSize = typeof model.parameterSize === "string" ? model.parameterSize.slice(0, 40) : null;
+        const quantization = typeof model.quantizationLevel === "string" ? model.quantizationLevel.slice(0, 40) : null;
+        upsert.run(modelName, size, digest, modifiedAt, family, parameterSize, quantization, details, now, now, now);
+      }
+      db.prepare("INSERT INTO model_centre_status(singleton,connected,origin,ollama_version,checked_at,host_profile_json,error) VALUES(1,1,?,?,?,?,NULL) ON CONFLICT(singleton) DO UPDATE SET connected=1,origin=excluded.origin,ollama_version=excluded.ollama_version,checked_at=excluded.checked_at,host_profile_json=excluded.host_profile_json,error=NULL")
+        .run(clean(input.origin ?? "http://127.0.0.1:11434", 100, "ollama_origin"), ollamaVersion, now, objectJson(input.hostProfile ?? {}, "host_profile", 8_000));
+      writeTrace({ agentId: inspectedByAgentId, eventType: "model.registry_synced", summary: "Updated the installed local model inventory from the local Ollama runtime.", details: { modelCount: models.length, ollamaVersion }, createdAt: now });
+    });
+    return listLocalModels();
+  }
+  function recordModelCentreFailure(input = {}) {
+    const inspectedByAgentId = clean(input.inspectedByAgentId ?? "commander", 80, "inspected_by_agent_id");
+    hasPermission(inspectedByAgentId, "models.manage");
+    const now = iso(options.now ? options.now() : new Date(), "checked_at");
+    const origin = clean(input.origin ?? "http://127.0.0.1:11434", 100, "ollama_origin");
+    const error = clean(input.error ?? "Local Ollama is unavailable.", 500, "ollama_error");
+    db.prepare("INSERT INTO model_centre_status(singleton,connected,origin,ollama_version,checked_at,host_profile_json,error) VALUES(1,0,?,NULL,?,?,?) ON CONFLICT(singleton) DO UPDATE SET connected=0,origin=excluded.origin,checked_at=excluded.checked_at,host_profile_json=excluded.host_profile_json,error=excluded.error")
+      .run(origin, now, objectJson(input.hostProfile ?? {}, "host_profile", 8_000), error);
+    writeTrace({ agentId: inspectedByAgentId, eventType: "model.runtime_unavailable", summary: "Local Ollama was unavailable; no cloud fallback was attempted.", details: { error }, createdAt: now });
+    return getModelCentreStatus();
+  }
+  function listLocalModels() {
+    return db.prepare("SELECT * FROM local_model_registry ORDER BY model_name").all().map(row => ({
+      modelName: row.model_name, sizeBytes: row.size_bytes, digest: row.digest, modifiedAt: row.modified_at,
+      family: row.family, parameterSize: row.parameter_size, quantizationLevel: row.quantization_level,
+      details: json(row.details_json) ?? {}, installed: Boolean(row.installed),
+      firstSeenAt: row.first_seen_at, lastSeenAt: row.last_seen_at, lastVerifiedAt: row.last_verified_at,
+    }));
+  }
+  function getModelCentreStatus() {
+    const row = db.prepare("SELECT * FROM model_centre_status WHERE singleton=1").get();
+    if (!row) return { connected: false, origin: "http://127.0.0.1:11434", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Local Ollama has not been inspected yet." };
+    return { connected: Boolean(row.connected), origin: row.origin, ollamaVersion: row.ollama_version, checkedAt: row.checked_at, hostProfile: json(row.host_profile_json) ?? {}, error: row.error };
+  }
+  function assignModel(input = {}) {
+    const assignedByAgentId = clean(input.assignedByAgentId ?? "commander", 80, "assigned_by_agent_id");
+    hasPermission(assignedByAgentId, "models.manage");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const agent = agentRow(agentId);
+    if (agent.status === "paused") throw fail("agent_paused", "Cannot assign a model to a paused agent.", 409);
+    const modelName = clean(input.modelName, 160, "model_name");
+    const model = db.prepare("SELECT * FROM local_model_registry WHERE model_name=? AND installed=1").get(modelName);
+    if (!model) throw fail("model_not_installed", "Only a model verified as installed by the local Ollama registry can be assigned.", 409);
+    const role = clean(input.assignmentRole ?? agent.role, 120, "assignment_role");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("INSERT INTO agent_model_assignments(agent_id,model_name,assignment_role,assigned_by_agent_id,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(agent_id) DO UPDATE SET model_name=excluded.model_name,assignment_role=excluded.assignment_role,assigned_by_agent_id=excluded.assigned_by_agent_id,updated_at=excluded.updated_at")
+      .run(agentId, modelName, role, assignedByAgentId, now);
+    writeTrace({ agentId: assignedByAgentId, eventType: "model.assignment_changed", summary: "Commander assigned an installed local model to a specialist.", details: { targetAgentId: agentId, modelName, assignmentRole: role }, createdAt: now });
+    return listModelAssignments().find(item => item.agentId === agentId);
+  }
+  function listModelAssignments() {
+    const rows = db.prepare("SELECT a.*,m.installed FROM agent_model_assignments a LEFT JOIN local_model_registry m ON m.model_name=a.model_name ORDER BY a.agent_id").all();
+    const byAgent = new Map(rows.map(row => [row.agent_id, { agentId: row.agent_id, modelName: row.model_name, assignmentRole: row.assignment_role, assignedByAgentId: row.assigned_by_agent_id, updatedAt: row.updated_at, modelAvailable: Boolean(row.installed) }]));
+    return listAgents().map(agent => byAgent.get(agent.agentId) ?? { agentId: agent.agentId, modelName: null, assignmentRole: agent.role, assignedByAgentId: null, updatedAt: null, modelAvailable: false });
+  }
+  function recordModelBenchmark(input = {}) {
+    const recordedByAgentId = clean(input.recordedByAgentId ?? "commander", 80, "recorded_by_agent_id");
+    hasPermission(recordedByAgentId, "models.manage");
+    const modelName = clean(input.modelName, 160, "model_name");
+    if (!db.prepare("SELECT 1 AS found FROM local_model_registry WHERE model_name=? AND installed=1").get(modelName)) {
+      throw fail("model_not_installed", "Benchmark records can be stored only for an installed local model.", 409);
+    }
+    const checksPassed = Number(input.checksPassed), checksTotal = Number(input.checksTotal);
+    if (!Number.isInteger(checksPassed) || !Number.isInteger(checksTotal) || checksTotal < 1 || checksPassed < 0 || checksPassed > checksTotal) {
+      throw fail("invalid_benchmark_counts", "Benchmark check counts are invalid.");
+    }
+    const status = input.status;
+    if (!["passed", "needs_review", "failed"].includes(status)) throw fail("invalid_benchmark_status", "Unsupported benchmark status.");
+    const duration = Number.isFinite(input.durationMs) && input.durationMs >= 0 ? input.durationMs : null;
+    const promptTokens = Number.isInteger(input.promptTokens) && input.promptTokens >= 0 ? input.promptTokens : null;
+    const generatedTokens = Number.isInteger(input.generatedTokens) && input.generatedTokens >= 0 ? input.generatedTokens : null;
+    const resultsJson = objectJson(input.results ?? {}, "benchmark_results", 24_000);
+    const benchmarkId = id("bench");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO model_benchmark_runs(benchmark_id,model_name,status,checks_passed,checks_total,duration_ms,prompt_tokens,generated_tokens,results_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .run(benchmarkId, modelName, status, checksPassed, checksTotal, duration, promptTokens, generatedTokens, resultsJson, now);
+    writeTrace({ agentId: recordedByAgentId, eventType: "model.benchmark_recorded", summary: "Stored a deterministic local model benchmark record.", details: { benchmarkId, modelName, status, checksPassed, checksTotal, durationMs: duration }, createdAt: now });
+    return listModelBenchmarks({ modelName, limit: 1 })[0];
+  }
+  function listModelBenchmarks(input = {}) {
+    const limit = Math.max(1, Math.min(100, Number.isInteger(input.limit) ? input.limit : 50));
+    const modelName = input.modelName ? clean(input.modelName, 160, "model_name") : null;
+    const rows = modelName
+      ? db.prepare("SELECT * FROM model_benchmark_runs WHERE model_name=? ORDER BY created_at DESC LIMIT ?").all(modelName, limit)
+      : db.prepare("SELECT * FROM model_benchmark_runs ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({ benchmarkId: row.benchmark_id, modelName: row.model_name, status: row.status, checksPassed: row.checks_passed, checksTotal: row.checks_total, durationMs: row.duration_ms, promptTokens: row.prompt_tokens, generatedTokens: row.generated_tokens, results: json(row.results_json) ?? {}, createdAt: row.created_at }));
   }
   function setAgentStatus(input = {}) {
     const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
@@ -644,8 +762,8 @@ export function createAgentOS(options = {}) {
     const journalMode = db.prepare("PRAGMA journal_mode").get().journal_mode;
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
-      agents: listAgents(), tools: listTools(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+      agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), metrics: {
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
@@ -654,7 +772,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
     completeTask, failTask, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, listTrace, listArtifacts, getSnapshot,
