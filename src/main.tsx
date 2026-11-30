@@ -26,6 +26,9 @@ const MarketHistoryPanel = lazy(() =>
 const TradingIntelligence = lazy(() =>
   import("./trading-intelligence").then((module) => ({ default: module.TradingIntelligence })),
 );
+const DataRecoveryConsole = lazy(() =>
+  import("./data-recovery-console").then((module) => ({ default: module.DataRecoveryConsole })),
+);
 
 function LazyWorkspaceGate({ page, label, children }: {
   page: string;
@@ -111,6 +114,11 @@ const tradingHost = document.querySelector<HTMLElement>("#tradingIntelligenceMou
 if (!tradingHost) throw new Error("DarkFinmo Trading Intelligence mount point is missing.");
 const tradingRoot = createRoot(tradingHost);
 flushSync(() => tradingRoot.render(<LazyWorkspaceGate page="trading" label="Forecast Intelligence"><TradingIntelligence /></LazyWorkspaceGate>));
+
+const dataRecoveryHost = document.querySelector<HTMLElement>("#dataRecoveryMount");
+if (!dataRecoveryHost) throw new Error("DarkFinMo data recovery mount point #dataRecoveryMount is missing.");
+const dataRecoveryRoot = createRoot(dataRecoveryHost);
+flushSync(() => dataRecoveryRoot.render(<LazyWorkspaceGate page="data-recovery" label="Data Recovery Core"><DataRecoveryConsole /></LazyWorkspaceGate>));
 
 const marketResearchHost = document.querySelector<HTMLElement>("#page-markets");
 if (!marketResearchHost) throw new Error("DarkFinMo Market Research mount point #page-markets is missing.");
