@@ -63,3 +63,11 @@
 .entity-learning-history li p{margin:0;color:var(--muted);font-size:11px;line-height:1.5}
 .entity-learning-history li small{color:var(--muted);font-size:10px;line-height:1.4}
 @media(max-width:760px){.entity-learning-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.entity-ai-activity{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.entity-ai-activity-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.entity-ai-activity-grid>div{display:grid;gap:5px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:9px}
+.entity-ai-activity-grid span{color:var(--muted);font-size:10px;line-height:1.35}
+.entity-ai-activity-grid strong{color:var(--text);font-size:17px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.entity-ai-activity-grid small,.entity-ai-last-call{color:var(--muted);font-size:10px;line-height:1.4}
+@media(max-width:760px){.entity-ai-activity-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
