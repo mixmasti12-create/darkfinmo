@@ -6,7 +6,7 @@ import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
 import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
-import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
