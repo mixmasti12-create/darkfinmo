@@ -1,8 +1,6 @@
 # Phase 9 — Reproducibility Bundles and Data Fingerprints
 
-Date: 2026-11-11  
-Branch: feat/phase9-reproducibility-bundles  
-Base: feat/phase8-scientist-council
+Status: implemented in the current feature branch. Unit and browser tests exist; current CI acceptance remains required before this is marked release-verified.
 
 ## Research basis
 
@@ -10,17 +8,15 @@ Base: feat/phase8-scientist-council
 - W3C PROV-DM models provenance using entities, activities and agents, including relations showing which entities were used and generated: https://www.w3.org/TR/prov-dm/
 - National Academies reproducibility guidance recommends documenting the data, computational methods, parameters, environment and relevant analytic decisions needed to repeat a computational result: https://www.nationalacademies.org/read/25303/chapter/14
 
-## Implemented in this slice
+## Implemented capability
 
-- Versioned \`darkfinmo.reproducibility.v1\` JSON export.
-- Canonical stable JSON representation with sorted object keys.
-- SHA-256 fingerprint for the parsed dataset representation (headers, delimiter, header flag and cells) using Web Crypto.
-- SHA-256 bundle fingerprint over the export payload, excluding its own integrity metadata.
+- Versioned `darkfinmo.reproducibility.v1` JSON export with canonical stable JSON and SHA-256 fingerprints.
+- Dataset fingerprint covers the parsed representation (headers, delimiter, header flag and cells). Bundle fingerprint covers the export payload, excluding its own integrity metadata.
 - W3C PROV-inspired entities, activities and software-agent references for Data Studio, ML Workbench and Scientist Council.
-- Aggregate profile, numeric statistics and correlations; dataset row count is metadata named `rowCount`, not a row payload.
+- Aggregate profile, numeric statistics and correlations; row count is metadata, not a raw data payload.
 - Experiment metadata, parameters, split definitions, metrics, baseline metrics and warnings; raw row-level predictions are excluded.
 - Council findings, evidence register, plan and ordered audit trail are included when a council run exists.
-- No raw CSV rows or per-row predictions are written to the exported bundle.
+- Import verification recomputes bundle integrity and reports failures rather than treating a matching hash as proof of source authenticity.
 
 ## Privacy and limits
 
@@ -32,10 +28,8 @@ Base: feat/phase8-scientist-council
 
 ## Verification
 
-- Unit tests cover stable canonicalization, content-sensitive fingerprints, provenance relations, council inclusion, prediction/row exclusion and hashing-unavailable/oversized-file fallbacks.
-- Chromium QA checks bundle export and mobile/accessibility behavior.
-- Typecheck, full test suite, production build and built-server/API smoke checks must pass.
+Unit tests cover stable canonicalization, content-sensitive fingerprints, provenance relations, council inclusion, prediction/row exclusion and hashing-unavailable/oversized-file fallbacks. Chromium QA checks bundle export and mobile/accessibility behavior. Typecheck, full suite, build and built-server smoke remain required acceptance gates.
 
 ## Release boundary
 
-No server persistence, remote inference, data upload, model download, production deployment or main merge is performed in this phase.
+Feature-branch only. No server persistence, remote inference, data upload, production deployment or main merge is part of this phase.
