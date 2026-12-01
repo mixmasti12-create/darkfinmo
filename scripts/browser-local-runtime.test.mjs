@@ -76,14 +76,19 @@ test("malformed browser model response fails closed", async () => {
 
 
 test("browser worker bundles the pinned WebLLM package instead of remote runtime CDNs", async () => {
-  const [worker, packageJson] = await Promise.all([
+  const [worker, runtime, packageJson] = await Promise.all([
     readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const pkg = JSON.parse(packageJson);
   assert.match(worker, /from ["']@mlc-ai\/web-llm["']/);
   assert.doesNotMatch(worker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
   assert.equal(pkg.dependencies["@mlc-ai/web-llm"], "0.2.89");
+  assert.match(worker, /cacheBackend: "cache"/);
+  assert.match(worker, /kind: "probe"/);
+  assert.match(runtime, /probeBrowserModelConfigInPage/);
+  assert.match(runtime, /async probe\(\)/);
 });
 
 
