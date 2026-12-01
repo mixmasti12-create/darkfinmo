@@ -125,16 +125,6 @@ interface Debate {
   decision: JsonObject;
   createdAt: string;
 }
-interface RunResult {
-  status: string;
-  taskId?: string;
-  runId?: string;
-  error?: string;
-  reason?: string;
-  outputHash?: string;
-  artifact?: JsonObject;
-  messageId?: string;
-}
 interface LearningStatus {
   due: boolean;
   intervalSeconds: number;
@@ -661,7 +651,7 @@ export function MissionControl() {
                 </section>
               </div>
               <section className="card">
-                <div className="cardhead"><div><h2>Mission ledger</h2><p className="tiny muted">Persistent mission and task records from SQLite WAL</p></div><span className="badge">{missions.length} loaded</span></div>
+                <div className="cardhead"><div><h2>Mission ledger</h2><p className="tiny muted">Persistent mission and task records from browser IndexedDB</p></div><span className="badge">{missions.length} loaded</span></div>
                 {missions.length === 0 ? <Empty text="No missions have been created yet."/> : <div className="mc-mission-list">
                   {missions.map(mission => <button key={mission.missionId} type="button" className={"mc-mission-row " + (selectedMissionId === mission.missionId ? "selected" : "")} onClick={() => void selectMission(mission.missionId)}>
                     <span className="mc-mission-main"><strong>{mission.objective}</strong><small>{shortId(mission.missionId)} · {mission.tasks?.length ?? 0} task(s) · created {formatDate(mission.createdAt)}</small></span>
@@ -969,7 +959,7 @@ export function MissionControl() {
           )}
           <div className="mc-bottom-status">
             <span>Storage mode: {snapshot?.storage?.backend?.toUpperCase() ?? "Not reported"}</span>
-            <span>Local model runtime: {modelStatus?.connected ? "reachable" : "not connected"}</span>
+            <span>Agent model inference: not commissioned yet</span>
             <span>Execution: disabled until model/runtime commissioning</span>
             <span>Production release: disabled</span>
           </div>
@@ -1005,7 +995,7 @@ function ModelAssignmentRow({ agent, assignment, models, onAssign }: {
   const installed = models.filter(item => item.installed);
   return <div className="mc-assignment-row">
     <div><strong>{agent.name}</strong><small>{assignment?.modelAvailable ? "Assigned and available" : "No usable local assignment"}</small></div>
-    <select aria-label={"Model for " + agent.name} value={model} onChange={event => setModel(event.target.value)}>
+    <select aria-label={"Model for " + agent.name} value={model} onChange={event => setModel(event.target.value)} disabled={installed.length === 0}>
       <option value="">Select installed model</option>
       {installed.map(item => <option key={item.modelName} value={item.modelName}>{item.modelName}</option>)}
     </select>
