@@ -7,8 +7,8 @@ const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 test("production status report identifies the live release and remaining gates", async () => {
   const report = await read("docs/agent-os-and-trading-phase-status-2026-12-01.md");
   assert.ok(report.includes("Latest verified GitHub main commit: `683338504dc6c4e5f512e1ce58a5e9ea8604af50`"));
-  assert.ok(report.includes("Agent OS / Entity Core foundation PR #97"));
-  assert.ok(report.includes("paper-trading removal PR #99"));
+  assert.ok(report.includes("PR #97 Agent OS / Entity Core foundation"));
+  assert.ok(report.includes("PR #99 paper-trading removal"));
   assert.ok(report.includes("PR #106 account-session consistency"));
   assert.ok(report.includes("PR #107 shared Agent OS / Entity Core local-model catalogue"));
   assert.ok(report.includes("PR #108 CSP script-nonce hardening"));
@@ -44,7 +44,7 @@ test("README and roadmap link to the current phase report", async () => {
   assert.ok(readme.includes("PR #108"));
   assert.ok(readme.includes("per-response CSP script nonces"));
   assert.ok(readme.includes("Llama 3.2 1B q4f16"));
-  assert.ok(readme.includes("profile reads/writes also stop when a browser tab changes account"));
+  assert.ok(readme.includes("Profile reads/writes also stop when a browser tab changes account"));
   assert.ok(roadmap.includes(reportLink));
   assert.ok(roadmap.includes("does **not** mean the wider Trading Intelligence v2 roadmap is complete"));
 });
