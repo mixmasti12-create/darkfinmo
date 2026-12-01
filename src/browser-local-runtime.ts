@@ -45,7 +45,7 @@ export interface BrowserModelProbe {
   contentLength?: string | null;
 }
 const MODEL_REPOSITORIES: Record<string, string> = Object.fromEntries(
-  BROWSER_MODEL_CATALOG.map((model) => [model.modelId, model.modelId]),
+  BROWSER_MODEL_CATALOG.map((model) => [model.modelId, model.modelId] as const),
 );
 function modelAssetUrl(modelId: string, filename: string): string {
   const repository = MODEL_REPOSITORIES[modelId];
