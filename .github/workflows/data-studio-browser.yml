@@ -88,6 +88,11 @@ jobs:
           set -o pipefail
           node .qa/stock-intelligence-browser.mjs 2>&1 | tee /tmp/darkfinmo-stock-intelligence-browser.log
 
+      - name: Test Mission Control and Entity Core browser acceptance
+        run: |
+          set -o pipefail
+          node .qa/agent-os-browser.mjs 2>&1 | tee /tmp/darkfinmo-agent-os-browser.log
+
       - name: Preserve browser failure logs for diagnosis
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
