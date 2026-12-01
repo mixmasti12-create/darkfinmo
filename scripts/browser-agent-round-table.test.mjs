@@ -18,8 +18,8 @@ test("Round Table performs exactly two browser-local specialist rounds, one Quan
   assert.match(runtime, /Commander · final staging decision/);
   assert.match(runtime, /revisionRaw = await modelJson/);
   assert.ok(runtime.includes("}, 250)"));
-  assert.match(core, /round1: validateReviews\(input\.round1, 1\)/);
-  assert.match(core, /round2: validateReviews\(input\.round2, 2\)/);
+  assert.ok(core.includes("const round1 = validateReviews(input.round1, 1);"));
+  assert.ok(core.includes("const round2 = validateReviews(input.round2, 2);"));
   assert.match(core, /twoRoundsComplete/);
   assert.match(core, /noHighOrCriticalRiskAuditorVeto/);
   assert.match(core, /Only Risk Auditor may create Round Table veto flags/);
