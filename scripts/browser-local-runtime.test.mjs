@@ -142,12 +142,13 @@ test("browser model selector recommends Llama 3.2 1B and uses compact SmolLM2 wi
 });
 
 test("Entity Core and Mission Control share one approved four-model catalogue", async () => {
-  const [kernel, status, runtime, core, mission] = await Promise.all([
+  const [kernel, status, runtime, core, mission, entityConsole] = await Promise.all([
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-kernel-status.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
   ]);
   for (const modelId of [
     "Llama-3.2-1B-Instruct-q4f16_1-MLC",
@@ -163,6 +164,8 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
   assert.match(runtime, /BROWSER_MODEL_CATALOG\.map/);
   assert.match(mission, /Download and load selected model/);
   assert.match(mission, /Assign model to all five agents/);
+  assert.match(entityConsole, /const sharedStatus = getBrowserModelKernelStatus\(\)/);
+  assert.match(entityConsole, /sharedStatus\.loaded && sharedStatus\.modelId/);
 });
 
 
