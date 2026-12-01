@@ -136,6 +136,9 @@ test("Phase 3 creates five private workspaces with versioned role instructions a
   }
   assert.match(core, /plannedPermissions:/);
   assert.match(core, /Canonical role instructions and permissions migrate while user-selected status and creation timestamp survive/);
+  assert.match(core, /const oldMemories = memoryStore\.getAll\(\)/);
+  assert.match(core, /pre-workspace-memory/);
+  assert.match(core, /confidence: typeof value\.confidence === "number" \? value\.confidence : 0\.5/);
   assert.match(mission, /Agent Workspaces/);
   assert.match(mission, /Operating instructions/);
   assert.match(mission, /Private memory policy/);
