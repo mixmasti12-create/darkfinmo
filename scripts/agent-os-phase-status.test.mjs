@@ -6,11 +6,11 @@ const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 test("production status report identifies the live release and remaining gates", async () => {
   const report = await read("docs/agent-os-and-trading-phase-status-2026-12-01.md");
-  assert.ok(report.includes("GitHub main commit: `105d775cc14a603c65f529676bd60b2b9d69b3f0`"));
+  assert.ok(report.includes("GitHub main commit at the paper-trading-removal release: `105d775cc14a603c65f529676bd60b2b9d69b3f0`"));
   assert.ok(report.includes("PR #97 is merged"));
   assert.ok(report.includes("PR #99 is merged"));
   assert.ok(report.includes("dep-dc7eqrflk1mc73adicfg"));
-  assert.ok(report.includes("371-entry repository tree has exact Git object-ID parity"));
+  assert.ok(report.includes("371-entry repository tree had exact Git object-ID parity"));
   assert.ok(report.includes("Physical Android WebGPU, model download and actual inference remain unverified"));
   assert.ok(report.includes("only while the DarkFinMo page is open and visible"));
   assert.ok(report.includes("one shared local WebLLM kernel"));
