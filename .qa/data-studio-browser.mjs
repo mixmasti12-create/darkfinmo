@@ -337,7 +337,7 @@ try {
   await page.getByRole("heading", { name: "Independent Entity Core" }).waitFor();
   await page.getByRole("heading", { name: "Operational learning loop" }).waitFor();
   await page.getByRole("heading", { name: "Provisional world model" }).waitFor();
-  assert.equal((await page.locator(".entity-state-pill").textContent())?.trim(), "Paused");
+  assert.equal((await page.getByText("Paused", { exact: true }).textContent())?.trim(), "Paused");
   await page.getByRole("button", { name: "Start independent operation" }).click();
   await page.getByText(/Completed: Refresh platform audit after environment change/).waitFor({ timeout: 15000 });
   assert.equal((await page.locator(".entity-metrics > div").nth(0).locator("strong").textContent())?.trim(), "1");
