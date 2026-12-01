@@ -421,12 +421,14 @@ export async function runBrowserAgentTask(
 
     if (agentId === "risk-auditor") {
       onStage?.("Applying independent Risk Auditor verification");
+      const riskReviewReason = [summary, ...normalized.findings.slice(0, 3), ...normalized.limitations.slice(0, 2)]
+        .join(" | ").slice(0, 680);
       const verified = await api<Record<string, unknown>>("/runtime/verify-task", "POST", {
         reviewerAgentId: "risk-auditor",
         reviewerTaskId: task.taskId,
         reviewerRunId: runId,
         targetTaskId: tool.verificationTargetTaskId,
-        reason: summary,
+        reason: riskReviewReason,
       });
       const verification = verified as Record<string, unknown>;
       const verificationPassed = verification.passed === true;
