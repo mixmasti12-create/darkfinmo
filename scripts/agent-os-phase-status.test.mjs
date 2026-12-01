@@ -41,7 +41,7 @@ test("Agent OS phase references consistently describe the shared browser kernel"
   assert.ok(phase5.includes("staging eligibility gate"));
   assert.ok(phase8.includes("No Termux, Ollama or local companion process is required."));
   assert.ok(phase8.includes("physical Android device remains unverified"));
-  assert.ok(missionControl.includes("user-triggered browser workflows"));
+  assert.ok(missionControl.includes("explicit user-triggered workflows"));
   assert.ok(scientistLab.includes("shared browser WebLLM model"));
   assert.ok(!scientistLab.includes("private local Ollama model"));
   assert.ok(entityConsole.includes("One cycle approximately every five minutes"));
