@@ -21,9 +21,11 @@ export function buildContentSecurityPolicy(env = process.env) {
   connectSources.add("https://huggingface.co");
   connectSources.add("https://cdn-lfs.huggingface.co");
   connectSources.add("https://raw.githubusercontent.com");
+  connectSources.add("https://cas-bridge.xethub.hf.co");
+  connectSources.add("https://cdn.jsdelivr.net");
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net",
     "worker-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
