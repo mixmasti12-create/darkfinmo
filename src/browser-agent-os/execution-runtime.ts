@@ -114,7 +114,6 @@ function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelK
   }
 }
 function validateOutputReferences(
-  agentId: RuntimeAgentId,
   output: ReturnType<typeof normalizeAgentResponse>,
   evidenceIds: string[],
   calculationIds: string[],
@@ -151,8 +150,8 @@ async function executeLocalTool(
       const claim = safeSummary(source.claim, "Source claim", 500);
       const sourceLocation = safeSummary(source.sourceLocation, "Source URL", 2048);
       const retrievedAtUtc = requireUtc(source.retrievedAtUtc, "Source retrieval timestamp");
-      if (typeof source.content !== "string" || !source.content.trim() || source.content.length > 8000) {
-        throw new Error("Source " + (index + 1) + " must contain a user-supplied text excerpt between 1 and 8,000 characters.");
+      if (typeof source.content !== "string" || !source.content.trim() || source.content.length > 3500) {
+        throw new Error("Source " + (index + 1) + " must contain a user-supplied text excerpt between 1 and 3,500 characters.");
       }
       const record = await api<JsonObject>("/runtime/evidence", "POST", {
         agentId, taskId: task.taskId, claim, sourceLocation, content: source.content,
@@ -164,7 +163,7 @@ async function executeLocalTool(
         sourceLocation: record.sourceLocation,
         retrievedAtUtc: record.retrievedAtUtc,
         freshness: record.freshness,
-        content: String(record.content ?? source.content).slice(0, 1800),
+        content: String(record.content ?? source.content).slice(0, 650),
         verificationStatus: record.verificationStatus ?? "unverified_search_lead",
       });
     }
@@ -243,9 +242,22 @@ async function executeLocalTool(
     arguments: { targetTaskId },
     result: {
       targetTask: { taskId: targetTask.taskId, agentId: targetTask.agentId, taskType: targetTask.taskType, objective: targetTask.objective, verificationStatus: targetTask.verificationStatus },
-      artifact: { artifactId: artifact.artifactId, contentHash: artifact.contentHash, content: artifactContent },
-      linkedEvidence: context.evidence.filter((item) => evidenceRefs.includes(String(item.factId))),
-      linkedCalculations: context.calculations.filter((item) => calculationRefs.includes(String(item.calcId))),
+      artifact: {
+        artifactId: artifact.artifactId, contentHash: artifact.contentHash,
+        summary: artifactContent.summary,
+        findings: Array.isArray(artifactContent.findings) ? artifactContent.findings.slice(0, 8) : [],
+        limitations: Array.isArray(artifactContent.limitations) ? artifactContent.limitations.slice(0, 8) : [],
+        evidenceFactIds: evidenceRefs, calculationIds: calculationRefs,
+      },
+      linkedEvidence: context.evidence.filter((item) => evidenceRefs.includes(String(item.factId))).slice(0, 5).map((item) => ({
+        factId: item.factId, claim: item.claim, sourceLocation: item.sourceLocation,
+        retrievedAtUtc: item.retrievedAtUtc, freshness: item.freshness,
+        contentExcerpt: String(item.content ?? "").slice(0, 350),
+      })),
+      linkedCalculations: context.calculations.filter((item) => calculationRefs.includes(String(item.calcId))).slice(0, 5).map((item) => ({
+        calcId: item.calcId, operation: item.operation, formula: item.formula,
+        inputs: item.inputs, result: item.result, inputHash: item.inputHash, resultHash: item.resultHash,
+      })),
       independentChecks: "The Risk Auditor verifier will recompute artifact hashes, evidence links, source freshness, calculation hashes and deterministic calculations after the model's review notes are generated.",
     },
     evidenceFactIds: evidenceRefs,
@@ -272,14 +284,21 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
   ].join("\n");
   const user = {
     mission: context.mission,
-    task: { taskId: context.task.taskId, taskType: context.task.taskType, objective: context.task.objective, input: context.task.input ?? {} },
-    privateMemory: context.privateMemories,
-    priorEvidence: context.evidence.map((item) => ({
-      factId: item.factId, claim: item.claim, sourceLocation: item.sourceLocation,
-      retrievedAtUtc: item.retrievedAtUtc, freshness: item.freshness, contentExcerpt: String(item.content ?? "").slice(0, 900),
+    task: { taskId: context.task.taskId, taskType: context.task.taskType, objective: context.task.objective },
+    privateMemory: context.privateMemories.slice(-3).map((item) => ({
+      memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
+      content: String(item.content ?? "").slice(0, 450), evidenceIds: item.evidenceIds ?? [],
     })),
-    priorCalculations: context.calculations,
-    localTool: { toolId: tool.toolId, result: tool.result },
+    priorEvidence: context.evidence.slice(-5).map((item) => ({
+      factId: item.factId, claim: String(item.claim ?? "").slice(0, 180), sourceLocation: item.sourceLocation,
+      retrievedAtUtc: item.retrievedAtUtc, freshness: item.freshness, contentExcerpt: String(item.content ?? "").slice(0, 300),
+    })),
+    priorCalculations: context.calculations.slice(-5).map((item) => ({
+      calcId: item.calcId, operation: item.operation, formula: item.formula,
+      inputs: item.inputs, result: item.result, inputHash: item.inputHash, resultHash: item.resultHash,
+    })),
+    localTool: { toolId: tool.toolId, resultExcerpt: JSON.stringify(tool.result).slice(0, 6500),
+      evidenceFactIds: tool.evidenceFactIds, calculationIds: tool.calculationIds },
     requiredOutput: {
       summary: "string",
       findings: ["string"],
@@ -318,11 +337,9 @@ export async function runBrowserAgentTask(
   }
 
   let claim: RunClaim | null = null;
-  let activeContext: RuntimeContext | null = null;
   let selectedToolId: string | null = null;
   let toolInvocationSaved = false;
   let toolArguments: JsonObject = {};
-  let toolOutput: JsonObject = {};
   let startedAt = performance.now();
 
   try {
@@ -338,8 +355,17 @@ export async function runBrowserAgentTask(
     const task = claim.task;
     const runId = claim.runId;
     onStage?.("Loading private agent context");
-    activeContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
+    const activeContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
     currentAssignmentMatches(activeContext, modelKernel);
+    const expectedTaskType: Record<Exclude<RuntimeAgentId, "commander">, string> = {
+      "data-scout": "finance_research",
+      "quant-strategist": "finance_calculation",
+      "risk-auditor": "risk_review",
+      "ux-intelligence": "ux_audit",
+    };
+    if (task.taskType !== expectedTaskType[agentId]) {
+      throw new Error(AGENT_NAMES[agentId] + " requires task type " + expectedTaskType[agentId] + ".");
+    }
     selectedToolId = getToolId(agentId);
     const toolDefinition = activeContext.allowedTools.find((item) => item.toolId === selectedToolId);
     if (!toolDefinition || toolDefinition.executable !== true || toolDefinition.status !== "enabled" || !activeContext.agent.permissions.includes("tools.execute") || !activeContext.agent.permissions.includes(toolDefinition.permission)) {
@@ -349,7 +375,6 @@ export async function runBrowserAgentTask(
     onStage?.("Running bounded local tool");
     const tool = await executeLocalTool(api, agentId, task, activeContext);
     toolArguments = tool.arguments;
-    toolOutput = tool.result;
     const durationMs = Math.min(120_000, Math.max(0, performance.now() - startedAt));
     if (agentId !== "risk-auditor") {
       await api("/runtime/invocations", "POST", {
@@ -378,7 +403,7 @@ export async function runBrowserAgentTask(
       ...activeContext.calculations.map((item) => String(item.calcId)),
       ...tool.calculationIds,
     ]);
-    const references = validateOutputReferences(agentId, normalized, availableEvidence, availableCalculations);
+    const references = validateOutputReferences(normalized, availableEvidence, availableCalculations);
     const summary = safeSummary(normalized.summary, "Agent result summary", 900);
 
     if (normalized.requestReview) {
@@ -401,6 +426,7 @@ export async function runBrowserAgentTask(
       });
       const verification = verified as Record<string, unknown>;
       const verificationPassed = verification.passed === true;
+      let memorySaved = false;
       try {
         await api("/memory", "POST", {
           agentId, memoryType: "lesson", title: "Independent review · " + task.taskId,
@@ -408,11 +434,12 @@ export async function runBrowserAgentTask(
           evidenceIds: references.evidenceFactIds, missionId: task.missionId, taskId: task.taskId,
           confidence: normalized.confidence, importance: verificationPassed ? 0.8 : 1, source: "browser-agent-runtime",
         });
+        memorySaved = true;
       } catch { /* Verification and veto records take precedence over a secondary memory write. */ }
       onStage?.(verificationPassed ? "Risk review passed" : "Risk review blocked by integrity checks");
       return {
         status: "completed", agentId, taskId: task.taskId, runId, summary,
-        verification, modelDurationMs: modelResult.inferenceTimeMs ?? null, memorySaved: false,
+        verification, modelDurationMs: modelResult.inferenceTimeMs ?? null, memorySaved,
       };
     }
 
@@ -450,7 +477,7 @@ export async function runBrowserAgentTask(
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 700) : "Browser agent runtime failed.";
     if (claim?.status === "claimed" && claim.task?.taskId && claim.runId) {
-      if (selectedToolId && !toolInvocationSaved && agentId !== "risk-auditor") {
+      if (selectedToolId && !toolInvocationSaved) {
         await api("/runtime/invocations", "POST", {
           agentId, taskId: claim.task.taskId, runId: claim.runId,
           toolId: selectedToolId, status: "failed",
