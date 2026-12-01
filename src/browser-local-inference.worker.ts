@@ -13,11 +13,30 @@ interface WebLLM {
   CreateMLCEngine(modelId: string, options: { appConfig: Record<string, unknown>; initProgressCallback(report: { progress?: number; text?: string }): void }): Promise<Engine>;
 }
 const scope = self as unknown as { onmessage: ((event: MessageEvent<Request>) => void) | null; postMessage(message: Reply): void; };
-const webllmUrl = "https://esm.run/@mlc-ai/web-llm@0.2.89";
+const webllmUrls = [
+  "https://esm.run/@mlc-ai/web-llm@0.2.89",
+  "https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm",
+] as const;
 let engine: Engine | null = null;
 let modelId: string | null = null;
 let loading = false;
 function errorText(error: unknown): string { return (error instanceof Error ? error.message : "Browser inference failed.").slice(0, 260); }
+
+async function loadWebLLMRuntime(): Promise<WebLLM> {
+  const failures: string[] = [];
+  for (const url of webllmUrls) {
+    try {
+      const imported = await import(/* @vite-ignore */ url) as unknown as WebLLM;
+      if (typeof imported.CreateMLCEngine !== "function" || !imported.prebuiltAppConfig) {
+        throw new Error("CDN returned an invalid WebLLM module.");
+      }
+      return imported;
+    } catch (error) {
+      failures.push(errorText(error));
+    }
+  }
+  throw new Error("Could not load WebLLM from either runtime CDN. " + failures.join(" | "));
+}
 
 scope.onmessage = async (event: MessageEvent<Request>) => {
   const request = event.data;
@@ -29,9 +48,9 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
       }
       if (loading) throw new Error("A model is already loading.");
       loading = true;
-      scope.postMessage({ id: request.id, kind: "progress", progress: 0, text: "Loading browser AI runtime…" } satisfies Reply);
+      scope.postMessage({ id: request.id, kind: "progress", progress: 0, text: "Connecting to browser AI runtime…" } satisfies Reply);
       try {
-        const imported = await import(/* @vite-ignore */ webllmUrl) as unknown as WebLLM;
+        const imported = await loadWebLLMRuntime();
         const config = { ...imported.prebuiltAppConfig, cacheBackend: "indexeddb" };
         const next = await imported.CreateMLCEngine(request.modelId, {
           appConfig: config,
