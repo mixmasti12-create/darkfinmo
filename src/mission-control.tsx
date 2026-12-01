@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { planMissionWithCommander, runBrowserAgentTask, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
+import { runBrowserRoundTable, type RoundTableResult } from "./browser-agent-os/round-table-runtime";
+import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
+import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
+import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
 import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernel, type BrowserModelKernelStatus } from "./browser-model-kernel";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
@@ -381,6 +385,17 @@ export function MissionControl() {
   const [proposalContent, setProposalContent] = useState("");
   const [selectedFactIds, setSelectedFactIds] = useState<string[]>([]);
   const [selectedCalcIds, setSelectedCalcIds] = useState<string[]>([]);
+
+  const [roundTableBusy, setRoundTableBusy] = useState(false);
+  const [roundTableStage, setRoundTableStage] = useState("");
+  const [manualCycleBusy, setManualCycleBusy] = useState(false);
+  const [manualCycleStage, setManualCycleStage] = useState("");
+  const [manualCycleMaxTasks, setManualCycleMaxTasks] = useState("4");
+  const [manualCycleResult, setManualCycleResult] = useState<ManualCycleResult | null>(null);
+  const [learningBusy, setLearningBusy] = useState(false);
+  const [learningStage, setLearningStage] = useState("");
+  const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
+  const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
 
   const assignmentsByAgent = useMemo(() => new Map(assignments.map(item => [item.agentId, item])), [assignments]);
   const selectedMission = missions.find(item => item.missionId === selectedMissionId) ?? null;
@@ -807,6 +822,103 @@ export function MissionControl() {
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setCommanderPlanning(false); }
   }, [api, modelKernel, selectedMissionId]);
+
+  const runRoundTable = useCallback(async () => {
+    if (!selectedMissionId || roundTableBusy) return;
+    if (!proposalTitle.trim() || !proposalContent.trim()) { setError("Enter a proposal title and content first."); return; }
+    setRoundTableBusy(true);
+    setRoundTableStage("Checking model assignments and mission evidence");
+    setError("");
+    try {
+      const result = await runBrowserRoundTable(api, modelKernel, {
+        missionId: selectedMissionId,
+        proposalTitle,
+        proposalContent,
+        evidenceFactIds: selectedFactIds,
+        calculationIds: selectedCalcIds,
+      }, setRoundTableStage);
+      await refresh(selectedMissionId);
+      setNotice("Round Table completed · " + result.status.replace(/_/g, " ") + ". Approval scope is staging only; no tasks, trades or deployment were started.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setRoundTableBusy(false);
+      setRoundTableStage("");
+    }
+  }, [api, modelKernel, proposalContent, proposalTitle, refresh, roundTableBusy, selectedCalcIds, selectedFactIds, selectedMissionId]);
+
+  const runManualCycle = useCallback(async () => {
+    if (!selectedMissionId || manualCycleBusy) return;
+    setManualCycleBusy(true);
+    setManualCycleStage("Preparing one foreground dispatch cycle");
+    setError("");
+    try {
+      const result = await runManualDispatchCycle(
+        api, modelKernel, selectedMissionId, Number(manualCycleMaxTasks), setManualCycleStage,
+      );
+      setManualCycleResult(result);
+      await refresh(selectedMissionId);
+      setNotice(result.summary ?? ("Manual cycle completed · " + result.completed + " specialist task(s) completed."));
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setManualCycleBusy(false);
+      setManualCycleStage("");
+    }
+  }, [api, manualCycleBusy, manualCycleMaxTasks, modelKernel, refresh, selectedMissionId]);
+
+  const runLearningReview = useCallback(async () => {
+    if (!selectedMissionId || learningBusy) return;
+    setLearningBusy(true);
+    setLearningStage("Preparing evidence-linked post-mortem");
+    setError("");
+    try {
+      const result = await runBrowserLearningReview(api, modelKernel, selectedMissionId, setLearningStage);
+      await refresh(selectedMissionId);
+      setNotice("Manual learning review saved · " + result.rules.length + " doctrine candidate(s). No model weights were changed.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLearningBusy(false);
+      setLearningStage("");
+    }
+  }, [api, learningBusy, modelKernel, refresh, selectedMissionId]);
+
+  const decideDoctrine = useCallback(async (ruleId: string, decision: "approve" | "reject") => {
+    setError("");
+    try {
+      await api("/learning/rules/" + encodeURIComponent(ruleId) + "/" + decision, "POST", {
+        actorAgentId: "commander",
+        reason: decision === "approve" ? "Commander approved after the browser-local source and hash recheck." : "Commander rejected the doctrine candidate.",
+      });
+      await refresh(selectedMissionId);
+      setNotice(decision === "approve" ? "Doctrine approved into the selected specialist's private memory." : "Doctrine candidate rejected.");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, refresh, selectedMissionId]);
+
+  const runModelCommissioning = useCallback(async () => {
+    if (modelCommissioningBusy || !sharedModelStatus.loaded) return;
+    setModelCommissioningBusy(true);
+    setError("");
+    setModelCommissioningResult(null);
+    try {
+      const capability = await inspectBrowserRuntime();
+      const result = await runBrowserModelCommissioning(api, modelKernel, capability as unknown as JsonObject);
+      setModelCommissioningResult({
+        modelName: result.modelName,
+        status: result.status,
+        benchmarkId: result.benchmark.benchmarkId,
+        reportId: result.report.reportId,
+        reportHash: result.report.reportHash,
+      });
+      await refresh(selectedMissionId);
+      setNotice("Browser model commissioning finished · " + result.status.replace(/_/g, " ") + ". This tests format/refusal behaviour only, not finance accuracy.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setModelCommissioningBusy(false);
+    }
+  }, [api, modelCommissioningBusy, modelKernel, refresh, selectedMissionId, sharedModelStatus.loaded]);
 
   const useCommanderPlanTask = useCallback((task: CommanderMissionPlan["tasks"][number]) => {
     setTaskAgentId(task.agentId);
