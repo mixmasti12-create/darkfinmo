@@ -17,7 +17,7 @@ export interface BrowserUsage {
   inferenceTimeMs: number | null;
 }
 export interface BrowserInferencePort {
-  generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number; responseFormat?: { type: "json_object"; schema?: Record<string, unknown> } }): Promise<{ content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }>;
+  generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number; responseFormat?: { type: "json_object"; schema?: string } }): Promise<{ content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }>;
 }
 export interface BrowserModelProbe {
   ok: boolean;
@@ -173,7 +173,7 @@ export class BrowserInferenceClient implements BrowserInferencePort {
     await this.send("load", { modelId });
     this.loadedModel = true;
   }
-  async generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number }) {
+  async generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number; responseFormat?: { type: "json_object"; schema?: string } }) {
     if (!this.loadedModel) throw new Error("Load the browser model first.");
     const result = await this.send("generate", { messages, ...options });
     if (!result || typeof result !== "object") throw new Error("Browser model returned an empty response.");
@@ -219,7 +219,7 @@ export async function proposeGoalsWithBrowserModel(client: BrowserInferencePort,
   ], {
     temperature: 0,
     maxTokens: 240,
-    responseFormat: { type: "json_object", schema: {
+    responseFormat: { type: "json_object", schema: JSON.stringify({
       type: "object", properties: { goals: { type: "array", maxItems: 2, items: {
         type: "object", properties: {
           title: { type: "string" }, rationale: { type: "string" },
@@ -227,7 +227,7 @@ export async function proposeGoalsWithBrowserModel(client: BrowserInferencePort,
           query: { type: "string" }, priority: { type: "integer", minimum: 1, maximum: 3 },
         }, required: ["title", "rationale", "action", "priority"], additionalProperties: false,
       } } }, required: ["goals"], additionalProperties: false,
-    } },
+    } }),
   });
   reportUsage(result, onUsage);
   const root = parseObject(result.content);
@@ -249,7 +249,7 @@ export async function proposeHypothesesWithBrowserModel(client: BrowserInference
   ], {
     temperature: 0,
     maxTokens: 360,
-    responseFormat: { type: "json_object", schema: {
+    responseFormat: { type: "json_object", schema: JSON.stringify({
       type: "object", properties: { hypotheses: { type: "array", maxItems: 3, items: {
         type: "object", properties: {
           statement: { type: "string" }, rationale: { type: "string" },
