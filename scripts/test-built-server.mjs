@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
 import { createDarkFinmoServer } from "../server.mjs";
 
 const server = createDarkFinmoServer();
@@ -31,7 +30,7 @@ try {
   const workerResponse = await fetch(origin + "/assets/" + inferenceWorker);
   assert.equal(workerResponse.status, 200, "Browser inference worker is served");
   const workerCsp = workerResponse.headers.get("content-security-policy") || "";
-  assert.match(workerCsp, /connect-src 'self'.*https:\\/\\/huggingface\\.co/, "Worker CSP allows Hugging Face model retrieval");
+  assert.ok(workerCsp.includes("connect-src 'self' https://huggingface.co"), "Worker CSP allows Hugging Face model retrieval");
   assert.match(workerCsp, /wasm-unsafe-eval/, "Worker CSP permits WebAssembly compilation");
   assert.doesNotMatch(workerCsp, /unsafe-inline/, "Worker CSP does not enable inline scripts");
 
