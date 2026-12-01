@@ -23,6 +23,9 @@ test("production status report identifies the live release and remaining gates",
   assert.ok(report.includes("17 files match byte-for-byte"));
   assert.ok(report.includes("failed before any CI jobs were created"));
   assert.ok(report.includes("remains without a server-side worker, cron job or hosted automatic execution schedule"));
+  assert.ok(report.includes("PR #111 is now merged to GitHub `main`"));
+  assert.ok(report.includes("GitHub CI run `46718029935` passed"));
+  assert.ok(report.includes("Browser smoke run `46718029939` passed"));
   assert.ok(report.includes("5.96 MB on-demand chunk"));
   assert.ok(report.includes("Snapshot restore drill completed"));
   assert.ok(report.includes("populated-user recovery is still unverified"));
