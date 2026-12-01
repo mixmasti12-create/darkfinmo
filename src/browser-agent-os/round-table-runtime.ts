@@ -4,7 +4,7 @@ import type { AgentOSApi, RuntimeModelKernel, RuntimeAgentId } from "./execution
 type JsonObject = Record<string, unknown>;
 type SpecialistId = Exclude<RuntimeAgentId, "commander">;
 const REVIEWERS: SpecialistId[] = ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
-const NAMES: Record<SpecialistId | "commander", string> = {
+const FORBIDDEN = /\\b(?:place|submit|execute|route)\\s+(?:a\\s+)?(?:live\\s+)?(?:trade|order)\\b|\\b(?:change|reveal|export)\\s+(?:the\\s+)?(?:secret|credential|api[\\s-]?key)\\b|\\b(?:run|execute)\\s+(?:a\\s+)?shell\\b|\\bdeploy\\s+(?:to\\s+)?production\\b/i;\nconst NAMES: Record<SpecialistId | "commander", string> = {
   commander: "Commander",
   "data-scout": "Data Scout",
   "quant-strategist": "Quant Strategist",
@@ -120,8 +120,8 @@ export async function runBrowserRoundTable(
   const missionId = text(input.missionId, "Mission ID", 100);
   const proposalTitle = text(input.proposalTitle, "Proposal title", 180);
   const proposalContent = text(input.proposalContent, "Proposal content", 7000);
-  const evidenceFactIds = [...new Set(input.evidenceFactIds)].slice(0, 20);
-  const calculationIds = [...new Set(input.calculationIds)].slice(0, 20);
+  const evidenceFactIds = Array.isArray(input.evidenceFactIds) ? [...new Set(input.evidenceFactIds.filter((id) => typeof id === "string"))].slice(0, 20) : [];
+  const calculationIds = Array.isArray(input.calculationIds) ? [...new Set(input.calculationIds.filter((id) => typeof id === "string"))].slice(0, 20) : [];
   if (!evidenceFactIds.length && !calculationIds.length) throw new Error("Link at least one source fact or deterministic calculation before debating.");
   if (FORBIDDEN.test(proposalTitle + "\n" + proposalContent)) throw new Error("The proposal includes a prohibited live-trading, secrets, shell or production action.");
   const assignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
