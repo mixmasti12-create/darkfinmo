@@ -12,9 +12,9 @@ test("Agent OS phase report keeps implementation separate from release and devic
   }
   assert.ok(report.includes("Physical Android WebGPU model execution remains unverified"));
   assert.ok(report.includes("Trading Intelligence v2 roadmap"));
-  assert.ok(report.includes("Phase 7 — Paper execution 2.0"));
-  assert.ok(report.includes("Phase 8 — Approved data feeds and monitoring"));
-  assert.ok(report.includes("Phase 12 — Broker/compliance assessment"));
+  assert.ok(report.includes("| 7 — Paper execution 2.0 |"));
+  assert.ok(report.includes("| 8 — Approved data feeds and monitoring |"));
+  assert.ok(report.includes("| 12 — Broker/compliance assessment |"));
   assert.ok(report.includes("Live broker execution and live trading: disabled"));
   assert.ok(report.includes("No production service, production database, secret, broker connection, background worker, paper-order flow or GitHub merge was changed"));
 });
