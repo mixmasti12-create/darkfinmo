@@ -185,12 +185,11 @@ async function executeLocalTool(
     const record = await api<JsonObject>("/runtime/calculations", "POST", {
       agentId,
       taskId: task.taskId,
-      idempotencyKey: task.taskId + ":calculation:" + String(task.attempts ?? 1),
       operation: calculation.operation,
       formula: calculation.formula,
       inputs: calculation.inputs,
       result: calculation.result,
-      idempotencyKey: task.taskId + ":attempt:" + String(task.attempts ?? 1),
+      idempotencyKey: task.taskId + ":calculation:" + String(task.attempts ?? 1),
     });
     return {
       toolId,
@@ -513,6 +512,7 @@ export async function planMissionWithCommander(
   const missions = await api<MissionList>("/missions?limit=120");
   const mission = missions.missions.find((item) => item.missionId === missionId);
   if (!mission) throw new Error("Mission was not found.");
+  const missionObjective = typeof mission.objective === "string" ? mission.objective : "Finance mission";
   const vetoes = await api<{ vetoes: Array<{ critical: boolean; status: string }> }>("/risk-vetoes?missionId=" + encodeURIComponent(missionId));
   if (vetoes.vetoes.some((item) => item.critical && item.status === "open")) {
     throw new Error("Commander cannot plan or accept further mission work while an open critical Risk Auditor veto exists.");
@@ -543,7 +543,7 @@ export async function planMissionWithCommander(
     const item = asObject(value, "Commander task " + (index + 1));
     const agent = item.agentId;
     if (typeof agent !== "string" || !allowed.has(agent)) throw new Error("Commander proposed an unsupported specialist lane.");
-    const taskType = item.taskType;
+    const taskType = typeof item.taskType === "string" ? item.taskType : "";
     if (taskType !== allowed.get(agent)) throw new Error("Commander proposed a mismatched task type for " + agent + ".");
     return {
       agentId: agent as Exclude<RuntimeAgentId, "commander" | "risk-auditor">,
@@ -557,7 +557,7 @@ export async function planMissionWithCommander(
     await api("/workspaces/entries", "POST", {
       agentId: "commander",
       entryType: "plan",
-      title: "Mission plan · " + mission.objective.slice(0, 120),
+      title: "Mission plan · " + missionObjective.slice(0, 120),
       content: note + "\n\n" + tasks.map((item, index) =>
         (index + 1) + ". " + item.agentId + " · " + item.taskType + "\n" + item.objective + "\nRequired user input: " + item.requiredInput
       ).join("\n\n"),
