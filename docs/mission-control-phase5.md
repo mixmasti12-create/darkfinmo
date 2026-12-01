@@ -4,13 +4,14 @@ Status: React dashboard and local companion browser integration implementation c
 
 ## Page and sections
 
-Mission Control is a first-class Workspace navigation item with five live sections:
+Mission Control is a first-class Workspace navigation item with five live sections plus a local worker control panel:
 
 - Mission Control — local companion connection, ledger summary, create finance-only missions, assign tasks and inspect mission tasks.
 - Agents — Commander and four specialists, their current runtime status, model assignment, task counts, latest runs and explicit Run next task action.
 - Model Centre — inspect local Ollama, view installed model metadata, assign a model to any agent and run the local structured-output benchmark.
 - Round Table — select a mission, choose source facts and deterministic calculation IDs, submit a proposal and inspect the two-round decision/history.
 - Execution Ledger — per-run history, trace summaries and stored result artifacts.
+- Local scheduled worker — disabled by default; Commander can set a 1–60 minute interval and a 1–5 task budget, then explicitly enable or disable automatic local execution or request a one-off tick.
 
 The page uses the existing DarkFinMo navigation and theme variables.
 
@@ -43,7 +44,7 @@ The allowlist can be replaced with a comma-separated `DARKFINMO_AGENT_OS_ALLOWED
 ## Runtime limitations
 
 - The companion and Ollama must run on the same device as the browser that opens the site. A browser on a phone cannot use another computer's `127.0.0.1` address.
-- The companion is a local process; it is not started by Render and does not become a cloud worker when the website is deployed.
+- The companion is a local process; it is not started by Render and does not become a cloud worker when the website is deployed. Its optional scheduled runner is disabled by default and must be explicitly enabled in Mission Control.
 - A user-triggered Run next task executes one bounded task. Mission Control does not silently start runs, trade or deploy production.
 - A recurring schedule can enqueue tasks, but the current dashboard does not make the companion an always-on agent runner.
 - Market/financial facts, deterministic calculations and model assignments are displayed only from stored records.
