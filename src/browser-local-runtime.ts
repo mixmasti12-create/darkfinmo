@@ -2,6 +2,13 @@ import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal, 
 import { getBrowserModelKernel } from "./browser-model-kernel";
 
 export const DEFAULT_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
+export const COMPATIBLE_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+export const DEFAULT_BROWSER_MODEL_ESTIMATED_VRAM_MB = 376;
+export const COMPATIBLE_BROWSER_MODEL_ESTIMATED_VRAM_MB = 580;
+
+export function selectBrowserModelId(shaderF16Available: boolean): string {
+  return shaderF16Available ? DEFAULT_BROWSER_MODEL_ID : COMPATIBLE_BROWSER_MODEL_ID;
+}
 export interface BrowserRuntimeStatus {
   supported: boolean;
   secureContext: boolean;
@@ -11,6 +18,8 @@ export interface BrowserRuntimeStatus {
   usageBytes: number | null;
   quotaBytes: number | null;
   reason: string | null;
+  recommendedModelId: string;
+  compatibilityNote: string | null;
 }
 export interface BrowserUsage {
   promptTokens: number | null;
@@ -102,13 +111,16 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
     if (typeof estimate?.usage === "number") usageBytes = estimate.usage;
     if (typeof estimate?.quota === "number") quotaBytes = estimate.quota;
   } catch { /* Browser storage estimates are optional. */ }
-  const supported = secureContext && indexedDb && webgpu && shaderF16Available && typeof Worker !== "undefined";
+  const supported = secureContext && indexedDb && webgpu && typeof Worker !== "undefined";
+  const recommendedModelId = selectBrowserModelId(shaderF16Available);
+  const compatibilityNote = webgpu && !shaderF16Available
+    ? "This GPU does not expose shader-f16. DarkFinMo will use the compatible q4f32 model (about 580 MB estimated VRAM) instead of the q4f16 model (about 376 MB)."
+    : null;
   if (!secureContext) reason = "Open DarkFinMo over HTTPS.";
   else if (!indexedDb) reason = "IndexedDB is unavailable in this browser.";
   else if (!webgpu && !reason) reason = "This browser or device has no compatible WebGPU adapter.";
-  else if (!shaderF16Available && !reason) reason = "The starter model requires the WebGPU shader-f16 feature, which this device does not expose.";
   else if (typeof Worker === "undefined") reason = "Web Workers are unavailable.";
-  return { supported, secureContext, webgpu, indexedDb, shaderF16Available, usageBytes, quotaBytes, reason };
+  return { supported, secureContext, webgpu, indexedDb, shaderF16Available, usageBytes, quotaBytes, reason, recommendedModelId, compatibilityNote };
 }
 
 export async function requestBrowserStoragePersistence(): Promise<boolean | null> {
