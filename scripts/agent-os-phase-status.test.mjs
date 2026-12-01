@@ -12,6 +12,10 @@ test("production status report identifies the live release and remaining gates",
   assert.ok(report.includes("PR #106 account-session consistency"));
   assert.ok(report.includes("PR #107 shared Agent OS / Entity Core local-model catalogue"));
   assert.ok(report.includes("PR #108 CSP script-nonce hardening"));
+  assert.ok(report.includes("PR #113 governed sixth Evolution Agent"));
+  assert.ok(report.includes("PR #114 automatic post-research learning review"));
+  assert.ok(report.includes("415cdfd8b723669b97f7804781e468037471dedb"));
+  assert.ok(report.includes("41dde1a5e43088ae00feea840825ace5443342e8"));
   assert.ok(report.includes("dep-dc7glpbm8hqs73fua4k0"));
   assert.ok(report.includes("fcbf39ad311710574193729a128f0665bf8ac9c9"));
   assert.ok(report.includes("Physical Android WebGPU, model download and actual inference remain unverified"));
@@ -23,7 +27,10 @@ test("production status report identifies the live release and remaining gates",
   assert.ok(report.includes("17 files match byte-for-byte"));
   assert.ok(report.includes("failed before any CI jobs were created"));
   assert.ok(report.includes("remains without a server-side worker, cron job or hosted automatic execution schedule"));
-  assert.ok(report.includes("PR #111 is now merged to GitHub `main`"));
+  assert.ok(report.includes("cannot enqueue tasks, claim tasks or receive task execution context"));
+  assert.ok(report.includes("only after an explicitly auto-dispatched Data Scout task"));
+  assert.ok(report.includes("GitLab mirror and Render production still end at mirror commit"));
+  assert.ok(report.includes("PR #111 adds a bounded browser-session loop for explicitly tagged research work."));
   assert.ok(report.includes("GitHub CI run `46718029935` passed"));
   assert.ok(report.includes("Browser smoke run `46718029939` passed"));
   assert.ok(report.includes("5.96 MB on-demand chunk"));
