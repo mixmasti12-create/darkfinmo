@@ -791,7 +791,7 @@ export function MissionControl() {
           {tab === "models" && (
             <div className="mc-panel">
               <section className="card">
-                <div className="cardhead"><div><h2>Local Model Centre</h2><p className="tiny muted">Only an on-device model server on loopback · no paid APIs · no automatic model downloads</p></div><span className={"mc-pill " + statusClass(modelStatus?.connected ? "connected" : "disconnected")}>{modelStatus?.connected ? (modelStatus.runtimeName ?? "Local runtime") + " connected" : (modelStatus.runtimeName ?? "Local runtime") + " unavailable"}</span></div>
+                <div className="cardhead"><div><h2>Local Model Centre</h2><p className="tiny muted">Only an on-device model server on loopback · no paid APIs · no automatic model downloads</p></div><span className={"mc-pill " + statusClass(modelStatus?.connected ? "connected" : "disconnected")}>{modelStatus?.connected ? (modelStatus?.runtimeName ?? "Local runtime") + " connected" : (modelStatus?.runtimeName ?? "Local runtime") + " unavailable"}</span></div>
                 <div className="mc-model-runtime">
                   <div><span>Origin</span><strong>{modelStatus?.origin ?? "http://127.0.0.1:11434"}</strong></div>
                   <div><span>Runtime</span><strong>{modelStatus?.runtimeName ?? "Local runtime"}</strong></div>
