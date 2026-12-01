@@ -370,6 +370,6 @@ test("risk checks always remain analysis-only and expose no execution pathway", 
   assert.match(execution.message, /cannot place or manage orders/i);
   assert.equal(freshness.passed, true);
   assert.equal(freshness.warning, true);
-  assert.match(freshness.message, /not a verified live quote/i);
+  assert.match(freshness.message, /may not be a verified live quote/i);
   assert.equal(result.passed, true);
 });
