@@ -4,14 +4,14 @@ Status: source implementation and local companion API are implemented on the fea
 
 ## What is runnable
 
-Each specialist can be run independently through the authenticated local Agent OS companion:
+The Commander and each specialist can be run independently through the authenticated local Agent OS companion:
 
 - `POST /runtime/run-next` with `{"agentId":"data-scout"}`
 - `POST /agents/:agentId/run-next`
 - `GET /runtime/status`
 - `GET /runtime/tools?agentId=data-scout`
 
-The Commander does not impersonate specialist reasoning. The runtime calls the selected agent's assigned local model using that agent's role, current task, bounded private memory, mission evidence, enabled tools and checkpointed work history.
+The Commander has its own model assignment, private memory and bounded reasoning cycle. Its tools inspect mission state, create finance-only missions and assign tasks to one of the four specialists. Specialists retain separate model assignments, role permissions, private memory and task histories. The runtime calls the selected agent's assigned local model using that agent's role, current task, bounded private memory, mission evidence, enabled tools and checkpointed work history.
 
 ## Execution contract
 
@@ -31,6 +31,9 @@ The trace stores inputs by reference, action summaries, tool IDs, output artifac
 
 | Tool | Agent | Operation |
 |---|---|---|
+| `commander.mission.inspect` | Commander | Inspect mission progress, specialist tasks, evidence freshness and critical veto state |
+| `commander.mission.create` | Commander | Create a new finance-only mission |
+| `commander.assign.specialist` | Commander | Assign one bounded task to Data Scout, Quant Strategist, Risk Auditor or UX Intelligence |
 | `finance.public_search` | Data Scout | Free public HTML/RSS search; only official finance-domain results are retained as unverified leads |
 | `finance.source_fetch` | Data Scout | Fetches readable HTTPS pages from a strict official finance-domain allowlist; no cross-host redirects |
 | `finance.evidence.record` | Data Scout | Adds an internal note linked to an existing mission fact; notes are not facts |
@@ -40,7 +43,7 @@ The trace stores inputs by reference, action summaries, tool IDs, output artifac
 
 The calculator is deterministic application code, not LLM mental arithmetic. It currently uses bounded JavaScript number operations and explicit rounding; it is not a Python NumPy/Pandas service or arbitrary-precision Decimal engine. Financial outputs must retain their inputs, formula, units and precision limitations. A later quant phase should introduce exact-decimal money handling and independent recalculation before any financial result is promoted.
 
-UX Intelligence has role-specific telemetry/feedback tool definitions, but it has no live adapter until first-party privacy-safe telemetry and feedback data sources are connected. The runtime will not invent those metrics; running it without a model assignment or enabled trusted tool returns a blocked status.
+UX Intelligence has working adapter interfaces for first-party privacy-safe telemetry and feedback readers. When no reader is configured, the tools return an explicit `not_configured` result and never invent performance values or user counts. When a reader is supplied, only its structured aggregate result is returned; no raw customer messages are placed in the agent prompt.
 
 ## Safety boundaries
 
@@ -64,5 +67,7 @@ This runtime executes only when a user or a local process calls its run endpoint
 - Unit tests prove task ownership, tool authorization, blocked review handoff, step cap and checkpoint recovery.
 - Tool adapter tests prove official-domain filtering, restricted source fetch, provenance recording, deterministic calculations and Risk Auditor veto behavior.
 - Companion integration test runs one Data Scout task from the HTTP endpoint to the result artifact.
+- Commander adapter tests verify it can inspect missions, create finance-only missions and assign bounded specialist tasks.
+- UX adapter tests verify both the not-configured state and privacy-safe injected reader path.
 - The full Render preview build must pass typecheck, complete tests, Vite build and built-server smoke.
 - A real local Ollama run on the user's device is still required before claiming that any agent has actually reasoned or executed against a real installed model.
