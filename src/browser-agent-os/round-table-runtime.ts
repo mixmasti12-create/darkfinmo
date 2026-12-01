@@ -4,7 +4,8 @@ import type { AgentOSApi, RuntimeModelKernel, RuntimeAgentId } from "./execution
 type JsonObject = Record<string, unknown>;
 type SpecialistId = Exclude<RuntimeAgentId, "commander">;
 const REVIEWERS: SpecialistId[] = ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
-const FORBIDDEN = /\b(?:place|submit|execute|route)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)\b|\b(?:change|reveal|export)\s+(?:the\s+)?(?:secret|credential|api[\s-]?key)\b|\b(?:run|execute)\s+(?:a\s+)?shell\b|\bdeploy\s+(?:to\s+)?production\b/i;
+const FORBIDDEN = /(place|submit|execute|route).{0,30}(trade|order)|(change|reveal|export).{0,30}(secret|credential|api.?key)|(run|execute).{0,20}shell|deploy.{0,20}production/i;
+const NAMES: Record<SpecialistId | "commander", string> = {
   commander: "Commander",
   "data-scout": "Data Scout",
   "quant-strategist": "Quant Strategist",
