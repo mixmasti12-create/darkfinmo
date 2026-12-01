@@ -144,7 +144,7 @@ export class BrowserModelKernel {
 
   async generate(
     messages: ChatMessage[],
-    options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
+    options: { temperature: number; maxTokens: number; system: BrowserModelSystem; jsonMode?: boolean },
   ): Promise<{ content: string } & BrowserModelUsage> {
     return this.serialize(async () => {
       if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
@@ -158,6 +158,7 @@ export class BrowserModelKernel {
           stream: false,
           temperature,
           max_tokens: maxTokens,
+          ...(options.jsonMode ? { response_format: { type: "json_object" } } : {}),
         });
         const content = response.choices?.[0]?.message?.content;
         if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
