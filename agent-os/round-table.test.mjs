@@ -45,6 +45,10 @@ function fakeModelCentre(core, options = {}) {
     async generate(input) {
       calls.push({ agentId: input.agentId, system: input.messages[0].content, payload: JSON.parse(input.messages[1].content), schema: input.format });
       if (input.agentId === "quant-strategist" && input.format.properties.revisionSummary) {
+        const revisionContext = JSON.parse(input.messages[1].content);
+        const resolvedObjectionIds = options.resolveRoundOneObjections
+          ? (revisionContext.roundOneReviews ?? []).flatMap(review => (review.objections ?? []).map(item => item.objectionId))
+          : [];
         return {
           output: {
             revisionSummary: "Clarified the scenario explanation and retained the sourced inputs.",
@@ -52,7 +56,7 @@ function fakeModelCentre(core, options = {}) {
               title: "Revised loan scenario improvement",
               content: "Hypothetical monthly payment scenario uses verified source context and the existing deterministic repayment calculation.",
             },
-            resolvedObjectionIds: [],
+            resolvedObjectionIds,
             factIds: [options.factId],
             calcIds: [options.calcId],
           },
@@ -70,7 +74,8 @@ function fakeModelCentre(core, options = {}) {
         };
       }
       const isRoundTwo = input.messages[0].content.includes("Round 2");
-      if (input.agentId === "risk-auditor" && isRoundTwo && options.criticalRiskVeto) {
+      if (input.agentId === "risk-auditor" &&
+          ((isRoundTwo && options.criticalRiskVeto) || (!isRoundTwo && options.criticalRiskVetoRoundOne))) {
         return {
           output: {
             stance: "needs_human_review",
@@ -120,6 +125,22 @@ test("Round Table runs exactly two specialist review rounds and stores an approv
   assert.equal(core.listRoundTableDebates(mission.missionId).length, 1);
   assert.equal(core.getSnapshot().metrics.roundTableDebates, 1);
   assert.equal(core.listTrace({ missionId: mission.missionId }).some(event => event.eventType === "round_table.decision_recorded"), true);
+});
+
+test("a critical Risk Auditor veto in Round 1 cannot be neutralised by Quant claiming it is resolved", async (t) => {
+  const { core, mission, fact, calculation, proposal } = fixture(t);
+  const { modelCentre } = fakeModelCentre(core, {
+    factId: fact.factId, calcId: calculation.calcId,
+    criticalRiskVetoRoundOne: true, resolveRoundOneObjections: true,
+    commanderDecision: "approve_for_staging",
+  });
+  const engine = createRoundTableEngine({ core, modelCentre });
+  const result = await engine.run({ missionId: mission.missionId, proposal });
+  assert.equal(result.finalDecision.requestedDecision, "approve_for_staging");
+  assert.equal(result.status, "needs_human_review");
+  assert.equal(result.finalDecision.criticalRiskVetoes.length, 1);
+  assert.equal(result.finalDecision.forcedReasons.some(reason => reason.includes("non-overridable in either round")), true);
+  assert.equal(result.finalDecision.approvalScope, "none");
 });
 
 test("a critical Risk Auditor objection in Round 2 overrides Commander's approval and forces human review", async (t) => {
