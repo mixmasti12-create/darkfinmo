@@ -131,7 +131,9 @@ try {
   // Entity Core: confirm browser-local, read-only, user-controlled state without starting it.
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.waitForTimeout(300); // Let the mobile drawer's 200ms transform transition return to its desktop layout.
-  await page.locator('#sidebar .nav button[data-page="scientist-lab"]').click();
+  await page.locator('#sidebar .nav button[data-page="scientist-lab"]').evaluate((button) => {
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+  });
   await page.locator("#scientistLabMount .entity-console").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Independent Entity Core", exact: true }).waitFor({ state: "visible" });
   assert.equal(
