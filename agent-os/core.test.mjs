@@ -351,6 +351,107 @@ test("worker ticks persist bounded status summaries and agent rotation cursor", 
   assert.ok(core.listTrace().some(event => event.eventType === "worker.tick"));
 });
 
+test("Commander can record a doctrine candidate and approve it into selected specialist private memory", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Review official source freshness and improve research operating rules." });
+  const fact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Official source publication retrieved for research validation.",
+    sourceLocation: "https://www.rbi.org.in/press",
+    retrievedAtUtc: new Date().toISOString(), ttlSeconds: 3600,
+    content: "Official source text excerpt.",
+  });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Review primary-source provenance." });
+  const review = core.recordLearningReview({
+    reviewedByAgentId: "commander", status: "completed",
+    summary: "Source review identified a reusable primary-source freshness lesson.",
+    summaryDetails: { failedTasks: 0, staleFacts: 0 },
+    sourceWindowStart: new Date(Date.now() - 60_000).toISOString(),
+    candidates: [{
+      title: "Recheck source freshness before financial claims",
+      ruleText: "Before using a source for a current finance claim, confirm its retrieval timestamp is within its declared freshness window and prefer the original official publication.",
+      scope: "data_scout",
+      agentIds: ["data-scout"],
+      riskStatus: "passed",
+      riskReview: { decision: "passed", explanation: "The rule is source-bound and does not expand permissions.", sourceConcerns: [], safetyConcerns: [] },
+      sourceReferences: [{ type: "fact", id: fact.factId }, { type: "task", id: task.taskId }],
+    }],
+  });
+  assert.equal(review.status, "completed");
+  assert.equal(review.candidateCount, 1);
+  const candidate = review.candidates[0];
+  assert.equal(candidate.status, "candidate");
+  assert.equal(candidate.riskStatus, "passed");
+  assert.equal(core.listMemory("data-scout").length, 0, "candidate doctrine must not affect agent memory");
+  const approved = core.approveDoctrineRule({ ruleId: candidate.ruleId, approvedByAgentId: "commander" });
+  assert.equal(approved.status, "approved");
+  assert.equal(approved.approvedByAgentId, "commander");
+  const memories = core.listMemory("data-scout");
+  assert.equal(memories.length, 1);
+  assert.equal(memories[0].memoryType, "validated_rule");
+  assert.deepEqual(memories[0].evidenceIds, [fact.factId]);
+  assert.equal(core.getLearningStatus().approvedRules, 1);
+  assert.throws(() => core.approveDoctrineRule({ ruleId: candidate.ruleId }), error => error.code === "doctrine_rule_not_candidate");
+});
+
+test("doctrine approval rejects unknown, stale or hash-invalid sources and risk-unapproved candidates", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Evaluate evidence-backed lessons." });
+  const staleFact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Old official source item.", sourceLocation: "https://www.rbi.org.in/old",
+    retrievedAtUtc: "2020-01-01T00:00:00.000Z", ttlSeconds: 60, content: "stale source",
+  });
+  const staleReview = core.recordLearningReview({
+    status: "completed", summary: "Review with stale source.",
+    candidates: [{
+      title: "Never rely on stale records", ruleText: "A source must be refreshed before current-use claims.",
+      scope: "data_scout", agentIds: ["data-scout"], riskStatus: "passed",
+      riskReview: { decision: "passed" }, sourceReferences: [{ type: "fact", id: staleFact.factId }],
+    }],
+  });
+  assert.equal(staleReview.candidates[0].riskStatus, "needs_review");
+  assert.throws(() => core.approveDoctrineRule({ ruleId: staleReview.candidates[0].ruleId }), error => error.code === "doctrine_risk_review_required");
+  const rejectedReview = core.recordLearningReview({
+    status: "completed", summary: "Risk Auditor did not pass candidate.",
+    candidates: [{
+      title: "Unapproved risk lesson", ruleText: "Requires more verification before applying.",
+      scope: "risk_auditor", agentIds: ["risk-auditor"], riskStatus: "needs_review",
+      riskReview: { decision: "needs_review", explanation: "Unresolved evidence concerns." },
+      sourceReferences: [{ type: "task", id: core.enqueueTask({ missionId: mission.missionId, agentId: "risk-auditor", objective: "Review policy source risk." }).taskId }],
+    }],
+  });
+  assert.equal(rejectedReview.candidates[0].riskStatus, "needs_review");
+  assert.throws(() => core.approveDoctrineRule({ ruleId: rejectedReview.candidates[0].ruleId }), error => error.code === "doctrine_risk_review_required");
+  assert.throws(() => core.recordLearningReview({
+    status: "completed", summary: "Unknown reference.",
+    candidates: [{
+      title: "Invalid rule", ruleText: "Does not cite a real source.",
+      scope: "data_scout", agentIds: ["data-scout"], riskStatus: "passed",
+      sourceReferences: [{ type: "fact", id: "fact_missing" }],
+    }],
+  }), error => error.code === "learning_fact_not_found");
+});
+
+test("only Commander can write or approve doctrine and learning review is due after 24 hours", (t) => {
+  const { core } = fixture(t);
+  assert.throws(() => core.recordLearningReview({ reviewedByAgentId: "risk-auditor", status: "completed", summary: "Not allowed." }), error => error.code === "permission_denied");
+  const mission = core.createMission({ objective: "Create a trace-backed review." });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect one trace source." });
+  const trace = core.listTrace({ missionId: mission.missionId })[0];
+  const review = core.recordLearningReview({
+    status: "completed", summary: "One task dispatch lesson.",
+    candidates: [{
+      title: "Trace every dispatched task", ruleText: "Record the mission and task IDs for every dispatched specialist operation.",
+      scope: "all_finance_agents", agentIds: ["data-scout","quant-strategist","risk-auditor","ux-intelligence"],
+      riskStatus: "passed", riskReview: { decision: "passed", explanation: "Traceability rule." },
+      sourceReferences: [{ type: "task", id: task.taskId }, { type: "trace", id: trace.traceId }],
+    }],
+  });
+  assert.equal(core.getLearningStatus().due, false);
+  assert.throws(() => core.approveDoctrineRule({ ruleId: review.candidates[0].ruleId, approvedByAgentId: "data-scout" }), error => error.code === "permission_denied");
+});
+
 test("execution trace records mission, task, evidence and message events", (t) => {
   const { core } = fixture(t);
   const { mission, task } = createQueuedTask(core);
