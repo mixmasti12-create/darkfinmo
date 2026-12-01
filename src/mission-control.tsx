@@ -347,7 +347,6 @@ export function MissionControl() {
       setSnapshot(snapshotData);
       setMissions(nextMissions);
       setModels(asArray<LocalModel>(modelData.models));
-      const shared = modelKernel.getStatus();
       setAssignments(asArray<ModelAssignment>(assignmentData.assignments));
       setRuns(asArray<AgentRun>(runData.runs));
       setTrace(asArray<TraceEvent>(traceData.trace));
