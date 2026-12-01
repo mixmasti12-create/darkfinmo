@@ -1,6 +1,5 @@
 import { getBrowserAgentOSClient } from "./client";
 import { runBrowserAgentTask, type RuntimeAgentId } from "./execution-runtime";
-import { getBrowserModelKernel } from "../browser-model-kernel";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "../browser-model-kernel-status";
 
 type JsonObject = Record<string, unknown>;
@@ -367,6 +366,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntime {
           return;
         }
 
+        const { getBrowserModelKernel } = await import("../browser-model-kernel");
         const kernel = getBrowserModelKernel();
         const assignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
         const selected = queued.find(({ task }) =>
