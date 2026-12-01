@@ -77,6 +77,8 @@ export function createAgentOS(options = {}) {
     "CREATE TABLE IF NOT EXISTS agent_memory (memory_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), memory_type TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, evidence_ids_json TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS agent_memory_namespace_idx ON agent_memory(agent_id, created_at);",
     "CREATE TABLE IF NOT EXISTS agent_schedules (schedule_id TEXT PRIMARY KEY, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), objective TEXT NOT NULL, interval_seconds INTEGER NOT NULL CHECK(interval_seconds BETWEEN 60 AND 86400), next_run_at TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), last_mission_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_os_control (singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), interval_seconds INTEGER NOT NULL CHECK(interval_seconds BETWEEN 60 AND 3600), max_tasks_per_tick INTEGER NOT NULL CHECK(max_tasks_per_tick BETWEEN 1 AND 5), next_agent_index INTEGER NOT NULL DEFAULT 0, last_tick_at TEXT, last_tick_status TEXT, last_tick_summary_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);"
+,
     "CREATE TABLE IF NOT EXISTS risk_vetoes (veto_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), issued_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), reason TEXT NOT NULL, critical INTEGER NOT NULL CHECK(critical IN (0,1)), status TEXT NOT NULL CHECK(status IN ('open','resolved_by_human')), created_at TEXT NOT NULL);",
     "CREATE TABLE IF NOT EXISTS agent_trace (trace_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), task_id TEXT REFERENCES agent_tasks(task_id), agent_id TEXT REFERENCES agent_registry(agent_id), event_type TEXT NOT NULL, summary TEXT NOT NULL, details_json TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS agent_trace_mission_idx ON agent_trace(mission_id, created_at);",
@@ -103,6 +105,7 @@ export function createAgentOS(options = {}) {
   ].join("\n"));
 
   const now = iso(options.now ? options.now() : new Date(), "now");
+  db.prepare("INSERT OR IGNORE INTO agent_os_control(singleton,enabled,interval_seconds,max_tasks_per_tick,next_agent_index,last_tick_at,last_tick_status,last_tick_summary_json,updated_at) VALUES(1,0,60,1,0,NULL,'disabled','{}',?)").run(now);
   const insertAgent = db.prepare("INSERT OR IGNORE INTO agent_registry(agent_id,display_name,role,status,permissions_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)");
   for (const agent of DEFAULT_AGENT_PROFILES) {
     const permissions = [...new Set([...agent.permissions, "skills.propose", ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage", "models.manage"] : [])])];
@@ -695,6 +698,68 @@ export function createAgentOS(options = {}) {
       title: row.title, content: row.content, evidenceIds: json(row.evidence_ids_json) ?? [], createdAt: row.created_at,
     }));
   }
+  function getWorkerControl() {
+    const row = db.prepare("SELECT * FROM agent_os_control WHERE singleton=1").get();
+    return {
+      enabled: Boolean(row?.enabled),
+      intervalSeconds: row?.interval_seconds ?? 60,
+      maxTasksPerTick: row?.max_tasks_per_tick ?? 1,
+      nextAgentIndex: row?.next_agent_index ?? 0,
+      lastTickAt: row?.last_tick_at ?? null,
+      lastTickStatus: row?.last_tick_status ?? "disabled",
+      lastTickSummary: json(row?.last_tick_summary_json ?? "{}") ?? {},
+      updatedAt: row?.updated_at ?? null,
+      executionMode: "local_companion_only",
+      defaultEnabled: false,
+    };
+  }
+  function updateWorkerControl(input = {}) {
+    const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
+    hasPermission(actorId, "schedules.manage");
+    if (actorId !== "commander") throw fail("commander_only", "Only Commander can change local worker policy.", 403);
+    if (typeof input.enabled !== "boolean") throw fail("invalid_worker_state", "enabled must be a boolean.");
+    const intervalSeconds = Number(input.intervalSeconds ?? getWorkerControl().intervalSeconds);
+    const maxTasksPerTick = Number(input.maxTasksPerTick ?? getWorkerControl().maxTasksPerTick);
+    if (!Number.isInteger(intervalSeconds) || intervalSeconds < 60 || intervalSeconds > 3600) {
+      throw fail("invalid_worker_interval", "Local worker interval must be between 60 and 3,600 seconds.");
+    }
+    if (!Number.isInteger(maxTasksPerTick) || maxTasksPerTick < 1 || maxTasksPerTick > 5) {
+      throw fail("invalid_worker_budget", "Local worker task budget must be between 1 and 5 tasks per tick.");
+    }
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_os_control SET enabled=?,interval_seconds=?,max_tasks_per_tick=?,updated_at=? WHERE singleton=1")
+      .run(input.enabled ? 1 : 0, intervalSeconds, maxTasksPerTick, now);
+    writeTrace({
+      agentId: actorId,
+      eventType: input.enabled ? "worker.enabled" : "worker.disabled",
+      summary: input.enabled ? "Commander enabled the bounded local scheduled agent runner." : "Commander disabled the local scheduled agent runner.",
+      details: { intervalSeconds, maxTasksPerTick, executionMode: "local_companion_only" },
+      createdAt: now,
+    });
+    return getWorkerControl();
+  }
+  function recordWorkerTick(input = {}) {
+    const status = clean(input.status, 48, "worker_tick_status");
+    if (!["completed", "idle", "partial", "failed", "manual"].includes(status)) {
+      throw fail("invalid_worker_tick_status", "Unsupported worker tick status.");
+    }
+    const nextAgentIndex = Number(input.nextAgentIndex ?? getWorkerControl().nextAgentIndex);
+    if (!Number.isInteger(nextAgentIndex) || nextAgentIndex < 0 || nextAgentIndex > 4) {
+      throw fail("invalid_worker_cursor", "Worker agent cursor must be between 0 and 4.");
+    }
+    const summaryJson = objectJson(input.summary ?? {}, "worker_tick_summary", 12_000);
+    const now = iso(options.now ? options.now() : new Date(), "tick_at");
+    db.prepare("UPDATE agent_os_control SET next_agent_index=?,last_tick_at=?,last_tick_status=?,last_tick_summary_json=?,updated_at=? WHERE singleton=1")
+      .run(nextAgentIndex, now, status, summaryJson, now);
+    writeTrace({
+      agentId: "commander",
+      eventType: "worker.tick",
+      summary: "Recorded a bounded local worker tick.",
+      details: { status, nextAgentIndex, summary: json(summaryJson) },
+      createdAt: now,
+    });
+    return getWorkerControl();
+  }
   function createSchedule(input = {}) {
     hasPermission(input.createdByAgentId ?? "commander", "schedules.manage");
     const name = clean(input.name, 120, "schedule_name");
@@ -885,7 +950,7 @@ export function createAgentOS(options = {}) {
     const journalMode = db.prepare("PRAGMA journal_mode").get().journal_mode;
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
-      agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), metrics: {
+      agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), worker: getWorkerControl(), metrics: {
         missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
@@ -898,7 +963,7 @@ export function createAgentOS(options = {}) {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
     completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
-    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, listTrace, listArtifacts, getSnapshot,
+    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, listTrace, listArtifacts, getSnapshot,
     close() { db.close(); },
   };
 }
