@@ -234,8 +234,12 @@ test("deterministic calculator supports bounded percentage, growth, loan and ris
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
   const percent = await tools["quant.decimal.calculate"]({ operation: "percent_change", fromValue: 100, toValue: 125 }, context);
   assert.equal(percent.result.percentChange, 25);
+  assert.match(percent.calcId, /^calc_/);
+  assert.equal(core.listQuantCalculations(context.missionId)[0].calcId, percent.calcId);
+  assert.match(core.listQuantCalculations(context.missionId)[0].resultHash, /^sha256:[a-f0-9]{64}$/);
   const growth = await tools["quant.decimal.calculate"]({ operation: "compound_growth", principal: 1000, annualRatePercent: 10, years: 2, compoundingPerYear: 1 }, context);
   assert.equal(growth.result.futureValue, 1210);
+  assert.ok(core.listQuantCalculations(context.missionId).some(item => item.calcId === growth.calcId));
   const payment = await tools["quant.decimal.calculate"]({ operation: "loan_payment", principal: 120000, annualRatePercent: 0, months: 12 }, context);
   assert.equal(payment.result.monthlyPayment, 10000);
   const ratio = await tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 95, target: 115 }, context);
@@ -260,8 +264,39 @@ test("scenario builder labels user inputs as hypothetical and does not invent pr
   assert.match(result.result.note, /not predictions, probabilities/);
 });
 
+test("Risk Auditor vetoes a hash-consistent calculation record whose result fails independent recomputation", async (t) => {
+  const { core, mission } = fixture(t);
+  const calculation = core.recordQuantCalculation({
+    agentId: "quant-strategist", missionId: mission.missionId,
+    operation: "percent_change", formula: "((toValue-fromValue)/abs(fromValue))*100",
+    inputs: { fromValue: 100, toValue: 125 },
+    result: { operation: "percent_change", percentChange: 99 },
+  });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Submit a result containing a mathematically inconsistent calculation record." });
+  core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Calculation attached.", evidenceFactIds: [], calculationIds: [calculation.calcId] } });
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const audited = await tools["risk.artifact.verify"](
+    { targetTaskId: task.taskId },
+    { agentId: "risk-auditor", missionId: mission.missionId },
+  );
+  assert.equal(audited.result.checks.calculationLinksExist, true);
+  assert.equal(audited.result.checks.calculationHashesMatch, true);
+  assert.equal(audited.result.checks.independentRecalculationsPass, false);
+  assert.equal(audited.result.calculationReviews[0].checks.resultMatchesFormula, false);
+  assert.equal(audited.result.verificationStatus, "failed");
+  assert.ok(audited.result.vetoId);
+  assert.equal(core.hasCriticalVeto(mission.missionId), true);
+});
+
 test("Risk Auditor verifies stored artifact hash and mission evidence IDs before passing the task", async (t) => {
   const { core, mission, context } = fixture(t);
+  const calculation = core.recordQuantCalculation({
+    agentId: "quant-strategist", missionId: mission.missionId,
+    operation: "percent_change", formula: "((toValue-fromValue)/abs(fromValue))*100",
+    inputs: { fromValue: 100, toValue: 125 },
+    result: { operation: "percent_change", formula: "((toValue-fromValue)/abs(fromValue))*100", percentChange: 25 },
+  });
   const fact = core.recordEvidence({
     agentId: "data-scout", missionId: mission.missionId, domain: "market_data",
     claim: "A recorded source fact.", sourceLocation: "https://www.rbi.org.in/",
@@ -269,7 +304,7 @@ test("Risk Auditor verifies stored artifact hash and mission evidence IDs before
   });
   const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Produce a source-linked research artifact." });
   core.claimNextTask("data-scout");
-  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Source lead.", evidenceFactIds: [fact.factId] } });
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Source lead and calculation.", evidenceFactIds: [fact.factId], calculationIds: [calculation.calcId] } });
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
   const result = await tools["risk.artifact.verify"](
     { targetTaskId: task.taskId },
@@ -278,6 +313,9 @@ test("Risk Auditor verifies stored artifact hash and mission evidence IDs before
   assert.equal(result.result.checks.taskCompleted, true);
   assert.equal(result.result.checks.artifactHashMatchesTask, true);
   assert.equal(result.result.checks.evidenceLinksExist, true);
+  assert.equal(result.result.checks.calculationLinksExist, true);
+  assert.equal(result.result.checks.calculationHashesMatch, true);
+  assert.equal(result.result.checks.independentRecalculationsPass, true);
   assert.equal(result.result.verificationStatus, "passed");
   assert.equal(core.getMission(mission.missionId).tasks[0].verificationStatus, "passed");
 });
