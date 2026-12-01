@@ -1292,6 +1292,58 @@ export class BrowserAgentOSCore {
     return assignment;
   }
 
+  async cloudSnapshotBinding(): Promise<Record<string, unknown>> {
+    const record = await this.getOne<Record<string, unknown>>("meta", "cloudSnapshotOwner");
+    return {
+      bound: typeof record?.ownerUserId === "string",
+      ownerUserId: typeof record?.ownerUserId === "string" ? record.ownerUserId : null,
+    };
+  }
+
+  async bindCloudSnapshotAccount(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const ownerUserId = cleanText(input.userId, "signed-in account ID", 256);
+    let transaction: IDBTransaction;
+    try {
+      transaction = this.db().transaction(["meta"], "readwrite", { durability: "strict" });
+    } catch {
+      transaction = this.db().transaction(["meta"], "readwrite");
+    }
+    return new Promise((resolve, reject) => {
+      let failure: Error | null = null;
+      let settled = false;
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve({ bound: true, ownerUserId });
+      };
+      transaction.onerror = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure ?? transaction.error ?? new Error("Could not bind this browser Agent OS profile."));
+      };
+      transaction.onabort = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure ?? transaction.error ?? new Error("Browser Agent OS account binding was aborted."));
+      };
+      const store = transaction.objectStore("meta");
+      const request = store.get("cloudSnapshotOwner");
+      request.onsuccess = () => {
+        const existing = request.result as Record<string, unknown> | undefined;
+        if (existing && existing.ownerUserId !== ownerUserId) {
+          failure = new Error("This browser Agent OS profile is already linked to a different account. Use a separate browser profile for another account.");
+          try { transaction.abort(); } catch { /* transaction may already be aborting */ }
+          return;
+        }
+        if (!existing) store.add({ key: "cloudSnapshotOwner", ownerUserId, boundAt: nowIso() });
+      };
+      request.onerror = () => {
+        failure = request.error ?? new Error("Could not read the browser Agent OS account binding.");
+        try { transaction.abort(); } catch { /* transaction may already be aborting */ }
+      };
+    });
+  }
+
   async exportCloudSnapshot(): Promise<Record<string, unknown>> {
     const storeNames = [...CLOUD_SNAPSHOT_STORE_NAMES];
     const transaction = this.db().transaction(storeNames, "readonly");
@@ -1315,8 +1367,9 @@ export class BrowserAgentOSCore {
     return snapshot;
   }
 
-  async restoreCloudSnapshot(input: unknown): Promise<Record<string, unknown>> {
+  async restoreCloudSnapshot(input: unknown, ownerUserIdInput: unknown): Promise<Record<string, unknown>> {
     const snapshot = jsonObject(input, "Agent OS cloud snapshot", CLOUD_SNAPSHOT_MAX_BYTES);
+    const ownerUserId = cleanText(ownerUserIdInput, "signed-in account ID", 256);
     if (snapshot.format !== "darkfinmo-agent-os-cloud-snapshot" ||
         snapshot.formatVersion !== 1 ||
         snapshot.schemaVersion !== BROWSER_AGENT_OS_SCHEMA_VERSION) {
@@ -1375,20 +1428,24 @@ export class BrowserAgentOSCore {
     // Restore only into a clean Agent OS profile. A single IndexedDB write
     // transaction makes the import atomic and prevents cross-account merges.
     const storeNames = [...CLOUD_SNAPSHOT_STORE_NAMES];
+    const transactionStores = ["meta", ...storeNames];
     let transaction: IDBTransaction;
     try {
-      transaction = this.db().transaction(storeNames, "readwrite", { durability: "strict" });
+      transaction = this.db().transaction(transactionStores, "readwrite", { durability: "strict" });
     } catch {
-      transaction = this.db().transaction(storeNames, "readwrite");
+      transaction = this.db().transaction(transactionStores, "readwrite");
     }
     return new Promise((resolve, reject) => {
       let failure: Error | null = null;
       let remaining = storeNames.length;
+      let ownerReady = false;
+      let shouldBindOwner = false;
+      let writesStarted = false;
       let settled = false;
       transaction.oncomplete = () => {
         if (settled) return;
         settled = true;
-        resolve({ restored: true, restoredStores: storeNames.length, restoredRecords: totalRecords, automaticExecution: false });
+        resolve({ restored: true, restoredStores: storeNames.length, restoredRecords: totalRecords, automaticExecution: false, accountBound: true });
       };
       transaction.onerror = () => {
         if (settled) return;
@@ -1400,6 +1457,39 @@ export class BrowserAgentOSCore {
         settled = true;
         reject(failure ?? transaction.error ?? new Error("Agent OS cloud snapshot restore was aborted."));
       };
+      const beginWriteWhenValidated = () => {
+        if (settled || failure || writesStarted || remaining !== 0 || !ownerReady) return;
+        writesStarted = true;
+        try {
+          if (shouldBindOwner) {
+            transaction.objectStore("meta").add({ key: "cloudSnapshotOwner", ownerUserId, boundAt: timestamp });
+          }
+          for (const storeName of storeNames) {
+            for (const record of restored.get(storeName) ?? []) {
+              transaction.objectStore(storeName).put(record);
+            }
+          }
+        } catch (error) {
+          failure = error instanceof Error ? error : new Error("Agent OS snapshot records could not be written.");
+          try { transaction.abort(); } catch { /* transaction may already be aborting */ }
+        }
+      };
+      const ownerRequest = transaction.objectStore("meta").get("cloudSnapshotOwner");
+      ownerRequest.onsuccess = () => {
+        const existing = ownerRequest.result as Record<string, unknown> | undefined;
+        if (existing && existing.ownerUserId !== ownerUserId) {
+          failure = new Error("This browser Agent OS profile is already linked to a different account. Restore was blocked.");
+          try { transaction.abort(); } catch { /* transaction may already be aborting */ }
+          return;
+        }
+        shouldBindOwner = !existing;
+        ownerReady = true;
+        beginWriteWhenValidated();
+      };
+      ownerRequest.onerror = () => {
+        failure = ownerRequest.error ?? new Error("Could not check browser Agent OS account ownership.");
+        try { transaction.abort(); } catch { /* transaction may already be aborting */ }
+      };
       for (const name of storeNames) {
         const request = transaction.objectStore(name).count();
         request.onsuccess = () => {
@@ -1410,17 +1500,7 @@ export class BrowserAgentOSCore {
             return;
           }
           remaining -= 1;
-          if (remaining !== 0) return;
-          try {
-            for (const storeName of storeNames) {
-              for (const record of restored.get(storeName) ?? []) {
-                transaction.objectStore(storeName).put(record);
-              }
-            }
-          } catch (error) {
-            failure = error instanceof Error ? error : new Error("Agent OS snapshot records could not be written.");
-            try { transaction.abort(); } catch { /* transaction may already be aborting */ }
-          }
+          beginWriteWhenValidated();
         };
         request.onerror = () => {
           failure = request.error ?? new Error("Could not inspect local Agent OS records before restore.");
@@ -1890,8 +1970,10 @@ export class BrowserAgentOSCore {
     const limit = (fallback: number) => Math.max(1, Math.min(250, Number(url.searchParams.get("limit") ?? fallback) || fallback));
     if (method === "GET" && route === "/health") return { service: "darkfinmo-agent-os-browser", mode: "browser_local", status: "ok", database: BROWSER_AGENT_OS_DB_NAME, schemaVersion: BROWSER_AGENT_OS_SCHEMA_VERSION };
     if (method === "GET" && route === "/snapshot") return this.snapshot();
+    if (method === "GET" && route === "/cloud-snapshot/binding") return this.cloudSnapshotBinding();
+    if (method === "POST" && route === "/cloud-snapshot/bind-account") return this.bindCloudSnapshotAccount(body);
     if (method === "GET" && route === "/cloud-snapshot/export") return this.exportCloudSnapshot();
-    if (method === "POST" && route === "/cloud-snapshot/restore") return this.restoreCloudSnapshot(body.snapshot);
+    if (method === "POST" && route === "/cloud-snapshot/restore") return this.restoreCloudSnapshot(body.snapshot, body.ownerUserId);
     if (method === "GET" && route === "/agents") return { agents: await this.listAgents() };
     if (method === "POST" && route === "/agents/status") return this.setAgentStatus(body);
     if (method === "GET" && route === "/missions") return { missions: await this.listMissions(limit(80)) };

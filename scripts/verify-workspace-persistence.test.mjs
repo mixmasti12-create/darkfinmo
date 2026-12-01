@@ -29,6 +29,7 @@ const researchDesk = await readFile(new URL("../src/research-desk.tsx", import.m
 
 test("private account export covers all account-owned public tables without exporting owner IDs or Auth secrets", async () => {
   const tables = [
+    "agent_os_cloud_snapshots",
     "forecast_outcomes",
     "forecast_snapshots",
     "paper_accounts",
@@ -218,11 +219,21 @@ test("Agent OS restore never overwrites local work and disarms restored executio
   assert.ok(!restore.includes(".clear("), "restore must never clear existing stores");
   assert.ok(agentCore.includes('route === "/cloud-snapshot/export"'));
   assert.ok(agentCore.includes('route === "/cloud-snapshot/restore"'));
+  assert.ok(agentCore.includes('route === "/cloud-snapshot/binding"'));
+  assert.ok(agentCore.includes('route === "/cloud-snapshot/bind-account"'));
+  assert.ok(restore.includes('transaction.objectStore("meta").get("cloudSnapshotOwner")'));
+  assert.ok(restore.includes("ownerUserId"));
+  assert.ok(restore.includes("accountBound: true"));
 });
 
 test("Agent OS cloud upload and restore require explicit actions bound to the active account", () => {
   for (const fragment of [
     "assertAuthenticatedUserId(client, userId)",
+    "user_id: userId",
+    '"/cloud-snapshot/binding"',
+    '"/cloud-snapshot/bind-account"',
+    "window.confirm",
+    "separate browser profile",
     "readAuthenticatedUserId(client)",
     '.from("agent_os_cloud_snapshots")',
     ".insert(values)",
@@ -231,7 +242,7 @@ test("Agent OS cloud upload and restore require explicit actions bound to the ac
     "Restore to this browser",
     "Restore is additive-only",
   ]) assert.ok(cloudBackupPanel.includes(fragment), "cloud panel must include " + fragment);
-  assert.ok(!cloudBackupPanel.includes("user_id:"), "the client must not provide an owner ID");
+  assert.ok(cloudBackupPanel.includes("user_id: userId"), "the client binds the insert to the verified session owner");
   assert.ok(!cloudBackupPanel.includes("useEffect("), "cloud backup must not run automatically");
   assert.ok(missionControlSource.includes("<AgentOSCloudBackupPanel />"));
   assert.ok(cloudBackupPanel.includes('darkfinmo:agent-os-cloud-restored'));
