@@ -1350,7 +1350,7 @@ export class BrowserAgentOSCore {
       if (!Array.isArray(value) || value.length !== 4) throw new Error("Round " + round + " must contain exactly four specialist reviews.");
       const expectedAgents = ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
       const seen = new Set<string>();
-      return value.map((raw, index) => {
+      return value.map((raw) => {
         const review = jsonObject(raw, "Round " + round + " specialist review", 12_000);
         const agentId = cleanText(review.agentId, "review agentId", 40);
         if (!expectedAgents.includes(agentId) || seen.has(agentId)) throw new Error("Each Round Table specialist must review exactly once per round.");
@@ -1424,7 +1424,6 @@ export class BrowserAgentOSCore {
     const round2High = round2.flatMap((item) => item.objections as Array<Record<string, unknown>>)
       .some((item) => (item.severity === "high" || item.severity === "critical") && item.evidenceSupported === true);
     const riskFlags = [...round1, ...round2].flatMap((item) => item.vetoFlags as Array<Record<string, unknown>>);
-    const criticalRisk = riskFlags.some((item) => item.severity === "critical");
     const existingCriticalVeto = priorVetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open");
     const decision = jsonObject(input.decision, "Commander decision", 5_000);
     const decisionStatus = String(decision.status ?? "");
