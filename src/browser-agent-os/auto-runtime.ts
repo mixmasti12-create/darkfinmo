@@ -119,7 +119,6 @@ function enabledFromStorage(): boolean {
 
 function sourceLeads(report: IntelligenceReport): Array<Record<string, unknown>> {
   const results = Array.isArray(report.research?.results) ? report.research.results : [];
-  const retrievedAtUtc = new Date().toISOString();
   const leads: Array<Record<string, unknown>> = [];
   for (const item of results) {
     if (leads.length >= MAX_AUTO_SOURCES) break;
@@ -127,7 +126,10 @@ function sourceLeads(report: IntelligenceReport): Array<Record<string, unknown>>
     const url = isOfficialFinanceUrl(item.url);
     const title = cleanText(item.title, 240);
     const snippet = cleanText(item.snippet, 1500);
-    if (!url || !title) continue;
+    const retrievedAtRaw = typeof item.retrievedAt === "string" ? item.retrievedAt : report.research?.retrievedAt;
+    const retrievedAtMs = typeof retrievedAtRaw === "string" ? Date.parse(retrievedAtRaw) : Number.NaN;
+    if (!url || !title || !Number.isFinite(retrievedAtMs)) continue;
+    const retrievedAtUtc = new Date(retrievedAtMs).toISOString();
     const publicationDate = cleanText(item.publishedDate, 80);
     leads.push({
       sourceName: cleanText(item.engine, 120) || new URL(url).hostname,
