@@ -5,6 +5,7 @@ type PageId =
   | "ml-workbench"
   | "scientist-lab"
   | "overview"
+  | "mission-control"
   | "analysis"
   | "markets"
   | "trading"
@@ -21,6 +22,7 @@ const PAGE_LABELS: Record<PageId, string> = {
   "ml-workbench": "ML Workbench",
   "scientist-lab": "Scientist Lab",
   overview: "Overview",
+  "mission-control": "Mission Control",
   analysis: "One-Click Analysis",
   markets: "Stock Intelligence",
   trading: "Forecast Intelligence",
