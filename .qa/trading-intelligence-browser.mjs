@@ -127,7 +127,13 @@ try {
   assert.match(await page.locator(".ti-source-declaration").innerText(), /user assertions only/i);
   assert.match(await page.locator(".ti-source-meta").innerText(), /user-supplied \/ unverified/i);
 
+  // Previous imports disable the file input until React has committed the completed state.
+  await page.waitForFunction(() => {
+    const input = document.querySelector(".ti-file-button input[type=file]");
+    return input instanceof HTMLInputElement && !input.disabled;
+  }, null, { timeout: 10000 });
   await page.getByLabel("Historical file format").selectOption("bse-udiff");
+
   const bseRow1 = "2026-11-25,CM,STK,RELIANCE,A,1300,1310,1295,1305,220000,INE002A01018,RELIANCE INDUSTRIES LTD.";
   const bseRow2 = "2026-11-26,CM,STK,RELIANCE,A,1305,1320,1300,1315,240000,INE002A01018,RELIANCE INDUSTRIES LTD.";
   await page.locator(".ti-file-button input[type=file]").setInputFiles([
