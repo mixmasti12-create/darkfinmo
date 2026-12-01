@@ -271,7 +271,7 @@ function independentCalculationCheck(calculation) {
   try {
     if (calculation.operation === "percent_change") {
       const from = Number(input.fromValue), to = Number(input.toValue);
-      const expected = Math.round(((to - from) / Math.abs(from)) * 1e8) / 1e8;
+      const expected = Math.round((((to - from) / Math.abs(from)) * 100) * 1e8) / 1e8;
       checks.resultMatchesFormula = Number.isFinite(expected) && near(result.percentChange, expected);
     } else if (calculation.operation === "compound_growth") {
       const principal = Number(input.principal), rate = Number(input.annualRatePercent), years = Number(input.years);
