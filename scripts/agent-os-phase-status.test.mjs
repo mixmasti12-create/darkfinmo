@@ -6,16 +6,18 @@ const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 test("production status report identifies the live release and remaining gates", async () => {
   const report = await read("docs/agent-os-and-trading-phase-status-2026-12-01.md");
-  assert.ok(report.includes("Latest verified GitHub main commit: `2cd3a86a38f3b28a9f91c5f724471c69ba694fdd`"));
+  assert.ok(report.includes("Latest verified GitHub main commit: `9941740772ac27d170432e53469d9f5ee17357ac`"));
   assert.ok(report.includes("Agent OS / Entity Core foundation PR #97"));
   assert.ok(report.includes("paper-trading removal PR #99"));
-  assert.ok(report.includes("browser acceptance PR #100 are merged"));
-  assert.ok(report.includes("dep-dc7fdeetlv9c73ea02eg"));
-  assert.ok(report.includes("58645ccacc764fe2559152ef62fb1912ee977d69"));
+  assert.ok(report.includes("lazy model-loading PR #103 are merged"));
+  assert.ok(report.includes("dep-dc7g0r8n74is739h5cug"));
+  assert.ok(report.includes("9e3e07057f435059598caeed404d996d7069d16e"));
   assert.ok(report.includes("Physical Android WebGPU, model download and actual inference remain unverified"));
   assert.ok(report.includes("only while the DarkFinMo page is open and visible"));
   assert.ok(report.includes("one shared local WebLLM kernel"));
   assert.ok(report.includes("No scheduled dispatcher, server worker, cron job or automatic background execution is enabled"));
+  assert.ok(report.includes("5.96 MB on-demand chunk"));
+  assert.ok(report.includes("ineffective dynamic-import warning is gone"));
   assert.ok(report.includes("Paper trading has been removed from the application runtime and production UI"));
   assert.ok(report.includes("Historical database migrations"));
   assert.ok(report.includes("Live broker execution and live trading: disabled"));
