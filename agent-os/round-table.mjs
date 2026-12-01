@@ -31,8 +31,26 @@ const REVIEW_SCHEMA = {
         additionalProperties: false,
       },
     },
+    vetoFlags: {
+      type: "array",
+      maxItems: 6,
+      items: {
+        type: "object",
+        properties: {
+          severity: { type: "string", enum: ["medium", "high", "critical"] },
+          category: { type: "string", enum: ["data", "math", "risk", "compliance", "performance", "other"] },
+          claim: { type: "string" },
+          factIds: { type: "array", maxItems: 8, items: { type: "string" } },
+          calcIds: { type: "array", maxItems: 8, items: { type: "string" } },
+          proposalExcerpt: { type: "string" },
+          requiredResolution: { type: "string" },
+        },
+        required: ["severity", "category", "claim", "factIds", "calcIds", "proposalExcerpt", "requiredResolution"],
+        additionalProperties: false,
+      },
+    },
   },
-  required: ["stance", "summary", "objections"],
+  required: ["stance", "summary", "objections", "vetoFlags"],
   additionalProperties: false,
 };
 const REVISION_SCHEMA = {
@@ -203,9 +221,15 @@ export function createRoundTableEngine(options = {}) {
     }
     const summary = clean(output.summary, "review_summary", 1200);
     if (!Array.isArray(output.objections) || output.objections.length > 8) throw fail("invalid_objections", "Each specialist may return at most eight objections.");
+    if (!Array.isArray(output.vetoFlags) || output.vetoFlags.length > 6) throw fail("invalid_veto_flags", "Each specialist must return a vetoFlags array of at most six items.");
+    if (agentId !== "risk-auditor" && output.vetoFlags.length > 0) throw fail("unauthorised_veto_flags", "Only Risk Auditor may issue Round Table veto flags.", 403);
     const proposalText = JSON.stringify(proposal);
-    const objections = output.objections.map((rawObjection, index) => {
-      const objection = object(rawObjection, "objection", 2400);
+    const combinedObjections = [
+      ...output.objections.map(item => ({ item, vetoFlag: false })),
+      ...output.vetoFlags.map(item => ({ item, vetoFlag: true })),
+    ];
+    const objections = combinedObjections.map(({ item: rawObjection, vetoFlag }, index) => {
+      const objection = object(rawObjection, vetoFlag ? "veto_flag" : "objection", 2400);
       const severity = objection.severity;
       const category = objection.category;
       if (!["low", "medium", "high", "critical"].includes(severity)) throw fail("invalid_objection_severity", "Objection severity is unsupported.");
@@ -221,6 +245,7 @@ export function createRoundTableEngine(options = {}) {
       return {
         objectionId: "r" + round + "_" + agentId + "_" + (index + 1),
         agentId, role: roleName(agentId), severity, category, claim, requiredResolution,
+        vetoFlag,
         ...support,
         acceptedForDecision: support.status === "supported",
       };
@@ -376,7 +401,7 @@ export function createRoundTableEngine(options = {}) {
     const validRoundTwo = roundTwoObjections.filter(item => item.acceptedForDecision);
     const allSupported = [...validRoundOneObjections, ...validRoundTwo];
     const criticalRiskVetoes = [...validRoundOneObjections, ...validRoundTwo]
-      .filter(item => item.agentId === "risk-auditor" && item.severity === "critical" && item.acceptedForDecision);
+      .filter(item => item.agentId === "risk-auditor" && item.vetoFlag && item.severity === "critical" && item.acceptedForDecision);
     const unresolvedRoundOneHigh = validRoundOneObjections.filter(item =>
       (item.severity === "high" || item.severity === "critical") && !resolvedByQuant.includes(item.objectionId));
     const highSeverityUnresolved = [
@@ -403,7 +428,7 @@ export function createRoundTableEngine(options = {}) {
       existingCriticalVeto,
       rules: [
         "Choose approve_for_staging, reject or needs_human_review.",
-        "A supported critical Risk Auditor veto in either round cannot be overridden by Quant or Commander.",
+        "Risk Auditor must provide vetoFlags. A supported critical vetoFlag in either round cannot be overridden by Quant or Commander.",
         "Any high or critical Round 2 objection requires human review; there is no third debate/revision round.",
         "An existing open critical veto in the mission blocks approval.",
         "Approval means staging only. It never authorizes a production deployment.",
