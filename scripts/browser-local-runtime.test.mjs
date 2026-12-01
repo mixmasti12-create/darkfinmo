@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel } from "../src/browser-local-runtime.ts";
+
+function fakeClient(content) {
+  let request;
+  return {
+    async generate(messages, options) {
+      request = { messages, options };
+      return { content, promptTokens: 22, generatedTokens: 12, inferenceTimeMs: 350 };
+    },
+    get request() { return request; },
+  };
+}
+function makeContext(overrides = {}) {
+  return {
+    cycleCount: 2,
+    now: "2026-12-01T10:00:00.000Z",
+    observations: [],
+    recentGoals: [],
+    recentMemories: [],
+    recentLearning: [],
+    actionProfiles: [],
+    recentHypotheses: [],
+    evidenceMemories: [],
+    lastResearchAt: null,
+    ...overrides,
+  };
+}
+
+test("browser model goal output is restricted to read-only allowed actions", async () => {
+  const client = fakeClient(JSON.stringify({ goals: [
+    { title: "Review memory", rationale: "Compare source leads.", action: "reflect-memory", priority: 2 },
+    { title: "Run shell command", rationale: "Unsafe.", action: "execute-shell", priority: 3 },
+    { title: "Research AI agents", rationale: "Find public studies.", action: "search-public-web", query: "agent memory research", priority: 3 },
+  ] }));
+  const result = await proposeGoalsWithBrowserModel(client, makeContext());
+  assert.equal(result.length, 2);
+  assert.deepEqual(result.map((item) => item.action), ["reflect-memory", "search-public-web"]);
+  assert.equal(client.request.options.maxTokens, 560);
+  assert.match(client.request.messages[0].content, /No shell commands/);
+});
+
+test("browser model hypotheses cannot cite fabricated or internal-memory IDs", async () => {
+  const client = fakeClient(JSON.stringify({ hypotheses: [{
+    statement: "A provisional claim about AI memory.",
+    rationale: "A cited source mentions retrieval.",
+    supportingMemoryIds: ["source-1", "fabricated"],
+    contradictingMemoryIds: [],
+    confidence: 0.95,
+  }] }));
+  const context = makeContext({
+    evidenceMemories: [{
+      id: "source-1", kind: "research", title: "AI memory",
+      content: "An unverified source snippet about retrieval.",
+      source: "Public search", sourceUrl: "https://example.org/article",
+      confidence: 0.3, verification: "unverified-source",
+    }],
+    recentMemories: [{
+      id: "reflection-1", kind: "reflection", title: "Internal reflection",
+      content: "Must not be sent to the model as evidence.", source: "Internal",
+      sourceUrl: null, confidence: 0.2, verification: "internal-reflection",
+    }],
+  });
+  const result = await proposeHypothesesWithBrowserModel(client, context);
+  assert.deepEqual(result[0].supportingMemoryIds, ["source-1"]);
+  assert.equal(result[0].confidence, 0.6);
+  assert.doesNotMatch(client.request.messages[1].content, /reflection-1|Must not be sent/);
+});
+
+test("malformed browser model response fails closed", async () => {
+  const client = fakeClient("not valid JSON");
+  await assert.rejects(() => proposeGoalsWithBrowserModel(client, makeContext()), /invalid JSON/);
+});
