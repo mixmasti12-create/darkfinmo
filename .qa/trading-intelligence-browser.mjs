@@ -140,10 +140,20 @@ try {
     { name: "bse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + bseRow1 + "\n") },
     { name: "bse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + bseRow2 + "\n") },
   ]);
-  await page.waitForFunction(() =>
-    document.querySelector('select[aria-label="Active instrument"]')?.value === '["RELIANCE","BSE"]',
-    null,
-    { timeout: 15000 },
+  await page.waitForFunction(() => {
+    const active = document.querySelector('select[aria-label="Active instrument"]');
+    const error = document.querySelector(".ti-error");
+    const status = document.querySelector(".ti-import-status");
+    return active?.value === '["RELIANCE","BSE"]' ||
+      (error instanceof HTMLElement && Boolean(error.textContent?.trim())) ||
+      (status instanceof HTMLElement && /rejected|failed|could not/i.test(status.textContent ?? ""));
+  }, null, { timeout: 15000 });
+  const bseError = await page.locator(".ti-error").allInnerTexts().then((items) => items.join(" "));
+  assert.equal(
+    await page.getByRole("combobox", { name: "Active instrument" }).inputValue(),
+    JSON.stringify(["RELIANCE", "BSE"]),
+    "BSE UDiFF import did not select the BSE instrument. Status: " +
+      await page.locator(".ti-import-status").innerText() + " Error: " + bseError,
   );
   assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
   assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["RELIANCE", "BSE"]));
