@@ -954,7 +954,7 @@ export function calculatePositionSize(options = {}) {
       rawQty === riskLimitQty ? "Maximum loss per trade" :
       rawQty === positionLimitQty ? "Maximum position exposure" : "Available cash",
     warnings: [
-      "This is a paper-trading sizing estimate, not a recommendation.",
+      "This is a scenario-based sizing estimate, not an order instruction or recommendation.",
       "Stop prices do not guarantee execution at that price; gaps and liquidity can increase losses.",
       "Taxes, exchange charges, stamp duty and market impact depend on the instrument and jurisdiction and are not included unless supplied in the fee assumptions.",
     ],
@@ -1001,122 +1001,13 @@ export function validateTradeRisk(options = {}) {
   } else {
     block("trade-count", "The daily trade count is invalid or has reached its maximum.");
   }
-  const analysisOnly = options.analysisOnly === true;
-  const legacyPaperMode = !analysisOnly && options.isPaper !== false;
-  if (analysisOnly) pass("execution-mode", "Analysis only; this planner cannot place orders.");
-  else if (legacyPaperMode) pass("execution-mode", "Legacy paper simulation only; live brokerage is disabled.");
-  else block("execution-mode", "Order execution is not supported by this research workspace.");
+  pass("execution-mode", "Analysis only; this calculation cannot place or manage orders.");
   const age = Number(options.dataAgeMs);
   const maxAge = Number(options.maxDataAgeMs ?? 15 * 60 * 1000);
   if (Number.isFinite(age) && age >= 0 && age <= maxAge) pass("data-age", "Reference data is inside the configured freshness window.");
-  else if (analysisOnly) checks.push({ id: "data-age", passed: true, warning: true, message: "The reference price is historical or imported, not a verified live quote. Check its source and timestamp." });
-  else if (legacyPaperMode) checks.push({ id: "data-age", passed: true, warning: true, message: "Historical/imported reference price is not a live quote; a legacy paper fill would be simulated." });
-  else block("data-age", "A live order cannot use stale or unverified reference data.");
+  else checks.push({ id: "data-age", passed: true, warning: true, message: "Reference data is historical or imported and may not be a verified live quote. Check its source and timestamp." });
   const failed = checks.filter((item) => !item.passed);
   return { passed: failed.length === 0, checks, rewardRisk: Number(ratio.toFixed(4)), blockers: failed.map((item) => item.message) };
-}
-
-export function simulatePaperFill(options = {}) {
-  const side = String(options.side || "").toLowerCase();
-  if (!["buy", "sell"].includes(side)) fail("Paper orders support buy or sell.");
-  const quantity = finiteNumber(options.quantity, "quantity");
-  const referencePrice = finiteNumber(options.referencePrice, "reference price");
-  const slippageBps = nonNegativeBps(options.slippageBps, "Slippage", 5);
-  const feeBps = nonNegativeBps(options.feeBps, "Fee", 10);
-  const direction = side === "buy" ? 1 : -1;
-  const fillPrice = referencePrice * (1 + direction * slippageBps / 10_000);
-  const fees = quantity * fillPrice * feeBps / 10_000;
-  return {
-    side,
-    quantity: Number(quantity.toFixed(8)),
-    referencePrice,
-    fillPrice: Number(fillPrice.toFixed(6)),
-    fees: Number(fees.toFixed(2)),
-    notional: Number((quantity * fillPrice).toFixed(2)),
-    slippageBps,
-    feeBps,
-    state: "simulated_filled",
-    simulated: true,
-    filledAt: options.filledAt || new Date().toISOString(),
-  };
-}
-
-export function calculatePaperPortfolio(initialCash, orders, markPrices = {}, now = new Date()) {
-  const cashStart = finiteNumber(initialCash, "initial paper cash", { allowZero: true });
-  const today = new Date(now);
-  if (!Number.isFinite(today.getTime())) fail("Paper portfolio calculation needs a valid current date.");
-  const todayKey = today.toDateString();
-  let cash = cashStart;
-  let realizedPnl = 0;
-  let realizedPnlToday = 0;
-  let entriesToday = 0;
-  const positions = new Map();
-  const sortedOrders = [...(orders || [])].filter((order) => order.state === "simulated_filled")
-    .sort((left, right) => String(left.filledAt).localeCompare(String(right.filledAt)));
-  for (const order of sortedOrders) {
-    const symbol = String(order.symbol || "").toUpperCase();
-    const quantity = Number(order.quantity);
-    const price = Number(order.fillPrice);
-    const fees = Number(order.fees || 0);
-    if (!symbol || !(quantity > 0 && price > 0 && fees >= 0)) continue;
-    const orderDate = new Date(order.filledAt);
-    if (!Number.isFinite(orderDate.getTime())) continue;
-    const isToday = orderDate.toDateString() === todayKey;
-    const exchange = typeof order.exchange === "string" ? order.exchange.trim().toUpperCase() || null : null;
-    const instrumentKey = getInstrumentKey(symbol, exchange);
-    const position = positions.get(instrumentKey) || { instrumentKey, symbol, exchange, quantity: 0, averageCost: 0 };
-    if (order.side === "buy") {
-      if (isToday) entriesToday += 1;
-      const total = quantity * price + fees;
-      cash -= total;
-      const nextQuantity = position.quantity + quantity;
-      position.averageCost = nextQuantity > 0
-        ? (position.averageCost * position.quantity + quantity * price + fees) / nextQuantity
-        : 0;
-      position.quantity = nextQuantity;
-    } else if (order.side === "sell" && quantity <= position.quantity + 1e-8) {
-      cash += quantity * price - fees;
-      const tradePnl = (price - position.averageCost) * quantity - fees;
-      realizedPnl += tradePnl;
-      if (isToday) realizedPnlToday += tradePnl;
-      position.quantity -= quantity;
-      if (position.quantity <= 1e-8) {
-        positions.delete(instrumentKey);
-        continue;
-      }
-    } else {
-      continue;
-    }
-    positions.set(instrumentKey, position);
-  }
-  const openPositions = [...positions.values()].map((position) => {
-    const mark = Number(markPrices[position.instrumentKey] ??
-      (position.exchange === null ? markPrices[position.symbol] : undefined));
-    const marketPrice = Number.isFinite(mark) && mark > 0 ? mark : position.averageCost;
-    return {
-      ...position,
-      marketPrice,
-      marketValue: position.quantity * marketPrice,
-      unrealizedPnl: (marketPrice - position.averageCost) * position.quantity,
-    };
-  });
-  const positionValue = openPositions.reduce((sum, item) => sum + item.marketValue, 0);
-  const unrealizedPnl = openPositions.reduce((sum, item) => sum + item.unrealizedPnl, 0);
-  return {
-    initialCash: cashStart,
-    cash: Number(cash.toFixed(2)),
-    positionValue: Number(positionValue.toFixed(2)),
-    equity: Number((cash + positionValue).toFixed(2)),
-    realizedPnl: Number(realizedPnl.toFixed(2)),
-    realizedPnlToday: Number(realizedPnlToday.toFixed(2)),
-    dailyLossToday: Number(Math.max(0, -realizedPnlToday).toFixed(2)),
-    entriesToday,
-    unrealizedPnl: Number(unrealizedPnl.toFixed(2)),
-    totalPnl: Number((realizedPnl + unrealizedPnl).toFixed(2)),
-    positions: openPositions,
-    orderCount: sortedOrders.length,
-    simulatedOnly: true,
-  };
 }
 
 export function checkPriceAlert(alert, price) {

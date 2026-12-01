@@ -116,39 +116,6 @@ export interface RiskCheck {
   rewardRisk: number;
   blockers: string[];
 }
-export interface PaperFill {
-  side: "buy" | "sell";
-  quantity: number;
-  referencePrice: number;
-  fillPrice: number;
-  fees: number;
-  notional: number;
-  slippageBps: number;
-  feeBps: number;
-  state: "simulated_filled";
-  simulated: true;
-  filledAt: string;
-}
-export interface PaperOrder extends PaperFill {
-  id?: string;
-  symbol: string;
-  exchange?: string | null;
-}
-export interface PaperPortfolio {
-  initialCash: number;
-  cash: number;
-  positionValue: number;
-  equity: number;
-  realizedPnl: number;
-  realizedPnlToday: number;
-  dailyLossToday: number;
-  entriesToday: number;
-  unrealizedPnl: number;
-  totalPnl: number;
-  positions: Array<{ instrumentKey: string; symbol: string; exchange: string | null; quantity: number; averageCost: number; marketPrice: number; marketValue: number; unrealizedPnl: number }>;
-  orderCount: number;
-  simulatedOnly: true;
-}
 export const TRADING_ENGINE_VERSION: string;
 export const TRADING_LIMITS: Readonly<{ maxCsvBytes: number; maxRows: number; maxReplays: number; minBacktestBars: number; maxDefaultHoldBars: number }>;
 export const STRATEGIES: readonly StrategyDefinition[];
@@ -164,8 +131,6 @@ export function backtestStrategy(bars: TradingBar[], options?: Record<string, nu
 export function simulateBacktest(backtest: BacktestResult, options?: { replays?: number; seed?: number; blockLength?: number }): MonteCarloResult;
 export function calculatePositionSize(options: Record<string, number>): PositionSizeResult;
 export function validateTradeRisk(options: Record<string, number | boolean>): RiskCheck;
-export function simulatePaperFill(options: Record<string, number | string>): PaperFill;
-export function calculatePaperPortfolio(initialCash: number, orders: PaperOrder[], markPrices?: Record<string, number>, now?: Date | string | number): PaperPortfolio;
 export function checkPriceAlert(alert: { condition: "above" | "below"; targetPrice: number }, price: number): boolean;
 export function buildTradingCouncil(input?: Record<string, unknown>): { engine: string; version: string; mode: string; status: string; generatedAt: string; findings: Array<{ id: string; name: string; status: string; summary: string }>; safeguards: string[] };
 

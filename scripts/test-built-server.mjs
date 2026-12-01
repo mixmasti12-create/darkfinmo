@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readdir } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { createDarkFinmoServer } from "../server.mjs";
 
+const serverSource = await readFile(new URL("../server.mjs", import.meta.url), "utf8");
+assert.doesNotMatch(serverSource, /legacy-index\.html/, "Production server must never fall back to the retired demo app");
+await assert.rejects(readFile(new URL("../legacy-index.html", import.meta.url)), { code: "ENOENT" }, "Retired legacy demo application is removed");
 const server = createDarkFinmoServer();
 server.listen(0, "127.0.0.1");
 await once(server, "listening");

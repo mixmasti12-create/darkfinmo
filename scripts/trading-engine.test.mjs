@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   backtestStrategy,
   analyzeRegimePerformance,
   classifyMarketRegimes,
   buildTradingCouncil,
-  calculatePaperPortfolio,
   calculatePositionSize,
   calculateRsi,
   evaluateEntry,
@@ -16,7 +14,6 @@ import {
   getInstrumentKey,
   scanMarket,
   simulateBacktest,
-  simulatePaperFill,
   runWalkForwardEvaluation,
   validateTradeRisk,
 } from "../src/trading-engine.js";
@@ -163,7 +160,7 @@ test("risk gate blocks invalid stops, poor reward/risk and daily loss breaches",
     proposedRisk: 500,
     tradesToday: 1,
     maxTradesPerDay: 3,
-    isPaper: true,
+    analysisOnly: true,
   });
   assert.equal(passing.passed, true);
   const blocked = validateTradeRisk({
@@ -175,14 +172,14 @@ test("risk gate blocks invalid stops, poor reward/risk and daily loss breaches",
     maxDailyLoss: 1000,
     tradesToday: 3,
     maxTradesPerDay: 3,
-    isPaper: true,
+    analysisOnly: true,
   });
   assert.equal(blocked.passed, false);
   assert.ok(blocked.blockers.length >= 2);
   const oversized = validateTradeRisk({
     entry: 100, stop: 95, target: 110, minimumRewardRisk: 1,
     dailyLoss: 700, proposedRisk: 400, maxDailyLoss: 1000,
-    tradesToday: 0, maxTradesPerDay: 3, isPaper: true,
+    tradesToday: 0, maxTradesPerDay: 3, analysisOnly: true,
   });
   assert.equal(oversized.passed, false, "Booked loss plus proposed stop risk cannot exceed the daily cap.");
 });
@@ -219,45 +216,6 @@ test("scanner treats identical tickers on two exchanges as separate instruments"
   assert.equal(result.hitCount, 2);
   assert.deepEqual(result.hits.map((hit) => hit.exchange).sort(), ["BSE", "NSE"]);
   assert.equal(new Set(result.hits.map((hit) => hit.instrumentKey)).size, 2);
-});
-
-test("paper portfolio separates the same ticker across exchanges and applies venue-specific marks", () => {
-  const nseBuy = simulatePaperFill({ side: "buy", quantity: 2, referencePrice: 10, feeBps: 0, slippageBps: 0, filledAt: "2026-01-01T00:00:00Z" });
-  const bseBuy = simulatePaperFill({ side: "buy", quantity: 3, referencePrice: 20, feeBps: 0, slippageBps: 0, filledAt: "2026-01-01T00:01:00Z" });
-  const result = calculatePaperPortfolio(1000, [
-    { ...nseBuy, symbol: "ABC", exchange: "NSE" },
-    { ...bseBuy, symbol: "ABC", exchange: "BSE" },
-  ], {
-    [getInstrumentKey("ABC", "NSE")]: 12,
-    [getInstrumentKey("ABC", "BSE")]: 18,
-  });
-  assert.equal(result.positions.length, 2);
-  const nse = result.positions.find((position) => position.exchange === "NSE");
-  const bse = result.positions.find((position) => position.exchange === "BSE");
-  assert.equal(nse.quantity, 2);
-  assert.equal(nse.marketPrice, 12);
-  assert.equal(nse.marketValue, 24);
-  assert.equal(bse.quantity, 3);
-  assert.equal(bse.marketPrice, 18);
-  assert.equal(bse.marketValue, 54);
-});
-
-test("paper fill uses explicit slippage and fees, and portfolio refuses implicit short positions", () => {
-  const buy = simulatePaperFill({ side: "buy", quantity: 10, referencePrice: 10, feeBps: 10, slippageBps: 0, filledAt: "2026-01-01T00:00:00Z" });
-  const sell = simulatePaperFill({ side: "sell", quantity: 5, referencePrice: 12, feeBps: 10, slippageBps: 0, filledAt: "2026-01-02T00:00:00Z" });
-  const portfolio = calculatePaperPortfolio(1000, [
-    { ...buy, symbol: "TEST" },
-    { ...sell, symbol: "TEST" },
-  ], { TEST: 12 });
-  assert.equal(portfolio.cash, 959.84);
-  assert.equal(portfolio.positions[0].quantity, 5);
-  assert.equal(portfolio.positions[0].averageCost, 10.01);
-  assert.equal(portfolio.realizedPnl, 9.89);
-  assert.equal(portfolio.simulatedOnly, true);
-  const impossibleShort = calculatePaperPortfolio(1000, [
-    { ...simulatePaperFill({ side: "sell", quantity: 1, referencePrice: 10 }), symbol: "TEST" },
-  ]);
-  assert.equal(impossibleShort.positions.length, 0);
 });
 
 test("price alerts trigger only on the configured direction", () => {
@@ -325,31 +283,13 @@ test("exit planner computes ATR and opening-range stop/target levels", () => {
   assert.throws(() => planExitLevels(sessionBars, 99, { entryIndex: 3, stopRule: "opening_range_low" }), /below the entry/i);
 });
 
-test("risk inputs reject invalid basis points and simulation parameters", () => {
+test("risk inputs reject invalid fee assumptions and historical resampling parameters", () => {
   assert.throws(() => calculatePositionSize({
     capital: 10000, entry: 100, stop: 95, maxLoss: 100, feeBps: NaN,
-  }), /basis points/i);
-  assert.throws(() => simulatePaperFill({
-    side: "buy", quantity: 1, referencePrice: 100, slippageBps: 10001,
   }), /basis points/i);
   assert.throws(() => simulateBacktest({
     returnSamples: [0.01, -0.01, 0.02, 0.01, -0.005],
   }, { replays: 100, seed: 1, blockLength: NaN }), /block length/i);
-});
-
-test("paper portfolio auto-counts today's entries and realized losses", () => {
-  const today = new Date("2026-11-23T12:00:00Z");
-  const oldBuy = simulatePaperFill({ side: "buy", quantity: 10, referencePrice: 10, feeBps: 0, slippageBps: 0, filledAt: "2026-11-20T12:00:00Z" });
-  const todayBuy = simulatePaperFill({ side: "buy", quantity: 5, referencePrice: 12, feeBps: 0, slippageBps: 0, filledAt: "2026-11-23T09:00:00Z" });
-  const todaySell = simulatePaperFill({ side: "sell", quantity: 5, referencePrice: 9, feeBps: 0, slippageBps: 0, filledAt: "2026-11-23T10:00:00Z" });
-  const result = calculatePaperPortfolio(1000, [
-    { ...oldBuy, symbol: "TEST" },
-    { ...todayBuy, symbol: "TEST" },
-    { ...todaySell, symbol: "TEST" },
-  ], {}, today);
-  assert.equal(result.entriesToday, 1);
-  assert.equal(result.realizedPnlToday, -8.33);
-  assert.equal(result.dailyLossToday, 8.33);
 });
 
 function makeTrendingBars(count) {
@@ -410,20 +350,7 @@ test("market regime analysis groups trades by entry-time trend and trailing vola
 });
 
 
-test("forward paper-ledger migration scopes sell inventory by symbol and exchange", async () => {
-  const originalMigration = await readFile(new URL("../db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
-  const migration = await readFile(new URL("../db/migrations/0005_paper_ledger_exchange_identity.sql", import.meta.url), "utf8");
-  const trigger = migration.split("CREATE OR REPLACE FUNCTION public.enforce_trading_paper_order_limits()")[1]?.split("END;")[0] ?? "";
-  assert.doesNotMatch(originalMigration, /order_row\.exchange IS NOT DISTINCT FROM NEW\.exchange/);
-  assert.match(migration, /CREATE INDEX IF NOT EXISTS trading_paper_orders_account_instrument_filled_idx/);
-  assert.match(trigger, /INTO available_cash[\s\S]*?WHERE order_row\.account_id = NEW\.account_id[\s\S]*?AND order_row\.user_id = NEW\.user_id[\s\S]*?AND order_row\.state = 'simulated_filled'/);
-  assert.match(trigger, /INTO held_quantity[\s\S]*?WHERE order_row\.account_id = NEW\.account_id[\s\S]*?AND order_row\.user_id = NEW\.user_id[\s\S]*?AND order_row\.symbol = NEW\.symbol[\s\S]*?AND order_row\.exchange IS NOT DISTINCT FROM NEW\.exchange[\s\S]*?AND order_row\.state = 'simulated_filled'/);
-  assert.match(migration, /CREATE OR REPLACE FUNCTION public\.enforce_trading_paper_order_limits\(\)/);
-  assert.match(migration, /BEGIN;[\s\S]*COMMIT;/);
-});
-
-
-test("investment planner risk checks are analysis-only and never imply an executable paper or live order", () => {
+test("risk checks always remain analysis-only and expose no execution pathway", () => {
   const result = validateTradeRisk({
     entry: 100,
     stop: 95,
@@ -434,14 +361,13 @@ test("investment planner risk checks are analysis-only and never imply an execut
     proposedRisk: 100,
     tradesToday: 0,
     maxTradesPerDay: 5,
-    analysisOnly: true,
     dataAgeMs: 60 * 60 * 1000,
   });
   const execution = result.checks.find((check) => check.id === "execution-mode");
   const freshness = result.checks.find((check) => check.id === "data-age");
   assert.equal(execution.passed, true);
   assert.match(execution.message, /analysis only/i);
-  assert.match(execution.message, /cannot place orders/i);
+  assert.match(execution.message, /cannot place or manage orders/i);
   assert.equal(freshness.passed, true);
   assert.equal(freshness.warning, true);
   assert.match(freshness.message, /not a verified live quote/i);

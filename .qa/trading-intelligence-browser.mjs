@@ -323,6 +323,8 @@ try {
   assert.equal(await page.getByRole("button", { name: "Place simulated order", exact: true }).count(), 0, "simulated order entry must be removed from the public workspace");
   assert.equal(await page.getByRole("heading", { name: "Simulated order ledger", exact: true }).count(), 0, "the simulated order ledger must not be presented as model learning");
   assert.equal(await page.getByText("Browser-local simulated account", { exact: true }).count(), 0, "legacy paper account UI must not remain visible");
+  assert.equal(await page.getByText("Paper capital (₹)", { exact: true }).count(), 0, "paper capital labels must be removed");
+  assert.equal(await page.getByText("Paper is not live trading", { exact: true }).count(), 0, "paper-order labels must not remain in the active app");
 
   await page.getByRole("button", { name: "Scientist Council", exact: true }).click();
   await page.getByRole("button", { name: "Run research council", exact: true }).click();
@@ -335,7 +337,7 @@ try {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 2, "Forecast Intelligence should not cause document-level horizontal overflow at 390px");
   assert.deepEqual(pageErrors, [], "Forecast Intelligence browser session should not raise uncaught JavaScript errors");
-  assert.equal(postRequests.length, 0, "The local scan, backtest, simulation and paper flow must not issue network POST requests");
+  assert.equal(postRequests.length, 0, "Local research and scenario analysis must not issue order or execution POST requests");
   console.log("Forecast Intelligence synthetic-data browser, prospective learning, mobile and accessibility checks passed.");
 } finally {
   await context.close();
