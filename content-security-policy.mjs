@@ -1,4 +1,11 @@
 const NEON_ENDPOINT_ENV = Object.freeze(["VITE_NEON_AUTH_URL", "VITE_NEON_DATA_API_URL"]);
+const BROWSER_MODEL_CONNECT_ORIGINS = Object.freeze([
+  "https://huggingface.co",
+  "https://cdn-lfs.huggingface.co",
+  "https://raw.githubusercontent.com",
+  "https://cas-bridge.xethub.hf.co",
+  "https://cdn.jsdelivr.net"
+]);
 
 function validatedHttpsOrigin(value) {
   if (typeof value !== "string" || !value.trim()) return null;
@@ -18,11 +25,7 @@ export function buildContentSecurityPolicy(env = process.env) {
     if (origin) connectSources.add(origin);
   }
   connectSources.add("https://esm.run");
-  connectSources.add("https://huggingface.co");
-  connectSources.add("https://cdn-lfs.huggingface.co");
-  connectSources.add("https://raw.githubusercontent.com");
-  connectSources.add("https://cas-bridge.xethub.hf.co");
-  connectSources.add("https://cdn.jsdelivr.net");
+  for (const origin of BROWSER_MODEL_CONNECT_ORIGINS) connectSources.add(origin);
   return [
     "default-src 'self'",
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net",
@@ -33,5 +36,17 @@ export function buildContentSecurityPolicy(env = process.env) {
     "base-uri 'none'",
     "frame-ancestors 'none'",
     "form-action 'self'"
+  ].join("; ");
+}
+
+
+export function buildBrowserInferenceWorkerContentSecurityPolicy() {
+  return [
+    "default-src 'self'",
+    "script-src 'self' 'wasm-unsafe-eval'",
+    "worker-src 'self' blob:",
+    "connect-src 'self' " + BROWSER_MODEL_CONNECT_ORIGINS.join(" "),
+    "object-src 'none'",
+    "base-uri 'none'"
   ].join("; ");
 }
