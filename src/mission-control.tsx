@@ -475,6 +475,12 @@ export function MissionControl() {
     }
   }, [api, loadMissionDetails, selectedMissionId]);
 
+  useEffect(() => {
+    const refreshAfterCloudRestore = () => { void refresh().catch(() => undefined); };
+    window.addEventListener("darkfinmo:agent-os-cloud-restored", refreshAfterCloudRestore);
+    return () => window.removeEventListener("darkfinmo:agent-os-cloud-restored", refreshAfterCloudRestore);
+  }, [refresh]);
+
   const connect = useCallback(async () => {
     setConnecting(true);
     setError("");
