@@ -154,11 +154,13 @@ async function executeLocalTool(
         throw new Error("Source " + (index + 1) + " must contain a user-supplied text excerpt between 1 and 3,500 characters.");
       }
       const record = await api<JsonObject>("/runtime/evidence", "POST", {
-        agentId, taskId: task.taskId, claim, sourceLocation, content: source.content,
-        retrievedAtUtc, ttlSeconds: source.ttlSeconds ?? 3600,
+        agentId, taskId: task.taskId, idempotencyKey: task.taskId + ":source:" + index,
+        sourceName: source.sourceName, publicationDate: source.publicationDate, eventDate: source.eventDate,
+        claim, sourceLocation, content: source.content, retrievedAtUtc, ttlSeconds: source.ttlSeconds ?? 3600,
       });
       facts.push({
         factId: record.factId,
+        sourceName: record.sourceName, publicationDate: record.publicationDate, eventDate: record.eventDate,
         claim: record.claim,
         sourceLocation: record.sourceLocation,
         retrievedAtUtc: record.retrievedAtUtc,
@@ -170,7 +172,7 @@ async function executeLocalTool(
     const evidenceFactIds = facts.map((item) => String(item.factId));
     return {
       toolId,
-      arguments: { sourceCount: facts.length, sourceHosts: sources.map((item) => hostOf(item.sourceLocation)), claims: facts.map((item) => item.claim) },
+      arguments: { sourceCount: facts.length, sourceHosts: sources.map((item) => hostOf(item.sourceLocation)), claims: facts.map((item) => item.claim), publicationDates: facts.map((item) => item.publicationDate), eventDates: facts.map((item) => item.eventDate) },
       result: { sourceCount: facts.length, evidence: facts, retrievalMode: "user_supplied_local_import", networkRequests: 0 },
       evidenceFactIds,
       calculationIds: [],
@@ -183,6 +185,7 @@ async function executeLocalTool(
     const record = await api<JsonObject>("/runtime/calculations", "POST", {
       agentId,
       taskId: task.taskId,
+      idempotencyKey: task.taskId + ":calculation:" + String(task.attempts ?? 1),
       operation: calculation.operation,
       formula: calculation.formula,
       inputs: calculation.inputs,
