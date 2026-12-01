@@ -6,6 +6,7 @@ import {
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama, type LocalOllamaUsageSample } from "./local-ollama-runtime";
+import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, getBrowserInferenceClient, inspectBrowserRuntime, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserRuntimeStatus } from "./browser-local-runtime";
 import "./autonomous-entity-console.css";
 
 const CYCLE_INTERVAL = 180_000;
@@ -156,10 +157,16 @@ export function AutonomousEntityConsole() {
   const [selectedModel, setSelectedModel] = useState("");
   const [modelMessage, setModelMessage] = useState("No local model checked. Deterministic planning remains available.");
   const [modelBusy, setModelBusy] = useState(false);
+  const [browserStatus, setBrowserStatus] = useState<BrowserRuntimeStatus | null>(null);
+  const [browserMessage, setBrowserMessage] = useState("Browser-local AI has not been checked.");
+  const [browserProgress, setBrowserProgress] = useState<number | null>(null);
+  const [browserReady, setBrowserReady] = useState(false);
+  const [browserBusy, setBrowserBusy] = useState(false);
   const [cycleBusy, setCycleBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
   const stateRef = useRef<EntityState | null>(null);
   const runningRef = useRef(false);
+  const browserClientRef = useRef<BrowserInferenceClient | null>(null);
 
   const persist = useCallback(async (next: EntityState) => {
     stateRef.current = next;
@@ -179,6 +186,62 @@ export function AutonomousEntityConsole() {
     });
     try { setSelectedModel(localStorage.getItem(MODEL_KEY) ?? ""); } catch { setSelectedModel(""); }
     return () => { active = false; };
+  }, []);
+
+  const checkBrowser = useCallback(async () => {
+    setBrowserBusy(true);
+    setBrowserMessage("Checking HTTPS, WebGPU, browser workers and local storage…");
+    try {
+      const result = await inspectBrowserRuntime();
+      setBrowserStatus(result);
+      setBrowserMessage(result.supported
+        ? "This browser exposes the requirements for local WebGPU inference. Model loading still needs a separate user action."
+        : result.reason ?? "This browser cannot run the starter model.");
+    } catch (error) {
+      setBrowserMessage(error instanceof Error ? error.message : "Browser capability check failed.");
+    } finally { setBrowserBusy(false); }
+  }, []);
+
+  const loadBrowserModel = useCallback(async () => {
+    if (browserBusy || !browserStatus?.supported) return;
+    setBrowserBusy(true);
+    setBrowserProgress(0);
+    setBrowserMessage("Requesting local browser storage and preparing the starter model…");
+    try {
+      const persistence = await requestBrowserStoragePersistence();
+      setBrowserMessage(persistence === true
+        ? "Persistent browser storage was granted. Loading the model…"
+        : persistence === false
+        ? "Persistent storage was not granted. Loading may still work, but cached data can be evicted."
+        : "Persistent storage request is unavailable. Loading may still work.");
+      const client = getBrowserInferenceClient((progress, text) => {
+        setBrowserProgress(progress);
+        setBrowserMessage(text);
+      });
+      browserClientRef.current = client;
+      await client.load(DEFAULT_BROWSER_MODEL_ID);
+      setBrowserReady(true);
+      setBrowserMessage("Browser-local model loaded. Inference runs on this device while this page remains open.");
+      setBrowserProgress(1);
+    } catch (error) {
+      browserClientRef.current?.dispose();
+      browserClientRef.current = null;
+      setBrowserReady(false);
+      setBrowserMessage(error instanceof Error ? error.message : "Browser model could not be loaded.");
+    } finally { setBrowserBusy(false); }
+  }, [browserBusy, browserStatus]);
+
+  const unloadBrowserModel = useCallback(() => {
+    browserClientRef.current?.dispose();
+    browserClientRef.current = null;
+    setBrowserReady(false);
+    setBrowserProgress(null);
+    setBrowserMessage("Browser model unloaded. Cached model files may remain in browser storage.");
+  }, []);
+
+  useEffect(() => () => {
+    browserClientRef.current?.dispose();
+    browserClientRef.current = null;
   }, []);
 
   const checkModel = useCallback(async () => {
@@ -223,7 +286,10 @@ export function AutonomousEntityConsole() {
       cycleUsage.goalCalls += 1;
       cycleUsage.lastCallAt = new Date().toISOString();
       try {
-        const result = await proposeGoalsWithOllama(selectedModel, context, { onUsage });
+        const localClient = browserReady ? browserClientRef.current : null;
+        const result = localClient
+          ? await proposeGoalsWithBrowserModel(localClient, context, onUsage)
+          : await proposeGoalsWithOllama(selectedModel, context, { onUsage });
         cycleUsage.successfulCalls += 1;
         return result;
       } catch (error) {
@@ -235,7 +301,10 @@ export function AutonomousEntityConsole() {
       cycleUsage.hypothesisCalls += 1;
       cycleUsage.lastCallAt = new Date().toISOString();
       try {
-        const result = await proposeEntityHypothesesWithOllama(selectedModel, context, { onUsage });
+        const localClient = browserReady ? browserClientRef.current : null;
+        const result = localClient
+          ? await proposeHypothesesWithBrowserModel(localClient, context, onUsage)
+          : await proposeEntityHypothesesWithOllama(selectedModel, context, { onUsage });
         cycleUsage.successfulCalls += 1;
         return result;
       } catch (error) {
@@ -246,21 +315,21 @@ export function AutonomousEntityConsole() {
     try {
       const result = await runAutonomousEntityCycle(current, {
         observe: observePlatform,
-        proposeGoals: selectedModel ? proposeGoals : undefined,
-        proposeHypotheses: selectedModel ? proposeHypotheses : undefined,
+        proposeGoals: (browserReady || selectedModel) ? proposeGoals : undefined,
+        proposeHypotheses: (browserReady || selectedModel) ? proposeHypotheses : undefined,
         execute: (goal) => executeGoal(goal, current),
       });
       const latestIntent = stateRef.current?.status;
       const modelUsage = mergeModelUsage(
         current.modelUsage, cycleUsage,
         result.state.reasoningMode === "deterministic-fallback",
-        selectedModel,
+        browserReady ? DEFAULT_BROWSER_MODEL_ID : selectedModel,
       );
       const finalState = {
         ...result.state,
         modelUsage,
         status: latestIntent === "paused" ? "paused" as const : result.state.status,
-        selectedModel: selectedModel || null,
+        selectedModel: browserReady ? DEFAULT_BROWSER_MODEL_ID : selectedModel || null,
       };
       await persist(finalState);
       setStatusMessage(finalState.status === "paused"
@@ -284,7 +353,7 @@ export function AutonomousEntityConsole() {
       setCycleBusy(false);
       runningRef.current = false;
     }
-  }, [persist, selectedModel]);
+  }, [persist, selectedModel, browserReady]);
 
   useEffect(() => {
     if (!state || state.status !== "running") return;
@@ -339,8 +408,28 @@ export function AutonomousEntityConsole() {
       <div><span>Research memories</span><strong>{state.memories.filter((item) => item.kind === "research").length}</strong></div>
       <div><span>Blocked goals</span><strong>{blocked}</strong></div>
     </div>
+    <div className="entity-browser-model-panel">
+      <div className="entity-model-head">
+        <div><h3>Browser AI runtime · no Termux</h3><p className="entity-muted">Runs a small generative model in this browser using your device GPU when supported. The model is downloaded only after you choose to load it.</p></div>
+        <span className={"entity-state-pill " + (browserReady ? "is-running" : "is-paused")}>{browserReady ? "Model loaded" : browserStatus?.supported ? "Device ready to check" : "Not loaded"}</span>
+      </div>
+      <div className="entity-actions">
+        <button type="button" className="btn" onClick={() => void checkBrowser()} disabled={browserBusy}>{browserBusy ? "Checking…" : "Check this device"}</button>
+        <button type="button" className="btn primary" onClick={() => void loadBrowserModel()} disabled={browserBusy || browserReady || !browserStatus?.supported}>{browserBusy ? "Preparing…" : "Download and load starter model"}</button>
+        <button type="button" className="btn" onClick={unloadBrowserModel} disabled={!browserReady || browserBusy}>Unload model</button>
+      </div>
+      {browserProgress !== null ? <progress className="entity-browser-progress" max={1} value={Math.max(0, Math.min(1, browserProgress))} /> : null}
+      <p className="entity-muted" role="status" aria-live="polite">{browserMessage}</p>
+      {browserStatus ? <div className="entity-learning-grid">
+        <div><span>Secure context</span><strong>{browserStatus.secureContext ? "Available" : "Unavailable"}</strong></div>
+        <div><span>WebGPU adapter</span><strong>{browserStatus.webgpu ? "Available" : "Unavailable"}</strong></div>
+        <div><span>Browser memory store</span><strong>{browserStatus.indexedDb ? "IndexedDB" : "Unavailable"}</strong></div>
+        <div><span>Storage estimate</span><strong>{formatStorageSize(browserStatus.usageBytes)} used</strong><small>{formatStorageSize(browserStatus.quotaBytes)} quota</small></div>
+      </div> : null}
+      <p className="entity-muted">Starter: {DEFAULT_BROWSER_MODEL_ID}. It is a small connectivity model, not a finance-grade forecaster. Download size and inference speed vary by device. The model and memory remain in this browser profile when storage is retained; closing the page stops inference. Nothing in this feature grants access to other phone folders.</p>
+    </div>
     <div className="entity-model-panel">
-      <div className="entity-model-head"><div><h3>Private local reasoning model</h3><p className="entity-muted">Optional Ollama on your own computer. Without it, the entity uses a deterministic fallback, not generative AI.</p></div>
+      <div className="entity-model-head"><div><h3>Optional local companion model</h3><p className="entity-muted">Optional Ollama or Termux companion for users who want a separate local runtime. Browser AI above is the no-Termux path.</p></div>
         <button type="button" className="btn" onClick={() => void checkModel()} disabled={modelBusy}>{modelBusy ? "Checking…" : "Check local model"}</button></div>
       <div className="entity-model-controls"><label htmlFor="entity-local-model">Installed model</label>
         <select id="entity-local-model" value={selectedModel} onChange={(event) => selectModel(event.currentTarget.value)} disabled={!models.length}>
@@ -358,18 +447,18 @@ export function AutonomousEntityConsole() {
     </div>
     <div className="entity-ai-activity">
       <div className="entity-hypothesis-head">
-        <h3>AI processing activity</h3>
+        <h3>Local AI processing activity</h3>
         <span className="entity-memory-kind">{totalModelCalls ? modelUsage.lastModelName ?? "Local Ollama" : "No inference recorded"}</span>
       </div>
       <div className="entity-ai-activity-grid">
         <div><span>Local model calls</span><strong>{formatCount(totalModelCalls)}</strong><small>{formatCount(modelUsage.successfulCalls)} successful · {formatCount(modelUsage.failedCalls)} failed</small></div>
-        <div><span>Prompt tokens reported</span><strong>{formatCount(modelUsage.promptTokens)}</strong><small>Ollama usage metadata</small></div>
+        <div><span>Prompt tokens reported</span><strong>{formatCount(modelUsage.promptTokens)}</strong><small>Local model usage metadata</small></div>
         <div><span>Output tokens reported</span><strong>{formatCount(modelUsage.generatedTokens)}</strong><small>Generated response tokens</small></div>
         <div><span>Reported runtime</span><strong>{formatInferenceTime(modelUsage.inferenceTimeMs)}</strong><small>{formatCount(modelUsage.usageReports)} usage reports</small></div>
         <div><span>Model-assisted cycles</span><strong>{formatCount(modelUsage.modelAssistedCycles)}</strong><small>At least one successful model call</small></div>
         <div><span>Fallback cycles</span><strong>{formatCount(modelUsage.deterministicFallbackCycles)}</strong><small>Deterministic policy selected</small></div>
       </div>
-      <p className="entity-muted">This usage is counted only when local Ollama returns it. It measures model calls and reported processing, not hidden thoughts, intelligence or trading accuracy. It is saved in this browser profile; cloud inference is not included.</p>
+      <p className="entity-muted">This usage is counted only when a local model returns it. It measures model calls and reported processing, not hidden thoughts, intelligence or trading accuracy. It is saved in this browser profile; cloud inference is not included.</p>
       <small className="entity-ai-last-call">{modelUsage.lastCallAt ? "Last local inference attempt: " + formatDate(modelUsage.lastCallAt) : "No local-model inference attempt recorded yet."}</small>
     </div>
     <div className="entity-actions">
