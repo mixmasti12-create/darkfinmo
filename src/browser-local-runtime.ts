@@ -17,7 +17,7 @@ export interface BrowserUsage {
   inferenceTimeMs: number | null;
 }
 export interface BrowserInferencePort {
-  generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number; responseFormat?: { type: "json_object"; schema?: string } }): Promise<{ content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }>;
+  generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number }): Promise<{ content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }>;
 }
 export interface BrowserModelProbe {
   ok: boolean;
@@ -173,7 +173,7 @@ export class BrowserInferenceClient implements BrowserInferencePort {
     await this.send("load", { modelId });
     this.loadedModel = true;
   }
-  async generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number; responseFormat?: { type: "json_object"; schema?: string } }) {
+  async generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number }) {
     if (!this.loadedModel) throw new Error("Load the browser model first.");
     const result = await this.send("generate", { messages, ...options });
     if (!result || typeof result !== "object") throw new Error("Browser model returned an empty response.");
@@ -228,8 +228,7 @@ export async function proposeGoalsWithBrowserModel(client: BrowserInferencePort,
     { role: "user", content: JSON.stringify({ allowedActions: [...ALLOWED_ACTIONS], cycle: context.cycleCount, observations: context.observations.slice(0, 4).map(({ title, content }) => ({ title, content: content.slice(0, 180) })), recentGoals: context.recentGoals.slice(-3).map(({ title, action }) => ({ title, action })), recentMemoryTitles: context.recentMemories.slice(-4).map(({ title }) => title.slice(0, 100)) }) },
   ], {
     temperature: 0,
-    maxTokens: 300,
-    responseFormat: { type: "json_object" },
+    maxTokens: 160,
   });
   reportUsage(result, onUsage);
   const root = parseObject(result.content, "goals");
@@ -245,13 +244,13 @@ export async function proposeGoalsWithBrowserModel(client: BrowserInferencePort,
 export async function proposeHypothesesWithBrowserModel(client: BrowserInferencePort, context: EntityCycleContext, onUsage?: (sample: BrowserUsage) => void): Promise<EntityHypothesisProposal[]> {
   const evidence = (context.evidenceMemories ?? []).slice(-12).map((item) => ({ id: item.id, kind: item.kind, title: item.title, excerpt: item.content.slice(0, 400), source: item.source, sourceUrl: item.sourceUrl, verification: item.verification }));
   const permittedIds = new Set(evidence.map((item) => item.id));
+  if (evidence.length === 0) return [];
   const result = await client.generate([
     { role: "system", content: `Return ONLY one compact JSON object, with no markdown or explanation, in this exact shape: {"hypotheses":[{"statement":"claim","rationale":"evidence reasoning","supportingMemoryIds":["exact-id"],"contradictingMemoryIds":[],"confidence":0.4}]}. Use only exact supplied evidence IDs. Never invent facts or IDs. Confidence must be at most 0.6. If evidence is insufficient, return {"hypotheses":[]}.` },
     { role: "user", content: JSON.stringify({ cycle: context.cycleCount, evidence: evidence.map(({ id, title, excerpt, verification }) => ({ id, title, excerpt: excerpt.slice(0, 180), verification })) }) },
   ], {
     temperature: 0,
-    maxTokens: 420,
-    responseFormat: { type: "json_object" },
+    maxTokens: 200,
   });
   reportUsage(result, onUsage);
   const root = parseObject(result.content, "hypotheses");
