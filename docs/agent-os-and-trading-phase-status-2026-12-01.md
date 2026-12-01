@@ -5,17 +5,18 @@ This report distinguishes implementation in source, browser-runtime behaviour, p
 ## Verified production release
 
 - GitHub repository: `mixmasti12-create/darkfinmo`, branch `main`.
-- Latest verified GitHub main commit: `2cd3a86a38f3b28a9f91c5f724471c69ba694fdd`, merge commit for PR #100 (Mission Control / Entity Core browser acceptance).
-- Agent OS / Entity Core foundation PR #97, paper-trading removal PR #99, and browser acceptance PR #100 are merged.
+- Latest verified GitHub main commit: `9941740772ac27d170432e53469d9f5ee17357ac`, merge commit for PR #103 (defer the shared WebLLM model kernel until requested).
+- Agent OS / Entity Core foundation PR #97, paper-trading removal PR #99, browser acceptance PR #100, release documentation PR #101, legacy paper-ledger read-only PR #102, and lazy model-loading PR #103 are merged.
 - Paper-trading removal source commit: `105d775cc14a603c65f529676bd60b2b9d69b3f0`.
 - Production website: https://darkfinmo-production.onrender.com
 - Render service: `darkfinmo-production`, service `srv-dc4l60e1egvs738s0r2g`.
-- Latest Render production deploy: `dep-dc7fdeetlv9c73ea02eg`, status `live`, completed `2026-12-01T16:34:36.289Z`.
+- Latest Render production deploy: `dep-dc7g0r8n74is739h5cug`, status `live`, completed `2026-12-01T17:15:28.737Z`.
 - Existing Render source remains GitLab branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is disabled and was not changed.
-- Current GitLab deployment-branch head: mirror commit `58645ccacc764fe2559152ef62fb1912ee977d69`, whose commit message identifies the December 1 sync from GitHub `main` for PR #100. This is a GitLab mirror SHA, not a GitHub commit SHA.
-- GitHub Actions passed on the PR #99 head: CI `46683930255` and browser acceptance `46683930858`. They also passed on the PR #100 head: CI `46691910860` and browser acceptance `46691910917`.
-- No open GitHub pull requests or issues were returned at the time of this audit.
-- Render's deployment record is live. The public homepage and `/api/health` could not be retrieved through the available external browser during this audit; a fresh endpoint-level health response is therefore unverified.
+- Current GitLab deployment-branch head: mirror commit `9e3e07057f435059598caeed404d996d7069d16e`, whose commit message identifies the December 1 PR #103 sync. This is a GitLab mirror SHA, not a GitHub commit SHA.
+- GitHub Actions passed on PR #103 head `94e1fd127f1e473c8b1c10ca80c2fb4c854aa303`: CI `46700133714` and browser acceptance `46700133632`. Browser acceptance passed local research, responsive mobile navigation/accessibility, Forecast Intelligence, Stock Intelligence SEC, Mission Control, Entity Core, and mock-auth account isolation.
+- The production build emits `browser-model-kernel` as a separate 5.96 MB on-demand chunk (about 2.15 MB gzip); the ineffective dynamic-import warning is gone. The generic large-chunk-size warning remains, and the underlying model worker is still a separate 6.12 MB asset.
+- No open GitHub pull requests or issues were returned at the time of the audit after PR #103 was merged.
+- Render's deployment record is live and the process startup log confirms the server is listening on port 10000. The public `/api/health` URL could not be retrieved through the available external browser; endpoint-level HTTP health is therefore unverified.
 
 ## System A — Independent Entity Core
 
