@@ -19,10 +19,19 @@ Introduce an explicit, account-isolated way to move browser-local Agent OS recor
 
 Migration `0008_agent_os_cloud_snapshots.sql` adds only one new table, one owner foreign key, an 800 KB application payload bound/900 KB database payload bound, RLS and SELECT/INSERT/UPDATE policies. There is no DELETE grant or policy.
 
-The migration was applied statement-by-statement to the isolated Neon `migration-acceptance-2026-11-27` branch and the resulting catalog was inspected. Verification returned RLS enabled, exactly three owner policies, authenticated grants limited to INSERT/SELECT/UPDATE, and the owner-derived `user_id` default. The Neon production `main` branch has not been changed by this phase.
+The migration was first applied and catalog-verified on the isolated Neon `migration-acceptance-2026-11-27` branch, then applied statement-by-statement to the dedicated production Neon `main` branch `br-withered-dust-big1cizz`. Production catalog verification returned RLS enabled, exactly three owner policies, authenticated grants limited to INSERT/SELECT/UPDATE, the owner-derived `user_id` default, 14 public base tables, and zero snapshot rows at release time. No existing account table or row was altered.
+
+## Production release verification
+
+- GitHub PR #116 (snapshot export/restore) and PR #117 (single-account browser binding and 14-table account export coverage) are merged. Current GitHub `main` is `2c7b5d52e32d6e8e5c9e63688914a5a0ba8283cb`.
+- The final PR #117 head `6232994c72e358b2a0d28d06200b831b7466d96b` passed full GitHub CI run `46735208677` and browser acceptance run `46735207945`. The mock-auth browser suite checks the export from all 14 public tables, excludes `user_id`, and verifies two-account isolation.
+- The exact nine release files were synchronized from GitHub `main` to GitLab mirror commit `db01515664a52a957fcd22f82c70618285a99764`; each file was re-read and compared byte-for-byte.
+- GitLab pipeline `3139771593` failed with zero jobs. It is not counted as a code-test pass; GitLab CI remains blocked by the repository's runner/identity-verification constraint.
+- Render service `darkfinmo-production` deployed mirror commit `db01515664a52a957fcd22f82c70618285a99764` as deploy `dep-dc7imlff3r2c73a1pafg`. Render marked the build and deploy successful, ran the configured typecheck/test/build/built-server checks, started `npm start`, and logged the research web/API listening on port 10000. The service reports `LIVE` at the public URL. Render auto-deploy remains disabled.
+- The public homepage and `/api/health` HTTP responses were not independently verified by this release audit; Render's deploy state, build logs and server startup logs are the evidence available here.
 
 ## Boundaries and remaining work
 
 This is cloud backup/restore, not live multi-device synchronization. The currently running coordinator and model inference still belong to the visible browser page. Closing the page stops those foreground loops. A true continuously available service still requires a separately designed server-side runtime, authenticated task queue, external/shared model gateway, observability and a later explicit worker-enablement decision. No always-on claim should be made from this snapshot phase.
 
-The GitHub feature branch must pass full CI and browser acceptance. Only after those gates and migration review may the additive migration be applied to the dedicated production Neon project and the exact source snapshot be synchronized to the GitLab Render mirror for manual deployment. Render auto-deploy remains disabled.
+This phase is released to the live Render service. The snapshot remains empty until an authenticated user explicitly checks or saves a backup from Mission Control. Render auto-deploy remains disabled; future code changes still require verified GitHub gates, exact mirror synchronization and a manual deploy.
