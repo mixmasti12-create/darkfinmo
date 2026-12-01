@@ -8,7 +8,7 @@ export async function readAuthenticatedUserId(client) {
     throw new Error("Could not verify the current account session. Please sign in again.");
   }
 
-  const userId = result?.data?.session?.user?.id ?? result?.data?.user?.id;
+  const userId = result?.data?.user?.id;
   if (typeof userId !== "string" || !userId.trim()) {
     throw new Error("Sign in to continue with private account data.");
   }
