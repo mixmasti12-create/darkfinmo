@@ -338,7 +338,8 @@ export function MarketHistoryPanel() {
         throw new Error("The research service returned an unsupported report format.");
       }
       setReport(payload);
-      setStatus("Research run completed. Review the source status and limitations alongside the results.");
+      document.dispatchEvent(new CustomEvent("darkfinmo:research-report-ready", { detail: { report: payload } }));
+      setStatus("Research run completed. Review the source status and limitations alongside the results. Eligible official-source leads are also queued for the autonomous agent team.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Financial research failed.");
       setStatus("No research report was returned. Your search has not generated a forecast.");
