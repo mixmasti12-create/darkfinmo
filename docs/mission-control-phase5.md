@@ -1,5 +1,7 @@
 # DarkFinMo Mission Control — Phase 5 (Browser-native Round Table)
 
+Status: implemented, tested and deployed to the isolated preview. Full GitHub CI and browser acceptance passed on the source head mirrored to Render.
+
 Status: implemented on the isolated feature branch. Preview deployment and regression verification are still required before this phase is marked preview-verified.
 
 ## Runtime and participants
