@@ -341,6 +341,7 @@ export function AutonomousEntityConsole() {
       }
     };
     const proposeHypotheses = async (context: EntityCycleContext) => {
+      if (!(context.evidenceMemories?.length)) return [];
       cycleUsage.hypothesisCalls += 1;
       cycleUsage.lastCallAt = new Date().toISOString();
       try {
