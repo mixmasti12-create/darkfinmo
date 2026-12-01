@@ -92,6 +92,7 @@ export function createLocalAgentOsServer(options = {}) {
   if (typeof token !== "string" || token.length < 32) throw new Error("DARKFINMO_AGENT_OS_TOKEN must contain at least 32 characters.");
   const core = options.core ?? createAgentOS({
     dbPath: options.dbPath ?? process.env.DARKFINMO_AGENT_OS_DB_PATH ?? resolve(join(homedir(), ".darkfinmo", "agent-os.sqlite")),
+    now: options.now,
   });
   const modelCentre = options.modelCentre ?? createModelCentre({
     core,
