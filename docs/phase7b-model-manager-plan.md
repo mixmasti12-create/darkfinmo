@@ -1,4 +1,6 @@
-# Phase 7B — Local model catalogue and install safety
+# Phase 7B — Local model catalogue and install safety (Historical Research)
+
+> **Current implementation:** The active Agent OS uses only the two approved 360M SmolLM2 WebLLM variants in the shared browser kernel. The former ONNX catalogue and its separate local model service are not the active Agent OS model workflow. See [Model Centre Phase 2](./model-centre-phase2.md).
 Date: 2026-11-11
 Branch: feat/phase7b-model-registry
 Base: feat/phase7-local-ai-runtime
