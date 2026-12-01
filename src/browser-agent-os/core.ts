@@ -329,20 +329,26 @@ export class BrowserAgentOSCore {
 
   async registerModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const modelName = cleanText(input.modelName, "modelName", 160);
-    if (modelName !== "SmolLM2-360M-Instruct-q4f16_1-MLC") {
-      throw new Error("Only the approved starter WebLLM model can be registered in this phase.");
-    }
+    const modelVariants: Record<string, { quantizationLevel: string; estimatedVramMb: number }> = {
+      "SmolLM2-360M-Instruct-q4f16_1-MLC": { quantizationLevel: "q4f16_1", estimatedVramMb: 376 },
+      "SmolLM2-360M-Instruct-q4f32_1-MLC": { quantizationLevel: "q4f32_1", estimatedVramMb: 580 },
+    };
+    const variant = modelVariants[modelName];
+    if (!variant) throw new Error("Only the two approved 360M SmolLM2 WebLLM variants can be registered in this phase.");
     const existing = await this.getOne<Record<string, unknown>>("models", modelName);
     const timestamp = nowIso();
     const model = {
       modelName,
       sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
+      estimatedVramMb: variant.estimatedVramMb,
       digest: typeof input.digest === "string" ? input.digest.slice(0, 160) : null,
       family: "SmolLM2",
       parameterSize: "360M",
-      quantizationLevel: "q4f16_1",
+      quantizationLevel: variant.quantizationLevel,
+      requiredFeatures: variant.quantizationLevel === "q4f16_1" ? ["shader-f16"] : [],
       provider: "webllm-browser",
       installed: true,
+      availabilityLabel: "registered after successful local model load",
       lastVerifiedAt: timestamp,
       firstSeenAt: existing?.firstSeenAt ?? timestamp,
       lastSeenAt: timestamp,
