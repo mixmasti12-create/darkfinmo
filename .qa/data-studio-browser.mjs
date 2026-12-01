@@ -560,7 +560,7 @@ try {
     };
   });
   const pageOverflow = mobileOverflow.documentWidth - mobileOverflow.viewportWidth;
-  assert.ok(pageOverflow <= 2, "Mobile page overflow diagnostic: " + JSON.stringify(mobileOverflow));
+  assert.ok(pageOverflow <= 2, "Stock Intelligence mobile viewport overflow diagnostic: " + JSON.stringify(mobileOverflow));
 
   assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
   assert.equal(modelHostRequests.length, 0, "the model registry must not download or contact the model host automatically");
