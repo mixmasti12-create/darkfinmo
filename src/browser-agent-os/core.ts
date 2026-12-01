@@ -1488,7 +1488,7 @@ export class BrowserAgentOSCore {
     const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
     if (!mission) throw new Error("Manual dispatch requires an existing finance mission.");
     const requested = Number(input.maxTasksPerCycle ?? 1);
-    if (!Number.isInteger(requested) || requested < 1 || requested > 5) throw new Error("A manual cycle is limited to one through five tasks.");
+    if (!Number.isInteger(requested) || requested < 1 || requested > 4) throw new Error("A manual cycle is limited to one through four specialist tasks.");
     if (!Array.isArray(input.results) || input.results.length < 1 || input.results.length > requested) {
       throw new Error("Manual cycle results must contain between one and the requested task budget.");
     }
@@ -1777,7 +1777,11 @@ export class BrowserAgentOSCore {
     if (method === "POST" && route === "/commissioning/reports") return this.recordCommissioningReport(body);
     if (method === "POST" && route === "/models/assign") return this.assignModel(body);
     if (method === "GET" && route === "/models/invocations") return { invocations: await this.getAll("invocations") };
-    if (method === "GET" && route === "/worker/status") return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "manual_only", lastTickSummary: {}, updatedAt: null, executionMode: "browser-foreground-manual", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only", history: await this.listStored("workerTicks", { limit: limit(15) }) };
+    if (method === "GET" && route === "/worker/status") {
+      const history = await this.listStored("workerTicks", { limit: limit(15) });
+      const latest = history[0];
+      return { enabled: false, intervalSeconds: 0, maxTasksPerTick: 4, nextAgentIndex: Number(latest?.nextAgentIndex ?? 0), lastTickAt: typeof latest?.createdAt === "string" ? latest.createdAt : null, lastTickStatus: String(latest?.status ?? "manual_only"), lastTickSummary: latest ?? {}, updatedAt: typeof latest?.createdAt === "string" ? latest.createdAt : null, executionMode: "browser-foreground-manual", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only", history };
+    }
     if (method === "POST" && route === "/worker/manual-cycle-record") return this.recordManualCycle(body);
     if (method === "GET" && route === "/learning/status") {
       const [reviews, rules] = await Promise.all([this.getAll<Record<string, unknown>>("learningReviews"), this.getAll<Record<string, unknown>>("doctrine")]);
@@ -1813,7 +1817,7 @@ export class BrowserAgentOSCore {
       return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "not_commissioned", lastTickSummary: {}, updatedAt: nowIso(), executionMode: "browser-local", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only" };
     }
     if (method === "POST" && route === "/learning/run") return this.recordLearningReview(body);
-    const doctrineMatch = route.match(/^\\/learning\\/rules\\/([^/]+)\\/(approve|reject)$/);
+    const doctrineMatch = route.match(/^\/learning\/rules\/([^/]+)\/(approve|reject)$/);
     if (method === "POST" && doctrineMatch) return this.decideDoctrine(decodeURIComponent(doctrineMatch[1]), doctrineMatch[2] as "approve" | "reject", body);
     if (method === "POST" && route.startsWith("/models/")) throw new Error("This Browser Model Centre operation has not been commissioned.");
     throw new Error("Browser Agent OS route is not available: " + method + " " + route);
