@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { authConfigured, neonClient } from "./auth-client";
 import { exportPrivateAccountData } from "./workspace-store";
+import { assertAuthenticatedUserId } from "./account-session-guard.mjs";
 import "./account-panel.css";
 
 type AuthUser = { id: string; email: string; name?: string | null };
@@ -79,7 +80,11 @@ export function AccountPanel() {
   async function loadProfile(current: AuthUser, preferredName: string) {
     const client = neonClient;
     if (!client) return false;
+    await assertAuthenticatedUserId(client, current.id);
+    if (userRef.current?.id !== current.id) return false;
     const selected = await client.from("user_profiles").select("user_id,display_name").limit(1);
+    await assertAuthenticatedUserId(client, current.id);
+    if (userRef.current?.id !== current.id) return false;
     if (selected.error) {
       setProfile(null);
       setError("Signed in, but the private profile could not be loaded. Check the database policy configuration.");
@@ -90,10 +95,16 @@ export function AccountPanel() {
       setProfile(rows[0]);
       return true;
     }
+    // Recheck the account immediately before the write; a tab may have changed
+    // its shared Neon session while the profile read was in flight.
+    await assertAuthenticatedUserId(client, current.id);
+    if (userRef.current?.id !== current.id) return false;
     // Neon Data API rejects limit/offset parameters on its write request.
     const inserted = await client.from("user_profiles")
       .insert({ display_name: preferredName || current.name || current.email.split("@")[0] })
       .select("user_id,display_name");
+    await assertAuthenticatedUserId(client, current.id);
+    if (userRef.current?.id !== current.id) return false;
     if (inserted.error) {
       setProfile(null);
       setError("Signed in, but the private profile could not be saved. Please retry.");
@@ -155,8 +166,14 @@ export function AccountPanel() {
     setExportBusy(true);
     setError("");
     setNotice("Preparing a private account-data export…");
+    const requestingUserId = user.id;
     try {
-      const archive = await exportPrivateAccountData();
+      const archive = await exportPrivateAccountData(requestingUserId);
+      if (!neonClient) throw new Error("Account storage is not configured on this deployment.");
+      await assertAuthenticatedUserId(neonClient, requestingUserId);
+      if (userRef.current?.id !== requestingUserId) {
+        throw new Error("The signed-in account changed during this operation. Nothing was downloaded. Sign in again and retry.");
+      }
       const json = JSON.stringify(archive, null, 2);
       const blob = new Blob([json], { type: "application/json;charset=utf-8" });
       const url = URL.createObjectURL(blob);
