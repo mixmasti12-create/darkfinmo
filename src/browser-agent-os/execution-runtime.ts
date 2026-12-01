@@ -288,19 +288,19 @@ function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof 
   const user = {
     mission: context.mission,
     task: { taskId: context.task.taskId, taskType: context.task.taskType, objective: context.task.objective },
-    privateMemory: context.privateMemories.slice(-3).map((item) => ({
+    privateMemory: context.privateMemories.slice(-2).map((item) => ({
       memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
-      content: String(item.content ?? "").slice(0, 450), evidenceIds: item.evidenceIds ?? [],
+      content: String(item.content ?? "").slice(0, 280), evidenceIds: item.evidenceIds ?? [],
     })),
-    priorEvidence: context.evidence.slice(-5).map((item) => ({
+    priorEvidence: context.evidence.slice(-3).map((item) => ({
       factId: item.factId, claim: String(item.claim ?? "").slice(0, 180), sourceLocation: item.sourceLocation,
-      retrievedAtUtc: item.retrievedAtUtc, freshness: item.freshness, contentExcerpt: String(item.content ?? "").slice(0, 300),
+      retrievedAtUtc: item.retrievedAtUtc, freshness: item.freshness, contentExcerpt: String(item.content ?? "").slice(0, 200),
     })),
-    priorCalculations: context.calculations.slice(-5).map((item) => ({
+    priorCalculations: context.calculations.slice(-3).map((item) => ({
       calcId: item.calcId, operation: item.operation, formula: item.formula,
       inputs: item.inputs, result: item.result, inputHash: item.inputHash, resultHash: item.resultHash,
     })),
-    localTool: { toolId: tool.toolId, resultExcerpt: JSON.stringify(tool.result).slice(0, 6500),
+    localTool: { toolId: tool.toolId, resultExcerpt: JSON.stringify(tool.result).slice(0, 3500),
       evidenceFactIds: tool.evidenceFactIds, calculationIds: tool.calculationIds },
     requiredOutput: {
       summary: "string",
