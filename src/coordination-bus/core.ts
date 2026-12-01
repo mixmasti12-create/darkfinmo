@@ -138,6 +138,7 @@ export class BrowserCoordinationBusCore {
       operation(transaction);
     } catch (error) {
       transaction.abort();
+      await done.catch(() => undefined);
       throw error;
     }
     await done;
