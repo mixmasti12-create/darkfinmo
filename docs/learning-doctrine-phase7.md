@@ -1,64 +1,21 @@
-# DarkFinMo Learning & Doctrine — Phase 7
+# DarkFinMo Agent OS — Phase 7 (Manual Evidence-linked Learning & Doctrine)
 
-Status: nightly post-mortem review and evidence-linked doctrine candidate workflow implementation candidate on the feature branch. This is operational memory refinement, not neural-network weight training.
+Status: implemented as a user-triggered browser workflow. It does not run nightly and does not train model weights.
 
-## What the nightly review inspects
+## Review window
 
-When the local companion's opt-in worker is enabled, the learning engine checks whether a 24-hour review is due. A review inspects a bounded recent window of:
+Commander can start a post-mortem for one selected finance mission. The bounded input includes completed task outcomes, run summaries, trace events, source evidence freshness, deterministic calculation hashes, Risk Auditor verifications, artifacts and open critical vetoes. It does not read another mission's private memory or unrelated browser storage.
 
-- Mission/task completion, failure, blocked and verification states.
-- Agent run attempts, expired/recovered leases and bounded execution traces.
-- Finance evidence timestamps, TTL freshness and source provenance.
-- Deterministic quant calculation IDs and input/result hashes.
-- Model structured-output benchmark results.
-- Already approved and still-pending doctrine rules, to avoid duplicates.
+Commander may propose zero to three reusable process rules. Each candidate must target one or more specialist agents and cite one to eight source records belonging to the selected mission. Allowed source types are evidence, calculation, completed task, completed run and trace event.
 
-The engine does not read private customer messages or invent support counts, route performance, LCP/INP, market performance or forecast quality where records are absent.
+## Independent review
 
-## Review flow
+Risk Auditor reviews each candidate separately and can mark it as passed or requiring review. The browser core rechecks source identity, mission membership, evidence freshness, calculation hashes and deterministic recalculation before storing the candidate. Unsupported, stale or invalid references fail closed.
 
-1. Commander receives a bounded operations summary and may propose up to three narrow doctrine candidates.
-2. Each candidate must reference 1–8 existing fact, calculation, task, run or trace records.
-3. The local core validates every reference. Evidence facts must be fresh and calculation hashes must match. Unknown references are rejected before storage.
-4. Risk Auditor independently reviews each candidate for source quality, factual support, scope, safety and permission boundaries.
-5. Candidate rule, source references, risk review and rule hash are persisted as an inactive `candidate`.
-6. Commander reviews the candidate list in Mission Control and explicitly approves or rejects each rule.
-7. Before activation, the core rechecks source freshness and calculation hashes. A passing approved rule is written as a `validated_rule` in the selected agent(s)' private memory namespace.
-8. The existing Agent Runtime includes recent private memory on subsequent tasks, so approved doctrine becomes operational context without changing model weights.
+A Risk Auditor-passed candidate remains inactive in the doctrine ledger. Commander must explicitly approve or reject it. Approval recomputes the rule hash, refreshes evidence, rechecks calculations and checks for open critical vetoes. Only then is the rule copied into the selected specialists' private memory namespaces.
 
-## Cadence and retry
+## Learning boundary
 
-- Normal cadence: once every 24 hours.
-- A blocked or failed review is retried after a one-hour cooldown.
-- At most three doctrine candidates are proposed per review.
-- The learning pass can run as part of an enabled local worker tick, or be started manually from Mission Control.
-- The local worker is disabled by default. The device and companion must remain running for automatic checks to occur.
+Doctrine approval changes a private written rule/memory record only. It does not update neural-network weights, change model assignments, elevate permissions, install tools, schedule work or activate background execution. The model can suggest patterns; source references and deterministic checks constrain them, and a human decision remains required.
 
-## Governance
-
-- Only Commander can create a learning review record and approve or reject a doctrine candidate.
-- Only Risk Auditor model output can set a passing risk status in the learning engine workflow.
-- Stale evidence, missing records or hash mismatches force `needs_review`.
-- A rule cannot be activated unless the Risk Auditor passed it and all source records remain valid at approval time.
-- Rejected or pending candidates do not enter agent memory.
-- Doctrine cannot change tool permissions, install software, access accounts, alter secrets, place trades, modify model weights, create a third Round Table round or deploy production.
-- Approved rules are private memory records for the specified specialist agents. They do not become global policies unless explicitly scoped and individually approved.
-
-## API
-
-All endpoints require the local bearer token and loopback/browser origin protections.
-
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/learning/status` | 24-hour cadence, latest review, pending and approved counts |
-| GET | `/learning/reviews` | Review history, including blocked/failed attempts |
-| GET | `/learning/rules?status=candidate` | Candidate doctrine queue |
-| POST | `/learning/run` | Run one manual Commander/Risk Auditor post-mortem |
-| POST | `/learning/rules/:id/approve` | Commander approves after risk/source revalidation |
-| POST | `/learning/rules/:id/reject` | Commander rejects a candidate |
-
-## Learning claims and limitations
-
-A successful review shows only that the two assigned local models produced structured outputs accepted by the current schema and source-reference gates. It does not prove the proposed lesson is universally true, increase model weights, improve financial forecasting accuracy, establish profitability or demonstrate customer-experience improvements. Those outcomes need separate repeatable evaluations.
-
-The engine is a local scheduled review when the opt-in worker is enabled; it is not a cloud 24/7 process. It uses only the current SQLite evidence/run/benchmark ledger and locally assigned Ollama models.
+No accuracy, investment performance or profitability claim follows from a saved doctrine rule.
