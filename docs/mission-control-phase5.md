@@ -11,6 +11,7 @@ Mission Control is a first-class Workspace navigation item with five live sectio
 - Model Centre — inspect local Ollama, view installed model metadata, assign a model to any agent and run the local structured-output benchmark.
 - Round Table — select a mission, choose source facts and deterministic calculation IDs, submit a proposal and inspect the two-round decision/history.
 - Execution Ledger — per-run history, trace summaries and stored result artifacts.
+- Learning & Doctrine — 24-hour post-mortem cadence, evidence-linked inactive rule candidates, Risk Auditor findings and Commander approve/reject controls.
 - Local scheduled worker — disabled by default; Commander can set a 1–60 minute interval and a 1–5 task budget, then explicitly enable or disable automatic local execution or request a one-off tick.
 
 The page uses the existing DarkFinMo navigation and theme variables.
