@@ -244,11 +244,11 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
       {error ? <p className="coordination-alert" role="alert">{error}</p> : null}
       {notice ? <p className="coordination-notice" role="status" aria-live="polite">{notice}</p> : null}
 
-      <div className="coordination-tabs" role="tablist" aria-label="Coordination views">
-        <button type="button" className={activeView === "messages" ? "active" : ""} onClick={() => setActiveView("messages")}>
+      <div className="coordination-tabs" role="group" aria-label="Coordination views">
+        <button type="button" className={activeView === "messages" ? "active" : ""} aria-pressed={activeView === "messages"} onClick={() => setActiveView("messages")}>
           Cross-system messages
         </button>
-        <button type="button" className={activeView === "knowledge" ? "active" : ""} onClick={() => setActiveView("knowledge")}>
+        <button type="button" className={activeView === "knowledge" ? "active" : ""} aria-pressed={activeView === "knowledge"} onClick={() => setActiveView("knowledge")}>
           Shared knowledge board
         </button>
         <button type="button" className="coordination-refresh" onClick={() => void refresh()} disabled={loading || busy}>
