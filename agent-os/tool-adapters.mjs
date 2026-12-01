@@ -261,6 +261,62 @@ function createScenario(input) {
   };
 }
 
+function near(actual, expected, tolerance = 1e-7) {
+  return typeof actual === "number" && Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected));
+}
+function independentCalculationCheck(calculation) {
+  const input = calculation.inputs ?? {};
+  const result = calculation.result ?? {};
+  const checks = {};
+  try {
+    if (calculation.operation === "percent_change") {
+      const from = Number(input.fromValue), to = Number(input.toValue);
+      const expected = Math.round(((to - from) / Math.abs(from)) * 1e8) / 1e8;
+      checks.resultMatchesFormula = Number.isFinite(expected) && near(result.percentChange, expected);
+    } else if (calculation.operation === "compound_growth") {
+      const principal = Number(input.principal), rate = Number(input.annualRatePercent), years = Number(input.years);
+      const periods = Number(input.compoundingPerYear ?? 1);
+      const expected = Math.round((principal * Math.pow(1 + rate / 100 / periods, periods * years)) * 1e8) / 1e8;
+      checks.futureValueMatchesFormula = Number.isFinite(expected) && near(result.futureValue, expected);
+    } else if (calculation.operation === "loan_payment") {
+      const principal = Number(input.principal), rate = Number(input.annualRatePercent) / 1200, months = Number(input.months);
+      const payment = rate === 0 ? principal / months : principal * rate / (1 - Math.pow(1 + rate, -months));
+      const expectedPayment = Math.round(payment * 1e8) / 1e8;
+      const expectedTotal = Math.round(payment * months * 1e8) / 1e8;
+      const expectedInterest = Math.round((payment * months - principal) * 1e8) / 1e8;
+      checks.monthlyPaymentMatchesFormula = near(result.monthlyPayment, expectedPayment);
+      checks.totalPaymentsMatchFormula = near(result.totalPayments, expectedTotal);
+      checks.totalInterestMatchesFormula = near(result.totalInterest, expectedInterest);
+    } else if (calculation.operation === "risk_reward") {
+      const entry = Number(input.entry), stop = Number(input.stopLoss), target = Number(input.target);
+      const direction = input.direction;
+      const risk = direction === "long" ? entry - stop : stop - entry;
+      const reward = direction === "long" ? target - entry : entry - target;
+      checks.riskMatchesFormula = near(result.riskPerUnit, Math.round(risk * 1e8) / 1e8);
+      checks.rewardMatchesFormula = near(result.rewardPerUnit, Math.round(reward * 1e8) / 1e8);
+      checks.ratioMatchesFormula = risk > 0 && near(result.rewardToRiskRatio, Math.round((reward / risk) * 1e8) / 1e8);
+    } else if (calculation.operation === "scenario_sensitivity") {
+      const base = Number(input.baseValue);
+      const expected = [
+        { label: "Bull", value: Math.round(base * (1 + Number(input.bullChangePercent) / 100) * 1e8) / 1e8 },
+        { label: "Base", value: Math.round(base * (1 + Number(input.baseChangePercent) / 100) * 1e8) / 1e8 },
+        { label: "Stress", value: Math.round(base * (1 + Number(input.stressChangePercent) / 100) * 1e8) / 1e8 },
+      ];
+      checks.scenarioValuesMatchInputs = Array.isArray(result.scenarios) && expected.every((item, index) =>
+        result.scenarios[index]?.label === item.label && near(result.scenarios[index]?.value, item.value));
+    } else {
+      checks.operationSupportedForIndependentReview = false;
+    }
+  } catch {
+    checks.recalculationCompleted = false;
+  }
+  return { passed: Object.keys(checks).length > 0 && Object.values(checks).every(Boolean), checks };
+}
+function verifyStoredHash(value, expected) {
+  return typeof expected === "string" && /^sha256:[a-f0-9]{64}$/.test(expected) &&
+    "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex") === expected;
+}
+
 export function createTrustedToolExecutors(options = {}) {
   const core = options.core;
   if (!core || typeof core.recordEvidence !== "function") throw new Error("Trusted finance tools require the persistent Agent OS core.");
@@ -484,13 +540,25 @@ export function createTrustedToolExecutors(options = {}) {
       const artifacts = core.listArtifacts(context.missionId).filter(item => item.taskId === targetTaskId);
       const artifact = artifacts[0] ?? null;
       const factIds = artifact && Array.isArray(artifact.content?.evidenceFactIds) ? artifact.content.evidenceFactIds : [];
+      const calcIds = artifact && Array.isArray(artifact.content?.calculationIds) ? artifact.content.calculationIds : [];
       const knownIds = new Set(core.listEvidence(context.missionId).map(item => item.factId));
       const evidenceLinksExist = factIds.every(id => knownIds.has(id));
+      const calculations = core.listQuantCalculations(context.missionId);
+      const calculationsById = new Map(calculations.map(item => [item.calcId, item]));
+      const linkedCalculations = calcIds.map(id => calculationsById.get(id)).filter(Boolean);
+      const calculationLinksExist = linkedCalculations.length === calcIds.length;
+      const calculationHashesMatch = linkedCalculations.every(item =>
+        verifyStoredHash(item.inputs, item.inputHash) && verifyStoredHash(item.result, item.resultHash));
+      const calculationReviews = linkedCalculations.map(independentCalculationCheck);
+      const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
       const checks = {
         taskCompleted: task.status === "completed",
         artifactExists: Boolean(artifact),
         artifactHashMatchesTask: Boolean(artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
         evidenceLinksExist,
+        calculationLinksExist,
+        calculationHashesMatch,
+        independentRecalculationsPass,
       };
       const passed = Object.values(checks).every(Boolean);
       let verification = null;
@@ -507,8 +575,13 @@ export function createTrustedToolExecutors(options = {}) {
         summary: passed
           ? "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
           : "Artifact integrity review failed; a critical risk veto was issued where eligible.",
-        result: { targetTaskId, checks, verificationStatus: verification?.task.verificationStatus ?? task.verificationStatus, vetoId: verification?.vetoId ?? null },
+        result: {
+          targetTaskId, checks, calculationReviews,
+          verificationStatus: verification?.task.verificationStatus ?? task.verificationStatus,
+          vetoId: verification?.vetoId ?? null,
+        },
         evidenceFactIds: factIds.filter(id => knownIds.has(id)),
+        calcIds: calcIds.filter(id => calculationsById.has(id)),
       };
     },
   };
