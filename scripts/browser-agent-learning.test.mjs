@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-test("Learning review is manual, bounded to three candidates and independently reviewed by Risk Auditor", async () => {
+test("Evolution Agent proposes bounded evidence-linked improvements, Risk Auditor reviews, and Commander remains the approver", async () => {
   const [runtime, core, mission] = await Promise.all([
     read("src/browser-agent-os/learning-runtime.ts"),
     read("src/browser-agent-os/core.ts"),
@@ -12,10 +12,22 @@ test("Learning review is manual, bounded to three candidates and independently r
   assert.match(runtime, /propose zero to three/i);
   assert.match(runtime, /slice\(0, 3\)/);
   assert.match(runtime, /infer\(kernel, "commander"/);
+  assert.match(runtime, /infer\(kernel, "evolution-agent"/);
   assert.match(runtime, /infer\(kernel, "risk-auditor"/);
+  assert.match(runtime, /Evolution Agent · propose at most three evidence-linked process improvements/);
+  assert.match(runtime, /agentId: "evolution-agent", memoryType: "lesson"/);
+  assert.match(runtime, /evolutionMemorySaved/);
   assert.match(runtime, /sourceReferences/);
   assert.match(runtime, /automaticReview: false/);
   assert.match(runtime, /modelWeightsChanged: false/);
+  assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
+  const evolutionStart = core.indexOf('agentId: "evolution-agent"');
+  const evolutionProfile = core.slice(evolutionStart, core.indexOf("  },", evolutionStart));
+  assert.doesNotMatch(evolutionProfile, /tasks\.execute|tools\.execute|schedules\.manage/);
+  assert.match(core, /executionEnabled: agent\.agentId !== "evolution-agent"/);
+  assert.match(core, /executionMode: agent\.agentId === "evolution-agent" \? "governed-review-only"/);
+  assert.match(core, /agentId === "evolution-agent".*advisory-only/);
+  assert.match(core, /agentId === "evolution-agent".*cannot claim execution tasks/);
   assert.match(core, /async recordLearningReview/);
   assert.match(core, /Only Commander may create a learning post-mortem/);
   assert.match(core, /Only Commander may approve or reject a doctrine rule/);
