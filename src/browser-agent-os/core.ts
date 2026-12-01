@@ -657,9 +657,13 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 120);
   }
 
-  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints", input: { missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>(storeName);
-    return sortedNewest(all.filter((item) => !input.missionId || item.missionId === input.missionId), input.limit ?? 100);
+    return sortedNewest(all.filter((item) =>
+      (!input.missionId || item.missionId === input.missionId) &&
+      (!input.taskId || item.taskId === input.taskId) &&
+      (!input.agentId || item.agentId === input.agentId)
+    ), input.limit ?? 100);
   }
 
   async claimNextTask(agentIdInput: string): Promise<Record<string, unknown>> {
@@ -1216,6 +1220,9 @@ export class BrowserAgentOSCore {
     const taskMatch = route.match(/^\/missions\/([^/]+)\/tasks$/);
     if (method === "POST" && taskMatch) return this.enqueueTask(decodeURIComponent(taskMatch[1]), body);
     if (method === "GET" && route === "/runs") return { runs: await this.listRuns({ agentId: url.searchParams.get("agentId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/verifications") return { verifications: await this.listStored("verifications", { missionId: url.searchParams.get("missionId"), taskId: url.searchParams.get("taskId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/risk-vetoes") return { vetoes: await this.listStored("riskVetoes", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/tool-invocations") return { invocations: await this.listStored("toolInvocations", { taskId: url.searchParams.get("taskId"), agentId: url.searchParams.get("agentId"), limit: limit(100) }) };
     if (method === "GET" && route === "/trace") return { trace: await this.listTrace({ agentId: url.searchParams.get("agentId"), missionId: url.searchParams.get("missionId"), limit: limit(120) }) };
     if (method === "GET" && route === "/messages") return { messages: await this.listMessages({ agentId: url.searchParams.get("agentId"), missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "POST" && route === "/messages") return this.sendMessage(body);
@@ -1258,11 +1265,26 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
     if (method === "GET" && route === "/commissioning/reports") return { reports: [] };
-    if (method === "GET" && route === "/runtime/status") return { ready: false, mode: "browser-local", reason: "The shared model kernel is available; specialist task execution and governed tool adapters are scheduled for Phase 4." };
+    if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
+    if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40));
+    if (method === "GET" && route === "/runtime/context") {
+      const agentId = url.searchParams.get("agentId");
+      const taskId = url.searchParams.get("taskId");
+      if (!agentId || !taskId) throw new Error("Runtime context requires agentId and taskId.");
+      return this.getTaskContext(agentId, taskId);
+    }
+    if (method === "POST" && route === "/runtime/checkpoint") return this.saveCheckpoint(body);
+    if (method === "POST" && route === "/runtime/invocations") return this.recordToolInvocation(body);
+    if (method === "POST" && route === "/runtime/evidence") return this.recordEvidence(body);
+    if (method === "POST" && route === "/runtime/calculations") return this.recordCalculation(body);
+    if (method === "POST" && route === "/runtime/complete") return this.completeTask(body);
+    if (method === "POST" && route === "/runtime/block-review") return this.blockTaskForReview(body);
+    if (method === "POST" && route === "/runtime/fail") return this.failTask(body);
+    if (method === "POST" && route === "/runtime/verify-task") return this.verifyTask(body);
     if (method === "GET" && route === "/runtime/tools") return { tools: await this.listTools() };
     if (method === "GET" && route === "/schedules") return { schedules: [] };
     if (method === "GET" && route === "/checkpoints") return { checkpoints: await this.listStored("checkpoints", { limit: limit(100) }) };
-    if (method === "POST" && route === "/runtime/run-next") return { status: "blocked", reasonCode: "agent_runtime_not_commissioned", reason: "The shared browser model may be loaded, but five-agent task execution, run ledger claims and governed tool adapters are scheduled for Phase 4." };
+    if (method === "POST" && route === "/runtime/run-next") return { status: "blocked", reasonCode: "page_runtime_required", reason: "Run tasks through Mission Control's user-triggered page runtime so model inference, tool allowlists and the storage worker remain separated." };
     if (method === "POST" && route === "/worker/tick") return { status: "paused", reason: "Browser Agent OS automatic execution is disabled until the model gateway and safety commissioning phases are complete." };
     if (method === "POST" && route === "/worker/config") {
       if (body.enabled === true) throw new Error("Automatic Agent OS execution is not available until browser model and safety commissioning are complete.");
