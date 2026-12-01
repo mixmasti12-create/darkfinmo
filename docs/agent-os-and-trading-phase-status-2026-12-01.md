@@ -5,19 +5,23 @@ This report distinguishes implementation in source, browser-runtime behaviour, p
 ## Verified production release
 
 - GitHub repository: `mixmasti12-create/darkfinmo`, branch `main`.
-- Latest verified GitHub main commit: `9941740772ac27d170432e53469d9f5ee17357ac`, merge commit for PR #103 (defer the shared WebLLM model kernel until requested).
-- Agent OS / Entity Core foundation PR #97, paper-trading removal PR #99, browser acceptance PR #100, release documentation PR #101, legacy paper-ledger read-only PR #102, and lazy model-loading PR #103 are merged.
+- Latest verified GitHub main commit: `683338504dc6c4e5f512e1ce58a5e9ea8604af50`, the squash merge for PR #108 (per-response Content Security Policy script nonces).
+- Merged implementation sequence: PR #97 Agent OS / Entity Core foundation; PR #99 paper-trading removal; PR #102 legacy paper-ledger read-only permissions; PR #103 lazy shared WebLLM loading; PR #106 account-session consistency for private profile reads and exports; PR #107 shared Agent OS / Entity Core local-model catalogue; PR #108 CSP script-nonce hardening.
 - Paper-trading removal source commit: `105d775cc14a603c65f529676bd60b2b9d69b3f0`.
 - Production website: https://darkfinmo-production.onrender.com
 - Render service: `darkfinmo-production`, service `srv-dc4l60e1egvs738s0r2g`.
-- Latest application-code deployment (PR #103): `dep-dc7g0r8n74is739h5cug`, status `live`, completed `2026-12-01T17:15:28.737Z`. Subsequent PRs #104 and #105 are documentation/test-only refreshes; they do not change the app runtime.
-- Existing Render source remains GitLab branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is disabled and was not changed.
-- Current GitLab deployment-branch head: mirror commit `9e3e07057f435059598caeed404d996d7069d16e`, whose commit message identifies the December 1 PR #103 sync. This is a GitLab mirror SHA, not a GitHub commit SHA.
-- GitHub Actions passed on PR #103 head `94e1fd127f1e473c8b1c10ca80c2fb4c854aa303`: CI `46700133714` and browser acceptance `46700133632`. Browser acceptance passed local research, responsive mobile navigation/accessibility, Forecast Intelligence, Stock Intelligence SEC, Mission Control, Entity Core, and mock-auth account isolation.
+- Latest combined application-code deployment: `dep-dc7glpbm8hqs73fua4k0`, status `live`, completed `2026-12-01T18:00:07.993Z`. It serves the PR #106, #107 and #108 changes from GitLab mirror commit `fcbf39ad311710574193729a128f0665bf8ac9c9`.
+- Existing Render source remains GitLab branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is disabled. Deployment still requires an exact GitHub-`main`-to-GitLab mirror sync and a manual Render deploy.
+- Mirror verification: the 12 files changed by PR #107 and the five files changed by PR #108 were checked against GitHub `main`; all 17 files match byte-for-byte. The final mirror commit `fcbf39ad311710574193729a128f0665bf8ac9c9` changes exactly the five PR #108 CSP/server/test files on top of the already verified PR #107 mirror.
+- GitHub Actions passed for PR #107, including browser acceptance for Mission Control, Entity Core and the shared model selector. PR #108's push and pull-request CI runs `46708579815` and `46708592390` passed typecheck, the full test suite, production build and built-server smoke checks.
+- The GitLab pipeline for intermediate PR #107 mirror commit `71213cd7a22d403d39e82bba1aa46768992004fe` (`3139246148`) failed before any CI jobs were created. This is not a test result and is consistent with the known GitLab identity-verification blocker. GitLab CI is not recorded as passing; GitHub CI and Render's production build are the verified release gates for this combined release.
+- PR #106 pins private account exports and profile operations to the identity that initiated them, rechecks the authenticated session around each table read, and rejects returned rows whose owner ID does not match. Neon row-level security remains the primary authorization boundary; browser tests exercise two separate mock accounts and cross-session changes.
+- PR #107 introduces one shared, explicit-download browser model catalogue used by both Entity Core and all five Agent OS identities: Llama 3.2 1B q4f16 (recommended, ~879 MB estimated VRAM), Llama 3.2 1B q4f32 (~1,129 MB), SmolLM2 360M q4f16 (~376 MB, shader-f16 required), and SmolLM2 360M q4f32 (~580 MB). VRAM values are estimates, not guaranteed device requirements. This remains one shared model/kernel, not five separate neural networks.
+- PR #108 removes `'unsafe-inline'` from the page's `script-src` policy. The server generates a fresh cryptographic nonce for each HTML response and attaches it to the page's inline script; the same nonce is included in the CSP response header. The existing style policy and WebAssembly allowance remain unchanged.
 - Snapshot restore drill completed at `2026-12-01T17:20Z`: manual snapshot `snap-raspy-king-biyurs16` was restored with `finalize=false` to branch `darkfinmo-restore-drill-2026-12-01` (`br-rough-frost-bifeaxaj`). Production and restore branches both had 13 public tables and matching aggregate counts of zero auth users/sessions, profiles, watchlist items, workspace records, forecast snapshots/outcomes, and all four legacy paper tables. Authenticated SELECT was true and INSERT false on all four legacy paper tables in both branches. No production branch swap or row deletion occurred. Snapshot expires `2026-12-01T19:30:00Z`; test branch auto-expires `2026-12-02T17:30:00Z`. Because the production database is empty, populated-user recovery is still unverified.
 - The production build emits `browser-model-kernel` as a separate 5.96 MB on-demand chunk (about 2.15 MB gzip); the ineffective dynamic-import warning is gone. The generic large-chunk-size warning remains, and the underlying model worker is still a separate 6.12 MB asset.
-- No open GitHub pull requests or issues were returned at the time of the audit after PR #103 was merged.
-- Render's deployment record is live and the process startup log confirms the server is listening on port 10000. The public `/api/health` URL could not be retrieved through the available external browser; endpoint-level HTTP health is therefore unverified.
+- No open GitHub pull requests were returned after PR #108 was merged. No open issues were returned in the current repository search.
+- Render's deployment record is `live`, and the process startup log confirms the server is listening on port 10000. The public homepage/API could not be retrieved through the available external browser; endpoint-level HTTP health and a separate browser-level production CSP observation therefore remain unverified.
 
 ## System A — Independent Entity Core
 
@@ -27,13 +31,13 @@ Its permitted actions are bounded and read-only: platform audit, local-model ava
 
 The operating loop is browser-local and runs approximately every five minutes only while the DarkFinMo page is open and visible. It is not a server-side always-on service. The browser may suspend work in background tabs, and closing the page stops the loop.
 
-Entity Core uses the shared browser WebLLM inference kernel also used by the five-agent OS. It does not have an independent private Ollama process or a separate neural model. The user must load a compatible model in the browser before model-assisted inference is available. Physical Android WebGPU, model download and actual inference remain unverified on a real device.
+Entity Core uses the shared browser WebLLM inference kernel also used by the five-agent OS. It does not have an independent private Ollama process or a separate neural model. Mission Control and Entity Core share one approved model catalogue: Llama 3.2 1B q4f16 is the recommended model, with Llama 3.2 1B q4f32 and two SmolLM2 360M variants as selectable alternatives. Model download and load require an explicit user action. Published VRAM figures are estimates, not guarantees. Physical Android WebGPU, model download and actual inference remain unverified on a real device.
 
 ## System B — Five-agent operating system
 
 The five registered role identities are Commander, Data Scout, Quant Strategist, Risk Auditor and UX Intelligence. Each has its own role instructions, workspace, private memory namespace, skills, task state and execution history.
 
-The five identities use one shared local WebLLM kernel. Inference is serialized to limit device load; the agents are not five separate neural networks and they do not run concurrent model decodes.
+The five identities use one shared local WebLLM kernel and the same user-selected model from the approved catalogue. Inference is serialized to limit device load; the agents are not five separate neural networks and they do not run concurrent model decodes.
 
 Specialist execution, manual dispatch, Round Table and Learning & Doctrine are implemented as bounded, user-triggered browser workflows. The user must keep the page open. No scheduled dispatcher, server worker, cron job or automatic background execution is enabled.
 
@@ -41,7 +45,7 @@ Specialist execution, manual dispatch, Round Table and Learning & Doctrine are i
 - Manual dispatch can attempt up to four specialists sequentially after one explicit click.
 - Round Table uses four specialist reviewers for at most two rounds, allows a bounded Quant revision, then records a Commander decision for staging only. It cannot execute trades, tasks, shell commands or deployments.
 - Learning & Doctrine is a manual post-mortem workflow. Proposed doctrine is evidence-linked, separately reviewed by Risk Auditor, and requires Commander approval before entering private memory. It does not train model weights.
-- Model commissioning checks browser model output contracts and safe refusal behaviour; it does not prove factual truth, financial forecasting quality or profitability.
+- Model commissioning checks browser model output contracts and safe refusal behaviour; it does not prove factual truth, financial forecasting quality or profitability. The shared kernel requests structured JSON responses for the agent workflows, but output formatting is not evidence of factual accuracy.
 
 ## Entity Core ↔ Agent OS coordination
 
@@ -78,6 +82,6 @@ The last verified production health snapshot reported these boundaries; the pape
 2. Complete production-user acceptance after a custom SMTP provider is approved/configured: use an explicitly designated test inbox to verify actual OTP delivery, sign-up/sign-in and session restoration, two-account isolation, populated-user recovery across a Render redeploy, and a restore from a populated synthetic dataset. The empty-production snapshot restore drill passed, but the production `main` branch currently has no user rows, so populated-user continuity has not been demonstrated. Brevo Free is a potential zero-cost SMTP option only if a sender domain the owner controls can be authenticated; an SMTP key must be configured in Neon, not shared in chat.
 3. Obtain and verify provider permissions, coverage, timestamps, quotas and data rights before enabling external market-data capabilities.
 4. Configure and validate financial forecasts against time-ordered baselines and promotion thresholds before describing them as validated.
-5. Complete independent security review and a populated-data recovery test. The snapshot-to-child-branch schema/permissions restore drill has passed, but restoring populated user records remains outstanding.
+5. Continue the independent security review and complete a populated-data recovery test. PR #106 added session-bound profile/export reads with owner-ID checks, and PR #108 replaced arbitrary inline-script permission with per-response CSP nonces. These are targeted hardening changes, not a complete security audit. The snapshot-to-child-branch schema/permissions restore drill has passed, but restoring populated user records remains outstanding.
 
 No background worker, automatic execution schedule, secret change, paper order, live trade or destructive database migration was enabled by this release.
