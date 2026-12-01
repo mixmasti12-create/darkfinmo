@@ -232,17 +232,18 @@ test("evidence annotation can only reference a fact already recorded for the sam
 test("deterministic calculator supports bounded percentage, growth, loan and risk/reward operations", async (t) => {
   const { core, context } = fixture(t);
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
-  const percent = await tools["quant.decimal.calculate"]({ operation: "percent_change", fromValue: 100, toValue: 125 }, context);
+  const quantContext = { ...context, agentId: "quant-strategist" };
+  const percent = await tools["quant.decimal.calculate"]({ operation: "percent_change", fromValue: 100, toValue: 125 }, quantContext);
   assert.equal(percent.result.percentChange, 25);
   assert.match(percent.calcId, /^calc_/);
   assert.equal(core.listQuantCalculations(context.missionId)[0].calcId, percent.calcId);
   assert.match(core.listQuantCalculations(context.missionId)[0].resultHash, /^sha256:[a-f0-9]{64}$/);
-  const growth = await tools["quant.decimal.calculate"]({ operation: "compound_growth", principal: 1000, annualRatePercent: 10, years: 2, compoundingPerYear: 1 }, context);
+  const growth = await tools["quant.decimal.calculate"]({ operation: "compound_growth", principal: 1000, annualRatePercent: 10, years: 2, compoundingPerYear: 1 }, quantContext);
   assert.equal(growth.result.futureValue, 1210);
   assert.ok(core.listQuantCalculations(context.missionId).some(item => item.calcId === growth.calcId));
-  const payment = await tools["quant.decimal.calculate"]({ operation: "loan_payment", principal: 120000, annualRatePercent: 0, months: 12 }, context);
+  const payment = await tools["quant.decimal.calculate"]({ operation: "loan_payment", principal: 120000, annualRatePercent: 0, months: 12 }, quantContext);
   assert.equal(payment.result.monthlyPayment, 10000);
-  const ratio = await tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 95, target: 115 }, context);
+  const ratio = await tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 95, target: 115 }, quantContext);
   assert.equal(ratio.result.rewardToRiskRatio, 3);
   await assert.rejects(
     tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 105, target: 115 }, context),
@@ -259,7 +260,7 @@ test("scenario builder labels user inputs as hypothetical and does not invent pr
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
   const result = await tools["quant.scenario.create"]({
     baseValue: 100, bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30,
-  }, context);
+  }, quantContext);
   assert.deepEqual(result.result.scenarios.map(item => item.value), [120, 105, 70]);
   assert.match(result.result.note, /not predictions, probabilities/);
 });
