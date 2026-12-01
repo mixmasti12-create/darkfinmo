@@ -8,6 +8,7 @@ export interface ManualCycleResult {
   missionId: string;
   maxTasksPerCycle: number;
   attempts: number;
+  summary: string;
   completed: number;
   failed: number;
   nextAgentIndex: number;
