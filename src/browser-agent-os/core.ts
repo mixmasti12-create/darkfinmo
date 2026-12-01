@@ -223,7 +223,7 @@ export class BrowserAgentOSCore {
     await this.write(["tasks", "trace", "missions"], (tx) => {
       tx.objectStore("tasks").add(task);
       tx.objectStore("trace").add(trace);
-      tx.objectStore("missions").put({ ...mission, status: "running", updatedAt: nowIso() });
+      tx.objectStore("missions").put({ ...mission, status: "queued", updatedAt: nowIso() });
     });
     return task;
   }
@@ -315,7 +315,7 @@ export class BrowserAgentOSCore {
   }
 
   async snapshot(): Promise<Record<string, unknown>> {
-    const [agents, missions, tasks, runs, messages, traces, evidence, vetoes] = await Promise.all([
+    const [agents, missions, tasks, runs, messages, traces, evidence, doctrines] = await Promise.all([
       this.getAll<Record<string, unknown>>("agents"), this.getAll<Record<string, unknown>>("missions"),
       this.getAll<Record<string, unknown>>("tasks"), this.getAll<Record<string, unknown>>("runs"),
       this.getAll<Record<string, unknown>>("messages"), this.getAll<Record<string, unknown>>("trace"),
@@ -368,7 +368,7 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/models/invocations") return { invocations: await this.getAll("invocations") };
     if (method === "GET" && route === "/worker/status") return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "not_commissioned", lastTickSummary: {}, updatedAt: null, executionMode: "browser-local", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only" };
     if (method === "GET" && route === "/learning/status") return { due: false, intervalSeconds: 86400, lastReviewAt: null, nextReviewDueAt: new Date(Date.now() + 86400_000).toISOString(), latestReview: null, pendingRules: 0, approvedRules: 0 };
-    if (method === "GET' && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
+    if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
     if (method === "GET" && route === "/commissioning/reports") return { reports: [] };
     if (method === "GET" && route === "/runtime/status") return { ready: false, mode: "browser-local", reason: "Agent inference is Phase 2; execution is not enabled in Phase 1." };
