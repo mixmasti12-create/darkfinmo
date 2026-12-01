@@ -198,7 +198,9 @@ test("Workspace persistence remains strict where supported while automatic sched
   ]);
   assert.match(core, /durability: "strict"/);
   assert.match(core, /catch \{\s*tx = this\.db\(\)\.transaction\(stores, "readwrite"\);/);
-  assert.match(core, /executionEnabled: false/);
+  assert.match(core, /executionEnabled: true/);
+  assert.match(core, /automaticExecutionEnabled: false/);
+  assert.match(core, /executionMode: "manual-user-triggered"/);
   assert.match(core, /page_runtime_required/);
   assert.match(core, /runtimeStatus: "commissioned_browser_local"/);
   assert.match(mission, /Run next task/);
