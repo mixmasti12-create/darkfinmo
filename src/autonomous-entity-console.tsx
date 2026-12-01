@@ -277,7 +277,10 @@ export function AutonomousEntityConsole() {
         : persistence === false
         ? "Persistent storage was not granted. Loading may still work, but cached data can be evicted."
         : "Persistent storage request is unavailable. Loading may still work.");
-      const modelId = browserStatus.recommendedModelId || DEFAULT_BROWSER_MODEL_ID;
+      const sharedStatus = getBrowserModelKernelStatus();
+      const modelId = sharedStatus.loaded && sharedStatus.modelId
+        ? sharedStatus.modelId
+        : browserStatus.recommendedModelId || DEFAULT_BROWSER_MODEL_ID;
       const client = browserClientRef.current ?? getBrowserInferenceClient((progress, text) => {
         setBrowserProgress(progress);
         setBrowserMessage(text);
@@ -447,7 +450,7 @@ export function AutonomousEntityConsole() {
     </div>
     <div className="entity-browser-model-panel">
       <div className="entity-model-head">
-        <div><h3>Browser AI runtime · browser only</h3><p className="entity-muted">Runs a small generative model in this browser using your device GPU when supported. The model is downloaded only after you choose to load it.</p></div>
+        <div><h3>Browser AI runtime · browser only</h3><p className="entity-muted">Runs the same local WebLLM model used by Mission Control and all five Agent OS roles. The recommended option is Llama 3.2 1B; SmolLM2 360M remains available for devices with tighter memory limits. It downloads only after you choose to load it.</p></div>
         <span className={"entity-state-pill " + (browserReady ? "is-running" : "is-paused")}>{browserReady ? "Model loaded" : browserStatus?.supported ? "Device ready to check" : "Not loaded"}</span>
       </div>
       <div className="entity-actions">
@@ -466,7 +469,7 @@ export function AutonomousEntityConsole() {
         <div><span>Browser memory store</span><strong>{browserStatus.indexedDb ? "IndexedDB" : "Unavailable"}</strong></div>
         <div><span>Storage estimate</span><strong>{formatStorageSize(browserStatus.usageBytes)} used</strong><small>{formatStorageSize(browserStatus.quotaBytes)} quota</small></div>
       </div> : null}
-      <p className="entity-muted">Starter: {DEFAULT_BROWSER_MODEL_ID}. It is a small connectivity model, not a finance-grade forecaster. Download size and inference speed vary by device. The model and memory remain in this browser profile when storage is retained; closing the page stops inference. Nothing in this feature grants access to other phone folders.</p>
+      <p className="entity-muted">Recommended model: {browserStatus?.recommendedModelId ?? DEFAULT_BROWSER_MODEL_ID}. The model can generate bounded plans and structured research notes, but commissioning does not establish factual accuracy or financial forecasting skill. VRAM estimates and speed vary by device. The model cache and Entity Core memory stay in this browser profile; closing the page stops inference.</p>
     </div>
     <div className="entity-ai-activity">
       <div className="entity-hypothesis-head">

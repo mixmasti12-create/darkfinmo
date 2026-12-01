@@ -1,4 +1,62 @@
-export const DEFAULT_SHARED_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
+export const DEFAULT_SHARED_BROWSER_MODEL_ID = "Llama-3.2-1B-Instruct-q4f16_1-MLC";
+export const COMPATIBLE_SHARED_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+
+export interface BrowserModelCatalogEntry {
+  modelId: string;
+  label: string;
+  family: string;
+  parameterSize: string;
+  quantizationLevel: string;
+  estimatedVramMb: number;
+  requiredFeatures: string[];
+}
+
+export const BROWSER_MODEL_CATALOG: readonly BrowserModelCatalogEntry[] = Object.freeze([
+  {
+    modelId: "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+    label: "Llama 3.2 1B · recommended reasoning",
+    family: "Llama 3.2",
+    parameterSize: "1B",
+    quantizationLevel: "q4f16_1",
+    estimatedVramMb: 879,
+    requiredFeatures: [],
+  },
+  {
+    modelId: "Llama-3.2-1B-Instruct-q4f32_1-MLC",
+    label: "Llama 3.2 1B · compatible precision",
+    family: "Llama 3.2",
+    parameterSize: "1B",
+    quantizationLevel: "q4f32_1",
+    estimatedVramMb: 1129,
+    requiredFeatures: [],
+  },
+  {
+    modelId: "SmolLM2-360M-Instruct-q4f16_1-MLC",
+    label: "SmolLM2 360M · compact shader-f16",
+    family: "SmolLM2",
+    parameterSize: "360M",
+    quantizationLevel: "q4f16_1",
+    estimatedVramMb: 376,
+    requiredFeatures: ["shader-f16"],
+  },
+  {
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    label: "SmolLM2 360M · compact compatibility",
+    family: "SmolLM2",
+    parameterSize: "360M",
+    quantizationLevel: "q4f32_1",
+    estimatedVramMb: 580,
+    requiredFeatures: [],
+  },
+]);
+
+export const BROWSER_MODEL_IDS: readonly string[] = Object.freeze(
+  BROWSER_MODEL_CATALOG.map((model) => model.modelId),
+);
+
+export function getBrowserModelCatalogEntry(modelId: string): BrowserModelCatalogEntry | null {
+  return BROWSER_MODEL_CATALOG.find((model) => model.modelId === modelId) ?? null;
+}
 
 export interface BrowserModelKernelStatus {
   loaded: boolean;

@@ -1194,12 +1194,14 @@ export class BrowserAgentOSCore {
 
   async registerModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const modelName = cleanText(input.modelName, "modelName", 160);
-    const modelVariants: Record<string, { quantizationLevel: string; estimatedVramMb: number }> = {
-      "SmolLM2-360M-Instruct-q4f16_1-MLC": { quantizationLevel: "q4f16_1", estimatedVramMb: 376 },
-      "SmolLM2-360M-Instruct-q4f32_1-MLC": { quantizationLevel: "q4f32_1", estimatedVramMb: 580 },
+    const modelVariants: Record<string, { family: string; parameterSize: string; quantizationLevel: string; estimatedVramMb: number; requiredFeatures: string[] }> = {
+      "Llama-3.2-1B-Instruct-q4f16_1-MLC": { family: "Llama 3.2", parameterSize: "1B", quantizationLevel: "q4f16_1", estimatedVramMb: 879, requiredFeatures: [] },
+      "Llama-3.2-1B-Instruct-q4f32_1-MLC": { family: "Llama 3.2", parameterSize: "1B", quantizationLevel: "q4f32_1", estimatedVramMb: 1129, requiredFeatures: [] },
+      "SmolLM2-360M-Instruct-q4f16_1-MLC": { family: "SmolLM2", parameterSize: "360M", quantizationLevel: "q4f16_1", estimatedVramMb: 376, requiredFeatures: ["shader-f16"] },
+      "SmolLM2-360M-Instruct-q4f32_1-MLC": { family: "SmolLM2", parameterSize: "360M", quantizationLevel: "q4f32_1", estimatedVramMb: 580, requiredFeatures: [] },
     };
     const variant = modelVariants[modelName];
-    if (!variant) throw new Error("Only the two approved 360M SmolLM2 WebLLM variants can be registered in this phase.");
+    if (!variant) throw new Error("Only approved Llama 3.2 1B and SmolLM2 360M WebLLM variants can be registered.");
     const existing = await this.getOne<Record<string, unknown>>("models", modelName);
     const timestamp = nowIso();
     const model = {
@@ -1207,10 +1209,10 @@ export class BrowserAgentOSCore {
       sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
       estimatedVramMb: variant.estimatedVramMb,
       digest: typeof input.digest === "string" ? input.digest.slice(0, 160) : null,
-      family: "SmolLM2",
-      parameterSize: "360M",
+      family: variant.family,
+      parameterSize: variant.parameterSize,
       quantizationLevel: variant.quantizationLevel,
-      requiredFeatures: variant.quantizationLevel === "q4f16_1" ? ["shader-f16"] : [],
+      requiredFeatures: [...variant.requiredFeatures],
       provider: "webllm-browser",
       installed: true,
       availabilityLabel: "registered after successful local model load",

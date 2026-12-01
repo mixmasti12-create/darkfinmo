@@ -6,7 +6,7 @@ import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
 import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
-import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
@@ -341,6 +341,8 @@ export function MissionControl() {
   const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => getBrowserModelKernelStatus());
   const [browserModelSupported, setBrowserModelSupported] = useState<boolean | null>(null);
   const [recommendedBrowserModelId, setRecommendedBrowserModelId] = useState(DEFAULT_SHARED_BROWSER_MODEL_ID);
+  const [selectedBrowserModelId, setSelectedBrowserModelId] = useState("");
+  const [browserShaderF16Available, setBrowserShaderF16Available] = useState(false);
   const [browserCompatibilityNote, setBrowserCompatibilityNote] = useState<string | null>(null);
   const [modelLoadBusy, setModelLoadBusy] = useState(false);
   const [modelTestBusy, setModelTestBusy] = useState(false);
@@ -517,17 +519,24 @@ export function MissionControl() {
       const capability = await inspectBrowserRuntime();
       setBrowserModelSupported(capability.supported);
       setRecommendedBrowserModelId(capability.recommendedModelId);
+      setBrowserShaderF16Available(capability.shaderF16Available);
       setBrowserCompatibilityNote(capability.compatibilityNote);
       if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run a WebGPU model.");
       await requestBrowserStoragePersistence();
+      setBrowserShaderF16Available(capability.shaderF16Available);
       const modelKernel = await loadBrowserModelKernel();
-      await modelKernel.load(capability.recommendedModelId);
+      const modelId = selectedBrowserModelId || capability.recommendedModelId;
+      const selectedModel = BROWSER_MODEL_CATALOG.find((item) => item.modelId === modelId);
+      if (!selectedModel) throw new Error("Choose a model from the approved local catalogue.");
+      const missingFeatures = selectedModel.requiredFeatures.filter((feature) => feature === "shader-f16" && !capability.shaderF16Available);
+      if (missingFeatures.length) throw new Error("The selected model requires " + missingFeatures.join(", ") + ". Choose a compatible model for this device.");
+      await modelKernel.load(selectedModel.modelId);
       await refresh();
-      setNotice("The shared browser model is loaded. Entity Core and Mission Control now use the same local inference engine with separate identities.");
+      setNotice("The shared " + selectedModel.label + " model is loaded locally. Entity Core and all five Agent OS roles use this inference engine with separate prompts and private memories.");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally { setModelLoadBusy(false); }
-  }, [loadBrowserModelKernel, modelLoadBusy, refresh, sharedModelStatus.loading]);
+  }, [loadBrowserModelKernel, modelLoadBusy, refresh, selectedBrowserModelId, sharedModelStatus.loading]);
 
   const testSharedBrowserModel = useCallback(async () => {
     if (!sharedModelStatus.loaded || modelTestBusy) return;
@@ -563,6 +572,7 @@ export function MissionControl() {
     setError("");
     try {
       const modelName = sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID;
+      await api("/models/register", "POST", { modelName });
       const profiles = snapshot?.agents ?? [];
       const paused = profiles.filter((agent) => agent.status === "paused").map((agent) => String(agent.displayName ?? agent.agentId));
       if (paused.length) throw new Error("Resume paused agents before assigning a model: " + paused.join(", "));
@@ -591,6 +601,7 @@ export function MissionControl() {
       if (active) {
         setBrowserModelSupported(status.supported);
         setRecommendedBrowserModelId(status.recommendedModelId);
+        setBrowserShaderF16Available(status.shaderF16Available);
         setBrowserCompatibilityNote(status.compatibilityNote);
       }
     }).catch(() => { if (active) setBrowserModelSupported(false); });
@@ -1402,7 +1413,7 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Shared Browser Model Centre</h2><p className="tiny muted">One WebLLM worker and one cached model are shared by Entity Core and the five-agent OS. Prompts, memories and execution records remain separate.</p></div>
+                  <div><h2>Shared Browser Model Centre</h2><p className="tiny muted">One WebLLM worker and one selected model are shared by Entity Core and all five Agent OS identities. Inference is serialized; prompts, role instructions, private memories and execution records stay separate.</p></div>
                   <span className={"mc-pill " + (sharedModelStatus.loaded ? "is-good" : sharedModelStatus.loading ? "is-warn" : "is-neutral")}>{sharedModelStatus.loaded ? "Model loaded" : sharedModelStatus.loading ? "Loading model" : "Model not loaded"}</span>
                 </div>
                 <div className="mc-model-runtime">
@@ -1416,10 +1427,23 @@ export function MissionControl() {
                 {sharedModelStatus.lastError && <p className="mc-error">{sharedModelStatus.lastError}</p>}
                 {browserModelSupported === false && <p className="mc-error">This browser did not pass the WebGPU preflight. The model will not load on this device.</p>}
                 {browserCompatibilityNote && <p className="tiny muted">{browserCompatibilityNote}</p>}
+                <label className="mc-field">Local model for both systems
+                  <select
+                    value={sharedModelStatus.loaded ? sharedModelStatus.modelId ?? recommendedBrowserModelId : selectedBrowserModelId || recommendedBrowserModelId}
+                    disabled={sharedModelStatus.loaded || modelLoadBusy}
+                    onChange={(event) => setSelectedBrowserModelId(event.target.value)}
+                  >
+                    {BROWSER_MODEL_CATALOG.map((item) => (
+                      <option key={item.modelId} value={item.modelId} disabled={item.requiredFeatures.some((feature) => feature === "shader-f16" && !browserShaderF16Available)}>
+                        {item.label} · ~{item.estimatedVramMb.toLocaleString()} MB VRAM
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <div className="mc-actions">
-                  <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : "Load shared starter model"}</button>
+                  <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : "Download and load selected model"}</button>
                   <button className="btn" type="button" disabled={modelLoadBusy || !sharedModelStatus.loaded} onClick={() => void unloadSharedBrowserModel()}>Unload shared model</button>
-                  <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · recommended model: " + recommendedBrowserModelId : "WebGPU is not supported by this browser/device"}</span>
+                  <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · recommended: " + recommendedBrowserModelId : "WebGPU is not supported by this browser/device"}</span>
                 </div>
                 <div className="mc-actions">
                   <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelTestBusy} onClick={() => void testSharedBrowserModel()}>{modelTestBusy ? "Testing…" : "Test Agent OS inference"}</button>
@@ -1430,7 +1454,7 @@ export function MissionControl() {
                 {modelCommissioningResult && <p className="tiny muted">Commissioning: {String(modelCommissioningResult.status)} · benchmark {shortId(String(modelCommissioningResult.benchmarkId ?? ""))} · report {shortId(String(modelCommissioningResult.reportId ?? ""))}</p>}
               </section>
               <section className="card">
-                <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Registered models are stored in the Agent OS IndexedDB database. Assign the shared model independently to each role.</p></div><span className="badge">{models.filter(model => model.installed).length} registered</span></div>
+                <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Models are downloaded only after your click and run locally. Llama 3.2 1B is the stronger compact option; SmolLM2 360M is the lower-memory fallback. VRAM figures are estimates, not guaranteed device requirements.</p></div><span className="badge">{models.filter(model => model.installed).length} registered</span></div>
                 {models.filter(model => model.installed).length === 0 ? <Empty text="No shared browser model has been registered yet. Load it above or load it from Entity Core; both systems use the same kernel."/> :
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
                     <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}{model.requiredFeatures?.length ? " · requires " + model.requiredFeatures.join(", ") : " · no shader-f16 requirement"}</small><small>{model.availabilityLabel ?? "Registered in this browser profile"}</small></div>

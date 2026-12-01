@@ -1,9 +1,14 @@
 import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal, EntityGoalAction } from "./autonomous-entity-core";
-import { subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
+import {
+  BROWSER_MODEL_CATALOG,
+  COMPATIBLE_SHARED_BROWSER_MODEL_ID,
+  DEFAULT_SHARED_BROWSER_MODEL_ID,
+  subscribeBrowserModelKernelStatus,
+} from "./browser-model-kernel-status.ts";
 
-export const DEFAULT_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
-export const COMPATIBLE_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f32_1-MLC";
-export const DEFAULT_BROWSER_MODEL_ESTIMATED_VRAM_MB = 376;
+export const DEFAULT_BROWSER_MODEL_ID = DEFAULT_SHARED_BROWSER_MODEL_ID;
+export const COMPATIBLE_BROWSER_MODEL_ID = COMPATIBLE_SHARED_BROWSER_MODEL_ID;
+export const DEFAULT_BROWSER_MODEL_ESTIMATED_VRAM_MB = 879;
 export const COMPATIBLE_BROWSER_MODEL_ESTIMATED_VRAM_MB = 580;
 
 export function selectBrowserModelId(shaderF16Available: boolean): string {
@@ -39,10 +44,9 @@ export interface BrowserModelProbe {
   contentRange?: string | null;
   contentLength?: string | null;
 }
-const MODEL_REPOSITORIES: Record<string, string> = {
-  [DEFAULT_BROWSER_MODEL_ID]: "SmolLM2-360M-Instruct-q4f16_1-MLC",
-  [COMPATIBLE_BROWSER_MODEL_ID]: "SmolLM2-360M-Instruct-q4f32_1-MLC",
-};
+const MODEL_REPOSITORIES: Record<string, string> = Object.fromEntries(
+  BROWSER_MODEL_CATALOG.map((model) => [model.modelId, model.modelId] as const),
+);
 function modelAssetUrl(modelId: string, filename: string): string {
   const repository = MODEL_REPOSITORIES[modelId];
   if (!repository) throw new Error("Unsupported browser model diagnostic target.");
@@ -121,8 +125,10 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
   const supported = secureContext && indexedDb && webgpu && typeof Worker !== "undefined";
   const recommendedModelId = selectBrowserModelId(shaderF16Available);
   const compatibilityNote = webgpu && !shaderF16Available
-    ? "This GPU does not expose shader-f16. DarkFinMo will use the compatible q4f32 model (about 580 MB estimated VRAM) instead of the q4f16 model (about 376 MB)."
-    : null;
+    ? "This GPU does not expose shader-f16. DarkFinMo recommends the compact SmolLM2 360M q4f32 model (~580 MB estimated VRAM). Llama 3.2 1B q4f32 (~1.1 GB estimated VRAM) remains selectable on devices with more headroom."
+    : webgpu
+      ? "DarkFinMo recommends Llama 3.2 1B q4f16 (~879 MB estimated VRAM). SmolLM2 360M is available as a compact fallback."
+      : null;
   if (!secureContext) reason = "Open DarkFinMo over HTTPS.";
   else if (!indexedDb) reason = "IndexedDB is unavailable in this browser.";
   else if (!webgpu && !reason) reason = "This browser or device has no compatible WebGPU adapter.";

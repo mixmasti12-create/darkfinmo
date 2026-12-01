@@ -100,7 +100,7 @@ test("one shared WebLLM worker serves both systems", async () => {
   assert.match(kernel, /messages,\s*stream: false,\s*temperature,\s*max_tokens: maxTokens/);
   assert.match(runtime, /system: "entity-core"/);
   assert.match(kernel, /Load the shared browser model in Model Centre first/);
-  assert.doesNotMatch(kernel, /response_format/);
+  assert.match(kernel, /response_format: \{ type: "json_object" \}/);
   assert.doesNotMatch(modelWorker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
   assert.doesNotMatch(diagnosticWorker, /from ["']@mlc-ai\/web-llm["']/);
   assert.match(diagnosticWorker, /Range: "bytes=0-0"/);
@@ -134,11 +134,38 @@ test("hypothesis inference is skipped when there is no eligible evidence", async
 });
 
 
-test("browser model selector uses q4f16 only when shader-f16 exists and falls back to q4f32 otherwise", () => {
+test("browser model selector recommends Llama 3.2 1B and uses compact SmolLM2 without shader-f16", () => {
   assert.equal(selectBrowserModelId(true), DEFAULT_BROWSER_MODEL_ID);
   assert.equal(selectBrowserModelId(false), COMPATIBLE_BROWSER_MODEL_ID);
-  assert.equal(DEFAULT_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f16_1-MLC");
+  assert.equal(DEFAULT_BROWSER_MODEL_ID, "Llama-3.2-1B-Instruct-q4f16_1-MLC");
   assert.equal(COMPATIBLE_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f32_1-MLC");
+});
+
+test("Entity Core and Mission Control share one approved four-model catalogue", async () => {
+  const [kernel, status, runtime, core, mission, entityConsole] = await Promise.all([
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-kernel-status.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+  ]);
+  for (const modelId of [
+    "Llama-3.2-1B-Instruct-q4f16_1-MLC",
+    "Llama-3.2-1B-Instruct-q4f32_1-MLC",
+    "SmolLM2-360M-Instruct-q4f16_1-MLC",
+    "SmolLM2-360M-Instruct-q4f32_1-MLC",
+  ]) {
+    assert.ok(status.includes(modelId), "Shared catalogue is missing " + modelId);
+    assert.ok(core.includes(modelId), "Agent OS cannot register " + modelId);
+  }
+  assert.match(kernel, /PREBUILT_MODEL_IDS/);
+  assert.match(kernel, /response_format: \{ type: "json_object" \}/);
+  assert.match(runtime, /BROWSER_MODEL_CATALOG\.map/);
+  assert.match(mission, /Download and load selected model/);
+  assert.match(mission, /Assign model to all five agents/);
+  assert.match(entityConsole, /const sharedStatus = getBrowserModelKernelStatus\(\)/);
+  assert.match(entityConsole, /sharedStatus\.loaded && sharedStatus\.modelId/);
 });
 
 
