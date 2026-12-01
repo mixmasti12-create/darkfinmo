@@ -25,7 +25,7 @@ test("Round Table performs exactly two browser-local specialist rounds, one Quan
   assert.match(core, /Only Risk Auditor may create Round Table veto flags/);
   assert.match(core, /approvalScope: finalStatus === "approved_for_staging" \? "staging_only"/);
   assert.doesNotMatch(runtime + core, /setInterval|setTimeout|new Worker|CreateWebWorkerMLCEngine|fetch\s*\(/);
-  assert.match(kernel, /response_format: \\{ type: "json_object" \\}/);
+  assert.match(kernel, /response_format: \{ type: "json_object" \}/);
 });
 
 test("Round Table cannot approve stale evidence, invalid calculations or a prior critical veto", async () => {
