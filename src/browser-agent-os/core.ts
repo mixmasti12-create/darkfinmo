@@ -1,5 +1,5 @@
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 3;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 4;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -113,6 +113,8 @@ const STORES = Object.freeze({
   toolInvocations: { keyPath: "invocationId", indexes: [["runId", "runId"], ["taskId", "taskId"], ["agentId", "agentId"], ["toolId", "toolId"], ["createdAt", "createdAt"]] },
   verifications: { keyPath: "verificationId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["reviewerAgentId", "reviewerAgentId"], ["createdAt", "createdAt"]] },
   riskVetoes: { keyPath: "vetoId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["critical", "critical"], ["status", "status"]] },
+  workerTicks: { keyPath: "tickId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
+  commissioningReports: { keyPath: "reportId", indexes: [["createdAt", "createdAt"]] },
 });
 
 const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "ux_audit", "analysis"]);
@@ -1289,6 +1291,198 @@ export class BrowserAgentOSCore {
     };
   }
 
+  async recordRoundTableDebate(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const missionId = cleanText(input.missionId, "missionId", 100);
+    const title = cleanText(input.proposalTitle, "proposal title", 180);
+    const originalContent = cleanText(input.proposalContent, "proposal content", 7000);
+    const revisedContent = cleanText(input.revisedContent, "revised proposal content", 7000);
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Round Table requires an existing finance mission.");
+    const proposalEvidenceIds = Array.isArray(input.evidenceFactIds)
+      ? [...new Set(input.evidenceFactIds.filter((item): item is string => typeof item === "string"))].slice(0, 20)
+      : [];
+    const proposalCalculationIds = Array.isArray(input.calculationIds)
+      ? [...new Set(input.calculationIds.filter((item): item is string => typeof item === "string"))].slice(0, 20)
+      : [];
+    if (!proposalEvidenceIds.length && !proposalCalculationIds.length) {
+      throw new Error("Round Table requires at least one linked source fact or deterministic calculation.");
+    }
+    const [facts, calculations, priorVetoes] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    const missionFacts = new Map(facts.filter((item) => item.missionId === missionId).map((item) => [String(item.factId), item]));
+    const missionCalculations = new Map(calculations.filter((item) => item.missionId === missionId).map((item) => [String(item.calcId), item]));
+    const evidenceExists = proposalEvidenceIds.every((id) => missionFacts.has(id));
+    const evidenceFresh = proposalEvidenceIds.every((id) => {
+      const item = missionFacts.get(id);
+      const expiry = item?.freshness && typeof item.freshness === "object"
+        ? Date.parse(String((item.freshness as Record<string, unknown>).expiresAt ?? ""))
+        : NaN;
+      return Boolean(item && Number.isFinite(expiry) && expiry >= Date.now());
+    });
+    const calculationExists = proposalCalculationIds.every((id) => missionCalculations.has(id));
+    let calculationHashesMatch = calculationExists;
+    let independentCalculationsPass = calculationExists;
+    const calculationChecks: Array<Record<string, unknown>> = [];
+    for (const id of proposalCalculationIds) {
+      const calc = missionCalculations.get(id);
+      if (!calc) {
+        calculationHashesMatch = false;
+        independentCalculationsPass = false;
+        calculationChecks.push({ calcId: id, passed: false, reason: "missing" });
+        continue;
+      }
+      const inputHash = await sha256Json(calc.inputs);
+      const resultHash = await sha256Json(calc.result);
+      const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+      const hashes = inputHash === calc.inputHash && resultHash === calc.resultHash;
+      const recomputed = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) => {
+        const actual = (calc.result as Record<string, unknown>)?.[key];
+        return typeof value === "number" ? nearNumber(actual, value) : JSON.stringify(actual) === JSON.stringify(value);
+      });
+      calculationHashesMatch = calculationHashesMatch && hashes;
+      independentCalculationsPass = independentCalculationsPass && recomputed;
+      calculationChecks.push({ calcId: id, hashesMatch: hashes, independentlyRecomputed: recomputed });
+    }
+    const validateReviews = (value: unknown, round: number): Array<Record<string, unknown>> => {
+      if (!Array.isArray(value) || value.length !== 4) throw new Error("Round " + round + " must contain exactly four specialist reviews.");
+      const expectedAgents = ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
+      const seen = new Set<string>();
+      return value.map((raw, index) => {
+        const review = jsonObject(raw, "Round " + round + " specialist review", 12_000);
+        const agentId = cleanText(review.agentId, "review agentId", 40);
+        if (!expectedAgents.includes(agentId) || seen.has(agentId)) throw new Error("Each Round Table specialist must review exactly once per round.");
+        seen.add(agentId);
+        const summary = cleanText(review.summary, "review summary", 900);
+        if (FORBIDDEN_TEXT.test(summary)) throw new Error("A Round Table review contains a prohibited action.");
+        const objectionsRaw = Array.isArray(review.objections) ? review.objections.slice(0, 8) : [];
+        const objections = objectionsRaw.map((item, objectionIndex) => {
+          const objection = jsonObject(item, "Round Table objection", 5_000);
+          const severity = String(objection.severity ?? "medium");
+          if (!["informational", "low", "medium", "high", "critical"].includes(severity)) throw new Error("Round Table objection severity is invalid.");
+          const statement = cleanText(objection.statement, "objection statement", 700);
+          if (FORBIDDEN_TEXT.test(statement)) throw new Error("An objection contains a prohibited action.");
+          const factIds = Array.isArray(objection.evidenceFactIds) ? [...new Set(objection.evidenceFactIds.filter((x): x is string => typeof x === "string"))].slice(0, 10) : [];
+          const calcIds = Array.isArray(objection.calculationIds) ? [...new Set(objection.calculationIds.filter((x): x is string => typeof x === "string"))].slice(0, 10) : [];
+          if (factIds.some((id) => !proposalEvidenceIds.includes(id)) || calcIds.some((id) => !proposalCalculationIds.includes(id))) {
+            throw new Error("A Round Table objection references an unselected or unknown record.");
+          }
+          const proposalQuote = typeof objection.proposalQuote === "string" ? objection.proposalQuote.slice(0, 500) : "";
+          if (agentId === "ux-intelligence") {
+            if (!proposalQuote || !originalContent.includes(proposalQuote) && !revisedContent.includes(proposalQuote)) {
+              throw new Error("UX objections must quote an exact excerpt from the proposal.");
+            }
+          } else if (!factIds.length && !calcIds.length) {
+            // Unsupported factual objections remain visible in the transcript but cannot block staging.
+          }
+          return {
+            objectionId: "r" + round + "-" + agentId + "-" + (objectionIndex + 1),
+            severity, statement, evidenceFactIds: factIds, calculationIds: calcIds,
+            proposalQuote, evidenceSupported: factIds.length > 0 || calcIds.length > 0 || agentId === "ux-intelligence",
+          };
+        });
+        const vetoRaw = Array.isArray(review.vetoFlags) ? review.vetoFlags.slice(0, 4) : [];
+        if (agentId !== "risk-auditor" && vetoRaw.length) {
+          throw new Error("Only Risk Auditor may create Round Table veto flags.");
+        }
+        const vetoFlags = vetoRaw.map((item) => {
+          const flag = jsonObject(item, "Risk Auditor veto flag", 3_000);
+          const severity = String(flag.severity ?? "");
+          if (severity !== "high" && severity !== "critical") throw new Error("Risk veto severity must be high or critical.");
+          const reason = cleanText(flag.reason, "Risk veto reason", 700);
+          if (FORBIDDEN_TEXT.test(reason)) throw new Error("A Risk Auditor veto contains a prohibited action.");
+          const factIds = Array.isArray(flag.evidenceFactIds) ? [...new Set(flag.evidenceFactIds.filter((x): x is string => typeof x === "string"))].slice(0, 10) : [];
+          const calcIds = Array.isArray(flag.calculationIds) ? [...new Set(flag.calculationIds.filter((x): x is string => typeof x === "string"))].slice(0, 10) : [];
+          const supported = factIds.some((id) => proposalEvidenceIds.includes(id)) || calcIds.some((id) => proposalCalculationIds.includes(id));
+          if (!supported) throw new Error("A Risk Auditor veto must cite a selected source fact or deterministic calculation.");
+          if (factIds.some((id) => !proposalEvidenceIds.includes(id)) || calcIds.some((id) => !proposalCalculationIds.includes(id))) {
+            throw new Error("A Risk Auditor veto references an unselected or unknown record.");
+          }
+          return { severity, reason, evidenceFactIds: factIds, calculationIds: calcIds, evidenceSupported: true };
+        });
+        return { agentId, summary, objections, vetoFlags };
+      });
+    };
+    const round1 = validateReviews(input.round1, 1);
+    const round2 = validateReviews(input.round2, 2);
+    const quantRevision = jsonObject(input.quantRevision, "Quant Strategist revision", 8_000);
+    const addressed = Array.isArray(quantRevision.addressedObjectionIds)
+      ? [...new Set(quantRevision.addressedObjectionIds.filter((x): x is string => typeof x === "string"))].slice(0, 40)
+      : [];
+    const unresolved = Array.isArray(quantRevision.unresolvedObjectionIds)
+      ? [...new Set(quantRevision.unresolvedObjectionIds.filter((x): x is string => typeof x === "string"))].slice(0, 40)
+      : [];
+    const r1Ids = round1.flatMap((item) => item.objections as Array<Record<string, unknown>>).map((item) => String(item.objectionId));
+    if (addressed.some((id) => !r1Ids.includes(id)) || unresolved.some((id) => !r1Ids.includes(id))) {
+      throw new Error("Quant revision references an objection outside Round 1.");
+    }
+    const highRound1 = round1.flatMap((item) => item.objections as Array<Record<string, unknown>>)
+      .filter((item) => (item.severity === "high" || item.severity === "critical") && item.evidenceSupported === true);
+    const highRound1Resolved = highRound1.every((item) => addressed.includes(String(item.objectionId)) && !unresolved.includes(String(item.objectionId)));
+    const round2High = round2.flatMap((item) => item.objections as Array<Record<string, unknown>>)
+      .some((item) => (item.severity === "high" || item.severity === "critical") && item.evidenceSupported === true);
+    const riskFlags = [...round1, ...round2].flatMap((item) => item.vetoFlags as Array<Record<string, unknown>>);
+    const criticalRisk = riskFlags.some((item) => item.severity === "critical");
+    const existingCriticalVeto = priorVetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open");
+    const decision = jsonObject(input.decision, "Commander decision", 5_000);
+    const decisionStatus = String(decision.status ?? "");
+    if (!["approved_for_staging", "rejected", "needs_human_review"].includes(decisionStatus)) {
+      throw new Error("Commander decision must be approved_for_staging, rejected or needs_human_review.");
+    }
+    const justification = cleanText(decision.justification, "Commander justification", 900);
+    const referenced = Array.isArray(decision.referencedObjectionIds) ? decision.referencedObjectionIds.filter((x): x is string => typeof x === "string") : [];
+    const allIds = [...r1Ids, ...round2.flatMap((item) => item.objections as Array<Record<string, unknown>>).map((item) => String(item.objectionId))];
+    if (referenced.some((id) => !allIds.includes(id))) throw new Error("Commander referenced an objection not present in the transcript.");
+    const checks = {
+      evidenceExists,
+      evidenceFresh,
+      calculationExists,
+      calculationHashesMatch,
+      independentCalculationsPass,
+      quantAddressesMaterialRound1Objections: highRound1Resolved,
+      round2HasNoUnresolvedHighSeverityObjections: !round2High,
+      noCriticalRiskAuditorVeto: !criticalRisk,
+      noExistingCriticalMissionVeto: !existingCriticalVeto,
+      twoRoundsComplete: round1.length === 4 && round2.length === 4,
+      sourceOrCalculationLinked: proposalEvidenceIds.length > 0 || proposalCalculationIds.length > 0,
+    };
+    const gatesPass = Object.values(checks).every(Boolean);
+    const finalStatus = decisionStatus === "rejected"
+      ? "rejected"
+      : decisionStatus === "approved_for_staging" && gatesPass
+        ? "approved_for_staging"
+        : "needs_human_review";
+    const createdAt = nowIso();
+    const debate = {
+      debateId: makeId("debate"), missionId, proposalTitle: title,
+      originalProposalContent: originalContent, revisedProposalContent: revisedContent,
+      evidenceFactIds: proposalEvidenceIds, calculationIds: proposalCalculationIds,
+      roundsUsed: 2, round1, quantRevision: {
+        summary: cleanText(quantRevision.summary, "Quant revision summary", 700),
+        addressedObjectionIds: addressed, unresolvedObjectionIds: unresolved,
+      }, round2,
+      decision: { status: finalStatus, requestedStatus: decisionStatus, justification, referencedObjectionIds: referenced, approvalScope: finalStatus === "approved_for_staging" ? "staging_only" : null },
+      checks, calculationChecks, status: finalStatus, createdAt,
+    };
+    const vetoes = riskFlags.filter((item) => item.severity === "critical").map((item) => ({
+      vetoId: makeId("veto"), missionId, taskId: null, issuedByAgentId: "risk-auditor",
+      reason: String(item.reason), critical: true, status: "open",
+      evidenceFactIds: item.evidenceFactIds, calculationIds: item.calculationIds,
+      debateId: debate.debateId, createdAt,
+    }));
+    const trace = makeTrace("round_table_completed", "Round Table completed two adversarial review rounds and a Commander staging decision: " + finalStatus, "commander", missionId, {
+      debateId: debate.debateId, roundsUsed: 2, finalStatus, checks,
+    });
+    await this.write(["debates", "riskVetoes", "trace"], (tx) => {
+      tx.objectStore("debates").add(debate);
+      for (const veto of vetoes) tx.objectStore("riskVetoes").add(veto);
+      tx.objectStore("trace").add(trace);
+    });
+    return debate;
+  }
+
   async request(path: string, method: "GET" | "POST" = "GET", body: Record<string, unknown> = {}): Promise<unknown> {
     await this.initialize();
     const url = new URL(path, "https://darkfinmo-browser-agent-os.invalid");
@@ -1335,15 +1529,17 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/calculations") return { calculations: await this.listStored("calculations", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/artifacts") return { artifacts: await this.listStored("artifacts", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
-    if (method === "GET" && route === "/round-table/status") return { status: "not_commissioned", enabled: false, maximumRounds: 2, reason: "Round Table model integration is scheduled for Phase 5." };
+    if (method === "GET" && route === "/round-table/status") return { status: "browser_local_ready", enabled: true, maximumRounds: 2, specialistReviewsPerRound: 4, quantRevisions: 1, commanderDecisions: 1, approvalScope: "staging_only" };
+    if (method === "POST" && route === "/round-table/debate") return this.recordRoundTableDebate(body);
     if (method === "GET" && route === "/models") return { models: await this.listModels() };
     if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Shared Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Live WebGPU status is read directly from the shared page kernel." };
     if (method === "GET" && route === "/models/assignments") return { assignments: await this.listAssignments() };
-    if (method === "GET" && route === "/models/benchmarks") return { benchmarks: [] };
+    if (method === "GET" && route === "/models/benchmarks") return { benchmarks: await this.listStored("benchmarks", { limit: limit(30) }) };
     if (method === "POST" && route === "/models/register") return this.registerModel(body);
     if (method === "POST" && route === "/models/assign") return this.assignModel(body);
     if (method === "GET" && route === "/models/invocations") return { invocations: await this.getAll("invocations") };
-    if (method === "GET" && route === "/worker/status") return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "not_commissioned", lastTickSummary: {}, updatedAt: null, executionMode: "browser-local", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only" };
+    if (method === "GET" && route === "/worker/status") return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "manual_only", lastTickSummary: {}, updatedAt: null, executionMode: "browser-foreground-manual", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only", history: await this.listStored("workerTicks", { limit: limit(15) }) };
+    if (method === "POST" && route === "/worker/manual-cycle-record") return this.recordManualCycle(body);
     if (method === "GET" && route === "/learning/status") return { due: false, intervalSeconds: 86400, lastReviewAt: null, nextReviewDueAt: new Date(Date.now() + 86400_000).toISOString(), latestReview: null, pendingRules: 0, approvedRules: 0 };
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
@@ -1373,9 +1569,9 @@ export class BrowserAgentOSCore {
       if (body.enabled === true) throw new Error("Automatic Agent OS execution is not available until browser model and safety commissioning are complete.");
       return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "not_commissioned", lastTickSummary: {}, updatedAt: nowIso(), executionMode: "browser-local", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only" };
     }
-    if (method === "POST" && route === "/learning/run") throw new Error("Learning & Doctrine is scheduled for Phase 7.");
-    if (method === "POST" && route.startsWith("/learning/rules/")) throw new Error("Doctrine activation is scheduled for Phase 7.");
-    if (method === "POST" && route === "/round-table/debate") throw new Error("Round Table reasoning is scheduled for Phase 5.");
+    if (method === "POST" && route === "/learning/run") return this.recordLearningReview(body);
+    const doctrineMatch = route.match(/^\\/learning\\/rules\\/([^/]+)\\/(approve|reject)$/);
+    if (method === "POST" && doctrineMatch) return this.decideDoctrine(decodeURIComponent(doctrineMatch[1]), doctrineMatch[2] as "approve" | "reject", body);
     if (method === "POST" && route.startsWith("/models/")) throw new Error("This Browser Model Centre operation has not been commissioned.");
     throw new Error("Browser Agent OS route is not available: " + method + " " + route);
   }
