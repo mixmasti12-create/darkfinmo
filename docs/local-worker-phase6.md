@@ -1,5 +1,7 @@
 # DarkFinMo Agent OS — Phase 6 (Foreground Manual Dispatch)
 
+Status: implemented, tested and deployed to the isolated preview. The dispatch is a foreground user action only; automatic execution remains disabled.
+
 Status: implemented as a browser-local, explicitly user-triggered dispatch cycle. No background scheduler is enabled.
 
 ## Purpose
