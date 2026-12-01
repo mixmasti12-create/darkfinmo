@@ -316,3 +316,20 @@
   text-decoration: none;
 }
 .si-search-fallback-links a:hover { border-color: var(--blue); }
+
+/* Keep evidence/status badges from widening financial research cards on narrow screens. */
+@media(max-width:520px){
+  .mh-shell .cardhead{
+    flex-wrap:wrap;
+    align-items:flex-start;
+  }
+  .mh-shell .cardhead>:first-child{
+    min-width:0;
+    flex:1 1 190px;
+  }
+  .mh-shell .cardhead>.badge{
+    max-width:100%;
+    white-space:normal;
+    overflow-wrap:anywhere;
+  }
+}
