@@ -32,6 +32,51 @@ function fakeResponse({ status = 200, body = "", contentType = "text/html; chars
   };
 }
 
+test("Commander can inspect a mission, create another finance mission and assign its four specialists", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const context = { agentId: "commander", missionId: mission.missionId, missionObjective: mission.objective };
+  const inspection = await tools["commander.mission.inspect"]({}, context);
+  assert.equal(inspection.result.missionId, mission.missionId);
+  assert.equal(inspection.result.status, "queued");
+  const assigned = await tools["commander.assign.specialist"]({
+    agentId: "quant-strategist", taskType: "finance_calculation",
+    objective: "Calculate a hypothetical annual loan repayment scenario.",
+    taskInput: { principal: 100000, annualRatePercent: 8, months: 12 },
+  }, context);
+  assert.equal(assigned.result.agentId, "quant-strategist");
+  assert.equal(assigned.result.status, "queued");
+  const created = await tools["commander.mission.create"]({ objective: "Evaluate a new finance calculator using deterministic assumptions." }, context);
+  assert.equal(created.result.scope, "finance_only");
+  assert.equal(core.getMission(created.result.missionId).objective, "Evaluate a new finance calculator using deterministic assumptions.");
+  await assert.rejects(
+    tools["commander.assign.specialist"]({ agentId: "commander", objective: "Self-assign an invalid specialist target." }, context),
+    error => error.code === "specialist_target_invalid",
+  );
+});
+
+test("UX Intelligence reports telemetry and feedback as not configured rather than inventing metrics", async (t) => {
+  const { core, mission } = fixture(t);
+  const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const context = { agentId: "ux-intelligence", missionId: mission.missionId, missionObjective: mission.objective };
+  const telemetry = await tools["ux.telemetry.read"]({ route: "/loan-emi" }, context);
+  assert.equal(telemetry.result.available, false);
+  assert.equal(telemetry.result.status, "not_configured");
+  assert.match(telemetry.summary, /No LCP, INP, latency or error-rate value was invented/);
+  const feedback = await tools["ux.feedback.aggregate"]({ route: "/sip-planner" }, context);
+  assert.equal(feedback.result.available, false);
+  assert.equal(feedback.result.status, "not_configured");
+  const supplied = createTrustedToolExecutors({
+    core, webSearch: { search: async () => ({ results: [] }) },
+    readTelemetry: async ({ route }) => ({ route, lcpMs: 1100, inpMs: 80, errorRate: 0.01, measuredAtUtc: "2026-11-30T12:00:00.000Z" }),
+    aggregateFeedback: async ({ route }) => ({ route, clusterCount: 1, issueCount: 3, sampleSize: 12, privacy: "aggregated" }),
+  });
+  const measured = await supplied["ux.telemetry.read"]({ route: "/loan-emi" }, context);
+  assert.equal(measured.result.lcpMs, 1100);
+  const clustered = await supplied["ux.feedback.aggregate"]({ route: "/sip-planner" }, context);
+  assert.equal(clustered.result.issueCount, 3);
+});
+
 test("public finance search records each returned lead as unverified, timestamped evidence", async (t) => {
   const { core, mission, context } = fixture(t);
   let searchArgs;
