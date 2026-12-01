@@ -29,6 +29,7 @@ const researchDesk = await readFile(new URL("../src/research-desk.tsx", import.m
 
 test("private account export covers all account-owned public tables without exporting owner IDs or Auth secrets", async () => {
   const tables = [
+    "agent_os_cloud_snapshots",
     "forecast_outcomes",
     "forecast_snapshots",
     "paper_accounts",
