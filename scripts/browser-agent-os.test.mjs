@@ -77,7 +77,7 @@ test("Mission Control is independent from Entity Core and no longer asks for a c
 test("Agent execution, Round Table and automatic worker remain explicitly disabled until later commissioning phases", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /browser_model_not_commissioned/);
+  assert.match(core, /agent_runtime_not_commissioned/);
   assert.match(core, /Automatic Agent OS execution is not available/);
   assert.match(core, /Round Table reasoning is scheduled for Phase 4/);
   assert.match(core, /Browser Model Centre is scheduled for Phase 2/);
@@ -88,5 +88,8 @@ test("Agent execution, Round Table and automatic worker remain explicitly disabl
   assert.match(mission, /Entity Core calls/);
   assert.match(mission, /Agent OS calls/);
   assert.match(mission, /assignments/);
+  assert.match(mission, /Test Agent OS inference/);
+  assert.match(mission, /Assign model to all five agents/);
+  assert.match(mission, /system: "agent-os"/);
   assert.doesNotMatch(mission, /Enable automatic execution|Run one tick now/);
 });
