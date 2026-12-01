@@ -9,6 +9,10 @@
 .mc-status i{width:7px;height:7px;border-radius:50%;background:var(--muted)}
 .mc-status.is-good i{background:var(--mint)}
 .mc-connection{display:grid;gap:12px}
+.mc-progress{height:7px;width:100%;overflow:hidden;border-radius:999px;background:var(--panel2);border:1px solid var(--line)}
+.mc-progress>div{height:100%;border-radius:inherit;background:var(--mint);transition:width .2s ease}
+.mc-model-test-result{margin:0;padding:10px 12px;max-width:100%;overflow:auto;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+
 .mc-connection-form{display:grid;grid-template-columns:minmax(180px,.9fr) minmax(240px,1.3fr) auto;align-items:end;gap:10px}
 .mc-connection-form label,.mc-form label,.mc-field{display:grid;gap:6px;color:var(--muted);font-size:11px;font-weight:700}
 .mc-connection-form input,.mc-form input,.mc-form textarea,.mc-form select,.mc-field select,.mc-assignment-row select{width:100%;min-width:0;padding:10px 11px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);font:inherit;font-size:12px}
