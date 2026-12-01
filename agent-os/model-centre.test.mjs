@@ -183,3 +183,78 @@ test("benchmark refuses models not installed in the inspected local inventory", 
   const centre = createModelCentre({ core, fetcher: fake.fetcher });
   await assert.rejects(centre.runBenchmark({ modelName: "qwen2.5:0.5b" }), error => error.code === "model_not_installed");
 });
+
+
+test("llama.cpp on-device runtime inspects a GGUF model and records schema-constrained local inference", async (t) => {
+  const { core } = fixture(t);
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+    if (url === "http://127.0.0.1:8080/health") return response({ status: "ok" });
+    if (url === "http://127.0.0.1:8080/v1/models") return response({
+      object: "list",
+      data: [{ id: "qwen3.5-phone", object: "model", owned_by: "llamacpp" }],
+    });
+    if (url === "http://127.0.0.1:8080/v1/chat/completions") return response({
+      choices: [{ message: { role: "assistant", content: JSON.stringify({ decision: "request_evidence", explanation: "No official source was supplied." }) } }],
+      usage: { prompt_tokens: 31, completion_tokens: 18 },
+      timings: { prompt_ms: 18, predicted_ms: 95, prompt_n: 31, predicted_n: 18 },
+    });
+    throw new Error("Unexpected llama.cpp endpoint: " + url);
+  };
+  const centre = createModelCentre({ core, provider: "llama.cpp", fetcher });
+  const inspected = await centre.inspect();
+  assert.equal(inspected.connected, true);
+  assert.equal(inspected.provider, "llama.cpp");
+  assert.equal(inspected.runtimeName, "llama.cpp");
+  assert.equal(inspected.modelCount, 1);
+  assert.equal(inspected.models[0].modelName, "qwen3.5-phone");
+  assert.equal(inspected.models[0].family, "GGUF");
+
+  const assignment = centre.assignModel({ agentId: "data-scout", modelName: "qwen3.5-phone" });
+  assert.equal(assignment.modelAvailable, true);
+  const result = await centre.generate({
+    agentId: "data-scout",
+    messages: [
+      { role: "system", content: "You are Data Scout. Be strict about evidence." },
+      { role: "user", content: "Request official source evidence for the claimed policy change." },
+    ],
+    format: {
+      type: "object",
+      properties: { decision: { type: "string" }, explanation: { type: "string" } },
+      required: ["decision", "explanation"],
+      additionalProperties: false,
+    },
+  });
+  assert.equal(result.provider, "local_llama_cpp");
+  assert.equal(result.modelName, "qwen3.5-phone");
+  assert.equal(result.output.decision, "request_evidence");
+  assert.equal(result.usage.promptTokens, 31);
+  assert.equal(result.usage.generatedTokens, 18);
+  assert.equal(result.usage.totalDurationMs, 113);
+  assert.equal(result.cloudFallbackUsed, false);
+  assert.match(result.outputHash, /^sha256:[a-f0-9]{64}$/);
+  const chat = calls.find(call => call.url.endsWith("/v1/chat/completions"));
+  assert.equal(chat.body.stream, false);
+  assert.equal(chat.body.response_format.type, "json_schema");
+  assert.equal(chat.body.response_format.json_schema.schema.type, "object");
+  assert.match(chat.body.messages[0].content, /JSON Schema/);
+  assert.equal(centre.listInvocations({ agentId: "data-scout" })[0].status, "succeeded");
+});
+
+test("llama.cpp provider refuses remote runtimes and does not fall back to cloud", async (t) => {
+  const { core } = fixture(t);
+  assert.throws(
+    () => createModelCentre({ core, provider: "llama.cpp", origin: "https://example.com" }),
+    error => error.code === "remote_model_host_blocked",
+  );
+  const centre = createModelCentre({
+    core,
+    provider: "llama.cpp",
+    fetcher: async () => { throw new Error("phone runtime unavailable"); },
+  });
+  const status = await centre.inspect();
+  assert.equal(status.connected, false);
+  assert.equal(status.cloudFallbackEnabled, false);
+  assert.equal(status.downloadsEnabled, false);
+});
