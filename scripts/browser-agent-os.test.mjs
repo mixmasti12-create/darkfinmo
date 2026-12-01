@@ -71,8 +71,9 @@ test("Mission Control is independent from Entity Core and no longer asks for a c
   assert.doesNotMatch(mission, /autonomous-entity-core|autonomous-entity-store|proposeGoalsWithBrowserModel|proposeHypothesesWithBrowserModel/);
   assert.match(mission, /inspectBrowserRuntime/);
   assert.match(mission, /getBrowserModelKernel/);
+  const core = await read("src/browser-agent-os/core.ts");
   assert.match(entityStore, /darkfinmo-entity-memory/);
-  assert.match(mission, /darkfinmo-agent-os-browser/);
+  assert.match(core, /darkfinmo-agent-os-browser/);
   assert.notEqual("darkfinmo-entity-memory", "darkfinmo-agent-os-browser");
 });
 
@@ -98,7 +99,8 @@ test("Agent execution, Round Table and automatic worker remain explicitly disabl
   assert.match(core, /agent_runtime_not_commissioned/);
   assert.match(core, /Automatic Agent OS execution is not available/);
   assert.match(core, /Round Table reasoning is scheduled for Phase 4/);
-  assert.match(core, /Browser Model Centre is scheduled for Phase 2/);
+  assert.match(core, /specialist task execution and governed tool adapters are scheduled for Phase 4/);
+  assert.doesNotMatch(core, /Browser Model Centre is scheduled for Phase 2/);
   assert.match(mission, /Agent inference unlocks in Phase 4/);
   assert.match(mission, /Round Table reasoning unlocks in Phase 4/);
   assert.match(mission, /Shared Browser Model Centre/);
