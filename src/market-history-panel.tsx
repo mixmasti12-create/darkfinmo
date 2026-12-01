@@ -339,7 +339,7 @@ export function MarketHistoryPanel() {
       }
       setReport(payload);
       document.dispatchEvent(new CustomEvent("darkfinmo:research-report-ready", { detail: { report: payload } }));
-      setStatus("Research run completed. Review the source status and limitations alongside the results. Eligible official-source leads are also queued for the autonomous agent team.");
+      setStatus("Research run completed. Review source coverage and limitations alongside the results. The Agent OS will check whether any returned sources qualify for follow-up.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Financial research failed.");
       setStatus("No research report was returned. Your search has not generated a forecast.");
