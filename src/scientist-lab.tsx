@@ -220,7 +220,7 @@ export function ScientistLab() {
       <AutonomousEntityConsole />
 
       <div className="scientist-privacy" role="note">
-        <strong>Important:</strong> The Scientist Council below remains deterministic and evidence-linked; it is not a group of independent generative models. The Independent Entity Core above is experimental: it can generate and pursue bounded research objectives, using a private local Ollama model only when one is installed and configured. Its memory is browser-local, and its current actions are read-only. Neither component proves consciousness or scientific discovery.
+        <strong>Important:</strong> The Scientist Council below remains deterministic and evidence-linked; it is not a group of independent generative models. The Independent Entity Core above is experimental: it can generate and pursue bounded research objectives using the shared browser WebLLM model after the user loads it. Entity Core and Agent OS keep separate prompts and memory namespaces while sharing one local inference kernel. Its current tools are read-only. Neither component proves consciousness or scientific discovery.
       </div>
 
       <section className="card scientist-runtime" aria-labelledby="scientist-runtime-title">

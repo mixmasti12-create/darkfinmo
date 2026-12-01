@@ -141,6 +141,8 @@
   .mc-model-runtime{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:760px){
+  .mission-control .cardhead{flex-wrap:wrap}
+  .mission-control .cardhead>.badge,.mission-control .cardhead>.mc-pill{flex:0 0 auto}
   .mc-connection-form,.mc-grid.two,.mc-grid.agents{grid-template-columns:minmax(0,1fr)}
   .mc-connection-form .btn{width:100%}
   .mc-model-row{grid-template-columns:minmax(0,1fr) auto}

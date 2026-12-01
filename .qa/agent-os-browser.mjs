@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import AxeBuilder from "@axe-core/playwright";
+
+const baseUrl = (process.env.DARKFINMO_AGENT_OS_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({
+  viewport: { width: 1280, height: 960 },
+  isMobile: false,
+  hasTouch: true,
+  deviceScaleFactor: 1,
+});
+const page = await context.newPage();
+page.setDefaultTimeout(20_000);
+const pageErrors = [];
+page.on("pageerror", error => pageErrors.push(error.message));
+
+async function assertNoHorizontalOverflow(width) {
+  await page.setViewportSize({ width, height: 844 });
+  await page.waitForTimeout(300);
+  const metrics = await page.evaluate(() => {
+    const viewport = document.documentElement.clientWidth;
+    const offenders = [...document.querySelectorAll("body *")]
+      .map(node => {
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return {
+          tag: node.tagName,
+          id: node.id,
+          className: typeof node.className === "string" ? node.className.slice(0, 100) : "",
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+          scrollWidth: node.scrollWidth,
+          clientWidth: node.clientWidth,
+          overflowX: style.overflowX,
+          text: (node.textContent || "").trim().slice(0, 80),
+        };
+      })
+      .filter(item => item.width > 0 && item.right > viewport + 2)
+      .sort((a, b) => b.right - a.right)
+      .slice(0, 12);
+    return {
+      viewport,
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+      offenders,
+      internalOverflow: [...document.querySelectorAll("body *")]
+        .map(node => ({
+          tag: node.tagName,
+          id: node.id,
+          className: typeof node.className === "string" ? node.className.slice(0, 100) : "",
+          clientWidth: node.clientWidth,
+          scrollWidth: node.scrollWidth,
+        }))
+        .filter(item => item.clientWidth > 0 && item.scrollWidth > item.clientWidth + 2)
+        .slice(0, 12),
+    };
+  });
+  assert.ok(
+    metrics.document - metrics.viewport <= 2,
+    "Unexpected horizontal overflow at " + width + "px: " + JSON.stringify(metrics),
+  );
+}
+
+async function checkSeriousAccessibility(label) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+    .analyze();
+  const serious = results.violations.filter(item => item.impact === "critical" || item.impact === "serious");
+  assert.equal(
+    serious.length,
+    0,
+    label + " has serious accessibility violations: " +
+      JSON.stringify(serious.map(item => ({ id: item.id, impact: item.impact, nodes: item.nodes.length }))),
+  );
+}
+
+try {
+  const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  assert.equal(response?.status(), 200, "Built application must return HTTP 200.");
+  await page.locator("#page-overview").waitFor({ state: "visible" });
+
+  // Mission Control: connect only to the same-origin IndexedDB/Worker runtime.
+  await page.locator('#sidebar .nav button[data-page="mission-control"]').click();
+  await page.locator("#missionControlMount .mission-control").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Mission Control", exact: true }).waitFor({ state: "visible" });
+  await page.locator(".mc-status.is-good").waitFor({ state: "visible" });
+  assert.equal(
+    await page.locator('#sidebar .nav button[data-page="mission-control"]').getAttribute("aria-current"),
+    "page",
+    "Mission Control must be the active navigation page.",
+  );
+
+  await page.getByText("Disabled by default", { exact: true }).waitFor({ state: "visible" });
+
+  const tabs = ["Mission Control", "Agents", "Agent Workspaces", "Agent Communication", "Model Centre", "Round Table", "Learning & Doctrine", "Execution Ledger", "Commissioning Evidence"];
+  for (const tab of tabs) {
+    assert.equal(await page.getByRole("tab", { name: tab, exact: true }).count(), 1, "Mission Control tab exists: " + tab);
+  }
+
+  await page.getByRole("tab", { name: "Agents", exact: true }).click();
+  const agentNames = await page.locator(".mc-agent-card h2").allTextContents();
+  assert.deepEqual(
+    agentNames.map(name => name.trim()).sort(),
+    ["Commander", "Data Scout", "Quant Strategist", "Risk Auditor", "UX Intelligence"].sort(),
+    "All five registered agent identities must render.",
+  );
+
+  await page.getByRole("tab", { name: "Model Centre", exact: true }).click();
+  await page.getByRole("heading", { name: "Shared Browser Model Centre", exact: true }).waitFor({ state: "visible" });
+  assert.ok(
+    (await page.locator(".mc-panel").innerText()).includes("One WebLLM worker and one cached model are shared by Entity Core and the five-agent OS"),
+    "Model Centre must disclose a single shared kernel.",
+  );
+  assert.equal(await page.getByRole("button", { name: "Load shared starter model", exact: true }).count(), 1,
+    "Model loading remains an explicit user action.");
+
+  await page.getByRole("tab", { name: "Round Table", exact: true }).click();
+  await page.getByRole("heading", { name: "Round Table Debate Engine", exact: true }).waitFor({ state: "visible" });
+  assert.ok((await page.locator(".mc-panel").innerText()).toLowerCase().includes("staging only"),
+    "Round Table decisions remain staging-only.");
+  assert.equal(await page.getByRole("button", { name: "Start two-round debate", exact: true }).count(), 1,
+    "Round Table requires a visible explicit action.");
+
+  // Check mobile layout without running a mission, loading a model or dispatching a task.
+  await assertNoHorizontalOverflow(390);
+  await assertNoHorizontalOverflow(320);
+  await checkSeriousAccessibility("Mission Control");
+
+  // Entity Core: confirm browser-local, read-only, user-controlled state without starting it.
+  await page.setViewportSize({ width: 1280, height: 960 });
+  await page.waitForTimeout(300); // Let the mobile drawer's 200ms transform transition return to its desktop layout.
+  await page.locator('#sidebar .nav button[data-page="scientist-lab"]').evaluate((button) => {
+    button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
+  });
+  await page.locator("#scientistLabMount .entity-console").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Independent Entity Core", exact: true }).waitFor({ state: "visible" });
+  assert.equal(
+    await page.locator('#sidebar .nav button[data-page="scientist-lab"]').getAttribute("aria-current"),
+    "page",
+    "Entity Core must be the active navigation page.",
+  );
+  assert.equal(await page.getByRole("button", { name: "Start independent operation", exact: true }).count(), 1,
+    "Entity Core remains paused until a user explicitly starts it.");
+  assert.equal(await page.getByRole("button", { name: "Download and load starter model", exact: true }).count(), 1,
+    "The local model is not downloaded automatically.");
+  const entityText = await page.locator("#scientistLabMount").innerText();
+  assert.match(entityText, /read-only tools/i, "Entity Core discloses its read-only tool boundary.");
+  assert.match(entityText, /only while this DarkFinMo page is open and visible/i, "Entity Core discloses its foreground lifecycle.");
+  assert.doesNotMatch(entityText, /private local Ollama model/i, "Stale Ollama architecture copy must be absent.");
+
+  await assertNoHorizontalOverflow(390);
+  await assertNoHorizontalOverflow(320);
+  await checkSeriousAccessibility("Entity Core");
+
+  assert.deepEqual(pageErrors, [], "Mission Control and Entity Core must not produce uncaught browser errors.");
+  console.log("PASS: Mission Control runtime, five agent identities, shared Model Centre, staging-only Round Table, paused Entity Core, read-only disclosure, 390px/320px layout, and serious accessibility checks.");
+} finally {
+  await context.close();
+  await browser.close();
+}

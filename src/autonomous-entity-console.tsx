@@ -487,7 +487,7 @@ export function AutonomousEntityConsole() {
     <div className="entity-actions">
       {state.status === "running" ? <button type="button" className="btn" onClick={() => void pause()}>Pause autonomy</button>
         : <button type="button" className="btn primary" onClick={() => void start()}>Start independent operation</button>}
-      <span className="entity-muted">One cycle approximately every three minutes while the page is visible.</span>
+      <span className="entity-muted">One cycle approximately every five minutes while the page is visible.</span>
     </div>
     {cycleBusy ? <p className="entity-status" role="status">Autonomous cycle in progress…</p> : null}
     {statusMessage ? <p className="entity-status" role="status" aria-live="polite">{statusMessage}</p> : null}

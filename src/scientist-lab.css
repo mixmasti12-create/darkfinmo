@@ -241,6 +241,8 @@
 }
 
 @media (max-width: 760px) {
+  .scientist-shell .cardhead { flex-wrap: wrap; }
+  .scientist-shell .cardhead > .badge { flex: 0 0 auto; }
   .scientist-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
