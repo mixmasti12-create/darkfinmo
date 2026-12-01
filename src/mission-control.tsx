@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
+import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernel, type BrowserModelKernelStatus } from "./browser-model-kernel";
+import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
@@ -239,7 +241,9 @@ function statusClass(value?: string | null): string {
 
 export function MissionControl() {
   const browserClient = useMemo(() => getBrowserAgentOSClient(), []);
+  const modelKernel = useMemo(() => getBrowserModelKernel(), []);
   const bootstrapped = useRef(false);
+  const registeredModelRef = useRef<string | null>(null);
   const [tab, setTab] = useState<TabId>("control");
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -250,6 +254,9 @@ export function MissionControl() {
   const [missions, setMissions] = useState<Mission[]>([]);
   const [models, setModels] = useState<LocalModel[]>([]);
   const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => modelKernel.getStatus());
+  const [browserModelSupported, setBrowserModelSupported] = useState<boolean | null>(null);
+  const [modelLoadBusy, setModelLoadBusy] = useState(false);
   const [assignments, setAssignments] = useState<ModelAssignment[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [trace, setTrace] = useState<TraceEvent[]>([]);
@@ -344,7 +351,12 @@ export function MissionControl() {
       setSnapshot(snapshotData);
       setMissions(nextMissions);
       setModels(asArray<LocalModel>(modelData.models));
-      setModelStatus(modelState);
+      const shared = modelKernel.getStatus();
+      setModelStatus({
+        connected: shared.loaded, provider: "browser-local", runtimeName: "WebLLM (shared browser)",
+        origin: "in-browser", ollamaVersion: null, checkedAt: shared.lastInferenceAt,
+        hostProfile: {}, error: shared.lastError,
+      });
       setAssignments(asArray<ModelAssignment>(assignmentData.assignments));
       setRuns(asArray<AgentRun>(runData.runs));
       setTrace(asArray<TraceEvent>(traceData.trace));
@@ -390,6 +402,55 @@ export function MissionControl() {
     bootstrapped.current = true;
     void connect();
   }, [connect]);
+
+  const loadSharedBrowserModel = useCallback(async () => {
+    if (modelLoadBusy || sharedModelStatus.loading) return;
+    setModelLoadBusy(true);
+    setError("");
+    try {
+      const capability = await inspectBrowserRuntime();
+      setBrowserModelSupported(capability.supported);
+      if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run the starter model.");
+      await requestBrowserStoragePersistence();
+      await modelKernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
+      await api("/models/register", "POST", { modelName: DEFAULT_SHARED_BROWSER_MODEL_ID });
+      await refresh();
+      setNotice("The shared browser model is loaded. Entity Core and Mission Control now use the same local inference engine with separate identities.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally { setModelLoadBusy(false); }
+  }, [api, modelKernel, modelLoadBusy, refresh, sharedModelStatus.loading]);
+
+  const unloadSharedBrowserModel = useCallback(async () => {
+    if (modelLoadBusy) return;
+    setModelLoadBusy(true);
+    setError("");
+    try {
+      await modelKernel.unload();
+      setNotice("The shared browser model has been unloaded. Cached model files remain in browser storage.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setModelLoadBusy(false); }
+  }, [modelKernel, modelLoadBusy]);
+
+  useEffect(() => {
+    let active = true;
+    void inspectBrowserRuntime().then((status) => {
+      if (active) setBrowserModelSupported(status.supported);
+    }).catch(() => { if (active) setBrowserModelSupported(false); });
+    const unsubscribe = modelKernel.subscribe((status) => {
+      setSharedModelStatus(status);
+      setModelStatus({
+        connected: status.loaded, provider: "browser-local", runtimeName: "WebLLM (shared browser)",
+        origin: "in-browser", ollamaVersion: null, checkedAt: status.lastInferenceAt,
+        hostProfile: {}, error: status.lastError,
+      });
+      if (status.loaded && status.modelId && registeredModelRef.current !== status.modelId) {
+        registeredModelRef.current = status.modelId;
+        void api("/models/register", "POST", { modelName: status.modelId }).then(() => refresh()).catch((caught) => setError(errorMessage(caught)));
+      }
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [api, modelKernel, refresh]);
 
   const runLearningReview = useCallback(async () => {
     setLearningBusy(true); setError("");
@@ -694,19 +755,29 @@ export function MissionControl() {
           {tab === "models" && (
             <div className="mc-panel">
               <section className="card">
-                <div className="cardhead"><div><h2>Browser Model Centre</h2><p className="tiny muted">One local WebLLM engine shared by agent identities in a later phase. No Ollama, llama.cpp, local server or external AI API.</p></div><span className="mc-pill is-neutral">Phase 2 · not commissioned</span></div>
-                <div className="mc-model-runtime">
-                  <div><span>Execution</span><strong>In-browser Web Worker</strong></div>
-                  <div><span>Model engine</span><strong>Shared local WebLLM · Phase 2</strong></div>
-                  <div><span>CPU / architecture</span><strong>{modelStatus?.hostProfile?.cpuLogicalCores ?? "—"} cores · {modelStatus?.hostProfile?.architecture ?? "Unknown"}</strong></div>
-                  <div><span>Physical memory</span><strong>{formatBytes(modelStatus?.hostProfile?.totalMemoryBytes)}</strong></div>
+                <div className="cardhead">
+                  <div><h2>Shared Browser Model Centre</h2><p className="tiny muted">One WebLLM worker and one cached model are shared by Entity Core and the five-agent OS. Prompts, memories and execution records remain separate.</p></div>
+                  <span className={"mc-pill " + (sharedModelStatus.loaded ? "is-good" : sharedModelStatus.loading ? "is-warn" : "is-neutral")}>{sharedModelStatus.loaded ? "Model loaded" : sharedModelStatus.loading ? "Loading model" : "Model not loaded"}</span>
                 </div>
-                {modelStatus?.error && <p className="mc-error">{modelStatus.error}</p>}
-                <div className="mc-actions"><button className="btn" type="button" disabled>Browser model gateway is part of Phase 2</button><span className="tiny muted">The Entity Core model is separate and is not assigned to the five agents in this phase.</span></div>
+                <div className="mc-model-runtime">
+                  <div><span>Model</span><strong>{sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID}</strong></div>
+                  <div><span>GPU inference requests</span><strong>{sharedModelStatus.requestCount}</strong></div>
+                  <div><span>Entity Core calls</span><strong>{sharedModelStatus.entityCoreCalls}</strong></div>
+                  <div><span>Agent OS calls</span><strong>{sharedModelStatus.agentOsCalls}</strong></div>
+                </div>
+                <p className="tiny muted">{sharedModelStatus.message}</p>
+                {sharedModelStatus.progress !== null && sharedModelStatus.loading && <div className="mc-progress"><div style={{ width: Math.round(sharedModelStatus.progress * 100) + "%" }}/></div>}
+                {sharedModelStatus.lastError && <p className="mc-error">{sharedModelStatus.lastError}</p>}
+                {browserModelSupported === false && <p className="mc-error">This browser did not pass the WebGPU preflight. The model will not load on this device.</p>}
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : "Load shared starter model"}</button>
+                  <button className="btn" type="button" disabled={modelLoadBusy || !sharedModelStatus.loaded} onClick={() => void unloadSharedBrowserModel()}>Unload shared model</button>
+                  <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · model cached in this browser profile" : "WebGPU is not supported by this browser/device"}</span>
+                </div>
               </section>
               <section className="card">
-                <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Agent model inventory will be exposed after the browser Model Centre is connected to the shared local model kernel.</p></div><span className="badge">Not commissioned</span></div>
-                {models.filter(model => model.installed).length === 0 ? <Empty text="No Agent OS models are assigned yet. The Entity Core model remains separate; the shared browser Model Centre is Phase 2."/> :
+                <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Registered models are stored in the Agent OS IndexedDB database. Assign the shared model independently to each role.</p></div><span className="badge">{models.filter(model => model.installed).length} registered</span></div>
+                {models.filter(model => model.installed).length === 0 ? <Empty text="No shared browser model has been registered yet. Load it above or load it from Entity Core; both systems use the same kernel."/> :
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
                     <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}</small></div>
                     <span>{formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
