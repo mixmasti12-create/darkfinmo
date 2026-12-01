@@ -104,7 +104,7 @@ test("commissioning target accepts only plain-HTTP loopback URLs", () => {
 test("full commissioning evidence is classified workflow_observed and sensitive values are redacted", () => {
   const report = buildCommissioningReport(validFixture());
   assert.equal(report.classification, "workflow_observed");
-  assert.equal(report.ollama.assignments.length, 5);
+  assert.equal(report.modelRuntime.assignments.length, 5);
   assert.equal(report.mission.tasks.length, 4);
   assert.equal(report.mission.roundTable[0].roundsUsed, 2);
   assert.ok(report.checks.every(check => check.passed));
