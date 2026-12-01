@@ -258,3 +258,55 @@ test("local companion runs one independent queued agent through its assigned mod
   assert.equal(runtimeStatus.cloudFallbackEnabled, false);
   assert.ok(runtimeStatus.agents.find(item => item.agentId === "data-scout").enabledTools.includes("finance.public_search"));
 });
+
+
+test("authenticated companion exposes two-round Round Table status, debate and transcript history", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-round-table-api-"));
+  let received = null;
+  const roundTableEngine = {
+    maxRounds: 2,
+    participants: ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"],
+    async run(input) {
+      received = input;
+      return {
+        debateId: "debate_test",
+        missionId: input.missionId,
+        status: "needs_human_review",
+        roundsUsed: 2,
+        finalDecision: { status: "needs_human_review", approvalScope: "none" },
+      };
+    },
+    list(missionId) { return [{ debateId: "debate_test", missionId, status: "needs_human_review" }]; },
+  };
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-round-table-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    roundTableEngine,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const status = await fetch(base + "/round-table/status", { headers });
+  assert.equal(status.status, 200);
+  const statusBody = await status.json();
+  assert.equal(statusBody.maxRounds, 2);
+  assert.equal(statusBody.productionDeploymentEnabled, false);
+  const unauthorized = await fetch(base + "/round-table/status");
+  assert.equal(unauthorized.status, 401);
+  const proposal = {
+    missionId: "mis_test",
+    proposal: { title: "Proposal", content: "Evidence-linked content.", factIds: ["fin_test"], calcIds: ["calc_test"] },
+  };
+  const debate = await fetch(base + "/round-table/debate", {
+    method: "POST", headers, body: JSON.stringify(proposal),
+  });
+  assert.equal(debate.status, 200);
+  const result = await debate.json();
+  assert.equal(result.status, "needs_human_review");
+  assert.equal(received.proposal.title, "Proposal");
+  const history = await fetch(base + "/round-table?missionId=mis_test", { headers });
+  assert.equal(history.status, 200);
+  assert.equal((await history.json()).debates[0].debateId, "debate_test");
+});
