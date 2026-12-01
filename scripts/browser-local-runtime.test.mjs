@@ -78,31 +78,35 @@ test("malformed browser model response fails closed", async () => {
 });
 
 
-test("browser worker bundles the pinned WebLLM package instead of remote runtime CDNs", async () => {
-  const [worker, runtime, packageJson] = await Promise.all([
+test("one shared WebLLM worker serves both systems and keeps the runtime bundled", async () => {
+  const [diagnosticWorker, modelWorker, kernel, runtime, packageJson] = await Promise.all([
     readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   const pkg = JSON.parse(packageJson);
-  assert.match(worker, /from ["']@mlc-ai\/web-llm["']/);
-  assert.doesNotMatch(worker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
   assert.equal(pkg.dependencies["@mlc-ai/web-llm"], "0.2.89");
-  assert.match(worker, /cacheBackend: "cache"/);
-  assert.doesNotMatch(worker, /response_format/);
-  assert.match(worker, /kind: "probe"/);
-  assert.match(runtime, /probeBrowserModelConfigInPage/);
-  assert.match(runtime, /probeBrowserModelShardInPage/);
-  assert.ok(worker.includes("params_shard_0.bin"));
-  assert.match(worker, /Range: "bytes=0-0"/);
-  assert.match(worker, /Abort after headers/);
-  assert.match(runtime, /async probe\(\)/);
+  assert.match(modelWorker, /WebWorkerMLCEngineHandler/);
+  assert.match(kernel, /CreateWebWorkerMLCEngine/);
+  assert.match(kernel, /cacheBackend: "cache"/);
+  assert.match(kernel, /serialize<T>/);
+  assert.match(kernel, /entityCoreCalls/);
+  assert.match(kernel, /agentOsCalls/);
+  assert.match(runtime, /getBrowserModelKernel\(\)\.generate/);
+  assert.match(runtime, /system: "entity-core"/);
+  assert.doesNotMatch(kernel, /response_format/);
+  assert.doesNotMatch(modelWorker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
+  assert.doesNotMatch(diagnosticWorker, /from ["']@mlc-ai\/web-llm["']/);
+  assert.match(diagnosticWorker, /Range: "bytes=0-0"/);
+  assert.match(diagnosticWorker, /Abort after headers/);
 });
 
 
 test("browser worker errors expose the underlying crash details", async () => {
   const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
-  assert.match(runtime, /Browser inference worker crashed:/);
+  assert.match(runtime, /Browser model diagnostic worker crashed:/);
   assert.match(runtime, /event\.message/);
   assert.match(runtime, /event\.filename/);
   assert.match(runtime, /event\.lineno/);
