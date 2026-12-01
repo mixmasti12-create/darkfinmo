@@ -251,7 +251,14 @@ export class BrowserAgentOSCore {
   }
 
   private async write(stores: Array<keyof typeof STORES>, operation: (transaction: IDBTransaction) => void): Promise<void> {
-    const tx = this.db().transaction(stores, "readwrite");
+    let tx: IDBTransaction;
+    // Strict durability is requested for user-authored workspaces and private memories.
+    // Older browsers that do not implement the durability option fall back to defaults.
+    try {
+      tx = this.db().transaction(stores, "readwrite", { durability: "strict" });
+    } catch {
+      tx = this.db().transaction(stores, "readwrite");
+    }
     operation(tx);
     await transactionDone(tx);
   }
@@ -673,8 +680,27 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/messages") return { messages: await this.listMessages({ agentId: url.searchParams.get("agentId"), missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "POST" && route === "/messages") return this.sendMessage(body);
     if (method === "POST" && route === "/messages/status") return this.updateMessageStatus(body);
-    if (method === "GET" && route === "/memory") return { memories: await this.listMemory(url.searchParams.get("agentId"), limit(60)) };
+    if (method === "GET" && route === "/memory") {
+      const agentId = url.searchParams.get("agentId");
+      if (!agentId) throw new Error("Private memory requests must specify one agentId.");
+      return { agentId, memories: await this.listMemory(agentId, limit(60), url.searchParams.get("memoryType")) };
+    }
+    if (method === "GET" && route === "/memory/search") {
+      const agentId = url.searchParams.get("agentId");
+      if (!agentId) throw new Error("Private memory search must specify one agentId.");
+      return {
+        agentId,
+        query: url.searchParams.get("q") ?? "",
+        memories: await this.searchMemory(agentId, url.searchParams.get("q") ?? "", limit(30), url.searchParams.get("memoryType")),
+      };
+    }
     if (method === "POST" && route === "/memory") return this.recordMemory(body);
+    if (method === "GET" && route === "/workspaces") return { workspaces: await this.listWorkspaces() };
+    const workspaceMatch = route.match(/^\\/workspaces\\/([^/]+)$/);
+    if (method === "GET" && workspaceMatch) return this.getWorkspace(decodeURIComponent(workspaceMatch[1]), limit(40));
+    if (method === "POST" && route === "/workspaces/entries") return this.createWorkspaceEntry(body);
+    if (method === "GET" && route === "/skills") return { skills: await this.listSkills(url.searchParams.get("agentId")) };
+    if (method === "GET" && route === "/tools") return { tools: await this.listTools(url.searchParams.get("agentId")) };
     if (method === "GET" && route === "/evidence") return { evidence: await this.listStored("evidence", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/calculations") return { calculations: await this.listStored("calculations", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/artifacts") return { artifacts: await this.listStored("artifacts", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
@@ -693,7 +719,7 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
     if (method === "GET" && route === "/commissioning/reports") return { reports: [] };
     if (method === "GET" && route === "/runtime/status") return { ready: false, mode: "browser-local", reason: "The shared model kernel is available; specialist task execution and governed tool adapters are scheduled for Phase 4." };
-    if (method === "GET" && route === "/runtime/tools") return { tools: [] };
+    if (method === "GET" && route === "/runtime/tools") return { tools: await this.listTools() };
     if (method === "GET" && route === "/schedules") return { schedules: [] };
     if (method === "GET" && route === "/checkpoints") return { checkpoints: await this.listStored("checkpoints", { limit: limit(100) }) };
     if (method === "POST" && route === "/runtime/run-next") return { status: "blocked", reasonCode: "agent_runtime_not_commissioned", reason: "The shared browser model may be loaded, but five-agent task execution, run ledger claims and governed tool adapters are scheduled for Phase 4." };
