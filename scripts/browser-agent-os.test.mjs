@@ -119,3 +119,85 @@ test("Agent execution, Round Table and automatic worker remain explicitly disabl
   assert.match(mission, /system: "agent-os"/);
   assert.doesNotMatch(mission, /Enable automatic execution|Run one tick now/);
 });
+
+
+test("Phase 3 creates five private workspaces with versioned role instructions and least-privilege active permissions", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const mission = await read("src/mission-control.tsx");
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 2/);
+  assert.match(core, /workspaces: \\{ keyPath: "agentId"/);
+  assert.match(core, /workspaceEntries: \\{ keyPath: "entryId"/);
+  assert.match(core, /visibility: "private"/);
+  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]) {
+    assert.ok(core.includes('agentId: "' + agentId + '"'), "Missing Phase 3 profile " + agentId);
+  }
+  for (const key of ["workspaceName:", "objective:", "operatingInstructions:", "memoryPolicy:", "promptVersion:"]) {
+    assert.ok(core.includes(key), "Missing role profile field " + key);
+  }
+  assert.match(core, /plannedPermissions:/);
+  assert.match(core, /Canonical role instructions and permissions migrate while user-selected status and creation timestamp survive/);
+  assert.match(mission, /Agent Workspaces/);
+  assert.match(mission, /Operating instructions/);
+  assert.match(mission, /Private memory policy/);
+  assert.match(mission, /Open workspace/);
+});
+
+test("private memory APIs require one agent identity and prevent cross-agent references", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const mission = await read("src/mission-control.tsx");
+  assert.match(core, /Private memory access requires one registered agent identity/);
+  assert.match(core, /Private memory search requires one registered agent identity/);
+  assert.match(core, /Private memory requests must specify one agentId/);
+  assert.match(core, /Private memory search must specify one agentId/);
+  assert.match(core, /item\.agentId === agentId/);
+  assert.match(core, /task\.agentId !== agentId/);
+  assert.match(core, /evidence IDs from the browser Agent OS ledger/);
+  assert.match(core, /visibility: "private"/);
+  assert.match(core, /route === "\/memory\/search"/);
+  assert.match(mission, /\/memory\/search\?agentId=/);
+  assert.match(mission, /\/memory\?agentId=/);
+  assert.match(mission, /Private memory response did not match the selected agent/);
+  assert.match(mission, /Save private memory/);
+});
+
+test("Phase 3 workspaces persist private entries and separate curated skills from non-executable tools", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const mission = await read("src/mission-control.tsx");
+  assert.match(core, /async listWorkspaces\(/);
+  assert.match(core, /async getWorkspace\(/);
+  assert.match(core, /async createWorkspaceEntry\(/);
+  assert.match(core, /new RegExp\("\^\/workspaces\/\(\[\^\/\]\+\)\$"\)/);
+  assert.match(core, /route === "\/workspaces\/entries"/);
+  assert.match(core, /route === "\/skills"/);
+  assert.match(core, /route === "\/tools"/);
+  assert.match(core, /BROWSER_AGENT_SKILLS = Object\.freeze/);
+  assert.match(core, /BROWSER_AGENT_TOOL_REGISTRY = Object\.freeze/);
+  assert.match(core, /executable: false/);
+  assert.match(core, /status: "catalog_only"/);
+  assert.match(core, /executionPhase: 4/);
+  assert.match(core, /runtimeStatus: "not_commissioned"/);
+  assert.match(core, /route === "\/runtime\/tools") return \{ tools: await this\.listTools\(\) \}/);
+  assert.match(mission, /Save workspace entry/);
+  assert.match(mission, /Registered skills/);
+  assert.match(mission, /Tool catalogue/);
+  assert.match(mission, /executable: \{String\(tool\.executable\)\}/);
+  assert.doesNotMatch(mission, /tools\.map\(tool =>.*execute|onExecuteTool/);
+});
+
+test("workspace persistence requests strict durability where supported and keeps execution disabled", async () => {
+  const [core, mission, css] = await Promise.all([
+    read("src/browser-agent-os/core.ts"),
+    read("src/mission-control.tsx"),
+    read("src/mission-control.css"),
+  ]);
+  assert.match(core, /durability: "strict"/);
+  assert.match(core, /catch \{\s*tx = this\.db\(\)\.transaction\(stores, "readwrite"\);/);
+  assert.match(core, /executionEnabled: false/);
+  assert.match(core, /tools\.map\(\(tool\) => \(\{\s*\.\.\.tool, executable: false, runtimeStatus: "not_commissioned"/);
+  assert.match(core, /agent_runtime_not_commissioned/);
+  assert.match(mission, /Agent inference unlocks in Phase 4/);
+  assert.match(mission, /Round Table reasoning unlocks in Phase 4/);
+  assert.match(mission, /automatic execution remains disabled/i);
+  assert.match(css, /\.mc-workspace-grid/);
+  assert.match(css, /@media\(max-width:760px\)/);
+});
