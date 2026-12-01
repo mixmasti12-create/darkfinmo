@@ -436,6 +436,6 @@ export function createModelCentre(options = {}) {
     assignModel: input => core.assignModel(input),
     listBenchmarks: input => core.listModelBenchmarks(input),
     listInvocations: input => core.listModelInvocations(input),
-    status: () => core.getModelCentreStatus(),
+    status: () => ({ ...core.getModelCentreStatus(), provider, runtimeName: provider === "llama.cpp" ? "llama.cpp" : "Ollama" }),
   };
 }
