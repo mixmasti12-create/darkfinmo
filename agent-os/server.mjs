@@ -121,6 +121,57 @@ export function createLocalAgentOsServer(options = {}) {
   const allowedOrigins = resolveAllowedOrigins(options);
   const tickMs = options.schedulerIntervalMs ?? 15_000;
   let scheduler = null;
+  let workerTickInProgress = false;
+  async function runWorkerTick(force = false) {
+    if (workerTickInProgress) return { status: "busy", enabled: core.getWorkerControl().enabled, tasks: [] };
+    const control = core.getWorkerControl();
+    if (!force && !control.enabled) return { status: "disabled", enabled: false, tasks: [] };
+    const now = options.now ? options.now() : new Date();
+    if (!force && control.lastTickAt &&
+        now.getTime() - new Date(control.lastTickAt).getTime() < control.intervalSeconds * 1000) {
+      return { status: "waiting", enabled: true, nextEligibleAt: new Date(new Date(control.lastTickAt).getTime() + control.intervalSeconds * 1000).toISOString(), tasks: [] };
+    }
+    workerTickInProgress = true;
+    try {
+      const agents = core.listAgents();
+      const taskResults = [];
+      const blockedAgents = [];
+      let cursor = control.nextAgentIndex % agents.length;
+      let attempts = 0;
+      for (let offset = 0; offset < agents.length && taskResults.length < control.maxTasksPerTick; offset += 1) {
+        const agent = agents[(cursor + offset) % agents.length];
+        attempts += 1;
+        const result = await agentRuntime.runNext(agent.agentId);
+        if (result.status === "idle") continue;
+        if (result.status === "blocked") {
+          blockedAgents.push({ agentId: agent.agentId, reasonCode: result.reasonCode ?? "blocked" });
+          continue;
+        }
+        taskResults.push({
+          agentId: agent.agentId, status: result.status,
+          taskId: result.taskId ?? null, runId: result.runId ?? null,
+          outputHash: result.outputHash ?? null, errorCode: result.errorCode ?? null,
+          messageId: result.messageId ?? null,
+        });
+      }
+      const nextAgentIndex = (cursor + Math.max(1, attempts)) % agents.length;
+      const status = force ? "manual" : taskResults.length
+        ? blockedAgents.length ? "partial" : "completed"
+        : blockedAgents.length ? "partial" : "idle";
+      core.recordWorkerTick({
+        status, nextAgentIndex,
+        summary: { attemptedAgents: attempts, completedOrAttemptedTasks: taskResults, blockedAgents, maximumTasks: control.maxTasksPerTick, intervalSeconds: control.intervalSeconds },
+      });
+      return {
+        status, enabled: control.enabled, manual: force,
+        attemptedAgents: attempts, tasks: taskResults, blockedAgents,
+        maxTasksPerTick: control.maxTasksPerTick, intervalSeconds: control.intervalSeconds,
+        recordedAt: (options.now ? options.now() : new Date()).toISOString(),
+      };
+    } finally {
+      workerTickInProgress = false;
+    }
+  }
   const server = createServer(async (req, res) => {
     try {
       if (!isLoopbackAddress(req.socket.remoteAddress) || !isLoopbackHost(req.headers.host)) {
@@ -217,6 +268,26 @@ export function createLocalAgentOsServer(options = {}) {
         const missionId = url.searchParams.get("missionId");
         if (!missionId) { send(res, 400, { error: "mission_id_required", message: "missionId is required." }); return; }
         send(res, 200, { debates: roundTableEngine.list(missionId) });
+        return;
+      }
+      if (req.method === "GET" && path === "/worker/status") {
+        send(res, 200, {
+          ...core.getWorkerControl(),
+          process: "local_companion",
+          processRunning: Boolean(scheduler),
+          automaticExecution: core.getWorkerControl().enabled,
+          scope: "finance_only",
+        });
+        return;
+      }
+      if (req.method === "POST" && path === "/worker/config") {
+        const body = await readBody(req);
+        send(res, 200, core.updateWorkerControl(body));
+        return;
+      }
+      if (req.method === "POST" && path === "/worker/tick") {
+        const result = await runWorkerTick(true);
+        send(res, 200, result);
         return;
       }
       if (req.method === "GET" && path === "/runtime/status") {
@@ -330,6 +401,9 @@ export function createLocalAgentOsServer(options = {}) {
         scheduler = setInterval(() => {
           try { core.runDueSchedules(); }
           catch (error) { process.stderr.write("Agent OS scheduler tick failed: " + String(error?.message ?? error).slice(0, 300) + "\n"); }
+          void runWorkerTick(false).catch(error => {
+            process.stderr.write("Agent OS local worker tick failed: " + String(error?.message ?? error).slice(0, 300) + "\n");
+          });
         }, tickMs);
         scheduler.unref?.();
         resolveStart({ host, port: server.address()?.port, token });
@@ -341,7 +415,7 @@ export function createLocalAgentOsServer(options = {}) {
     if (server.listening) await new Promise(resolveClose => server.close(resolveClose));
     if (!options.core) core.close();
   }
-  return { server, core, modelCentre, agentRuntime, roundTableEngine, trustedToolExecutors, token, start, close };
+  return { server, core, modelCentre, agentRuntime, roundTableEngine, trustedToolExecutors, runWorkerTick, token, start, close };
 }
 
 const invokedPath = process.argv[1] ? new URL(import.meta.url).pathname === process.argv[1] : false;
