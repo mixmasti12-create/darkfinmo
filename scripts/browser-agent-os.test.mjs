@@ -180,7 +180,7 @@ test("Phase 3 workspaces persist private entries and separate curated skills fro
   assert.match(core, /status: "catalog_only"/);
   assert.match(core, /executionPhase: 4/);
   assert.match(core, /runtimeStatus: "not_commissioned"/);
-  assert.match(core, /route === "\/runtime\/tools") return \{ tools: await this\.listTools\(\) \}/);
+  assert.ok(core.includes('if (method === "GET" && route === "/runtime/tools") return { tools: await this.listTools() };'));
   assert.match(mission, /Save workspace entry/);
   assert.match(mission, /Registered skills/);
   assert.match(mission, /Tool catalogue/);
