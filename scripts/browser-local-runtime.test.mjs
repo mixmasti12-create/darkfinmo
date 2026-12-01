@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel } from "../src/browser-local-runtime.ts";
 
 function fakeClient(content) {
@@ -71,4 +72,16 @@ test("browser model hypotheses cannot cite fabricated or internal-memory IDs", a
 test("malformed browser model response fails closed", async () => {
   const client = fakeClient("not valid JSON");
   await assert.rejects(() => proposeGoalsWithBrowserModel(client, makeContext()), /JSON object/);
+});
+
+
+test("browser worker bundles the pinned WebLLM package instead of remote runtime CDNs", async () => {
+  const [worker, packageJson] = await Promise.all([
+    readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+  ]);
+  const pkg = JSON.parse(packageJson);
+  assert.match(worker, /from ["']@mlc-ai\/web-llm["']/);
+  assert.doesNotMatch(worker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
+  assert.equal(pkg.dependencies["@mlc-ai/web-llm"], "0.2.89");
 });
