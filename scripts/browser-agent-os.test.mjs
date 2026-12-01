@@ -20,9 +20,10 @@ test("Browser Agent OS declares five independent finance roles and a browser-own
   assert.match(core, /indexedDB\.open\(BROWSER_AGENT_OS_DB_NAME/);
   assert.match(core, /BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser"/);
   assert.match(core, /BROWSER_AGENT_OS_SCOPE = "finance_only"/);
-  assert.match(core, /agentStore\.add\(/);
-  assert.match(core, /if \(!existing\.result\)/);
-  assert.doesNotMatch(core, /agentStore\.put\(/, "Worker restart must not overwrite agent status or creation time");
+  assert.match(core, /agentStore\.put\(/);
+  assert.match(core, /const status = prior && \["registered", "active", "paused"\]\.includes\(String\(prior\.status\)\)/);
+  assert.match(core, /createdAt: typeof prior\?\.createdAt === "string" \? prior\.createdAt : timestamp/);
+  assert.doesNotMatch(core, /agentStore\.add\(/, "Agent upsert must preserve the existing identity record");
 });
 
 test("Agent Core and worker do not call network APIs, Node services or localhost companions", async () => {
@@ -125,8 +126,8 @@ test("Phase 3 creates five private workspaces with versioned role instructions a
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
   assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 2/);
-  assert.match(core, /workspaces: \\{ keyPath: "agentId"/);
-  assert.match(core, /workspaceEntries: \\{ keyPath: "entryId"/);
+  assert.match(core, /workspaces: \{ keyPath: "agentId"/);
+  assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
   for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]) {
     assert.ok(core.includes('agentId: "' + agentId + '"'), "Missing Phase 3 profile " + agentId);
@@ -135,7 +136,7 @@ test("Phase 3 creates five private workspaces with versioned role instructions a
     assert.ok(core.includes(key), "Missing role profile field " + key);
   }
   assert.match(core, /plannedPermissions:/);
-  assert.match(core, /Canonical role instructions and permissions migrate while user-selected status and creation timestamp survive/);
+  assert.match(core, /Canonical role instructions and permissions migrate while user-selected status and timestamps survive/);
   assert.match(core, /const oldMemories = memoryStore\.getAll\(\)/);
   assert.match(core, /pre-workspace-memory/);
   assert.match(core, /confidence: typeof value\.confidence === "number" \? value\.confidence : 0\.5/);
@@ -197,7 +198,7 @@ test("workspace persistence requests strict durability where supported and keeps
   assert.match(core, /durability: "strict"/);
   assert.match(core, /catch \{\s*tx = this\.db\(\)\.transaction\(stores, "readwrite"\);/);
   assert.match(core, /executionEnabled: false/);
-  assert.match(core, /tools\.map\(\(tool\) => \(\{\s*\.\.\.tool, executable: false, runtimeStatus: "not_commissioned"/);
+  assert.match(core, /BROWSER_AGENT_TOOL_REGISTRY\.filter\([\s\S]*?\.map\(\(tool\) => \(\{\s*\.\.\.tool, executable: false, runtimeStatus: "not_commissioned"/);
   assert.match(core, /agent_runtime_not_commissioned/);
   assert.match(mission, /Agent inference unlocks in Phase 4/);
   assert.match(mission, /Round Table reasoning unlocks in Phase 4/);
