@@ -1,5 +1,4 @@
 import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal, EntityGoalAction } from "./autonomous-entity-core";
-import { getBrowserModelKernel } from "./browser-model-kernel";
 
 export const DEFAULT_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
 export const COMPATIBLE_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f32_1-MLC";
@@ -142,11 +141,25 @@ export class BrowserInferenceClient implements BrowserInferencePort {
   private nextProbeId = 0;
   private probePending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
   private unsubscribeProgress: (() => void) | null = null;
+  private disposed = false;
+  private readonly onProgress?: (progress: number | null, text: string) => void;
 
   constructor(onProgress?: (progress: number | null, text: string) => void) {
-    this.unsubscribeProgress = getBrowserModelKernel().subscribe((status) => {
-      onProgress?.(status.progress, status.message);
-    });
+    this.onProgress = onProgress;
+    // Defer WebLLM import so Node tests and pure parsers do not initialize WebGPU.
+    void this.attachKernelProgress();
+  }
+
+  private async attachKernelProgress(): Promise<void> {
+    try {
+      const { getBrowserModelKernel } = await import("./browser-model-kernel");
+      if (this.disposed) return;
+      this.unsubscribeProgress = getBrowserModelKernel().subscribe((status) => {
+        this.onProgress?.(status.progress, status.message);
+      });
+    } catch (error) {
+      this.onProgress?.(null, error instanceof Error ? error.message : "Browser model kernel could not be initialized.");
+    }
   }
 
   private diagnosticWorker(): Worker {
@@ -196,14 +209,17 @@ export class BrowserInferenceClient implements BrowserInferencePort {
   }
 
   async load(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<void> {
+    const { getBrowserModelKernel } = await import("./browser-model-kernel");
     await getBrowserModelKernel().load(modelId);
   }
 
   async generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number }) {
+    const { getBrowserModelKernel } = await import("./browser-model-kernel");
     return getBrowserModelKernel().generate(messages, { ...options, system: "entity-core" });
   }
 
   dispose(): void {
+    this.disposed = true;
     this.probeWorker?.terminate();
     this.probeWorker = null;
     for (const pending of this.probePending.values()) pending.reject(new Error("Browser model diagnostic worker was closed."));
@@ -218,6 +234,7 @@ export function getBrowserInferenceClient(onProgress?: (progress: number | null,
 }
 
 export async function unloadBrowserInferenceClient(): Promise<void> {
+  const { getBrowserModelKernel } = await import("./browser-model-kernel");
   await getBrowserModelKernel().unload();
 }
 
