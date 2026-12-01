@@ -337,7 +337,7 @@ export class BrowserAgentOSCore {
         queuedTasks: tasks.filter((task) => task.status === "queued").length,
         completedTasks: tasks.filter((task) => task.status === "completed").length,
         blockedTasks: tasks.filter((task) => task.status === "blocked").length,
-        agentRuns: runs.length, messages: messages.length, evidenceFacts: evidence.length,
+        agentRuns: runs.length, messages: messages.length, traceEvents: traces.length, evidenceFacts: evidence.length,
         openCriticalVetoes: 0, pendingDoctrineRules: doctrines.filter((rule) => rule.status === "candidate").length,
       },
       storage: { backend: "indexeddb", journalMode: "transactional", databasePath: "IndexedDB · this browser profile" },
