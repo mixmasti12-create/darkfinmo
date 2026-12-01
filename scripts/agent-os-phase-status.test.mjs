@@ -6,7 +6,7 @@ const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 test("production status report identifies the live release and remaining gates", async () => {
   const report = await read("docs/agent-os-and-trading-phase-status-2026-12-01.md");
-  assert.ok(report.includes("Latest verified GitHub main commit: `683338504dc6c4e5f512e1ce58a5e9ea8604af50`"));
+  assert.ok(report.includes("Latest verified GitHub main commit: `331d8f87fb259834c07d353fa6515729de48741a`"));
   assert.ok(report.includes("PR #97 Agent OS / Entity Core foundation"));
   assert.ok(report.includes("PR #99 paper-trading removal"));
   assert.ok(report.includes("PR #106 account-session consistency"));
@@ -22,7 +22,7 @@ test("production status report identifies the live release and remaining gates",
   assert.ok(report.includes("fresh cryptographic nonce for each HTML response"));
   assert.ok(report.includes("17 files match byte-for-byte"));
   assert.ok(report.includes("failed before any CI jobs were created"));
-  assert.ok(report.includes("No scheduled dispatcher, server worker, cron job or automatic background execution is enabled"));
+  assert.ok(report.includes("No server-side worker, cron job or hosted automatic execution schedule"));
   assert.ok(report.includes("5.96 MB on-demand chunk"));
   assert.ok(report.includes("Snapshot restore drill completed"));
   assert.ok(report.includes("populated-user recovery is still unverified"));
@@ -61,7 +61,7 @@ test("Agent OS phase references consistently describe the shared browser kernel"
   assert.ok(phase5.includes("staging eligibility gate"));
   assert.ok(phase8.includes("No Termux, Ollama or local companion process is required."));
   assert.ok(phase8.includes("physical Android device remains unverified"));
-  assert.ok(missionControl.includes("explicit user-triggered workflows"));
+  assert.ok(missionControl.includes("bounded autonomous coordinator pauses when this tab is hidden or closed"));\n  assert.ok(missionControl.includes("Pause auto-run"));
   assert.ok(scientistLab.includes("shared browser WebLLM model"));
   assert.ok(!scientistLab.includes("private local Ollama model"));
   assert.ok(entityConsole.includes("One cycle approximately every five minutes"));
