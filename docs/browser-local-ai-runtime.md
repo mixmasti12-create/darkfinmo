@@ -10,11 +10,11 @@ This is an incremental browser-runtime path for the Entity Core. The five-agent 
 
 1. Open DarkFinMo over HTTPS.
 2. Open Entity Core and select Check this device.
-3. If the browser exposes IndexedDB, a worker and a compatible WebGPU adapter, select Download and load starter model.
+3. If the browser exposes IndexedDB, a worker and a compatible WebGPU adapter exposing the shader-f16 feature, select Download and load starter model.
 4. The browser may be asked to retain local storage. Approval is not guaranteed.
 5. Keep the page open while the model is in use. The worker terminates when the page is closed.
 
-The starter is SmolLM2-360M-Instruct-q4f32_1-MLC. It is a small connectivity/runtime model only, not a finance-grade forecaster or a validated strategy model. Model download and cache size are browser-managed and can vary. Device compatibility and available memory must be tested on each phone.
+The starter is SmolLM2-360M-Instruct-q4f16_1-MLC. It is a small connectivity/runtime model only, not a finance-grade forecaster or a validated strategy model. Model download and cache size are browser-managed and can vary. Device compatibility and available memory must be tested on each phone.
 
 ## Data and network
 
