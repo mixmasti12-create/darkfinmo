@@ -6,7 +6,7 @@ import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
 import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
-import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernel, type BrowserModelKernelStatus } from "./browser-model-kernel";
+import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
@@ -322,7 +322,10 @@ function statusClass(value?: string | null): string {
 
 export function MissionControl() {
   const browserClient = useMemo(() => getBrowserAgentOSClient(), []);
-  const modelKernel = useMemo(() => getBrowserModelKernel(), []);
+  const loadBrowserModelKernel = useCallback(async () => {
+    const module = await import("./browser-model-kernel");
+    return module.getBrowserModelKernel();
+  }, []);
   const bootstrapped = useRef(false);
   const registeredModelRef = useRef<string | null>(null);
   const registeringModelRef = useRef<string | null>(null);
@@ -335,7 +338,7 @@ export function MissionControl() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
   const [models, setModels] = useState<LocalModel[]>([]);
-  const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => modelKernel.getStatus());
+  const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => getBrowserModelKernelStatus());
   const [browserModelSupported, setBrowserModelSupported] = useState<boolean | null>(null);
   const [recommendedBrowserModelId, setRecommendedBrowserModelId] = useState(DEFAULT_SHARED_BROWSER_MODEL_ID);
   const [browserCompatibilityNote, setBrowserCompatibilityNote] = useState<string | null>(null);
@@ -480,7 +483,7 @@ export function MissionControl() {
     } finally {
       setRefreshing(false);
     }
-  }, [api, loadMissionDetails, modelKernel, selectedMissionId]);
+  }, [api, loadMissionDetails, selectedMissionId]);
 
   const connect = useCallback(async () => {
     setConnecting(true);
@@ -517,13 +520,14 @@ export function MissionControl() {
       setBrowserCompatibilityNote(capability.compatibilityNote);
       if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run a WebGPU model.");
       await requestBrowserStoragePersistence();
+      const modelKernel = await loadBrowserModelKernel();
       await modelKernel.load(capability.recommendedModelId);
       await refresh();
       setNotice("The shared browser model is loaded. Entity Core and Mission Control now use the same local inference engine with separate identities.");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally { setModelLoadBusy(false); }
-  }, [api, modelKernel, modelLoadBusy, refresh, sharedModelStatus.loading]);
+  }, [loadBrowserModelKernel, modelLoadBusy, refresh, sharedModelStatus.loading]);
 
   const testSharedBrowserModel = useCallback(async () => {
     if (!sharedModelStatus.loaded || modelTestBusy) return;
@@ -531,6 +535,7 @@ export function MissionControl() {
     setModelTestResult("");
     setError("");
     try {
+      const modelKernel = await loadBrowserModelKernel();
       const result = await modelKernel.generate([
         { role: "system", content: "You are the DarkFinMo Agent OS model gateway self-test. Return exactly one compact JSON object with keys status, system and local. Set status to ready, system to agent-os, and local to true. Do not describe financial advice or take actions." },
         { role: "user", content: "Run the Agent OS model gateway self-test. Output the required JSON only." },
@@ -550,7 +555,7 @@ export function MissionControl() {
       setModelTestResult(errorMessage(caught));
       setError(errorMessage(caught));
     } finally { setModelTestBusy(false); }
-  }, [modelKernel, modelTestBusy, sharedModelStatus.loaded]);
+  }, [loadBrowserModelKernel, modelTestBusy, sharedModelStatus.loaded]);
 
   const assignSharedModelToAllAgents = useCallback(async () => {
     if (!sharedModelStatus.loaded || modelLoadBusy) return;
@@ -573,11 +578,12 @@ export function MissionControl() {
     setModelLoadBusy(true);
     setError("");
     try {
+      const modelKernel = await loadBrowserModelKernel();
       await modelKernel.unload();
       setNotice("The shared browser model has been unloaded. Cached model files remain in browser storage.");
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setModelLoadBusy(false); }
-  }, [modelKernel, modelLoadBusy]);
+  }, [loadBrowserModelKernel, modelLoadBusy]);
 
   useEffect(() => {
     let active = true;
@@ -588,7 +594,7 @@ export function MissionControl() {
         setBrowserCompatibilityNote(status.compatibilityNote);
       }
     }).catch(() => { if (active) setBrowserModelSupported(false); });
-    const unsubscribe = modelKernel.subscribe((status) => {
+    const unsubscribe = subscribeBrowserModelKernelStatus((status) => {
       setSharedModelStatus(status);
       if (status.loaded && status.modelId && registeredModelRef.current !== status.modelId && registeringModelRef.current !== status.modelId) {
         const modelId = status.modelId;
@@ -605,7 +611,7 @@ export function MissionControl() {
       }
     });
     return () => { active = false; unsubscribe(); };
-  }, [api, modelKernel, refresh]);
+  }, [api, refresh]);
 
   const loadAgentWorkspace = useCallback(async (
     agentId: AgentId,
@@ -773,6 +779,7 @@ export function MissionControl() {
     setRunningAgentStages(current => ({ ...current, [agentId]: "Starting manual run…" }));
     try {
       if (!selectedMissionId) throw new Error("Select a mission before running a specialist task.");
+      const modelKernel = await loadBrowserModelKernel();
       const result = await runBrowserAgentTask(api, modelKernel, agentId, stage => {
         setRunningAgentStages(current => ({ ...current, [agentId]: stage }));
       }, selectedMissionId);
@@ -808,7 +815,7 @@ export function MissionControl() {
         return next;
       });
     }
-  }, [api, modelKernel, refresh, selectedMissionId]);
+  }, [api, loadBrowserModelKernel, refresh, selectedMissionId]);
 
   const askCommanderToPlan = useCallback(async () => {
     if (!selectedMissionId) return;
@@ -816,12 +823,13 @@ export function MissionControl() {
     setError("");
     setCommanderPlan(null);
     try {
+      const modelKernel = await loadBrowserModelKernel();
       const plan = await planMissionWithCommander(api, modelKernel, selectedMissionId);
       setCommanderPlan(plan);
       setNotice(plan.note);
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setCommanderPlanning(false); }
-  }, [api, modelKernel, selectedMissionId]);
+  }, [api, loadBrowserModelKernel, selectedMissionId]);
 
   const runRoundTable = useCallback(async () => {
     if (!selectedMissionId || roundTableBusy) return;
@@ -830,6 +838,7 @@ export function MissionControl() {
     setRoundTableStage("Checking model assignments and mission evidence");
     setError("");
     try {
+      const modelKernel = await loadBrowserModelKernel();
       const result = await runBrowserRoundTable(api, modelKernel, {
         missionId: selectedMissionId,
         proposalTitle,
@@ -845,7 +854,7 @@ export function MissionControl() {
       setRoundTableBusy(false);
       setRoundTableStage("");
     }
-  }, [api, modelKernel, proposalContent, proposalTitle, refresh, roundTableBusy, selectedCalcIds, selectedFactIds, selectedMissionId]);
+  }, [api, loadBrowserModelKernel, proposalContent, proposalTitle, refresh, roundTableBusy, selectedCalcIds, selectedFactIds, selectedMissionId]);
 
   const runManualCycle = useCallback(async () => {
     if (!selectedMissionId || manualCycleBusy) return;
@@ -853,6 +862,7 @@ export function MissionControl() {
     setManualCycleStage("Preparing one foreground dispatch cycle");
     setError("");
     try {
+      const modelKernel = await loadBrowserModelKernel();
       const result = await runManualDispatchCycle(
         api, modelKernel, selectedMissionId, Number(manualCycleMaxTasks), setManualCycleStage,
       );
@@ -865,7 +875,7 @@ export function MissionControl() {
       setManualCycleBusy(false);
       setManualCycleStage("");
     }
-  }, [api, manualCycleBusy, manualCycleMaxTasks, modelKernel, refresh, selectedMissionId]);
+  }, [api, loadBrowserModelKernel, manualCycleBusy, manualCycleMaxTasks, refresh, selectedMissionId]);
 
   const runLearningReview = useCallback(async () => {
     if (!selectedMissionId || learningBusy) return;
@@ -873,6 +883,7 @@ export function MissionControl() {
     setLearningStage("Preparing evidence-linked post-mortem");
     setError("");
     try {
+      const modelKernel = await loadBrowserModelKernel();
       const result = await runBrowserLearningReview(api, modelKernel, selectedMissionId, setLearningStage);
       await refresh(selectedMissionId);
       setNotice("Manual learning review saved · " + result.rules.length + " doctrine candidate(s). No model weights were changed.");
@@ -882,7 +893,7 @@ export function MissionControl() {
       setLearningBusy(false);
       setLearningStage("");
     }
-  }, [api, learningBusy, modelKernel, refresh, selectedMissionId]);
+  }, [api, learningBusy, loadBrowserModelKernel, refresh, selectedMissionId]);
 
   const decideDoctrine = useCallback(async (ruleId: string, decision: "approve" | "reject") => {
     setError("");
@@ -903,6 +914,7 @@ export function MissionControl() {
     setModelCommissioningResult(null);
     try {
       const capability = await inspectBrowserRuntime();
+      const modelKernel = await loadBrowserModelKernel();
       const result = await runBrowserModelCommissioning(api, modelKernel, capability as unknown as JsonObject);
       setModelCommissioningResult({
         modelName: result.modelName,
@@ -918,7 +930,7 @@ export function MissionControl() {
     } finally {
       setModelCommissioningBusy(false);
     }
-  }, [api, modelCommissioningBusy, modelKernel, refresh, selectedMissionId, sharedModelStatus.loaded]);
+  }, [api, loadBrowserModelKernel, modelCommissioningBusy, refresh, selectedMissionId, sharedModelStatus.loaded]);
 
   const useCommanderPlanTask = useCallback((task: CommanderMissionPlan["tasks"][number]) => {
     setTaskAgentId(task.agentId);
