@@ -39,6 +39,22 @@ async function getSignedInAccount() {
   return { client, userId };
 }
 
+async function ensureBrowserAccountBinding(userId: string, bindNow: boolean): Promise<void> {
+  const api = getBrowserAgentOSClient();
+  const binding = await api.request<{ ownerUserId: string | null }>("/cloud-snapshot/binding");
+  if (binding.ownerUserId && binding.ownerUserId !== userId) {
+    throw new Error("This browser Agent OS profile is already linked to another account. Use a separate browser profile for each account.");
+  }
+  if (binding.ownerUserId === userId) return;
+  const confirmed = window.confirm(
+    "Link this browser's local Agent OS state to the currently signed-in DarkFinMo account? Continue only if all existing missions, memories, messages and tasks belong to this account. Another account must use a separate browser profile."
+  );
+  if (!confirmed) throw new Error("Local account binding was cancelled. No data was transferred.");
+  if (bindNow) {
+    await api.request("/cloud-snapshot/bind-account", "POST", { userId });
+  }
+}
+
 async function readSnapshotRow(client: NonNullable<typeof neonClient>, userId: string): Promise<SnapshotRow | null> {
   const response = await client
     .from("agent_os_cloud_snapshots")
@@ -83,6 +99,8 @@ export function AgentOSCloudBackupPanel() {
     setMessage("Preparing a consistent local Agent OS snapshot…");
     try {
       const { client, userId } = await getSignedInAccount();
+      await ensureBrowserAccountBinding(userId, true);
+      await assertAuthenticatedUserId(client, userId);
       const snapshot = await getBrowserAgentOSClient().request<CloudSnapshot>("/cloud-snapshot/export");
       if (snapshot.format !== "darkfinmo-agent-os-cloud-snapshot" || snapshot.formatVersion !== 1) {
         throw new Error("The local Agent OS returned an unsupported snapshot format.");
@@ -127,11 +145,12 @@ export function AgentOSCloudBackupPanel() {
       if (row.snapshot_version !== 1 || !row.payload || row.payload.format !== "darkfinmo-agent-os-cloud-snapshot") {
         throw new Error("The saved account snapshot is not a supported version.");
       }
+      await ensureBrowserAccountBinding(userId, false);
       await assertAuthenticatedUserId(client, userId);
       const result = await getBrowserAgentOSClient().request<{ restored: boolean; restoredRecords: number }>(
         "/cloud-snapshot/restore",
         "POST",
-        { snapshot: row.payload },
+        { snapshot: row.payload, ownerUserId: userId },
       );
       await assertAuthenticatedUserId(client, userId);
       setHasSnapshot(true);
@@ -167,7 +186,7 @@ export function AgentOSCloudBackupPanel() {
         <button className="btn" type="button" disabled={busy || hasSnapshot === false} onClick={() => void restoreToBrowser()}>Restore to this browser</button>
       </div>
       <p className="tiny muted" role="status" aria-live="polite">{message}</p>
-      <p className="tiny muted">Restore is additive-only and refuses to overwrite agent work already present in this browser. Restored running tasks are returned to the manual queue; automatic dispatch is disarmed. Model files are never uploaded or downloaded by this feature.</p>
+      <p className="tiny muted">This browser profile is linked to one account on first use. Restore is additive-only and refuses to overwrite agent work already present in this browser. Restored running tasks are returned to the manual queue; automatic dispatch is disarmed. Model files are never uploaded or downloaded by this feature.</p>
     </section>
   );
 }
