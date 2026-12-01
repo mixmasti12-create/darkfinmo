@@ -319,6 +319,38 @@ test("Round Table records are Commander-only, persist transcripts and enforce th
   assert.equal(core.getSnapshot().metrics.roundTableDebates, 1);
 });
 
+test("local scheduled worker policy defaults to disabled and is Commander-controlled", (t) => {
+  const { core } = fixture(t);
+  const initial = core.getWorkerControl();
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.intervalSeconds, 60);
+  assert.equal(initial.maxTasksPerTick, 1);
+  assert.equal(initial.executionMode, "local_companion_only");
+  assert.equal(initial.defaultEnabled, false);
+  assert.throws(() => core.updateWorkerControl({ updatedByAgentId: "data-scout", enabled: true }), error => error.code === "permission_denied");
+  const enabled = core.updateWorkerControl({ enabled: true, intervalSeconds: 300, maxTasksPerTick: 2 });
+  assert.equal(enabled.enabled, true);
+  assert.equal(enabled.intervalSeconds, 300);
+  assert.equal(enabled.maxTasksPerTick, 2);
+  const disabled = core.updateWorkerControl({ enabled: false, intervalSeconds: 300, maxTasksPerTick: 2 });
+  assert.equal(disabled.enabled, false);
+  assert.throws(() => core.updateWorkerControl({ enabled: true, intervalSeconds: 15, maxTasksPerTick: 1 }), error => error.code === "invalid_worker_interval");
+  assert.throws(() => core.updateWorkerControl({ enabled: true, intervalSeconds: 60, maxTasksPerTick: 8 }), error => error.code === "invalid_worker_budget");
+});
+
+test("worker ticks persist bounded status summaries and agent rotation cursor", (t) => {
+  const { core } = fixture(t);
+  const recorded = core.recordWorkerTick({
+    status: "completed", nextAgentIndex: 2,
+    summary: { attemptedAgents: 2, completedOrAttemptedTasks: [{ agentId: "data-scout", status: "completed", taskId: "tsk_example" }] },
+  });
+  assert.equal(recorded.lastTickStatus, "completed");
+  assert.equal(recorded.nextAgentIndex, 2);
+  assert.equal(recorded.lastTickSummary.attemptedAgents, 2);
+  assert.ok(recorded.lastTickAt);
+  assert.ok(core.listTrace().some(event => event.eventType === "worker.tick"));
+});
+
 test("execution trace records mission, task, evidence and message events", (t) => {
   const { core } = fixture(t);
   const { mission, task } = createQueuedTask(core);
