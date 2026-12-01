@@ -38,8 +38,15 @@ export interface BrowserModelProbe {
   contentRange?: string | null;
   contentLength?: string | null;
 }
-const MODEL_CONFIG_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/mlc-chat-config.json";
-const MODEL_SHARD_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/params_shard_0.bin";
+const MODEL_REPOSITORIES: Record<string, string> = {
+  [DEFAULT_BROWSER_MODEL_ID]: "SmolLM2-360M-Instruct-q4f16_1-MLC",
+  [COMPATIBLE_BROWSER_MODEL_ID]: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+};
+function modelAssetUrl(modelId: string, filename: string): string {
+  const repository = MODEL_REPOSITORIES[modelId];
+  if (!repository) throw new Error("Unsupported browser model diagnostic target.");
+  return "https://huggingface.co/mlc-ai/" + repository + "/resolve/main/" + filename;
+}
 async function probeUrl(url: string, jsonExpected: boolean): Promise<BrowserModelProbe> {
   const controller = new AbortController();
   try {
@@ -81,11 +88,11 @@ async function probeUrl(url: string, jsonExpected: boolean): Promise<BrowserMode
     };
   } finally { controller.abort(); }
 }
-export async function probeBrowserModelConfigInPage(): Promise<BrowserModelProbe> {
-  return probeUrl(MODEL_CONFIG_URL, true);
+export async function probeBrowserModelConfigInPage(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<BrowserModelProbe> {
+  return probeUrl(modelAssetUrl(modelId, "mlc-chat-config.json"), true);
 }
-export async function probeBrowserModelShardInPage(): Promise<BrowserModelProbe> {
-  return probeUrl(MODEL_SHARD_URL, false);
+export async function probeBrowserModelShardInPage(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<BrowserModelProbe> {
+  return probeUrl(modelAssetUrl(modelId, "params_shard_0.bin"), false);
 }
 type WorkerReply = { id: number; kind: "progress" | "result" | "error" | "diagnostic"; progress?: number; text?: string; result?: { content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }; diagnostic?: BrowserModelProbe; error?: string };
 
@@ -192,11 +199,11 @@ export class BrowserInferenceClient implements BrowserInferencePort {
     return worker;
   }
 
-  private sendProbe(): Promise<BrowserModelProbe> {
+  private sendProbe(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<BrowserModelProbe> {
     const id = ++this.nextProbeId;
     return new Promise((resolve, reject) => {
       this.probePending.set(id, { resolve: (value) => resolve(value as BrowserModelProbe), reject });
-      try { this.diagnosticWorker().postMessage({ id, kind: "probe" }); }
+      try { this.diagnosticWorker().postMessage({ id, kind: "probe", modelId }); }
       catch (error) {
         this.probePending.delete(id);
         reject(error instanceof Error ? error : new Error("Could not start browser model diagnostics."));
@@ -204,8 +211,8 @@ export class BrowserInferenceClient implements BrowserInferencePort {
     });
   }
 
-  async probe(): Promise<BrowserModelProbe> {
-    return this.sendProbe();
+  async probe(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<BrowserModelProbe> {
+    return this.sendProbe(modelId);
   }
 
   async load(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<void> {
