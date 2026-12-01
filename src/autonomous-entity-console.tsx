@@ -6,7 +6,7 @@ import {
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama, type LocalOllamaUsageSample } from "./local-ollama-runtime";
-import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, getBrowserInferenceClient, inspectBrowserRuntime, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserRuntimeStatus } from "./browser-local-runtime";
+import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserRuntimeStatus } from "./browser-local-runtime";
 import "./autonomous-entity-console.css";
 
 const CYCLE_INTERVAL = 180_000;
@@ -214,7 +214,7 @@ export function AutonomousEntityConsole() {
         : persistence === false
         ? "Persistent storage was not granted. Loading may still work, but cached data can be evicted."
         : "Persistent storage request is unavailable. Loading may still work.");
-      const client = getBrowserInferenceClient((progress, text) => {
+      const client = new BrowserInferenceClient((progress, text) => {
         setBrowserProgress(progress);
         setBrowserMessage(text);
       });
@@ -341,7 +341,7 @@ export function AutonomousEntityConsole() {
     } catch (error) {
       const failed: EntityState = {
         ...current,
-        modelUsage: mergeModelUsage(current.modelUsage, cycleUsage, true, selectedModel),
+        modelUsage: mergeModelUsage(current.modelUsage, cycleUsage, true, browserReady ? DEFAULT_BROWSER_MODEL_ID : selectedModel),
         cycleCount: current.cycleCount + 1,
         lastCycleAt: new Date().toISOString(),
         lastDecision: "error",
