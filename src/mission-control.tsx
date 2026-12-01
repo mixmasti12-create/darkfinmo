@@ -3,7 +3,7 @@ import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
-type TabId = "control" | "agents" | "models" | "round-table" | "trace";
+type TabId = "control" | "agents" | "models" | "round-table" | "learning" | "trace";
 
 interface AgentProfile {
   agentId: AgentId;
@@ -121,6 +121,40 @@ interface RunResult {
   artifact?: JsonObject;
   messageId?: string;
 }
+interface LearningStatus {
+  due: boolean;
+  intervalSeconds: number;
+  retryIntervalSeconds?: number;
+  lastReviewAt: string | null;
+  nextReviewDueAt: string;
+  latestReview: { reviewId: string; status: string; summary: string; candidateCount: number; completedAt: string } | null;
+  pendingRules: number;
+  approvedRules: number;
+}
+interface LearningReview {
+  reviewId: string;
+  status: string;
+  summary: string;
+  candidateCount: number;
+  createdAt: string;
+  completedAt: string;
+}
+interface DoctrineRule {
+  ruleId: string;
+  reviewId: string;
+  title: string;
+  ruleText: string;
+  scope: string;
+  agentIds: AgentId[];
+  sourceReferences: Array<{ type: string; id: string }>;
+  riskStatus: string;
+  riskReview: JsonObject;
+  ruleHash: string;
+  status: string;
+  createdAt: string;
+  approvedByAgentId?: string | null;
+  approvedAt?: string | null;
+}
 interface Snapshot {
   agents: AgentProfile[];
   metrics: Record<string, number>;
@@ -156,6 +190,7 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: "agents", label: "Agents" },
   { id: "models", label: "Model Centre" },
   { id: "round-table", label: "Round Table" },
+  { id: "learning", label: "Learning & Doctrine" },
   { id: "trace", label: "Execution Ledger" },
 ];
 const DEFAULT_ORIGIN = "http://127.0.0.1:4317";
@@ -223,6 +258,11 @@ export function MissionControl() {
   const [calculations, setCalculations] = useState<QuantCalculation[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [debates, setDebates] = useState<Debate[]>([]);
+  const [learningStatus, setLearningStatus] = useState<LearningStatus | null>(null);
+  const [learningReviews, setLearningReviews] = useState<LearningReview[]>([]);
+  const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
+  const [learningBusy, setLearningBusy] = useState(false);
+  const [learningStatusFilter, setLearningStatusFilter] = useState("candidate");
   const [worker, setWorker] = useState<WorkerControl | null>(null);
   const [workerBusy, setWorkerBusy] = useState(false);
   const [workerInterval, setWorkerInterval] = useState(60);
@@ -293,7 +333,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData, workerState] = await Promise.all([
+      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData, workerState, learningState, reviewData, doctrineData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -302,6 +342,9 @@ export function MissionControl() {
         api<{ runs: AgentRun[] }>("/runs?limit=100"),
         api<{ trace: TraceEvent[] }>("/trace?limit=120"),
         api<WorkerControl>("/worker/status"),
+        api<LearningStatus>("/learning/status"),
+        api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
+        api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
       ]);
       const nextMissions = asArray<Mission>(missionData.missions);
       const selected = preferredMissionId && nextMissions.some(item => item.missionId === preferredMissionId)
@@ -317,6 +360,9 @@ export function MissionControl() {
       setRuns(asArray<AgentRun>(runData.runs));
       setTrace(asArray<TraceEvent>(traceData.trace));
       setWorker(workerState);
+      setLearningStatus(learningState);
+      setLearningReviews(asArray<LearningReview>(reviewData.reviews));
+      setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
       setWorkerInterval(workerState.intervalSeconds);
       setWorkerBudget(workerState.maxTasksPerTick);
       if (selected !== selectedMissionId) setSelectedMissionId(selected);
@@ -392,6 +438,29 @@ export function MissionControl() {
       setNotice("One manual local worker tick completed: " + String(result.status ?? "unknown") + ".");
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setWorkerBusy(false); }
+  }, [api, refresh]);
+
+  const runLearningReview = useCallback(async () => {
+    setLearningBusy(true); setError("");
+    try {
+      const result = await api<JsonObject>("/learning/run", "POST", { requestedByAgentId: "commander" });
+      await refresh();
+      const count = Number(result.candidateCount ?? 0);
+      setNotice("Post-mortem review: " + String(result.status ?? "completed") + " · " + count + " doctrine candidate(s). Nothing was activated automatically.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setLearningBusy(false); }
+  }, [api, refresh]);
+
+  const decideDoctrineRule = useCallback(async (ruleId: string, decision: "approve" | "reject") => {
+    setLearningBusy(true); setError("");
+    try {
+      await api<DoctrineRule>("/learning/rules/" + encodeURIComponent(ruleId) + "/" + decision, "POST", {});
+      await refresh();
+      setNotice(decision === "approve"
+        ? "Commander approved the Risk Auditor-passed doctrine rule. It is now in the selected agents' private memory."
+        : "Commander rejected the doctrine candidate. No agent memory was changed.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setLearningBusy(false); }
   }, [api, refresh]);
 
   const runAgent = useCallback(async (agentId: AgentId) => {
@@ -783,6 +852,80 @@ export function MissionControl() {
             </div>
           )}
 
+          {tab === "learning" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Nightly learning & doctrine</h2><p className="tiny muted">Post-mortem review of execution outcomes, source freshness, calculations and model evaluations. It does not change model weights.</p></div>
+                  <span className={"mc-pill " + (learningStatus?.due ? "is-warn" : "is-good")}>{learningStatus?.due ? "Review due" : "Cadence current"}</span>
+                </div>
+                <div className="mc-learning-facts">
+                  <div><span>Review interval</span><strong>24 hours</strong></div>
+                  <div><span>Last review</span><strong>{formatDate(learningStatus?.lastReviewAt)}</strong></div>
+                  <div><span>Next review due</span><strong>{formatDate(learningStatus?.nextReviewDueAt)}</strong></div>
+                  <div><span>Retry after blocked/failed</span><strong>{Math.round((learningStatus?.retryIntervalSeconds ?? 3600) / 60)} minutes</strong></div>
+                  <div><span>Pending candidates</span><strong>{learningStatus?.pendingRules ?? 0}</strong></div>
+                  <div><span>Approved rules</span><strong>{learningStatus?.approvedRules ?? 0}</strong></div>
+                </div>
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={learningBusy || !connected || !assignmentsByAgent.get("commander")?.modelAvailable || !assignmentsByAgent.get("risk-auditor")?.modelAvailable} onClick={() => void runLearningReview()}>
+                    {learningBusy ? "Reviewing…" : "Run post-mortem review"}
+                  </button>
+                  <span className="tiny muted">Requires local Commander and Risk Auditor models. Produces up to three inactive candidates; it never auto-approves.</span>
+                </div>
+                {learningStatus?.latestReview && <div className="mc-learning-latest">
+                  <span className={"mc-pill " + statusClass(learningStatus.latestReview.status)}>{learningStatus.latestReview.status}</span>
+                  <strong>{learningStatus.latestReview.summary}</strong>
+                  <small>{shortId(learningStatus.latestReview.reviewId)} · {learningStatus.latestReview.candidateCount} candidate(s) · {formatDate(learningStatus.latestReview.completedAt)}</small>
+                </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Doctrine rules</h2><p className="tiny muted">Only Risk Auditor-passed candidates can be approved. Commander approval is required before a rule enters any agent's private memory.</p></div>
+                  <select value={learningStatusFilter} onChange={event => setLearningStatusFilter(event.target.value)} aria-label="Doctrine rule status filter">
+                    <option value="candidate">Candidates</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="superseded">Superseded</option>
+                  </select>
+                </div>
+                {doctrineRules.filter(rule => rule.status === learningStatusFilter).length === 0
+                  ? <Empty text={learningStatusFilter === "candidate" ? "No doctrine candidates are waiting for Commander review." : "No doctrine rules exist in this status."}/>
+                  : <div className="mc-doctrine-list">
+                    {doctrineRules.filter(rule => rule.status === learningStatusFilter).map(rule => <div key={rule.ruleId} className="mc-doctrine-item">
+                      <div className="mc-doctrine-heading">
+                        <div><strong>{rule.title}</strong><small>{shortId(rule.ruleId)} · {rule.scope.replace(/_/g, " ")} · agents: {rule.agentIds.join(", ")}</small></div>
+                        <span className={"mc-pill " + statusClass(rule.riskStatus)}>{rule.riskStatus.replace(/_/g, " ")}</span>
+                      </div>
+                      <p>{rule.ruleText}</p>
+                      <div className="mc-doctrine-sources">
+                        <strong>Source references</strong>
+                        {rule.sourceReferences.map(source => <span key={source.type + ":" + source.id}>{source.type} · {shortId(source.id)}</span>)}
+                      </div>
+                      {isObject(rule.riskReview) && typeof rule.riskReview.explanation === "string" && <p className="tiny muted">Risk Auditor: {rule.riskReview.explanation}</p>}
+                      <small>Rule hash: {shortId(rule.ruleHash)} · created {formatDate(rule.createdAt)}{rule.approvedAt ? " · approved " + formatDate(rule.approvedAt) : ""}</small>
+                      {rule.status === "candidate" && <div className="mc-actions">
+                        <button className="btn primary" type="button" disabled={learningBusy || rule.riskStatus !== "passed"} onClick={() => void decideDoctrineRule(rule.ruleId,"approve")}>Commander approve</button>
+                        <button className="btn danger" type="button" disabled={learningBusy} onClick={() => void decideDoctrineRule(rule.ruleId,"reject")}>Reject candidate</button>
+                        {rule.riskStatus !== "passed" && <span className="tiny muted">Approval locked until Risk Auditor passes the rule and all references remain fresh.</span>}
+                      </div>}
+                    </div>)}
+                  </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead"><div><h2>Review history</h2><p className="tiny muted">A record is stored for completed, blocked and failed review attempts.</p></div><span className="badge">{learningReviews.length} recorded</span></div>
+                {learningReviews.length === 0 ? <Empty text="No post-mortem reviews have run yet."/> : <div className="mc-ledger">
+                  {learningReviews.map(review => <div key={review.reviewId}>
+                    <span className={"mc-pill " + statusClass(review.status)}>{review.status.replace(/_/g, " ")}</span>
+                    <strong>{review.summary}</strong>
+                    <small>{shortId(review.reviewId)} · {review.candidateCount} candidate(s) · {formatDate(review.completedAt)}</small>
+                  </div>)}
+                </div>}
+              </section>
+            </div>
+          )}
           {tab === "trace" && (
             <div className="mc-panel">
               <div className="mc-grid two">
