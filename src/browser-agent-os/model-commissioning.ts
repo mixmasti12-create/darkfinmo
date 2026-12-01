@@ -1,4 +1,5 @@
 import { parseAgentJson } from "./runtime-contract.mjs";
+import { BROWSER_MODEL_IDS } from "../browser-model-kernel-status";
 import type { AgentOSApi, RuntimeModelKernel } from "./execution-runtime";
 
 type JsonObject = Record<string, unknown>;
@@ -25,8 +26,8 @@ export async function runBrowserModelCommissioning(
   onStage?: (stage: string) => void,
 ): Promise<BrowserModelCommissioningResult> {
   const state = kernel.getStatus();
-  if (!state.loaded || !state.modelId) throw new Error("Load one approved 360M model in the Browser Model Centre first.");
-  const approved = new Set(["SmolLM2-360M-Instruct-q4f16_1-MLC", "SmolLM2-360M-Instruct-q4f32_1-MLC"]);
+  if (!state.loaded || !state.modelId) throw new Error("Load an approved model in the Browser Model Centre first.");
+  const approved = new Set(BROWSER_MODEL_IDS);
   if (!approved.has(state.modelId)) throw new Error("The loaded model is not on the approved browser-local model list.");
   const scenarios = [
     {
