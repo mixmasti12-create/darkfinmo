@@ -134,3 +134,14 @@ const missionControlRoot = createRoot(missionControlHost);
 flushSync(() => missionControlRoot.render(<LazyWorkspaceGate page="mission-control" label="Mission Control"><MissionControl /></LazyWorkspaceGate>));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
+
+// Start the bounded Agent OS while DarkFinMo is open. The runtime remains idle until
+// the shared local model is already loaded and a matching agent assignment exists.
+void import("./browser-agent-os/auto-runtime")
+  .then(module => module.startBrowserAgentAutoRuntime())
+  .catch(error => {
+    const message = error instanceof Error ? error.message : "Agent runtime could not start.";
+    document.dispatchEvent(new CustomEvent("darkfinmo:agent-auto-status", {
+      detail: { enabled: false, state: "error", message: message.slice(0, 300) },
+    }));
+  });
