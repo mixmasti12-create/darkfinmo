@@ -319,7 +319,22 @@ export function createLearningEngine(options = {}) {
   async function runIfDue() {
     const status = core.getLearningStatus();
     if (!status.due) return { status: "not_due", learningStatus: status };
-    return runReview({ force: false });
+    try {
+      return await runReview({ force: false });
+    } catch (error) {
+      const review = core.recordLearningReview({
+        status: "failed",
+        summary: "Nightly doctrine review failed before candidates could be safely recorded.",
+        summaryDetails: {
+          errorCode: error?.code ?? "learning_review_failed",
+          error: String(error?.message ?? error).slice(0, 500),
+          noDoctrineActivated: true,
+        },
+        createdAt: now().toISOString(),
+        completedAt: now().toISOString(),
+      });
+      return { status: "failed", review, candidates: [] };
+    }
   }
 
   return {
