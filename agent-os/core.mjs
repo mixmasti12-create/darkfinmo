@@ -949,6 +949,169 @@ export function createAgentOS(options = {}) {
       transcript: json(row.transcript_json) ?? {}, decision: json(row.decision_json) ?? {}, createdAt: row.created_at,
     }));
   }
+  function validateLearningReferences(inputReferences) {
+    if (!Array.isArray(inputReferences) || inputReferences.length < 1 || inputReferences.length > 8) {
+      throw fail("invalid_learning_sources", "Each doctrine candidate must cite 1 to 8 source references.");
+    }
+    const refs = [];
+    let fresh = true;
+    for (const raw of inputReferences) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw fail("invalid_learning_source", "Learning source reference must be an object.");
+      const type = clean(raw.type, 16, "learning_source_type");
+      const refId = clean(raw.id, 100, "learning_source_id");
+      if (type === "fact") {
+        const row = db.prepare("SELECT retrieved_at_utc,ttl_seconds FROM evidence_facts WHERE fact_id=?").get(refId);
+        if (!row) throw fail("learning_fact_not_found", "A doctrine candidate references an unknown evidence fact.", 404);
+        const freshness = getEvidenceFreshness(row.retrieved_at_utc, row.ttl_seconds, options.now ? options.now() : new Date());
+        if (freshness.status !== "fresh") fresh = false;
+      } else if (type === "calc") {
+        const row = db.prepare("SELECT inputs_json,result_json,input_hash,result_hash FROM quant_calculations WHERE calc_id=?").get(refId);
+        if (!row) throw fail("learning_calc_not_found", "A doctrine candidate references an unknown calculation.", 404);
+        if (sha256(row.inputs_json) !== row.input_hash || sha256(row.result_json) !== row.result_hash) fresh = false;
+      } else if (type === "task") {
+        if (!db.prepare("SELECT 1 AS found FROM agent_tasks WHERE task_id=?").get(refId)) throw fail("learning_task_not_found", "A doctrine candidate references an unknown task.", 404);
+      } else if (type === "run") {
+        if (!db.prepare("SELECT 1 AS found FROM agent_runs WHERE run_id=?").get(refId)) throw fail("learning_run_not_found", "A doctrine candidate references an unknown task run.", 404);
+      } else if (type === "trace") {
+        if (!db.prepare("SELECT 1 AS found FROM agent_trace WHERE trace_id=?").get(refId)) throw fail("learning_trace_not_found", "A doctrine candidate references an unknown trace event.", 404);
+      } else {
+        throw fail("invalid_learning_source_type", "Learning sources can be fact, calc, task, run or trace.");
+      }
+      refs.push({ type, id: refId });
+    }
+    return { refs, sourceStatus: fresh ? "fresh" : "stale_or_hash_invalid" };
+  }
+  function recordLearningReview(input = {}) {
+    const reviewerId = clean(input.reviewedByAgentId ?? "commander", 80, "reviewed_by_agent_id");
+    hasPermission(reviewerId, "tasks.review");
+    if (reviewerId !== "commander") throw fail("commander_only", "Only Commander can record a nightly doctrine review.", 403);
+    const status = input.status;
+    if (!["completed", "no_candidates", "blocked", "failed"].includes(status)) throw fail("invalid_learning_review_status", "Unsupported learning review status.");
+    const summary = clean(input.summary ?? "Learning review completed.", 1200, "learning_review_summary");
+    const details = objectJson(input.summaryDetails ?? {}, "learning_review_details", 18_000);
+    const candidates = Array.isArray(input.candidates) ? input.candidates : [];
+    if (candidates.length > 3) throw fail("too_many_doctrine_candidates", "A learning review may propose at most three doctrine candidates.");
+    const createdAt = iso(input.createdAt ?? (options.now ? options.now() : new Date()), "created_at");
+    const completedAt = iso(input.completedAt ?? (options.now ? options.now() : new Date()), "completed_at");
+    const sourceWindowStart = input.sourceWindowStart ? iso(input.sourceWindowStart, "source_window_start") : null;
+    const reviewId = id("learn");
+    const validated = candidates.map(candidate => {
+      const title = clean(candidate.title, 160, "doctrine_title");
+      const ruleText = clean(candidate.ruleText, 1800, "doctrine_rule_text");
+      const scope = clean(candidate.scope, 40, "doctrine_scope");
+      if (!["data_scout","quant_strategist","risk_auditor","ux_intelligence","all_finance_agents"].includes(scope)) throw fail("invalid_doctrine_scope", "Doctrine scope must target a finance agent or all finance agents.");
+      const agentIds = Array.isArray(candidate.agentIds) ? [...new Set(candidate.agentIds.map(value => clean(value, 80, "doctrine_agent_id")))] : [];
+      const allowed = new Set(["data-scout","quant-strategist","risk-auditor","ux-intelligence"]);
+      if (!agentIds.length || agentIds.some(agentId => !allowed.has(agentId))) throw fail("invalid_doctrine_agents", "Doctrine rules must target one or more finance specialists.");
+      const sources = validateLearningReferences(candidate.sourceReferences);
+      const requestedRisk = candidate.riskStatus;
+      if (!["passed","needs_review","rejected"].includes(requestedRisk)) throw fail("invalid_doctrine_risk_status", "Risk Auditor review must be passed, needs_review or rejected.");
+      const riskStatus = sources.sourceStatus === "fresh" ? requestedRisk : "needs_review";
+      const riskReview = objectJson(candidate.riskReview ?? {}, "doctrine_risk_review", 6000);
+      const hashInput = JSON.stringify({ title, ruleText, scope, agentIds, sourceReferences: sources.refs });
+      return { title, ruleText, scope, agentIds, sourceReferences: sources.refs, riskStatus, riskReview, ruleHash: sha256(hashInput) };
+    });
+    const finalStatus = status === "completed" && validated.length === 0 ? "no_candidates" : status;
+    transaction(() => {
+      db.prepare("INSERT INTO learning_reviews(review_id,status,summary,summary_json,candidate_count,source_window_start,source_window_end,reviewed_by_agent_id,created_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .run(reviewId, finalStatus, summary, details, validated.length, sourceWindowStart, completedAt, reviewerId, createdAt, completedAt);
+      const insert = db.prepare("INSERT INTO doctrine_rules(rule_id,review_id,title,rule_text,scope,agent_ids_json,source_references_json,risk_status,risk_review_json,rule_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'candidate',?,?)");
+      for (const item of validated) insert.run(
+        id("rule"), reviewId, item.title, item.ruleText, item.scope,
+        JSON.stringify(item.agentIds), JSON.stringify(item.sourceReferences),
+        item.riskStatus, item.riskReview, item.ruleHash, completedAt, completedAt,
+      );
+      writeTrace({
+        agentId: reviewerId, eventType: "learning.review_recorded",
+        summary: "Recorded a bounded post-mortem review; doctrine candidates remain inactive pending Commander approval.",
+        details: { reviewId, status: finalStatus, candidateCount: validated.length, sourceWindowStart },
+        createdAt: completedAt,
+      });
+    });
+    return {
+      reviewId, status: finalStatus, summary, summaryDetails: json(details) ?? {},
+      candidateCount: validated.length, candidates: listDoctrineRules({ reviewId }),
+      createdAt, completedAt,
+    };
+  }
+  function listLearningReviews(limit = 30) {
+    const bounded = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 30));
+    return db.prepare("SELECT * FROM learning_reviews ORDER BY created_at DESC LIMIT ?").all(bounded).map(row => ({
+      reviewId: row.review_id, status: row.status, summary: row.summary,
+      summaryDetails: json(row.summary_json) ?? {}, candidateCount: row.candidate_count,
+      sourceWindowStart: row.source_window_start, sourceWindowEnd: row.source_window_end,
+      reviewedByAgentId: row.reviewed_by_agent_id, createdAt: row.created_at, completedAt: row.completed_at,
+    }));
+  }
+  function listDoctrineRules(input = {}) {
+    const limit = Math.max(1, Math.min(100, Number.isInteger(input.limit) ? input.limit : 50));
+    let rows;
+    if (input.reviewId) rows = db.prepare("SELECT * FROM doctrine_rules WHERE review_id=? ORDER BY created_at DESC LIMIT ?").all(clean(input.reviewId, 100, "review_id"), limit);
+    else if (input.status) rows = db.prepare("SELECT * FROM doctrine_rules WHERE status=? ORDER BY created_at DESC LIMIT ?").all(clean(input.status, 24, "doctrine_status"), limit);
+    else rows = db.prepare("SELECT * FROM doctrine_rules ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({
+      ruleId: row.rule_id, reviewId: row.review_id, title: row.title, ruleText: row.rule_text,
+      scope: row.scope, agentIds: json(row.agent_ids_json) ?? [],
+      sourceReferences: json(row.source_references_json) ?? [], riskStatus: row.risk_status,
+      riskReview: json(row.risk_review_json) ?? {}, ruleHash: row.rule_hash,
+      status: row.status, createdAt: row.created_at, updatedAt: row.updated_at,
+      approvedByAgentId: row.approved_by_agent_id, approvedAt: row.approved_at,
+    }));
+  }
+  function getLearningStatus() {
+    const last = db.prepare("SELECT * FROM learning_reviews ORDER BY created_at DESC LIMIT 1").get();
+    const now = options.now ? options.now() : new Date();
+    const lastReviewAt = last?.completed_at ?? null;
+    const nextReviewDueAt = lastReviewAt ? new Date(new Date(lastReviewAt).getTime() + 86_400_000).toISOString() : now.toISOString();
+    return {
+      intervalSeconds: 86_400, lastReviewAt, nextReviewDueAt,
+      due: !lastReviewAt || now.getTime() >= new Date(nextReviewDueAt).getTime(),
+      latestReview: last ? { reviewId: last.review_id, status: last.status, summary: last.summary, candidateCount: last.candidate_count, completedAt: last.completed_at } : null,
+      pendingRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='candidate'").get().count,
+      approvedRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count,
+    };
+  }
+  function approveDoctrineRule(input = {}) {
+    const approverId = clean(input.approvedByAgentId ?? "commander", 80, "approved_by_agent_id");
+    hasPermission(approverId, "skills.approve");
+    if (approverId !== "commander") throw fail("commander_only", "Only Commander can approve validated doctrine.");
+    const ruleId = clean(input.ruleId, 100, "rule_id");
+    const now = iso(options.now ? options.now() : new Date(), "approved_at");
+    return transaction(() => {
+      const row = db.prepare("SELECT * FROM doctrine_rules WHERE rule_id=?").get(ruleId);
+      if (!row) throw fail("doctrine_rule_not_found", "Doctrine candidate was not found.", 404);
+      if (row.status !== "candidate") throw fail("doctrine_rule_not_candidate", "Only a candidate doctrine rule can be approved.", 409);
+      if (row.risk_status !== "passed") throw fail("doctrine_risk_review_required", "Risk Auditor must pass the rule and all sources before approval.", 409);
+      const refs = validateLearningReferences(json(row.source_references_json) ?? []);
+      if (refs.sourceStatus !== "fresh") throw fail("doctrine_sources_stale", "Doctrine source references are stale or calculation hashes changed.", 409);
+      const agentIds = json(row.agent_ids_json) ?? [];
+      const factIds = refs.refs.filter(item => item.type === "fact").map(item => item.id);
+      db.prepare("UPDATE doctrine_rules SET status='approved',approved_by_agent_id=?,approved_at=?,updated_at=? WHERE rule_id=? AND status='candidate'")
+        .run(approverId, now, now, ruleId);
+      const memoryInsert = db.prepare("INSERT INTO agent_memory(memory_id,agent_id,memory_type,title,content,evidence_ids_json,created_at) VALUES(?,?,?,?,?,?,?)");
+      for (const agentId of agentIds) memoryInsert.run(
+        id("mem"), agentId, "validated_rule", row.title,
+        row.rule_text + "\nApproved doctrine rule: " + ruleId + "\nSource references: " + row.source_references_json,
+        JSON.stringify(factIds), now,
+      );
+      writeTrace({ agentId: approverId, eventType: "doctrine.rule_approved", summary: "Commander approved a Risk Auditor-passed doctrine rule and added it to agent private memory.", details: { ruleId, ruleHash: row.rule_hash, agentIds, sourceReferences: refs.refs }, createdAt: now });
+      return listDoctrineRules({ limit: 100 }).find(item => item.ruleId === ruleId);
+    });
+  }
+  function rejectDoctrineRule(input = {}) {
+    const approverId = clean(input.rejectedByAgentId ?? "commander", 80, "rejected_by_agent_id");
+    hasPermission(approverId, "skills.approve");
+    if (approverId !== "commander") throw fail("commander_only", "Only Commander can reject doctrine candidates.");
+    const ruleId = clean(input.ruleId, 100, "rule_id");
+    const now = iso(options.now ? options.now() : new Date(), "rejected_at");
+    const row = db.prepare("SELECT * FROM doctrine_rules WHERE rule_id=?").get(ruleId);
+    if (!row) throw fail("doctrine_rule_not_found", "Doctrine candidate was not found.", 404);
+    if (row.status !== "candidate") throw fail("doctrine_rule_not_candidate", "Only a candidate doctrine rule can be rejected.", 409);
+    db.prepare("UPDATE doctrine_rules SET status='rejected',approved_by_agent_id=?,approved_at=?,updated_at=? WHERE rule_id=?")
+      .run(approverId, now, now, ruleId);
+    writeTrace({ agentId: approverId, eventType: "doctrine.rule_rejected", summary: "Commander rejected a candidate doctrine rule.", details: { ruleId, ruleHash: row.rule_hash }, createdAt: now });
+    return listDoctrineRules({ limit: 100 }).find(item => item.ruleId === ruleId);
+  }
   function getSnapshot() {
     const count = (table) => db.prepare("SELECT COUNT(*) AS count FROM " + table).get().count;
     const journalMode = db.prepare("PRAGMA journal_mode").get().journal_mode;
