@@ -527,3 +527,71 @@ test("learning review and doctrine endpoints are authenticated and Commander app
   assert.equal((await approved.json()).status, "approved");
   assert.equal(companion.core.listMemory("data-scout").length, 1);
 });
+
+
+test("learning review API is authenticated and Commander-only doctrine approval writes agent memory", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-learning-doctrine-api-"));
+  let companion;
+  let runReviewCalls = 0;
+  const learningEngine = {
+    status: () => companion.core.getLearningStatus(),
+    listReviews: limit => companion.core.listLearningReviews(limit),
+    listRules: input => companion.core.listDoctrineRules(input),
+    async runReview(input) {
+      runReviewCalls++;
+      assert.equal(input.force, true);
+      return { status: "completed", reviewId: "learn_manual", candidateCount: 0 };
+    },
+    async runIfDue() { return { status: "not_due" }; },
+  };
+  companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-learning-doctrine-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    learningEngine,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const unauthorized = await fetch(base + "/learning/status");
+  assert.equal(unauthorized.status, 401);
+  const status = await fetch(base + "/learning/status", { headers });
+  assert.equal((await status.json()).due, true);
+  const manual = await fetch(base + "/learning/run", { method: "POST", headers, body: "{}" });
+  assert.equal(manual.status, 200);
+  assert.equal((await manual.json()).reviewId, "learn_manual");
+  assert.equal(runReviewCalls, 1);
+
+  const mission = companion.core.createMission({ objective: "Test source-backed doctrine approval." });
+  const fact = companion.core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Fresh official primary-source record.",
+    sourceLocation: "https://www.rbi.org.in/press",
+    retrievedAtUtc: new Date().toISOString(), ttlSeconds: 3600, content: "Official evidence excerpt.",
+  });
+  const review = companion.core.recordLearningReview({
+    status: "completed",
+    summary: "Candidate created for API approval.",
+    candidates: [{
+      title: "Check official source freshness",
+      ruleText: "Verify source freshness before using a primary-source record in a current finance claim.",
+      scope: "data_scout",
+      agentIds: ["data-scout"],
+      riskStatus: "passed",
+      riskReview: { decision: "passed", explanation: "The rule is narrow and source-backed." },
+      sourceReferences: [{ type: "fact", id: fact.factId }],
+    }],
+  });
+  const candidate = review.candidates[0];
+  const listed = await fetch(base + "/learning/rules?status=candidate", { headers });
+  assert.equal((await listed.json()).rules.some(rule => rule.ruleId === candidate.ruleId), true);
+  const approved = await fetch(base + "/learning/rules/" + candidate.ruleId + "/approve", {
+    method: "POST", headers, body: "{}",
+  });
+  assert.equal(approved.status, 200);
+  assert.equal((await approved.json()).status, "approved");
+  assert.equal(companion.core.listMemory("data-scout").length, 1);
+  const history = await fetch(base + "/learning/reviews?limit=10", { headers });
+  assert.equal((await history.json()).reviews.length, 1);
+});
