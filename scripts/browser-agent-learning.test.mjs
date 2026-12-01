@@ -21,7 +21,7 @@ test("Evolution Agent proposes bounded evidence-linked improvements, Risk Audito
   assert.match(runtime, /at least one different prior mission contain corroborating records/);
   assert.match(runtime, /evolutionMemorySaved/);
   assert.match(runtime, /sourceReferences/);
-  assert.match(runtime, /automaticReview: false/);
+  assert.match(runtime, /automaticReview: options\.automatic === true/);
   assert.match(runtime, /modelWeightsChanged: false/);
   assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
   const evolutionStart = core.indexOf('agentId: "evolution-agent"');
