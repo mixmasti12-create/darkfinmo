@@ -19,7 +19,7 @@ test("production status report identifies the live release and remaining gates",
   assert.ok(report.includes("one shared local WebLLM kernel"));
   assert.ok(report.includes("Llama 3.2 1B q4f16"));
   assert.ok(report.includes("SmolLM2 360M q4f32"));
-  assert.ok(report.includes("per-response CSP script nonces"));
+  assert.ok(report.includes("fresh cryptographic nonce for each HTML response"));
   assert.ok(report.includes("17 files match byte-for-byte"));
   assert.ok(report.includes("failed before any CI jobs were created"));
   assert.ok(report.includes("No scheduled dispatcher, server worker, cron job or automatic background execution is enabled"));
