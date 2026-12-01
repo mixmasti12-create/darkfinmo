@@ -516,27 +516,6 @@ export function MissionControl() {
     } catch (caught) { setError(errorMessage(caught)); }
   }, [api, refresh]);
 
-  const runDebate = useCallback(async (event: FormEvent) => {
-    event.preventDefault();
-    if (!selectedMissionId || !proposalTitle.trim() || !proposalContent.trim()) return;
-    setError("");
-    try {
-      const result = await api<JsonObject>("/round-table/debate", "POST", {
-        missionId: selectedMissionId,
-        proposal: {
-          title: proposalTitle.trim(),
-          content: proposalContent.trim(),
-          factIds: selectedFactIds,
-          calcIds: selectedCalcIds,
-        },
-      });
-      setLastDebate(result);
-      await refresh(selectedMissionId);
-      const status = String(result.status ?? "recorded");
-      setNotice("Round Table decision: " + status + " · maximum two rounds · staging-only.");
-    } catch (caught) { setError(errorMessage(caught)); }
-  }, [api, proposalContent, proposalTitle, refresh, selectedCalcIds, selectedFactIds, selectedMissionId]);
-
   const selectMission = useCallback(async (missionId: string) => {
     setSelectedMissionId(missionId);
     setSelectedFactIds([]); setSelectedCalcIds([]);
@@ -1030,15 +1009,4 @@ function ModelAssignmentRow({ agent, assignment, models, onAssign }: {
     <button type="button" className="btn" disabled={!model || model === assignment?.modelName} onClick={() => onAssign(agent.id, model)}>Assign</button>
   </div>;
 }
-function DebateResult({ debate }: { debate: JsonObject }) {
-  const decision = isObject(debate.finalDecision) ? debate.finalDecision : isObject(debate.decision) ? debate.decision : {};
-  const reviews = asArray<JsonObject>(debate.specialistReviews);
-  const forced = asArray<string>(decision.forcedReasons);
-  return <section className="card mc-result-card">
-    <div className="cardhead"><div><h2>Latest Round Table decision</h2><p className="tiny muted">{String(debate.proposalTitle ?? "Proposal review")}</p></div><span className={"mc-pill " + statusClass(typeof debate.status === "string" ? debate.status : null)}>{String(debate.status ?? "unknown").replace(/_/g, " ")}</span></div>
-    <div className="mc-review-rounds">{reviews.map(round => <div key={String(round.round)}><strong>Round {String(round.round)}</strong>{asArray<JsonObject>(round.reviews).map(review => <span key={String(review.agentId)}>{String(review.agentId)} · {String(review.validObjectionCount ?? 0)} supported objection(s)</span>)}</div>)}</div>
-    <p>{String(decision.justification ?? "No decision justification was returned.")}</p>
-    {forced.length > 0 && <ul className="mc-forced-list">{forced.map((item,index) => <li key={index}>{item}</li>)}</ul>}
-    <small>Debate {shortId(typeof debate.debateId === "string" ? debate.debateId : null)} · {String(debate.roundsUsed ?? 0)} round(s) · staging-only decision.</small>
-  </section>;
-}
+
