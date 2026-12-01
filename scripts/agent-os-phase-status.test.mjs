@@ -17,6 +17,9 @@ test("production status report identifies the live release and remaining gates",
   assert.ok(report.includes("one shared local WebLLM kernel"));
   assert.ok(report.includes("No scheduled dispatcher, server worker, cron job or automatic background execution is enabled"));
   assert.ok(report.includes("5.96 MB on-demand chunk"));
+  assert.ok(report.includes("Snapshot restore drill completed"));
+  assert.ok(report.includes("populated-user recovery is still unverified"));
+  assert.ok(report.includes("Brevo Free (300 daily sends with transactional SMTP)"));
   assert.ok(report.includes("ineffective dynamic-import warning is gone"));
   assert.ok(report.includes("Paper trading has been removed from the application runtime and production UI"));
   assert.ok(report.includes("Historical database migrations"));
