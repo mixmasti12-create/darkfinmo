@@ -51,6 +51,8 @@ interface ModelAssignment {
 }
 interface ModelStatus {
   connected: boolean;
+  provider?: string;
+  runtimeName?: string;
   origin: string;
   ollamaVersion: string | null;
   checkedAt: string | null;
@@ -530,9 +532,10 @@ export function MissionControl() {
     try {
       const result = await api<{ connected: boolean; modelCount: number; error?: string | null }>("/models/inspect", "POST", {});
       await refresh();
+      const runtimeName = result.runtimeName ?? "Local model runtime";
       setNotice(result.connected
-        ? "Ollama inspected. " + result.modelCount + " installed local model(s) detected."
-        : "Local Ollama is not available: " + (result.error ?? "no response"));
+        ? runtimeName + " inspected. " + result.modelCount + " installed local model(s) detected."
+        : runtimeName + " is not available: " + (result.error ?? "no response"));
     } catch (caught) { setError(errorMessage(caught)); }
     finally { setModelBusy(false); }
   }, [api, refresh]);
@@ -618,7 +621,7 @@ export function MissionControl() {
 
       <section className="mc-connection card">
         <div className="cardhead">
-          <div><h2>Local Agent OS connection</h2><p className="tiny muted">Runs on the computer where Ollama is installed. The hosted website does not host the agent process.</p></div>
+          <div><h2>Local Agent OS connection</h2><p className="tiny muted">Runs on this device. On Android, Termux can host the companion and llama.cpp locally; the hosted website does not host the agent process.</p></div>
           <span className={"badge " + (connected ? "success" : "amber")}>{connected ? "Connected" : "Not connected"}</span>
         </div>
         <form className="mc-connection-form" onSubmit={connect}>
@@ -638,10 +641,10 @@ export function MissionControl() {
         <details className="mc-help">
           <summary>Start the local companion</summary>
           <ol>
-            <li>Install Node.js 22.12 or later on the computer running DarkFinMo's local agent service.</li>
-            <li>In the DarkFinMo source folder, run <code>npm ci</code> and then <code>npm run agent-os:start</code>.</li>
-            <li>Keep that process running while using the agent dashboard. It prints a local bearer token once; paste it above.</li>
-            <li>Install Ollama and at least one local model separately, then inspect it in the Model Centre tab.</li>
+            <li>On Android, install Termux from its official F-Droid or GitHub release, then open it.</li>
+            <li>In Termux, install <code>nodejs-lts</code>, <code>llama-cpp</code>, <code>git</code> and <code>curl</code>. The DarkFinMo phone setup guide provides the exact commands.</li>
+            <li>Start the phone-local launcher, keep Termux running, and copy its local bearer token into this form.</li>
+            <li>Open this preview in Chrome on the same phone, connect to <code>http://127.0.0.1:4317</code>, then inspect the local model in Model Centre.</li>
           </ol>
           <p>The token is held only in this page's memory. Reloading the page requires entering it again. The companion API accepts only the configured DarkFinMo website origins and loopback browser connections.</p>
         </details>
@@ -689,7 +692,7 @@ export function MissionControl() {
                     : <button className="btn primary" type="button" disabled={workerBusy || !connected} onClick={() => void updateWorker(true)}>{workerBusy ? "Saving…" : "Enable automatic execution"}</button>}
                   <button className="btn" type="button" disabled={workerBusy || !connected} onClick={() => void tickWorkerOnce()}>Run one tick now</button>
                 </div>
-                <p className="tiny muted">Safety: this worker is off until you enable it. Enabling it allows it to pick queued tasks and use only assigned local models and the agents’ existing trusted tools. It cannot run if this computer is off, the companion stops, or Ollama is unavailable.</p>
+                <p className="tiny muted">Safety: this worker is off until you enable it. Enabling it allows it to pick queued tasks and use only assigned local models and the agents’ existing trusted tools. It cannot run if this phone is off, Android stops the companion, or the local model server is unavailable.</p>
               </section>
               <div className="mc-metrics">
                 <Metric label="Missions" value={missionCounts.missions}/>
@@ -788,10 +791,10 @@ export function MissionControl() {
           {tab === "models" && (
             <div className="mc-panel">
               <section className="card">
-                <div className="cardhead"><div><h2>Local Model Centre</h2><p className="tiny muted">Only local Ollama on loopback · no paid APIs · no auto-downloads</p></div><span className={"mc-pill " + statusClass(modelStatus?.connected ? "connected" : "disconnected")}>{modelStatus?.connected ? "Ollama connected" : "Ollama unavailable"}</span></div>
+                <div className="cardhead"><div><h2>Local Model Centre</h2><p className="tiny muted">Only an on-device model server on loopback · no paid APIs · no automatic model downloads</p></div><span className={"mc-pill " + statusClass(modelStatus?.connected ? "connected" : "disconnected")}>{modelStatus?.connected ? (modelStatus.runtimeName ?? "Local runtime") + " connected" : (modelStatus.runtimeName ?? "Local runtime") + " unavailable"}</span></div>
                 <div className="mc-model-runtime">
                   <div><span>Origin</span><strong>{modelStatus?.origin ?? "http://127.0.0.1:11434"}</strong></div>
-                  <div><span>Ollama version</span><strong>{modelStatus?.ollamaVersion ?? "Not reported"}</strong></div>
+                  <div><span>Runtime</span><strong>{modelStatus?.runtimeName ?? "Local runtime"}</strong></div>
                   <div><span>CPU / architecture</span><strong>{modelStatus?.hostProfile?.cpuLogicalCores ?? "—"} cores · {modelStatus?.hostProfile?.architecture ?? "Unknown"}</strong></div>
                   <div><span>Physical memory</span><strong>{formatBytes(modelStatus?.hostProfile?.totalMemoryBytes)}</strong></div>
                 </div>
@@ -799,8 +802,8 @@ export function MissionControl() {
                 <div className="mc-actions"><button className="btn primary" type="button" disabled={modelBusy} onClick={() => void inspectModels()}>{modelBusy ? "Inspecting…" : "Inspect installed models"}</button><span className="tiny muted">Read-only inventory; model installation stays under your control.</span></div>
               </section>
               <section className="card">
-                <div className="cardhead"><div><h2>Installed model library</h2><p className="tiny muted">Model names are read from Ollama; these records are not model downloads.</p></div><span className="badge">{models.filter(model => model.installed).length} installed</span></div>
-                {models.filter(model => model.installed).length === 0 ? <Empty text="No installed Ollama models have been detected. Install a model locally, then inspect again."/> :
+                <div className="cardhead"><div><h2>Installed model library</h2><p className="tiny muted">Model names are read from the connected on-device runtime; these records are not model downloads.</p></div><span className="badge">{models.filter(model => model.installed).length} installed</span></div>
+                {models.filter(model => model.installed).length === 0 ? <Empty text="No installed local models have been detected. Install a GGUF model on this device, then inspect again."/> :
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
                     <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}</small></div>
                     <span>{formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
@@ -949,7 +952,7 @@ export function MissionControl() {
                   <div><h2>Local commissioning evidence</h2><p className="tiny muted">Read the saved evidence from the local SQLite companion. This panel does not start agent work.</p></div>
                   <span className={"mc-pill " + statusClass(latestCommissioningReport?.status)}>{latestCommissioningReport?.status.replace(/_/g, " ") ?? "No report saved"}</span>
                 </div>
-                <p className="tiny muted">Generate the redacted report on the same computer that runs Ollama and the companion, then save it to the local ledger:</p>
+                <p className="tiny muted">Generate the redacted report on this phone after starting the local model server and companion, then save it to the local ledger:</p>
                 <div className="mc-actions">
                   <code>DARKFINMO_AGENT_OS_TOKEN=… npm run agent-os:commissioning-report -- --save</code>
                   <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh reports"}</button>
@@ -1018,7 +1021,7 @@ export function MissionControl() {
           )}
           <div className="mc-bottom-status">
             <span>SQLite mode: {snapshot?.storage?.journalMode?.toUpperCase() ?? "Not reported"}</span>
-            <span>Local Ollama: {modelStatus?.connected ? "reachable" : "not connected"}</span>
+            <span>Local model runtime: {modelStatus?.connected ? "reachable" : "not connected"}</span>
             <span>Execution: explicit user-triggered run</span>
             <span>Production release: disabled</span>
           </div>
