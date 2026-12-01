@@ -5,15 +5,17 @@ This report distinguishes implementation in source, browser-runtime behaviour, p
 ## Verified production release
 
 - GitHub repository: `mixmasti12-create/darkfinmo`, branch `main`.
-- GitHub main commit at the paper-trading-removal release: `105d775cc14a603c65f529676bd60b2b9d69b3f0` (the source snapshot used by the production deployment below).
-- Agent OS / Entity Core foundation PR #97 is merged.
-- Paper-trading removal PR #99 is merged.
+- Latest verified GitHub main commit: `2cd3a86a38f3b28a9f91c5f724471c69ba694fdd`, merge commit for PR #100 (Mission Control / Entity Core browser acceptance).
+- Agent OS / Entity Core foundation PR #97, paper-trading removal PR #99, and browser acceptance PR #100 are merged.
+- Paper-trading removal source commit: `105d775cc14a603c65f529676bd60b2b9d69b3f0`.
 - Production website: https://darkfinmo-production.onrender.com
 - Render service: `darkfinmo-production`, service `srv-dc4l60e1egvs738s0r2g`.
-- Render production deploy: `dep-dc7eqrflk1mc73adicfg`, status `live`, deployed 1 December 2026.
-- Existing Render deployment source remains GitLab branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is disabled and was not changed.
-- GitLab mirror commit: `5fb4cefbec7fb2e474632c887c7bbf5fefc4a2b7`. At that deployment, its 371-entry repository tree had exact Git object-ID parity with the then-current GitHub main tree.
-- GitHub CI for the removal commit passed TypeScript typecheck, all 650 automated tests and source smoke checks, the production Vite build, and built-server smoke checks. The browser workflow passed on the same application-code revision.
+- Latest Render production deploy: `dep-dc7fdeetlv9c73ea02eg`, status `live`, completed `2026-12-01T16:34:36.289Z`.
+- Existing Render source remains GitLab branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is disabled and was not changed.
+- Current GitLab deployment-branch head: mirror commit `58645ccacc764fe2559152ef62fb1912ee977d69`, whose commit message identifies the December 1 sync from GitHub `main` for PR #100. This is a GitLab mirror SHA, not a GitHub commit SHA.
+- GitHub Actions passed on the PR #99 head: CI `46683930255` and browser acceptance `46683930858`. They also passed on the PR #100 head: CI `46691910860` and browser acceptance `46691910917`.
+- No open GitHub pull requests or issues were returned at the time of this audit.
+- Render's deployment record is live. The public homepage and `/api/health` could not be retrieved through the available external browser during this audit; a fresh endpoint-level health response is therefore unverified.
 
 ## System A — Independent Entity Core
 
@@ -66,12 +68,12 @@ The last verified production health snapshot reported these boundaries; the pape
 - Validated financial forecasts: not configured.
 - Live broker execution and live trading: disabled.
 - Background market monitoring and scheduled alert delivery: not enabled.
-- Neon authentication and persistence are configured, but full production sign-in, account-isolation and recovery acceptance remain unverified.
+- Neon Auth is provisioned on production `main`; email/password sign-up and sign-in are enabled, OTP verification is required, and localhost redirects are disabled. The prior isolated two-user E2E run passed sign-in, RLS isolation and application-process restart persistence on a child branch. A 1 December read-only aggregate check found zero auth users/sessions and zero profile, watchlist, workspace and forecast records on both production `main` and the existing E2E child branch. This verifies the current empty state, not a real production-user journey. Production email OTP delivery, populated-user recovery across a Render redeploy and backup restore remain unverified.
 
 ## Remaining verification and release gates
 
 1. Complete physical Android acceptance for WebGPU support, model download, inference, memory persistence, thermal behaviour and responsive Mission Control/Entity Core operation.
-2. Complete production Neon authentication, account isolation, persistence and recovery acceptance without deleting or altering existing user records.
+2. Complete production-user acceptance: verify actual OTP delivery with an explicitly designated test inbox, sign-up/sign-in and session restoration, two-account isolation, populated-user recovery across a Render redeploy, and a tested backup/restore path. The earlier isolated child-branch test passed its two-user/RLS/process-restart checks, but the production main branch currently has no user rows, so populated-user continuity has not been demonstrated.
 3. Obtain and verify provider permissions, coverage, timestamps, quotas and data rights before enabling external market-data capabilities.
 4. Configure and validate financial forecasts against time-ordered baselines and promotion thresholds before describing them as validated.
 5. Complete independent security review and a backup/restore drill.
