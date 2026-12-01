@@ -155,6 +155,80 @@ function makeTrace(eventType: string, summary: string, agentId: string | null = 
   return { traceId: makeId("trc"), eventType, summary: cleanText(summary, "trace summary", 500), agentId, missionId, details, createdAt: nowIso() };
 }
 
+async function sha256Json(value: unknown): Promise<string> {
+  if (!globalThis.crypto?.subtle) throw new Error("Secure browser hashing is unavailable on this device.");
+  const encoded = JSON.stringify(value);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded));
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return "sha256:" + hex;
+}
+
+function safeOfficialFinanceUrl(raw: unknown): URL {
+  if (typeof raw !== "string" || raw.length > 2048) throw new Error("Source URL is invalid or too long.");
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new Error("Source URL is invalid."); }
+  const hosts = ["rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov", "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org", "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu", "iosco.org"];
+  const host = url.hostname.toLowerCase().replace(/\\.$/, "");
+  const allowed = hosts.some((domain) => host === domain || host.endsWith("." + domain));
+  if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) {
+    throw new Error("Only HTTPS sources on the official finance-source allowlist can be recorded as agent search leads.");
+  }
+  return url;
+}
+function nearNumber(actual: unknown, expected: number, tolerance = 1e-7): boolean {
+  return typeof actual === "number" && Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected));
+}
+function recalculateStoredCalculation(operation: string, input: Record<string, unknown>): Record<string, unknown> | null {
+  const n = (key: string, min: number, max: number) => {
+    const value = Number(input[key]);
+    if (!Number.isFinite(value) || value < min || value > max) return null;
+    return value;
+  };
+  const round = (value: number) => Number(value.toFixed(8));
+  if (operation === "percent_change") {
+    const from = n("fromValue", -1e15, 1e15), to = n("toValue", -1e15, 1e15);
+    if (from === null || to === null || from === 0) return null;
+    return { percentChange: round(((to - from) / Math.abs(from)) * 100) };
+  }
+  if (operation === "compound_growth") {
+    const principal = n("principal", 0, 1e15), rate = n("annualRatePercent", -99.9, 1000);
+    const years = n("years", 0, 100), periods = n("compoundingPerYear", 1, 365) ?? 1;
+    if (principal === null || rate === null || years === null) return null;
+    const futureValue = principal * Math.pow(1 + rate / 100 / periods, periods * years);
+    if (!Number.isFinite(futureValue)) return null;
+    return { futureValue: round(futureValue), totalGrowth: round(futureValue - principal) };
+  }
+  if (operation === "loan_payment") {
+    const principal = n("principal", 0.00000001, 1e15), annual = n("annualRatePercent", 0, 1000), months = n("months", 1, 1200);
+    if (principal === null || annual === null || months === null || !Number.isInteger(months)) return null;
+    const rate = annual / 1200;
+    const payment = rate === 0 ? principal / months : principal * rate / (1 - Math.pow(1 + rate, -months));
+    if (!Number.isFinite(payment)) return null;
+    return { monthlyPayment: round(payment), totalPayments: round(payment * months), totalInterest: round(payment * months - principal) };
+  }
+  if (operation === "risk_reward") {
+    const entry = n("entry", 0.00000001, 1e15), stop = n("stopLoss", 0.00000001, 1e15), target = n("target", 0.00000001, 1e15);
+    const direction = input.direction;
+    if (entry === null || stop === null || target === null || (direction !== "long" && direction !== "short")) return null;
+    const risk = direction === "long" ? entry - stop : stop - entry;
+    const reward = direction === "long" ? target - entry : entry - target;
+    if (risk <= 0 || reward <= 0) return null;
+    return { riskPerUnit: round(risk), rewardPerUnit: round(reward), rewardToRiskRatio: round(reward / risk) };
+  }
+  if (operation === "scenario_sensitivity") {
+    const base = n("baseValue", 0, 1e15);
+    const bull = n("bullChangePercent", -100, 1000), baseChange = n("baseChangePercent", -100, 1000), stress = n("stressChangePercent", -100, 1000);
+    if (base === null || bull === null || baseChange === null || stress === null) return null;
+    return { scenarios: [
+      { label: "Bull", changePercent: bull, value: round(base * (1 + bull / 100)) },
+      { label: "Base", changePercent: baseChange, value: round(base * (1 + baseChange / 100)) },
+      { label: "Stress", changePercent: stress, value: round(base * (1 + stress / 100)) },
+    ] };
+  }
+  return null;
+}
+
+
 export class BrowserAgentOSCore {
   private database: IDBDatabase | null = null;
   private initializing: Promise<void> | null = null;
@@ -498,7 +572,9 @@ export class BrowserAgentOSCore {
   async listTools(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
     if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
     return BROWSER_AGENT_TOOL_REGISTRY.filter((tool) => !agentIdInput || tool.agentIds.includes(agentIdInput)).map((tool) => ({
-      ...tool, executable: false, runtimeStatus: "not_commissioned",
+      ...tool,
+      executable: tool.executable === true && tool.status === "enabled",
+      runtimeStatus: tool.executable === true && tool.status === "enabled" ? "manual_user_triggered" : "not_commissioned",
     }));
   }
 
@@ -665,11 +741,12 @@ export class BrowserAgentOSCore {
   }
 
   async snapshot(): Promise<Record<string, unknown>> {
-    const [agents, missions, tasks, runs, messages, traces, evidence, doctrines] = await Promise.all([
+    const [agents, missions, tasks, runs, messages, traces, evidence, doctrines, riskVetoes, invocations] = await Promise.all([
       this.getAll<Record<string, unknown>>("agents"), this.getAll<Record<string, unknown>>("missions"),
       this.getAll<Record<string, unknown>>("tasks"), this.getAll<Record<string, unknown>>("runs"),
       this.getAll<Record<string, unknown>>("messages"), this.getAll<Record<string, unknown>>("trace"),
       this.getAll<Record<string, unknown>>("evidence"), this.getAll<Record<string, unknown>>("doctrine"),
+      this.getAll<Record<string, unknown>>("riskVetoes"), this.getAll<Record<string, unknown>>("toolInvocations"),
     ]);
     return {
       agents: agents.sort((a, b) => String(a.agentId).localeCompare(String(b.agentId))),
@@ -679,7 +756,9 @@ export class BrowserAgentOSCore {
         completedTasks: tasks.filter((task) => task.status === "completed").length,
         blockedTasks: tasks.filter((task) => task.status === "blocked").length,
         agentRuns: runs.length, messages: messages.length, traceEvents: traces.length, evidenceFacts: evidence.length,
-        openCriticalVetoes: 0, pendingDoctrineRules: doctrines.filter((rule) => rule.status === "candidate").length,
+        openCriticalVetoes: riskVetoes.filter((veto) => veto.critical === true && veto.status === "open").length,
+        pendingDoctrineRules: doctrines.filter((rule) => rule.status === "candidate").length,
+        toolInvocations: invocations.length,
       },
       storage: { backend: "indexeddb", journalMode: "transactional", databasePath: "IndexedDB · this browser profile" },
       modelCentre: { connected: false, origin: "browser-local", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Shared model status is managed by the browser page kernel; this IndexedDB snapshot contains no live GPU state." },
