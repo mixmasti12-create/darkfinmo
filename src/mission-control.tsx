@@ -127,6 +127,22 @@ interface Snapshot {
   storage: { backend: string; journalMode: string; databasePath: string };
   modelCentre: ModelStatus;
 }
+interface WorkerControl {
+  enabled: boolean;
+  intervalSeconds: number;
+  maxTasksPerTick: number;
+  nextAgentIndex: number;
+  lastTickAt: string | null;
+  lastTickStatus: string;
+  lastTickSummary: JsonObject;
+  updatedAt: string | null;
+  executionMode: string;
+  defaultEnabled: boolean;
+  processRunning?: boolean;
+  automaticExecution?: boolean;
+  scope?: string;
+}
+
 
 const AGENTS: Array<{ id: AgentId; name: string; purpose: string }> = [
   { id: "commander", name: "Commander", purpose: "Mission planning, assignments and final decisions" },
@@ -207,6 +223,10 @@ export function MissionControl() {
   const [calculations, setCalculations] = useState<QuantCalculation[]>([]);
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [debates, setDebates] = useState<Debate[]>([]);
+  const [worker, setWorker] = useState<WorkerControl | null>(null);
+  const [workerBusy, setWorkerBusy] = useState(false);
+  const [workerInterval, setWorkerInterval] = useState(60);
+  const [workerBudget, setWorkerBudget] = useState(1);
   const [busyAgent, setBusyAgent] = useState<AgentId | null>(null);
   const [modelBusy, setModelBusy] = useState(false);
   const [benchmarkBusy, setBenchmarkBusy] = useState("");
@@ -273,7 +293,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData] = await Promise.all([
+      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData, workerState] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -281,6 +301,7 @@ export function MissionControl() {
         api<{ assignments: ModelAssignment[] }>("/models/assignments"),
         api<{ runs: AgentRun[] }>("/runs?limit=100"),
         api<{ trace: TraceEvent[] }>("/trace?limit=120"),
+        api<WorkerControl>("/worker/status"),
       ]);
       const nextMissions = asArray<Mission>(missionData.missions);
       const selected = preferredMissionId && nextMissions.some(item => item.missionId === preferredMissionId)
@@ -295,6 +316,9 @@ export function MissionControl() {
       setAssignments(asArray<ModelAssignment>(assignmentData.assignments));
       setRuns(asArray<AgentRun>(runData.runs));
       setTrace(asArray<TraceEvent>(traceData.trace));
+      setWorker(workerState);
+      setWorkerInterval(workerState.intervalSeconds);
+      setWorkerBudget(workerState.maxTasksPerTick);
       if (selected !== selectedMissionId) setSelectedMissionId(selected);
       await loadMissionDetails(selected);
       setConnected(true);
@@ -328,6 +352,47 @@ export function MissionControl() {
       setConnecting(false);
     }
   }, [originInput, refresh]);
+
+  const updateWorker = useCallback(async (enabled: boolean) => {
+    setWorkerBusy(true); setError("");
+    try {
+      const result = await api<WorkerControl>("/worker/config", "POST", {
+        updatedByAgentId: "commander", enabled,
+        intervalSeconds: workerInterval, maxTasksPerTick: workerBudget,
+      });
+      setWorker(result);
+      await refresh();
+      setNotice(enabled
+        ? "Local automatic runner enabled. It can process only queued finance tasks, within the configured tick and task budget."
+        : "Local automatic runner disabled. Scheduled missions may still be enqueued, but the worker will not execute tasks automatically.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setWorkerBusy(false); }
+  }, [api, refresh, workerBudget, workerInterval]);
+
+  const saveWorkerLimits = useCallback(async () => {
+    setWorkerBusy(true); setError("");
+    try {
+      const result = await api<WorkerControl>("/worker/config", "POST", {
+        updatedByAgentId: "commander",
+        enabled: worker?.enabled === true,
+        intervalSeconds: workerInterval, maxTasksPerTick: workerBudget,
+      });
+      setWorker(result);
+      await refresh();
+      setNotice("Local worker policy saved. The maximum task budget is applied once per worker tick.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setWorkerBusy(false); }
+  }, [api, refresh, worker?.enabled, workerBudget, workerInterval]);
+
+  const tickWorkerOnce = useCallback(async () => {
+    setWorkerBusy(true); setError("");
+    try {
+      const result = await api<JsonObject>("/worker/tick", "POST", {});
+      await refresh();
+      setNotice("One manual local worker tick completed: " + String(result.status ?? "unknown") + ".");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setWorkerBusy(false); }
+  }, [api, refresh]);
 
   const runAgent = useCallback(async (agentId: AgentId) => {
     setBusyAgent(agentId);
@@ -507,6 +572,40 @@ export function MissionControl() {
         <>
           {tab === "control" && (
             <div className="mc-panel">
+              <section className="card mc-worker-card">
+                <div className="cardhead">
+                  <div><h2>Local scheduled worker</h2><p className="tiny muted">Runs on this computer only, while the companion process remains open. It never deploys production or places trades.</p></div>
+                  <span className={"mc-pill " + statusClass(worker?.enabled ? "active" : "disabled")}>{worker?.enabled ? "Automatic execution enabled" : "Disabled by default"}</span>
+                </div>
+                <div className="mc-worker-facts">
+                  <div><span>Companion process</span><strong>{worker?.processRunning ? "Running" : "Not connected"}</strong></div>
+                  <div><span>Last tick</span><strong>{formatDate(worker?.lastTickAt)}</strong></div>
+                  <div><span>Last result</span><strong>{worker?.lastTickStatus ?? "Not run"}</strong></div>
+                  <div><span>Execution scope</span><strong>Finance-only queued tasks</strong></div>
+                </div>
+                <div className="mc-worker-controls">
+                  <label>Worker interval
+                    <select value={workerInterval} onChange={event => setWorkerInterval(Number(event.target.value))}>
+                      <option value={60}>Every 1 minute</option>
+                      <option value={300}>Every 5 minutes</option>
+                      <option value={900}>Every 15 minutes</option>
+                      <option value={1800}>Every 30 minutes</option>
+                      <option value={3600}>Every 60 minutes</option>
+                    </select>
+                  </label>
+                  <label>Maximum tasks per tick
+                    <select value={workerBudget} onChange={event => setWorkerBudget(Number(event.target.value))}>
+                      <option value={1}>1 task</option><option value={2}>2 tasks</option><option value={3}>3 tasks</option><option value={4}>4 tasks</option><option value={5}>5 tasks</option>
+                    </select>
+                  </label>
+                  <button className="btn" type="button" disabled={workerBusy || !connected} onClick={() => void saveWorkerLimits()}>Save limits</button>
+                  {worker?.enabled
+                    ? <button className="btn danger" type="button" disabled={workerBusy} onClick={() => void updateWorker(false)}>{workerBusy ? "Saving…" : "Disable automatic execution"}</button>
+                    : <button className="btn primary" type="button" disabled={workerBusy || !connected} onClick={() => void updateWorker(true)}>{workerBusy ? "Saving…" : "Enable automatic execution"}</button>}
+                  <button className="btn" type="button" disabled={workerBusy || !connected} onClick={() => void tickWorkerOnce()}>Run one tick now</button>
+                </div>
+                <p className="tiny muted">Safety: this worker is off until you enable it. Enabling it allows it to pick queued tasks and use only assigned local models and the agents’ existing trusted tools. It cannot run if this computer is off, the companion stops, or Ollama is unavailable.</p>
+              </section>
               <div className="mc-metrics">
                 <Metric label="Missions" value={missionCounts.missions}/>
                 <Metric label="Tasks" value={missionCounts.tasks}/>
