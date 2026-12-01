@@ -18,6 +18,27 @@ function send(res, status, body) {
   });
   res.end(JSON.stringify(body));
 }
+const DEFAULT_AGENT_OS_ALLOWED_ORIGINS = Object.freeze([
+  "https://darkfinmo-preview.onrender.com",
+  "https://darkfinmo-production.onrender.com",
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+]);
+function resolveAllowedOrigins(options = {}) {
+  if (Array.isArray(options.allowedOrigins)) return new Set(options.allowedOrigins.filter(value => typeof value === "string" && value.length <= 300));
+  const configured = process.env.DARKFINMO_AGENT_OS_ALLOWED_ORIGINS;
+  if (configured) return new Set(configured.split(",").map(value => value.trim()).filter(Boolean));
+  return new Set(DEFAULT_AGENT_OS_ALLOWED_ORIGINS);
+}
+function applyCorsHeaders(res, origin) {
+  if (!origin) return;
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  res.setHeader("Access-Control-Allow-Private-Network", "true");
+  res.setHeader("Access-Control-Max-Age", "600");
+  res.setHeader("Vary", "Origin, Access-Control-Request-Method, Access-Control-Request-Headers");
+}
 function isLoopbackAddress(value) {
   return value === "::1" || value === "127.0.0.1" || value === "::ffff:127.0.0.1";
 }
@@ -97,6 +118,7 @@ export function createLocalAgentOsServer(options = {}) {
   const roundTableEngine = options.roundTableEngine ?? createRoundTableEngine({
     core, modelCentre, now: options.now,
   });
+  const allowedOrigins = resolveAllowedOrigins(options);
   const tickMs = options.schedulerIntervalMs ?? 15_000;
   let scheduler = null;
   const server = createServer(async (req, res) => {
@@ -106,13 +128,31 @@ export function createLocalAgentOsServer(options = {}) {
         return;
       }
       const origin = req.headers.origin;
-      if (origin) {
-        let originHost = "";
-        try { originHost = new URL(origin).host; } catch { /* reject below */ }
-        if (!isLoopbackHost(originHost)) {
-          send(res, 403, { error: "origin_not_allowed", message: "Cross-origin requests are not enabled for the local companion." });
+      if (origin && !allowedOrigins.has(origin)) {
+        send(res, 403, { error: "origin_not_allowed", message: "This website origin is not on the local Agent OS allowlist." });
+        return;
+      }
+      if (origin) applyCorsHeaders(res, origin);
+      if (req.method === "OPTIONS") {
+        const requestedMethod = String(req.headers["access-control-request-method"] ?? "").toUpperCase();
+        const requestedHeaders = String(req.headers["access-control-request-headers"] ?? "").toLowerCase()
+          .split(",").map(value => value.trim()).filter(Boolean);
+        if (!origin || !["GET", "POST"].includes(requestedMethod) ||
+            requestedHeaders.some(header => !["authorization", "content-type"].includes(header))) {
+          send(res, 403, { error: "preflight_not_allowed", message: "Only authenticated GET/POST JSON requests from an allowlisted website origin are permitted." });
           return;
         }
+        res.writeHead(204, {
+          "Cache-Control": "no-store",
+          "Access-Control-Allow-Origin": origin,
+          "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+          "Access-Control-Allow-Headers": "Authorization, Content-Type",
+          "Access-Control-Allow-Private-Network": "true",
+          "Access-Control-Max-Age": "600",
+          "Vary": "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+        });
+        res.end();
+        return;
       }
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
       const path = url.pathname;
@@ -243,6 +283,10 @@ export function createLocalAgentOsServer(options = {}) {
         return;
       }
       if (req.method === "GET" && path === "/evidence") { send(res, 200, { evidence: core.listEvidence(url.searchParams.get("missionId") ?? null, Number(url.searchParams.get("limit") ?? 100)) }); return; }
+      if (req.method === "GET" && path === "/calculations") {
+        send(res, 200, { calculations: core.listQuantCalculations(url.searchParams.get("missionId") ?? undefined, Number(url.searchParams.get("limit") ?? 100)) });
+        return;
+      }
       if (req.method === "POST" && path === "/evidence") { send(res, 201, core.recordEvidence(await readBody(req))); return; }
       if (req.method === "GET" && path === "/messages") {
         const agentId = url.searchParams.get("agentId");
