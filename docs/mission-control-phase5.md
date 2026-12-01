@@ -1,63 +1,27 @@
-# DarkFinMo Mission Control — Phase 5
+# DarkFinMo Mission Control — Phase 5 (Browser-native Round Table)
 
-Status: React dashboard and local companion browser integration implementation candidate on the feature branch. The preview build is the next validation gate. This page is not a demonstration dataset: it renders only records returned by the authenticated local Agent OS companion.
+Status: implemented on the isolated feature branch. Preview deployment and regression verification are still required before this phase is marked preview-verified.
 
-## Page and sections
+## Runtime and participants
 
-Mission Control is a first-class Workspace navigation item with five live sections plus a local worker control panel:
+Round Table runs in the open DarkFinMo page using the single shared WebLLM browser kernel already used by Entity Core and Agent OS. It does not start another worker, model engine, companion service or network API. Inference requests are serialized by the shared kernel.
 
-- Mission Control — local companion connection, ledger summary, create finance-only missions, assign tasks and inspect mission tasks.
-- Agents — Commander and four specialists, their current runtime status, model assignment, task counts, latest runs and explicit Run next task action.
-- Model Centre — inspect local Ollama, view installed model metadata, assign a model to any agent and run the local structured-output benchmark.
-- Round Table — select a mission, choose source facts and deterministic calculation IDs, submit a proposal and inspect the two-round decision/history.
-- Execution Ledger — per-run history, trace summaries and stored result artifacts.
-- Learning & Doctrine — 24-hour post-mortem cadence, evidence-linked inactive rule candidates, Risk Auditor findings and Commander approve/reject controls.
-- Local scheduled worker — disabled by default; Commander can set a 1–60 minute interval and a 1–5 task budget, then explicitly enable or disable automatic local execution or request a one-off tick.
+The participants are Commander, Data Scout, Quant Strategist, Risk Auditor and UX Intelligence. The four specialists each review the proposal in Round 1. Quant Strategist then performs one bounded revision. The four specialists review that revision in Round 2. Commander makes one final governance decision.
 
-The page uses the existing DarkFinMo navigation and theme variables.
+## Evidence and integrity requirements
 
-## Local companion connection
+The user selects one existing finance mission, source facts and deterministic calculation records. Source facts must belong to that mission and remain fresh. Calculations must belong to that mission, match their SHA-256 input/result hashes and pass deterministic recomputation.
 
-Default URL: `http://127.0.0.1:4317`.
+Every specialist must return a bounded JSON review. Objections retain their severity and selected evidence references. UX Intelligence must quote exact proposal text. Only Risk Auditor may issue a high or critical veto, and each veto must cite a selected source fact or calculation.
 
-The user must run the companion locally from the source folder:
+Quant Strategist must explicitly address all evidence-supported high/critical Round 1 objections. Evidence-supported high/critical Round 2 objections and all high/critical Risk Auditor veto flags prevent approval. Any pre-existing open critical mission veto also blocks approval.
 
-```bash
-npm ci
-npm run agent-os:start
-```
+## Decision contract
 
-The companion prints a local bearer token once at startup. The user pastes the token into Mission Control. The frontend keeps the token in React memory only; it is not written to localStorage, sessionStorage, a URL or the database. Refreshing the page requires entering it again.
+The decision may be `approved_for_staging`, `rejected` or `needs_human_review`. A successful decision means only that the proposal passed the local staging eligibility gate. It does not create a task, modify production, deploy code, provide an investment recommendation or place a trade. No live or paper trading is performed.
 
-The page checks `GET /health` then loads authenticated snapshot, agent, mission, model, assignment, run and trace endpoints. Failure is shown as an offline/error state; the page does not display fabricated agent status.
+## Manual operation
 
-## Browser-to-loopback security
+The Round Table button is user-triggered and requires the approved browser model to be loaded and assigned to all five identities. It executes at most two review rounds and one Commander decision. It stores the transcript in the browser's Agent OS IndexedDB database and exposes the decision in Mission Control.
 
-The local companion still binds only to `127.0.0.1`, `localhost` or `::1` and rejects remote clients. Browser CORS origins are matched against an exact allowlist:
-
-- `https://darkfinmo-preview.onrender.com`
-- `https://darkfinmo-production.onrender.com`
-- `http://localhost:5173`
-- `http://127.0.0.1:5173`
-
-The allowlist can be replaced with a comma-separated `DARKFINMO_AGENT_OS_ALLOWED_ORIGINS` value or an injected `allowedOrigins` array. The service answers authenticated GET/POST JSON preflights and the Private Network Access preflight header. It does not use wildcard CORS. A bearer token is still required for operational API calls.
-
-## Runtime limitations
-
-- The companion and Ollama must run on the same device as the browser that opens the site. A browser on a phone cannot use another computer's `127.0.0.1` address.
-- The companion is a local process; it is not started by Render and does not become a cloud worker when the website is deployed. Its optional scheduled runner is disabled by default and must be explicitly enabled in Mission Control.
-- A user-triggered Run next task executes one bounded task. Mission Control does not silently start runs, trade or deploy production.
-- A recurring schedule can enqueue tasks, but the current dashboard does not make the companion an always-on agent runner.
-- Market/financial facts, deterministic calculations and model assignments are displayed only from stored records.
-- The Model Centre does not download models. The user installs Ollama models independently.
-- The five agents may reuse one installed local model; identities, permissions, task memory and trace history remain separate.
-- Round Table staging approval does not deploy website changes.
-
-## Verification targets
-
-- TypeScript typecheck and production Vite build pass.
-- Mission Control mount exists in the page shell and navigation.
-- Local companion CORS tests verify the exact allowlist, private-network preflight and unauthorized origin rejection.
-- UI reads current snapshot/missions/models/tasks/traces and reports offline on failed connection.
-- Agent run, model inspection/assignment/benchmark, mission creation/task assignment and Round Table endpoints are wired to the authenticated local API.
-- Render preview is deployed separately; production remains untouched.
+The small 360M starter model may produce malformed or incomplete reviews. Such outputs fail closed or are recorded as requiring human review. A passing workflow is not proof of factual or financial accuracy.
