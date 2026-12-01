@@ -1,8 +1,6 @@
 # DarkFinMo Agent OS — Phase 8 (Browser Model Centre Commissioning)
 
-Status: implemented, tested and deployed to the isolated preview. The benchmark workflow is available; actual WebGPU model loading/inference on a physical Android device remains unverified.
-
-Status: browser-native commissioning implementation. The active product workflow does not require Termux, Ollama, a local companion process or a computer.
+Status: implemented, tested and deployed to the isolated preview. The benchmark workflow is available; actual WebGPU model loading/inference on a physical Android device remains unverified. No Termux, Ollama or local companion process is required.
 
 ## Shared browser model
 
