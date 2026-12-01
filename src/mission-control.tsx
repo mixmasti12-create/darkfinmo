@@ -897,7 +897,10 @@ export function MissionControl() {
                     <div className="mc-agent-model"><span>Assigned local model</span><strong>{assignment?.modelName ?? "No model assigned"}</strong><small>{assignment?.modelAvailable ? "Registered in this browser Model Centre · load the shared runtime before inference" : "No usable local assignment"}</small></div>
                     <div className="mc-agent-stats"><span>{tasks.length} task(s)</span><span>{tasks.filter(task => task.status === "completed").length} completed</span><span>{tasks.filter(task => task.status === "queued").length} queued</span></div>
                     <div className="mc-agent-last"><small>Latest run</small><strong>{latest?.status ?? "No run recorded"}</strong><small>{formatDate(latest?.startedAt)}</small></div>
-                    <button className="btn" type="button" disabled>Agent inference unlocks in Phase 4</button>
+                    <div className="mc-agent-card-actions">
+                      <button className="btn" type="button" onClick={() => { setWorkspaceAgentId(agent.id); setTab("workspaces"); }}>Open workspace</button>
+                      <button className="btn" type="button" disabled>Agent inference unlocks in Phase 4</button>
+                    </div>
                   </section>;
                 })}
               </div>
@@ -905,6 +908,194 @@ export function MissionControl() {
             </div>
           )}
 
+          {tab === "workspaces" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div>
+                    <h2>Private Agent Workspace</h2>
+                    <p className="tiny muted">Each agent has a separate role definition, private notes, memory namespace, skills and a read-only tool catalogue. These workspaces are stored in this browser profile.</p>
+                  </div>
+                  <span className="mc-pill is-good">IndexedDB · private namespace</span>
+                </div>
+                <label className="mc-field">Select agent workspace
+                  <select value={workspaceAgentId} onChange={event => setWorkspaceAgentId(event.target.value as AgentId)}>
+                    {AGENTS.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                  </select>
+                </label>
+                {workspaceLoading && <p className="tiny muted">Loading the selected agent workspace…</p>}
+              </section>
+
+              {workspaceData ? (
+                <>
+                  <section className="card">
+                    <div className="cardhead">
+                      <div>
+                        <div className="eyebrow">{workspaceData.agent.role} · {workspaceData.agent.promptVersion ?? "role profile"}</div>
+                        <h2>{workspaceData.workspace.name}</h2>
+                        <p className="tiny muted">{workspaceData.workspace.description}</p>
+                      </div>
+                      <span className={"mc-pill " + statusClass(workspaceData.agent.status)}>{workspaceData.agent.status}</span>
+                    </div>
+                    <div className="mc-workspace-detail">
+                      <div>
+                        <span className="eyebrow">Primary objective</span>
+                        <p>{workspaceData.agent.objective ?? workspaceData.workspace.description}</p>
+                      </div>
+                      <div>
+                        <span className="eyebrow">Operating instructions</span>
+                        <p>{workspaceData.agent.operatingInstructions ?? "Role instructions have not been populated."}</p>
+                      </div>
+                      <div>
+                        <span className="eyebrow">Private memory policy</span>
+                        <p>{workspaceData.agent.memoryPolicy ?? "No memory policy is recorded."}</p>
+                      </div>
+                      <div>
+                        <span className="eyebrow">Model assignment</span>
+                        <p>{workspaceData.modelAssignment?.modelName ?? "No model assigned"} · inference {sharedModelStatus.loaded ? "available in shared kernel" : "not loaded"}</p>
+                      </div>
+                    </div>
+                    <div className="mc-agent-permissions">
+                      <div>
+                        <strong>Active permissions</strong>
+                        <div className="mc-tag-list">
+                          {(workspaceData.agent.permissions ?? []).map(permission => <span key={permission}>{permission}</span>)}
+                        </div>
+                      </div>
+                      <div>
+                        <strong>Planned permissions · not active</strong>
+                        <div className="mc-tag-list muted-tags">
+                          {(workspaceData.agent.plannedPermissions ?? []).map(permission => <span key={permission}>{permission}</span>)}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="tiny muted">Automatic task execution, tool invocation and background scheduling remain disabled. Workspace content is context storage, not proof of an autonomous agent run.</p>
+                  </section>
+
+                  <div className="mc-workspace-grid">
+                    <section className="card">
+                      <div className="cardhead">
+                        <div><h2>Private memory</h2><p className="tiny muted">Only {workspaceData.agent.displayName}'s memory records are returned by this view.</p></div>
+                        <span className="badge">{workspaceData.memories.length} shown</span>
+                      </div>
+                      <form className="mc-memory-search" onSubmit={event => { event.preventDefault(); void searchAgentMemory(); }}>
+                        <input value={memoryQuery} onChange={event => setMemoryQuery(event.target.value)} placeholder="Search this agent's memory"/>
+                        <select value={memoryTypeFilter} onChange={event => setMemoryTypeFilter(event.target.value)} aria-label="Filter private memory type">
+                          <option value="all">All memory types</option>
+                          <option value="semantic">Semantic</option>
+                          <option value="episodic">Episodic</option>
+                          <option value="procedural">Procedural</option>
+                          <option value="preference">Preference</option>
+                          <option value="lesson">Lessons</option>
+                          <option value="decision">Decisions</option>
+                          <option value="research_note">Research notes</option>
+                          <option value="working">Working</option>
+                        </select>
+                        <button className="btn" type="submit" disabled={workspaceLoading}>Search</button>
+                      </form>
+                      {workspaceData.memories.length === 0 ? <Empty text="No matching private memories. Add the first entry below or change the search filter."/> :
+                        <div className="mc-ledger">
+                          {workspaceData.memories.map(memory => <div key={memory.memoryId}>
+                            <span className="mc-pill is-neutral">{memory.memoryType.replace(/_/g, " ")}</span>
+                            <strong>{memory.title}</strong>
+                            <p>{memory.content}</p>
+                            <small>{shortId(memory.memoryId)} · confidence {Math.round(memory.confidence * 100)}% · importance {Math.round(memory.importance * 100)}% · {formatDate(memory.createdAt)}</small>
+                            {memory.evidenceIds.length > 0 && <small>Evidence IDs: {memory.evidenceIds.map(shortId).join(", ")}</small>}
+                            {memory.missionId && <small>Mission: {shortId(memory.missionId)}</small>}
+                          </div>)}
+                        </div>}
+                      <div className="mc-workspace-divider"/>
+                      <form className="mc-form" onSubmit={saveAgentMemory}>
+                        <strong>Add a private memory</strong>
+                        <label>Memory type
+                          <select value={memoryType} onChange={event => setMemoryType(event.target.value)}>
+                            <option value="semantic">Semantic knowledge</option>
+                            <option value="episodic">Experience / episode</option>
+                            <option value="procedural">Procedure</option>
+                            <option value="preference">Preference</option>
+                            <option value="lesson">Lesson</option>
+                            <option value="decision">Decision</option>
+                            <option value="research_note">Research note</option>
+                            <option value="working">Working note</option>
+                          </select>
+                        </label>
+                        <label>Title
+                          <input value={memoryTitle} onChange={event => setMemoryTitle(event.target.value)} maxLength={180} placeholder="A durable finding or lesson" required/>
+                        </label>
+                        <label>Memory content
+                          <textarea value={memoryContent} onChange={event => setMemoryContent(event.target.value)} rows={4} maxLength={6000} placeholder="Write source-backed knowledge, assumptions, a procedure or a reviewed lesson. Do not add secrets or execution instructions." required/>
+                        </label>
+                        <button className="btn primary" type="submit" disabled={!connected || workspaceLoading || !memoryTitle.trim() || !memoryContent.trim()}>Save private memory</button>
+                      </form>
+                    </section>
+
+                    <section className="card">
+                      <div className="cardhead">
+                        <div><h2>Workspace notebook</h2><p className="tiny muted">Private planning and review notes for this agent; optionally linked to the selected mission.</p></div>
+                        <span className="badge">{workspaceData.entries.length} entries</span>
+                      </div>
+                      {workspaceData.entries.length === 0 ? <Empty text="No workspace notes have been saved for this agent."/> :
+                        <div className="mc-ledger">
+                          {workspaceData.entries.map(entry => <div key={entry.entryId}>
+                            <span className="mc-pill is-neutral">{entry.entryType.replace(/_/g, " ")}</span>
+                            <strong>{entry.title}</strong>
+                            <p>{entry.content}</p>
+                            <small>{shortId(entry.entryId)} · {formatDate(entry.createdAt)}{entry.missionId ? " · mission " + shortId(entry.missionId) : ""}</small>
+                          </div>)}
+                        </div>}
+                      <div className="mc-workspace-divider"/>
+                      <form className="mc-form" onSubmit={saveWorkspaceEntry}>
+                        <strong>Add a workspace entry</strong>
+                        <label>Entry type
+                          <select value={workspaceEntryType} onChange={event => setWorkspaceEntryType(event.target.value)}>
+                            <option value="note">Note</option>
+                            <option value="plan">Plan</option>
+                            <option value="decision">Decision</option>
+                            <option value="research_brief">Research brief</option>
+                            <option value="calculation_plan">Calculation plan</option>
+                            <option value="audit_checklist">Audit checklist</option>
+                            <option value="ux_review">UX review</option>
+                          </select>
+                        </label>
+                        <label>Title
+                          <input value={workspaceEntryTitle} onChange={event => setWorkspaceEntryTitle(event.target.value)} maxLength={180} placeholder="Workspace note title" required/>
+                        </label>
+                        <label>Content
+                          <textarea value={workspaceEntryContent} onChange={event => setWorkspaceEntryContent(event.target.value)} rows={4} maxLength={6000} placeholder="Record a plan, review checklist, research brief or design observation." required/>
+                        </label>
+                        <button className="btn primary" type="submit" disabled={!connected || workspaceLoading || !workspaceEntryTitle.trim() || !workspaceEntryContent.trim()}>Save workspace entry</button>
+                        {selectedMissionId && <span className="tiny muted">Will link to selected mission {shortId(selectedMissionId)}.</span>}
+                      </form>
+                    </section>
+                  </div>
+
+                  <div className="mc-workspace-grid">
+                    <section className="card">
+                      <div className="cardhead"><div><h2>Registered skills</h2><p className="tiny muted">Role-specific capability definitions, not executable code.</p></div><span className="badge">{workspaceData.skills.length}</span></div>
+                      {workspaceData.skills.map(skill => <div className="mc-catalog-item" key={skill.skillId}>
+                        <div><strong>{skill.name}</strong><small>{skill.category} · v{skill.version}</small></div>
+                        <span className="mc-pill is-neutral">{skill.executable ? "executable" : "catalogue only"}</span>
+                        <p>{skill.description}</p>
+                        <small>{skill.instructions}</small>
+                        <small>Permitted catalogue tools: {skill.permittedToolIds.join(", ") || "none"}</small>
+                      </div>)}
+                    </section>
+                    <section className="card">
+                      <div className="cardhead"><div><h2>Tool catalogue</h2><p className="tiny muted">Tools available to this role after the governed runtime phase; none can be invoked in this phase.</p></div><span className="badge">{workspaceData.tools.length}</span></div>
+                      {workspaceData.tools.map(tool => <div className="mc-catalog-item" key={tool.toolId}>
+                        <div><strong>{tool.name}</strong><small>{tool.mode} · {tool.permission}</small></div>
+                        <span className="mc-pill is-neutral">{tool.runtimeStatus.replace(/_/g, " ")}</span>
+                        <p>{tool.description}</p>
+                        <small>Scope: {tool.scope} · execution phase {tool.executionPhase} · executable: {String(tool.executable)}</small>
+                      </div>)}
+                    </section>
+                  </div>
+                </>
+              ) : (
+                <section className="card"><Empty text={workspaceLoading ? "Loading the selected private workspace…" : "Select or reload an agent workspace to view its private records."}/></section>
+              )}
+            </div>
+          )}
           {tab === "models" && (
             <div className="mc-panel">
               <section className="card">
