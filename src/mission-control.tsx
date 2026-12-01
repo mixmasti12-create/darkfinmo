@@ -359,6 +359,7 @@ export function MissionControl() {
   const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
   const [learningStatusFilter, setLearningStatusFilter] = useState("candidate");
   const [autoRuntimeStatus, setAutoRuntimeStatus] = useState<BrowserAgentAutoStatus>(() => getBrowserAgentAutoRuntimeStatus());
+  const [evolutionMemories, setEvolutionMemories] = useState<JsonObject[]>([]);
 
   const [missionObjective, setMissionObjective] = useState("");
   const [taskAgentId, setTaskAgentId] = useState<AgentId>("data-scout");
@@ -428,7 +429,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
+      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, reviewData, doctrineData, commissioningData, evolutionMemoryData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -440,6 +441,7 @@ export function MissionControl() {
         api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
         api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
         api<{ reports: CommissioningReport[] }>("/commissioning/reports?limit=20"),
+        api<{ memories: JsonObject[] }>("/memory?agentId=evolution-agent&limit=20"),
       ]);
       const nextMissions = asArray<Mission>(missionData.missions);
       const selected = preferredMissionId && nextMissions.some(item => item.missionId === preferredMissionId)
@@ -458,6 +460,7 @@ export function MissionControl() {
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
       setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
       setCommissioningReports(asArray<CommissioningReport>(commissioningData.reports));
+      setEvolutionMemories(asArray<JsonObject>(evolutionMemoryData.memories));
       if (selected !== selectedMissionId) setSelectedMissionId(selected);
       await loadMissionDetails(selected);
       setConnected(true);
@@ -1516,7 +1519,7 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Manual learning & doctrine</h2><p className="tiny muted">A user-triggered post-mortem over this mission's run ledger, evidence, calculations and Risk Auditor results. It does not train model weights or run on a nightly schedule.</p></div>
+                  <div><h2>Manual learning & doctrine</h2><p className="tiny muted">A user-triggered cycle: Commander diagnoses outcomes, Evolution Agent proposes evidence-linked process improvements, Risk Auditor challenges each proposal, and Commander alone approves candidates. It does not train model weights or run on a schedule.</p></div>
                   <span className="mc-pill is-neutral">Manual only</span>
                 </div>
                 <div className="mc-learning-facts">
@@ -1531,13 +1534,30 @@ export function MissionControl() {
                   <button className="btn primary" type="button" disabled={!selectedMissionId || !sharedModelStatus.loaded || learningBusy || !assignmentsByAgent.get("commander")?.modelAvailable || !assignmentsByAgent.get("risk-auditor")?.modelAvailable} onClick={() => void runLearningReview()}>
                     {learningBusy ? "Reviewing mission…" : "Run manual post-mortem"}
                   </button>
-                  <span className="tiny muted">{learningBusy ? learningStage : "Commander proposes at most three rules; Risk Auditor reviews each; candidates stay inactive until Commander approval."}</span>
+                  <span className="tiny muted">{learningBusy ? learningStage : "Evolution Agent proposes at most three evidence-linked improvements; Risk Auditor reviews each; candidates stay inactive until Commander approval."}</span>
                 </div>
                 {learningStatus?.latestReview && <div className="mc-learning-latest">
                   <span className={"mc-pill " + statusClass(learningStatus.latestReview.status)}>{learningStatus.latestReview.status}</span>
                   <strong>{learningStatus.latestReview.summary}</strong>
                   <small>{shortId(learningStatus.latestReview.reviewId)} · {learningStatus.latestReview.candidateCount} candidate(s) · {formatDate(learningStatus.latestReview.completedAt)}</small>
                 </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Evolution Agent · private learning memory</h2><p className="tiny muted">A separate advisory identity records mission diagnoses and governed improvement outcomes. It has no task-execution or tool permissions.</p></div>
+                  <span className="badge">{evolutionMemories.length} records</span>
+                </div>
+                {evolutionMemories.length === 0 ? <Empty text="No Evolution Agent learning memories have been recorded yet. Run a manual post-mortem to create the first review."/> :
+                  <div className="mc-ledger">
+                    {evolutionMemories.map((memory, index) => <div key={String(memory.memoryId ?? index)}>
+                      <span className="mc-pill is-neutral">{String(memory.memoryType ?? "lesson").replace(/_/g, " ")}</span>
+                      <strong>{String(memory.title ?? "Evolution review")}</strong>
+                      <p>{String(memory.content ?? "")}</p>
+                      <small>{shortId(typeof memory.memoryId === "string" ? memory.memoryId : null)} · {formatDate(typeof memory.createdAt === "string" ? memory.createdAt : null)}</small>
+                      {Array.isArray(memory.evidenceIds) && memory.evidenceIds.length > 0 && <small>Evidence: {(memory.evidenceIds as string[]).map(shortId).join(", ")}</small>}
+                    </div>)}
+                  </div>}
               </section>
 
               <section className="card">
