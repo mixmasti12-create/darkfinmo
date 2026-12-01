@@ -389,3 +389,44 @@ test("local worker controls are authenticated, default disabled and only manual 
   });
   assert.equal((await disabled.json()).enabled, false);
 });
+
+test("local worker enforces its configured per-tick task budget and persists the run summary", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-worker-budget-"));
+  const agentCalls = [];
+  const agentRuntime = {
+    version: 1,
+    maxSteps: 6,
+    async runNext(agentId) {
+      agentCalls.push(agentId);
+      return { status: "completed", taskId: "tsk_" + agentId, runId: "run_" + agentId, outputHash: "sha256:test" };
+    },
+    availableTools: () => [],
+  };
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-worker-budget-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    agentRuntime,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const enabled = await fetch(base + "/worker/config", {
+    method: "POST", headers,
+    body: JSON.stringify({ updatedByAgentId: "commander", enabled: true, intervalSeconds: 300, maxTasksPerTick: 2 }),
+  });
+  assert.equal(enabled.status, 200);
+  const tick = await fetch(base + "/worker/tick", { method: "POST", headers, body: "{}" });
+  assert.equal(tick.status, 200);
+  const result = await tick.json();
+  assert.equal(result.status, "manual");
+  assert.equal(result.tasks.length, 2);
+  assert.equal(agentCalls.length, 2);
+  assert.deepEqual(agentCalls, ["commander", "data-scout"]);
+  const status = await fetch(base + "/worker/status", { headers });
+  const state = await status.json();
+  assert.equal(state.lastTickStatus, "manual");
+  assert.equal(state.lastTickSummary.completedOrAttemptedTasks.length, 2);
+  assert.equal(state.nextAgentIndex, 2);
+});
