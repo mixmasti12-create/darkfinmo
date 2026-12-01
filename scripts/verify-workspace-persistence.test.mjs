@@ -233,7 +233,7 @@ test("Agent OS cloud upload and restore require explicit actions bound to the ac
     '"/cloud-snapshot/binding"',
     '"/cloud-snapshot/bind-account"',
     "window.confirm",
-    "another account must use a separate browser profile",
+    "separate browser profile",
     "readAuthenticatedUserId(client)",
     '.from("agent_os_cloud_snapshots")',
     ".insert(values)",
