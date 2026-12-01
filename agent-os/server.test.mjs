@@ -430,3 +430,46 @@ test("local worker enforces its configured per-tick task budget and persists the
   assert.equal(state.lastTickSummary.completedOrAttemptedTasks.length, 2);
   assert.equal(state.nextAgentIndex, 2);
 });
+
+test("automatic worker ticks stay disabled by default, obey interval and stop when Commander disables them", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-worker-auto-"));
+  let clock = new Date("2026-12-01T04:00:00.000Z");
+  const calls = [];
+  const agentRuntime = {
+    version: 1, maxSteps: 6,
+    async runNext(agentId) {
+      calls.push(agentId);
+      return { status: "completed", taskId: "tsk_" + calls.length, runId: "run_" + calls.length, outputHash: "sha256:test" };
+    },
+    availableTools: () => [],
+  };
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-worker-auto-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    agentRuntime,
+    now: () => new Date(clock),
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  await companion.start(0);
+  const disabled = await companion.runWorkerTick(false);
+  assert.equal(disabled.status, "disabled");
+  assert.equal(calls.length, 0);
+  companion.core.updateWorkerControl({ enabled: true, intervalSeconds: 60, maxTasksPerTick: 1 });
+  const first = await companion.runWorkerTick(false);
+  assert.equal(first.status, "completed");
+  assert.equal(first.tasks.length, 1);
+  assert.equal(calls.length, 1);
+  clock = new Date(clock.getTime() + 30_000);
+  const early = await companion.runWorkerTick(false);
+  assert.equal(early.status, "waiting");
+  assert.equal(calls.length, 1);
+  clock = new Date(clock.getTime() + 31_000);
+  const second = await companion.runWorkerTick(false);
+  assert.equal(second.status, "completed");
+  assert.equal(calls.length, 2);
+  companion.core.updateWorkerControl({ enabled: false, intervalSeconds: 60, maxTasksPerTick: 1 });
+  const stopped = await companion.runWorkerTick(false);
+  assert.equal(stopped.status, "disabled");
+  assert.equal(calls.length, 2);
+});
