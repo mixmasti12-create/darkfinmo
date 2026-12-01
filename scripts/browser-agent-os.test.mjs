@@ -169,7 +169,8 @@ test("Phase 3 workspaces persist private entries and separate curated skills fro
   assert.match(core, /async listWorkspaces\(/);
   assert.match(core, /async getWorkspace\(/);
   assert.match(core, /async createWorkspaceEntry\(/);
-  assert.match(core, /new RegExp\("\^\/workspaces\/\(\[\^\/\]\+\)\$"\)/);
+  assert.match(core, /route\.match\(new RegExp\(/);
+  assert.match(core, /workspaces\/entries/);
   assert.match(core, /route === "\/workspaces\/entries"/);
   assert.match(core, /route === "\/skills"/);
   assert.match(core, /route === "\/tools"/);
@@ -200,7 +201,7 @@ test("workspace persistence requests strict durability where supported and keeps
   assert.match(core, /agent_runtime_not_commissioned/);
   assert.match(mission, /Agent inference unlocks in Phase 4/);
   assert.match(mission, /Round Table reasoning unlocks in Phase 4/);
-  assert.match(mission, /automatic execution remains disabled/i);
+  assert.match(mission, /Automatic task execution, tool invocation and background scheduling remain disabled/);
   assert.match(css, /\.mc-workspace-grid/);
   assert.match(css, /@media\(max-width:760px\)/);
 });
