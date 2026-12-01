@@ -1,5 +1,5 @@
 import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal, EntityGoalAction } from "./autonomous-entity-core";
-import { subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
 
 export const DEFAULT_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
 export const COMPATIBLE_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f32_1-MLC";
