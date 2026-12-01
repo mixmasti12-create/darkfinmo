@@ -1,30 +1,5 @@
 import { authConfigured, neonClient } from "./auth-client";
 
-export interface TradingAccountRecord {
-  id: string;
-  account_name: string;
-  currency: string;
-  initial_cash: number | string;
-  created_at: string;
-  demo_only: true;
-}
-export interface TradingOrderRecord {
-  id: string;
-  client_order_id: string;
-  account_id: string;
-  symbol: string;
-  exchange: string | null;
-  side: "buy" | "sell";
-  quantity: number | string;
-  reference_price: number | string;
-  fill_price: number | string;
-  fees: number | string;
-  slippage_bps: number;
-  state: "simulated_filled";
-  source_timestamp: string;
-  filled_at: string;
-  demo_only: true;
-}
 export interface TradingRunRecord {
   id: string;
   title: string;
@@ -53,11 +28,11 @@ export interface TradingEvidenceRecord {
 
 async function authenticatedClient() {
   if (!authConfigured || !neonClient) {
-    throw new Error("Private trading storage is not configured on this deployment. Use the clearly labelled browser-local paper session or configure the isolated validation database.");
+    throw new Error("Private research storage is not configured on this deployment.");
   }
   const session = await neonClient.auth.getSession();
-  if (session.error) throw new Error("Could not verify the signed-in account. Sign in again before saving private trading records.");
-  if (!session.data?.session) throw new Error("Sign in to save trading records to your private account.");
+  if (session.error) throw new Error("Could not verify the signed-in account. Sign in again before saving private research records.");
+  if (!session.data?.session) throw new Error("Sign in to save research records to your private account.");
   return neonClient;
 }
 
@@ -67,100 +42,6 @@ function errorMessage(error: unknown, fallback: string) {
     if (typeof message === "string" && message.trim()) return message.slice(0, 240);
   }
   return fallback;
-}
-
-export async function listTradingAccounts(): Promise<TradingAccountRecord[]> {
-  const client = await authenticatedClient();
-  const result = await client.from("trading_paper_accounts")
-    .select("id,account_name,currency,initial_cash,created_at,demo_only")
-    .order("created_at", { ascending: false })
-    .limit(20);
-  if (result.error) throw new Error(errorMessage(result.error, "Private paper accounts could not be loaded. The Trading Intelligence database migration may not yet be installed on this validation branch."));
-  return (result.data ?? []) as TradingAccountRecord[];
-}
-
-export async function createTradingAccount(input: {
-  accountName: string;
-  currency: string;
-  initialCash: number;
-}): Promise<TradingAccountRecord> {
-  const accountName = input.accountName.trim().slice(0, 80);
-  const currency = input.currency.trim().toUpperCase();
-  if (!accountName) throw new Error("Give the paper account a name.");
-  if (!["INR", "USD"].includes(currency)) throw new Error("The first release supports INR and USD paper accounts.");
-  if (!Number.isFinite(input.initialCash) || input.initialCash <= 0 || input.initialCash > 1_000_000_000) {
-    throw new Error("Enter a positive initial virtual balance up to 1,000,000,000.");
-  }
-  const client = await authenticatedClient();
-  const result = await client.from("trading_paper_accounts")
-    .insert({ account_name: accountName, currency, initial_cash: input.initialCash, demo_only: true })
-    .select("id,account_name,currency,initial_cash,created_at,demo_only");
-  if (result.error) throw new Error(errorMessage(result.error, "The private paper account could not be created."));
-  const row = (result.data ?? [])[0] as TradingAccountRecord | undefined;
-  if (!row) throw new Error("The database did not confirm the paper account creation.");
-  return row;
-}
-
-export async function listTradingOrders(accountId: string): Promise<TradingOrderRecord[]> {
-  if (!/^[0-9a-f-]{36}$/i.test(accountId)) throw new Error("The paper account identifier is invalid.");
-  const client = await authenticatedClient();
-  const result = await client.from("trading_paper_orders")
-    .select("id,client_order_id,account_id,symbol,exchange,side,quantity,reference_price,fill_price,fees,slippage_bps,state,source_timestamp,filled_at,demo_only")
-    .eq("account_id", accountId)
-    .order("filled_at", { ascending: true })
-    .limit(1000);
-  if (result.error) throw new Error(errorMessage(result.error, "Paper orders could not be loaded."));
-  return (result.data ?? []) as TradingOrderRecord[];
-}
-
-export async function saveTradingOrder(input: {
-  accountId: string;
-  clientOrderId: string;
-  symbol: string;
-  exchange?: string | null;
-  side: "buy" | "sell";
-  quantity: number;
-  referencePrice: number;
-  fillPrice: number;
-  fees: number;
-  slippageBps: number;
-  sourceTimestamp: string;
-  filledAt: string;
-}): Promise<TradingOrderRecord> {
-  if (!/^[0-9a-f-]{36}$/i.test(input.accountId) || !/^[0-9a-f-]{36}$/i.test(input.clientOrderId)) {
-    throw new Error("The account or idempotency identifier is invalid.");
-  }
-  const symbol = input.symbol.trim().toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9 .:_-]{0,31}$/.test(symbol)) throw new Error("The paper order symbol is invalid.");
-  if (!["buy", "sell"].includes(input.side) || !Number.isFinite(input.quantity) || input.quantity <= 0 ||
-      !Number.isFinite(input.referencePrice) || input.referencePrice <= 0 ||
-      !Number.isFinite(input.fillPrice) || input.fillPrice <= 0 ||
-      !Number.isFinite(input.fees) || input.fees < 0) {
-    throw new Error("The simulated order values are invalid.");
-  }
-  const client = await authenticatedClient();
-  const result = await client.from("trading_paper_orders")
-    .insert({
-      account_id: input.accountId,
-      client_order_id: input.clientOrderId,
-      symbol,
-      exchange: input.exchange ?? null,
-      side: input.side,
-      quantity: input.quantity,
-      reference_price: input.referencePrice,
-      fill_price: input.fillPrice,
-      fees: input.fees,
-      slippage_bps: Math.max(0, Math.min(10_000, Math.floor(input.slippageBps))),
-      state: "simulated_filled",
-      source_timestamp: input.sourceTimestamp,
-      filled_at: input.filledAt,
-      demo_only: true,
-    })
-    .select("id,client_order_id,account_id,symbol,exchange,side,quantity,reference_price,fill_price,fees,slippage_bps,state,source_timestamp,filled_at,demo_only");
-  if (result.error) throw new Error(errorMessage(result.error, "The simulated paper order could not be saved."));
-  const row = (result.data ?? [])[0] as TradingOrderRecord | undefined;
-  if (!row) throw new Error("The database did not confirm this paper order.");
-  return row;
 }
 
 export async function saveTradingRun(input: {

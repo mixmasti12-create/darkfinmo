@@ -87,9 +87,9 @@ assert.ok(tradingEngineSource.includes("export function evaluateEntry"), "Comple
 assert.ok(tradingEngineSource.includes("export function planExitLevels"), "Stop and target planning exists");
 assert.ok(tradingEngineSource.includes("export function runWalkForwardEvaluation"), "Sequential out-of-sample evaluation exists");
 assert.ok(tradingEngineSource.includes("export function analyzeRegimePerformance"), "Entry-time market regime analysis exists");
-assert.ok(tradingStoreSource.includes("trading_paper_orders"), "Trading persistence uses its dedicated paper-only ledger");
+assert.ok(!tradingStoreSource.includes("trading_paper_orders") && !tradingStoreSource.includes("trading_paper_accounts"), "Application persistence exposes no paper account or order ledger");
 const tradingMigrationSource = await readFile(new URL("./db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8");
-assert.ok(tradingMigrationSource.includes("enforce_trading_paper_order_limits"), "Database migration guards paper cash and long-only inventory");
+assert.ok(tradingMigrationSource.includes("CREATE TABLE IF NOT EXISTS public.trading_paper_accounts") && tradingMigrationSource.includes("CREATE TABLE IF NOT EXISTS public.trading_paper_orders"), "Historical ledger schema is preserved without runtime account/order access or record deletion");
 assert.ok(mainSource.includes("function LazyWorkspaceGate(") && mainSource.includes('document.addEventListener("darkfinmo:page-changed", onPageChanged)'), "A shared navigation gate loads hidden workspaces on first use");
 for (const [moduleName, pageId] of [
   ["data-studio", "data-studio"],

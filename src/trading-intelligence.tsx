@@ -1490,7 +1490,7 @@ export function TradingIntelligence() {
             <label>Maximum entries per day
               <input type="number" min="1" value={maxTradesPerDay} onChange={(event) => setMaxTradesPerDay(event.currentTarget.value)}/>
             </label>
-            <label>Account capital
+            <label>Scenario capital (analysis only)
               <input type="number" min="1" value={startingCapital} onChange={(event) => setStartingCapital(event.currentTarget.value)}/>
             </label>
           </div>

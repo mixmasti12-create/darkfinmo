@@ -133,7 +133,8 @@ export function createDarkFinmoServer(options = {}) {
             html = (await readFile(join(HERE, 'dist', 'index.html'))).toString('utf8');
           } catch (error) {
             if (!error || error.code !== 'ENOENT') throw error;
-            html = (await readFile(join(HERE, 'legacy-index.html'))).toString('utf8');
+            unavailable(res, 'production_build', 'The production application build is unavailable. No fallback demo application is served.');
+            return;
           }
         } else {
           html = (await readFile(htmlPath)).toString('utf8');
