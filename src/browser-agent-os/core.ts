@@ -1443,7 +1443,7 @@ export class BrowserAgentOSCore {
       independentCalculationsPass,
       quantAddressesMaterialRound1Objections: highRound1Resolved,
       round2HasNoUnresolvedHighSeverityObjections: !round2High,
-      noCriticalRiskAuditorVeto: !criticalRisk,
+      noHighOrCriticalRiskAuditorVeto: !riskFlags.some((item) => item.severity === "high" || item.severity === "critical"),
       noExistingCriticalMissionVeto: !existingCriticalVeto,
       twoRoundsComplete: round1.length === 4 && round2.length === 4,
       sourceOrCalculationLinked: proposalEvidenceIds.length > 0 || proposalCalculationIds.length > 0,
