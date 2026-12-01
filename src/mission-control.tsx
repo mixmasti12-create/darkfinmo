@@ -254,7 +254,6 @@ export function MissionControl() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
   const [models, setModels] = useState<LocalModel[]>([]);
-  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
   const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => modelKernel.getStatus());
   const [browserModelSupported, setBrowserModelSupported] = useState<boolean | null>(null);
   const [modelLoadBusy, setModelLoadBusy] = useState(false);
@@ -273,11 +272,8 @@ export function MissionControl() {
   const [learningStatus, setLearningStatus] = useState<LearningStatus | null>(null);
   const [learningReviews, setLearningReviews] = useState<LearningReview[]>([]);
   const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
-  const [learningBusy, setLearningBusy] = useState(false);
   const [learningStatusFilter, setLearningStatusFilter] = useState("candidate");
   const [worker, setWorker] = useState<WorkerControl | null>(null);
-  const [benchmarkBusy, setBenchmarkBusy] = useState("");
-  const [lastDebate, setLastDebate] = useState<JsonObject | null>(null);
 
   const [missionObjective, setMissionObjective] = useState("");
   const [taskAgentId, setTaskAgentId] = useState<AgentId>("data-scout");
@@ -352,11 +348,6 @@ export function MissionControl() {
       setMissions(nextMissions);
       setModels(asArray<LocalModel>(modelData.models));
       const shared = modelKernel.getStatus();
-      setModelStatus({
-        connected: shared.loaded, provider: "browser-local", runtimeName: "WebLLM (shared browser)",
-        origin: "in-browser", ollamaVersion: null, checkedAt: shared.lastInferenceAt,
-        hostProfile: {}, error: shared.lastError,
-      });
       setAssignments(asArray<ModelAssignment>(assignmentData.assignments));
       setRuns(asArray<AgentRun>(runData.runs));
       setTrace(asArray<TraceEvent>(traceData.trace));
@@ -438,11 +429,6 @@ export function MissionControl() {
     }).catch(() => { if (active) setBrowserModelSupported(false); });
     const unsubscribe = modelKernel.subscribe((status) => {
       setSharedModelStatus(status);
-      setModelStatus({
-        connected: status.loaded, provider: "browser-local", runtimeName: "WebLLM (shared browser)",
-        origin: "in-browser", ollamaVersion: null, checkedAt: status.lastInferenceAt,
-        hostProfile: {}, error: status.lastError,
-      });
       if (status.loaded && status.modelId && registeredModelRef.current !== status.modelId && registeringModelRef.current !== status.modelId) {
         const modelId = status.modelId;
         registeringModelRef.current = modelId;
@@ -459,29 +445,6 @@ export function MissionControl() {
     });
     return () => { active = false; unsubscribe(); };
   }, [api, modelKernel, refresh]);
-
-  const runLearningReview = useCallback(async () => {
-    setLearningBusy(true); setError("");
-    try {
-      const result = await api<JsonObject>("/learning/run", "POST", { requestedByAgentId: "commander" });
-      await refresh();
-      const count = Number(result.candidateCount ?? 0);
-      setNotice("Post-mortem review: " + String(result.status ?? "completed") + " · " + count + " doctrine candidate(s). Nothing was activated automatically.");
-    } catch (caught) { setError(errorMessage(caught)); }
-    finally { setLearningBusy(false); }
-  }, [api, refresh]);
-
-  const decideDoctrineRule = useCallback(async (ruleId: string, decision: "approve" | "reject") => {
-    setLearningBusy(true); setError("");
-    try {
-      await api<DoctrineRule>("/learning/rules/" + encodeURIComponent(ruleId) + "/" + decision, "POST", {});
-      await refresh();
-      setNotice(decision === "approve"
-        ? "Commander approved the Risk Auditor-passed doctrine rule. It is now in the selected agents' private memory."
-        : "Commander rejected the doctrine candidate. No agent memory was changed.");
-    } catch (caught) { setError(errorMessage(caught)); }
-    finally { setLearningBusy(false); }
-  }, [api, refresh]);
 
   const sendAgentMessage = useCallback(async (event: FormEvent) => {
     event.preventDefault();
@@ -551,16 +514,6 @@ export function MissionControl() {
       await refresh();
       setNotice("Assigned " + modelName + " to " + AGENTS.find(agent => agent.id === agentId)?.name + ".");
     } catch (caught) { setError(errorMessage(caught)); }
-  }, [api, refresh]);
-
-  const benchmarkModel = useCallback(async (modelName: string) => {
-    setBenchmarkBusy(modelName); setError("");
-    try {
-      const result = await api<JsonObject>("/models/benchmark", "POST", { modelName });
-      await refresh();
-      setNotice("Benchmark for " + modelName + ": " + String(result.status ?? "completed") + ". The result tests structured instruction compliance, not financial accuracy.");
-    } catch (caught) { setError(errorMessage(caught)); }
-    finally { setBenchmarkBusy(""); }
   }, [api, refresh]);
 
   const runDebate = useCallback(async (event: FormEvent) => {
@@ -813,7 +766,7 @@ export function MissionControl() {
                     <option value="">Select a mission</option>{missions.map(item => <option key={item.missionId} value={item.missionId}>{item.objective.slice(0, 100)}</option>)}
                   </select>
                 </label>
-                <form className="mc-form" onSubmit={runDebate}>
+                <form className="mc-form" onSubmit={event => event.preventDefault()}>
                   <label>Proposal title<input value={proposalTitle} onChange={event => setProposalTitle(event.target.value)} maxLength={180} required placeholder="Example: Improve loan repayment scenario explanation"/></label>
                   <label>Proposal content<textarea value={proposalContent} onChange={event => setProposalContent(event.target.value)} rows={4} maxLength={7000} required placeholder="Describe the change and the financial assumptions. Every financial statement should point to a source fact or deterministic calculation."/></label>
                   <div className="mc-evidence-picker">
@@ -840,7 +793,6 @@ export function MissionControl() {
                   </div>
                 </form>
               </section>
-              {lastDebate && <DebateResult debate={lastDebate}/>}
               <section className="card">
                 <div className="cardhead"><div><h2>Debate history</h2><p className="tiny muted">{selectedMission?.objective ?? "Select a mission to load recorded Round Table results."}</p></div><span className="badge">{debates.length} saved</span></div>
                 {debates.length === 0 ? <Empty text="No Round Table transcript has been recorded for this mission."/> :
@@ -905,9 +857,8 @@ export function MissionControl() {
                       {isObject(rule.riskReview) && typeof rule.riskReview.explanation === "string" && <p className="tiny muted">Risk Auditor: {rule.riskReview.explanation}</p>}
                       <small>Rule hash: {shortId(rule.ruleHash)} · created {formatDate(rule.createdAt)}{rule.approvedAt ? " · approved " + formatDate(rule.approvedAt) : ""}</small>
                       {rule.status === "candidate" && <div className="mc-actions">
-                        <button className="btn primary" type="button" disabled={learningBusy || rule.riskStatus !== "passed"} onClick={() => void decideDoctrineRule(rule.ruleId,"approve")}>Commander approve</button>
-                        <button className="btn danger" type="button" disabled={learningBusy} onClick={() => void decideDoctrineRule(rule.ruleId,"reject")}>Reject candidate</button>
-                        {rule.riskStatus !== "passed" && <span className="tiny muted">Approval locked until Risk Auditor passes the rule and all references remain fresh.</span>}
+                        <button className="btn" type="button" disabled>Doctrine decisions unlock in Phase 7</button>
+                        <span className="tiny muted">Rule activation requires browser-native learning and Risk Auditor review; neither is commissioned yet.</span>
                       </div>}
                     </div>)}
                   </div>}
