@@ -66,7 +66,7 @@ export const BROWSER_AGENT_WORKSPACES = Object.freeze(BROWSER_AGENT_PROFILES.map
 export const BROWSER_AGENT_SKILLS = Object.freeze([
   { skillId: "commander-mission-planning", agentId: "commander", name: "Finance mission planning", category: "orchestration", description: "Break a finance objective into bounded specialist tasks with explicit acceptance criteria.", instructions: "State objective, scope, required evidence, expected output, constraints and review gate.", permittedToolIds: ["mission-router"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "commander-review-gate", agentId: "commander", name: "Mission acceptance gate", category: "governance", description: "Check whether specialist output meets the mission's evidence, calculation and review requirements.", instructions: "Do not accept unreferenced claims or work with unresolved critical vetoes.", permittedToolIds: ["mission-router"], status: "registered", executable: false, version: "1.0.0" },
-  { skillId: "data-scout-public-research", agentId: "data-scout", name: "Public finance research", category: "research", description: "Collect public finance evidence from primary and reputable sources.", instructions: "Preserve URL, publication date, event date, retrieval time, units and freshness.", permittedToolIds: ["public-web-search"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "data-scout-public-research", agentId: "data-scout", name: "User-supplied source review", category: "research", description: "Review user-supplied public finance source captures without remote lookup or an external API.", instructions: "Preserve URL, source publication/event dates when supplied, UTC retrieval time, units and freshness. Do not infer missing dates.", permittedToolIds: ["public-web-search"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "data-scout-provenance", agentId: "data-scout", name: "Evidence provenance audit", category: "research", description: "Check whether source evidence supports the exact claim and observation period.", instructions: "Reject invented, stale, ambiguous or mismatched references.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "quant-deterministic-math", agentId: "quant-strategist", name: "Deterministic finance calculations", category: "quantitative", description: "Produce reproducible calculations with formulas, units and input provenance.", instructions: "Use deterministic formulas and report missing inputs rather than filling them with guesses.", permittedToolIds: ["finance-calculator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "quant-sensitivity", agentId: "quant-strategist", name: "Scenario sensitivity analysis", category: "quantitative", description: "Compare bounded assumptions and show sensitivity of outcomes.", instructions: "Label scenarios as hypothetical and never present them as observed returns.", permittedToolIds: ["finance-calculator"], status: "registered", executable: false, version: "1.0.0" },
@@ -78,7 +78,7 @@ export const BROWSER_AGENT_SKILLS = Object.freeze([
 
 export const BROWSER_AGENT_TOOL_REGISTRY = Object.freeze([
   { toolId: "mission-router", name: "Mission inspection", description: "Inspect only the current finance mission, task states and recorded evidence.", agentIds: ["commander"], permission: "tasks.review", mode: "read_only", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
-  { toolId: "public-web-search", name: "Public finance search", description: "Search public sources and store only HTTPS results from the official finance-source allowlist as unverified leads.", agentIds: ["data-scout"], permission: "finance.research.readonly", mode: "read_only", scope: "public_web", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "public-web-search", name: "Local source review", description: "Review user-supplied public finance source excerpts and store them locally. No network search or external API request is performed.", agentIds: ["data-scout"], permission: "finance.research.readonly", mode: "read_only", scope: "user_supplied_sources", status: "enabled", executable: true, executionPhase: 4 },
   { toolId: "finance-calculator", name: "Deterministic finance calculator", description: "Run allowlisted deterministic calculations using supplied inputs only.", agentIds: ["quant-strategist"], permission: "finance.calculate", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
   { toolId: "evidence-validator", name: "Independent evidence and calculation validator", description: "Validate another agent's completed artifact hashes, evidence links and deterministic calculation records; issue an open veto on critical integrity failure.", agentIds: ["risk-auditor"], permission: "audit.verify", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
   { toolId: "ux-heuristic-review", name: "UX observation review", description: "Evaluate only user-supplied first-party page observations against a fixed mobile finance UX checklist.", agentIds: ["ux-intelligence"], permission: "ux.propose", mode: "read_only", scope: "first_party_ui", status: "enabled", executable: true, executionPhase: 4 },
@@ -100,7 +100,6 @@ const STORES = Object.freeze({
   skills: { keyPath: "skillId", indexes: [["agentId", "agentId"], ["status", "status"]] },
   workspaces: { keyPath: "agentId", indexes: [["visibility", "visibility"]] },
   workspaceEntries: { keyPath: "entryId", indexes: [["agentId", "agentId"], ["entryType", "entryType"], ["createdAt", "createdAt"]] },
-  vetoes: { keyPath: "vetoId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["status", "status"], ["critical", "critical"], ["createdAt", "createdAt"]] },
   doctrine: { keyPath: "ruleId", indexes: [["status", "status"]] },
   debates: { keyPath: "debateId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
   learningReviews: { keyPath: "reviewId", indexes: [["createdAt", "createdAt"]] },
@@ -169,7 +168,7 @@ function safeOfficialFinanceUrl(raw: unknown): URL {
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("Source URL is invalid."); }
   const hosts = ["rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov", "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org", "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu", "iosco.org"];
-  const host = url.hostname.toLowerCase().replace(/\\.$/, "");
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
   const allowed = hosts.some((domain) => host === domain || host.endsWith("." + domain));
   if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) {
     throw new Error("Only HTTPS sources on the official finance-source allowlist can be recorded as agent search leads.");
@@ -524,7 +523,7 @@ export class BrowserAgentOSCore {
       memoryId: makeId("mem"), agentId, memoryType, title, content, evidenceIds,
       missionId, taskId, confidence, importance,
       source: typeof input.source === "string" ? input.source.slice(0, 180) : "agent-workspace",
-      createdByAgentId: "commander",
+      createdByAgentId: agentId,
       visibility: "private", createdAt: timestamp, updatedAt: timestamp,
     };
     const trace = makeTrace("agent_memory_saved", memoryType + " private memory saved for " + agentId + ".", agentId, missionId, { memoryId: memory.memoryId, taskId, evidenceCount: evidenceIds.length });
