@@ -662,7 +662,7 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card mc-worker-card">
                 <div className="cardhead">
-                  <div><h2>Local scheduled worker</h2><p className="tiny muted">Runs on this computer only, while the companion process remains open. It never deploys production or places trades.</p></div>
+                  <div><h2>Local scheduled worker</h2><p className="tiny muted">Runs on this phone only, while the companion process remains open. It never deploys production or places trades.</p></div>
                   <span className={"mc-pill " + statusClass(worker?.enabled ? "active" : "disabled")}>{worker?.enabled ? "Automatic execution enabled" : "Disabled by default"}</span>
                 </div>
                 <div className="mc-worker-facts">
