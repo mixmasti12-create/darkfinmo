@@ -1,6 +1,6 @@
 import { createServer as nodeCreateServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, join } from 'node:path';
@@ -143,12 +143,17 @@ export function createDarkFinmoServer(options = {}) {
         const enhancedHtml = html.includes(moduleTag) ? html : /<\/body>/i.test(html)
           ? html.replace(/<\/body>/i, moduleTag + '\n</body>')
           : html + moduleTag;
+        const scriptNonce = randomBytes(18).toString('base64');
+        const nonceHtml = enhancedHtml.replace(
+          /<script\b(?![^>]*\bsrc\s*=)([^>]*)>/gi,
+          (_openingTag, attributes) => '<script nonce="' + scriptNonce + '"' + attributes + '>',
+        );
         res.writeHead(200, {
           ...SECURITY_HEADERS,
           'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy': buildContentSecurityPolicy()
+          'Content-Security-Policy': buildContentSecurityPolicy(process.env, scriptNonce)
         });
-        res.end(enhancedHtml);
+        res.end(nonceHtml);
         return;
       }
       if (req.method === 'GET' && ['/csv-import.mjs', '/csv-series.mjs', '/csv-chart.mjs', '/market-record.mjs', '/mobile-nav.mjs'].includes(path)) {
