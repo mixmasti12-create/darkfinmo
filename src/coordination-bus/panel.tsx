@@ -92,7 +92,6 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
   const [knowledgeMissionRef, setKnowledgeMissionRef] = useState("");
 
   const actorId = system === "entity-core" ? "entity-core" : agentIdentity;
-  const activeActorName = actorName(system, actorId);
 
   const refresh = useCallback(async () => {
     setLoading(true);
