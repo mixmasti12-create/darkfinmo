@@ -95,12 +95,19 @@ export function createLocalAgentOsServer(options = {}) {
     dbPath: options.dbPath ?? process.env.DARKFINMO_AGENT_OS_DB_PATH ?? resolve(join(homedir(), ".darkfinmo", "agent-os.sqlite")),
     now: options.now,
   });
+  const modelProvider = options.modelProvider ?? process.env.DARKFINMO_MODEL_PROVIDER ?? "ollama";
+  const modelOrigin = options.modelOrigin ?? (
+    modelProvider === "llama.cpp"
+      ? options.llamaCppOrigin ?? process.env.DARKFINMO_LLAMA_CPP_ORIGIN
+      : options.ollamaOrigin ?? process.env.DARKFINMO_OLLAMA_ORIGIN
+  );
   const modelCentre = options.modelCentre ?? createModelCentre({
     core,
-    origin: options.ollamaOrigin ?? process.env.DARKFINMO_OLLAMA_ORIGIN,
-    fetcher: options.ollamaFetch,
+    provider: modelProvider,
+    origin: modelOrigin,
+    fetcher: options.modelFetch ?? options.llamaCppFetch ?? options.ollamaFetch,
     now: options.now,
-    timeoutMs: options.ollamaTimeoutMs,
+    timeoutMs: options.modelTimeoutMs ?? options.ollamaTimeoutMs,
   });
   const trustedToolExecutors = options.toolExecutors ?? createTrustedToolExecutors({
     core,
