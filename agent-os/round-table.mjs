@@ -486,6 +486,7 @@ export function createRoundTableEngine(options = {}) {
     });
     return {
       ...stored,
+      finalDecision: transcript.finalDecision,
       specialistReviews: transcript.rounds.map(round => ({
         round: round.round,
         reviews: round.reviews.map(review => ({
