@@ -164,6 +164,7 @@ export function AutonomousEntityConsole() {
   const [browserDiagnostic, setBrowserDiagnostic] = useState("");
   const [browserProgress, setBrowserProgress] = useState<number | null>(null);
   const [browserReady, setBrowserReady] = useState(false);
+  const [browserModelId, setBrowserModelId] = useState<string | null>(null);
   const [browserBusy, setBrowserBusy] = useState(false);
   const [cycleBusy, setCycleBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
@@ -186,6 +187,7 @@ export function AutonomousEntityConsole() {
     browserClientRef.current = client;
     const unsubscribe = getBrowserModelKernel().subscribe((status) => {
       setBrowserReady(status.loaded);
+      setBrowserModelId(status.loaded ? status.modelId : null);
       if (status.progress !== null) setBrowserProgress(status.progress);
       if (status.loading || status.loaded || status.lastError) setBrowserMessage(status.lastError ?? status.message);
     });
@@ -276,19 +278,22 @@ export function AutonomousEntityConsole() {
         : persistence === false
         ? "Persistent storage was not granted. Loading may still work, but cached data can be evicted."
         : "Persistent storage request is unavailable. Loading may still work.");
+      const modelId = browserStatus.recommendedModelId || DEFAULT_BROWSER_MODEL_ID;
       const client = browserClientRef.current ?? getBrowserInferenceClient((progress, text) => {
         setBrowserProgress(progress);
         setBrowserMessage(text);
       });
       browserClientRef.current = client;
-      await client.load(DEFAULT_BROWSER_MODEL_ID);
+      await client.load(modelId);
       setBrowserReady(true);
-      setBrowserMessage("Browser-local model loaded. Inference runs on this device while this page remains open.");
+      setBrowserModelId(modelId);
+      setBrowserMessage("Browser-local model loaded: " + modelId + ". Inference runs on this device while this page remains open.");
       setBrowserProgress(1);
     } catch (error) {
       browserClientRef.current?.dispose();
       browserClientRef.current = null;
       setBrowserReady(false);
+      setBrowserModelId(null);
       setBrowserMessage(error instanceof Error ? error.message : "Browser model could not be loaded.");
     } finally { setBrowserBusy(false); }
   }, [browserBusy, browserStatus]);
@@ -384,13 +389,13 @@ export function AutonomousEntityConsole() {
       const modelUsage = mergeModelUsage(
         current.modelUsage, cycleUsage,
         result.state.reasoningMode === "deterministic-fallback",
-        browserReady ? DEFAULT_BROWSER_MODEL_ID : selectedModel,
+        browserReady ? browserModelId ?? DEFAULT_BROWSER_MODEL_ID : selectedModel,
       );
       const finalState = {
         ...result.state,
         modelUsage,
         status: latestIntent === "paused" ? "paused" as const : result.state.status,
-        selectedModel: browserReady ? DEFAULT_BROWSER_MODEL_ID : selectedModel || null,
+        selectedModel: browserReady ? browserModelId ?? DEFAULT_BROWSER_MODEL_ID : selectedModel || null,
       };
       await persist(finalState);
       setStatusMessage(finalState.status === "paused"
@@ -402,7 +407,7 @@ export function AutonomousEntityConsole() {
     } catch (error) {
       const failed: EntityState = {
         ...current,
-        modelUsage: mergeModelUsage(current.modelUsage, cycleUsage, true, browserReady ? DEFAULT_BROWSER_MODEL_ID : selectedModel),
+        modelUsage: mergeModelUsage(current.modelUsage, cycleUsage, true, browserReady ? browserModelId ?? DEFAULT_BROWSER_MODEL_ID : selectedModel),
         cycleCount: current.cycleCount + 1,
         lastCycleAt: new Date().toISOString(),
         lastDecision: "error",
