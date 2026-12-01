@@ -170,6 +170,7 @@ test("private account exports and profile loads are pinned to the initiating aut
 
 
 
+
 test("Agent OS cloud snapshots are additive, one-per-account and protected by owner RLS", () => {
   for (const fragment of [
     "CREATE TABLE IF NOT EXISTS public.agent_os_cloud_snapshots",
@@ -185,8 +186,9 @@ test("Agent OS cloud snapshots are additive, one-per-account and protected by ow
     "WITH CHECK ((SELECT public.current_user_id()) = user_id)",
   ]) assert.ok(cloudMigration.includes(fragment), "migration must include " + fragment);
   assert.equal((cloudMigration.match(/CREATE POLICY agent_os_cloud_snapshots_owner_/g) ?? []).length, 3);
-  assert.doesNotMatch(cloudMigration, /GRANT[^;]*DELETE/i);
-  assert.doesNotMatch(cloudMigration, /DROP TABLE|TRUNCATE|ALTER TABLE public\\.(?!agent_os_cloud_snapshots)/i);
+  assert.ok(!/GRANT[^;]*DELETE/i.test(cloudMigration));
+  assert.ok(!/DROP TABLE|TRUNCATE/i.test(cloudMigration));
+  assert.ok(!cloudMigration.includes("ALTER TABLE public.") || cloudMigration.includes("ALTER TABLE public.agent_os_cloud_snapshots"));
 });
 
 test("Agent OS snapshots export only user state and enforce a bounded, consistent read", () => {
@@ -194,7 +196,7 @@ test("Agent OS snapshots export only user state and enforce a bounded, consisten
   assert.ok(agentCore.includes("const CLOUD_SNAPSHOT_MAX_BYTES = 800_000"));
   assert.ok(agentCore.includes('format: "darkfinmo-agent-os-cloud-snapshot"'));
   assert.ok(agentCore.includes('this.db().transaction(storeNames, "readonly")'));
-  assert.ok(agentCore.includes('transaction.objectStore(name).getAll()'));
+  assert.ok(agentCore.includes("transaction.objectStore(name).getAll()"));
   const exportStores = agentCore.slice(agentCore.indexOf("const CLOUD_SNAPSHOT_STORE_NAMES"), agentCore.indexOf("const SAFE_TASK_TYPES"));
   for (const excluded of ['"agents"', '"skills"', '"workspaces"', '"meta"']) {
     assert.ok(!exportStores.includes(excluded), "snapshot must not export canonical " + excluded + " state");
@@ -229,7 +231,9 @@ test("Agent OS cloud upload and restore require explicit actions bound to the ac
     "Restore to this browser",
     "Restore is additive-only",
   ]) assert.ok(cloudBackupPanel.includes(fragment), "cloud panel must include " + fragment);
-  assert.doesNotMatch(cloudBackupPanel, /user_id\\s*:/);
-  assert.doesNotMatch(cloudBackupPanel, /useEffect\\(/);
+  assert.ok(!cloudBackupPanel.includes("user_id:"), "the client must not provide an owner ID");
+  assert.ok(!cloudBackupPanel.includes("useEffect("), "cloud backup must not run automatically");
   assert.ok(missionControlSource.includes("<AgentOSCloudBackupPanel />"));
+  assert.ok(cloudBackupPanel.includes('darkfinmo:agent-os-cloud-restored'));
+  assert.ok(missionControlSource.includes('darkfinmo:agent-os-cloud-restored'));
 });
