@@ -12,7 +12,7 @@ interface WebLLM {
   prebuiltAppConfig: Record<string, unknown>;
   CreateMLCEngine(modelId: string, options: { appConfig: Record<string, unknown>; initProgressCallback(report: { progress?: number; text?: string }): void }): Promise<Engine>;
 }
-const scope = self as unknown as DedicatedWorkerGlobalScope;
+const scope = self as unknown as { onmessage: ((event: MessageEvent<Request>) => void) | null; postMessage(message: Reply): void; };
 const webllmUrl = "https://esm.run/@mlc-ai/web-llm@0.2.89";
 let engine: Engine | null = null;
 let modelId: string | null = null;
