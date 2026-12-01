@@ -1,4 +1,4 @@
-import { runBrowserAgentTask, type AgentOSApi, type RuntimeModelKernel } from "./execution-runtime";
+import { runBrowserAgentTask, type AgentExecutionResult, type AgentOSApi, type RuntimeModelKernel } from "./execution-runtime";
 
 const SPECIALISTS = ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"] as const;
 type SpecialistId = typeof SPECIALISTS[number];
@@ -32,7 +32,8 @@ export async function runManualDispatchCycle(
 ): Promise<ManualCycleResult> {
   const missionId = missionIdInput.trim();
   if (!missionId || missionId.length > 100) throw new Error("Select one finance mission before starting a manual dispatch cycle.");
-  const maxTasks = Math.max(1, Math.min(4, Math.trunc(maxTasksInput)));
+  if (!Number.isInteger(maxTasksInput) || maxTasksInput < 1 || maxTasksInput > 4) throw new Error("Choose one through four specialist attempts for this manual cycle.");
+  const maxTasks = maxTasksInput;
   const status = kernel.getStatus();
   if (!status.loaded || !status.modelId) throw new Error("Load the shared browser model before starting a manual dispatch cycle.");
   const worker = await api<{ history?: Array<{ nextAgentIndex?: number }> }>("/worker/status");
@@ -44,7 +45,7 @@ export async function runManualDispatchCycle(
   for (let attempt = 0; attempt < maxTasks; attempt += 1) {
     const agentId = SPECIALISTS[(startIndex + attempt) % SPECIALISTS.length];
     onStage?.("Manual cycle " + (attempt + 1) + " of " + maxTasks + " · " + agentId);
-    let result;
+    let result: AgentExecutionResult;
     try {
       result = await runBrowserAgentTask(api, kernel, agentId, onStage, missionId);
     } catch (error) {
