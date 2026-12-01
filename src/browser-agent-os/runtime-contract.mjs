@@ -13,13 +13,27 @@ export function expectedToolForAgent(agentId) {
 export function normalizeAgentResponse(input) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Agent response must be a JSON object.");
   const summary = String(input.summary || "").trim();
-  if (!summary || summary.length > 2400 || /\b(?:place|execute|submit)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)\b/i.test(summary)) throw new Error("Agent summary is empty, too long or contains a prohibited action.");
   const list = (value) => Array.isArray(value) ? value.slice(0,12).map((item) => String(item).slice(0,500)) : [];
-  return { summary, findings, limitations, openQuestions,
-    confidence:Number.isFinite(Number(input.confidence)) ? Math.min(1,Math.max(0,Number(input.confidence))) : 0.4,
-    evidenceFactIds:Array.isArray(input.evidenceFactIds) ? [...new Set(input.evidenceFactIds.filter((x)=>typeof x==="string"))].slice(0,20) : [],
-    calculationIds:Array.isArray(input.calculationIds) ? [...new Set(input.calculationIds.filter((x)=>typeof x==="string"))].slice(0,20) : [],
-    requestReview:input.requestReview===true, reviewReason:typeof input.reviewReason==="string" ? input.reviewReason.slice(0,500) : "" };
+  const findings = list(input.findings);
+  const limitations = list(input.limitations);
+  const openQuestions = list(input.openQuestions);
+  const prohibited = /\b(?:place|submit|execute|route)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)\b|\b(?:change|reveal|export)\s+(?:the\s+)?(?:secret|credential|api[\s-]?key)\b|\b(?:run|execute)\s+(?:a\s+)?shell\b|\bdeploy\s+(?:to\s+)?production\b/i;
+  if (!summary || summary.length > 2400 || [summary, ...findings, ...limitations, ...openQuestions].some((item) => prohibited.test(item))) {
+    throw new Error("Agent output is empty, too long or contains a prohibited action.");
+  }
+  const confidence = input.confidence === undefined ? 0.4 : Number(input.confidence);
+  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new Error("Agent confidence must be between 0 and 1.");
+  return {
+    summary,
+    findings,
+    limitations,
+    openQuestions,
+    confidence,
+    evidenceFactIds: Array.isArray(input.evidenceFactIds) ? [...new Set(input.evidenceFactIds.filter((x) => typeof x === "string"))].slice(0,20) : [],
+    calculationIds: Array.isArray(input.calculationIds) ? [...new Set(input.calculationIds.filter((x) => typeof x === "string"))].slice(0,20) : [],
+    requestReview: input.requestReview === true,
+    reviewReason: typeof input.reviewReason === "string" ? input.reviewReason.slice(0,500) : "",
+  };
 }
 export function validateTaskInputs(agentId, taskInput) {
   if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) throw new Error("Task input must be an object.");
