@@ -12,14 +12,15 @@ function validatedHttpsOrigin(value) {
 }
 
 export function buildContentSecurityPolicy(env = process.env) {
-  const connectSources = new Set(["'self'", "http://127.0.0.1:11434", "http://localhost:11434", "wss://ws.kraken.com", "https://api.kraken.com"]);
+  const connectSources = new Set(["'self'", "http://127.0.0.1:11434", "http://localhost:11434", "wss://ws.kraken.com", "https://api.kraken.com", "https://esm.run", "https://huggingface.co", "https://cdn-lfs.huggingface.co", "https://raw.githubusercontent.com"]);
   for (const name of NEON_ENDPOINT_ENV) {
     const origin = validatedHttpsOrigin(env?.[name]);
     if (origin) connectSources.add(origin);
   }
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run",
+    "worker-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "connect-src " + [...connectSources].join(" "),
