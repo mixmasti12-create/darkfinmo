@@ -5,14 +5,14 @@ This report distinguishes implementation in source, browser-runtime behaviour, p
 ## Verified production release
 
 - GitHub repository: `mixmasti12-create/darkfinmo`, branch `main`.
-- Current GitHub main commit: `105d775cc14a603c65f529676bd60b2b9d69b3f0`.
+- GitHub main commit at the paper-trading-removal release: `105d775cc14a603c65f529676bd60b2b9d69b3f0` (the source snapshot used by the production deployment below).
 - Agent OS / Entity Core foundation PR #97 is merged.
 - Paper-trading removal PR #99 is merged.
 - Production website: https://darkfinmo-production.onrender.com
 - Render service: `darkfinmo-production`, service `srv-dc4l60e1egvs738s0r2g`.
 - Render production deploy: `dep-dc7eqrflk1mc73adicfg`, status `live`, deployed 1 December 2026.
 - Existing Render deployment source remains GitLab branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is disabled and was not changed.
-- GitLab mirror commit: `5fb4cefbec7fb2e474632c887c7bbf5fefc4a2b7`. Its 371-entry repository tree has exact Git object-ID parity with GitHub main.
+- GitLab mirror commit: `5fb4cefbec7fb2e474632c887c7bbf5fefc4a2b7`. At that deployment, its 371-entry repository tree had exact Git object-ID parity with the then-current GitHub main tree.
 - GitHub CI for the removal commit passed TypeScript typecheck, all 650 automated tests and source smoke checks, the production Vite build, and built-server smoke checks. The browser workflow passed on the same application-code revision.
 
 ## System A — Independent Entity Core
