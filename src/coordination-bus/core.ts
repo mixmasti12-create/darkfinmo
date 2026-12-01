@@ -11,7 +11,6 @@ import {
 import type {
   CoordinationKnowledgeDraft,
   CoordinationMessageDraft,
-  CoordinationSystem,
 } from "./protocol.mjs";
 
 type CoordinationMessage = CoordinationMessageDraft & {
