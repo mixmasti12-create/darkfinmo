@@ -325,6 +325,7 @@ export async function runBrowserAgentTask(
   modelKernel: RuntimeModelKernel,
   agentId: RuntimeAgentId,
   onStage?: (stage: string) => void,
+  missionId?: string,
 ): Promise<AgentExecutionResult> {
   if (agentId === "commander") {
     return { status: "blocked", agentId, error: "Commander coordinates mission planning and review; specialist tasks are run individually." };
@@ -347,7 +348,7 @@ export async function runBrowserAgentTask(
 
   try {
     onStage?.("Claiming one queued task");
-    claim = await api<RunClaim>("/runtime/claim-next", "POST", { agentId });
+    claim = await api<RunClaim>("/runtime/claim-next", "POST", { agentId, missionId: missionId ?? null });
     if (claim.status === "idle" || claim.status === "busy") {
       return { status: claim.status, agentId, taskId: claim.taskId, error: claim.reason };
     }
