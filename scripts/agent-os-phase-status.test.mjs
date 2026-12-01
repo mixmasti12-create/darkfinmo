@@ -34,6 +34,6 @@ test("Active Entity Core and Agent OS documentation does not require a local com
   ]);
   assert.ok(phase5.includes("single shared WebLLM browser kernel"));
   assert.ok(phase5.includes("staging eligibility gate"));
-  assert.ok(phase8.includes("does not require Termux, Ollama, a local companion process or a computer"));
+  assert.ok(phase8.includes("No Termux, Ollama or local companion process is required."));
   assert.ok(phase8.includes("physical Android device remains unverified"));
 });
