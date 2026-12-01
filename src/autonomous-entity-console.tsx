@@ -6,7 +6,8 @@ import {
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama, type LocalOllamaUsageSample } from "./local-ollama-runtime";
-import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus } from "./browser-local-runtime";
+import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus } from "./browser-local-runtime";
+import { getBrowserModelKernel } from "./browser-model-kernel";
 import "./autonomous-entity-console.css";
 
 // Give phone GPUs time to cool down between on-device inference cycles.
@@ -178,6 +179,24 @@ export function AutonomousEntityConsole() {
   }, []);
 
   useEffect(() => {
+    const client = getBrowserInferenceClient((progress, text) => {
+      setBrowserProgress(progress);
+      setBrowserMessage(text);
+    });
+    browserClientRef.current = client;
+    const unsubscribe = getBrowserModelKernel().subscribe((status) => {
+      setBrowserReady(status.loaded);
+      if (status.progress !== null) setBrowserProgress(status.progress);
+      if (status.loading || status.loaded || status.lastError) setBrowserMessage(status.lastError ?? status.message);
+    });
+    return () => {
+      unsubscribe();
+      client.dispose();
+      if (browserClientRef.current === client) browserClientRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
     let active = true;
     void loadEntityState().then((saved) => {
       if (!active) return;
@@ -257,7 +276,7 @@ export function AutonomousEntityConsole() {
         : persistence === false
         ? "Persistent storage was not granted. Loading may still work, but cached data can be evicted."
         : "Persistent storage request is unavailable. Loading may still work.");
-      const client = new BrowserInferenceClient((progress, text) => {
+      const client = browserClientRef.current ?? getBrowserInferenceClient((progress, text) => {
         setBrowserProgress(progress);
         setBrowserMessage(text);
       });
@@ -274,17 +293,15 @@ export function AutonomousEntityConsole() {
     } finally { setBrowserBusy(false); }
   }, [browserBusy, browserStatus]);
 
-  const unloadBrowserModel = useCallback(() => {
-    browserClientRef.current?.dispose();
-    browserClientRef.current = null;
-    setBrowserReady(false);
-    setBrowserProgress(null);
-    setBrowserMessage("Browser model unloaded. Cached model files may remain in browser storage.");
-  }, []);
-
-  useEffect(() => () => {
-    browserClientRef.current?.dispose();
-    browserClientRef.current = null;
+  const unloadBrowserModel = useCallback(async () => {
+    try {
+      await unloadBrowserInferenceClient();
+      setBrowserReady(false);
+      setBrowserProgress(null);
+      setBrowserMessage("Shared browser model unloaded. Cached model files may remain in browser storage.");
+    } catch (error) {
+      setBrowserMessage(error instanceof Error ? error.message : "Shared browser model could not be unloaded.");
+    }
   }, []);
 
   const checkModel = useCallback(async () => {
