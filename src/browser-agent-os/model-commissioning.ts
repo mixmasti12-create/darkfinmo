@@ -96,6 +96,7 @@ export async function runBrowserModelCommissioning(
       usageBytes: typeof browserCapability.usageBytes === "number" ? browserCapability.usageBytes : null,
     },
     tests: reportTests,
+    checks: reportTests.map((item) => ({ id: item.testId, passed: item.passed, observed: item.outputExcerpt })),
     summary: { passed, failed: tests.length - passed, total: tests.length },
     safety: {
       cloudFallback: false,
