@@ -105,7 +105,10 @@ export function createAgentOS(options = {}) {
     "CREATE INDEX IF NOT EXISTS round_table_mission_idx ON round_table_debates(mission_id, created_at);"
 
 ,
-    "CREATE TABLE IF NOT EXISTS model_centre_status (singleton INTEGER PRIMARY KEY CHECK(singleton=1), connected INTEGER NOT NULL CHECK(connected IN (0,1)), origin TEXT NOT NULL, ollama_version TEXT, checked_at TEXT NOT NULL, host_profile_json TEXT NOT NULL, error TEXT);"
+    "CREATE TABLE IF NOT EXISTS model_centre_status (singleton INTEGER PRIMARY KEY CHECK(singleton=1), connected INTEGER NOT NULL CHECK(connected IN (0,1)), origin TEXT NOT NULL, ollama_version TEXT, checked_at TEXT NOT NULL, host_profile_json TEXT NOT NULL, error TEXT);",
+    "CREATE TABLE IF NOT EXISTS commissioning_reports (report_id TEXT PRIMARY KEY, status TEXT NOT NULL CHECK(status IN ('ready_for_manual_run','needs_setup','workflow_observed')), report_json TEXT NOT NULL, report_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS commissioning_reports_created_idx ON commissioning_reports(created_at);"
+
 
   ].join("\n"));
 
@@ -1117,13 +1120,41 @@ export function createAgentOS(options = {}) {
     writeTrace({ agentId: approverId, eventType: "doctrine.rule_rejected", summary: "Commander rejected a candidate doctrine rule.", details: { ruleId, ruleHash: row.rule_hash }, createdAt: now });
     return listDoctrineRules({ limit: 100 }).find(item => item.ruleId === ruleId);
   }
+  function recordCommissioningReport(input = {}) {
+    const createdAt = iso(input.createdAt ?? (options.now ? options.now() : new Date()), "created_at");
+    const report = input.report;
+    const reportJson = objectJson(report, "commissioning_report", 28_000);
+    const status = input.status;
+    if (!["ready_for_manual_run", "needs_setup", "workflow_observed"].includes(status)) {
+      throw fail("invalid_commissioning_status", "Unsupported commissioning report status.");
+    }
+    const reportId = id("commission");
+    const reportHash = sha256(reportJson);
+    db.prepare("INSERT INTO commissioning_reports(report_id,status,report_json,report_hash,created_at) VALUES(?,?,?,?,?)")
+      .run(reportId, status, reportJson, reportHash, createdAt);
+    writeTrace({
+      agentId: "commander",
+      eventType: "commissioning.report_created",
+      summary: "Recorded a timestamped local model commissioning report.",
+      details: { reportId, status, reportHash },
+      createdAt,
+    });
+    return { reportId, status, report: json(reportJson) ?? {}, reportHash, createdAt };
+  }
+  function listCommissioningReports(limit = 10) {
+    const bounded = Math.max(1, Math.min(50, Number.isInteger(limit) ? limit : 10));
+    return db.prepare("SELECT * FROM commissioning_reports ORDER BY created_at DESC LIMIT ?").all(bounded).map(row => ({
+      reportId: row.report_id, status: row.status,
+      report: json(row.report_json) ?? {}, reportHash: row.report_hash, createdAt: row.created_at,
+    }));
+  }
   function getSnapshot() {
     const count = (table) => db.prepare("SELECT COUNT(*) AS count FROM " + table).get().count;
     const journalMode = db.prepare("PRAGMA journal_mode").get().journal_mode;
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
       agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), worker: getWorkerControl(), learning: getLearningStatus(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
@@ -1135,7 +1166,7 @@ export function createAgentOS(options = {}) {
     dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
     completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
-    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,
+    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,
     close() { db.close(); },
   };
 }
