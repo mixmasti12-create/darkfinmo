@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel } from "../src/browser-local-runtime.ts";
+import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
 
 function fakeClient(content) {
   let request;
@@ -131,4 +131,12 @@ test("hypothesis inference is skipped when there is no eligible evidence", async
   const result = await proposeHypothesesWithBrowserModel(client, makeContext({ evidenceMemories: [] }));
   assert.deepEqual(result, []);
   assert.equal(calls, 0);
+});
+
+
+test("browser model selector uses q4f16 only when shader-f16 exists and falls back to q4f32 otherwise", () => {
+  assert.equal(selectBrowserModelId(true), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(false), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(DEFAULT_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f16_1-MLC");
+  assert.equal(COMPATIBLE_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f32_1-MLC");
 });
