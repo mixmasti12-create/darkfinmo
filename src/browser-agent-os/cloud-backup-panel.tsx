@@ -94,7 +94,7 @@ export function AgentOSCloudBackupPanel() {
       await assertAuthenticatedUserId(client, userId);
       const existing = await readSnapshotRow(client, userId);
       const updatedAt = new Date().toISOString();
-      const values = { snapshot_version: 1, payload: snapshot, updated_at: updatedAt };
+      const values = { user_id: userId, snapshot_version: 1, payload: snapshot, updated_at: updatedAt };
       const response = existing
         ? await client.from("agent_os_cloud_snapshots").update(values).eq("user_id", userId)
         : await client.from("agent_os_cloud_snapshots").insert(values);
