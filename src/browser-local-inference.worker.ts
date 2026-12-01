@@ -11,6 +11,8 @@ type ModelConfigProbe = {
   contentType: string | null;
   bytes: number | null;
   error: string | null;
+  contentRange?: string | null;
+  contentLength?: string | null;
 };
 type Reply =
   | { id: number; kind: "progress"; progress: number | null; text: string }
@@ -27,39 +29,57 @@ let loading = false;
 function errorText(error: unknown): string { return (error instanceof Error ? error.message : "Browser inference failed.").slice(0, 260); }
 
 const MODEL_CONFIG_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/mlc-chat-config.json";
+const MODEL_SHARD_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/params_shard_0.bin";
 
-async function probeModelConfig(): Promise<ModelConfigProbe> {
+async function probeUrl(url: string, jsonExpected: boolean): Promise<ModelConfigProbe> {
+  const controller = new AbortController();
   try {
-    const response = await fetch(MODEL_CONFIG_URL, {
-      method: "GET",
-      mode: "cors",
-      credentials: "omit",
-      cache: "no-store",
+    const response = await fetch(url, {
+      method: "GET", mode: "cors", credentials: "omit", cache: "no-store",
+      ...(jsonExpected ? {} : { headers: { Range: "bytes=0-0" }, signal: controller.signal }),
     });
-    const bytes = await response.arrayBuffer();
-    let validJson = false;
-    try {
-      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-      validJson = Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
-    } catch { validJson = false; }
-    return {
-      ok: response.ok && validJson,
-      status: response.status,
-      responseUrl: response.url || null,
-      contentType: response.headers.get("content-type"),
-      bytes: bytes.byteLength,
-      error: !response.ok ? "HTTP " + response.status : !validJson ? "Response was not a JSON object." : null,
+    const result: ModelConfigProbe = {
+      ok: response.ok, status: response.status, responseUrl: response.url || null,
+      contentType: response.headers.get("content-type"), bytes: null,
+      contentRange: response.headers.get("content-range"),
+      contentLength: response.headers.get("content-length"),
+      error: response.ok ? null : "HTTP " + response.status,
     };
+    if (jsonExpected) {
+      const bytes = await response.arrayBuffer();
+      let validJson = false;
+      try {
+        const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+        validJson = Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
+      } catch { validJson = false; }
+      result.ok = response.ok && validJson;
+      result.bytes = bytes.byteLength;
+      if (!response.ok) result.error = "HTTP " + response.status;
+      else if (!validJson) result.error = "Response was not a JSON object.";
+    } else {
+      // Abort after headers: do not download the 33.5 MB model shard.
+      controller.abort();
+    }
+    return result;
   } catch (error) {
-    return { ok: false, status: null, responseUrl: null, contentType: null, bytes: null, error: errorText(error) };
-  }
+    return { ok: false, status: null, responseUrl: null, contentType: null, bytes: null,
+      contentRange: null, contentLength: null, error: errorText(error) };
+  } finally { controller.abort(); }
+}
+async function probeModelConfig(): Promise<ModelConfigProbe> {
+  return probeUrl(MODEL_CONFIG_URL, true);
+}
+async function probeModelShard(): Promise<ModelConfigProbe> {
+  return probeUrl(MODEL_SHARD_URL, false);
 }
 
 scope.onmessage = async (event: MessageEvent<Request>) => {
   const request = event.data;
   try {
     if (request.kind === "probe") {
-      scope.postMessage({ id: request.id, kind: "diagnostic", diagnostic: await probeModelConfig() } satisfies Reply);
+      const config = await probeModelConfig();
+      const shard = await probeModelShard();
+      scope.postMessage({ id: request.id, kind: "diagnostic", diagnostic: { ...config, error: config.error, shard } } as Reply);
       return;
     }
     if (request.kind === "load") {
