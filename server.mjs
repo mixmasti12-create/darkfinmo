@@ -14,7 +14,7 @@ import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { createStockIntelligenceService } from './stock-intelligence.mjs';
 import { createSecCompanyFactsService } from './sec-company-facts.mjs';
-import { buildContentSecurityPolicy } from './content-security-policy.mjs';
+import { buildContentSecurityPolicy, buildBrowserInferenceWorkerContentSecurityPolicy } from './content-security-policy.mjs';
 import { getExchangeCalendarContext, getRegularSessionContext, listExchangeCalendarCoverage, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
 import { getMarketSegmentCalendarContext, listMarketSegmentCalendarCoverage } from './market-segment-calendars.mjs';
 
@@ -114,10 +114,14 @@ export function createDarkFinmoServer(options = {}) {
           '.ttf': 'font/ttf',
           '.otf': 'font/otf'
         })[extname(assetName).toLowerCase()] || 'application/octet-stream';
+        const isBrowserInferenceWorker = assetName.startsWith('browser-local-inference.worker-');
+        const assetCsp = isBrowserInferenceWorker
+          ? buildBrowserInferenceWorkerContentSecurityPolicy()
+          : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'";
         res.writeHead(200, {
           ...SECURITY_HEADERS,
           'Content-Type': contentType,
-          'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
+          'Content-Security-Policy': assetCsp
         });
         res.end(asset);
         return;
