@@ -255,23 +255,6 @@ interface Snapshot {
   storage: { backend: string; journalMode: string; databasePath: string };
   modelCentre: ModelStatus;
 }
-interface WorkerControl {
-  enabled: boolean;
-  intervalSeconds: number;
-  maxTasksPerTick: number;
-  nextAgentIndex: number;
-  lastTickAt: string | null;
-  lastTickStatus: string;
-  lastTickSummary: JsonObject;
-  updatedAt: string | null;
-  executionMode: string;
-  defaultEnabled: boolean;
-  processRunning?: boolean;
-  automaticExecution?: boolean;
-  scope?: string;
-}
-
-
 const AGENTS: Array<{ id: AgentId; name: string; purpose: string }> = [
   { id: "commander", name: "Commander", purpose: "Mission planning, assignments and final decisions" },
   { id: "data-scout", name: "Data Scout", purpose: "Finance research and evidence provenance" },
@@ -375,7 +358,6 @@ export function MissionControl() {
   const [learningReviews, setLearningReviews] = useState<LearningReview[]>([]);
   const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
   const [learningStatusFilter, setLearningStatusFilter] = useState("candidate");
-  const [worker, setWorker] = useState<WorkerControl | null>(null);
   const [autoRuntimeStatus, setAutoRuntimeStatus] = useState<BrowserAgentAutoStatus>(() => getBrowserAgentAutoRuntimeStatus());
 
   const [missionObjective, setMissionObjective] = useState("");
@@ -446,7 +428,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, workerState, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
+      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -454,7 +436,6 @@ export function MissionControl() {
         api<{ runs: AgentRun[] }>("/runs?limit=100"),
         api<{ trace: TraceEvent[] }>("/trace?limit=120"),
         api<{ messages: AgentMessage[] }>("/messages?limit=100"),
-        api<WorkerControl>("/worker/status"),
         api<LearningStatus>("/learning/status"),
         api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
         api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
@@ -473,7 +454,6 @@ export function MissionControl() {
       setRuns(asArray<AgentRun>(runData.runs));
       setTrace(asArray<TraceEvent>(traceData.trace));
       setMessages(asArray<AgentMessage>(messageData.messages));
-      setWorker(workerState);
       setLearningStatus(learningState);
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
       setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
