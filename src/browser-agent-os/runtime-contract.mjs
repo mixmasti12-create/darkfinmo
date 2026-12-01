@@ -15,7 +15,7 @@ export function normalizeAgentResponse(input) {
   const summary = String(input.summary || "").trim();
   if (!summary || summary.length > 2400 || /\b(?:place|execute|submit)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)\b/i.test(summary)) throw new Error("Agent summary is empty, too long or contains a prohibited action.");
   const list = (value) => Array.isArray(value) ? value.slice(0,12).map((item) => String(item).slice(0,500)) : [];
-  return { summary, findings:list(input.findings), limitations:list(input.limitations), openQuestions:list(input.openQuestions),
+  return { summary, findings, limitations, openQuestions,
     confidence:Number.isFinite(Number(input.confidence)) ? Math.min(1,Math.max(0,Number(input.confidence))) : 0.4,
     evidenceFactIds:Array.isArray(input.evidenceFactIds) ? [...new Set(input.evidenceFactIds.filter((x)=>typeof x==="string"))].slice(0,20) : [],
     calculationIds:Array.isArray(input.calculationIds) ? [...new Set(input.calculationIds.filter((x)=>typeof x==="string"))].slice(0,20) : [],
@@ -24,9 +24,10 @@ export function normalizeAgentResponse(input) {
 export function validateTaskInputs(agentId, taskInput) {
   if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) throw new Error("Task input must be an object.");
   const toolId = expectedToolForAgent(agentId);
-  if (agentId === "data-scout" && (!Array.isArray(taskInput.sources) || taskInput.sources.length < 1 || taskInput.sources.length > 10)) throw new Error("Data Scout requires 1–10 user-supplied official source records; no network search is performed.");
+  if (agentId === "data-scout" && (!Array.isArray(taskInput.sources) || taskInput.sources.length < 1 || taskInput.sources.length > 3)) throw new Error("Data Scout requires 1–3 user-supplied official source records; no network search is performed.");
   if (agentId === "quant-strategist" && (!taskInput.calculation || typeof taskInput.calculation !== "object")) throw new Error("Quant Strategist requires a calculation object.");
-  if (agentId === "risk-auditor" && (!Array.isArray(taskInput.targetTaskIds) || taskInput.targetTaskIds.length < 1 || taskInput.targetTaskIds.length > 12)) throw new Error("Risk Auditor requires completed task IDs in targetTaskIds.");
+  const reviewTargets = typeof taskInput.targetTaskId === "string" ? [taskInput.targetTaskId] : Array.isArray(taskInput.targetTaskIds) ? taskInput.targetTaskIds : [];
+  if (agentId === "risk-auditor" && (reviewTargets.length !== 1 || typeof reviewTargets[0] !== "string" || !reviewTargets[0].trim())) throw new Error("Risk Auditor requires exactly one completed task ID in targetTaskId per verification run.");
   if (agentId === "ux-intelligence" && (!Array.isArray(taskInput.uiFindings) || taskInput.uiFindings.length < 1 || taskInput.uiFindings.length > 20)) throw new Error("UX Intelligence requires user-supplied UI observations.");
   return { toolId };
 }
