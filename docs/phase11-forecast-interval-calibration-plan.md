@@ -1,5 +1,7 @@
 # Phase 11 — Forecast Uncertainty and Calibration
 
+Status: implemented and preview-verified. Full CI and browser workflow passed; the diagnostics remain empirical residual intervals and are not described as conformal guarantees.
+
 Date: 2026-11-11  
 Branch: feat/phase11-forecast-interval-calibration  
 Base: feat/phase10-multi-horizon-backtesting @ ec5502aa
