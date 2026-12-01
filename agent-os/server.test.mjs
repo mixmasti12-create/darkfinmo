@@ -170,3 +170,91 @@ test("authenticated local companion exposes Model Centre inspection, assignment,
   assert.equal(history.invocations[0].outputHash, output.outputHash);
   assert.ok(calls.every(call => call.url.startsWith("http://127.0.0.1:11434/")));
 });
+
+
+test("local companion runs one independent queued agent through its assigned model and trusted tool adapter", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-runtime-api-"));
+  let modelCalls = 0;
+  const modelCentre = {
+    listAssignments: () => [
+      { agentId: "data-scout", modelName: "local-test-model", modelAvailable: true },
+    ],
+    async generate() {
+      modelCalls += 1;
+      if (modelCalls === 1) return {
+        output: {
+          decision: "call_tool",
+          actionSummary: "Search the finance-only source index.",
+          toolId: "finance.public_search",
+          toolInput: { query: "RBI monetary policy official release", limit: 2 },
+          resultSummary: "",
+          evidenceFactIds: [],
+        },
+      };
+      return {
+        output: {
+          decision: "complete",
+          actionSummary: "The bounded research step is complete.",
+          toolId: "",
+          toolInput: {},
+          resultSummary: "One source lead was found and recorded for subsequent official-page verification.",
+          evidenceFactIds: [],
+        },
+      };
+    },
+  };
+  const toolExecutions = [];
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-runtime-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    modelCentre,
+    toolExecutors: {
+      "finance.public_search": async (input, context) => {
+        toolExecutions.push({ input, context });
+        return {
+          summary: "Found a candidate official-source result.",
+          result: { resultCount: 1, sourceUrl: "https://www.rbi.org.in/" },
+          evidenceFactIds: [],
+        };
+      },
+    },
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const missionResponse = await fetch(base + "/missions", {
+    method: "POST", headers,
+    body: JSON.stringify({ objective: "Research official central-bank monetary policy publications." }),
+  });
+  assert.equal(missionResponse.status, 201);
+  const mission = await missionResponse.json();
+  const taskResponse = await fetch(base + "/missions/" + mission.missionId + "/tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "data-scout", taskType: "finance_research", objective: "Find an official RBI policy publication." }),
+  });
+  assert.equal(taskResponse.status, 201);
+  const task = await taskResponse.json();
+  const runResponse = await fetch(base + "/runtime/run-next", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "data-scout" }),
+  });
+  assert.equal(runResponse.status, 200);
+  const run = await runResponse.json();
+  assert.equal(run.status, "completed");
+  assert.equal(run.taskId, task.taskId);
+  assert.equal(run.artifact.agentId, "data-scout");
+  assert.equal(run.artifact.toolResults.length, 1);
+  assert.equal(modelCalls, 2);
+  assert.equal(toolExecutions.length, 1);
+  assert.equal(toolExecutions[0].context.missionId, mission.missionId);
+  const persisted = companion.core.getMission(mission.missionId);
+  assert.equal(persisted.tasks[0].status, "completed");
+  assert.equal(companion.core.listArtifacts(mission.missionId).length, 1);
+  assert.equal(companion.core.listCheckpoints({ taskId: task.taskId }).length, 1);
+  const status = await fetch(base + "/runtime/status", { headers });
+  const runtimeStatus = await status.json();
+  assert.equal(runtimeStatus.executionMode, "explicit_local_run");
+  assert.equal(runtimeStatus.cloudFallbackEnabled, false);
+  assert.ok(runtimeStatus.agents.find(item => item.agentId === "data-scout").enabledTools.includes("finance.public_search"));
+});
