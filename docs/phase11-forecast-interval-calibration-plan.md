@@ -49,4 +49,4 @@ Evaluate a proper online multi-step calibration algorithm (such as AcMCP or a ho
 
 ## Current branch status
 
-Implemented in the feature branch source and integrated into ML Workbench. Training-only residual calibration, minimum sample abstention, empirical holdout coverage, interval width and interval score are exposed with explicit non-conformal limitations. Automated tests cover calibration thresholds and holdout leakage. CI and browser acceptance remain release gates; no main merge or production deploy is performed.
+Implemented in the feature branch source and integrated into ML Workbench. Training-only residual calibration, minimum sample abstention, empirical holdout coverage, interval width and interval score are exposed with explicit non-conformal limitations. Automated tests cover calibration thresholds and holdout leakage. GitHub CI and browser acceptance passed on the current source snapshot; the feature is included in the isolated preview. No main merge or production deploy is performed.
