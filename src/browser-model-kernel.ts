@@ -1,18 +1,10 @@
 import { CreateWebWorkerMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
+import { DEFAULT_SHARED_BROWSER_MODEL_ID, publishBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
+export { DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
+export type { BrowserModelKernelStatus } from "./browser-model-kernel-status";
 
 export type BrowserModelSystem = "entity-core" | "agent-os";
-export interface BrowserModelKernelStatus {
-  loaded: boolean;
-  loading: boolean;
-  modelId: string | null;
-  progress: number | null;
-  message: string;
-  lastError: string | null;
-  requestCount: number;
-  entityCoreCalls: number;
-  agentOsCalls: number;
-  lastInferenceAt: string | null;
-}
 export interface BrowserModelUsage {
   promptTokens: number | null;
   generatedTokens: number | null;
@@ -29,7 +21,7 @@ interface SharedEngine {
 type ProgressReport = { progress?: number; text?: string };
 type Listener = (status: BrowserModelKernelStatus) => void;
 
-const STARTER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
+const STARTER_MODEL_ID = DEFAULT_SHARED_BROWSER_MODEL_ID;
 const SUPPORTED_MODEL_IDS = new Set([
   "SmolLM2-360M-Instruct-q4f16_1-MLC",
   "SmolLM2-360M-Instruct-q4f32_1-MLC",
@@ -63,6 +55,7 @@ export class BrowserModelKernel {
 
   private publish(patch: Partial<BrowserModelKernelStatus>): void {
     this.status = { ...this.status, ...patch };
+    publishBrowserModelKernelStatus(this.status);
     const snapshot = this.getStatus();
     for (const listener of this.listeners) {
       try { listener(snapshot); } catch { /* Observers cannot break model execution. */ }
@@ -189,4 +182,3 @@ export function getBrowserModelKernel(): BrowserModelKernel {
   if (!sharedKernel) sharedKernel = new BrowserModelKernel();
   return sharedKernel;
 }
-export const DEFAULT_SHARED_BROWSER_MODEL_ID = STARTER_MODEL_ID;
