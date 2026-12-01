@@ -195,7 +195,7 @@ test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded com
   assert.doesNotMatch(mission, /tools\.map\(tool =>.*execute|onExecuteTool/);
 });
 
-test("Workspace persistence remains strict where supported while automatic scheduling stays disabled", async () => {
+test("Workspace persistence remains strict while the page runtime uses explicit bounded opt-in tasks", async () => {
   const [core, mission, css] = await Promise.all([
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
@@ -210,7 +210,7 @@ test("Workspace persistence remains strict where supported while automatic sched
   assert.match(core, /manual_user_triggered/);
   assert.match(mission, /Run next task/);
   assert.match(mission, /Run one manual dispatch cycle/);
-  assert.match(mission, /Automatic task execution, tool invocation and background scheduling remain disabled/);
+  assert.match(mission, /Pause auto-run/);\n  assert.match(mission, /automatic dispatch is limited to tasks created from completed financial searches/);
   assert.match(css, /\.mc-workspace-grid/);
   assert.match(css, /@media\(max-width:760px\)/);
 });
