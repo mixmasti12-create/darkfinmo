@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
+import { AgentOSCloudBackupPanel } from "./browser-agent-os/cloud-backup-panel";
 import { planMissionWithCommander, runBrowserAgentTask, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
 import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
 import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
@@ -999,6 +1000,7 @@ export function MissionControl() {
           <span className={"badge " + (connected ? "success" : "amber")}>IndexedDB · same-origin · device-local</span>
           <span className="tiny muted">{notice}</span>
         </div>
+        <AgentOSCloudBackupPanel />
         <div className="mc-actions">
           <span className="tiny muted">No Termux · no localhost URL · no bearer token · no external AI API</span>
           <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>
