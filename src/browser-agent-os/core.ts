@@ -610,6 +610,7 @@ export class BrowserAgentOSCore {
       this.listSkills(agentId),
       Promise.resolve(await this.listTools(agentId)),
       this.getOne<Record<string, unknown>>("assignments", agentId),
+      this.listSkills(agentId),
     ]);
     if (!workspace || !agent) throw new Error("Agent workspace has not been initialized.");
     return {
@@ -767,7 +768,7 @@ export class BrowserAgentOSCore {
     const agentId = cleanText(agentIdInput, "agentId", 40);
     const taskId = cleanText(taskIdInput, "taskId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
-    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignments] = await Promise.all([
+    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignments, skills] = await Promise.all([
       this.getOne<Record<string, unknown>>("agents", agentId),
       this.getOne<Record<string, unknown>>("tasks", taskId),
       this.getAll<Record<string, unknown>>("missions"),
@@ -806,6 +807,10 @@ export class BrowserAgentOSCore {
       priorArtifacts: missionArtifacts.slice(-10).map((item) => ({
         artifactId: item.artifactId, taskId: item.taskId, artifactType: item.artifactType,
         contentHash: item.contentHash, content: item.content,
+      })),
+      skills: skills.filter((skill) => skill.status === "registered").map((skill) => ({
+        skillId: skill.skillId, name: skill.name, description: skill.description,
+        instructions: skill.instructions, permittedToolIds: skill.permittedToolIds,
       })),
       allowedTools: visibleTools,
       modelAssignment: assignment,
@@ -858,10 +863,18 @@ export class BrowserAgentOSCore {
     if (!agent || !(agent.permissions as string[]).includes(tool.permission)) throw new Error("Agent permission does not authorize this tool.");
     const args = jsonObject(input.arguments ?? {}, "tool arguments", 12_000);
     const output = jsonObject(input.output ?? {}, "tool output", 24_000);
+    const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
+    if (idempotencyKey) {
+      const existing = (await this.getAll<Record<string, unknown>>("toolInvocations")).find((item) =>
+        item.runId === runId && item.agentId === agentId && item.idempotencyKey === idempotencyKey && item.status === "succeeded"
+      );
+      if (existing) return existing;
+    }
     const invocation = {
       invocationId: makeId("inv"), runId, taskId, missionId: task.missionId, agentId, toolId,
       status, inputHash: await sha256Json(args), outputHash: await sha256Json(output),
       summary: cleanText(input.summary ?? (status === "succeeded" ? "Tool completed." : "Tool failed."), "tool summary", 500),
+      idempotencyKey,
       durationMs: Number.isFinite(Number(input.durationMs)) ? Math.max(0, Math.min(120_000, Number(input.durationMs))) : null,
       createdAt: nowIso(),
     };
