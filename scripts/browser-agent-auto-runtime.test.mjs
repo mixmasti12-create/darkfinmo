@@ -14,7 +14,7 @@ test("global page startup activates a bounded Agent OS runtime without loading a
   assert.match(runtime, /startBrowserAgentAutoRuntime/);
   assert.match(runtime, /TICK_INTERVAL_MS = 60_000/);
   assert.match(runtime, /document\.visibilityState !== "visible"/);
-  assert.match(runtime, /navigator\.locks\.request/);
+  assert.match(runtime, /navigator\\.locks\\?\\.request/);
   assert.match(runtime, /ifAvailable: true/);
   assert.match(runtime, /runBrowserAgentTask\(/);
   assert.match(runtime, /await import\(["']\.\.\/browser-model-kernel["']\)/);
