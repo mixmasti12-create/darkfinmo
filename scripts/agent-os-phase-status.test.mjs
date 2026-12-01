@@ -6,7 +6,7 @@ const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 test("production status report identifies the live release and remaining gates", async () => {
   const report = await read("docs/agent-os-and-trading-phase-status-2026-12-01.md");
-  assert.ok(report.includes("Latest verified GitHub main commit at the Phase 0 audit: `331d8f87fb259834c07d353fa6515729de48741a`"));
+  assert.ok(report.includes("Phase 0 GitHub main audit baseline: `331d8f87fb259834c07d353fa6515729de48741a`"));
   assert.ok(report.includes("PR #97 Agent OS / Entity Core foundation"));
   assert.ok(report.includes("PR #99 paper-trading removal"));
   assert.ok(report.includes("PR #106 account-session consistency"));
