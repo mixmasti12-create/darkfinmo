@@ -51,4 +51,4 @@ ML Workbench forecasts only one step ahead. It advances the origin by one observ
 
 ## Current branch status
 
-Implemented in the feature branch source and integrated into ML Workbench. The UI exposes 1-, 3-, 5- and 10-step horizons, horizon-specific error metrics and fixed non-overlapping rolling-origin windows. Automated tests cover fixed-history windows, short final windows, invalid horizons and baseline comparisons. CI and browser acceptance remain release gates; no main merge or production deploy is performed.
+Implemented in the feature branch source and integrated into ML Workbench. The UI exposes 1-, 3-, 5- and 10-step horizons, horizon-specific error metrics and fixed non-overlapping rolling-origin windows. Automated tests cover fixed-history windows, short final windows, invalid horizons and baseline comparisons. GitHub CI and browser acceptance passed on the current source snapshot; the feature is included in the isolated preview. No main merge or production deploy is performed.
