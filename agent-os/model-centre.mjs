@@ -2,6 +2,7 @@ import os from "node:os";
 import { createHash } from "node:crypto";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
+export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
 
 function fail(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -21,11 +22,11 @@ function safeText(value, max = 12_000) {
 function validateLoopbackOrigin(rawOrigin = DEFAULT_OLLAMA_ORIGIN) {
   let url;
   try { url = new URL(rawOrigin); }
-  catch { throw fail("invalid_ollama_origin", "The local Ollama origin is invalid."); }
+  catch { throw fail("invalid_ollama_origin", "The local model runtime origin is invalid."); }
   const hostname = url.hostname.toLowerCase();
   const loopback = hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1" || hostname === "[::1]";
   if (!loopback || url.protocol !== "http:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
-    throw fail("remote_model_host_blocked", "DarkFinMo connects only to a local Ollama service on loopback. Cloud and remote model hosts are disabled.");
+    throw fail("remote_model_host_blocked", "DarkFinMo connects only to a model runtime on this device's loopback interface. Remote and cloud model hosts are disabled.");
   }
   return url.origin;
 }
@@ -80,6 +81,23 @@ function normalizeModel(item) {
     parameterSize: typeof details.parameter_size === "string" ? details.parameter_size.slice(0, 40) : null,
     quantizationLevel: typeof details.quantization_level === "string" ? details.quantization_level.slice(0, 40) : null,
     details,
+  };
+}
+
+function normalizeLlamaCppModel(item) {
+  const row = objectValue(item);
+  const name = typeof row?.id === "string" ? row.id.trim() :
+    typeof row?.name === "string" ? row.name.trim() : "";
+  if (!name) return null;
+  return {
+    name: name.slice(0, 160),
+    size: null,
+    digest: null,
+    modifiedAt: null,
+    family: "GGUF",
+    parameterSize: null,
+    quantizationLevel: null,
+    details: { runtime: "llama.cpp", ownedBy: typeof row.owned_by === "string" ? row.owned_by.slice(0, 80) : null },
   };
 }
 
@@ -164,7 +182,12 @@ const BENCHMARK_CASES = Object.freeze([
 export function createModelCentre(options = {}) {
   if (!options.core) throw new Error("Model Centre requires the persistent Agent OS core.");
   const core = options.core;
-  const origin = validateLoopbackOrigin(options.origin ?? DEFAULT_OLLAMA_ORIGIN);
+  const provider = options.provider ?? "ollama";
+  if (!["ollama", "llama.cpp"].includes(provider)) {
+    throw fail("unsupported_model_provider", "Supported local model runtimes are Ollama and llama.cpp.");
+  }
+  const defaultOrigin = provider === "llama.cpp" ? DEFAULT_LLAMA_CPP_ORIGIN : DEFAULT_OLLAMA_ORIGIN;
+  const origin = validateLoopbackOrigin(options.origin ?? defaultOrigin);
   const fetcher = options.fetcher ?? globalThis.fetch;
   const now = options.now ?? (() => new Date());
   const timeoutMs = Number.isInteger(options.timeoutMs) ? Math.min(120_000, Math.max(1_000, options.timeoutMs)) : 20_000;
@@ -184,6 +207,43 @@ export function createModelCentre(options = {}) {
     }
   }
   async function postChat(modelName, messages, format, extra = {}) {
+    if (provider === "llama.cpp") {
+      const schemaInstruction = "Return exactly one JSON object matching this JSON Schema. Do not add markdown or surrounding text. Schema: " + JSON.stringify(format);
+      const llamaMessages = messages.map(message => ({ ...message }));
+      const systemIndex = llamaMessages.findIndex(message => message.role === "system");
+      if (systemIndex >= 0) llamaMessages[systemIndex].content = String(llamaMessages[systemIndex].content) + "\\n\\n" + schemaInstruction;
+      else llamaMessages.unshift({ role: "system", content: schemaInstruction });
+      const payload = await requestJson(fetcher, origin + "/v1/chat/completions", {
+        model: modelName,
+        messages: llamaMessages,
+        stream: false,
+        temperature: Number.isFinite(extra.temperature) ? Math.min(1, Math.max(0, extra.temperature)) : 0.1,
+        max_tokens: Number.isInteger(extra.numPredict) ? Math.min(2048, Math.max(64, extra.numPredict)) : 600,
+        response_format: {
+          type: "json_schema",
+          json_schema: { name: "darkfinmo_agent_response", strict: true, schema: format },
+        },
+      }, extra.timeoutMs ?? timeoutMs);
+      const root = objectValue(payload);
+      const choice = Array.isArray(root?.choices) ? objectValue(root.choices[0]) : null;
+      const message = objectValue(choice?.message);
+      if (typeof message?.content !== "string") throw fail("local_model_empty_response", "llama.cpp returned no message content.", 502);
+      const timings = objectValue(root?.timings) ?? {};
+      const usageRoot = objectValue(root?.usage) ?? {};
+      const promptMs = numberOrNull(timings.prompt_ms);
+      const predictedMs = numberOrNull(timings.predicted_ms);
+      let parsed = null;
+      try { parsed = JSON.parse(message.content); } catch { /* invalid JSON is not silently coerced */ }
+      return {
+        modelName, content: message.content, parsed,
+        usage: {
+          promptTokens: numberOrNull(usageRoot.prompt_tokens) ?? numberOrNull(timings.prompt_n),
+          generatedTokens: numberOrNull(usageRoot.completion_tokens) ?? numberOrNull(timings.predicted_n),
+          totalDurationMs: promptMs === null && predictedMs === null ? null : (promptMs ?? 0) + (predictedMs ?? 0),
+          loadDurationMs: null,
+        },
+      };
+    }
     const payload = await requestJson(fetcher, origin + "/api/chat", {
       model: modelName,
       messages,
@@ -211,6 +271,28 @@ export function createModelCentre(options = {}) {
     const checkedAt = now().toISOString();
     const hostProfile = detectHostHardware();
     try {
+      if (provider === "llama.cpp") {
+        const [health, inventory] = await Promise.all([
+          requestJson(fetcher, origin + "/health", null, Math.min(timeoutMs, 8000)),
+          requestJson(fetcher, origin + "/v1/models", null, Math.min(timeoutMs, 8000)),
+        ]);
+        const modelsRaw = Array.isArray(inventory?.data) ? inventory.data : Array.isArray(inventory?.models) ? inventory.models : [];
+        if (health?.status !== "ok" || modelsRaw.length === 0) {
+          throw fail("invalid_llama_cpp_inventory", "llama.cpp is not healthy or has no loaded model. Load one GGUF model before inspection.", 502);
+        }
+        const models = modelsRaw.map(normalizeLlamaCppModel).filter(Boolean);
+        if (models.length === 0) throw fail("invalid_llama_cpp_inventory", "llama.cpp did not report a usable model identifier.", 502);
+        const registry = core.syncLocalModels({
+          inspectedByAgentId: "commander", origin, ollamaVersion: "llama.cpp",
+          hostProfile, models,
+        });
+        return {
+          connected: true, provider, runtimeName: "llama.cpp", origin, checkedAt,
+          ollamaVersion: null, runtimeVersion: "reported by local llama.cpp binary",
+          hostProfile, models: registry, modelCount: registry.length, error: null,
+          downloadsEnabled: false, cloudFallbackEnabled: false,
+        };
+      }
       const [tags, version] = await Promise.all([
         requestJson(fetcher, origin + "/api/tags", null, Math.min(timeoutMs, 6000)),
         requestJson(fetcher, origin + "/api/version", null, Math.min(timeoutMs, 4000)).catch(() => null),
@@ -224,16 +306,17 @@ export function createModelCentre(options = {}) {
         hostProfile, models,
       });
       return {
-        connected: true, origin, checkedAt,
+        connected: true, provider, runtimeName: "Ollama", origin, checkedAt,
         ollamaVersion: typeof versionText === "string" ? versionText : null,
         hostProfile, models: registry, modelCount: registry.length, error: null,
         downloadsEnabled: false, cloudFallbackEnabled: false,
       };
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Local Ollama is unavailable.";
+      const message = error instanceof Error ? error.message : "Local model runtime is unavailable.";
       core.recordModelCentreFailure({ inspectedByAgentId: "commander", origin, hostProfile, error: message });
       return {
-        connected: false, origin, checkedAt, ollamaVersion: null, hostProfile,
+        connected: false, provider, runtimeName: provider === "llama.cpp" ? "llama.cpp" : "Ollama",
+        origin, checkedAt, ollamaVersion: null, runtimeVersion: null, hostProfile,
         models: core.listLocalModels(), modelCount: 0, error: message,
         downloadsEnabled: false, cloudFallbackEnabled: false,
       };
@@ -242,7 +325,7 @@ export function createModelCentre(options = {}) {
   async function runBenchmark(input = {}) {
     const modelName = typeof input.modelName === "string" ? input.modelName.trim() : "";
     if (!modelName || !core.listLocalModels().some(model => model.modelName === modelName && model.installed)) {
-      throw fail("model_not_installed", "Inspect local Ollama and choose an installed model before benchmarking.", 409);
+      throw fail("model_not_installed", "Inspect the local model runtime and choose an installed model before benchmarking.", 409);
     }
     return withModelLock(modelName, async () => {
       const caseResults = [];
@@ -298,7 +381,7 @@ export function createModelCentre(options = {}) {
     if (!agent.permissions.includes("tasks.execute")) throw fail("permission_denied", "This agent is not permitted to execute model-backed tasks.", 403);
     const assignment = core.listModelAssignments().find(item => item.agentId === agentId);
     if (!assignment?.modelName || !assignment.modelAvailable) {
-      throw fail("model_unavailable", "No installed local model is assigned to this agent. Inspect Ollama and assign an installed model in the Model Centre.", 409);
+      throw fail("model_unavailable", "No installed local model is assigned to this agent. Inspect the phone runtime and assign an installed model in the Model Centre.", 409);
     }
     if (!Array.isArray(input.messages) || input.messages.length < 1 || input.messages.length > 12) {
       throw fail("invalid_model_messages", "Provide between one and twelve structured model messages.");
@@ -337,12 +420,13 @@ export function createModelCentre(options = {}) {
       });
       return {
         runId: invocation.runId, agentId, modelName: assignment.modelName, content: result.content,
-        output: result.parsed, usage: result.usage, outputHash, provider: "local_ollama",
+        output: result.parsed, usage: result.usage, outputHash, provider: provider === "llama.cpp" ? "local_llama_cpp" : "local_ollama",
         cloudFallbackUsed: false, toolsProvidedToModel: false,
       };
     });
   }
   return {
+    provider,
     origin,
     inspect,
     runBenchmark,
