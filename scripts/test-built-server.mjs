@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { createDarkFinmoServer } from "../server.mjs";
 
 const server = createDarkFinmoServer();
@@ -23,6 +25,16 @@ try {
     assert.match(response.headers.get("content-type") || "", /javascript/, "JavaScript has a script-compatible MIME type");
     assert.ok((await response.text()).length > 0, "Compiled JavaScript is not empty");
   }
+  const assetNames = await readdir(new URL("../dist/assets/", import.meta.url));
+  const inferenceWorker = assetNames.find((name) => name.startsWith("browser-local-inference.worker-") && name.endsWith(".js"));
+  assert.ok(inferenceWorker, "Bundled browser inference worker exists");
+  const workerResponse = await fetch(origin + "/assets/" + inferenceWorker);
+  assert.equal(workerResponse.status, 200, "Browser inference worker is served");
+  const workerCsp = workerResponse.headers.get("content-security-policy") || "";
+  assert.match(workerCsp, /connect-src 'self'.*https:\\/\\/huggingface\\.co/, "Worker CSP allows Hugging Face model retrieval");
+  assert.match(workerCsp, /wasm-unsafe-eval/, "Worker CSP permits WebAssembly compilation");
+  assert.doesNotMatch(workerCsp, /unsafe-inline/, "Worker CSP does not enable inline scripts");
+
   const stylesheetPaths = [...html.matchAll(/<link\b[^>]*\bhref="(\/assets\/[^" ]+\.css)"[^>]*>/g)].map((match) => match[1]);
   for (const path of stylesheetPaths) {
     const response = await fetch(origin + path);
