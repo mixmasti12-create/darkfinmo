@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
@@ -192,7 +192,6 @@ function safeLoopbackOrigin(raw: string): string {
 export function MissionControl() {
   const [tab, setTab] = useState<TabId>("control");
   const [originInput, setOriginInput] = useState(DEFAULT_ORIGIN);
-  const [origin, setOrigin] = useState(DEFAULT_ORIGIN);
   const [token, setToken] = useState("");
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -237,9 +236,10 @@ export function MissionControl() {
 
   const api = useCallback(async <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
     if (!token.trim()) throw new Error("Enter the local Agent OS bearer token first.");
+    const requestOrigin = safeLoopbackOrigin(originInput);
     const headers: Record<string, string> = { Accept: "application/json", Authorization: "Bearer " + token.trim() };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const response = await fetch(origin.replace(/\/+$/, "") + path, {
+    const response = await fetch(requestOrigin.replace(/\/+$/, "") + path, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -251,8 +251,8 @@ export function MissionControl() {
       throw new Error(message);
     }
     if (!isObject(data)) throw new Error("The local Agent OS returned an invalid JSON response.");
-    return data as T;
-  }, [origin, token]);
+    return data as unknown as T;
+  }, [originInput, token]);
 
   const loadMissionDetails = useCallback(async (missionId: string) => {
     if (!missionId) {
@@ -317,7 +317,6 @@ export function MissionControl() {
     setError("");
     try {
       const safeOrigin = safeLoopbackOrigin(originInput);
-      setOrigin(safeOrigin);
       const healthResponse = await fetch(safeOrigin + "/health", { headers: { Accept: "application/json" }, cache: "no-store" });
       const health: unknown = await healthResponse.json().catch(() => null);
       if (!healthResponse.ok || !isObject(health) || health.service !== "darkfinmo-agent-os" || health.mode !== "local_only") {
