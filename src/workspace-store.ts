@@ -50,6 +50,7 @@ function messageFrom(error: unknown, fallback: string) {
 }
 
 export const PRIVATE_ACCOUNT_EXPORT_TABLES = [
+  { table: "agent_os_cloud_snapshots", sortColumn: "updated_at", tieBreakColumn: "user_id" },
   { table: "forecast_outcomes", sortColumn: "recorded_at", tieBreakColumn: "id" },
   { table: "forecast_snapshots", sortColumn: "created_at", tieBreakColumn: "id" },
   { table: "paper_accounts", sortColumn: "created_at", tieBreakColumn: "id" },
