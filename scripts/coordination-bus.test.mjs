@@ -167,3 +167,12 @@ test("Shared board entries are not silently imported from private memories", asy
   assert.match(panel, /Every entry is marked unverified/);
   assert.doesNotMatch(panel, /loadEntityState|listMemory|privateMemory/);
 });
+
+
+test("Coordination view controls use accessible pressed buttons instead of an incomplete tablist", async () => {
+  const panel = await readFile(new URL("../src/coordination-bus/panel.tsx", import.meta.url), "utf8");
+  assert.match(panel, /role="group" aria-label="Coordination views"/);
+  assert.match(panel, /aria-pressed=\{activeView === "messages"\}/);
+  assert.match(panel, /aria-pressed=\{activeView === "knowledge"\}/);
+  assert.doesNotMatch(panel, /role="tablist"/);
+});
