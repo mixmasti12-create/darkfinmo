@@ -325,7 +325,7 @@ export function createLocalAgentOsServer(options = {}) {
         }));
         return;
       }
-      const doctrineAction = path.match(/^\\/learning\\/rules\\/([A-Za-z0-9_-]+)\\/(approve|reject)$/);
+      const doctrineAction = path.match(/^\/learning\/rules\/([A-Za-z0-9_-]+)\/(approve|reject)$/);
       if (req.method === "POST" && doctrineAction) {
         const ruleId = doctrineAction[1];
         const action = doctrineAction[2];
