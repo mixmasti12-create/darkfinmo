@@ -595,3 +595,57 @@ test("learning review API is authenticated and Commander-only doctrine approval 
   const history = await fetch(base + "/learning/reviews?limit=10", { headers });
   assert.equal((await history.json()).reviews.length, 1);
 });
+
+
+test("commissioning report API is authenticated, redacted by the client and persisted with a hash", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-commissioning-api-"));
+  const token = "test-commissioning-token-abcdefghijklmnopqrstuvwxyz-0123456789";
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"), token, schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const deniedGet = await fetch(base + "/commissioning/reports");
+  const deniedPost = await fetch(base + "/commissioning/reports", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "ready_for_manual_run", report: { schemaVersion: 1 } }),
+  });
+  assert.equal(deniedGet.status, 401);
+  assert.equal(deniedPost.status, 401);
+
+  const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const report = {
+    schemaVersion: 1, source: "darkfinmo-local-agent-os-companion",
+    classification: "ready_for_manual_run", generatedAt: "2026-12-01T10:00:00.000Z",
+    checks: [{ id: "ollama_connected", passed: true }],
+  };
+  const created = await fetch(base + "/commissioning/reports", {
+    method: "POST", headers,
+    body: JSON.stringify({ status: "ready_for_manual_run", report }),
+  });
+  assert.equal(created.status, 201);
+  const stored = await created.json();
+  assert.match(stored.reportId, /^commission_/);
+  assert.match(stored.reportHash, /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(stored.report, report);
+
+  const listed = await fetch(base + "/commissioning/reports?limit=5", { headers });
+  assert.equal(listed.status, 200);
+  const rows = (await listed.json()).reports;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].reportId, stored.reportId);
+  assert.equal(rows[0].reportHash, stored.reportHash);
+
+  const invalid = await fetch(base + "/commissioning/reports", {
+    method: "POST", headers,
+    body: JSON.stringify({ status: "completed", report }),
+  });
+  assert.equal(invalid.status, 400);
+
+  const oversized = await fetch(base + "/commissioning/reports", {
+    method: "POST", headers,
+    body: JSON.stringify({ status: "ready_for_manual_run", report: { content: "x".repeat(29_000) } }),
+  });
+  assert.equal(oversized.status, 400);
+});
