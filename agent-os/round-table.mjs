@@ -104,6 +104,31 @@ function roleName(agentId) {
     commander: "Commander",
   })[agentId] ?? agentId;
 }
+function compactProposal(proposal, limit = 2600) {
+  return {
+    title: proposal.title,
+    content: String(proposal.content ?? "").slice(0, limit),
+    contentTruncated: String(proposal.content ?? "").length > limit,
+    factIds: proposal.factIds ?? [],
+    calcIds: proposal.calcIds ?? [],
+    version: proposal.version,
+  };
+}
+function compactReviews(reviews) {
+  return reviews.map(review => ({
+    agentId: review.agentId,
+    role: review.role,
+    round: review.round,
+    stance: review.stance,
+    summary: review.summary.slice(0, 260),
+    objections: review.objections.slice(0, 4).map(item => ({
+      objectionId: item.objectionId, severity: item.severity, category: item.category,
+      claim: item.claim.slice(0, 220), requiredResolution: item.requiredResolution.slice(0, 180),
+      factIds: item.factIds, calcIds: item.calcIds, supportStatus: item.status,
+      acceptedForDecision: item.acceptedForDecision,
+    })),
+  }));
+}
 
 export function createRoundTableEngine(options = {}) {
   const core = options.core;
@@ -282,15 +307,15 @@ export function createRoundTableEngine(options = {}) {
     const validRoundOneObjections = roundOneObjections.filter(item => item.acceptedForDecision);
     const revisionPayload = {
       mission: { missionId, objective: context.mission.objective, scope: "finance_only" },
-      proposal: initialProposal,
-      roundOneReviews: roundOne,
-      supportedObjections: validRoundOneObjections,
-      eligibleEvidence: context.evidence.filter(item => item.freshness.status === "fresh").slice(0, 20).map(item => ({
-        factId: item.factId, claim: item.claim, sourceLocation: item.sourceLocation, retrievedAtUtc: item.retrievedAtUtc,
+      proposal: compactProposal(initialProposal),
+      roundOneReviews: compactReviews(roundOne),
+      supportedObjections: validRoundOneObjections.slice(0, 16),
+      eligibleEvidence: context.evidence.filter(item => item.freshness.status === "fresh").slice(0, 8).map(item => ({
+        factId: item.factId, claim: item.claim.slice(0, 180), sourceLocation: item.sourceLocation.slice(0, 260), retrievedAtUtc: item.retrievedAtUtc,
       })),
-      eligibleCalculations: context.calculations.slice(0, 20).map(item => ({
-        calcId: item.calcId, operation: item.operation, formula: item.formula,
-        inputs: item.inputs, result: item.result, resultHash: item.resultHash,
+      eligibleCalculations: context.calculations.slice(0, 8).map(item => ({
+        calcId: item.calcId, operation: item.operation, formula: item.formula.slice(0, 250),
+        inputsExcerpt: JSON.stringify(item.inputs).slice(0, 350), resultExcerpt: JSON.stringify(item.result).slice(0, 450), resultHash: item.resultHash,
       })),
       instruction: "Revise the proposal to address valid objections where supported. Do not invent market data or outputs. Keep unresolved items visible. Cite all financial claims with supplied IDs.",
     };
@@ -335,17 +360,29 @@ export function createRoundTableEngine(options = {}) {
     const validRoundTwo = roundTwoObjections.filter(item => item.acceptedForDecision);
     const allSupported = [...validRoundOneObjections, ...validRoundTwo];
     const criticalRiskVetoes = validRoundTwo.filter(item => item.agentId === "risk-auditor" && item.severity === "critical");
-    const highSeverityUnresolved = validRoundTwo.filter(item => item.severity === "high" || item.severity === "critical");
+    const unresolvedRoundOneHigh = validRoundOneObjections.filter(item =>
+      (item.severity === "high" || item.severity === "critical") && !resolvedByQuant.includes(item.objectionId));
+    const highSeverityUnresolved = [
+      ...validRoundTwo.filter(item => item.severity === "high" || item.severity === "critical"),
+      ...unresolvedRoundOneHigh,
+    ];
+    const proposalEvidenceMissing = proposalFactIds.length === 0 && proposalCalcIds.length === 0;
     const existingCriticalVeto = core.hasCriticalVeto(missionId);
 
     const commanderPayload = {
       mission: { missionId, objective: context.mission.objective },
-      initialProposal, revisedProposal,
-      roundOneReviews: roundOne, quantRevision: transcript.quantRevision,
-      roundTwoReviews: roundTwo,
-      supportedObjections: allSupported,
-      unsupportedObjections: [...roundOneObjections, ...roundTwoObjections].filter(item => !item.acceptedForDecision),
-      mandatoryRiskVetoes: criticalRiskVetoes,
+      initialProposal: compactProposal(initialProposal, 1400),
+      revisedProposal: compactProposal(revisedProposal, 1400),
+      roundOneReviews: compactReviews(roundOne),
+      quantRevision: {
+        summary: transcript.quantRevision.summary.slice(0, 400),
+        resolvedObjectionIds: resolvedByQuant,
+        unresolvedRoundOneObjectionIds: transcript.quantRevision.unresolvedRoundOneObjectionIds,
+      },
+      roundTwoReviews: compactReviews(roundTwo),
+      supportedObjections: allSupported.slice(0, 20),
+      unsupportedObjections: [...roundOneObjections, ...roundTwoObjections].filter(item => !item.acceptedForDecision).slice(0, 12),
+      mandatoryRiskVetoes: criticalRiskVetoes.slice(0, 8),
       existingCriticalVeto,
       rules: [
         "Choose approve_for_staging, reject or needs_human_review.",
@@ -372,15 +409,16 @@ export function createRoundTableEngine(options = {}) {
     const requestedUnresolved = ids(commanderOutput.unresolvedObjectionIds ?? [], "commander_unresolved_ids", 24);
     const requestedCritical = ids(commanderOutput.criticalVetoIds ?? [], "commander_critical_veto_ids", 12);
     const invalidDecisionReferences = [...requestedResolved, ...requestedUnresolved, ...requestedCritical].filter(id => !knownObjectionIds.has(id));
-    const hardBlock = existingCriticalVeto || criticalRiskVetoes.length > 0 || highSeverityUnresolved.length > 0 || invalidDecisionReferences.length > 0;
+    const hardBlock = proposalEvidenceMissing || existingCriticalVeto || criticalRiskVetoes.length > 0 || highSeverityUnresolved.length > 0 || invalidDecisionReferences.length > 0;
     let status;
     if (decision === "reject") status = "rejected";
     else if (decision === "needs_human_review" || hardBlock) status = "needs_human_review";
     else status = "approved_for_staging";
     const forcedReasons = [];
+    if (proposalEvidenceMissing) forcedReasons.push("The proposal has no linked source facts or deterministic calculations.");
     if (existingCriticalVeto) forcedReasons.push("The mission already has an open critical Risk Auditor veto.");
     if (criticalRiskVetoes.length) forcedReasons.push("Risk Auditor raised a supported critical veto in Round 2.");
-    if (highSeverityUnresolved.length) forcedReasons.push("One or more high/critical Round 2 objections remain and cannot be resolved in a third round.");
+    if (highSeverityUnresolved.length) forcedReasons.push("One or more high/critical objections remain unresolved after the allowed two rounds.");
     if (invalidDecisionReferences.length) forcedReasons.push("Commander referred to objection IDs not present in the transcript.");
     transcript.finalDecision = {
       requestedDecision: decision,
