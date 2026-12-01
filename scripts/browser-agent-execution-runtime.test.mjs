@@ -57,7 +57,7 @@ test("Specialist execution is one-task-per-click; no background worker is starte
   assert.match(runtime, /maxTokens: 260/);
   assert.match(core, /User-triggered agent run started/);
   assert.match(core, /automaticExecution: false/);
-  assert.match(core, /Automatic Agent OS execution is disabled/);
+  assert.match(core, /Browser Agent OS automatic execution is disabled/);
 });
 
 
