@@ -31,6 +31,9 @@ try {
   assert.equal(workerResponse.status, 200, "Browser inference worker is served");
   const workerCsp = workerResponse.headers.get("content-security-policy") || "";
   assert.ok(workerCsp.includes("connect-src 'self' https://huggingface.co"), "Worker CSP allows Hugging Face model retrieval");
+  assert.ok(workerCsp.includes("https://cas-server.xethub.hf.co"), "Worker CSP permits current Xet CAS redirect");
+  assert.ok(workerCsp.includes("https://transfer.xethub.hf.co"), "Worker CSP permits current Xet transfer host");
+  assert.ok(workerCsp.includes("https://us.aws.cdn.hf.co"), "Worker CSP permits current Hugging Face CDN");
   assert.match(workerCsp, /wasm-unsafe-eval/, "Worker CSP permits WebAssembly compilation");
   assert.doesNotMatch(workerCsp, /unsafe-inline/, "Worker CSP does not enable inline scripts");
 
