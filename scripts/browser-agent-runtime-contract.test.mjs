@@ -55,7 +55,9 @@ test("Deterministic finance calculations cover basic operations without producin
 test("Each agent task requires its own explicitly supplied input", () => {
   assert.throws(() => validateTaskInputs("data-scout", {}), /user-supplied official source records/);
   assert.throws(() => validateTaskInputs("quant-strategist", {}), /calculation object/);
-  assert.throws(() => validateTaskInputs("risk-auditor", {}), /completed task IDs/);
+  assert.throws(() => validateTaskInputs("risk-auditor", {}), /exactly one completed task ID/);
+  assert.deepEqual(validateTaskInputs("risk-auditor", { targetTaskId: "task-1" }), { toolId: "evidence-validator" });
+  assert.throws(() => validateTaskInputs("risk-auditor", { targetTaskIds: ["task-1", "task-2"] }), /exactly one completed task ID/);
   assert.throws(() => validateTaskInputs("ux-intelligence", {}), /UI observations/);
   assert.deepEqual(validateTaskInputs("quant-strategist", { calculation: { operation: "percent_change", fromValue: 2, toValue: 3 } }), { toolId: "finance-calculator" });
 });
