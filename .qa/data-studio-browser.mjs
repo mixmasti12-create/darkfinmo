@@ -532,8 +532,35 @@ try {
   );
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
+  const mobileOverflow = await page.evaluate(() => {
+    const viewportWidth = document.documentElement.clientWidth;
+    const elements = [...document.querySelectorAll("body *")];
+    const offenders = elements
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          tag: element.tagName.toLowerCase(),
+          id: element.id || null,
+          className: typeof element.className === "string" ? element.className.slice(0, 160) : null,
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          text: (element.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 90),
+        };
+      })
+      .filter((element) => element.right > viewportWidth + 2 || element.left < -2 || element.scrollWidth > element.clientWidth + 2)
+      .slice(0, 30);
+    return {
+      viewportWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      bodyWidth: document.body.scrollWidth,
+      offenders,
+    };
+  });
+  const pageOverflow = mobileOverflow.documentWidth - mobileOverflow.viewportWidth;
+  assert.ok(pageOverflow <= 2, "Mobile page overflow diagnostic: " + JSON.stringify(mobileOverflow));
 
   assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
   assert.equal(modelHostRequests.length, 0, "the model registry must not download or contact the model host automatically");
