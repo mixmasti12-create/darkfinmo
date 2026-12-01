@@ -105,11 +105,13 @@ test("Agent execution, Round Table and automatic worker remain explicitly disabl
   const mission = await read("src/mission-control.tsx");
   assert.match(core, /agent_runtime_not_commissioned/);
   assert.match(core, /Automatic Agent OS execution is not available/);
-  assert.match(core, /Round Table reasoning is scheduled for Phase 4/);
-  assert.match(core, /specialist task execution and governed tool adapters are scheduled for Phase 4/);
+  assert.match(core, /Round Table reasoning is scheduled for Phase 5/);
+  assert.match(core, /executionMode: "manual-user-triggered"/);
+  assert.match(core, /page_runtime_required/);
   assert.doesNotMatch(core, /Browser Model Centre is scheduled for Phase 2/);
-  assert.match(mission, /Agent inference unlocks in Phase 4/);
-  assert.match(mission, /Round Table reasoning unlocks in Phase 4/);
+  assert.match(mission, /Run next task/);
+  assert.match(mission, /Commander mission plan/);
+  assert.match(mission, /Round Table reasoning unlocks in Phase 5/);
   assert.match(mission, /Shared Browser Model Centre/);
   assert.match(mission, /Load shared starter model/);
   assert.match(mission, /Entity Core calls/);
@@ -125,7 +127,7 @@ test("Agent execution, Round Table and automatic worker remain explicitly disabl
 test("Phase 3 creates five private workspaces with versioned role instructions and least-privilege active permissions", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 2/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 3/);
   assert.match(core, /workspaces: \{ keyPath: "agentId"/);
   assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
@@ -177,10 +179,10 @@ test("Phase 3 workspaces persist private entries and separate curated skills fro
   assert.match(core, /route === "\/tools"/);
   assert.match(core, /BROWSER_AGENT_SKILLS = Object\.freeze/);
   assert.match(core, /BROWSER_AGENT_TOOL_REGISTRY = Object\.freeze/);
-  assert.match(core, /executable: false/);
-  assert.match(core, /status: "catalog_only"/);
+  assert.match(core, /executable: true/);
+  assert.match(core, /status: "enabled"/);
   assert.match(core, /executionPhase: 4/);
-  assert.match(core, /runtimeStatus: "not_commissioned"/);
+  assert.match(core, /runtimeStatus: "commissioned_browser_local"/);
   assert.ok(core.includes('if (method === "GET" && route === "/runtime/tools") return { tools: await this.listTools() };'));
   assert.match(mission, /Save workspace entry/);
   assert.match(mission, /Registered skills/);
@@ -200,9 +202,10 @@ test("workspace persistence requests strict durability where supported and keeps
   assert.match(core, /catch \{\s*tx = this\.db\(\)\.transaction\(stores, "readwrite"\);/);
   assert.match(core, /executionEnabled: false/);
   assert.ok(core.includes("...tool, executable: false, runtimeStatus: \"not_commissioned\""));
-  assert.match(core, /agent_runtime_not_commissioned/);
-  assert.match(mission, /Agent inference unlocks in Phase 4/);
-  assert.match(mission, /Round Table reasoning unlocks in Phase 4/);
+  assert.match(core, /page_runtime_required/);
+  assert.match(core, /runtimeStatus: "commissioned_browser_local"/);
+  assert.match(mission, /Run next task/);
+  assert.match(mission, /Round Table reasoning unlocks in Phase 5/);
   assert.match(mission, /Automatic task execution, tool invocation and background scheduling remain disabled/);
   assert.match(css, /\.mc-workspace-grid/);
   assert.match(css, /@media\(max-width:760px\)/);
