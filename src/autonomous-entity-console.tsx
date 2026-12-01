@@ -423,6 +423,7 @@ export function AutonomousEntityConsole() {
       {browserStatus ? <div className="entity-learning-grid">
         <div><span>Secure context</span><strong>{browserStatus.secureContext ? "Available" : "Unavailable"}</strong></div>
         <div><span>WebGPU adapter</span><strong>{browserStatus.webgpu ? "Available" : "Unavailable"}</strong></div>
+        <div><span>GPU shader feature</span><strong>{browserStatus.shaderF16Available ? "shader-f16" : "Unavailable"}</strong></div>
         <div><span>Browser memory store</span><strong>{browserStatus.indexedDb ? "IndexedDB" : "Unavailable"}</strong></div>
         <div><span>Storage estimate</span><strong>{formatStorageSize(browserStatus.usageBytes)} used</strong><small>{formatStorageSize(browserStatus.quotaBytes)} quota</small></div>
       </div> : null}
