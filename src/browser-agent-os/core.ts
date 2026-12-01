@@ -79,7 +79,6 @@ function makeTrace(eventType: string, summary: string, agentId: string | null = 
 export class BrowserAgentOSCore {
   private database: IDBDatabase | null = null;
   private initializing: Promise<void> | null = null;
-  private workerEnabled = false;
 
   async initialize(): Promise<void> {
     if (this.initializing) return this.initializing;
@@ -109,14 +108,22 @@ export class BrowserAgentOSCore {
     this.database = db;
 
     const transaction = db.transaction(["agents", "meta"], "readwrite");
+    const done = transactionDone(transaction);
     const agentStore = transaction.objectStore("agents");
     const metaStore = transaction.objectStore("meta");
     for (const agent of BROWSER_AGENT_PROFILES) {
-      agentStore.put({ ...agent, status: "registered", createdAt: nowIso(), updatedAt: nowIso() });
+      const existing = agentStore.get(agent.agentId);
+      existing.onsuccess = () => {
+        // Preserve a user's pause/active state and creation timestamp across worker restarts.
+        if (!existing.result) {
+          const timestamp = nowIso();
+          agentStore.add({ ...agent, status: "registered", createdAt: timestamp, updatedAt: timestamp });
+        }
+      };
     }
     metaStore.put({ key: "schemaVersion", value: BROWSER_AGENT_OS_SCHEMA_VERSION });
     metaStore.put({ key: "createdBy", value: "DarkFinMo Browser Agent OS" });
-    await transactionDone(transaction);
+    await done;
   }
 
   private db(): IDBDatabase {
@@ -126,15 +133,17 @@ export class BrowserAgentOSCore {
 
   private async getAll<T>(storeName: keyof typeof STORES): Promise<T[]> {
     const tx = this.db().transaction([storeName], "readonly");
+    const done = transactionDone(tx);
     const value = await requestValue(tx.objectStore(storeName).getAll()) as T[];
-    await transactionDone(tx);
+    await done;
     return value;
   }
 
   private async getOne<T>(storeName: keyof typeof STORES, key: IDBValidKey): Promise<T | undefined> {
     const tx = this.db().transaction([storeName], "readonly");
+    const done = transactionDone(tx);
     const value = await requestValue(tx.objectStore(storeName).get(key)) as T | undefined;
-    await transactionDone(tx);
+    await done;
     return value;
   }
 
