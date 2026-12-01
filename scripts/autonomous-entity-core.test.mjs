@@ -417,3 +417,25 @@ test('action learning profiles affect tie-breaking but do not override objective
   assert.equal(profile?.sampleCount, 4);
   assert.equal(profile?.blockedRate, 1);
 });
+
+test('queued objectives are executed before another expensive model proposal call', async () => {
+  let proposalCalls = 0;
+  const state = setEntityStatus(createInitialEntityState(), 'running');
+  const p = ports({
+    proposeGoals: async () => {
+      proposalCalls += 1;
+      return [
+        { title: 'Audit read-only platform state', rationale: 'Check current platform capabilities.', action: 'audit-platform', priority: 3 },
+        { title: 'Check local model availability', rationale: 'Check the browser and local runtime state.', action: 'check-local-model', priority: 3 },
+      ];
+    },
+  });
+  const first = await runAutonomousEntityCycle(state, p);
+  assert.equal(first.outcome, 'executed');
+  assert.equal(proposalCalls, 1);
+  assert.equal(first.state.goals.filter((goal) => goal.status === 'queued').length, 1);
+  const second = await runAutonomousEntityCycle(first.state, p);
+  assert.equal(second.outcome, 'executed');
+  assert.equal(proposalCalls, 1);
+  assert.equal(second.state.goals.filter((goal) => goal.status === 'queued').length, 0);
+});
