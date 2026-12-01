@@ -3,7 +3,7 @@ import { CreateMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 type Request =
   | { id: number; kind: "probe" }
   | { id: number; kind: "load"; modelId: string }
-  | { id: number; kind: "generate"; messages: Array<{ role: "system" | "user"; content: string }>; temperature: number; maxTokens: number; responseFormat?: { type: "json_object"; schema?: string } };
+  | { id: number; kind: "generate"; messages: Array<{ role: "system" | "user"; content: string }>; temperature: number; maxTokens: number };
 type ModelConfigProbe = {
   ok: boolean;
   status: number | null;
@@ -110,7 +110,7 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
     const started = performance.now();
     const response = await engine.chat.completions.create({
       messages: request.messages, stream: false,
-      temperature: request.temperature, max_tokens: request.maxTokens, response_format: request.responseFormat,
+      temperature: request.temperature, max_tokens: request.maxTokens,
     });
     const content = response.choices?.[0]?.message?.content;
     if (typeof content !== "string") throw new Error("The browser model returned no text.");
