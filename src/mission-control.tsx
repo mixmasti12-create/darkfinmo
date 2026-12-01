@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernel, type BrowserModelKernelStatus } from "./browser-model-kernel";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
@@ -1317,7 +1318,7 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Agent communication bus</h2><p className="tiny muted">Persistent, structured messages between the five independent agent identities. Messages are stored locally in this browser profile.</p></div>
+                  <div><h2>Private agent-to-agent message bus</h2><p className="tiny muted">Internal messages between the five agent identities stay inside the Agent OS database and do not expose private agent memory to Entity Core.</p></div>
                   <span className="badge">{messages.length} messages</span>
                 </div>
                 <form className="mc-form" onSubmit={sendAgentMessage}>
@@ -1345,7 +1346,8 @@ export function MissionControl() {
                     </div>)}
                   </div>}
               </section>
-              <p className="tiny muted">Phase 1 establishes real persistent inter-agent messaging. Automatic agent-to-agent reasoning and replies will be commissioned when the Browser Model Centre and five-agent runtime are completed.</p>
+              <CoordinationPanel system="agent-os" />
+              <p className="tiny muted">Private agent-to-agent messaging remains separate. Use the bridge above to share only deliberately published cross-system messages and knowledge with Entity Core.</p>
             </div>
           )}
           {tab === "trace" && (
