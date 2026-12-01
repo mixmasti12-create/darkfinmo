@@ -114,6 +114,15 @@ function compactProposal(proposal, limit = 2600) {
     version: proposal.version,
   };
 }
+function compactObjections(objections) {
+  return objections.slice(0, 8).map(item => ({
+    objectionId: item.objectionId, agentId: item.agentId,
+    severity: item.severity, category: item.category,
+    claim: item.claim.slice(0, 220), requiredResolution: item.requiredResolution.slice(0, 180),
+    factIds: item.factIds, calcIds: item.calcIds,
+    proposalExcerpt: item.proposalExcerpt.slice(0, 180), supportStatus: item.status,
+  }));
+}
 function compactReviews(reviews) {
   return reviews.map(review => ({
     agentId: review.agentId,
@@ -242,15 +251,17 @@ export function createRoundTableEngine(options = {}) {
     const payload = {
       round, maximumRounds: ROUND_TABLE_MAX_ROUNDS,
       mission: { missionId: context.mission.missionId, objective: context.mission.objective, scope: "finance_only" },
-      proposal,
-      eligibleEvidence: context.evidence.slice(0, 20).map(item => ({
-        factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 360),
-        sourceLocation: item.sourceLocation, retrievedAtUtc: item.retrievedAtUtc,
+      proposal: compactProposal(proposal),
+      eligibleEvidence: context.evidence.slice(0, 6).map(item => ({
+        factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180),
+        sourceLocation: item.sourceLocation.slice(0, 260), retrievedAtUtc: item.retrievedAtUtc,
         freshness: item.freshness.status, contentSha256: item.contentSha256,
       })),
-      eligibleCalculations: context.calculations.slice(0, 20).map(item => ({
-        calcId: item.calcId, operation: item.operation, formula: item.formula,
-        inputs: item.inputs, result: item.result, inputHash: item.inputHash, resultHash: item.resultHash,
+      eligibleCalculations: context.calculations.slice(0, 4).map(item => ({
+        calcId: item.calcId, operation: item.operation, formula: item.formula.slice(0, 250),
+        inputsExcerpt: JSON.stringify(item.inputs).slice(0, 350),
+        resultExcerpt: JSON.stringify(item.result).slice(0, 450),
+        inputHash: item.inputHash, resultHash: item.resultHash,
       })),
       proposalSizeCharacters: proposalText.length,
       instructions: [
@@ -309,7 +320,7 @@ export function createRoundTableEngine(options = {}) {
       mission: { missionId, objective: context.mission.objective, scope: "finance_only" },
       proposal: compactProposal(initialProposal),
       roundOneReviews: compactReviews(roundOne),
-      supportedObjections: validRoundOneObjections.slice(0, 16),
+      supportedObjections: compactObjections(validRoundOneObjections),
       eligibleEvidence: context.evidence.filter(item => item.freshness.status === "fresh").slice(0, 8).map(item => ({
         factId: item.factId, claim: item.claim.slice(0, 180), sourceLocation: item.sourceLocation.slice(0, 260), retrievedAtUtc: item.retrievedAtUtc,
       })),
@@ -380,9 +391,9 @@ export function createRoundTableEngine(options = {}) {
         unresolvedRoundOneObjectionIds: transcript.quantRevision.unresolvedRoundOneObjectionIds,
       },
       roundTwoReviews: compactReviews(roundTwo),
-      supportedObjections: allSupported.slice(0, 20),
-      unsupportedObjections: [...roundOneObjections, ...roundTwoObjections].filter(item => !item.acceptedForDecision).slice(0, 12),
-      mandatoryRiskVetoes: criticalRiskVetoes.slice(0, 8),
+      supportedObjections: compactObjections(allSupported),
+      unsupportedObjections: compactObjections([...roundOneObjections, ...roundTwoObjections].filter(item => !item.acceptedForDecision)),
+      mandatoryRiskVetoes: compactObjections(criticalRiskVetoes),
       existingCriticalVeto,
       rules: [
         "Choose approve_for_staging, reject or needs_human_review.",
