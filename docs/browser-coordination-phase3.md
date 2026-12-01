@@ -1,5 +1,7 @@
 # Browser Coordination Kernel — Phase 3
 
+Status: implemented and included in the preview source snapshot. GitHub CI and full preview acceptance passed; cross-tab browser-specific behavior is covered by automated tests.
+
 Status: implemented on the isolated feature branch. The coordination bus links Entity Core and the five-agent Agent OS without merging their databases, objectives or private memories.
 
 ## Architecture
