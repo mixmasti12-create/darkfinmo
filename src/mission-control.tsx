@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import { planMissionWithCommander, runBrowserAgentTask, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
-import { runBrowserRoundTable, type RoundTableResult } from "./browser-agent-os/round-table-runtime";
+import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
 import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
