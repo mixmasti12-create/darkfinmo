@@ -340,7 +340,7 @@ export async function runBrowserAgentTask(
   let selectedToolId: string | null = null;
   let toolInvocationSaved = false;
   let toolArguments: JsonObject = {};
-  let startedAt = performance.now();
+  const startedAt = performance.now();
 
   try {
     onStage?.("Claiming one queued task");
@@ -498,7 +498,7 @@ export async function planMissionWithCommander(
   api: AgentOSApi,
   modelKernel: RuntimeModelKernel,
   missionId: string,
-): Promise<{ missionId: string; tasks: Array<{ agentId: Exclude<RuntimeAgentId, "commander">; taskType: string; objective: string; requiredInput: string }>; note: string }> {
+): Promise<{ missionId: string; tasks: Array<{ agentId: Exclude<RuntimeAgentId, "commander" | "risk-auditor">; taskType: string; objective: string; requiredInput: string }>; note: string }> {
   const status = modelKernel.getStatus();
   if (!status.loaded || !status.modelId) throw new Error("Load the shared browser model before asking Commander to plan the mission.");
   const assignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
@@ -546,9 +546,19 @@ export async function planMissionWithCommander(
       requiredInput: safeSummary(item.requiredInput, "Commander required input", 600),
     };
   });
-  return {
-    missionId,
-    tasks,
-    note: "Commander generated a draft plan using the shared local model. Review it, provide the stated source/calculation/UX inputs yourself, then queue each bounded task. No specialist task was created automatically.",
-  };
+  const note = "Commander generated a draft plan using the shared local model. Review it, provide the stated source/calculation/UX inputs yourself, then queue each bounded task. No specialist task was created automatically.";
+  try {
+    await api("/workspaces/entries", "POST", {
+      agentId: "commander",
+      entryType: "plan",
+      title: "Mission plan · " + mission.objective.slice(0, 120),
+      content: note + "\n\n" + tasks.map((item, index) =>
+        (index + 1) + ". " + item.agentId + " · " + item.taskType + "\n" + item.objective + "\nRequired user input: " + item.requiredInput
+      ).join("\n\n"),
+      missionId,
+    });
+  } catch {
+    // The plan can still be reviewed in Mission Control if secondary workspace persistence is unavailable.
+  }
+  return { missionId, tasks, note };
 }
