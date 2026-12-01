@@ -768,7 +768,7 @@ export class BrowserAgentOSCore {
     const agentId = cleanText(agentIdInput, "agentId", 40);
     const taskId = cleanText(taskIdInput, "taskId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
-    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignments, skills] = await Promise.all([
+    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignment, skills] = await Promise.all([
       this.getOne<Record<string, unknown>>("agents", agentId),
       this.getOne<Record<string, unknown>>("tasks", taskId),
       this.getAll<Record<string, unknown>>("missions"),
@@ -779,6 +779,7 @@ export class BrowserAgentOSCore {
       this.getAll<Record<string, unknown>>("artifacts"),
       this.getAll<Record<string, unknown>>("workspaces"),
       this.getOne<Record<string, unknown>>("assignments", agentId),
+      this.listSkills(agentId),
     ]);
     if (!agent || !task || task.agentId !== agentId || task.status !== "running") throw new Error("The agent does not own an active running task.");
     const mission = missions.find((item) => item.missionId === task.missionId);
@@ -1144,8 +1145,7 @@ export class BrowserAgentOSCore {
       vetoId: makeId("veto"), missionId: targetTask.missionId, taskId: targetTaskId,
       issuedByAgentId: reviewerAgentId, reason: verification.reason, critical: true, status: "open", createdAt: timestamp,
     } : null;
-    const trace = makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, critical, checks });
-    const reviewerUpdatedTask = { ...reviewerTask, status: "completed", leaseUntil: null, completedAt: timestamp, updatedAt: timestamp };
+    const reviewerUpdatedTask: Record<string, unknown> = { ...reviewerTask, status: "completed", leaseUntil: null, completedAt: timestamp, updatedAt: timestamp };
     const reviewerUpdatedRun = { ...reviewerRun, status: "completed", finishedAt: timestamp, summary: "Risk Auditor completed independent verification of task " + targetTaskId + "." };
     const reviewerOutput = {
       summary: verification.reason, targetTaskId, passed, critical, checks,
