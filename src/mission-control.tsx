@@ -341,6 +341,8 @@ export function MissionControl() {
   const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => getBrowserModelKernelStatus());
   const [browserModelSupported, setBrowserModelSupported] = useState<boolean | null>(null);
   const [recommendedBrowserModelId, setRecommendedBrowserModelId] = useState(DEFAULT_SHARED_BROWSER_MODEL_ID);
+  const [selectedBrowserModelId, setSelectedBrowserModelId] = useState("");
+  const [browserShaderF16Available, setBrowserShaderF16Available] = useState(false);
   const [browserCompatibilityNote, setBrowserCompatibilityNote] = useState<string | null>(null);
   const [modelLoadBusy, setModelLoadBusy] = useState(false);
   const [modelTestBusy, setModelTestBusy] = useState(false);
@@ -517,17 +519,24 @@ export function MissionControl() {
       const capability = await inspectBrowserRuntime();
       setBrowserModelSupported(capability.supported);
       setRecommendedBrowserModelId(capability.recommendedModelId);
+      setBrowserShaderF16Available(capability.shaderF16Available);
       setBrowserCompatibilityNote(capability.compatibilityNote);
       if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run a WebGPU model.");
       await requestBrowserStoragePersistence();
+      setBrowserShaderF16Available(capability.shaderF16Available);
       const modelKernel = await loadBrowserModelKernel();
-      await modelKernel.load(capability.recommendedModelId);
+      const modelId = selectedBrowserModelId || capability.recommendedModelId;
+      const selectedModel = BROWSER_MODEL_CATALOG.find((item) => item.modelId === modelId);
+      if (!selectedModel) throw new Error("Choose a model from the approved local catalogue.");
+      const missingFeatures = selectedModel.requiredFeatures.filter((feature) => feature === "shader-f16" && !capability.shaderF16Available);
+      if (missingFeatures.length) throw new Error("The selected model requires " + missingFeatures.join(", ") + ". Choose a compatible model for this device.");
+      await modelKernel.load(selectedModel.modelId);
       await refresh();
-      setNotice("The shared browser model is loaded. Entity Core and Mission Control now use the same local inference engine with separate identities.");
+      setNotice("The shared " + selectedModel.label + " model is loaded locally. Entity Core and all five Agent OS roles use this inference engine with separate prompts and private memories.");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally { setModelLoadBusy(false); }
-  }, [loadBrowserModelKernel, modelLoadBusy, refresh, sharedModelStatus.loading]);
+  }, [loadBrowserModelKernel, modelLoadBusy, refresh, selectedBrowserModelId, sharedModelStatus.loading]);
 
   const testSharedBrowserModel = useCallback(async () => {
     if (!sharedModelStatus.loaded || modelTestBusy) return;
@@ -563,6 +572,7 @@ export function MissionControl() {
     setError("");
     try {
       const modelName = sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID;
+      await api("/models/register", "POST", { modelName });
       const profiles = snapshot?.agents ?? [];
       const paused = profiles.filter((agent) => agent.status === "paused").map((agent) => String(agent.displayName ?? agent.agentId));
       if (paused.length) throw new Error("Resume paused agents before assigning a model: " + paused.join(", "));
@@ -591,6 +601,7 @@ export function MissionControl() {
       if (active) {
         setBrowserModelSupported(status.supported);
         setRecommendedBrowserModelId(status.recommendedModelId);
+        setBrowserShaderF16Available(status.shaderF16Available);
         setBrowserCompatibilityNote(status.compatibilityNote);
       }
     }).catch(() => { if (active) setBrowserModelSupported(false); });
