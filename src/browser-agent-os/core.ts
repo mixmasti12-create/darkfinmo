@@ -1348,7 +1348,10 @@ export class BrowserAgentOSCore {
         seenKeys.add(normalizedKey);
         let next = { ...record };
         if (name === "tasks") {
-          const taskInput = isObject(next.input) ? { ...next.input, autoDispatch: false } : next.input;
+          let taskInput = next.input;
+          if (taskInput && typeof taskInput === "object" && !Array.isArray(taskInput)) {
+            taskInput = { ...(taskInput as Record<string, unknown>), autoDispatch: false };
+          }
           next = {
             ...next,
             input: taskInput,
@@ -1372,11 +1375,16 @@ export class BrowserAgentOSCore {
     // Restore only into a clean Agent OS profile. A single IndexedDB write
     // transaction makes the import atomic and prevents cross-account merges.
     const storeNames = [...CLOUD_SNAPSHOT_STORE_NAMES];
+    let transaction: IDBTransaction;
+    try {
+      transaction = this.db().transaction(storeNames, "readwrite", { durability: "strict" });
+    } catch {
+      transaction = this.db().transaction(storeNames, "readwrite");
+    }
     return new Promise((resolve, reject) => {
       let failure: Error | null = null;
       let remaining = storeNames.length;
       let settled = false;
-      const transaction = this.db().transaction(storeNames, "readwrite");
       transaction.oncomplete = () => {
         if (settled) return;
         settled = true;
