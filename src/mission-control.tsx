@@ -385,26 +385,29 @@ export function MissionControl() {
     }
   }, [api, loadMissionDetails, selectedMissionId]);
 
-  const connect = useCallback(async (event?: FormEvent) => {
-    event?.preventDefault();
+  const connect = useCallback(async () => {
     setConnecting(true);
     setError("");
     try {
-      const safeOrigin = safeLoopbackOrigin(originInput);
-      const healthResponse = await fetch(safeOrigin + "/health", { headers: { Accept: "application/json" }, cache: "no-store" });
-      const health: unknown = await healthResponse.json().catch(() => null);
-      if (!healthResponse.ok || !isObject(health) || health.service !== "darkfinmo-agent-os" || health.mode !== "local_only") {
-        throw new Error("No compatible local DarkFinMo Agent OS companion answered at " + safeOrigin + ".");
+      const health = await browserClient.health();
+      if (health.service !== "darkfinmo-agent-os-browser" || health.mode !== "browser_local") {
+        throw new Error("The browser Agent OS worker did not return its expected identity.");
       }
       await refresh();
-      setNotice("Connected to the local SQLite companion. Health check: " + String(health.status ?? "unknown") + ".");
+      setNotice("Browser Agent OS ready · IndexedDB persistence · no companion or bearer token required.");
     } catch (caught) {
       setConnected(false);
       setError(errorMessage(caught));
     } finally {
       setConnecting(false);
     }
-  }, [originInput, refresh]);
+  }, [browserClient, refresh]);
+
+  useEffect(() => {
+    if (bootstrapped.current) return;
+    bootstrapped.current = true;
+    void connect();
+  }, [connect]);
 
   const updateWorker = useCallback(async (enabled: boolean) => {
     setWorkerBusy(true); setError("");
