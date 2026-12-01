@@ -81,8 +81,20 @@ export class BrowserInferenceClient implements BrowserInferencePort {
       if (reply.kind === "error") pending.reject(new Error(reply.error ?? "Browser inference failed."));
       else pending.resolve(reply.result);
     };
-    this.worker.onerror = () => {
-      for (const item of this.pending.values()) item.reject(new Error("Browser inference worker stopped."));
+    this.worker.onerror = (event: ErrorEvent) => {
+      const detail = [
+        typeof event.message === "string" && event.message ? event.message : "Unspecified worker script error",
+        typeof event.filename === "string" && event.filename ? event.filename.split("/").slice(-2).join("/") : "",
+        typeof event.lineno === "number" && event.lineno > 0 ? "line " + event.lineno : "",
+      ].filter(Boolean).join(" · ").slice(0, 240);
+      const failure = new Error("Browser inference worker crashed: " + detail);
+      for (const item of this.pending.values()) item.reject(failure);
+      this.pending.clear();
+      this.loadedModel = false;
+    };
+    this.worker.onmessageerror = () => {
+      const failure = new Error("Browser inference worker sent a message the page could not decode.");
+      for (const item of this.pending.values()) item.reject(failure);
       this.pending.clear();
       this.loadedModel = false;
     };
