@@ -372,6 +372,7 @@ export function MissionControl() {
   const [taskObjective, setTaskObjective] = useState("");
   const [taskType, setTaskType] = useState("finance_research");
   const [taskInputJson, setTaskInputJson] = useState("{}");
+  const [riskTargetTaskId, setRiskTargetTaskId] = useState("");
   const [runningAgentStages, setRunningAgentStages] = useState<Partial<Record<AgentId, string>>>({});
   const [agentRunResults, setAgentRunResults] = useState<Partial<Record<AgentId, AgentExecutionResult>>>({});
   const [commanderPlanning, setCommanderPlanning] = useState(false);
@@ -719,13 +720,21 @@ export function MissionControl() {
     if (!selectedMissionId || !taskObjective.trim()) return;
     setError("");
     let input: JsonObject;
-    try {
-      const parsed: unknown = JSON.parse(taskInputJson || "{}");
-      if (!isObject(parsed)) throw new Error("Agent input must be one JSON object.");
-      input = parsed;
-    } catch (caught) {
-      setError(caught instanceof Error ? "Agent input JSON: " + caught.message : "Agent input JSON is invalid.");
-      return;
+    if (taskAgentId === "risk-auditor") {
+      if (!riskTargetTaskId) {
+        setError("Select one completed specialist task for Risk Auditor to verify.");
+        return;
+      }
+      input = { targetTaskId: riskTargetTaskId };
+    } else {
+      try {
+        const parsed: unknown = JSON.parse(taskInputJson || "{}");
+        if (!isObject(parsed)) throw new Error("Agent input must be one JSON object.");
+        input = parsed;
+      } catch (caught) {
+        setError(caught instanceof Error ? "Agent input JSON: " + caught.message : "Agent input JSON is invalid.");
+        return;
+      }
     }
     try {
       const task = await api<AgentTask>("/missions/" + encodeURIComponent(selectedMissionId) + "/tasks", "POST", {
@@ -736,10 +745,12 @@ export function MissionControl() {
         requestedByAgentId: "commander",
       });
       setTaskObjective("");
+      setTaskInputJson("{}");
+      setRiskTargetTaskId("");
       await refresh(selectedMissionId);
       setNotice("Task queued for " + AGENTS.find(agent => agent.id === taskAgentId)?.name + ": " + shortId(task.taskId));
     } catch (caught) { setError(errorMessage(caught)); }
-  }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType, taskInputJson]);
+  }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType, taskInputJson, riskTargetTaskId]);
 
   const runNextForAgent = useCallback(async (agentId: AgentId) => {
     if (agentId === "commander") return;
@@ -801,6 +812,7 @@ export function MissionControl() {
     setTaskType(task.taskType);
     setTaskObjective(task.objective);
     setTaskInputJson("{}");
+    setRiskTargetTaskId("");
     setNotice("Commander selected " + AGENTS.find(agent => agent.id === task.agentId)?.name + ". " + task.requiredInput);
   }, []);
 
@@ -935,6 +947,7 @@ export function MissionControl() {
                         setTaskAgentId(next);
                         setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "ux_audit");
                         setTaskInputJson("{}");
+                        setRiskTargetTaskId("");
                       }}>
                         {AGENTS.filter(agent => agent.id !== "commander").map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
                       </select>
@@ -950,19 +963,29 @@ export function MissionControl() {
                         {taskAgentId === "ux-intelligence" && <option value="ux_audit">UX audit</option>}
                       </select>
                     </label>
-                    <label>Local tool input · JSON
-                      <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}
-                        placeholder={taskAgentId === "data-scout"
-                          ? '{"sources":[{"claim":"...","sourceLocation":"https://rbi.org.in/...","content":"Paste a public source excerpt here","retrievedAtUtc":"2026-12-01T08:00:00Z","ttlSeconds":3600}]}'
-                          : taskAgentId === "quant-strategist"
-                            ? '{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
-                            : taskAgentId === "risk-auditor"
-                              ? '{"targetTaskId":"completed specialist task ID"}'
+                    {taskAgentId === "risk-auditor" ? (
+                      <label>Completed specialist task to verify
+                        <select value={riskTargetTaskId} onChange={event => setRiskTargetTaskId(event.target.value)}>
+                          <option value="">Select one completed task</option>
+                          {(selectedMission?.tasks ?? []).filter(task => task.status === "completed" && task.agentId !== "risk-auditor").map(task => (
+                            <option key={task.taskId} value={task.taskId}>{AGENTS.find(agent => agent.id === task.agentId)?.name} · {task.objective.slice(0, 90)} · {shortId(task.taskId)}</option>
+                          ))}
+                        </select>
+                        <small>Risk Auditor independently verifies one completed specialist artifact at a time. Its deterministic verifier can leave an open critical veto.</small>
+                      </label>
+                    ) : (
+                      <label>Local tool input · JSON
+                        <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}
+                          placeholder={taskAgentId === "data-scout"
+                            ? '{"sources":[{"claim":"...","sourceLocation":"https://rbi.org.in/...","content":"Paste a public source excerpt here","retrievedAtUtc":"YYYY-MM-DDTHH:mm:ssZ","ttlSeconds":3600}]}'
+                            : taskAgentId === "quant-strategist"
+                              ? '{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
                               : '{"uiFindings":[{"area":"mobile search","observation":"Describe the observed first-party UI issue","severity":"medium","viewport":"390x844"}]}'}
-                      />
-                      <small>Data Scout reads only source text you paste/import. No API, web request, account access or automatic scraping is performed by these task tools.</small>
-                    </label>
-                    <button className="btn primary" type="submit" disabled={!selectedMissionId || !taskObjective.trim()}>Queue task</button>
+                        />
+                        <small>Data Scout reads only source text you paste/import. No API, web request, account access or automatic scraping is performed by these task tools.</small>
+                      </label>
+                    )}
+                    <button className="btn primary" type="submit" disabled={!selectedMissionId || !taskObjective.trim() || (taskAgentId === "risk-auditor" && !riskTargetTaskId)}>Queue task</button>
                   </form>
                 </section>
               </div>
