@@ -1,5 +1,7 @@
 # DarkFinMo — AI Scientist & Data Intelligence Workspace
 
+**Current development:** Browser-first Agent OS Phases 1–11 are implemented on the isolated feature branch and deployed to the preview. See the [current phase status report](docs/agent-os-and-trading-phase-status-2026-12-01.md) for verification and remaining Trading Intelligence v2 gates.
+
 ## Live beta — 27 November 2026
 
 ## Experimental Independent Entity Core
