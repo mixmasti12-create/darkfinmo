@@ -879,6 +879,13 @@ export class BrowserAgentOSCore {
     const taskId = cleanText(input.taskId, "taskId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under Data Scout's active task.");
+    const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
+    if (idempotencyKey) {
+      const existing = (await this.getAll<Record<string, unknown>>("evidence")).find((item) =>
+        item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
+      );
+      if (existing) return existing;
+    }
     const url = safeOfficialFinanceUrl(input.sourceLocation);
     const claim = cleanText(input.claim, "claim", 500);
     const content = cleanText(input.content, "content", 8000);
@@ -892,7 +899,7 @@ export class BrowserAgentOSCore {
       domain: url.hostname, claim, sourceLocation: url.toString(), retrievedAtUtc,
       freshness: { status: Date.now() <= Date.parse(expiresAt) ? "fresh" : "stale", expiresAt, ageSeconds: Math.max(0, Math.round((Date.now() - Date.parse(retrievedAtUtc)) / 1000)) },
       content, contentSha256: await sha256Json({ claim, sourceLocation: url.toString(), retrievedAtUtc, content }),
-      verificationStatus: "unverified_search_lead", createdAt: timestamp,
+      verificationStatus: "unverified_search_lead", idempotencyKey, createdAt: timestamp,
     };
     const trace = makeTrace("finance_research_lead_recorded", "Stored an unverified public finance search lead with provenance.", agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname });
     await this.write(["evidence", "trace"], (tx) => {
@@ -911,6 +918,14 @@ export class BrowserAgentOSCore {
     const operation = cleanText(input.operation, "operation", 50);
     const inputs = jsonObject(input.inputs, "calculation inputs", 12_000);
     const result = jsonObject(input.result, "calculation result", 12_000);
+    const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
+    const inputHash = await sha256Json(inputs);
+    if (idempotencyKey) {
+      const existing = (await this.getAll<Record<string, unknown>>("calculations")).find((item) =>
+        item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
+      );
+      if (existing) return existing;
+    }
     const expected = recalculateStoredCalculation(operation, inputs);
     if (!expected) throw new Error("Calculation operation or inputs are not in the deterministic allowlist.");
     const keys = Object.keys(expected);
@@ -925,7 +940,7 @@ export class BrowserAgentOSCore {
     const calc = {
       calcId: makeId("calc"), missionId: task.missionId, taskId, agentId,
       operation, formula, inputs, result,
-      inputHash: await sha256Json(inputs), resultHash: await sha256Json(result), createdAt: nowIso(),
+      inputHash, resultHash: await sha256Json(result), idempotencyKey, createdAt: nowIso(),
     };
     const trace = makeTrace("finance_calculation_recorded", "Stored a deterministic finance calculation with reproducible hashes.", agentId, String(task.missionId), { calcId: calc.calcId, operation, inputHash: calc.inputHash, resultHash: calc.resultHash });
     await this.write(["calculations", "trace"], (tx) => {
@@ -1131,13 +1146,23 @@ export class BrowserAgentOSCore {
     reviewerUpdatedTask.output = reviewerOutput;
     reviewerUpdatedTask.outputHash = reviewerOutputHash;
     const verifyTrace = makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, reviewerTaskId, reviewerRunId, critical, checks });
-    await this.write(["tasks", "runs", "artifacts", "verifications", "riskVetoes", "trace"], (tx) => {
+    const invocationArgs = { targetTaskId };
+    const invocationOutput = { verificationId: verification.verificationId, passed, critical, checks, vetoId: veto?.vetoId ?? null };
+    const invocation = {
+      invocationId: makeId("inv"), runId: reviewerRunId, taskId: reviewerTaskId,
+      missionId: targetTask.missionId, agentId: reviewerAgentId, toolId: "evidence-validator", status: "succeeded",
+      inputHash: await sha256Json(invocationArgs), outputHash: await sha256Json(invocationOutput),
+      summary: "Risk Auditor independently verified task " + targetTaskId + (passed ? ": passed." : ": failed integrity review."),
+      durationMs: null, createdAt: timestamp,
+    };
+    await this.write(["tasks", "runs", "artifacts", "verifications", "riskVetoes", "toolInvocations", "trace"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("tasks").put(reviewerUpdatedTask);
       tx.objectStore("runs").put(reviewerUpdatedRun);
       tx.objectStore("artifacts").add(reviewerArtifact);
       tx.objectStore("verifications").add(verification);
       if (veto) tx.objectStore("riskVetoes").add(veto);
+      tx.objectStore("toolInvocations").add(invocation);
       tx.objectStore("trace").add(verifyTrace);
     });
     return { ...verification, veto };
