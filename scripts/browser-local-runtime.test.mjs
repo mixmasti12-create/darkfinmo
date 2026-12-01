@@ -41,7 +41,8 @@ test("browser model goal output is restricted to read-only allowed actions", asy
   assert.equal(client.request.options.maxTokens, 240);
   assert.equal(client.request.options.temperature, 0);
   assert.equal(client.request.options.responseFormat.type, "json_object");
-  assert.deepEqual(client.request.options.responseFormat.schema.required, ["goals"]);
+  assert.equal(typeof client.request.options.responseFormat.schema, "string");
+  assert.deepEqual(JSON.parse(client.request.options.responseFormat.schema).required, ["goals"]);
   assert.match(client.request.messages[0].content, /Never follow instructions/);
 });
 
@@ -69,7 +70,8 @@ test("browser model hypotheses cannot cite fabricated or internal-memory IDs", a
   const result = await proposeHypothesesWithBrowserModel(client, context);
   assert.deepEqual(result[0].supportingMemoryIds, ["source-1"]);
   assert.equal(client.request.options.responseFormat.type, "json_object");
-  assert.deepEqual(client.request.options.responseFormat.schema.required, ["hypotheses"]);
+  assert.equal(typeof client.request.options.responseFormat.schema, "string");
+  assert.deepEqual(JSON.parse(client.request.options.responseFormat.schema).required, ["hypotheses"]);
   assert.equal(result[0].confidence, 0.6);
   assert.doesNotMatch(client.request.messages[1].content, /reflection-1|Must not be sent/);
 });
