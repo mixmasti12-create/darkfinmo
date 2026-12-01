@@ -61,7 +61,7 @@ export const BROWSER_AGENT_WORKSPACES = Object.freeze(BROWSER_AGENT_PROFILES.map
   description: agent.objective,
   visibility: "private",
   executionEnabled: false,
-}));
+})));
 
 export const BROWSER_AGENT_SKILLS = Object.freeze([
   { skillId: "commander-mission-planning", agentId: "commander", name: "Finance mission planning", category: "orchestration", description: "Break a finance objective into bounded specialist tasks with explicit acceptance criteria.", instructions: "State objective, scope, required evidence, expected output, constraints and review gate.", permittedToolIds: ["mission-router"], status: "registered", executable: false, version: "1.0.0" },
