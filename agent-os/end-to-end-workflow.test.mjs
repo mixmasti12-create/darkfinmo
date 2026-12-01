@@ -76,7 +76,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
         const payload = parseUserPayload(user);
         const agentId = payload.agent?.agentId;
         const step = payload.currentStep;
-        const verifiedFact = payload.eligibleEvidence?.find(item => item.sourceLocation === OFFICIAL_URL);
+        const verifiedFact = payload.eligibleEvidence?.find(item => item.sourceLocation === OFFICIAL_URL && item.claim.startsWith("Official-source page retrieved:"));
         if (agentId === "data-scout") {
           if (step === 1) {
             output = runtimeAction("call_tool", {
@@ -174,7 +174,7 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
       } else if (properties.rules) {
         // Commander's bounded nightly post-mortem proposal.
         const payload = JSON.parse(user);
-        const fact = (payload.observations?.evidence ?? []).find(item => item.sourceLocation === OFFICIAL_URL);
+        const fact = (payload.observations?.evidence ?? []).find(item => item.sourceLocation === OFFICIAL_URL && item.evidenceStatus === "official_domain_source_retrieved_but_claims_not_independently_verified");
         const quantTask = (payload.observations?.tasks ?? []).find(item => item.agentId === "quant-strategist");
         const calc = (payload.observations?.calculations ?? [])[0];
         const references = [];
