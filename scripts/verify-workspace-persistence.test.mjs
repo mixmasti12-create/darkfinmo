@@ -147,3 +147,17 @@ test("Data API write requests do not append pagination parameters", () => {
     assert.doesNotMatch(query, /\.limit\s*\(/, table + " writes must not include Data API pagination");
   }
 });
+
+test("private account exports and profile loads are pinned to the initiating authenticated user", () => {
+  assert.match(store, /exportPrivateAccountData\(expectedUserId: string\)/);
+  assert.match(store, /assertAuthenticatedUserId\(client, expectedUserId\)/);
+  assert.match(accountPanel, /exportPrivateAccountData\(requestingUserId\)/);
+  assert.match(accountPanel, /assertAuthenticatedUserId\(neonClient, requestingUserId\)/);
+
+  const profileLoader = accountPanel.slice(
+    accountPanel.indexOf("async function loadProfile"),
+    accountPanel.indexOf("async function submit"),
+  );
+  assert.equal((profileLoader.split("assertAuthenticatedUserId(client, current.id)").length - 1), 4);
+  assert.match(profileLoader, /userRef\.current\?\.id !== current\.id/);
+});
