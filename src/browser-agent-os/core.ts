@@ -61,6 +61,8 @@ export const BROWSER_AGENT_WORKSPACES = Object.freeze(BROWSER_AGENT_PROFILES.map
   description: agent.objective,
   visibility: "private",
   executionEnabled: true,
+  automaticExecutionEnabled: false,
+  executionMode: "manual-user-triggered",
 })));
 
 export const BROWSER_AGENT_SKILLS = Object.freeze([
