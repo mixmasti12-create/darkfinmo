@@ -1,4 +1,6 @@
-# Phase 7 — Local AI Runtime Readiness
+# Phase 7 — Local AI Runtime Readiness (Historical Research)
+
+> **Current implementation:** This historical ONNX/WebAssembly comparison is retained as research. The active Agent OS uses the page-level shared WebLLM Browser Model Kernel documented in [Model Centre Phase 2](./model-centre-phase2.md) and [Browser-native Phases 5–8](./browser-agent-os-phases5-8.md). Do not install an Ollama or Termux companion for the current product.
 
 Date: 2026-11-11  
 Branch: feat/phase7-local-ai-runtime  
@@ -59,4 +61,4 @@ Official references:
 - No required paid API, no provider secret, no raw dataset upload, no cloud inference, no real trading, no server-side execution of model-generated code.
 - Model download is opt-in and may require an internet connection; already cached model inference may work offline only while app assets and model weights remain available.
 - Browser local storage can be removed by the user or evicted by the browser; users must be able to export important reports.
-- Phase 7 remains a draft stacked on Phase 6. No merge into main, Render service change, database migration, secret modification or production deployment occurs in this phase.
+- Superseded as an implementation specification by the browser-native Model Centre. The active browser model is user-loaded and shared by Entity Core and Agent OS. Actual on-device WebGPU compatibility still requires testing on each target device.
