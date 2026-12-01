@@ -140,3 +140,25 @@ test("browser model selector uses q4f16 only when shader-f16 exists and falls ba
   assert.equal(DEFAULT_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f16_1-MLC");
   assert.equal(COMPATIBLE_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f32_1-MLC");
 });
+
+
+test("Entity Core uses the same shared browser kernel and has no separate Ollama or Termux path", async () => {
+  const [entityConsole, entityCore, runtime, packageJson] = await Promise.all([
+    readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+  ]);
+  assert.match(entityConsole, /getBrowserModelKernel\(\)/);
+  assert.match(entityConsole, /proposeGoalsWithBrowserModel/);
+  assert.match(entityConsole, /proposeHypothesesWithBrowserModel/);
+  assert.match(entityConsole, /deterministic-fallback/);
+  assert.doesNotMatch(entityConsole, /local-ollama-runtime|inspectLocalOllama|proposeGoalsWithOllama|OLLAMA_ORIGINS|Termux/);
+  assert.match(entityCore, /check-local-model/);
+  assert.match(runtime, /getBrowserModelKernel/);
+  const scripts = JSON.parse(packageJson).scripts;
+  assert.equal(scripts["agent-os:start"], undefined);
+  assert.equal(scripts["agent-os:phone-install"], undefined);
+  assert.equal(scripts["agent-os:phone-model"], undefined);
+  assert.equal(scripts["agent-os:phone-start"], undefined);
+});
