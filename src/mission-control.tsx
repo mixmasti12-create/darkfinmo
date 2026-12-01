@@ -894,12 +894,13 @@ export function MissionControl() {
                   <div><span>Last tick</span><strong>{formatDate(worker?.lastTickAt)}</strong></div>
                   <div><span>Last result</span><strong>{worker?.lastTickStatus ?? "Not run"}</strong></div>
                   <div><span>Execution scope</span><strong>Finance-only queued tasks</strong></div>
+                  <div><span>Open critical vetoes</span><strong>{snapshot?.metrics?.openCriticalVetoes ?? 0}</strong></div>
                 </div>
                 <div className="mc-worker-controls">
                   <span className="tiny muted">Use the Run next task control on an agent card. Each click claims at most one task; no background job is started.</span>
                   <button className="btn" type="button" disabled>Manual runs only</button>
                 </div>
-                <p className="tiny muted">Safety: the scheduler is disabled by default. This phase only persists missions, task assignments and messages. Browser-local model inference and tool execution will be enabled only after their own test and safety phases.</p>
+                <p className="tiny muted">Safety: background scheduling remains disabled. Manual specialist runs require an assigned shared model and an explicit button click. Risk Auditor integrity failures remain visible in the critical-veto ledger.</p>
               </section>
               <div className="mc-metrics">
                 <Metric label="Missions" value={missionCounts.missions}/>
@@ -966,6 +967,27 @@ export function MissionControl() {
                 </section>
               </div>
               <section className="card">
+                <div className="cardhead">
+                  <div><h2>Commander mission plan</h2><p className="tiny muted">Commander uses the shared local model to propose a draft task breakdown. Nothing is queued until you select a task and complete its user-supplied inputs.</p></div>
+                  <span className="mc-pill">User approval required</span>
+                </div>
+                <button className="btn primary" type="button" onClick={() => void askCommanderToPlan()}
+                  disabled={!selectedMissionId || !sharedModelStatus.loaded || !assignmentsByAgent.get("commander")?.modelAvailable || commanderPlanning}>
+                  {commanderPlanning ? "Commander is planning…" : "Ask Commander to plan selected mission"}
+                </button>
+                {commanderPlan && commanderPlan.missionId === selectedMissionId ? (
+                  <div className="mc-ledger">
+                    {commanderPlan.tasks.map((item, index) => <div key={item.agentId + "-" + index}>
+                      <span className="eyebrow">{AGENTS.find(agent => agent.id === item.agentId)?.name} · {item.taskType}</span>
+                      <strong>{item.objective}</strong>
+                      <p>{item.requiredInput}</p>
+                      <button className="btn" type="button" onClick={() => useCommanderPlanTask(item)}>Use this task in the queue form</button>
+                    </div>)}
+                    <p className="tiny muted">{commanderPlan.note}</p>
+                  </div>
+                ) : <p className="tiny muted">Select a mission and assign the loaded browser model to Commander to request a plan.</p>}
+              </section>
+              <section className="card">
                 <div className="cardhead"><div><h2>Mission ledger</h2><p className="tiny muted">Persistent mission and task records from browser IndexedDB</p></div><span className="badge">{missions.length} loaded</span></div>
                 {missions.length === 0 ? <Empty text="No missions have been created yet."/> : <div className="mc-mission-list">
                   {missions.map(mission => <button key={mission.missionId} type="button" className={"mc-mission-row " + (selectedMissionId === mission.missionId ? "selected" : "")} onClick={() => void selectMission(mission.missionId)}>
@@ -1001,10 +1023,17 @@ export function MissionControl() {
                     <div className="mc-agent-last"><small>Latest run</small><strong>{latest?.status ?? "No run recorded"}</strong><small>{formatDate(latest?.startedAt)}</small></div>
                     <div className="mc-agent-card-actions">
                       <button className="btn" type="button" onClick={() => { setWorkspaceAgentId(agent.id); setTab("workspaces"); }}>Open workspace</button>
-                      <button className="btn primary" type="button" onClick={() => void runNextForAgent(agent.id)}
-                        disabled={!sharedModelStatus.loaded || !assignment?.modelName || Boolean(runningAgentStages[agent.id]) || !tasks.some(task => task.status === "queued")}>
-                        {runningAgentStages[agent.id] ? runningAgentStages[agent.id] : "Run next task"}
-                      </button>
+                      {agent.id === "commander" ? (
+                        <button className="btn primary" type="button" onClick={() => void askCommanderToPlan()}
+                          disabled={!selectedMissionId || !sharedModelStatus.loaded || !assignment?.modelAvailable || commanderPlanning}>
+                          {commanderPlanning ? "Planning…" : "Plan selected mission"}
+                        </button>
+                      ) : (
+                        <button className="btn primary" type="button" onClick={() => void runNextForAgent(agent.id)}
+                          disabled={!sharedModelStatus.loaded || !assignment?.modelName || Boolean(runningAgentStages[agent.id]) || !tasks.some(task => task.status === "queued")}>
+                          {runningAgentStages[agent.id] ? runningAgentStages[agent.id] : "Run next task"}
+                        </button>
+                      )}
                       {agentRunResults[agent.id]?.summary && <small>{agentRunResults[agent.id]?.summary}</small>}
                     </div>
                   </section>;
