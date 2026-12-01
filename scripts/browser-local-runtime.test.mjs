@@ -95,7 +95,11 @@ test("one shared WebLLM worker serves both systems and keeps the runtime bundled
   assert.match(kernel, /entityCoreCalls/);
   assert.match(kernel, /agentOsCalls/);
   assert.match(runtime, /getBrowserModelKernel\(\)\.generate/);
+  assert.match(kernel, /entityCoreCalls: this.status.entityCoreCalls \+ \(options.system === "entity-core" \? 1 : 0\)/);
+  assert.match(kernel, /agentOsCalls: this.status.agentOsCalls \+ \(options.system === "agent-os" \? 1 : 0\)/);
+  assert.match(kernel, /messages,\s*stream: false,\s*temperature,\s*max_tokens: maxTokens/);
   assert.match(runtime, /system: "entity-core"/);
+  assert.match(kernel, /Load the shared browser model in Model Centre first/);
   assert.doesNotMatch(kernel, /response_format/);
   assert.doesNotMatch(modelWorker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
   assert.doesNotMatch(diagnosticWorker, /from ["']@mlc-ai\/web-llm["']/);
