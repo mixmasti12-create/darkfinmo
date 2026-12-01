@@ -186,7 +186,7 @@ test("Phase 3 workspaces persist private entries and separate curated skills fro
   assert.match(mission, /Registered skills/);
   assert.match(mission, /Tool catalogue/);
   assert.match(mission, /executable: \{String\(tool\.executable\)\}/);
-  assert.doesNotMatch(mission, /tools\.map\(tool =>.*execute|onExecuteTool/);
+  assert.ok(core.includes("...tool, executable: false, runtimeStatus: \"not_commissioned\""));
 });
 
 test("workspace persistence requests strict durability where supported and keeps execution disabled", async () => {
