@@ -893,7 +893,8 @@ export function MissionControl() {
                       <div><span className="eyebrow">{agent.id}</span><h2>{agent.name}</h2></div>
                       <span className={"mc-pill " + statusClass(profile?.status)}>{profile?.status ?? "unregistered"}</span>
                     </div>
-                    <p className="tiny muted">{agent.purpose}</p>
+                    <p className="tiny muted">{profile?.objective ?? agent.purpose}</p>
+                    {profile?.workspaceName && <small className="mc-workspace-name">Workspace: {profile.workspaceName}</small>}
                     <div className="mc-agent-model"><span>Assigned local model</span><strong>{assignment?.modelName ?? "No model assigned"}</strong><small>{assignment?.modelAvailable ? "Registered in this browser Model Centre · load the shared runtime before inference" : "No usable local assignment"}</small></div>
                     <div className="mc-agent-stats"><span>{tasks.length} task(s)</span><span>{tasks.filter(task => task.status === "completed").length} completed</span><span>{tasks.filter(task => task.status === "queued").length} queued</span></div>
                     <div className="mc-agent-last"><small>Latest run</small><strong>{latest?.status ?? "No run recorded"}</strong><small>{formatDate(latest?.startedAt)}</small></div>
