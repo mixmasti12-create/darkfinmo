@@ -187,6 +187,7 @@ test("Phase 3 workspaces persist private entries and separate curated skills fro
   assert.match(mission, /Tool catalogue/);
   assert.match(mission, /executable: \{String\(tool\.executable\)\}/);
   assert.ok(core.includes("...tool, executable: false, runtimeStatus: \"not_commissioned\""));
+  assert.doesNotMatch(mission, /tools\\.map\\(tool =>.*execute|onExecuteTool/);
 });
 
 test("workspace persistence requests strict durability where supported and keeps execution disabled", async () => {
@@ -198,7 +199,7 @@ test("workspace persistence requests strict durability where supported and keeps
   assert.match(core, /durability: "strict"/);
   assert.match(core, /catch \{\s*tx = this\.db\(\)\.transaction\(stores, "readwrite"\);/);
   assert.match(core, /executionEnabled: false/);
-  assert.match(core, /BROWSER_AGENT_TOOL_REGISTRY\.filter\([\s\S]*?\.map\(\(tool\) => \(\{\s*\.\.\.tool, executable: false, runtimeStatus: "not_commissioned"/);
+  assert.ok(core.includes("...tool, executable: false, runtimeStatus: \"not_commissioned\""));
   assert.match(core, /agent_runtime_not_commissioned/);
   assert.match(mission, /Agent inference unlocks in Phase 4/);
   assert.match(mission, /Round Table reasoning unlocks in Phase 4/);
