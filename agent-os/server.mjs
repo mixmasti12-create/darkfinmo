@@ -288,7 +288,7 @@ if (invokedPath) {
       process.stdout.write("DarkFinMo Agent OS listening on http://" + bindHost + ":" + actualPort + "\n");
       process.stdout.write("LOCAL BEARER TOKEN (keep private): " + token + "\n");
       process.stdout.write("SQLite WAL file: " + companion.core.dbPath + "\n");
-      process.stdout.write("No LLM is connected in this phase; the service manages agent identities, missions, tasks, evidence, messages, schedules and trace records.\n");
+      process.stdout.write("Local Model Centre and five-role Agent Runtime are ready. Queue a finance-only task, assign each agent its installed local Ollama model, then call POST /runtime/run-next. No cloud fallback or automatic downloads are enabled.\n");
     }).catch(error => {
       process.stderr.write("Could not start local Agent OS: " + String(error?.message ?? error) + "\n");
       process.exitCode = 1;
