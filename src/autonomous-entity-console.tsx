@@ -9,7 +9,8 @@ import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWith
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus } from "./browser-local-runtime";
 import "./autonomous-entity-console.css";
 
-const CYCLE_INTERVAL = 180_000;
+// Give phone GPUs time to cool down between on-device inference cycles.
+const CYCLE_INTERVAL = 300_000;
 const MODEL_KEY = "darkfinmo-entity-local-model-v1";
 type JsonObject = Record<string, unknown>;
 interface EntityCycleModelUsage {
