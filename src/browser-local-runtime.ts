@@ -1,11 +1,12 @@
 import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal, EntityGoalAction } from "./autonomous-entity-core";
 
-export const DEFAULT_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f32_1-MLC";
+export const DEFAULT_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
 export interface BrowserRuntimeStatus {
   supported: boolean;
   secureContext: boolean;
   webgpu: boolean;
   indexedDb: boolean;
+  shaderF16Available: boolean;
   usageBytes: number | null;
   quotaBytes: number | null;
   reason: string | null;
@@ -21,14 +22,18 @@ export interface BrowserInferencePort {
 type WorkerReply = { id: number; kind: "progress" | "result" | "error"; progress?: number; text?: string; result?: { content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }; error?: string };
 
 export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
-  const nav = typeof navigator === "undefined" ? null : navigator as Navigator & { gpu?: { requestAdapter(): Promise<unknown | null> } };
+  const nav = typeof navigator === "undefined" ? null : navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ features?: { has(name: string): boolean } } | null> } };
   const secureContext = Boolean(globalThis.isSecureContext);
   const indexedDb = typeof indexedDB !== "undefined";
   let webgpu = false;
+  let shaderF16Available = false;
   let reason: string | null = null;
   if (nav?.gpu) {
-    try { webgpu = Boolean(await nav.gpu.requestAdapter()); }
-    catch (error) { reason = error instanceof Error ? error.message.slice(0, 160) : "WebGPU adapter check failed."; }
+    try {
+      const adapter = await nav.gpu.requestAdapter();
+      webgpu = Boolean(adapter);
+      shaderF16Available = Boolean(adapter?.features?.has("shader-f16"));
+    } catch (error) { reason = error instanceof Error ? error.message.slice(0, 160) : "WebGPU adapter check failed."; }
   }
   let usageBytes: number | null = null;
   let quotaBytes: number | null = null;
@@ -37,12 +42,13 @@ export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
     if (typeof estimate?.usage === "number") usageBytes = estimate.usage;
     if (typeof estimate?.quota === "number") quotaBytes = estimate.quota;
   } catch { /* Browser storage estimates are optional. */ }
-  const supported = secureContext && indexedDb && webgpu && typeof Worker !== "undefined";
+  const supported = secureContext && indexedDb && webgpu && shaderF16Available && typeof Worker !== "undefined";
   if (!secureContext) reason = "Open DarkFinMo over HTTPS.";
   else if (!indexedDb) reason = "IndexedDB is unavailable in this browser.";
   else if (!webgpu && !reason) reason = "This browser or device has no compatible WebGPU adapter.";
+  else if (!shaderF16Available && !reason) reason = "The starter model requires the WebGPU shader-f16 feature, which this device does not expose.";
   else if (typeof Worker === "undefined") reason = "Web Workers are unavailable.";
-  return { supported, secureContext, webgpu, indexedDb, usageBytes, quotaBytes, reason };
+  return { supported, secureContext, webgpu, indexedDb, shaderF16Available, usageBytes, quotaBytes, reason };
 }
 
 export async function requestBrowserStoragePersistence(): Promise<boolean | null> {
