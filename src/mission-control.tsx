@@ -757,9 +757,10 @@ export function MissionControl() {
     setError("");
     setRunningAgentStages(current => ({ ...current, [agentId]: "Starting manual run…" }));
     try {
+      if (!selectedMissionId) throw new Error("Select a mission before running a specialist task.");
       const result = await runBrowserAgentTask(api, modelKernel, agentId, stage => {
         setRunningAgentStages(current => ({ ...current, [agentId]: stage }));
-      });
+      }, selectedMissionId);
       setAgentRunResults(current => ({ ...current, [agentId]: result }));
       if (result.status === "failed" || result.status === "blocked") {
         setError(result.error ?? (AGENTS.find(agent => agent.id === agentId)?.name + " could not run."));
@@ -1053,7 +1054,7 @@ export function MissionControl() {
                         </button>
                       ) : (
                         <button className="btn primary" type="button" onClick={() => void runNextForAgent(agent.id)}
-                          disabled={!sharedModelStatus.loaded || !assignment?.modelName || Boolean(runningAgentStages[agent.id]) || !tasks.some(task => task.status === "queued")}>
+                          disabled={!selectedMissionId || !sharedModelStatus.loaded || !assignment?.modelName || assignment.modelName !== sharedModelStatus.modelId || Boolean(runningAgentStages[agent.id]) || !tasks.some(task => task.status === "queued" && task.missionId === selectedMissionId)}>
                           {runningAgentStages[agent.id] ? runningAgentStages[agent.id] : "Run next task"}
                         </button>
                       )}
