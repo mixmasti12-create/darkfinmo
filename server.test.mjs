@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDarkFinmoServer } from './server.mjs';
-import { buildContentSecurityPolicy } from './content-security-policy.mjs';
+import { buildContentSecurityPolicy, buildBrowserInferenceWorkerContentSecurityPolicy } from './content-security-policy.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -676,4 +676,14 @@ test('website root serves the app and CSP headers', async () => {
   const r = await fetch(baseUrl + '/'); const b = await r.text();
   assert.equal(r.status, 200); assert.match(b, /DarkFinmo/); assert.match(b, /DEMO DATA/);
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff'); assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+});
+
+
+test('browser inference worker CSP permits only same-origin scripts and required public model hosts', () => {
+  const policy = buildBrowserInferenceWorkerContentSecurityPolicy();
+  assert.match(policy, /script-src 'self' 'wasm-unsafe-eval'/);
+  assert.match(policy, /connect-src 'self'.*https:\\/\\/huggingface\\.co/);
+  assert.match(policy, /https:\\/\\/cdn-lfs\\.huggingface\\.co/);
+  assert.match(policy, /https:\\/\\/cas-bridge\\.xethub\\.hf\\.co/);
+  assert.doesNotMatch(policy, /unsafe-inline|https:\\/\\/esm\\.run/);
 });
