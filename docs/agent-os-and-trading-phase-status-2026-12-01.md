@@ -18,7 +18,7 @@ This report separates the browser-first Agent OS/research phases from the larger
 | 10 | Multi-horizon backtesting | Implemented in ML Workbench for 1-, 3-, 5- and 10-step rolling-origin evaluation |
 | 11 | Forecast interval diagnostics | Implemented with training-only residual calibration, sample thresholds and empirical holdout coverage/width/score |
 
-Phases 1–11 were present in the verified source snapshot and passed the current full CI and browser acceptance workflows. The 360M SmolLM2 model is a connectivity/workflow starter, not a finance-grade model. A passing commissioning check does not prove factual accuracy, market prediction quality, calibration or profitability. The first model download and actual WebGPU inference on a physical Android device have not been tested.
+Phases 1–11 were present in the verified source snapshot and passed the current full CI and browser acceptance workflows. The 360M SmolLM2 model is a connectivity/workflow starter, not a finance-grade model. A passing commissioning check does not prove factual accuracy, market prediction quality, calibration or profitability. Physical Android WebGPU model execution remains unverified; the first model download and inference have not been tested on a real device.
 
 ### Verified source and preview
 
