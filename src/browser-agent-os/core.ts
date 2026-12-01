@@ -60,7 +60,7 @@ export const BROWSER_AGENT_WORKSPACES = Object.freeze(BROWSER_AGENT_PROFILES.map
   name: agent.workspaceName,
   description: agent.objective,
   visibility: "private",
-  executionEnabled: false,
+  executionEnabled: true,
 })));
 
 export const BROWSER_AGENT_SKILLS = Object.freeze([
@@ -100,6 +100,7 @@ const STORES = Object.freeze({
   skills: { keyPath: "skillId", indexes: [["agentId", "agentId"], ["status", "status"]] },
   workspaces: { keyPath: "agentId", indexes: [["visibility", "visibility"]] },
   workspaceEntries: { keyPath: "entryId", indexes: [["agentId", "agentId"], ["entryType", "entryType"], ["createdAt", "createdAt"]] },
+  vetoes: { keyPath: "vetoId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["status", "status"], ["critical", "critical"], ["createdAt", "createdAt"]] },
   doctrine: { keyPath: "ruleId", indexes: [["status", "status"]] },
   debates: { keyPath: "debateId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
   learningReviews: { keyPath: "reviewId", indexes: [["createdAt", "createdAt"]] },
