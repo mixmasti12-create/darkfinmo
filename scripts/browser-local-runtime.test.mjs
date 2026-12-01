@@ -100,7 +100,7 @@ test("one shared WebLLM worker serves both systems", async () => {
   assert.match(kernel, /messages,\s*stream: false,\s*temperature,\s*max_tokens: maxTokens/);
   assert.match(runtime, /system: "entity-core"/);
   assert.match(kernel, /Load the shared browser model in Model Centre first/);
-  assert.doesNotMatch(kernel, /response_format/);
+  assert.match(kernel, /response_format: \{ type: "json_object" \}/);
   assert.doesNotMatch(modelWorker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
   assert.doesNotMatch(diagnosticWorker, /from ["']@mlc-ai\/web-llm["']/);
   assert.match(diagnosticWorker, /Range: "bytes=0-0"/);
