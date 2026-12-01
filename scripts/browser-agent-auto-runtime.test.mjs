@@ -61,5 +61,5 @@ test("Mission Control exposes a pause/resume control and reports the actual page
   assert.match(mission, /Pause auto-run/);
   assert.match(mission, /Enable auto-run/);
   assert.match(mission, /autoRuntimeStatus\.message/);
-  assert.match(mission, /one queued specialist task at a time/);
+  assert.match(mission, /at most one queued specialist task at a time/);
 });
