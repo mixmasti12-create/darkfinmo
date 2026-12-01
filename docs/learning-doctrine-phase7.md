@@ -1,5 +1,7 @@
 # DarkFinMo Agent OS — Phase 7 (Manual Evidence-linked Learning & Doctrine)
 
+Status: implemented, tested and deployed to the isolated preview. Doctrine remains inactive until independent Risk Auditor review and explicit Commander approval.
+
 Status: implemented as a user-triggered browser workflow. It does not run nightly and does not train model weights.
 
 ## Review window
