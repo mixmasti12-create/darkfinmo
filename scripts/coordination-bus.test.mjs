@@ -123,15 +123,17 @@ test("Only the original author can withdraw an active shared entry", () => {
 });
 
 test("The UI and worker share a separate persistent coordination database", async () => {
-  const [core, client, worker, panel, entity, mission] = await Promise.all([
+  const [core, protocol, client, worker, panel, entity, mission] = await Promise.all([
     readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/coordination-bus/protocol.mjs", import.meta.url), "utf8"),
     readFile(new URL("../src/coordination-bus/client.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/coordination-bus/worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/coordination-bus/panel.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
   ]);
-  assert.match(core, /darkfinmo-coordination-bus/);
+  assert.match(core, /COORDINATION_BUS_DB_NAME/);
+  assert.match(protocol, /darkfinmo-coordination-bus/);
   assert.match(core, /indexedDB\.open/);
   assert.match(core, /durability: "strict"/);
   assert.match(worker, /BrowserCoordinationBusCore/);
