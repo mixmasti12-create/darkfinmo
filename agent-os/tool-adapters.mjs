@@ -52,6 +52,10 @@ function financeScope(context, query) {
   const scope = String(context.missionObjective ?? "") + " " + String(query ?? "");
   if (!FINANCE_TERMS.test(scope)) throw fail("finance_scope_required", "This operating system only searches finance-related missions.");
 }
+function isAllowedOfficialUrl(raw) {
+  try { allowedOfficialUrl(raw); return true; }
+  catch { return false; }
+}
 function allowedOfficialUrl(raw) {
   if (typeof raw !== "string" || raw.length > 2048) throw fail("invalid_source_url", "Provide a valid official-source URL.");
   let url;
@@ -266,8 +270,10 @@ export function createTrustedToolExecutors(options = {}) {
       financeScope(context, query);
       const limit = Math.min(5, Math.max(1, Math.floor(finite(input.limit ?? 5, "result_limit", { min: 1, max: 5 }))));
       const result = await webSearch.search(query, { timeRange: input.timeRange });
+      const eligibleResults = result.results.filter(item => isAllowedOfficialUrl(item.url));
+      const excludedNonOfficialResults = result.results.length - eligibleResults.length;
       const items = [];
-      for (const item of result.results.slice(0, limit)) {
+      for (const item of eligibleResults.slice(0, limit)) {
         const retrievedAt = item.retrievedAt ?? result.retrievedAt ?? now().toISOString();
         const fact = storeEvidence(core, context, {
           claim: "Unverified public search lead: " + record(item.title, "source_title", 240),
@@ -291,8 +297,8 @@ export function createTrustedToolExecutors(options = {}) {
         });
       }
       return {
-        summary: "Public search returned " + items.length + " unverified finance-related leads. Original pages must be fetched and reviewed before relying on claims.",
-        result: { query, provider: result.provider, searchNode: result.searchNode, retrievedAt: result.retrievedAt, newsOnlyFallback: result.newsOnlyFallback, results: items },
+        summary: "Public search returned " + items.length + " unverified leads from the configured official finance-source allowlist; " + excludedNonOfficialResults + " non-allowlisted results were discarded. Original pages must be reviewed before relying on claims.",
+        result: { query, provider: result.provider, searchNode: result.searchNode, retrievedAt: result.retrievedAt, newsOnlyFallback: result.newsOnlyFallback, excludedNonOfficialResults, results: items },
         evidenceFactIds: items.map(item => item.evidenceFactId),
       };
     },
