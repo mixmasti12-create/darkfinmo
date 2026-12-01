@@ -244,6 +244,7 @@ export function MissionControl() {
   const modelKernel = useMemo(() => getBrowserModelKernel(), []);
   const bootstrapped = useRef(false);
   const registeredModelRef = useRef<string | null>(null);
+  const registeringModelRef = useRef<string | null>(null);
   const [tab, setTab] = useState<TabId>("control");
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -327,11 +328,10 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData, messageData, workerState, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
+      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, workerState, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
-        api<ModelStatus>("/models/status"),
         api<{ assignments: ModelAssignment[] }>("/models/assignments"),
         api<{ runs: AgentRun[] }>("/runs?limit=100"),
         api<{ trace: TraceEvent[] }>("/trace?limit=120"),
@@ -377,7 +377,7 @@ export function MissionControl() {
     } finally {
       setRefreshing(false);
     }
-  }, [api, loadMissionDetails, selectedMissionId]);
+  }, [api, loadMissionDetails, modelKernel, selectedMissionId]);
 
   const connect = useCallback(async () => {
     setConnecting(true);
@@ -413,7 +413,6 @@ export function MissionControl() {
       if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run the starter model.");
       await requestBrowserStoragePersistence();
       await modelKernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
-      await api("/models/register", "POST", { modelName: DEFAULT_SHARED_BROWSER_MODEL_ID });
       await refresh();
       setNotice("The shared browser model is loaded. Entity Core and Mission Control now use the same local inference engine with separate identities.");
     } catch (caught) {
@@ -444,9 +443,18 @@ export function MissionControl() {
         origin: "in-browser", ollamaVersion: null, checkedAt: status.lastInferenceAt,
         hostProfile: {}, error: status.lastError,
       });
-      if (status.loaded && status.modelId && registeredModelRef.current !== status.modelId) {
-        registeredModelRef.current = status.modelId;
-        void api("/models/register", "POST", { modelName: status.modelId }).then(() => refresh()).catch((caught) => setError(errorMessage(caught)));
+      if (status.loaded && status.modelId && registeredModelRef.current !== status.modelId && registeringModelRef.current !== status.modelId) {
+        const modelId = status.modelId;
+        registeringModelRef.current = modelId;
+        void api("/models/register", "POST", { modelName: modelId })
+          .then(() => {
+            registeredModelRef.current = modelId;
+            return refresh();
+          })
+          .catch((caught) => setError(errorMessage(caught)))
+          .finally(() => {
+            if (registeringModelRef.current === modelId) registeringModelRef.current = null;
+          });
       }
     });
     return () => { active = false; unsubscribe(); };
@@ -632,7 +640,7 @@ export function MissionControl() {
             {refreshing ? "Refreshing…" : "Refresh browser data"}
           </button>
         </div>
-        <p className="tiny muted">The browser worker remains available while this page is open. Chrome may suspend background tabs; persisted records survive reloads, but agent execution will not continue after the page is closed. The Browser Model Centre and agent inference are commissioned in a later phase.</p>
+        <p className="tiny muted">The browser storage worker remains available while this page is open. Chrome may suspend background tabs; records survive reloads. The shared model kernel runs locally while loaded; the five agents' task reasoning and Round Table are being commissioned separately.</p>
         {error && <div className="mc-error" role="alert">{error}</div>}
       </section>
 
@@ -781,7 +789,7 @@ export function MissionControl() {
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
                     <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}</small></div>
                     <span>{formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
-                    <button className="btn" type="button" disabled={benchmarkBusy !== ""} onClick={() => void benchmarkModel(model.modelName)}>{benchmarkBusy === model.modelName ? "Testing…" : "Run benchmark"}</button>
+                    <button className="btn" type="button" disabled>Benchmark unlocks after model commissioning</button>
                   </div>)}</div>}
               </section>
               <section className="card">
@@ -861,10 +869,8 @@ export function MissionControl() {
                   <div><span>Approved rules</span><strong>{learningStatus?.approvedRules ?? 0}</strong></div>
                 </div>
                 <div className="mc-actions">
-                  <button className="btn primary" type="button" disabled={learningBusy || !connected || !assignmentsByAgent.get("commander")?.modelAvailable || !assignmentsByAgent.get("risk-auditor")?.modelAvailable} onClick={() => void runLearningReview()}>
-                    {learningBusy ? "Reviewing…" : "Run post-mortem review"}
-                  </button>
-                  <span className="tiny muted">Requires local Commander and Risk Auditor models. Produces up to three inactive candidates; it never auto-approves.</span>
+                  <button className="btn" type="button" disabled>Learning engine unlocks in Phase 7</button>
+                  <span className="tiny muted">Execution-ledger post-mortems and doctrine reasoning are not yet connected to the browser model.</span>
                 </div>
                 {learningStatus?.latestReview && <div className="mc-learning-latest">
                   <span className={"mc-pill " + statusClass(learningStatus.latestReview.status)}>{learningStatus.latestReview.status}</span>
