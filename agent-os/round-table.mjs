@@ -213,6 +213,11 @@ export function createRoundTableEngine(options = {}) {
       const claim = clean(objection.claim, "objection_claim", 900);
       const requiredResolution = clean(objection.requiredResolution, "objection_resolution", 700);
       const support = validateReferences(objection, context, proposalText);
+      const categoryNeedsLedgerReference = category !== "ux";
+      const hasLedgerReference = support.factIds.length > 0 || support.calcIds.length > 0;
+      if (categoryNeedsLedgerReference && !hasLedgerReference && support.status === "supported") {
+        support.status = "missing_basis";
+      }
       return {
         objectionId: "r" + round + "_" + agentId + "_" + (index + 1),
         agentId, role: roleName(agentId), severity, category, claim, requiredResolution,
@@ -370,7 +375,8 @@ export function createRoundTableEngine(options = {}) {
     const roundTwoObjections = allObjections(roundTwo);
     const validRoundTwo = roundTwoObjections.filter(item => item.acceptedForDecision);
     const allSupported = [...validRoundOneObjections, ...validRoundTwo];
-    const criticalRiskVetoes = validRoundTwo.filter(item => item.agentId === "risk-auditor" && item.severity === "critical");
+    const criticalRiskVetoes = [...validRoundOneObjections, ...validRoundTwo]
+      .filter(item => item.agentId === "risk-auditor" && item.severity === "critical" && item.acceptedForDecision);
     const unresolvedRoundOneHigh = validRoundOneObjections.filter(item =>
       (item.severity === "high" || item.severity === "critical") && !resolvedByQuant.includes(item.objectionId));
     const highSeverityUnresolved = [
@@ -397,7 +403,7 @@ export function createRoundTableEngine(options = {}) {
       existingCriticalVeto,
       rules: [
         "Choose approve_for_staging, reject or needs_human_review.",
-        "A critical Risk Auditor veto after Round 2 cannot be overridden.",
+        "A supported critical Risk Auditor veto in either round cannot be overridden by Quant or Commander.",
         "Any high or critical Round 2 objection requires human review; there is no third debate/revision round.",
         "An existing open critical veto in the mission blocks approval.",
         "Approval means staging only. It never authorizes a production deployment.",
@@ -428,7 +434,7 @@ export function createRoundTableEngine(options = {}) {
     const forcedReasons = [];
     if (proposalEvidenceMissing) forcedReasons.push("The proposal has no linked source facts or deterministic calculations.");
     if (existingCriticalVeto) forcedReasons.push("The mission already has an open critical Risk Auditor veto.");
-    if (criticalRiskVetoes.length) forcedReasons.push("Risk Auditor raised a supported critical veto in Round 2.");
+    if (criticalRiskVetoes.length) forcedReasons.push("Risk Auditor raised a supported critical veto; critical vetoes are non-overridable in either round.");
     if (highSeverityUnresolved.length) forcedReasons.push("One or more high/critical objections remain unresolved after the allowed two rounds.");
     if (invalidDecisionReferences.length) forcedReasons.push("Commander referred to objection IDs not present in the transcript.");
     transcript.finalDecision = {
