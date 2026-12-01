@@ -662,6 +662,443 @@ export class BrowserAgentOSCore {
     return sortedNewest(all.filter((item) => !input.missionId || item.missionId === input.missionId), input.limit ?? 100);
   }
 
+  async claimNextTask(agentIdInput: string): Promise<Record<string, unknown>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    return new Promise((resolve, reject) => {
+      const stores = ["agents", "tasks", "runs", "checkpoints", "trace"];
+      const tx = this.db().transaction(stores, "readwrite");
+      const agentRequest = tx.objectStore("agents").get(agentId);
+      const taskRequest = tx.objectStore("tasks").getAll();
+      const runRequest = tx.objectStore("runs").getAll();
+      const checkpointRequest = tx.objectStore("checkpoints").getAll();
+      let remaining = 4;
+      let agent: Record<string, unknown> | undefined;
+      let tasks: Array<Record<string, unknown>> = [];
+      let runs: Array<Record<string, unknown>> = [];
+      let checkpoints: Array<Record<string, unknown>> = [];
+      let result: Record<string, unknown> = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        reject(error instanceof Error ? error : new Error("Task claim failed."));
+      };
+      const ready = () => {
+        remaining -= 1;
+        if (remaining !== 0 || settled) return;
+        try {
+          if (!agent) throw new Error("Agent identity is not registered.");
+          if (agent.status === "paused") throw new Error("Paused agents cannot claim tasks.");
+          const nowDate = new Date();
+          const now = nowDate.toISOString();
+          const leaseUntil = new Date(nowDate.getTime() + 10 * 60_000).toISOString();
+          const taskStore = tx.objectStore("tasks");
+          const runStore = tx.objectStore("runs");
+          const traceStore = tx.objectStore("trace");
+
+          for (const stale of tasks.filter((item) =>
+            item.agentId === agentId && item.status === "running" &&
+            typeof item.leaseUntil === "string" && item.leaseUntil <= now
+          )) {
+            taskStore.put({ ...stale, status: "queued", leaseUntil: null, updatedAt: now });
+            for (const run of runs.filter((item) => item.taskId === stale.taskId && item.agentId === agentId && item.status === "running")) {
+              runStore.put({ ...run, status: "recovered", finishedAt: now, summary: "Lease expired; task returned to queue." });
+            }
+            traceStore.add(makeTrace("task_lease_expired", "Expired user-triggered task lease was recovered and returned to the queue.", agentId, String(stale.missionId), { taskId: stale.taskId }));
+          }
+
+          const active = tasks.find((item) =>
+            item.agentId === agentId && item.status === "running" &&
+            typeof item.leaseUntil === "string" && item.leaseUntil > now
+          );
+          if (active) {
+            result = { status: "busy", agentId, taskId: active.taskId, reason: "This agent already has a non-expired run. Wait for it to finish or its lease to expire." };
+            return;
+          }
+          const next = tasks.filter((item) => item.agentId === agentId && item.status === "queued")
+            .sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)))[0];
+          if (!next) {
+            result = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
+            return;
+          }
+          const updatedTask = {
+            ...next,
+            status: "running",
+            attempts: Number(next.attempts ?? 0) + 1,
+            leaseUntil,
+            updatedAt: now,
+          };
+          const runId = makeId("run");
+          const run = {
+            runId, taskId: next.taskId, missionId: next.missionId, agentId,
+            status: "running", startedAt: now, finishedAt: null,
+            attempt: updatedTask.attempts, leaseUntil, summary: "User-triggered agent run started.",
+          };
+          taskStore.put(updatedTask);
+          runStore.add(run);
+          traceStore.add(makeTrace("task_claimed", "Agent claimed one finance-only task after an explicit user action.", agentId, String(next.missionId), { taskId: next.taskId, runId, attempt: updatedTask.attempts, leaseUntil }));
+          const latestCheckpoint = checkpoints
+            .filter((item) => item.taskId === next.taskId && item.agentId === agentId)
+            .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] ?? null;
+          result = { status: "claimed", agentId, task: updatedTask, runId, leaseUntil, latestCheckpoint };
+        } catch (error) { fail(error); }
+      };
+      agentRequest.onsuccess = () => { agent = agentRequest.result as Record<string, unknown> | undefined; ready(); };
+      taskRequest.onsuccess = () => { tasks = taskRequest.result as Array<Record<string, unknown>>; ready(); };
+      runRequest.onsuccess = () => { runs = runRequest.result as Array<Record<string, unknown>>; ready(); };
+      checkpointRequest.onsuccess = () => { checkpoints = checkpointRequest.result as Array<Record<string, unknown>>; ready(); };
+      for (const request of [agentRequest, taskRequest, runRequest, checkpointRequest]) {
+        request.onerror = () => fail(request.error ?? new Error("Task-claim read failed."));
+      }
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(result); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Task claim transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Task claim transaction was aborted.")); } };
+    });
+  }
+
+  async getTaskContext(agentIdInput: string, taskIdInput: string): Promise<Record<string, unknown>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const taskId = cleanText(taskIdInput, "taskId", 120);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignments] = await Promise.all([
+      this.getOne<Record<string, unknown>>("agents", agentId),
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getAll<Record<string, unknown>>("missions"),
+      this.listTools(agentId),
+      this.listMemory(agentId, 8),
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+      this.getAll<Record<string, unknown>>("workspaces"),
+      this.getOne<Record<string, unknown>>("assignments", agentId),
+    ]);
+    if (!agent || !task || task.agentId !== agentId || task.status !== "running") throw new Error("The agent does not own an active running task.");
+    const mission = missions.find((item) => item.missionId === task.missionId);
+    if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("The task mission is not finance-only.");
+    const workspace = workspaces.find((item) => item.agentId === agentId) ?? null;
+    const missionEvidence = evidence.filter((item) => item.missionId === task.missionId);
+    const missionCalculations = calculations.filter((item) => item.missionId === task.missionId);
+    const missionArtifacts = artifacts.filter((item) => item.missionId === task.missionId);
+    const visibleTools = tools.filter((tool) => tool.executable === true && tool.status === "enabled");
+    if (!assignment?.modelName) throw new Error("Assign the shared browser model to this agent before running tasks.");
+    return {
+      agent: { ...agent, status: agent.status ?? "registered" },
+      workspace,
+      mission: {
+        missionId: mission.missionId, objective: mission.objective, status: mission.status,
+        scope: mission.scope, priority: mission.priority,
+      },
+      task,
+      privateMemories: memories.map((item) => ({
+        memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
+        content: String(item.content).slice(0, 1400), evidenceIds: item.evidenceIds ?? [],
+        confidence: item.confidence ?? 0.5, importance: item.importance ?? 0.5,
+      })),
+      evidence: missionEvidence.slice(-20),
+      calculations: missionCalculations.slice(-20),
+      priorArtifacts: missionArtifacts.slice(-10).map((item) => ({
+        artifactId: item.artifactId, taskId: item.taskId, artifactType: item.artifactType,
+        contentHash: item.contentHash, content: item.content,
+      })),
+      allowedTools: visibleTools,
+      modelAssignment: assignment,
+    };
+  }
+
+  async saveCheckpoint(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    const checkpointName = cleanText(input.checkpointName, "checkpointName", 120);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+    const run = await this.getOne<Record<string, unknown>>("runs", runId);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can checkpoint its running task.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Checkpoint must refer to this agent's active run.");
+    const state = jsonObject(input.state ?? {}, "checkpoint state", 48_000);
+    const stateHash = await sha256Json(state);
+    const timestamp = nowIso();
+    const checkpoint = { checkpointId: makeId("ckpt"), taskId, runId, agentId, checkpointName, state, stateHash, createdAt: timestamp };
+    const updatedTask = { ...task, leaseUntil: new Date(Date.now() + 10 * 60_000).toISOString(), updatedAt: timestamp };
+    const updatedRun = { ...run, leaseUntil: updatedTask.leaseUntil };
+    const trace = makeTrace("task_checkpoint_saved", "Saved a bounded task checkpoint after a completed tool step.", agentId, String(task.missionId), { checkpointId: checkpoint.checkpointId, runId, taskId, checkpointName, stateHash });
+    await this.write(["tasks", "runs", "checkpoints", "trace"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("runs").put(updatedRun);
+      tx.objectStore("checkpoints").add(checkpoint);
+      tx.objectStore("trace").add(trace);
+    });
+    return checkpoint;
+  }
+
+  async recordToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    const toolId = cleanText(input.toolId, "toolId", 80);
+    const status = input.status;
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    if (status !== "succeeded" && status !== "failed") throw new Error("Tool invocation status must be succeeded or failed.");
+    const tool = BROWSER_AGENT_TOOL_REGISTRY.find((item) => item.toolId === toolId && item.agentIds.includes(agentId));
+    if (!tool || tool.executable !== true || tool.status !== "enabled") throw new Error("Tool is not enabled for this agent.");
+    const [task, run, agent] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getOne<Record<string, unknown>>("runs", runId),
+      this.getOne<Record<string, unknown>>("agents", agentId),
+    ]);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Tool call must belong to the selected agent's running task.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Tool call must belong to an active run.");
+    if (!agent || !(agent.permissions as string[]).includes(tool.permission)) throw new Error("Agent permission does not authorize this tool.");
+    const args = jsonObject(input.arguments ?? {}, "tool arguments", 12_000);
+    const output = jsonObject(input.output ?? {}, "tool output", 24_000);
+    const invocation = {
+      invocationId: makeId("inv"), runId, taskId, missionId: task.missionId, agentId, toolId,
+      status, inputHash: await sha256Json(args), outputHash: await sha256Json(output),
+      summary: cleanText(input.summary ?? (status === "succeeded" ? "Tool completed." : "Tool failed."), "tool summary", 500),
+      durationMs: Number.isFinite(Number(input.durationMs)) ? Math.max(0, Math.min(120_000, Number(input.durationMs))) : null,
+      createdAt: nowIso(),
+    };
+    const trace = makeTrace("tool_invocation_" + status, invocation.summary, agentId, String(task.missionId), { invocationId: invocation.invocationId, taskId, runId, toolId, inputHash: invocation.inputHash, outputHash: invocation.outputHash });
+    await this.write(["toolInvocations", "trace"], (tx) => {
+      tx.objectStore("toolInvocations").add(invocation);
+      tx.objectStore("trace").add(trace);
+    });
+    return invocation;
+  }
+
+  async recordEvidence(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (agentId !== "data-scout") throw new Error("Only Data Scout may record public research leads.");
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under Data Scout's active task.");
+    const url = safeOfficialFinanceUrl(input.sourceLocation);
+    const claim = cleanText(input.claim, "claim", 500);
+    const content = cleanText(input.content, "content", 8000);
+    const retrievedAtUtc = typeof input.retrievedAtUtc === "string" && Number.isFinite(Date.parse(input.retrievedAtUtc))
+      ? new Date(input.retrievedAtUtc).toISOString() : nowIso();
+    const ttlSeconds = Math.max(60, Math.min(7 * 86400, Number(input.ttlSeconds ?? 3600) || 3600));
+    const timestamp = nowIso();
+    const expiresAt = new Date(Date.parse(retrievedAtUtc) + ttlSeconds * 1000).toISOString();
+    const fact = {
+      factId: makeId("fact"), missionId: task.missionId, taskId, agentId,
+      domain: url.hostname, claim, sourceLocation: url.toString(), retrievedAtUtc,
+      freshness: { status: Date.now() <= Date.parse(expiresAt) ? "fresh" : "stale", expiresAt, ageSeconds: Math.max(0, Math.round((Date.now() - Date.parse(retrievedAtUtc)) / 1000)) },
+      content, contentSha256: await sha256Json({ claim, sourceLocation: url.toString(), retrievedAtUtc, content }),
+      verificationStatus: "unverified_search_lead", createdAt: timestamp,
+    };
+    const trace = makeTrace("finance_research_lead_recorded", "Stored an unverified public finance search lead with provenance.", agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname });
+    await this.write(["evidence", "trace"], (tx) => {
+      tx.objectStore("evidence").add(fact);
+      tx.objectStore("trace").add(trace);
+    });
+    return fact;
+  }
+
+  async recordCalculation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (agentId !== "quant-strategist") throw new Error("Only Quant Strategist may create deterministic calculations.");
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Calculation must belong to Quant Strategist's active task.");
+    const operation = cleanText(input.operation, "operation", 50);
+    const inputs = jsonObject(input.inputs, "calculation inputs", 12_000);
+    const result = jsonObject(input.result, "calculation result", 12_000);
+    const expected = recalculateStoredCalculation(operation, inputs);
+    if (!expected) throw new Error("Calculation operation or inputs are not in the deterministic allowlist.");
+    const keys = Object.keys(expected);
+    if (keys.some((key) => {
+      const expectedValue = expected[key];
+      const actualValue = result[key];
+      if (typeof expectedValue === "number") return !nearNumber(actualValue, expectedValue);
+      if (Array.isArray(expectedValue)) return JSON.stringify(actualValue) !== JSON.stringify(expectedValue);
+      return JSON.stringify(actualValue) !== JSON.stringify(expectedValue);
+    })) throw new Error("Calculation output did not match independent deterministic recomputation.");
+    const formula = cleanText(input.formula, "formula", 500);
+    const calc = {
+      calcId: makeId("calc"), missionId: task.missionId, taskId, agentId,
+      operation, formula, inputs, result,
+      inputHash: await sha256Json(inputs), resultHash: await sha256Json(result), createdAt: nowIso(),
+    };
+    const trace = makeTrace("finance_calculation_recorded", "Stored a deterministic finance calculation with reproducible hashes.", agentId, String(task.missionId), { calcId: calc.calcId, operation, inputHash: calc.inputHash, resultHash: calc.resultHash });
+    await this.write(["calculations", "trace"], (tx) => {
+      tx.objectStore("calculations").add(calc);
+      tx.objectStore("trace").add(trace);
+    });
+    return calc;
+  }
+
+  async completeTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+    const run = await this.getOne<Record<string, unknown>>("runs", runId);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can complete its running task.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Only the active agent run can complete a task.");
+    const output = jsonObject(input.output, "task output", 24_000);
+    const summary = cleanText(input.summary, "result summary", 900);
+    const evidenceFactIds = Array.isArray(output.evidenceFactIds) ? output.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
+    const calculationIds = Array.isArray(output.calculationIds) ? output.calculationIds.filter((value): value is string => typeof value === "string") : [];
+    const [allEvidence, allCalculations] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+    ]);
+    const evidenceMap = new Map(allEvidence.filter((item) => item.missionId === task.missionId).map((item) => [String(item.factId), item]));
+    const calculationMap = new Map(allCalculations.filter((item) => item.missionId === task.missionId).map((item) => [String(item.calcId), item]));
+    if (evidenceFactIds.some((id) => !evidenceMap.has(id))) throw new Error("Task output contains evidence IDs that are not in this mission.");
+    if (calculationIds.some((id) => !calculationMap.has(id))) throw new Error("Task output contains calculation IDs that are not in this mission.");
+    const outputHash = await sha256Json(output);
+    const timestamp = nowIso();
+    const artifact = {
+      artifactId: makeId("art"), missionId: task.missionId, taskId, artifactType: "agent_runtime_result",
+      content: { ...output, summary, agentId, agentName: BROWSER_AGENT_PROFILES.find((item) => item.agentId === agentId)?.displayName ?? agentId },
+      contentHash: outputHash, outputHash, createdAt: timestamp,
+    };
+    const updatedTask = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
+    const updatedRun = { ...run, status: "completed", finishedAt: timestamp, summary };
+    const trace = makeTrace("task_completed", summary, agentId, String(task.missionId), { taskId, runId, outputHash, artifactId: artifact.artifactId });
+    await this.write(["tasks", "runs", "artifacts", "trace"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("runs").put(updatedRun);
+      tx.objectStore("artifacts").add(artifact);
+      tx.objectStore("trace").add(trace);
+    });
+    return { status: "completed", task: updatedTask, run: updatedRun, artifact };
+  }
+
+  async blockTaskForReview(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    const reason = cleanText(input.reason, "review reason", 700);
+    if (!SAFE_AGENT_IDS.has(agentId) || agentId === "commander") throw new Error("Only a specialist agent may request Commander review.");
+    const [task, run] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getOne<Record<string, unknown>>("runs", runId),
+    ]);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned specialist can block its active task for review.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("The active run was not found.");
+    const timestamp = nowIso();
+    const message = {
+      messageId: makeId("msg"), missionId: task.missionId, senderAgentId: agentId, recipientAgentId: "commander",
+      messageType: "review_request", payload: { taskId, runId, reason }, status: "pending", createdAt: timestamp, updatedAt: timestamp,
+    };
+    const updatedTask = { ...task, status: "blocked", leaseUntil: null, updatedAt: timestamp };
+    const updatedRun = { ...run, status: "needs_review", finishedAt: timestamp, summary: reason };
+    const trace = makeTrace("task_review_requested", reason, agentId, String(task.missionId), { taskId, runId, messageId: message.messageId, handoff: "commander_review" });
+    await this.write(["tasks", "runs", "messages", "trace", "missions"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("runs").put(updatedRun);
+      tx.objectStore("messages").add(message);
+      tx.objectStore("trace").add(trace);
+    });
+    return { status: "needs_review", task: updatedTask, run: updatedRun, message };
+  }
+
+  async failTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    const reason = cleanText(input.reason, "failure reason", 700);
+    const [task, run] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getOne<Record<string, unknown>>("runs", runId),
+    ]);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can fail its running task.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("The active run was not found.");
+    const timestamp = nowIso();
+    const updatedTask = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
+    const updatedRun = { ...run, status: "failed", finishedAt: timestamp, summary: reason };
+    const trace = makeTrace("task_failed", reason, agentId, String(task.missionId), { taskId, runId });
+    await this.write(["tasks", "runs", "trace"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("runs").put(updatedRun);
+      tx.objectStore("trace").add(trace);
+    });
+    return { status: "failed", task: updatedTask, run: updatedRun };
+  }
+
+  async verifyTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const reviewerAgentId = cleanText(input.reviewerAgentId ?? "risk-auditor", "reviewerAgentId", 40);
+    if (reviewerAgentId !== "risk-auditor") throw new Error("Only Risk Auditor may verify another agent's completed artifact.");
+    const targetTaskId = cleanText(input.targetTaskId, "targetTaskId", 120);
+    const targetTask = await this.getOne<Record<string, unknown>>("tasks", targetTaskId);
+    if (!targetTask || targetTask.status !== "completed" || targetTask.agentId === "risk-auditor") throw new Error("Risk Auditor can verify only another agent's completed task.");
+    const allArtifacts = await this.getAll<Record<string, unknown>>("artifacts");
+    const artifact = allArtifacts.find((item) => item.taskId === targetTaskId && item.missionId === targetTask.missionId);
+    const output = artifact && artifact.content && typeof artifact.content === "object" ? artifact.content as Record<string, unknown> : {};
+    const evidenceIds = Array.isArray(output.evidenceFactIds) ? output.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
+    const calculationIds = Array.isArray(output.calculationIds) ? output.calculationIds.filter((value): value is string => typeof value === "string") : [];
+    const [evidence, calculations] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+    ]);
+    const missionEvidence = new Map(evidence.filter((item) => item.missionId === targetTask.missionId).map((item) => [String(item.factId), item]));
+    const missionCalculations = new Map(calculations.filter((item) => item.missionId === targetTask.missionId).map((item) => [String(item.calcId), item]));
+    const evidenceLinksExist = evidenceIds.every((id) => missionEvidence.has(id));
+    const evidenceFresh = evidenceIds.every((id) => missionEvidence.get(id)?.freshness && (missionEvidence.get(id)?.freshness as Record<string, unknown>).status === "fresh");
+    const calculationLinksExist = calculationIds.every((id) => missionCalculations.has(id));
+    let calculationHashesMatch = calculationLinksExist;
+    let independentRecalculationsPass = calculationLinksExist;
+    const calcReviews: Array<Record<string, unknown>> = [];
+    for (const calcId of calculationIds) {
+      const item = missionCalculations.get(calcId);
+      if (!item) { calculationHashesMatch = false; independentRecalculationsPass = false; continue; }
+      const inputHash = await sha256Json(item.inputs);
+      const resultHash = await sha256Json(item.result);
+      const expected = recalculateStoredCalculation(String(item.operation), item.inputs as Record<string, unknown>);
+      const hashMatches = inputHash === item.inputHash && resultHash === item.resultHash;
+      const formulaMatches = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) =>
+        typeof value === "number" ? nearNumber((item.result as Record<string, unknown>)?.[key], value) :
+          JSON.stringify((item.result as Record<string, unknown>)?.[key]) === JSON.stringify(value)
+      );
+      calculationHashesMatch = calculationHashesMatch && hashMatches;
+      independentRecalculationsPass = independentRecalculationsPass && formulaMatches;
+      calcReviews.push({ calcId, hashMatches, formulaMatches });
+    }
+    const artifactHashMatchesTask = Boolean(artifact && artifact.contentHash === targetTask.outputHash && await sha256Json(targetTask.output) === targetTask.outputHash);
+    const outputRequirementsPass =
+      (targetTask.taskType !== "finance_research" || evidenceIds.length > 0) &&
+      (targetTask.taskType !== "finance_calculation" || calculationIds.length > 0);
+    const checks = {
+      taskCompleted: targetTask.status === "completed",
+      artifactExists: Boolean(artifact),
+      artifactHashMatchesTask,
+      evidenceLinksExist,
+      evidenceFresh,
+      calculationLinksExist,
+      calculationHashesMatch,
+      independentRecalculationsPass,
+      outputRequirementsPass,
+    };
+    const passed = Object.values(checks).every(Boolean);
+    const critical = !artifactHashMatchesTask || !evidenceLinksExist || !calculationLinksExist || !calculationHashesMatch || !independentRecalculationsPass;
+    const timestamp = nowIso();
+    const verification = {
+      verificationId: makeId("ver"), missionId: targetTask.missionId, taskId: targetTaskId,
+      reviewerAgentId, passed, critical, checks, calculationReviews: calcReviews,
+      reason: cleanText(input.reason ?? (passed ? "Integrity checks passed. Factual truth and forecast quality remain separate review questions." : "One or more independent integrity checks failed."), "verification reason", 700),
+      createdAt: timestamp,
+    };
+    const updatedTask = { ...targetTask, verificationStatus: passed ? "passed" : "failed", updatedAt: timestamp };
+    const veto = !passed && critical ? {
+      vetoId: makeId("veto"), missionId: targetTask.missionId, taskId: targetTaskId,
+      issuedByAgentId: reviewerAgentId, reason: verification.reason, critical: true, status: "open", createdAt: timestamp,
+    } : null;
+    const trace = makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, critical, checks });
+    await this.write(["tasks", "verifications", "riskVetoes", "trace"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("verifications").add(verification);
+      if (veto) tx.objectStore("riskVetoes").add(veto);
+      tx.objectStore("trace").add(trace);
+    });
+    return { ...verification, veto };
+  }
+
   async listModels(): Promise<Array<Record<string, unknown>>> {
     return sortedNewest(await this.getAll<Record<string, unknown>>("models"), 100);
   }
