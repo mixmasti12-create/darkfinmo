@@ -30,7 +30,7 @@ test("production status report identifies the live release and remaining gates",
   assert.ok(report.includes("cannot enqueue tasks, claim tasks or receive task execution context"));
   assert.ok(report.includes("only after an explicitly auto-dispatched Data Scout task"));
   assert.ok(report.includes("GitLab mirror and Render production still end at mirror commit"));
-  assert.ok(report.includes("PR #111 is now merged to GitHub `main`"));
+  assert.ok(report.includes("PR #111 adds a bounded browser-session loop for explicitly tagged research work."));
   assert.ok(report.includes("GitHub CI run `46718029935` passed"));
   assert.ok(report.includes("Browser smoke run `46718029939` passed"));
   assert.ok(report.includes("5.96 MB on-demand chunk"));
