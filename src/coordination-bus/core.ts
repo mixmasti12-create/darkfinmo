@@ -1,0 +1,295 @@
+import {
+  COORDINATION_BUS_CHANNEL,
+  COORDINATION_BUS_DB_NAME,
+  COORDINATION_BUS_SCHEMA_VERSION,
+  canAuthorWithdrawKnowledge,
+  canRecipientUpdateMessage,
+  normalizeActor,
+  normalizeKnowledgeDraft,
+  normalizeMessageDraft,
+} from "./protocol.mjs";
+import type {
+  CoordinationKnowledgeDraft,
+  CoordinationMessageDraft,
+  CoordinationSystem,
+} from "./protocol.mjs";
+
+type CoordinationMessage = CoordinationMessageDraft & {
+  messageId: string;
+  status: "pending" | "read" | "completed" | "rejected";
+  createdAt: string;
+  updatedAt: string;
+};
+
+type CoordinationKnowledge = CoordinationKnowledgeDraft & {
+  entryId: string;
+  status: "active" | "withdrawn";
+  createdAt: string;
+  updatedAt: string;
+  withdrawnAt: string | null;
+};
+
+function requestValue<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Coordination database request failed."));
+  });
+}
+
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("Coordination database transaction was aborted."));
+    transaction.onerror = () => reject(transaction.error ?? new Error("Coordination database transaction failed."));
+  });
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function makeId(prefix: string): string {
+  const randomId = globalThis.crypto?.randomUUID?.();
+  return prefix + "_" + (randomId ?? (Date.now().toString(36) + "_" + Math.random().toString(36).slice(2)));
+}
+
+function boundedLimit(value: number | undefined, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.max(1, Math.min(250, Math.floor(value as number)));
+}
+
+export class BrowserCoordinationBusCore {
+  private databasePromise: Promise<IDBDatabase> | null = null;
+
+  private database(): Promise<IDBDatabase> {
+    if (this.databasePromise) return this.databasePromise;
+    if (typeof indexedDB === "undefined") {
+      return Promise.reject(new Error("IndexedDB is unavailable. Coordination is not persistent in this browser."));
+    }
+    this.databasePromise = new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open(COORDINATION_BUS_DB_NAME, COORDINATION_BUS_SCHEMA_VERSION);
+      opening.onupgradeneeded = () => {
+        const db = opening.result;
+        const messages = db.objectStoreNames.contains("messages")
+          ? opening.transaction!.objectStore("messages")
+          : db.createObjectStore("messages", { keyPath: "messageId" });
+        for (const [name, keyPath] of [
+          ["senderSystem", "senderSystem"],
+          ["recipientSystem", "recipientSystem"],
+          ["recipientId", "recipientId"],
+          ["status", "status"],
+          ["createdAt", "createdAt"],
+        ]) {
+          if (!messages.indexNames.contains(name)) messages.createIndex(name, keyPath, { unique: false });
+        }
+        const knowledge = db.objectStoreNames.contains("knowledge")
+          ? opening.transaction!.objectStore("knowledge")
+          : db.createObjectStore("knowledge", { keyPath: "entryId" });
+        for (const [name, keyPath] of [
+          ["authorSystem", "authorSystem"],
+          ["status", "status"],
+          ["kind", "kind"],
+          ["createdAt", "createdAt"],
+        ]) {
+          if (!knowledge.indexNames.contains(name)) knowledge.createIndex(name, keyPath, { unique: false });
+        }
+      };
+      opening.onsuccess = () => {
+        const db = opening.result;
+        db.onversionchange = () => db.close();
+        resolve(db);
+      };
+      opening.onerror = () => reject(opening.error ?? new Error("Could not open the browser-local coordination database."));
+      opening.onblocked = () => reject(new Error("Coordination database upgrade is blocked by another open DarkFinMo tab. Close stale tabs and retry."));
+    }).catch((error) => {
+      this.databasePromise = null;
+      throw error;
+    });
+    return this.databasePromise;
+  }
+
+  private async getAll<T>(storeName: "messages" | "knowledge"): Promise<T[]> {
+    const db = await this.database();
+    const transaction = db.transaction(storeName, "readonly");
+    return requestValue(transaction.objectStore(storeName).getAll()) as Promise<T[]>;
+  }
+
+  private async getOne<T>(storeName: "messages" | "knowledge", key: string): Promise<T | null> {
+    const db = await this.database();
+    const transaction = db.transaction(storeName, "readonly");
+    const result = await requestValue(transaction.objectStore(storeName).get(key));
+    return (result as T | undefined) ?? null;
+  }
+
+  private async write(
+    stores: Array<"messages" | "knowledge">,
+    operation: (transaction: IDBTransaction) => void,
+    eventType: string,
+    recordId: string,
+  ): Promise<void> {
+    const db = await this.database();
+    let transaction: IDBTransaction;
+    try {
+      transaction = db.transaction(stores, "readwrite", { durability: "strict" });
+    } catch {
+      transaction = db.transaction(stores, "readwrite");
+    }
+    const done = transactionDone(transaction);
+    try {
+      operation(transaction);
+    } catch (error) {
+      transaction.abort();
+      throw error;
+    }
+    await done;
+    this.notify(eventType, recordId);
+  }
+
+  private notify(type: string, recordId: string): void {
+    if (typeof BroadcastChannel === "undefined") return;
+    try {
+      const channel = new BroadcastChannel(COORDINATION_BUS_CHANNEL);
+      channel.postMessage({ schemaVersion: 1, type, recordId, occurredAt: nowIso() });
+      channel.close();
+    } catch {
+      // IndexedDB remains the durable source of truth when live notifications are unavailable.
+    }
+  }
+
+  async health(): Promise<Record<string, unknown>> {
+    await this.database();
+    return {
+      service: "darkfinmo-coordination-bus",
+      mode: "browser_local",
+      status: "ok",
+      database: COORDINATION_BUS_DB_NAME,
+      schemaVersion: COORDINATION_BUS_SCHEMA_VERSION,
+      notifications: typeof BroadcastChannel !== "undefined" ? "broadcast_channel" : "manual_refresh",
+    };
+  }
+
+  async snapshot(): Promise<Record<string, unknown>> {
+    const [messages, knowledge] = await Promise.all([
+      this.getAll<CoordinationMessage>("messages"),
+      this.getAll<CoordinationKnowledge>("knowledge"),
+    ]);
+    return {
+      service: "darkfinmo-coordination-bus",
+      messageCount: messages.length,
+      pendingForEntityCore: messages.filter((item) => item.recipientSystem === "entity-core" && item.status === "pending").length,
+      pendingForAgentOS: messages.filter((item) => item.recipientSystem === "agent-os" && item.status === "pending").length,
+      activeKnowledgeCount: knowledge.filter((item) => item.status === "active").length,
+      withdrawnKnowledgeCount: knowledge.filter((item) => item.status === "withdrawn").length,
+    };
+  }
+
+  async listMessages(systemInput: string, limitInput?: number): Promise<CoordinationMessage[]> {
+    if (systemInput !== "entity-core" && systemInput !== "agent-os") throw new Error("Message listing must specify Entity Core or Agent OS.");
+    const messages = await this.getAll<CoordinationMessage>("messages");
+    return messages
+      .filter((item) => item.senderSystem === systemInput || item.recipientSystem === systemInput)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, boundedLimit(limitInput, 100));
+  }
+
+  async sendMessage(input: Record<string, unknown>): Promise<CoordinationMessage> {
+    const draft = normalizeMessageDraft(input);
+    const timestamp = nowIso();
+    const message: CoordinationMessage = {
+      ...draft,
+      messageId: makeId("cbmsg"),
+      status: "pending",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    };
+    await this.write(["messages"], (transaction) => {
+      transaction.objectStore("messages").add(message);
+    }, "message-created", message.messageId);
+    return message;
+  }
+
+  async updateMessageStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const messageId = typeof input.messageId === "string" ? input.messageId.trim() : "";
+    const status = input.status;
+    if (!messageId) throw new Error("Message ID is required.");
+    if (status !== "read" && status !== "completed" && status !== "rejected") {
+      throw new Error("Message status must be read, completed or rejected.");
+    }
+    const actor = normalizeActor(input.actorSystem, input.actorId);
+    const existing = await this.getOne<CoordinationMessage>("messages", messageId);
+    if (!existing) throw new Error("Coordination message was not found.");
+    if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
+      throw new Error("Only the addressed recipient may update this message.");
+    }
+    const updated: CoordinationMessage = { ...existing, status, updatedAt: nowIso() };
+    await this.write(["messages"], (transaction) => {
+      transaction.objectStore("messages").put(updated);
+    }, "message-updated", messageId);
+    return { messageId, status, updatedAt: updated.updatedAt };
+  }
+
+  async listKnowledge(includeWithdrawn = false, limitInput?: number): Promise<CoordinationKnowledge[]> {
+    const entries = await this.getAll<CoordinationKnowledge>("knowledge");
+    return entries
+      .filter((entry) => includeWithdrawn || entry.status === "active")
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      .slice(0, boundedLimit(limitInput, 100));
+  }
+
+  async publishKnowledge(input: Record<string, unknown>): Promise<CoordinationKnowledge> {
+    const draft = normalizeKnowledgeDraft(input);
+    const timestamp = nowIso();
+    const entry: CoordinationKnowledge = {
+      ...draft,
+      entryId: makeId("cbknow"),
+      status: "active",
+      createdAt: timestamp,
+      updatedAt: timestamp,
+      withdrawnAt: null,
+    };
+    await this.write(["knowledge"], (transaction) => {
+      transaction.objectStore("knowledge").add(entry);
+    }, "knowledge-published", entry.entryId);
+    return entry;
+  }
+
+  async withdrawKnowledge(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const entryId = typeof input.entryId === "string" ? input.entryId.trim() : "";
+    if (!entryId) throw new Error("Knowledge entry ID is required.");
+    const actor = normalizeActor(input.actorSystem, input.actorId);
+    const existing = await this.getOne<CoordinationKnowledge>("knowledge", entryId);
+    if (!existing) throw new Error("Shared knowledge entry was not found.");
+    if (!canAuthorWithdrawKnowledge(existing, actor.system, actor.id)) {
+      throw new Error("Only the publishing identity may withdraw its own active entry.");
+    }
+    const timestamp = nowIso();
+    const updated: CoordinationKnowledge = { ...existing, status: "withdrawn", updatedAt: timestamp, withdrawnAt: timestamp };
+    await this.write(["knowledge"], (transaction) => {
+      transaction.objectStore("knowledge").put(updated);
+    }, "knowledge-withdrawn", entryId);
+    return { entryId, status: updated.status, withdrawnAt: updated.withdrawnAt };
+  }
+
+  async request(path: string, method: "GET" | "POST" = "GET", body: Record<string, unknown> = {}): Promise<unknown> {
+    const url = new URL(path, "https://darkfinmo-coordination.invalid");
+    const route = url.pathname;
+    const limit = Math.max(1, Math.min(250, Number(url.searchParams.get("limit") ?? 100) || 100));
+    if (method === "GET" && route === "/health") return this.health();
+    if (method === "GET" && route === "/snapshot") return this.snapshot();
+    if (method === "GET" && route === "/messages") {
+      const system = url.searchParams.get("system") ?? "";
+      return { messages: await this.listMessages(system, limit) };
+    }
+    if (method === "POST" && route === "/messages") return this.sendMessage(body);
+    if (method === "POST" && route === "/messages/status") return this.updateMessageStatus(body);
+    if (method === "GET" && route === "/knowledge") {
+      return { entries: await this.listKnowledge(url.searchParams.get("includeWithdrawn") === "1", limit) };
+    }
+    if (method === "POST" && route === "/knowledge") return this.publishKnowledge(body);
+    const withdrawMatch = route.match(/^\/knowledge\/([^/]+)\/withdraw$/);
+    if (method === "POST" && withdrawMatch) {
+      return this.withdrawKnowledge({ ...body, entryId: decodeURIComponent(withdrawMatch[1]) });
+    }
+    throw new Error("Unknown coordination bus route: " + method + " " + route);
+  }
+}
