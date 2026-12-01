@@ -41,6 +41,14 @@ function finite(input, field, options = {}) {
   if (options.max !== undefined && value > options.max) throw fail("invalid_" + field, field + " must be at most " + options.max + ".");
   return value;
 }
+function objectPayload(value, field, maxBytes = 12_000) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw fail("invalid_" + field, field + " must be a JSON object.");
+  let encoded;
+  try { encoded = JSON.stringify(value); }
+  catch { throw fail("invalid_" + field, field + " must be serialisable JSON."); }
+  if (Buffer.byteLength(encoded, "utf8") > maxBytes) throw fail(field + "_too_large", field + " exceeds the tool output size limit.", 413);
+  return value;
+}
 function rounded(value, digits = 8) {
   if (!Number.isFinite(value)) throw fail("calculation_overflow", "The calculation produced a non-finite result.", 422);
   return Number(value.toFixed(digits));
@@ -337,7 +345,7 @@ export function createTrustedToolExecutors(options = {}) {
           evidenceFactIds: [],
         };
       }
-      const payload = object(await readTelemetry({ route, missionId: context.missionId }), "telemetry_result", 8000);
+      const payload = objectPayload(await readTelemetry({ route, missionId: context.missionId }), "telemetry_result", 8000);
       return { summary: "Retrieved privacy-safe first-party route telemetry.", result: payload, evidenceFactIds: [] };
     },
     "ux.feedback.aggregate": async (input, context) => {
@@ -351,7 +359,7 @@ export function createTrustedToolExecutors(options = {}) {
           evidenceFactIds: [],
         };
       }
-      const payload = object(await aggregateFeedback({ route, missionId: context.missionId }), "feedback_result", 8000);
+      const payload = objectPayload(await aggregateFeedback({ route, missionId: context.missionId }), "feedback_result", 8000);
       return { summary: "Retrieved privacy-safe aggregate customer feedback.", result: payload, evidenceFactIds: [] };
     },
     "finance.public_search": async (input, context) => {
