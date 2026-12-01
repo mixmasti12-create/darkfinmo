@@ -82,6 +82,8 @@ export function createLocalAgentOsServer(options = {}) {
     core,
     fetchImpl: options.financeFetch ?? globalThis.fetch,
     webSearch: options.webSearch,
+    readTelemetry: options.readTelemetry,
+    aggregateFeedback: options.aggregateFeedback,
     now: options.now,
   });
   const agentRuntime = options.agentRuntime ?? createAgentRuntime({
