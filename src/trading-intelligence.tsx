@@ -1503,7 +1503,7 @@ export function TradingIntelligence() {
                 <Metric label="Ending equity" value={number(portfolioBacktest.endingCapital) + (portfolioBacktest.currency ? " " + portfolioBacktest.currency : "")}/>
                 <Metric label="Net P&L" value={(portfolioBacktest.netProfit >= 0 ? "+" : "") + number(portfolioBacktest.netProfit)} detail={portfolioBacktest.totalReturnPct.toFixed(2) + "% total return"}/>
                 <Metric label="Maximum drawdown" value={portfolioBacktest.maxDrawdownPct.toFixed(2) + "%"}/>
-                <Metric label="Completed trades" value={number(portfolioBacktest.tradeCount, 0)} detail={portfolioBacktest.winRatePct.toFixed(1) + "% profitable"/>
+                <Metric label="Completed trades" value={number(portfolioBacktest.tradeCount, 0)} detail={portfolioBacktest.winRatePct.toFixed(1) + "% profitable"}/>
                 <Metric label="Profit factor" value={portfolioBacktest.profitFactor === null ? "No recorded losses" : portfolioBacktest.profitFactor.toFixed(2)}/>
                 <Metric label="Fees paid" value={number(portfolioBacktest.feesPaid)}/>
                 <Metric label="Peak gross exposure" value={portfolioBacktest.maxGrossExposurePct.toFixed(2) + "%"}/>

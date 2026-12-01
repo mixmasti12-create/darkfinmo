@@ -874,6 +874,7 @@ export function backtestPortfolio(bars, options = {}) {
       }
       cash -= entryNotional + entryFee;
       feesPaid += entryFee;
+      state.lastMark = { close: entryPrice, time: bar.time };
       state.position = {
         signalTime: pending.signalTime,
         entryTime: bar.timestamp,
