@@ -5,6 +5,7 @@ const BROWSER_MODEL_CONNECT_ORIGINS = Object.freeze([
   "https://huggingface.co",
   "https://hf.co",
   "https://huggingface.com",
+  "https://cdn-lfs.huggingface.co",
   "https://cdn-lfs.hf.co",
   "https://cdn-lfs-us-1.hf.co",
   "https://cdn-lfs-eu-1.hf.co",
