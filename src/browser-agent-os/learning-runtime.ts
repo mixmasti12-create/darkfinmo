@@ -26,7 +26,7 @@ function parseModel(content: string, label: string): JsonObject {
 }
 async function infer(
   kernel: RuntimeModelKernel,
-  agentId: "commander" | "risk-auditor",
+  agentId: "commander" | "risk-auditor" | "evolution-agent",
   system: string,
   payload: JsonObject,
   maxTokens: number,
@@ -43,6 +43,7 @@ export interface LearningRunResult {
   rules: JsonObject[];
   automaticReview: false;
   modelWeightsChanged: false;
+  evolutionMemorySaved: boolean;
 }
 
 export async function runBrowserLearningReview(
@@ -85,8 +86,6 @@ export async function runBrowserLearningReview(
     ...missionCalculations.map((item) => String(item.calcId)),
     ...missionRuns.map((item) => String(item.runId)),
     ...missionTrace.map((item) => String(item.traceId)),
-    ...missionVerifications.map((item) => String(item.verificationId)),
-    ...missionArtifacts.map((item) => String(item.artifactId)),
     ...missionRuns.map((item) => String(item.taskId ?? "")),
   ]);
   const snapshot = {
@@ -119,15 +118,30 @@ export async function runBrowserLearningReview(
       contentHash: item.contentHash,
     })),
   };
-  onStage?.("Commander · propose up to three evidence-linked doctrine candidates");
-  const proposal = await infer(kernel, "commander", [
-    "You are Commander preparing a manual post-mortem for a finance-only mission.",
-    "Propose zero to three narrow, reusable process rules only when supported by the supplied ledger.",
+  onStage?.("Commander · diagnose mission outcomes and recurring failure patterns");
+  const commanderAnalysis = await infer(kernel, "commander", [
+    "You are Commander preparing the accountable mission post-mortem.",
+    "Summarise what happened and identify diagnostic themes, but do not propose doctrine rules.",
+    "Return JSON only with keys summary and diagnosticThemes (an array of concise observations).",
+    "Use only the supplied mission ledger. Distinguish missing evidence from a failed hypothesis. Do not claim financial accuracy or propose permissions, tools, schedules, trades, deployments or model-weight changes.",
+  ].join("\n"), snapshot, 220);
+  const commanderSummary = boundedText(commanderAnalysis.summary, "Commander post-mortem summary", 650);
+  const diagnosticThemes = stringList(commanderAnalysis.diagnosticThemes, 6)
+    .map((item) => item.slice(0, 260))
+    .filter((item) => item.length > 0 && !FORBIDDEN.test(item));
+
+  onStage?.("Evolution Agent · propose at most three evidence-linked process improvements");
+  const evolutionProposal = await infer(kernel, "evolution-agent", [
+    "You are Evolution Agent, the independent meta-improvement analyst for DarkFinMo.",
+    "Use the mission snapshot and Commander's diagnostic themes to identify recurring process weaknesses and propose zero to three narrow improvements.",
     "Return JSON only with keys summary and candidates. Each candidate needs title, ruleText, agentIds, and sourceReferences (type and id).",
-    "Source types allowed: evidence, calculation, task, run, trace. Every candidate must cite one through eight IDs in the mission. Use specialist agents only. Do not propose tool/permission changes, trades, deployments, schedules or model-weight changes. A pattern appearing once is not a universal law.",
-  ].join("\n"), snapshot, 250);
-  const summary = boundedText(proposal.summary, "Commander post-mortem summary", 850);
-  const candidateOutputs = Array.isArray(proposal.candidates) ? proposal.candidates.slice(0, 3) : [];
+    "Permitted improvement areas: research query strategy, retrieval scope, source freshness checks, evidence verification procedure, deterministic calculation checks, and forecast-evaluation methodology.",
+    "Source types allowed: evidence, calculation, task, run, trace. Every candidate must cite one through eight exact existing IDs from this mission. Target only data-scout, quant-strategist, risk-auditor or ux-intelligence.",
+    "Do not propose tool or permission changes, safety-policy changes, automatic execution, schedules, code edits, deployments, credentials, trades, brokerage actions or model-weight changes. Do not generalise a one-off event into a universal rule.",
+  ].join("\n"), { ...snapshot, commanderAnalysis: { summary: commanderSummary, diagnosticThemes } }, 300);
+  const evolutionSummary = boundedText(evolutionProposal.summary, "Evolution Agent assessment", 650);
+  const summary = boundedText("Commander: " + commanderSummary + " Evolution Agent: " + evolutionSummary, "Learning review summary", 850);
+  const candidateOutputs = Array.isArray(evolutionProposal.candidates) ? evolutionProposal.candidates.slice(0, 3) : [];
   const candidates: JsonObject[] = [];
   for (let index = 0; index < candidateOutputs.length; index += 1) {
     onStage?.("Risk Auditor · independently review doctrine candidate " + (index + 1) + " of " + candidateOutputs.length);
@@ -164,11 +178,41 @@ export async function runBrowserLearningReview(
   const saved = await api<{ review: JsonObject; rules: JsonObject[] }>("/learning/run", "POST", {
     missionId, createdByAgentId: "commander", summary,
     candidates,
-    blockedReasons: candidateOutputs.length > candidates.length ? ["One or more model-proposed candidates were rejected because their source references or target scope were not valid in this mission."] : [],
+    blockedReasons: candidateOutputs.length > candidates.length ? ["One or more Evolution Agent proposals were rejected because their source references or target scope were not valid in this mission."] : [],
   });
+  let evolutionMemorySaved = false;
+  try {
+    const evidenceIds = [...new Set(candidates.flatMap((candidate) =>
+      Array.isArray(candidate.sourceReferences)
+        ? (candidate.sourceReferences as Array<{ type?: string; id?: string }>).filter((ref) => ref.type === "evidence" && typeof ref.id === "string").map((ref) => ref.id as string)
+        : []
+    ))];
+    const memoryContent = [
+      "Commander diagnosis: " + commanderSummary,
+      "Evolution Agent assessment: " + evolutionSummary,
+      "Diagnostic themes: " + (diagnosticThemes.join(" | ") || "None recorded."),
+      "Evidence-linked candidates persisted: " + candidates.length + ".",
+      "Risk Auditor passed: " + candidates.filter((candidate) => {
+        const review = candidate.riskReview as JsonObject | undefined;
+        return review?.passed === true;
+      }).length + ".",
+      "All proposals remain inactive until Commander approval.",
+    ].join("\n").slice(0, 5_800);
+    await api("/memory", "POST", {
+      agentId: "evolution-agent", memoryType: "lesson",
+      title: "Mission improvement review · " + missionId.slice(0, 80),
+      content: memoryContent,
+      evidenceIds, missionId, confidence: 0.55, importance: 0.75,
+      source: "evolution-agent-governed-review",
+    });
+    evolutionMemorySaved = true;
+  } catch {
+    // A durable review remains valid if the secondary private-memory write fails.
+  }
   return {
     review: saved.review,
     rules: saved.rules,
+    evolutionMemorySaved,
     automaticReview: false,
     modelWeightsChanged: false,
   };
