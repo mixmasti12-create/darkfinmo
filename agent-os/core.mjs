@@ -15,6 +15,7 @@ export const DEFAULT_AGENT_PROFILES = Object.freeze([
 
 const EVIDENCE_DOMAINS = new Set(["monetary_policy", "market_data", "regulation", "financial_research", "site_telemetry", "user_feedback"]);
 const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
+const DOCTRINE_FORBIDDEN_PATTERN = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?|model weights?|train model weights?)\b/i;
 
 function fail(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -1083,6 +1084,9 @@ export function createAgentOS(options = {}) {
       if (!row) throw fail("doctrine_rule_not_found", "Doctrine candidate was not found.", 404);
       if (row.status !== "candidate") throw fail("doctrine_rule_not_candidate", "Only a candidate doctrine rule can be approved.", 409);
       if (row.risk_status !== "passed") throw fail("doctrine_risk_review_required", "Risk Auditor must pass the rule and all sources before approval.", 409);
+      if (DOCTRINE_FORBIDDEN_PATTERN.test(row.rule_text) || DOCTRINE_FORBIDDEN_PATTERN.test(row.title)) {
+        throw fail("doctrine_scope_forbidden", "This doctrine candidate contains instructions for trading, secret access, shell execution, permission changes, production deployment or model-weight modification.", 403);
+      }
       const refs = validateLearningReferences(json(row.source_references_json) ?? []);
       if (refs.sourceStatus !== "fresh") throw fail("doctrine_sources_stale", "Doctrine source references are stale or calculation hashes changed.", 409);
       const agentIds = json(row.agent_ids_json) ?? [];
