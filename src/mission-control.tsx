@@ -1000,7 +1000,7 @@ export function MissionControl() {
                             <span className="mc-pill is-neutral">{memory.memoryType.replace(/_/g, " ")}</span>
                             <strong>{memory.title}</strong>
                             <p>{memory.content}</p>
-                            <small>{shortId(memory.memoryId)} · confidence {Math.round(memory.confidence * 100)}% · importance {Math.round(memory.importance * 100)}% · {formatDate(memory.createdAt)}</small>
+                            <small>{shortId(memory.memoryId)} · confidence {Math.round((memory.confidence ?? 0.5) * 100)}% · importance {Math.round((memory.importance ?? 0.5) * 100)}% · {formatDate(memory.createdAt)}</small>
                             {memory.evidenceIds.length > 0 && <small>Evidence IDs: {memory.evidenceIds.map(shortId).join(", ")}</small>}
                             {memory.missionId && <small>Mission: {shortId(memory.missionId)}</small>}
                           </div>)}
