@@ -673,7 +673,7 @@ test('CSP allows only configured HTTPS Neon origins and defaults to same-origin'
   assert.match(lockedDown, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434/);
   assert.match(lockedDown, /wss:\/\/ws\.kraken\.com/, "the documented user-started public research WebSocket must be allowed by CSP");
   assert.doesNotMatch(lockedDown, /neonauth|apirest|attacker/);
-  assert.match(lockedDown, /script-src 'self' 'wasm-unsafe-eval' https:\\/\\/esm\\.run/);
+  assert.ok(lockedDown.includes("script-src 'self' 'wasm-unsafe-eval' https://esm.run"));
   assert.doesNotMatch(lockedDown, /script-src[^;]*unsafe-inline/);
   const noncePolicy = buildContentSecurityPolicy({}, "test-nonce-1234");
   assert.match(noncePolicy, /script-src 'self' 'nonce-test-nonce-1234' 'wasm-unsafe-eval'/);
