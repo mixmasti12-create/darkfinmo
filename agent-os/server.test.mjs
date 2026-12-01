@@ -310,3 +310,39 @@ test("authenticated companion exposes two-round Round Table status, debate and t
   assert.equal(history.status, 200);
   assert.equal((await history.json()).debates[0].debateId, "debate_test");
 });
+
+
+test("loopback companion permits only allowlisted DarkFinMo origins and authenticated private-network CORS", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-cors-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-cors-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const origin = "https://darkfinmo-preview.onrender.com";
+  const preflight = await fetch(base + "/snapshot", {
+    method: "OPTIONS",
+    headers: {
+      Origin: origin,
+      "Access-Control-Request-Method": "GET",
+      "Access-Control-Request-Headers": "authorization",
+      "Access-Control-Request-Private-Network": "true",
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  assert.equal(preflight.headers.get("access-control-allow-private-network"), "true");
+  const snapshot = await fetch(base + "/snapshot", {
+    headers: { Origin: origin, Authorization: "Bearer " + companion.token },
+  });
+  assert.equal(snapshot.status, 200);
+  assert.equal(snapshot.headers.get("access-control-allow-origin"), origin);
+  const rejected = await fetch(base + "/snapshot", {
+    headers: { Origin: "https://untrusted.example", Authorization: "Bearer " + companion.token },
+  });
+  assert.equal(rejected.status, 403);
+  assert.equal(rejected.headers.get("access-control-allow-origin"), null);
+});
