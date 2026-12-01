@@ -19,7 +19,8 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(runtime, /externalInferenceApi: false/);
   assert.match(runtime, /automaticExecution: false/);
   assert.match(runtime, /modelWeightTraining: false/);
-  assert.match(kernel, /response_format: \\{ type: "json_object" \\}/);\n  assert.match(kernel, /PREBUILT_MODEL_IDS/);
+  assert.match(kernel, /response_format: \\{ type: "json_object" \\}/);
+  assert.match(kernel, /PREBUILT_MODEL_IDS/);
   assert.match(core, /async recordModelBenchmark/);
   assert.match(core, /async recordCommissioningReport/);
   assert.match(core, /factualAccuracyProven: false/);
