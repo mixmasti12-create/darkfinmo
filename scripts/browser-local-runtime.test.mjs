@@ -85,3 +85,13 @@ test("browser worker bundles the pinned WebLLM package instead of remote runtime
   assert.doesNotMatch(worker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
   assert.equal(pkg.dependencies["@mlc-ai/web-llm"], "0.2.89");
 });
+
+
+test("browser worker errors expose the underlying crash details", async () => {
+  const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
+  assert.match(runtime, /Browser inference worker crashed:/);
+  assert.match(runtime, /event\.message/);
+  assert.match(runtime, /event\.filename/);
+  assert.match(runtime, /event\.lineno/);
+  assert.match(runtime, /onmessageerror/);
+});
