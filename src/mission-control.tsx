@@ -1,0 +1,774 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import "./mission-control.css";
+
+type JsonObject = Record<string, unknown>;
+type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
+type TabId = "control" | "agents" | "models" | "round-table" | "trace";
+
+interface AgentProfile {
+  agentId: AgentId;
+  displayName: string;
+  role: string;
+  status: string;
+  permissions: string[];
+}
+interface AgentTask {
+  taskId: string;
+  missionId: string;
+  agentId: AgentId;
+  taskType: string;
+  objective: string;
+  status: string;
+  verificationStatus: string;
+  outputHash?: string | null;
+  createdAt: string;
+  completedAt?: string | null;
+}
+interface Mission {
+  missionId: string;
+  objective: string;
+  scope: string;
+  status: string;
+  priority: number;
+  createdAt: string;
+  tasks: AgentTask[];
+}
+interface LocalModel {
+  modelName: string;
+  sizeBytes: number | null;
+  digest: string | null;
+  family: string | null;
+  parameterSize: string | null;
+  quantizationLevel: string | null;
+  installed: boolean;
+  lastVerifiedAt: string;
+}
+interface ModelAssignment {
+  agentId: AgentId;
+  modelName: string | null;
+  assignmentRole: string;
+  modelAvailable: boolean;
+}
+interface ModelStatus {
+  connected: boolean;
+  origin: string;
+  ollamaVersion: string | null;
+  checkedAt: string | null;
+  hostProfile?: { platform?: string; architecture?: string; cpuLogicalCores?: number; totalMemoryBytes?: number; freeMemoryBytes?: number; gpu?: string };
+  error?: string | null;
+}
+interface EvidenceFact {
+  factId: string;
+  domain: string;
+  claim: string;
+  sourceLocation: string;
+  retrievedAtUtc: string;
+  freshness: { status: string; expiresAt: string; ageSeconds: number };
+  contentSha256: string;
+}
+interface QuantCalculation {
+  calcId: string;
+  operation: string;
+  formula: string;
+  inputs: JsonObject;
+  result: JsonObject;
+  inputHash: string;
+  resultHash: string;
+  createdAt: string;
+}
+interface AgentRun {
+  runId: string;
+  taskId: string;
+  agentId: AgentId;
+  status: string;
+  startedAt: string;
+  finishedAt?: string | null;
+  summary?: string | null;
+}
+interface TraceEvent {
+  traceId: string;
+  missionId?: string | null;
+  taskId?: string | null;
+  agentId?: string | null;
+  eventType: string;
+  summary: string;
+  createdAt: string;
+}
+interface Artifact {
+  artifactId: string;
+  taskId: string;
+  artifactType: string;
+  contentHash: string;
+  content: JsonObject;
+  createdAt: string;
+}
+interface Debate {
+  debateId: string;
+  missionId: string;
+  proposalTitle: string;
+  status: string;
+  roundsUsed: number;
+  decision: JsonObject;
+  createdAt: string;
+}
+interface RunResult {
+  status: string;
+  taskId?: string;
+  runId?: string;
+  error?: string;
+  reason?: string;
+  outputHash?: string;
+  artifact?: JsonObject;
+  messageId?: string;
+}
+interface Snapshot {
+  agents: AgentProfile[];
+  metrics: Record<string, number>;
+  storage: { backend: string; journalMode: string; databasePath: string };
+  modelCentre: ModelStatus;
+}
+
+const AGENTS: Array<{ id: AgentId; name: string; purpose: string }> = [
+  { id: "commander", name: "Commander", purpose: "Mission planning, assignments and final decisions" },
+  { id: "data-scout", name: "Data Scout", purpose: "Finance research and evidence provenance" },
+  { id: "quant-strategist", name: "Quant Strategist", purpose: "Deterministic calculations and scenarios" },
+  { id: "risk-auditor", name: "Risk Auditor", purpose: "Independent verification and critical vetoes" },
+  { id: "ux-intelligence", name: "UX Intelligence", purpose: "Website clarity and first-party experience data" },
+];
+const TABS: Array<{ id: TabId; label: string }> = [
+  { id: "control", label: "Mission Control" },
+  { id: "agents", label: "Agents" },
+  { id: "models", label: "Model Centre" },
+  { id: "round-table", label: "Round Table" },
+  { id: "trace", label: "Execution Ledger" },
+];
+const DEFAULT_ORIGIN = "http://127.0.0.1:4317";
+
+function isObject(value: unknown): value is JsonObject {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? value as T[] : [];
+}
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "The local Agent OS request failed.";
+}
+function formatDate(value?: string | null): string {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Not recorded" : date.toLocaleString();
+}
+function formatBytes(value?: number | null): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "Not reported";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let amount = value, unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+  return amount.toFixed(unit > 1 ? 1 : 0) + " " + units[unit];
+}
+function shortId(value?: string | null): string {
+  return value ? value.slice(0, 18) + (value.length > 18 ? "…" : "") : "—";
+}
+function statusClass(value?: string | null): string {
+  const status = String(value ?? "").toLowerCase();
+  if (["live", "ok", "connected", "completed", "passed", "approved_for_staging", "active"].includes(status)) return "is-good";
+  if (["failed", "rejected", "blocked", "paused", "stale", "needs_human_review"].includes(status)) return "is-warn";
+  return "is-neutral";
+}
+function commaIds(value: string): string[] {
+  return [...new Set(value.split(/[,\n\s]+/).map(item => item.trim()).filter(Boolean))];
+}
+function safeLoopbackOrigin(raw: string): string {
+  let url: URL;
+  try { url = new URL(raw.trim()); }
+  catch { throw new Error("Enter a valid local companion URL."); }
+  const hostname = url.hostname.toLowerCase();
+  if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(hostname) ||
+      url.username || url.password || url.search || url.hash || url.pathname !== "/") {
+    throw new Error("For security, the companion URL must be a plain HTTP loopback address such as http://127.0.0.1:4317.");
+  }
+  return url.origin;
+}
+
+export function MissionControl() {
+  const [tab, setTab] = useState<TabId>("control");
+  const [originInput, setOriginInput] = useState(DEFAULT_ORIGIN);
+  const [origin, setOrigin] = useState(DEFAULT_ORIGIN);
+  const [token, setToken] = useState("");
+  const [connected, setConnected] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("The local companion has not been connected.");
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [missions, setMissions] = useState<Mission[]>([]);
+  const [models, setModels] = useState<LocalModel[]>([]);
+  const [modelStatus, setModelStatus] = useState<ModelStatus | null>(null);
+  const [assignments, setAssignments] = useState<ModelAssignment[]>([]);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
+  const [trace, setTrace] = useState<TraceEvent[]>([]);
+  const [selectedMissionId, setSelectedMissionId] = useState("");
+  const [evidence, setEvidence] = useState<EvidenceFact[]>([]);
+  const [calculations, setCalculations] = useState<QuantCalculation[]>([]);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [debates, setDebates] = useState<Debate[]>([]);
+  const [busyAgent, setBusyAgent] = useState<AgentId | null>(null);
+  const [modelBusy, setModelBusy] = useState(false);
+  const [benchmarkBusy, setBenchmarkBusy] = useState("");
+  const [lastRun, setLastRun] = useState<RunResult | null>(null);
+  const [lastDebate, setLastDebate] = useState<JsonObject | null>(null);
+
+  const [missionObjective, setMissionObjective] = useState("");
+  const [taskAgentId, setTaskAgentId] = useState<AgentId>("data-scout");
+  const [taskObjective, setTaskObjective] = useState("");
+  const [taskType, setTaskType] = useState("finance_research");
+  const [proposalTitle, setProposalTitle] = useState("");
+  const [proposalContent, setProposalContent] = useState("");
+  const [selectedFactIds, setSelectedFactIds] = useState<string[]>([]);
+  const [selectedCalcIds, setSelectedCalcIds] = useState<string[]>([]);
+
+  const assignmentsByAgent = useMemo(() => new Map(assignments.map(item => [item.agentId, item])), [assignments]);
+  const selectedMission = missions.find(item => item.missionId === selectedMissionId) ?? null;
+  const allModelAssignmentsReady = AGENTS.every(agent => {
+    const item = assignmentsByAgent.get(agent.id);
+    return Boolean(item?.modelName && item.modelAvailable);
+  });
+  const selectedEvidenceFreshCount = evidence.filter(item => item.freshness?.status === "fresh").length;
+  const selectedEvidenceStaleCount = evidence.length - selectedEvidenceFreshCount;
+
+  const api = useCallback(async <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
+    if (!token.trim()) throw new Error("Enter the local Agent OS bearer token first.");
+    const headers: Record<string, string> = { Accept: "application/json", Authorization: "Bearer " + token.trim() };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(origin.replace(/\/+$/, "") + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+    });
+    const data: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const message = isObject(data) && typeof data.message === "string" ? data.message : "Agent OS returned HTTP " + response.status + ".";
+      throw new Error(message);
+    }
+    if (!isObject(data)) throw new Error("The local Agent OS returned an invalid JSON response.");
+    return data as T;
+  }, [origin, token]);
+
+  const loadMissionDetails = useCallback(async (missionId: string) => {
+    if (!missionId) {
+      setEvidence([]); setCalculations([]); setArtifacts([]); setDebates([]);
+      return;
+    }
+    const encoded = encodeURIComponent(missionId);
+    const [ev, calc, artifactData, debateData] = await Promise.all([
+      api<{ evidence: EvidenceFact[] }>("/evidence?missionId=" + encoded + "&limit=100"),
+      api<{ calculations: QuantCalculation[] }>("/calculations?missionId=" + encoded + "&limit=100"),
+      api<{ artifacts: Artifact[] }>("/artifacts?missionId=" + encoded),
+      api<{ debates: Debate[] }>("/round-table?missionId=" + encoded),
+    ]);
+    setEvidence(asArray<EvidenceFact>(ev.evidence));
+    setCalculations(asArray<QuantCalculation>(calc.calculations));
+    setArtifacts(asArray<Artifact>(artifactData.artifacts));
+    setDebates(asArray<Debate>(debateData.debates));
+  }, [api]);
+
+  const refresh = useCallback(async (preferredMissionId?: string) => {
+    setRefreshing(true);
+    setError("");
+    try {
+      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData] = await Promise.all([
+        api<Snapshot>("/snapshot"),
+        api<{ missions: Mission[] }>("/missions?limit=80"),
+        api<{ models: LocalModel[] }>("/models"),
+        api<ModelStatus>("/models/status"),
+        api<{ assignments: ModelAssignment[] }>("/models/assignments"),
+        api<{ runs: AgentRun[] }>("/runs?limit=100"),
+        api<{ trace: TraceEvent[] }>("/trace?limit=120"),
+      ]);
+      const nextMissions = asArray<Mission>(missionData.missions);
+      const selected = preferredMissionId && nextMissions.some(item => item.missionId === preferredMissionId)
+        ? preferredMissionId
+        : selectedMissionId && nextMissions.some(item => item.missionId === selectedMissionId)
+          ? selectedMissionId
+          : nextMissions[0]?.missionId ?? "";
+      setSnapshot(snapshotData);
+      setMissions(nextMissions);
+      setModels(asArray<LocalModel>(modelData.models));
+      setModelStatus(modelState);
+      setAssignments(asArray<ModelAssignment>(assignmentData.assignments));
+      setRuns(asArray<AgentRun>(runData.runs));
+      setTrace(asArray<TraceEvent>(traceData.trace));
+      if (selected !== selectedMissionId) setSelectedMissionId(selected);
+      await loadMissionDetails(selected);
+      setConnected(true);
+      setNotice("Connected to the local SQLite Agent OS companion. Operations are explicitly user-triggered.");
+    } catch (caught) {
+      setConnected(false);
+      setError(errorMessage(caught));
+      throw caught;
+    } finally {
+      setRefreshing(false);
+    }
+  }, [api, loadMissionDetails, selectedMissionId]);
+
+  const connect = useCallback(async (event?: FormEvent) => {
+    event?.preventDefault();
+    setConnecting(true);
+    setError("");
+    try {
+      const safeOrigin = safeLoopbackOrigin(originInput);
+      setOrigin(safeOrigin);
+      const healthResponse = await fetch(safeOrigin + "/health", { headers: { Accept: "application/json" }, cache: "no-store" });
+      const health: unknown = await healthResponse.json().catch(() => null);
+      if (!healthResponse.ok || !isObject(health) || health.service !== "darkfinmo-agent-os" || health.mode !== "local_only") {
+        throw new Error("No compatible local DarkFinMo Agent OS companion answered at " + safeOrigin + ".");
+      }
+      await refresh();
+      setNotice("Connected to the local SQLite companion. Health check: " + String(health.status ?? "unknown") + ".");
+    } catch (caught) {
+      setConnected(false);
+      setError(errorMessage(caught));
+    } finally {
+      setConnecting(false);
+    }
+  }, [originInput, refresh]);
+
+  const runAgent = useCallback(async (agentId: AgentId) => {
+    setBusyAgent(agentId);
+    setError("");
+    try {
+      const result = await api<RunResult>("/runtime/run-next", "POST", { agentId });
+      setLastRun(result);
+      setNotice(AGENTS.find(agent => agent.id === agentId)?.name + ": " + result.status + (result.reason ? " — " + result.reason : ""));
+      await refresh();
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusyAgent(null);
+    }
+  }, [api, refresh]);
+
+  const createMission = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const objective = missionObjective.trim();
+    if (!objective) return;
+    setError("");
+    try {
+      const created = await api<Mission>("/missions", "POST", { objective, priority: 3, scope: "finance_only" });
+      setMissionObjective("");
+      setSelectedMissionId(created.missionId);
+      await refresh(created.missionId);
+      setNotice("Finance-only mission created: " + shortId(created.missionId));
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, missionObjective, refresh]);
+
+  const assignTask = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedMissionId || !taskObjective.trim()) return;
+    setError("");
+    try {
+      const task = await api<AgentTask>("/missions/" + encodeURIComponent(selectedMissionId) + "/tasks", "POST", {
+        agentId: taskAgentId,
+        taskType,
+        objective: taskObjective.trim(),
+        requestedByAgentId: "commander",
+      });
+      setTaskObjective("");
+      await refresh(selectedMissionId);
+      setNotice("Task queued for " + AGENTS.find(agent => agent.id === taskAgentId)?.name + ": " + shortId(task.taskId));
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType]);
+
+  const inspectModels = useCallback(async () => {
+    setModelBusy(true); setError("");
+    try {
+      const result = await api<{ connected: boolean; modelCount: number; error?: string | null }>("/models/inspect", "POST", {});
+      await refresh();
+      setNotice(result.connected
+        ? "Ollama inspected. " + result.modelCount + " installed local model(s) detected."
+        : "Local Ollama is not available: " + (result.error ?? "no response"));
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setModelBusy(false); }
+  }, [api, refresh]);
+
+  const assignModel = useCallback(async (agentId: AgentId, modelName: string) => {
+    if (!modelName) return;
+    setError("");
+    try {
+      await api("/models/assign", "POST", { agentId, modelName });
+      await refresh();
+      setNotice("Assigned " + modelName + " to " + AGENTS.find(agent => agent.id === agentId)?.name + ".");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, refresh]);
+
+  const benchmarkModel = useCallback(async (modelName: string) => {
+    setBenchmarkBusy(modelName); setError("");
+    try {
+      const result = await api<JsonObject>("/models/benchmark", "POST", { modelName });
+      await refresh();
+      setNotice("Benchmark for " + modelName + ": " + String(result.status ?? "completed") + ". The result tests structured instruction compliance, not financial accuracy.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setBenchmarkBusy(""); }
+  }, [api, refresh]);
+
+  const runDebate = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedMissionId || !proposalTitle.trim() || !proposalContent.trim()) return;
+    setError("");
+    try {
+      const result = await api<JsonObject>("/round-table/debate", "POST", {
+        missionId: selectedMissionId,
+        proposal: {
+          title: proposalTitle.trim(),
+          content: proposalContent.trim(),
+          factIds: selectedFactIds,
+          calcIds: selectedCalcIds,
+        },
+      });
+      setLastDebate(result);
+      await refresh(selectedMissionId);
+      const status = String(result.status ?? "recorded");
+      setNotice("Round Table decision: " + status + " · maximum two rounds · staging-only.");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, proposalContent, proposalTitle, refresh, selectedCalcIds, selectedFactIds, selectedMissionId]);
+
+  const selectMission = useCallback(async (missionId: string) => {
+    setSelectedMissionId(missionId);
+    setSelectedFactIds([]); setSelectedCalcIds([]);
+    try { await loadMissionDetails(missionId); }
+    catch (caught) { setError(errorMessage(caught)); }
+  }, [loadMissionDetails]);
+
+  const toggleId = (id: string, selected: string[], setSelected: (value: string[]) => void) => {
+    setSelected(selected.includes(id) ? selected.filter(item => item !== id) : [...selected, id]);
+  };
+
+  const missionCounts = useMemo(() => {
+    const tasks = missions.flatMap(mission => mission.tasks ?? []);
+    return {
+      missions: missions.length,
+      tasks: tasks.length,
+      completed: tasks.filter(task => task.status === "completed").length,
+      queued: tasks.filter(task => task.status === "queued").length,
+      blocked: tasks.filter(task => task.status === "blocked").length,
+    };
+  }, [missions]);
+  const agentTasks = (agentId: AgentId) => missions.flatMap(mission => mission.tasks ?? []).filter(task => task.agentId === agentId);
+  const missionLabel = selectedMission ? selectedMission.objective : "No mission selected";
+
+  return (
+    <div className="mission-control">
+      <div className="mc-heading">
+        <div>
+          <div className="eyebrow">DarkFinMo · autonomous finance operating system</div>
+          <h1>Mission Control</h1>
+          <p className="sub">Five independent agent identities, one local Model Centre, a persistent mission ledger and a two-round adversarial review engine.</p>
+        </div>
+        <div className="mc-head-actions">
+          <span className={"mc-status " + (connected ? "is-good" : "is-neutral")}><i />{connected ? "Local companion connected" : "Local companion offline"}</span>
+          <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh status"}</button>
+        </div>
+      </div>
+
+      <section className="mc-connection card">
+        <div className="cardhead">
+          <div><h2>Local Agent OS connection</h2><p className="tiny muted">Runs on the computer where Ollama is installed. The hosted website does not host the agent process.</p></div>
+          <span className={"badge " + (connected ? "success" : "amber")}>{connected ? "Connected" : "Not connected"}</span>
+        </div>
+        <form className="mc-connection-form" onSubmit={connect}>
+          <label>Loopback companion URL
+            <input value={originInput} onChange={event => setOriginInput(event.target.value)} placeholder={DEFAULT_ORIGIN} autoComplete="url" spellCheck={false}/>
+          </label>
+          <label>Local bearer token
+            <input type="password" value={token} onChange={event => setToken(event.target.value)} placeholder="Paste the token printed by npm run agent-os:start" autoComplete="off"/>
+          </label>
+          <button className="btn primary" type="submit" disabled={connecting || !token.trim()}>{connecting ? "Connecting…" : connected ? "Reconnect" : "Connect"}</button>
+        </form>
+        <div className="mc-connection-foot">
+          <span className={"badge " + (connected ? "success" : "amber")}>{connected ? "SQLite WAL · authenticated" : "No local data requested"}</span>
+          <span className="tiny muted">{notice}</span>
+        </div>
+        {error && <div className="mc-error" role="alert">{error}</div>}
+        <details className="mc-help">
+          <summary>Start the local companion</summary>
+          <ol>
+            <li>Install Node.js 22.12 or later on the computer running DarkFinMo's local agent service.</li>
+            <li>In the DarkFinMo source folder, run <code>npm ci</code> and then <code>npm run agent-os:start</code>.</li>
+            <li>Keep that process running while using the agent dashboard. It prints a local bearer token once; paste it above.</li>
+            <li>Install Ollama and at least one local model separately, then inspect it in the Model Centre tab.</li>
+          </ol>
+          <p>The token is held only in this page's memory. Reloading the page requires entering it again. The companion API accepts only the configured DarkFinMo website origins and loopback browser connections.</p>
+        </details>
+      </section>
+
+      <div className="mc-tabs" role="tablist" aria-label="Mission Control sections">
+        {TABS.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>{item.label}</button>)}
+      </div>
+
+      {!connected ? (
+        <div className="mc-offline card"><strong>Agent operations are unavailable until the local companion connects.</strong><p>Nothing here is simulated as a running agent. Start the companion and connect with its bearer token to load the real SQLite registry and execution history.</p></div>
+      ) : (
+        <>
+          {tab === "control" && (
+            <div className="mc-panel">
+              <div className="mc-metrics">
+                <Metric label="Missions" value={missionCounts.missions}/>
+                <Metric label="Tasks" value={missionCounts.tasks}/>
+                <Metric label="Completed" value={missionCounts.completed}/>
+                <Metric label="Queued" value={missionCounts.queued}/>
+                <Metric label="Blocked" value={missionCounts.blocked}/>
+                <Metric label="Open critical vetoes" value={snapshot?.metrics?.openCriticalVetoes ?? 0}/>
+              </div>
+              <div className="mc-grid two">
+                <section className="card">
+                  <div className="cardhead"><div><h2>Create a finance mission</h2><p className="tiny muted">Commander-owned · scope is locked to finance-only</p></div><span className="badge">Priority 3</span></div>
+                  <form className="mc-form" onSubmit={createMission}>
+                    <label>Mission objective
+                      <textarea value={missionObjective} onChange={event => setMissionObjective(event.target.value)} rows={3} maxLength={500} placeholder="Example: Review an EMI calculator rate assumption using timestamped official evidence." required/>
+                    </label>
+                    <button className="btn primary" type="submit" disabled={!missionObjective.trim()}>Create mission</button>
+                  </form>
+                </section>
+                <section className="card">
+                  <div className="cardhead"><div><h2>Assign specialist work</h2><p className="tiny muted">Queues one bounded task for an independent agent run</p></div></div>
+                  <form className="mc-form" onSubmit={assignTask}>
+                    <label>Mission
+                      <select value={selectedMissionId} onChange={event => void selectMission(event.target.value)}>
+                        <option value="">Select a mission</option>
+                        {missions.map(mission => <option key={mission.missionId} value={mission.missionId}>{mission.objective.slice(0, 90)}</option>)}
+                      </select>
+                    </label>
+                    <label>Agent
+                      <select value={taskAgentId} onChange={event => setTaskAgentId(event.target.value as AgentId)}>
+                        {AGENTS.filter(agent => agent.id !== "commander").map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                      </select>
+                    </label>
+                    <label>Task objective
+                      <textarea value={taskObjective} onChange={event => setTaskObjective(event.target.value)} rows={3} maxLength={500} placeholder="Specify the output and success criteria." required/>
+                    </label>
+                    <label>Task type
+                      <select value={taskType} onChange={event => setTaskType(event.target.value)}>
+                        <option value="finance_research">Finance research</option>
+                        <option value="finance_calculation">Finance calculation</option>
+                        <option value="risk_review">Risk review</option>
+                        <option value="ux_audit">UX audit</option>
+                        <option value="analysis">Analysis</option>
+                      </select>
+                    </label>
+                    <button className="btn primary" type="submit" disabled={!selectedMissionId || !taskObjective.trim()}>Queue task</button>
+                  </form>
+                </section>
+              </div>
+              <section className="card">
+                <div className="cardhead"><div><h2>Mission ledger</h2><p className="tiny muted">Persistent mission and task records from SQLite WAL</p></div><span className="badge">{missions.length} loaded</span></div>
+                {missions.length === 0 ? <Empty text="No missions have been created yet."/> : <div className="mc-mission-list">
+                  {missions.map(mission => <button key={mission.missionId} type="button" className={"mc-mission-row " + (selectedMissionId === mission.missionId ? "selected" : "")} onClick={() => void selectMission(mission.missionId)}>
+                    <span className="mc-mission-main"><strong>{mission.objective}</strong><small>{shortId(mission.missionId)} · {mission.tasks?.length ?? 0} task(s) · created {formatDate(mission.createdAt)}</small></span>
+                    <span className={"mc-pill " + statusClass(mission.status)}>{mission.status.replace(/_/g, " ")}</span>
+                  </button>)}
+                </div>}
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Selected mission detail</h2><p className="tiny muted">{missionLabel}</p></div><span className={"mc-pill " + statusClass(selectedMission?.status)}>{selectedMission?.status ?? "none selected"}</span></div>
+                {selectedMission?.tasks?.length ? <TaskList tasks={selectedMission.tasks}/> : <Empty text="This mission has no queued work yet."/>}
+              </section>
+            </div>
+          )}
+
+          {tab === "agents" && (
+            <div className="mc-panel">
+              <div className="mc-grid agents">
+                {AGENTS.map(agent => {
+                  const profile = snapshot?.agents?.find(item => item.agentId === agent.id);
+                  const assignment = assignmentsByAgent.get(agent.id);
+                  const tasks = agentTasks(agent.id);
+                  const latest = runs.find(run => run.agentId === agent.id);
+                  return <section className="card mc-agent-card" key={agent.id}>
+                    <div className="mc-agent-head">
+                      <div><span className="eyebrow">{agent.id}</span><h2>{agent.name}</h2></div>
+                      <span className={"mc-pill " + statusClass(profile?.status)}>{profile?.status ?? "unregistered"}</span>
+                    </div>
+                    <p className="tiny muted">{agent.purpose}</p>
+                    <div className="mc-agent-model"><span>Assigned local model</span><strong>{assignment?.modelName ?? "No model assigned"}</strong><small>{assignment?.modelAvailable ? "Installed and verified in last inventory check" : "Model unavailable or not inspected"}</small></div>
+                    <div className="mc-agent-stats"><span>{tasks.length} task(s)</span><span>{tasks.filter(task => task.status === "completed").length} completed</span><span>{tasks.filter(task => task.status === "queued").length} queued</span></div>
+                    <div className="mc-agent-last"><small>Latest run</small><strong>{latest?.status ?? "No run recorded"}</strong><small>{formatDate(latest?.startedAt)}</small></div>
+                    <button className="btn primary" type="button" disabled={busyAgent !== null || !assignment?.modelAvailable || profile?.status === "paused"} onClick={() => void runAgent(agent.id)}>
+                      {busyAgent === agent.id ? "Running one task…" : "Run next task"}
+                    </button>
+                  </section>;
+                })}
+              </div>
+              {lastRun && <section className="card mc-result-card"><div className="cardhead"><h2>Last agent result</h2><span className={"mc-pill " + statusClass(lastRun.status)}>{lastRun.status}</span></div>
+                <p>{isObject(lastRun.artifact) && typeof lastRun.artifact.summary === "string" ? lastRun.artifact.summary : lastRun.reason ?? lastRun.error ?? "No result summary returned."}</p>
+                <div className="tiny muted">Task {shortId(lastRun.taskId)} · Run {shortId(lastRun.runId)} · Output hash {shortId(lastRun.outputHash)}</div>
+              </section>}
+            </div>
+          )}
+
+          {tab === "models" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead"><div><h2>Local Model Centre</h2><p className="tiny muted">Only local Ollama on loopback · no paid APIs · no auto-downloads</p></div><span className={"mc-pill " + statusClass(modelStatus?.connected ? "connected" : "disconnected")}>{modelStatus?.connected ? "Ollama connected" : "Ollama unavailable"}</span></div>
+                <div className="mc-model-runtime">
+                  <div><span>Origin</span><strong>{modelStatus?.origin ?? "http://127.0.0.1:11434"}</strong></div>
+                  <div><span>Ollama version</span><strong>{modelStatus?.ollamaVersion ?? "Not reported"}</strong></div>
+                  <div><span>CPU / architecture</span><strong>{modelStatus?.hostProfile?.cpuLogicalCores ?? "—"} cores · {modelStatus?.hostProfile?.architecture ?? "Unknown"}</strong></div>
+                  <div><span>Physical memory</span><strong>{formatBytes(modelStatus?.hostProfile?.totalMemoryBytes)}</strong></div>
+                </div>
+                {modelStatus?.error && <p className="mc-error">{modelStatus.error}</p>}
+                <div className="mc-actions"><button className="btn primary" type="button" disabled={modelBusy} onClick={() => void inspectModels()}>{modelBusy ? "Inspecting…" : "Inspect installed models"}</button><span className="tiny muted">Read-only inventory; model installation stays under your control.</span></div>
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Installed model library</h2><p className="tiny muted">Model names are read from Ollama; these records are not model downloads.</p></div><span className="badge">{models.filter(model => model.installed).length} installed</span></div>
+                {models.filter(model => model.installed).length === 0 ? <Empty text="No installed Ollama models have been detected. Install a model locally, then inspect again."/> :
+                  <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
+                    <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}</small></div>
+                    <span>{formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
+                    <button className="btn" type="button" disabled={benchmarkBusy !== ""} onClick={() => void benchmarkModel(model.modelName)}>{benchmarkBusy === model.modelName ? "Testing…" : "Run benchmark"}</button>
+                  </div>)}</div>}
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Per-agent model assignments</h2><p className="tiny muted">The five identities may share a model while retaining separate prompts, memory and runs.</p></div><span className={"mc-pill " + (allModelAssignmentsReady ? "is-good" : "is-warn")}>{allModelAssignmentsReady ? "All five assigned" : "Assignments incomplete"}</span></div>
+                <div className="mc-assignment-list">
+                  {AGENTS.map(agent => <ModelAssignmentRow key={agent.id} agent={agent} assignment={assignmentsByAgent.get(agent.id)} models={models} onAssign={assignModel}/>)}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {tab === "round-table" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead"><div><h2>Round Table Debate Engine</h2><p className="tiny muted">Four specialists · maximum two rounds · one Commander decision · staging only</p></div><span className={"mc-pill " + (allModelAssignmentsReady ? "is-good" : "is-warn")}>{allModelAssignmentsReady ? "Models ready" : "Needs five model assignments"}</span></div>
+                <div className="mc-round-table-rules">
+                  <span>Data Scout · provenance</span><span>Quant · revision</span><span>Risk Auditor · vetoFlags</span><span>UX · customer clarity</span><span>Commander · final decision</span>
+                </div>
+                <label className="mc-field">Mission
+                  <select value={selectedMissionId} onChange={event => void selectMission(event.target.value)}>
+                    <option value="">Select a mission</option>{missions.map(item => <option key={item.missionId} value={item.missionId}>{item.objective.slice(0, 100)}</option>)}
+                  </select>
+                </label>
+                <form className="mc-form" onSubmit={runDebate}>
+                  <label>Proposal title<input value={proposalTitle} onChange={event => setProposalTitle(event.target.value)} maxLength={180} required placeholder="Example: Improve loan repayment scenario explanation"/></label>
+                  <label>Proposal content<textarea value={proposalContent} onChange={event => setProposalContent(event.target.value)} rows={4} maxLength={7000} required placeholder="Describe the change and the financial assumptions. Every financial statement should point to a source fact or deterministic calculation."/></label>
+                  <div className="mc-evidence-picker">
+                    <div><strong>Link source facts</strong><small>{selectedEvidenceFreshCount} fresh · {selectedEvidenceStaleCount} stale · select only relevant records</small></div>
+                    {evidence.length === 0 ? <Empty text="No source facts in this mission. Run Data Scout first."/> :
+                      evidence.map(item => <label className="mc-check-row" key={item.factId}>
+                        <input type="checkbox" checked={selectedFactIds.includes(item.factId)} onChange={() => toggleId(item.factId, selectedFactIds, setSelectedFactIds)}/>
+                        <span><strong>{item.claim}</strong><small>{shortId(item.factId)} · {item.domain} · {formatDate(item.retrievedAtUtc)}</small></span>
+                        <span className={"mc-pill " + statusClass(item.freshness?.status)}>{item.freshness?.status ?? "unknown"}</span>
+                      </label>)}
+                  </div>
+                  <div className="mc-evidence-picker">
+                    <div><strong>Link deterministic calculations</strong><small>{calculations.length} recorded for this mission</small></div>
+                    {calculations.length === 0 ? <Empty text="No calculation records in this mission. Run Quant Strategist first."/> :
+                      calculations.map(item => <label className="mc-check-row" key={item.calcId}>
+                        <input type="checkbox" checked={selectedCalcIds.includes(item.calcId)} onChange={() => toggleId(item.calcId, selectedCalcIds, setSelectedCalcIds)}/>
+                        <span><strong>{item.operation.replace(/_/g, " ")}</strong><small>{shortId(item.calcId)} · {item.formula}</small><small>Result: {JSON.stringify(item.result).slice(0, 220)}</small></span>
+                        <span className="mc-pill is-good">hashed</span>
+                      </label>)}
+                  </div>
+                  <div className="mc-actions">
+                    <button className="btn primary" type="submit" disabled={!selectedMissionId || !proposalTitle.trim() || !proposalContent.trim() || !allModelAssignmentsReady || (!selectedFactIds.length && !selectedCalcIds.length)}>Run two-round debate</button>
+                    <span className="tiny muted">Requires a local model assignment for Commander and all four specialists. Cannot deploy production.</span>
+                  </div>
+                </form>
+              </section>
+              {lastDebate && <DebateResult debate={lastDebate}/>}
+              <section className="card">
+                <div className="cardhead"><div><h2>Debate history</h2><p className="tiny muted">{selectedMission?.objective ?? "Select a mission to load recorded Round Table results."}</p></div><span className="badge">{debates.length} saved</span></div>
+                {debates.length === 0 ? <Empty text="No Round Table transcript has been recorded for this mission."/> :
+                  <div className="mc-debate-list">{debates.map(debate => <div key={debate.debateId}>
+                    <span className={"mc-pill " + statusClass(debate.status)}>{debate.status.replace(/_/g, " ")}</span>
+                    <strong>{debate.proposalTitle}</strong><small>{shortId(debate.debateId)} · {debate.roundsUsed} rounds · {formatDate(debate.createdAt)}</small>
+                    {isObject(debate.decision) && typeof debate.decision.justification === "string" && <p>{debate.decision.justification}</p>}
+                  </div>)}</div>}
+              </section>
+            </div>
+          )}
+
+          {tab === "trace" && (
+            <div className="mc-panel">
+              <div className="mc-grid two">
+                <section className="card">
+                  <div className="cardhead"><div><h2>Agent runs</h2><p className="tiny muted">Claimed task attempts and recovery states</p></div><span className="badge">{runs.length}</span></div>
+                  {runs.length === 0 ? <Empty text="No agent run has been started."/> : <div className="mc-ledger">
+                    {runs.map(run => <div key={run.runId}><span className={"mc-pill " + statusClass(run.status)}>{run.status}</span><strong>{AGENTS.find(agent => agent.id === run.agentId)?.name ?? run.agentId}</strong><small>{shortId(run.taskId)} · {shortId(run.runId)} · {formatDate(run.startedAt)}</small>{run.summary && <p>{run.summary}</p>}</div>)}
+                  </div>}
+                </section>
+                <section className="card">
+                  <div className="cardhead"><div><h2>Execution trace</h2><p className="tiny muted">Timestamped action summaries from the persistent ledger</p></div><span className="badge">{trace.length}</span></div>
+                  {trace.length === 0 ? <Empty text="No trace events have been recorded."/> : <div className="mc-ledger">
+                    {trace.map(event => <div key={event.traceId}><span className="eyebrow">{event.eventType}</span><strong>{event.summary}</strong><small>{event.agentId ?? "system"} · {shortId(event.missionId)} · {formatDate(event.createdAt)}</small></div>)}
+                  </div>}
+                </section>
+              </div>
+              <section className="card">
+                <div className="cardhead"><div><h2>Result artifacts</h2><p className="tiny muted">{missionLabel}</p></div><span className="badge">{artifacts.length}</span></div>
+                {artifacts.length === 0 ? <Empty text="No result artifact exists for the selected mission."/> :
+                  <div className="mc-ledger">{artifacts.map(item => <div key={item.artifactId}>
+                    <span className="eyebrow">{item.artifactType}</span><strong>{String(item.content.summary ?? "Agent result")}</strong>
+                    <small>{shortId(item.taskId)} · {shortId(item.artifactId)} · {formatDate(item.createdAt)}</small>
+                    <code>{item.contentHash}</code>
+                  </div>)}</div>}
+              </section>
+            </div>
+          )}
+          <div className="mc-bottom-status">
+            <span>SQLite mode: {snapshot?.storage?.journalMode?.toUpperCase() ?? "Not reported"}</span>
+            <span>Local Ollama: {modelStatus?.connected ? "reachable" : "not connected"}</span>
+            <span>Execution: explicit user-triggered run</span>
+            <span>Production release: disabled</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: number }) {
+  return <div className="mc-metric"><span>{label}</span><strong>{value.toLocaleString()}</strong></div>;
+}
+function Empty({ text }: { text: string }) {
+  return <div className="mc-empty">{text}</div>;
+}
+function TaskList({ tasks }: { tasks: AgentTask[] }) {
+  return <div className="mc-task-list">{tasks.map(task => <div key={task.taskId}>
+    <span className={"mc-pill " + statusClass(task.status)}>{task.status}</span>
+    <strong>{AGENTS.find(agent => agent.id === task.agentId)?.name ?? task.agentId}</strong>
+    <p>{task.objective}</p>
+    <small>{shortId(task.taskId)} · {task.taskType} · verification: {task.verificationStatus}</small>
+    {task.outputHash && <code>{task.outputHash}</code>}
+  </div>)}</div>;
+}
+function ModelAssignmentRow({ agent, assignment, models, onAssign }: {
+  agent: { id: AgentId; name: string };
+  assignment?: ModelAssignment;
+  models: LocalModel[];
+  onAssign: (agentId: AgentId, model: string) => void;
+}) {
+  const [model, setModel] = useState(assignment?.modelName ?? "");
+  useEffect(() => { setModel(assignment?.modelName ?? ""); }, [assignment?.modelName]);
+  const installed = models.filter(item => item.installed);
+  return <div className="mc-assignment-row">
+    <div><strong>{agent.name}</strong><small>{assignment?.modelAvailable ? "Assigned and available" : "No usable local assignment"}</small></div>
+    <select aria-label={"Model for " + agent.name} value={model} onChange={event => setModel(event.target.value)}>
+      <option value="">Select installed model</option>
+      {installed.map(item => <option key={item.modelName} value={item.modelName}>{item.modelName}</option>)}
+    </select>
+    <button type="button" className="btn" disabled={!model || model === assignment?.modelName} onClick={() => onAssign(agent.id, model)}>Assign</button>
+  </div>;
+}
+function DebateResult({ debate }: { debate: JsonObject }) {
+  const decision = isObject(debate.finalDecision) ? debate.finalDecision : isObject(debate.decision) ? debate.decision : {};
+  const reviews = asArray<JsonObject>(debate.specialistReviews);
+  const forced = asArray<string>(decision.forcedReasons);
+  return <section className="card mc-result-card">
+    <div className="cardhead"><div><h2>Latest Round Table decision</h2><p className="tiny muted">{String(debate.proposalTitle ?? "Proposal review")}</p></div><span className={"mc-pill " + statusClass(debate.status)}>{String(debate.status ?? "unknown").replace(/_/g, " ")}</span></div>
+    <div className="mc-review-rounds">{reviews.map(round => <div key={String(round.round)}><strong>Round {String(round.round)}</strong>{asArray<JsonObject>(round.reviews).map(review => <span key={String(review.agentId)}>{String(review.agentId)} · {String(review.validObjectionCount ?? 0)} supported objection(s)</span>)}</div>)}</div>
+    <p>{String(decision.justification ?? "No decision justification was returned.")}</p>
+    {forced.length > 0 && <ul className="mc-forced-list">{forced.map((item,index) => <li key={index}>{item}</li>)}</ul>}
+    <small>Debate {shortId(typeof debate.debateId === "string" ? debate.debateId : null)} · {String(debate.roundsUsed ?? 0)} round(s) · staging-only decision.</small>
+  </section>;
+}
