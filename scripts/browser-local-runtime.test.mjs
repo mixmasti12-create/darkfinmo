@@ -70,5 +70,5 @@ test("browser model hypotheses cannot cite fabricated or internal-memory IDs", a
 
 test("malformed browser model response fails closed", async () => {
   const client = fakeClient("not valid JSON");
-  await assert.rejects(() => proposeGoalsWithBrowserModel(client, makeContext()), /invalid JSON/);
+  await assert.rejects(() => proposeGoalsWithBrowserModel(client, makeContext()), /JSON object/);
 });
