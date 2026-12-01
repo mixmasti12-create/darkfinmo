@@ -960,8 +960,10 @@ export class BrowserAgentOSCore {
     const timestamp = nowIso();
     const artifact = {
       artifactId: makeId("art"), missionId: task.missionId, taskId, artifactType: "agent_runtime_result",
-      content: { ...output, summary, agentId, agentName: BROWSER_AGENT_PROFILES.find((item) => item.agentId === agentId)?.displayName ?? agentId },
-      contentHash: outputHash, outputHash, createdAt: timestamp,
+      content: output,
+      contentHash: outputHash, outputHash, summary,
+      agentId, agentName: BROWSER_AGENT_PROFILES.find((item) => item.agentId === agentId)?.displayName ?? agentId,
+      createdAt: timestamp,
     };
     const updatedTask = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
     const updatedRun = { ...run, status: "completed", finishedAt: timestamp, summary };
@@ -1031,8 +1033,20 @@ export class BrowserAgentOSCore {
     const reviewerAgentId = cleanText(input.reviewerAgentId ?? "risk-auditor", "reviewerAgentId", 40);
     if (reviewerAgentId !== "risk-auditor") throw new Error("Only Risk Auditor may verify another agent's completed artifact.");
     const targetTaskId = cleanText(input.targetTaskId, "targetTaskId", 120);
-    const targetTask = await this.getOne<Record<string, unknown>>("tasks", targetTaskId);
+    const reviewerTaskId = cleanText(input.reviewerTaskId, "reviewerTaskId", 120);
+    const reviewerRunId = cleanText(input.reviewerRunId, "reviewerRunId", 120);
+    const [targetTask, reviewerTask, reviewerRun] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", targetTaskId),
+      this.getOne<Record<string, unknown>>("tasks", reviewerTaskId),
+      this.getOne<Record<string, unknown>>("runs", reviewerRunId),
+    ]);
     if (!targetTask || targetTask.status !== "completed" || targetTask.agentId === "risk-auditor") throw new Error("Risk Auditor can verify only another agent's completed task.");
+    if (!reviewerTask || reviewerTask.agentId !== "risk-auditor" || reviewerTask.status !== "running" ||
+        reviewerTask.missionId !== targetTask.missionId) throw new Error("Risk Auditor must use its own active review task in the same mission.");
+    if (!reviewerRun || reviewerRun.taskId !== reviewerTaskId || reviewerRun.agentId !== "risk-auditor" ||
+        reviewerRun.status !== "running" || reviewerRun.missionId !== targetTask.missionId) {
+      throw new Error("Risk Auditor verification requires its own active run in the target mission.");
+    }
     const allArtifacts = await this.getAll<Record<string, unknown>>("artifacts");
     const artifact = allArtifacts.find((item) => item.taskId === targetTaskId && item.missionId === targetTask.missionId);
     const output = artifact && artifact.content && typeof artifact.content === "object" ? artifact.content as Record<string, unknown> : {};
@@ -1065,7 +1079,12 @@ export class BrowserAgentOSCore {
       independentRecalculationsPass = independentRecalculationsPass && formulaMatches;
       calcReviews.push({ calcId, hashMatches, formulaMatches });
     }
-    const artifactHashMatchesTask = Boolean(artifact && artifact.contentHash === targetTask.outputHash && await sha256Json(targetTask.output) === targetTask.outputHash);
+    const artifactHashMatchesTask = Boolean(
+      artifact &&
+      artifact.contentHash === targetTask.outputHash &&
+      artifact.contentHash === await sha256Json(artifact.content) &&
+      await sha256Json(targetTask.output) === targetTask.outputHash
+    );
     const outputRequirementsPass =
       (targetTask.taskType !== "finance_research" || evidenceIds.length > 0) &&
       (targetTask.taskType !== "finance_calculation" || calculationIds.length > 0);
@@ -1095,11 +1114,31 @@ export class BrowserAgentOSCore {
       issuedByAgentId: reviewerAgentId, reason: verification.reason, critical: true, status: "open", createdAt: timestamp,
     } : null;
     const trace = makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, critical, checks });
-    await this.write(["tasks", "verifications", "riskVetoes", "trace"], (tx) => {
+    const reviewerUpdatedTask = { ...reviewerTask, status: "completed", leaseUntil: null, completedAt: timestamp, updatedAt: timestamp };
+    const reviewerUpdatedRun = { ...reviewerRun, status: "completed", finishedAt: timestamp, summary: "Risk Auditor completed independent verification of task " + targetTaskId + "." };
+    const reviewerOutput = {
+      summary: verification.reason, targetTaskId, passed, critical, checks,
+      verificationId: verification.verificationId, vetoId: veto?.vetoId ?? null,
+      evidenceFactIds: evidenceIds, calculationIds,
+    };
+    const reviewerOutputHash = await sha256Json(reviewerOutput);
+    const reviewerArtifact = {
+      artifactId: makeId("art"), missionId: targetTask.missionId, taskId: reviewerTaskId,
+      artifactType: "risk_verification_result", content: reviewerOutput,
+      contentHash: reviewerOutputHash, outputHash: reviewerOutputHash,
+      summary: reviewerUpdatedRun.summary, agentId: "risk-auditor", agentName: "Risk Auditor", createdAt: timestamp,
+    };
+    reviewerUpdatedTask.output = reviewerOutput;
+    reviewerUpdatedTask.outputHash = reviewerOutputHash;
+    const verifyTrace = makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, reviewerTaskId, reviewerRunId, critical, checks });
+    await this.write(["tasks", "runs", "artifacts", "verifications", "riskVetoes", "trace"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("tasks").put(reviewerUpdatedTask);
+      tx.objectStore("runs").put(reviewerUpdatedRun);
+      tx.objectStore("artifacts").add(reviewerArtifact);
       tx.objectStore("verifications").add(verification);
       if (veto) tx.objectStore("riskVetoes").add(veto);
-      tx.objectStore("trace").add(trace);
+      tx.objectStore("trace").add(verifyTrace);
     });
     return { ...verification, veto };
   }
