@@ -48,7 +48,7 @@ export function calculateFinance(input) {
     result = { percentChange:round(((to-from)/Math.abs(from))*100) };
   } else if (operation === "compound_growth") {
     const principal=number("principal",0,1e15), rate=number("annualRatePercent",-99.9,1000), years=number("years",0,100);
-    const periods=number("compoundingPerYear",1,365);
+    const periods=input.compoundingPerYear === undefined ? 1 : number("compoundingPerYear",1,365);
     if (!Number.isInteger(periods)) throw new Error("Compounding frequency must be an integer.");
     const factor=1+rate/100/periods;
     if (factor<0) throw new Error("Growth factor cannot be negative.");
