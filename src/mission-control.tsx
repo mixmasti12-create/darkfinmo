@@ -674,11 +674,11 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card mc-worker-card">
                 <div className="cardhead">
-                  <div><h2>Local scheduled worker</h2><p className="tiny muted">Runs on this phone only, while the companion process remains open. It never deploys production or places trades.</p></div>
+                  <div><h2>Browser agent scheduler</h2><p className="tiny muted">Task execution remains disabled during the foundation phase. The browser runtime is preparing persistent missions and inter-agent communication first.</p></div>
                   <span className={"mc-pill " + statusClass(worker?.enabled ? "active" : "disabled")}>{worker?.enabled ? "Automatic execution enabled" : "Disabled by default"}</span>
                 </div>
                 <div className="mc-worker-facts">
-                  <div><span>Companion process</span><strong>{worker?.processRunning ? "Running" : "Not connected"}</strong></div>
+                  <div><span>Browser runtime</span><strong>{connected ? "Ready" : "Unavailable"}</strong></div>
                   <div><span>Last tick</span><strong>{formatDate(worker?.lastTickAt)}</strong></div>
                   <div><span>Last result</span><strong>{worker?.lastTickStatus ?? "Not run"}</strong></div>
                   <div><span>Execution scope</span><strong>Finance-only queued tasks</strong></div>
@@ -698,13 +698,10 @@ export function MissionControl() {
                       <option value={1}>1 task</option><option value={2}>2 tasks</option><option value={3}>3 tasks</option><option value={4}>4 tasks</option><option value={5}>5 tasks</option>
                     </select>
                   </label>
-                  <button className="btn" type="button" disabled={workerBusy || !connected} onClick={() => void saveWorkerLimits()}>Save limits</button>
-                  {worker?.enabled
-                    ? <button className="btn danger" type="button" disabled={workerBusy} onClick={() => void updateWorker(false)}>{workerBusy ? "Saving…" : "Disable automatic execution"}</button>
-                    : <button className="btn primary" type="button" disabled={workerBusy || !connected} onClick={() => void updateWorker(true)}>{workerBusy ? "Saving…" : "Enable automatic execution"}</button>}
-                  <button className="btn" type="button" disabled={workerBusy || !connected} onClick={() => void tickWorkerOnce()}>Run one tick now</button>
+                  <button className="btn" type="button" disabled>Execution controls unlock after model commissioning</button>
+                  <button className="btn" type="button" disabled>Agent execution not commissioned yet</button>
                 </div>
-                <p className="tiny muted">Safety: this worker is off until you enable it. Enabling it allows it to pick queued tasks and use only assigned local models and the agents’ existing trusted tools. It cannot run if this phone is off, Android stops the companion, or the local model server is unavailable.</p>
+                <p className="tiny muted">Safety: the scheduler is disabled by default. This phase only persists missions, task assignments and messages. Browser-local model inference and tool execution will be enabled only after their own test and safety phases.</p>
               </section>
               <div className="mc-metrics">
                 <Metric label="Missions" value={missionCounts.missions}/>
@@ -961,10 +958,10 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Local commissioning evidence</h2><p className="tiny muted">Read the saved evidence from the local SQLite companion. This panel does not start agent work.</p></div>
+                  <div><h2>Browser commissioning evidence</h2><p className="tiny muted">Read browser-local commissioning evidence. This panel does not start agent work.</p></div>
                   <span className={"mc-pill " + statusClass(latestCommissioningReport?.status)}>{latestCommissioningReport?.status.replace(/_/g, " ") ?? "No report saved"}</span>
                 </div>
-                <p className="tiny muted">Generate the redacted report on this phone after starting the local model server and companion, then save it to the local ledger:</p>
+                <p className="tiny muted">Model commissioning and workflow evidence are scheduled for later phases. No local model server or companion is required:</p>
                 <div className="mc-actions">
                   <code>DARKFINMO_AGENT_OS_TOKEN=… npm run agent-os:commissioning-report -- --save</code>
                   <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh reports"}</button>
@@ -991,7 +988,7 @@ export function MissionControl() {
                   </div>}
                   <p className="tiny muted">A workflow-observed report proves that the recorded local workflow ran. It does not prove financial accuracy, forecasting skill or profitability.</p>
                 </section>
-              ) : <section className="card"><Empty text="No commissioning report is saved yet. Run the local report command with --save, then refresh this panel."/></section>}
+              ) : <section className="card"><Empty text="Browser commissioning evidence has not been generated yet."/></section>}
               <section className="card">
                 <div className="cardhead"><div><h2>Report history</h2><p className="tiny muted">SHA-256 integrity hashes and immutable local report records</p></div><span className="badge">{commissioningReports.length} saved</span></div>
                 {commissioningReports.length <= 1 ? <Empty text="No earlier commissioning reports are recorded."/> : <div className="mc-ledger">
@@ -1002,6 +999,41 @@ export function MissionControl() {
                   </div>)}
                 </div>}
               </section>
+            </div>
+          )}
+          {tab === "communication" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Agent communication bus</h2><p className="tiny muted">Persistent, structured messages between the five independent agent identities. Messages are stored locally in this browser profile.</p></div>
+                  <span className="badge">{messages.length} messages</span>
+                </div>
+                <form className="mc-form" onSubmit={sendAgentMessage}>
+                  <label>Recipient
+                    <select value={messageRecipient} onChange={event => setMessageRecipient(event.target.value as AgentId)}>
+                      {AGENTS.filter(agent => agent.id !== "commander").map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Message
+                    <textarea value={messageText} onChange={event => setMessageText(event.target.value)} rows={3} maxLength={1200} placeholder="Send a mission instruction, evidence request or status message to a specialist." required/>
+                  </label>
+                  <button className="btn primary" type="submit" disabled={!connected || !messageText.trim()}>Send from Commander</button>
+                </form>
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Inbox and outbox</h2><p className="tiny muted">Sender, recipient, message type and mission references are retained for traceability.</p></div><span className="badge">{messages.filter(item => item.status === "pending").length} pending</span></div>
+                {messages.length === 0 ? <Empty text="No agent messages yet. Send a message from Commander to create the first persistent communication record."/> :
+                  <div className="mc-ledger">
+                    {messages.map(item => <div key={item.messageId}>
+                      <span className={"mc-pill " + statusClass(item.status)}>{item.status}</span>
+                      <strong>{AGENTS.find(agent => agent.id === item.senderAgentId)?.name ?? item.senderAgentId} → {AGENTS.find(agent => agent.id === item.recipientAgentId)?.name ?? item.recipientAgentId}</strong>
+                      <small>{item.messageType.replace(/_/g, " ")} · {shortId(item.missionId)} · {formatDate(item.createdAt)}</small>
+                      <p>{typeof item.payload?.text === "string" ? item.payload.text : JSON.stringify(item.payload)}</p>
+                      {item.status === "pending" && <button className="btn" type="button" onClick={() => void markAgentMessageRead(item.messageId)}>Mark as read</button>}
+                    </div>)}
+                  </div>}
+              </section>
+              <p className="tiny muted">Phase 1 establishes real persistent inter-agent messaging. Automatic agent-to-agent reasoning and replies will be commissioned when the Browser Model Centre and five-agent runtime are completed.</p>
             </div>
           )}
           {tab === "trace" && (
@@ -1032,9 +1064,9 @@ export function MissionControl() {
             </div>
           )}
           <div className="mc-bottom-status">
-            <span>SQLite mode: {snapshot?.storage?.journalMode?.toUpperCase() ?? "Not reported"}</span>
+            <span>Storage mode: {snapshot?.storage?.backend?.toUpperCase() ?? "Not reported"}</span>
             <span>Local model runtime: {modelStatus?.connected ? "reachable" : "not connected"}</span>
-            <span>Execution: explicit user-triggered run</span>
+            <span>Execution: disabled until model/runtime commissioning</span>
             <span>Production release: disabled</span>
           </div>
         </>
