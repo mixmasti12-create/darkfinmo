@@ -1,0 +1,460 @@
+import { getBrowserAgentOSClient } from "./client";
+import { runBrowserAgentTask, type RuntimeAgentId } from "./execution-runtime";
+import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "../browser-model-kernel-status";
+
+type JsonObject = Record<string, unknown>;
+type SpecialistId = Exclude<RuntimeAgentId, "commander">;
+type MissionTask = JsonObject & {
+  taskId: string;
+  agentId: RuntimeAgentId;
+  taskType: string;
+  objective: string;
+  status: string;
+  input?: JsonObject;
+  createdAt?: string;
+};
+type MissionRecord = JsonObject & {
+  missionId: string;
+  objective: string;
+  tasks: MissionTask[];
+};
+type IntelligenceSource = {
+  title?: unknown;
+  url?: unknown;
+  snippet?: unknown;
+  engine?: unknown;
+  publishedDate?: unknown;
+  retrievedAt?: unknown;
+};
+type IntelligenceReport = {
+  query?: unknown;
+  generatedAt?: unknown;
+  research?: {
+    retrievedAt?: unknown;
+    results?: IntelligenceSource[];
+  };
+};
+
+export type BrowserAgentAutoState =
+  | "starting"
+  | "running"
+  | "idle"
+  | "waiting_for_model"
+  | "waiting_for_assignment"
+  | "waiting_for_lock"
+  | "paused"
+  | "offline"
+  | "error";
+
+export interface BrowserAgentAutoStatus {
+  enabled: boolean;
+  state: BrowserAgentAutoState;
+  message: string;
+  lastTickAt: string | null;
+  lastTaskAgentId: SpecialistId | null;
+  lastTaskStatus: string | null;
+  queuedResearchMissions: number;
+}
+
+export interface BrowserAgentAutoRuntimeController {
+  getStatus(): BrowserAgentAutoStatus;
+  setEnabled(enabled: boolean): void;
+  tick(): Promise<void>;
+  stop(): void;
+  subscribe(listener: (status: BrowserAgentAutoStatus) => void): () => void;
+}
+
+type AgentOSApi = <T = unknown>(
+  path: string,
+  method?: "GET" | "POST",
+  body?: unknown,
+) => Promise<T>;
+
+const STORAGE_KEY = "darkfinmo.agent-os.auto-runtime.v1";
+const LOCK_NAME = "darkfinmo-agent-os-auto-runtime";
+const TICK_INTERVAL_MS = 60_000;
+const MAX_AUTO_SOURCES = 3;
+const OFFICIAL_FINANCE_HOSTS = [
+  "rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov",
+  "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org",
+  "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu", "iosco.org",
+] as const;
+const PROHIBITED_SOURCE_TEXT = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?|model weights?|train model weights?)\b/i;
+const SPECIALIST_IDS: readonly SpecialistId[] = [
+  "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence",
+];
+
+function isObject(value: unknown): value is JsonObject {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+
+function cleanText(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  const text = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  return text.length <= max && !PROHIBITED_SOURCE_TEXT.test(text) ? text : "";
+}
+
+function isOfficialFinanceUrl(raw: unknown): string | null {
+  if (typeof raw !== "string" || raw.length > 2048) return null;
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/\.$/, "");
+    const allowed = OFFICIAL_FINANCE_HOSTS.some((domain) => host === domain || host.endsWith("." + domain));
+    if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) return null;
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function enabledFromStorage(): boolean {
+  try {
+    const stored = window.localStorage.getItem(STORAGE_KEY);
+    return stored === null ? true : stored === "true";
+  } catch {
+    return true;
+  }
+}
+
+function sourceLeads(report: IntelligenceReport): Array<Record<string, unknown>> {
+  const results = Array.isArray(report.research?.results) ? report.research.results : [];
+  const leads: Array<Record<string, unknown>> = [];
+  for (const item of results) {
+    if (leads.length >= MAX_AUTO_SOURCES) break;
+    if (!isObject(item)) continue;
+    const url = isOfficialFinanceUrl(item.url);
+    const title = cleanText(item.title, 240);
+    const snippet = cleanText(item.snippet, 1500);
+    const retrievedAtRaw = typeof item.retrievedAt === "string" ? item.retrievedAt : report.research?.retrievedAt;
+    const retrievedAtMs = typeof retrievedAtRaw === "string" ? Date.parse(retrievedAtRaw) : Number.NaN;
+    if (!url || !title || !Number.isFinite(retrievedAtMs)) continue;
+    const retrievedAtUtc = new Date(retrievedAtMs).toISOString();
+    const publicationDate = cleanText(item.publishedDate, 80);
+    leads.push({
+      sourceName: cleanText(item.engine, 120) || new URL(url).hostname,
+      publicationDate: publicationDate || null,
+      eventDate: null,
+      claim: "Unverified search lead: " + title,
+      sourceLocation: url,
+      content: snippet || title,
+      retrievedAtUtc,
+      ttlSeconds: 3600,
+    });
+  }
+  return leads;
+}
+
+function readEnabled(): boolean {
+  return enabledFromStorage();
+}
+
+function publishStatus(status: BrowserAgentAutoStatus, listeners: Set<(value: BrowserAgentAutoStatus) => void>) {
+  const snapshot = { ...status };
+  for (const listener of listeners) {
+    try { listener(snapshot); } catch { /* Observers cannot interrupt task execution. */ }
+  }
+  if (typeof document !== "undefined") {
+    document.dispatchEvent(new CustomEvent("darkfinmo:agent-auto-status", { detail: snapshot }));
+  }
+}
+
+class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
+  private enabled = readEnabled();
+  private timer: number | null = null;
+  private running = false;
+  private stopped = false;
+  private listeners = new Set<(status: BrowserAgentAutoStatus) => void>();
+  private recentQueries = new Map<string, number>();
+  private unsubscribeModel: (() => void) | null = null;
+  private status: BrowserAgentAutoStatus = {
+    enabled: this.enabled,
+    state: this.enabled ? "starting" : "paused",
+    message: this.enabled ? "Automatic finance research is ready; waiting for the local model and queued work." : "Automatic agent execution is paused.",
+    lastTickAt: null,
+    lastTaskAgentId: null,
+    lastTaskStatus: null,
+    queuedResearchMissions: 0,
+  };
+
+  constructor() {
+    if (typeof document !== "undefined") {
+      document.addEventListener("darkfinmo:research-report-ready", this.onResearchReport as EventListener);
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+      window.addEventListener("online", this.onOnline);
+      window.addEventListener("offline", this.onOffline);
+    }
+    this.unsubscribeModel = subscribeBrowserModelKernelStatus((model) => {
+      if (model.loaded && this.enabled && !this.stopped) void this.tick();
+    });
+    if (this.enabled) {
+      this.timer = window.setInterval(() => { void this.tick(); }, TICK_INTERVAL_MS);
+      void this.tick();
+    }
+    this.emit();
+  }
+
+  getStatus(): BrowserAgentAutoStatus {
+    return { ...this.status, enabled: this.enabled };
+  }
+
+  subscribe(listener: (status: BrowserAgentAutoStatus) => void): () => void {
+    this.listeners.add(listener);
+    try { listener(this.getStatus()); } catch { /* Observer errors are isolated. */ }
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(): void {
+    this.status.enabled = this.enabled;
+    publishStatus(this.status, this.listeners);
+  }
+
+  private setState(state: BrowserAgentAutoState, message: string): void {
+    this.status = { ...this.status, enabled: this.enabled, state, message };
+    this.emit();
+  }
+
+  setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+    try { window.localStorage.setItem(STORAGE_KEY, String(enabled)); } catch { /* Session still works without local preference storage. */ }
+    this.status = {
+      ...this.status,
+      enabled,
+      state: enabled ? "starting" : "paused",
+      message: enabled ? "Automatic finance research enabled for this browser while DarkFinMo is open." : "Automatic agent execution paused. Existing missions and records are preserved.",
+    };
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = enabled ? window.setInterval(() => { void this.tick(); }, TICK_INTERVAL_MS) : null;
+    this.emit();
+    if (enabled) void this.tick();
+  }
+
+  private readonly onVisibilityChange = (): void => {
+    if (document.visibilityState === "visible" && this.enabled) void this.tick();
+  };
+
+  private readonly onOnline = (): void => {
+    if (this.enabled) void this.tick();
+  };
+
+  private readonly onOffline = (): void => {
+    this.setState("offline", "Network is offline. Agent runs are paused; saved work remains available.");
+  };
+
+  private readonly onResearchReport = (event: Event): void => {
+    const detail = (event as CustomEvent<{ report?: IntelligenceReport }>).detail;
+    if (!detail?.report) return;
+    void this.queueResearchReport(detail.report);
+  };
+
+  private api(): AgentOSApi {
+    const client = getBrowserAgentOSClient();
+    return <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown) =>
+      client.request<T>(path, method, isObject(body) ? body : {});
+  }
+
+  private async queueResearchReport(report: IntelligenceReport): Promise<void> {
+    const query = cleanText(report.query, 220);
+    if (!query) return;
+    const leads = sourceLeads(report);
+    if (leads.length === 0) {
+      this.setState("idle", "Search completed, but no eligible official finance-source URLs were found for automatic agent ingestion. The search report remains available in the website.");
+      return;
+    }
+    const key = query.toLowerCase() + "|" + leads.map((item) => item.sourceLocation).sort().join("|");
+    const lastQueued = this.recentQueries.get(key) ?? 0;
+    if (Date.now() - lastQueued < 5 * 60_000) return;
+    this.recentQueries.set(key, Date.now());
+    for (const [recentKey, timestamp] of this.recentQueries) {
+      if (Date.now() - timestamp > 10 * 60_000) this.recentQueries.delete(recentKey);
+    }
+
+    try {
+      const api = this.api();
+      const mission = await api<{ missionId: string }>("/missions", "POST", {
+        objective: "Research public finance sources for: " + query,
+        priority: 4,
+        scope: "finance_only",
+      });
+      await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+        agentId: "data-scout",
+        requestedByAgentId: "commander",
+        taskType: "finance_research",
+        priority: 4,
+        objective: "Capture and summarize the eligible official finance-source leads for: " + query,
+        input: { autoDispatch: true, sources: leads },
+      });
+      this.status = {
+        ...this.status,
+        queuedResearchMissions: this.status.queuedResearchMissions + 1,
+      };
+      this.setState(this.enabled ? "waiting_for_model" : "paused", "Queued a finance research mission with " + leads.length + " official-source lead(s). It will run when automatic mode is enabled and the assigned model is loaded.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not queue the research mission.";
+      this.setState("error", message.slice(0, 400));
+    }
+  }
+
+  private async enqueueRiskReviews(api: AgentOSApi, missions: MissionRecord[]): Promise<void> {
+    for (const mission of missions) {
+      for (const task of mission.tasks ?? []) {
+        if (task.agentId !== "data-scout" || task.status !== "completed" || task.input?.autoDispatch !== true) continue;
+        const alreadyQueued = mission.tasks.some((candidate) =>
+          candidate.agentId === "risk-auditor" &&
+          candidate.taskType === "risk_review" &&
+          candidate.input?.targetTaskId === task.taskId
+        );
+        if (alreadyQueued) continue;
+        await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+          agentId: "risk-auditor",
+          requestedByAgentId: "commander",
+          taskType: "risk_review",
+          priority: 5,
+          objective: "Independently verify Data Scout's completed research artifact and linked evidence.",
+          input: { autoDispatch: true, targetTaskId: task.taskId },
+        });
+      }
+    }
+  }
+
+  async tick(): Promise<void> {
+    if (this.stopped || !this.enabled || this.running) return;
+    if (typeof document === "undefined" || document.visibilityState !== "visible") return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      this.setState("offline", "Network is offline. Agent runs are paused; saved work remains available.");
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.locks?.request) {
+      this.setState("waiting_for_lock", "This browser does not support a cross-tab execution lock. Automatic execution is paused to prevent duplicate agent runs.");
+      return;
+    }
+
+    this.running = true;
+    try {
+      await navigator.locks.request(LOCK_NAME, { mode: "exclusive", ifAvailable: true }, async (lock) => {
+        if (!lock) {
+          this.setState("waiting_for_lock", "Another DarkFinMo tab currently owns the agent execution lease.");
+          return;
+        }
+        const modelStatus = getBrowserModelKernelStatus();
+        if (!modelStatus.loaded || !modelStatus.modelId) {
+          this.setState("waiting_for_model", "Automatic mode is ready. Load and assign a browser-local model in Model Centre to start queued agent work; no model is downloaded automatically.");
+          return;
+        }
+        const api = this.api();
+        await api("/health");
+        const response = await api<{ missions: MissionRecord[] }>("/missions?limit=120");
+        const missions = Array.isArray(response.missions) ? response.missions : [];
+        await this.enqueueRiskReviews(api, missions);
+
+        const refreshed = await api<{ missions: MissionRecord[] }>("/missions?limit=120");
+        const allTasks = (refreshed.missions ?? []).flatMap((mission) =>
+          (mission.tasks ?? []).map((task) => ({ mission, task }))
+        );
+        const queued = allTasks
+          .filter(({ task }) =>
+            task.status === "queued" &&
+            task.input?.autoDispatch === true &&
+            SPECIALIST_IDS.includes(task.agentId as SpecialistId)
+          )
+          .sort((a, b) =>
+            Number(b.task.priority ?? 0) - Number(a.task.priority ?? 0) ||
+            String(a.task.createdAt ?? "").localeCompare(String(b.task.createdAt ?? ""))
+          );
+
+        if (queued.length === 0) {
+          this.status = { ...this.status, lastTickAt: new Date().toISOString() };
+          this.setState("idle", "No eligible automatic finance tasks are queued. Waiting for a new search or approved mission.");
+          return;
+        }
+
+        const { getBrowserModelKernel } = await import("../browser-model-kernel");
+        const kernel = getBrowserModelKernel();
+        const assignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
+        const selected = queued.find(({ task }) =>
+          assignments.assignments.some((item) => item.agentId === task.agentId && item.modelName === modelStatus.modelId)
+        );
+        if (!selected) {
+          this.setState("waiting_for_assignment", "Queued tasks are waiting for their specialist model assignment to match the loaded local model.");
+          return;
+        }
+
+        const agentId = selected.task.agentId as SpecialistId;
+        this.setState("running", "Running one bounded task · " + agentId + " · one specialist per interval.");
+        const result = await runBrowserAgentTask(api, kernel, agentId, (stage) => {
+          this.status = { ...this.status, lastTickAt: new Date().toISOString() };
+          this.setState("running", agentId + " · " + stage);
+        }, selected.mission.missionId);
+        this.status = {
+          ...this.status,
+          lastTickAt: new Date().toISOString(),
+          lastTaskAgentId: agentId,
+          lastTaskStatus: result.status,
+        };
+        this.setState(result.status === "failed" ? "error" : "idle",
+          result.summary ?? result.error ?? (agentId + " task status: " + result.status + "."));
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Automatic agent tick failed.";
+      this.setState("error", message.slice(0, 400));
+    } finally {
+      this.running = false;
+    }
+  }
+
+  stop(): void {
+    this.stopped = true;
+    if (this.timer !== null) window.clearInterval(this.timer);
+    this.timer = null;
+    this.unsubscribeModel?.();
+    this.unsubscribeModel = null;
+    if (typeof document !== "undefined") {
+      document.removeEventListener("darkfinmo:research-report-ready", this.onResearchReport as EventListener);
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+      window.removeEventListener("online", this.onOnline);
+      window.removeEventListener("offline", this.onOffline);
+    }
+    this.listeners.clear();
+  }
+}
+
+let runtime: BrowserAgentAutoRuntimeController | null = null;
+
+export function startBrowserAgentAutoRuntime(): BrowserAgentAutoRuntimeController {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    throw new Error("Browser Agent OS automatic runtime requires a browser page.");
+  }
+  if (!runtime) runtime = new BrowserAgentAutoRuntime();
+  return runtime;
+}
+
+export function getBrowserAgentAutoRuntimeStatus(): BrowserAgentAutoStatus {
+  return runtime?.getStatus() ?? {
+    enabled: readEnabled(),
+    state: readEnabled() ? "starting" : "paused",
+    message: readEnabled() ? "Automatic runtime will start when DarkFinMo opens." : "Automatic agent execution is paused.",
+    lastTickAt: null,
+    lastTaskAgentId: null,
+    lastTaskStatus: null,
+    queuedResearchMissions: 0,
+  };
+}
+
+export function subscribeBrowserAgentAutoRuntime(listener: (status: BrowserAgentAutoStatus) => void): () => void {
+  if (!runtime) {
+    try { startBrowserAgentAutoRuntime(); } catch { /* SSR and unsupported contexts remain inert. */ }
+  }
+  return runtime?.subscribe(listener) ?? (() => undefined);
+}
+
+export function setBrowserAgentAutoRuntimeEnabled(enabled: boolean): void {
+  if (!runtime) {
+    try { startBrowserAgentAutoRuntime(); } catch { return; }
+  }
+  runtime?.setEnabled(enabled);
+}
+
+export function stopBrowserAgentAutoRuntime(): void {
+  runtime?.stop();
+  runtime = null;
+}

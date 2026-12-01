@@ -92,7 +92,9 @@ try {
     "Mission Control must be the active navigation page.",
   );
 
-  await page.getByText("Disabled by default", { exact: true }).waitFor({ state: "visible" });
+  await page.getByText("Automatic mode enabled", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Pause auto-run", exact: true }).waitFor({ state: "visible" });
+  await page.getByText("Automatic mode is ready. Load and assign a browser-local model", { exact: false }).waitFor({ state: "visible" });
 
   const tabs = ["Mission Control", "Agents", "Agent Workspaces", "Agent Communication", "Model Centre", "Round Table", "Learning & Doctrine", "Execution Ledger", "Commissioning Evidence"];
   for (const tab of tabs) {

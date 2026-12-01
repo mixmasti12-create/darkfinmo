@@ -1,0 +1,67 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+test("global page startup activates a bounded Agent OS runtime without loading a model", async () => {
+  const [main, runtime, kernel] = await Promise.all([
+    read("src/main.tsx"),
+    read("src/browser-agent-os/auto-runtime.ts"),
+    read("src/browser-model-kernel.ts"),
+  ]);
+  assert.match(main, /import\(["']\.\/browser-agent-os\/auto-runtime["']\)/);
+  assert.match(runtime, /startBrowserAgentAutoRuntime/);
+  assert.match(runtime, /TICK_INTERVAL_MS = 60_000/);
+  assert.match(runtime, /document\.visibilityState !== "visible"/);
+  assert.match(runtime, /navigator\.locks\?\.request/);
+  assert.match(runtime, /ifAvailable: true/);
+  assert.match(runtime, /runBrowserAgentTask\(/);
+  assert.match(runtime, /await import\(["']\.\.\/browser-model-kernel["']\)/);
+  assert.doesNotMatch(runtime, /\.load\(modelStatus|kernel\.load\(/, "Automatic runtime must not download or initialise a model.");
+  assert.match(runtime, /stop\(\): void/);
+  assert.match(kernel, /async load\(/);
+});
+
+test("only tasks explicitly marked for automatic dispatch are eligible for the page runtime", async () => {
+  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  assert.match(runtime, /input\?\.autoDispatch === true/);
+  assert.match(runtime, /task\.status === "queued"/);
+  assert.match(runtime, /SPECIALIST_IDS\.includes/);
+  assert.match(runtime, /one specialist per interval/);
+  assert.match(runtime, /MAX_AUTO_SOURCES = 3/);
+  assert.match(runtime, /sourceLeads\(report\)/);
+  assert.match(runtime, /OFFICIAL_FINANCE_HOSTS/);
+  assert.match(runtime, /isOfficialFinanceUrl/);
+  assert.match(runtime, /Unverified search lead:/);
+  assert.match(runtime, /Date.parse\(retrievedAtRaw\)/);
+  assert.doesNotMatch(runtime, /const retrievedAtUtc = new Date\(\)\.toISOString\(\)/, "Do not replace source retrieval provenance with browser time.");
+  assert.match(runtime, /network is offline/i);
+  assert.match(runtime, /this\.stopped = true/);
+});
+
+test("financial search results are handed to the autonomous team only after a validated report is returned", async () => {
+  const [panel, runtime] = await Promise.all([
+    read("src/market-history-panel.tsx"),
+    read("src/browser-agent-os/auto-runtime.ts"),
+  ]);
+  const reportSet = panel.indexOf("setReport(payload)");
+  const dispatch = panel.indexOf("darkfinmo:research-report-ready");
+  assert.ok(reportSet >= 0 && dispatch > reportSet, "Only the validated successful report should trigger the event.");
+  assert.match(runtime, /darkfinmo:research-report-ready/);
+  assert.match(runtime, /\/missions/);
+  assert.match(runtime, /data-scout/);
+  assert.match(runtime, /risk-auditor/);
+  assert.match(runtime, /targetTaskId: task\.taskId/);
+});
+
+test("Mission Control exposes a pause/resume control and reports the actual page runtime state", async () => {
+  const mission = await read("src/mission-control.tsx");
+  assert.match(mission, /subscribeBrowserAgentAutoRuntime/);
+  assert.match(mission, /getBrowserAgentAutoRuntimeStatus/);
+  assert.match(mission, /setBrowserAgentAutoRuntimeEnabled/);
+  assert.match(mission, /Pause auto-run/);
+  assert.match(mission, /Enable auto-run/);
+  assert.match(mission, /autoRuntimeStatus\.message/);
+  assert.match(mission, /at most one queued specialist task at a time/);
+});
