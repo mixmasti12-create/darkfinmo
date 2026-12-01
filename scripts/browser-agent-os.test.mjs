@@ -109,7 +109,7 @@ test("Browser-native Round Table and manual dispatch are commissioned while auto
   const mission = await read("src/mission-control.tsx");
   assert.match(core, /Automatic Agent OS execution is not available/);
   assert.match(core, /status: "browser_local_ready"/);
-  assert.match(core, /executionMode: "manual-user-triggered"/);
+  assert.match(core, /: "manual-user-triggered"/);
   assert.match(core, /page_runtime_required/);
   assert.doesNotMatch(core, /Browser Model Centre is scheduled for Phase 2/);
   assert.match(mission, /Run next task/);
@@ -203,9 +203,10 @@ test("Workspace persistence remains strict while the page runtime uses explicit 
   ]);
   assert.match(core, /durability: "strict"/);
   assert.match(core, /catch \{\s*tx = this\.db\(\)\.transaction\(stores, "readwrite"\);/);
-  assert.match(core, /executionEnabled: true/);
+  assert.match(core, /executionEnabled: agent\.agentId !== "evolution-agent"/);
+  assert.match(core, /executionMode: agent\.agentId === "evolution-agent" \? "governed-review-only" : "manual-user-triggered"/);
   assert.match(core, /automaticExecutionEnabled: false/);
-  assert.match(core, /executionMode: "manual-user-triggered"/);
+  assert.match(core, /: "manual-user-triggered"/);
   assert.match(core, /page_runtime_required/);
   assert.match(core, /manual_user_triggered/);
   assert.match(mission, /Run next task/);
