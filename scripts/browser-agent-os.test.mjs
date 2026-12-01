@@ -68,7 +68,9 @@ test("Mission Control is independent from Entity Core and no longer asks for a c
   ]);
   assert.match(mission, /getBrowserAgentOSClient/);
   assert.doesNotMatch(mission, /safeLoopbackOrigin|http:\/\/127\.0\.0\.1:4317|originInput|token\.trim\(\)/);
-  assert.doesNotMatch(mission, /autonomous-entity-core|autonomous-entity-store|browser-local-runtime/);
+  assert.doesNotMatch(mission, /autonomous-entity-core|autonomous-entity-store|proposeGoalsWithBrowserModel|proposeHypothesesWithBrowserModel/);
+  assert.match(mission, /inspectBrowserRuntime/);
+  assert.match(mission, /getBrowserModelKernel/);
   assert.match(entityStore, /darkfinmo-entity-memory/);
   assert.match(mission, /darkfinmo-agent-os-browser/);
   assert.notEqual("darkfinmo-entity-memory", "darkfinmo-agent-os-browser");
