@@ -181,7 +181,7 @@ test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded com
   assert.match(core, /executable: true/);
   assert.match(core, /status: "enabled"/);
   assert.match(core, /executionPhase: 4/);
-  assert.match(core, /runtimeStatus: "commissioned_browser_local"/);
+  assert.match(core, /runtimeStatus: "manual_user_triggered"/);
   assert.ok(core.includes('if (method === "GET" && route === "/runtime/tools") return { tools: await this.listTools() };'));
   assert.match(mission, /Save workspace entry/);
   assert.match(mission, /Registered skills/);
@@ -202,7 +202,7 @@ test("Workspace persistence remains strict where supported while automatic sched
   assert.match(core, /automaticExecutionEnabled: false/);
   assert.match(core, /executionMode: "manual-user-triggered"/);
   assert.match(core, /page_runtime_required/);
-  assert.match(core, /runtimeStatus: "commissioned_browser_local"/);
+  assert.match(core, /runtimeStatus: "manual_user_triggered"/);
   assert.match(mission, /Run next task/);
   assert.match(mission, /Round Table reasoning unlocks in Phase 5/);
   assert.match(mission, /Automatic task execution, tool invocation and background scheduling remain disabled/);
