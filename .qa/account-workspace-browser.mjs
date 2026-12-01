@@ -273,7 +273,7 @@ async function handleDataApi(route) {
       await jsonReply(route, 409, { message: "Duplicate watchlist symbol", code: "23505" });
       return;
     }
-    const record = { id: randomUUID(), symbol, added_at: new Date().toISOString() };
+    const record = { id: randomUUID(), user_id: currentUser.id, symbol, added_at: new Date().toISOString() };
     watchlists.set(currentUser.id, [...rows, record]);
     await jsonReply(route, 201, [record], {
       "content-range": "0-0/1",
