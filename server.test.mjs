@@ -178,6 +178,26 @@ test('mobile navigation helper is injected on the main page', async () => {
   assert.ok(html.includes('<script type="module" src="/mobile-nav.mjs"></script>'));
   assert.match(r.headers.get('content-security-policy') || '', /script-src 'self'/);
 });
+test('main-page inline script uses a fresh CSP nonce instead of unsafe-inline', async () => {
+  async function readNonce() {
+    const response = await fetch(baseUrl + '/');
+    const html = await response.text();
+    const policy = response.headers.get('content-security-policy') || '';
+    const inlineTags = [...html.matchAll(/<script\b(?![^>]*\bsrc\s*=)[^>]*>/gi)].map((match) => match[0]);
+    assert.equal(response.status, 200);
+    assert.equal(inlineTags.length, 1, 'the current page should have one parser-inserted inline script');
+    const nonce = inlineTags[0].match(/\bnonce="([^"]+)"/i)?.[1];
+    assert.ok(nonce, 'the inline script must have a nonce');
+    assert.ok(policy.includes("'nonce-" + nonce + "'"), 'the response CSP must authorize that inline script nonce');
+    assert.doesNotMatch(policy, /script-src[^;]*unsafe-inline/, 'script-src must not allow arbitrary inline scripts');
+    assert.match(policy, /wasm-unsafe-eval/, 'WebAssembly inference support must remain enabled');
+    return nonce;
+  }
+
+  const firstNonce = await readNonce();
+  const secondNonce = await readNonce();
+  assert.notEqual(firstNonce, secondNonce, 'each HTML response must receive an independent nonce');
+});
 test('local CSV import modules are served from the same origin', async () => {
   for (const asset of ['/csv-import.mjs', '/csv-series.mjs', '/csv-chart.mjs', '/market-record.mjs', '/mobile-nav.mjs']) {
     const r = await fetch(baseUrl + asset); const b = await r.text();
@@ -653,7 +673,12 @@ test('CSP allows only configured HTTPS Neon origins and defaults to same-origin'
   assert.match(lockedDown, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434/);
   assert.match(lockedDown, /wss:\/\/ws\.kraken\.com/, "the documented user-started public research WebSocket must be allowed by CSP");
   assert.doesNotMatch(lockedDown, /neonauth|apirest|attacker/);
-  assert.match(lockedDown, /script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https:\/\/esm\.run/);
+  assert.ok(lockedDown.includes("script-src 'self' 'wasm-unsafe-eval' https://esm.run"));
+  assert.doesNotMatch(lockedDown, /script-src[^;]*unsafe-inline/);
+  const noncePolicy = buildContentSecurityPolicy({}, "test-nonce-1234");
+  assert.match(noncePolicy, /script-src 'self' 'nonce-test-nonce-1234' 'wasm-unsafe-eval'/);
+  const invalidNoncePolicy = buildContentSecurityPolicy({}, "bad nonce;");
+  assert.doesNotMatch(invalidNoncePolicy, /nonce-bad/);
   assert.match(lockedDown, /worker-src 'self' blob:/);
   assert.match(lockedDown, /https:\/\/huggingface\.co/);
 
