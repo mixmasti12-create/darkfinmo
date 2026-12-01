@@ -55,6 +55,39 @@ Keep the local worker disabled during commissioning.
 9. Run the post-mortem review. Inspect any doctrine candidate and its Risk Auditor result. Approve only a narrow rule whose references remain fresh and whose scope is appropriate.
 10. Confirm the approved rule appears in the selected specialist's private memory. Do not enable the automatic worker until this manual path is understood and accepted.
 
+## Create a redacted commissioning report
+
+After running the manual mission and review steps, generate a local evidence file from the same computer:
+
+```bash
+DARKFINMO_AGENT_OS_TOKEN="<token printed by the companion>" npm run agent-os:commissioning-report
+```
+
+The command actively re-inspects the local Ollama inventory, then reads Mission Control's local SQLite records through the loopback companion. It does not queue tasks, run an agent, start a debate, execute a learning review, change worker settings or deploy anything.
+
+Options:
+
+- `--mission-id <id>` selects a specific mission; without it, the most recent mission is selected.
+- `--output <path>` changes the JSON output location.
+- `--save` also stores the redacted report in the local SQLite commissioning ledger. Without `--save`, only the local JSON file is written.
+- `--url <origin>` changes the companion origin, but it accepts only plain-HTTP loopback URLs (`127.0.0.1`, `localhost` or `[::1]`).
+
+Example:
+
+```bash
+DARKFINMO_AGENT_OS_TOKEN="<local-token>" npm run agent-os:commissioning-report -- --mission-id <mission-id> --save
+```
+
+The report is written under `.darkfinmo/` by default. Its classification is one of:
+
+- `needs_setup`: Ollama is unavailable, no installed model is visible, or one or more of the five agents lacks an installed-model assignment.
+- `ready_for_manual_run`: local model setup is ready, but one or more mission, risk, evidence, Round Table or learning checks is incomplete.
+- `workflow_observed`: the report found successful local inference for all five roles, completed specialist tasks, passed Quant risk verification, fresh source evidence, a deterministic calculation, a completed two-round Round Table, an accepted learning/doctrine outcome and a disabled automatic worker.
+
+The output intentionally excludes model prompts/responses, source claim text, full source URLs, raw calculation inputs/results, bearer tokens and private database paths. It keeps source host names, evidence IDs/hashes, calculation IDs/hashes, model usage metadata, task/run IDs and review/debate identifiers. A passing status records that the workflow was observed, not that financial claims or forecasts are accurate.
+
+`--save` uses the authenticated local endpoints `GET /commissioning/reports` and `POST /commissioning/reports`; the saved row receives a SHA-256 report hash. These endpoints remain loopback-only and bearer-token protected.
+
 ## Device/browser constraint
 
 `127.0.0.1` always means the device running the browser. If the companion and Ollama run on a desktop computer, open the DarkFinMo website in that desktop's browser. Opening the hosted website on a phone does not make the phone's `127.0.0.1` point to the desktop. This is intentional: the companion accepts loopback connections only and does not expose a remote-control port.
