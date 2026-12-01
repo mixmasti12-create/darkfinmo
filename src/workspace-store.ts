@@ -1,4 +1,5 @@
 import { authConfigured, neonClient } from "./auth-client";
+import { assertAuthenticatedUserId } from "./account-session-guard.mjs";
 
 export type WorkspaceRecordType = "dataset" | "experiment";
 
@@ -84,17 +85,23 @@ const ACCOUNT_EXPORT_MAX_BYTES = 20 * 1024 * 1024;
  * boundary. Auth credentials, Auth sessions, secrets and browser-local files
  * are deliberately excluded. This is not a Neon database backup or restore.
  */
-export async function exportPrivateAccountData(): Promise<PrivateAccountDataExport> {
+export async function exportPrivateAccountData(expectedUserId: string): Promise<PrivateAccountDataExport> {
   const client = await authenticatedClient();
+  await assertAuthenticatedUserId(client, expectedUserId);
   const data: PrivateAccountDataExport["data"] = {};
   const recordCounts: Record<string, number> = {};
 
   for (const definition of PRIVATE_ACCOUNT_EXPORT_TABLES) {
+    // Pin the entire export to the identity shown in the account panel. Neon RLS
+    // remains authoritative; this guard prevents a cross-tab account switch from
+    // combining rows read under two different authenticated sessions.
+    await assertAuthenticatedUserId(client, expectedUserId);
     const response = await client.from(definition.table)
       .select("*", { count: "exact" })
       .order(definition.sortColumn, { ascending: true })
       .order(definition.tieBreakColumn, { ascending: true })
       .limit(ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE + 1);
+    await assertAuthenticatedUserId(client, expectedUserId);
 
     if (response.error) {
       throw new Error(
@@ -146,6 +153,7 @@ export async function exportPrivateAccountData(): Promise<PrivateAccountDataExpo
     );
   }
 
+  await assertAuthenticatedUserId(client, expectedUserId);
   return exported;
 }
 
