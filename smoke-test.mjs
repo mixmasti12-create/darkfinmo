@@ -187,7 +187,9 @@ assert.ok(match[1].includes('state.watchlist=state.watchlist.filter(item=>String
 assert.ok(match[1].includes('["#watchlist","#portfolioList"]'), "Remove action works from the dashboard and Portfolio Studio");
 const serverSource = await readFile(new URL("./server.mjs", import.meta.url), "utf8");
 const cspSource = await readFile(new URL("./content-security-policy.mjs", import.meta.url), "utf8");
-assert.ok(serverSource.includes("buildContentSecurityPolicy()"), "The served HTML uses the validated dynamic CSP builder");
+assert.ok(serverSource.includes("buildContentSecurityPolicy(process.env, scriptNonce)"), "The served HTML CSP is bound to the per-response script nonce");
+assert.ok(serverSource.includes("randomBytes(18).toString('base64')") && serverSource.includes("nonceHtml"), "The served HTML receives a cryptographically random script nonce");
+assert.ok(!cspSource.includes("script-src 'self' 'unsafe-inline'"), "The page script policy never enables arbitrary inline scripts");
 assert.ok(cspSource.includes("VITE_NEON_AUTH_URL") && cspSource.includes("VITE_NEON_DATA_API_URL"), "CSP permits only the configured Neon endpoints");
 assert.ok(cspSource.includes("parsed.protocol !== \"https:\""), "CSP rejects insecure HTTP provider endpoints");
 
