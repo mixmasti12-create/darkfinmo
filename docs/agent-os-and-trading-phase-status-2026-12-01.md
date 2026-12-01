@@ -5,7 +5,7 @@ This report distinguishes implementation in source, browser-runtime behaviour, p
 ## Verified production release
 
 - GitHub repository: `mixmasti12-create/darkfinmo`, branch `main`.
-- Latest verified GitHub main commit: `683338504dc6c4e5f512e1ce58a5e9ea8604af50`, the squash merge for PR #108 (per-response Content Security Policy script nonces).
+- Latest verified GitHub main commit at the Phase 0 audit: `331d8f87fb259834c07d353fa6515729de48741a`, following the PR #108 CSP and session-hardening releases. The Render production service remains on its separately synced GitLab mirror commit documented below.
 - Merged implementation sequence: PR #97 Agent OS / Entity Core foundation; PR #99 paper-trading removal; PR #102 legacy paper-ledger read-only permissions; PR #103 lazy shared WebLLM loading; PR #106 account-session consistency for private profile reads and exports; PR #107 shared Agent OS / Entity Core local-model catalogue; PR #108 CSP script-nonce hardening.
 - Paper-trading removal source commit: `105d775cc14a603c65f529676bd60b2b9d69b3f0`.
 - Production website: https://darkfinmo-production.onrender.com
@@ -84,4 +84,16 @@ The last verified production health snapshot reported these boundaries; the pape
 4. Configure and validate financial forecasts against time-ordered baselines and promotion thresholds before describing them as validated.
 5. Continue the independent security review and complete a populated-data recovery test. PR #106 added session-bound profile/export reads with owner-ID checks, and PR #108 replaced arbitrary inline-script permission with per-response CSP nonces. These are targeted hardening changes, not a complete security audit. The snapshot-to-child-branch schema/permissions restore drill has passed, but restoring populated user records remains outstanding.
 
-No background worker, automatic execution schedule, secret change, paper order, live trade or destructive database migration was enabled by this release.
+The current Render production build remains without a server-side worker, cron job or hosted automatic execution schedule. The isolated GitHub build branch `feat/browser-self-operating-runtime` now adds a bounded browser-session loop: one tagged research task per minute while the site is open and visible, a preloaded/assigned local model is available, and the current tab owns the cross-tab execution lock. This is not yet merged or deployed. No server worker, cron job, secret change, paper order, live trade or destructive database migration was enabled.
+
+
+## Autonomous session-runtime build — feature branch, not production
+
+- Build branch: `feat/browser-self-operating-runtime`, based on the verified `main` commit `331d8f87fb259834c07d353fa6515729de48741a`.
+- Added `src/browser-agent-os/auto-runtime.ts` as a page-visible coordinator. The main website entry starts it globally, not only when Mission Control is opened.
+- A successful Stock & Financial Intelligence search emits a validated-report event. The coordinator filters the results to the existing official finance-source allowlist, stores up to three unverified source leads in a Data Scout mission, and tags only that task for automatic dispatch.
+- When the browser-local model is already loaded and assigned, the coordinator executes at most one tagged specialist task per 60-second interval. After Data Scout completes, it creates a single linked Risk Auditor verification task. Existing source freshness, evidence validation, deterministic calculations, task leases, and critical risk-veto checks remain in force.
+- Automatic processing pauses when the tab is hidden, the network is offline, the execution lock is held by another tab, or the required model/assignment is unavailable. Closing the page ends the browser loop. Mission Control exposes a pause/resume control.
+- The coordinator does not download or load model weights automatically, does not execute pre-existing manual tasks, does not create a market-price feed, and does not produce a validated buy/sell forecast from search snippets. Non-official search results remain in the normal research report but are not ingested as official-agent evidence.
+- Current implementation limit: the page loop depends on the browser-local model already being loaded and assigned. Automatic model restoration, user-supplied external-model adapter commissioning, a hosted worker, watchlist polling, automatic learning reviews, the sixth Evolution Agent, and a persistent cross-device memory backend remain later phases.
+- Verification state at this document update: implementation committed to the feature branch; GitHub CI and production deployment are pending. The production Render service and Neon database were not changed.
