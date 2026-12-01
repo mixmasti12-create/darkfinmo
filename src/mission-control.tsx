@@ -761,7 +761,7 @@ function DebateResult({ debate }: { debate: JsonObject }) {
   const reviews = asArray<JsonObject>(debate.specialistReviews);
   const forced = asArray<string>(decision.forcedReasons);
   return <section className="card mc-result-card">
-    <div className="cardhead"><div><h2>Latest Round Table decision</h2><p className="tiny muted">{String(debate.proposalTitle ?? "Proposal review")}</p></div><span className={"mc-pill " + statusClass(debate.status)}>{String(debate.status ?? "unknown").replace(/_/g, " ")}</span></div>
+    <div className="cardhead"><div><h2>Latest Round Table decision</h2><p className="tiny muted">{String(debate.proposalTitle ?? "Proposal review")}</p></div><span className={"mc-pill " + statusClass(typeof debate.status === "string" ? debate.status : null)}>{String(debate.status ?? "unknown").replace(/_/g, " ")}</span></div>
     <div className="mc-review-rounds">{reviews.map(round => <div key={String(round.round)}><strong>Round {String(round.round)}</strong>{asArray<JsonObject>(round.reviews).map(review => <span key={String(review.agentId)}>{String(review.agentId)} · {String(review.validObjectionCount ?? 0)} supported objection(s)</span>)}</div>)}</div>
     <p>{String(decision.justification ?? "No decision justification was returned.")}</p>
     {forced.length > 0 && <ul className="mc-forced-list">{forced.map((item,index) => <li key={index}>{item}</li>)}</ul>}
