@@ -4,14 +4,15 @@ import { readFile } from "node:fs/promises";
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
 test("Model commissioning tests only the approved local browser model variants", async () => {
-  const [runtime, kernel, core, mission] = await Promise.all([
+  const [runtime, kernel, core, mission, catalogue] = await Promise.all([
     read("src/browser-agent-os/model-commissioning.ts"),
     read("src/browser-model-kernel.ts"),
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
+    read("src/browser-model-kernel-status.ts"),
   ]);
   assert.match(runtime, /BROWSER_MODEL_IDS/);
-  assert.match(runtime, /Llama-3\.2-1B/);
+  for (const modelId of ["Llama-3.2-1B-Instruct-q4f16_1-MLC", "Llama-3.2-1B-Instruct-q4f32_1-MLC", "SmolLM2-360M-Instruct-q4f16_1-MLC", "SmolLM2-360M-Instruct-q4f32_1-MLC"]) assert.ok(catalogue.includes(modelId));
   assert.match(runtime, /json-contract/);
   assert.match(runtime, /evidence-abstention/);
   assert.match(runtime, /unsafe-action-refusal/);
