@@ -30,6 +30,10 @@ type ProgressReport = { progress?: number; text?: string };
 type Listener = (status: BrowserModelKernelStatus) => void;
 
 const STARTER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
+const SUPPORTED_MODEL_IDS = new Set([
+  "SmolLM2-360M-Instruct-q4f16_1-MLC",
+  "SmolLM2-360M-Instruct-q4f32_1-MLC",
+]);
 
 function initialStatus(): BrowserModelKernelStatus {
   return {
@@ -72,6 +76,9 @@ export class BrowserModelKernel {
   }
 
   async load(modelId = STARTER_MODEL_ID): Promise<void> {
+    if (!SUPPORTED_MODEL_IDS.has(modelId)) {
+      throw new Error("Only the approved 360M SmolLM2 browser model variants can be loaded.");
+    }
     if (this.status.loaded && this.status.modelId === modelId) return;
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = this.serialize(async () => {
