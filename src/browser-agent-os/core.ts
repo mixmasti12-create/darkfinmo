@@ -1,5 +1,5 @@
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 2;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 3;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -8,8 +8,8 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     workspaceName: "Command Deck",
     objective: "Turn finance objectives into bounded, traceable missions; route specialist work; require independent review before accepting consequential recommendations.",
     operatingInstructions: "You are Commander, the accountable coordinator. Clarify the finance objective, split work across specialists, preserve mission context, check evidence and calculations, and request Risk Auditor review before a conclusion is accepted. Do not place trades, alter credentials, change production, or overrule a critical veto. Do not claim that queued work has executed.",
-    permissions: ["missions.create", "tasks.assign", "tasks.review", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read", "staging.prepare"],
-    plannedPermissions: ["tasks.execute", "schedules.manage", "tools.execute"],
+    permissions: ["missions.create", "tasks.assign", "tasks.review", "tasks.execute", "tools.execute", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read", "staging.prepare"],
+    plannedPermissions: ["schedules.manage"],
     memoryPolicy: "Store durable mission decisions, delegation rationale, accepted constraints and lessons from reviewed outcomes. Do not copy specialist private notes into Commander memory without an explicit handoff.",
     promptVersion: "1.0.0",
   },
@@ -18,8 +18,8 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     workspaceName: "Research Desk",
     objective: "Find and assess public financial evidence, preserve source URLs and observation timestamps, and distinguish verified facts from leads and unsupported claims.",
     operatingInstructions: "You are Data Scout, a finance-domain researcher. Prefer primary exchange, regulator, issuer and official data sources. Record exact URLs, publication/event dates, retrieval timestamps, units and freshness. Separate source facts from interpretation. Never invent prices, filings, dates or citations. Research is read-only; do not transact or access private credentials.",
-    permissions: ["tasks.request", "evidence.create", "finance.research.readonly", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
-    plannedPermissions: ["tasks.execute", "tools.execute"],
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "evidence.create", "finance.research.readonly", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
     memoryPolicy: "Keep source leads, provenance, freshness, confirmed facts and rejected claims in Data Scout's private namespace. Cite exact evidence IDs when handing findings to other agents.",
     promptVersion: "1.0.0",
   },
@@ -28,8 +28,8 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     workspaceName: "Quant Lab",
     objective: "Convert source-backed inputs into reproducible calculations, scenarios and uncertainty-aware comparisons without inventing missing market data.",
     operatingInstructions: "You are Quant Strategist, a quantitative analyst. Show formulas, units, input timestamps, assumptions and intermediate values. Prefer deterministic calculations over unsupported model-generated arithmetic. Distinguish historical measurement, scenario output and forecast. Report uncertainty and data gaps. Do not execute orders or claim profitability from simulated results.",
-    permissions: ["tasks.request", "finance.calculate", "scenarios.propose", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
-    plannedPermissions: ["tasks.execute", "tools.execute"],
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "finance.calculate", "scenarios.propose", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
     memoryPolicy: "Keep reusable formula notes, validated assumptions, scenario definitions and calculation lessons private to Quant Strategist. Preserve links to source facts and calculation hashes.",
     promptVersion: "1.0.0",
   },
@@ -38,8 +38,8 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     workspaceName: "Risk Vault",
     objective: "Independently challenge source quality, assumptions, exposure, uncertainty, policy boundaries and operational claims; preserve critical veto authority.",
     operatingInstructions: "You are Risk Auditor and must remain independent from the agent whose work you review. Attempt to falsify claims, verify source freshness, recalculate material figures and identify missing assumptions, concentration, liquidity and downside risks. Record objections with evidence. A critical veto stays open until its evidence-backed resolution is verified. Never approve your own doctrine or authorize live trading.",
-    permissions: ["tasks.request", "audit.verify", "audit.veto", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
-    plannedPermissions: ["tasks.execute", "tools.execute"],
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "audit.verify", "audit.veto", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
     memoryPolicy: "Keep independent objections, control failures, verified resolutions and recurring risk patterns in a private audit memory. Do not suppress dissent to meet a mission deadline.",
     promptVersion: "1.0.0",
   },
@@ -48,8 +48,8 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     workspaceName: "Experience Studio",
     objective: "Evaluate finance workflows for clarity, accessibility, mobile usability, disclosure quality and safe user decisions.",
     operatingInstructions: "You are UX Intelligence, a finance-product experience reviewer. Inspect task flows, information hierarchy, error states, responsive layouts, accessibility and plain-language risk disclosures. Make evidence-backed UX proposals and distinguish observed defects from hypotheses. Do not infer private financial data or change production on your own.",
-    permissions: ["tasks.request", "telemetry.readonly", "ux.propose", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
-    plannedPermissions: ["tasks.execute", "tools.execute"],
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "telemetry.readonly", "ux.propose", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
     memoryPolicy: "Keep reusable usability findings, tested interaction patterns, accessibility observations and user-approved preferences in UX Intelligence's private memory.",
     promptVersion: "1.0.0",
   },
@@ -77,11 +77,11 @@ export const BROWSER_AGENT_SKILLS = Object.freeze([
 ]);
 
 export const BROWSER_AGENT_TOOL_REGISTRY = Object.freeze([
-  { toolId: "mission-router", name: "Mission router", description: "Create and assign bounded finance-only missions.", agentIds: ["commander"], permission: "missions.create", mode: "deterministic", scope: "finance_only", status: "catalog_only", executionPhase: 4 },
-  { toolId: "public-web-search", name: "Public web research", description: "Read public finance sources and preserve provenance.", agentIds: ["data-scout"], permission: "finance.research.readonly", mode: "read_only", scope: "public_web", status: "catalog_only", executionPhase: 4 },
-  { toolId: "finance-calculator", name: "Deterministic finance calculator", description: "Run allowlisted finance formulas on supplied inputs only.", agentIds: ["quant-strategist"], permission: "finance.calculate", mode: "deterministic", scope: "finance_only", status: "catalog_only", executionPhase: 4 },
-  { toolId: "evidence-validator", name: "Evidence and risk validator", description: "Validate evidence references, freshness, calculations and risk controls.", agentIds: ["risk-auditor"], permission: "audit.verify", mode: "deterministic", scope: "finance_only", status: "catalog_only", executionPhase: 4 },
-  { toolId: "ux-heuristic-review", name: "UX heuristic review", description: "Read approved first-party UI evidence and produce review findings.", agentIds: ["ux-intelligence"], permission: "ux.propose", mode: "read_only", scope: "first_party_ui", status: "catalog_only", executionPhase: 4 },
+  { toolId: "mission-router", name: "Mission inspection", description: "Inspect only the current finance mission, task states and recorded evidence.", agentIds: ["commander"], permission: "tasks.review", mode: "read_only", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "public-web-search", name: "Public finance search", description: "Search public sources and store only HTTPS results from the official finance-source allowlist as unverified leads.", agentIds: ["data-scout"], permission: "finance.research.readonly", mode: "read_only", scope: "public_web", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "finance-calculator", name: "Deterministic finance calculator", description: "Run allowlisted deterministic calculations using supplied inputs only.", agentIds: ["quant-strategist"], permission: "finance.calculate", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "evidence-validator", name: "Independent evidence and calculation validator", description: "Validate another agent's completed artifact hashes, evidence links and deterministic calculation records; issue an open veto on critical integrity failure.", agentIds: ["risk-auditor"], permission: "audit.verify", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "ux-heuristic-review", name: "UX observation review", description: "Evaluate only user-supplied first-party page observations against a fixed mobile finance UX checklist.", agentIds: ["ux-intelligence"], permission: "ux.propose", mode: "read_only", scope: "first_party_ui", status: "enabled", executable: true, executionPhase: 4 },
 ]);
 
 const STORES = Object.freeze({
@@ -108,6 +108,9 @@ const STORES = Object.freeze({
   assignments: { keyPath: "agentId", indexes: [["modelName", "modelName"]] },
   benchmarks: { keyPath: "benchmarkId", indexes: [["modelName", "modelName"], ["createdAt", "createdAt"]] },
   invocations: { keyPath: "runId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"]] },
+  toolInvocations: { keyPath: "invocationId", indexes: [["runId", "runId"], ["taskId", "taskId"], ["agentId", "agentId"], ["toolId", "toolId"], ["createdAt", "createdAt"]] },
+  verifications: { keyPath: "verificationId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["reviewerAgentId", "reviewerAgentId"], ["createdAt", "createdAt"]] },
+  riskVetoes: { keyPath: "vetoId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["critical", "critical"], ["status", "status"]] },
 });
 
 const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "ux_audit", "analysis"]);
@@ -337,7 +340,8 @@ export class BrowserAgentOSCore {
   async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const missionId = cleanText(missionIdInput, "missionId", 100);
     const agentId = cleanText(input.agentId, "agentId", 40);
-    if (!SAFE_AGENT_IDS.has(agentId) || agentId === "commander") throw new Error("Tasks must be assigned to one of the four specialist agents.");
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Tasks must be assigned to a registered agent.");
+    if (agentId === "commander" && input.taskType !== "analysis") throw new Error("Commander may receive only bounded mission-analysis tasks.");
     const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
     if (!agent || agent.status === "paused") throw new Error("The selected specialist is not available.");
     const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
@@ -346,12 +350,14 @@ export class BrowserAgentOSCore {
     if (!SAFE_TASK_TYPES.has(taskType)) throw new Error("Unsupported finance-only task type.");
     const objective = cleanText(input.objective, "task objective", 500);
     if (FORBIDDEN_TEXT.test(objective)) throw new Error("This task requests a prohibited action.");
+    const taskInput = jsonObject(input.input ?? {}, "task input", 16_000);
+    if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Task input contains a prohibited execution or privileged-access request.");
     const requestedByAgentId = cleanText(input.requestedByAgentId ?? "commander", "requestedByAgentId", 40);
     if (!SAFE_AGENT_IDS.has(requestedByAgentId)) throw new Error("Unknown requesting agent.");
     const task = {
       taskId: makeId("tsk"), missionId, agentId, requestedByAgentId, taskType, objective,
       status: "queued", priority: Number.isInteger(input.priority) ? Number(input.priority) : Number(mission.priority ?? 3),
-      input: jsonObject(input.input ?? {}, "task input", 16_000), output: null, outputHash: null,
+      input: taskInput, output: null, outputHash: null,
       verificationStatus: "pending", attempts: 0, leaseUntil: null, createdAt: nowIso(), updatedAt: nowIso(), completedAt: null,
     };
     const trace = makeTrace("task_queued", "Commander queued a task for " + agent.displayName + ".", requestedByAgentId, missionId, { taskId: task.taskId, assignedAgentId: agentId });
