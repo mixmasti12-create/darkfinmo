@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserAgentOSClient } from "./browser-agent-os/client";
+import { planMissionWithCommander, runBrowserAgentTask, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
 import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernel, type BrowserModelKernelStatus } from "./browser-model-kernel";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
@@ -21,6 +22,11 @@ interface AgentProfile {
   plannedPermissions?: string[];
   memoryPolicy?: string;
   promptVersion?: string;
+}
+interface CommanderMissionPlan {
+  missionId: string;
+  tasks: Array<{ agentId: Exclude<AgentId, "commander" | "risk-auditor">; taskType: string; objective: string; requiredInput: string }>;
+  note: string;
 }
 interface AgentWorkspaceEntry {
   entryId: string;
@@ -365,6 +371,11 @@ export function MissionControl() {
   const [taskAgentId, setTaskAgentId] = useState<AgentId>("data-scout");
   const [taskObjective, setTaskObjective] = useState("");
   const [taskType, setTaskType] = useState("finance_research");
+  const [taskInputJson, setTaskInputJson] = useState("{}");
+  const [runningAgentStages, setRunningAgentStages] = useState<Partial<Record<AgentId, string>>>({});
+  const [agentRunResults, setAgentRunResults] = useState<Partial<Record<AgentId, AgentExecutionResult>>>({});
+  const [commanderPlanning, setCommanderPlanning] = useState(false);
+  const [commanderPlan, setCommanderPlan] = useState<CommanderMissionPlan | null>(null);
   const [proposalTitle, setProposalTitle] = useState("");
   const [proposalContent, setProposalContent] = useState("");
   const [selectedFactIds, setSelectedFactIds] = useState<string[]>([]);
@@ -707,18 +718,91 @@ export function MissionControl() {
     event.preventDefault();
     if (!selectedMissionId || !taskObjective.trim()) return;
     setError("");
+    let input: JsonObject;
+    try {
+      const parsed: unknown = JSON.parse(taskInputJson || "{}");
+      if (!isObject(parsed)) throw new Error("Agent input must be one JSON object.");
+      input = parsed;
+    } catch (caught) {
+      setError(caught instanceof Error ? "Agent input JSON: " + caught.message : "Agent input JSON is invalid.");
+      return;
+    }
     try {
       const task = await api<AgentTask>("/missions/" + encodeURIComponent(selectedMissionId) + "/tasks", "POST", {
         agentId: taskAgentId,
         taskType,
         objective: taskObjective.trim(),
+        input,
         requestedByAgentId: "commander",
       });
       setTaskObjective("");
       await refresh(selectedMissionId);
       setNotice("Task queued for " + AGENTS.find(agent => agent.id === taskAgentId)?.name + ": " + shortId(task.taskId));
     } catch (caught) { setError(errorMessage(caught)); }
-  }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType]);
+  }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType, taskInputJson]);
+
+  const runNextForAgent = useCallback(async (agentId: AgentId) => {
+    if (agentId === "commander") return;
+    setError("");
+    setRunningAgentStages(current => ({ ...current, [agentId]: "Starting manual run…" }));
+    try {
+      const result = await runBrowserAgentTask(api, modelKernel, agentId, stage => {
+        setRunningAgentStages(current => ({ ...current, [agentId]: stage }));
+      });
+      setAgentRunResults(current => ({ ...current, [agentId]: result }));
+      if (result.status === "failed" || result.status === "blocked") {
+        setError(result.error ?? (AGENTS.find(agent => agent.id === agentId)?.name + " could not run."));
+      } else if (result.status === "completed") {
+        if (agentId === "risk-auditor") {
+          const passed = result.verification?.passed === true;
+          const critical = result.verification?.critical === true;
+          setNotice(passed
+            ? "Risk Auditor verification passed. This is an integrity check, not proof that the underlying financial claim is true."
+            : critical
+              ? "Risk Auditor opened a critical veto. Commander cannot accept this mission until it is independently resolved."
+              : "Risk Auditor review completed with findings requiring human review.");
+        } else {
+          setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " completed task " + shortId(result.taskId) + ". Result and private memory were saved locally.");
+        }
+      } else if (result.status === "needs_review") {
+        setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " handed task " + shortId(result.taskId) + " to Commander for review.");
+      } else if (result.status === "idle") {
+        setNotice("No queued task is waiting for " + AGENTS.find(agent => agent.id === agentId)?.name + ".");
+      } else if (result.status === "busy") {
+        setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " already has an active task run.");
+      }
+      await refresh(selectedMissionId || undefined);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setRunningAgentStages(current => {
+        const next = { ...current };
+        delete next[agentId];
+        return next;
+      });
+    }
+  }, [api, modelKernel, refresh, selectedMissionId]);
+
+  const askCommanderToPlan = useCallback(async () => {
+    if (!selectedMissionId) return;
+    setCommanderPlanning(true);
+    setError("");
+    setCommanderPlan(null);
+    try {
+      const plan = await planMissionWithCommander(api, modelKernel, selectedMissionId);
+      setCommanderPlan(plan);
+      setNotice(plan.note);
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setCommanderPlanning(false); }
+  }, [api, modelKernel, selectedMissionId]);
+
+  const useCommanderPlanTask = useCallback((task: CommanderMissionPlan["tasks"][number]) => {
+    setTaskAgentId(task.agentId);
+    setTaskType(task.taskType);
+    setTaskObjective(task.objective);
+    setTaskInputJson("{}");
+    setNotice("Commander selected " + AGENTS.find(agent => agent.id === task.agentId)?.name + ". " + task.requiredInput);
+  }, []);
 
   const assignModel = useCallback(async (agentId: AgentId, modelName: string) => {
     if (!modelName) return;
@@ -802,7 +886,7 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card mc-worker-card">
                 <div className="cardhead">
-                  <div><h2>Browser agent scheduler</h2><p className="tiny muted">Task execution remains disabled during the foundation phase. The browser runtime is preparing persistent missions and inter-agent communication first.</p></div>
+                  <div><h2>Browser execution controls</h2><p className="tiny muted">Specialist tasks run only after an explicit user click. The shared local model handles one inference at a time; separate agent ledgers and tool operations remain independent. Background scheduling stays disabled.</p></div>
                   <span className={"mc-pill " + statusClass(worker?.enabled ? "active" : "disabled")}>{worker?.enabled ? "Automatic execution enabled" : "Disabled by default"}</span>
                 </div>
                 <div className="mc-worker-facts">
@@ -812,8 +896,8 @@ export function MissionControl() {
                   <div><span>Execution scope</span><strong>Finance-only queued tasks</strong></div>
                 </div>
                 <div className="mc-worker-controls">
-                  <span className="tiny muted">Browser scheduling will be enabled after the local Model Centre and agent execution runtime pass their commissioning tests. Automatic execution is currently disabled.</span>
-                  <button className="btn" type="button" disabled>Not commissioned in Phase 1</button>
+                  <span className="tiny muted">Use the Run next task control on an agent card. Each click claims at most one task; no background job is started.</span>
+                  <button className="btn" type="button" disabled>Manual runs only</button>
                 </div>
                 <p className="tiny muted">Safety: the scheduler is disabled by default. This phase only persists missions, task assignments and messages. Browser-local model inference and tool execution will be enabled only after their own test and safety phases.</p>
               </section>
@@ -845,7 +929,12 @@ export function MissionControl() {
                       </select>
                     </label>
                     <label>Agent
-                      <select value={taskAgentId} onChange={event => setTaskAgentId(event.target.value as AgentId)}>
+                      <select value={taskAgentId} onChange={event => {
+                        const next = event.target.value as AgentId;
+                        setTaskAgentId(next);
+                        setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "ux_audit");
+                        setTaskInputJson("{}");
+                      }}>
                         {AGENTS.filter(agent => agent.id !== "commander").map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
                       </select>
                     </label>
@@ -854,12 +943,23 @@ export function MissionControl() {
                     </label>
                     <label>Task type
                       <select value={taskType} onChange={event => setTaskType(event.target.value)}>
-                        <option value="finance_research">Finance research</option>
-                        <option value="finance_calculation">Finance calculation</option>
-                        <option value="risk_review">Risk review</option>
-                        <option value="ux_audit">UX audit</option>
-                        <option value="analysis">Analysis</option>
+                        {taskAgentId === "data-scout" && <option value="finance_research">Finance research</option>}
+                        {taskAgentId === "quant-strategist" && <option value="finance_calculation">Finance calculation</option>}
+                        {taskAgentId === "risk-auditor" && <option value="risk_review">Risk review</option>}
+                        {taskAgentId === "ux-intelligence" && <option value="ux_audit">UX audit</option>}
                       </select>
+                    </label>
+                    <label>Local tool input · JSON
+                      <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}
+                        placeholder={taskAgentId === "data-scout"
+                          ? '{"sources":[{"claim":"...","sourceLocation":"https://rbi.org.in/...","content":"Paste a public source excerpt here","retrievedAtUtc":"2026-12-01T08:00:00Z","ttlSeconds":3600}]}'
+                          : taskAgentId === "quant-strategist"
+                            ? '{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
+                            : taskAgentId === "risk-auditor"
+                              ? '{"targetTaskId":"completed specialist task ID"}'
+                              : '{"uiFindings":[{"area":"mobile search","observation":"Describe the observed first-party UI issue","severity":"medium","viewport":"390x844"}]}'}
+                      />
+                      <small>Data Scout reads only source text you paste/import. No API, web request, account access or automatic scraping is performed by these task tools.</small>
                     </label>
                     <button className="btn primary" type="submit" disabled={!selectedMissionId || !taskObjective.trim()}>Queue task</button>
                   </form>
@@ -901,12 +1001,16 @@ export function MissionControl() {
                     <div className="mc-agent-last"><small>Latest run</small><strong>{latest?.status ?? "No run recorded"}</strong><small>{formatDate(latest?.startedAt)}</small></div>
                     <div className="mc-agent-card-actions">
                       <button className="btn" type="button" onClick={() => { setWorkspaceAgentId(agent.id); setTab("workspaces"); }}>Open workspace</button>
-                      <button className="btn" type="button" disabled>Agent inference unlocks in Phase 4</button>
+                      <button className="btn primary" type="button" onClick={() => void runNextForAgent(agent.id)}
+                        disabled={!sharedModelStatus.loaded || !assignment?.modelName || Boolean(runningAgentStages[agent.id]) || !tasks.some(task => task.status === "queued")}>
+                        {runningAgentStages[agent.id] ? runningAgentStages[agent.id] : "Run next task"}
+                      </button>
+                      {agentRunResults[agent.id]?.summary && <small>{agentRunResults[agent.id]?.summary}</small>}
                     </div>
                   </section>;
                 })}
               </div>
-              <section className="card"><p className="tiny muted">Five agent identities and persistent task queues are available. Model-backed task execution is not commissioned yet.</p></section>
+              <section className="card"><p className="tiny muted">Each specialist now runs one user-triggered task through the shared browser model and its own deterministic tool adapter. The same model engine is shared with Entity Core and inference requests are serialized to protect mobile GPU memory. No automatic worker is enabled.</p></section>
             </div>
           )}
 
@@ -916,7 +1020,7 @@ export function MissionControl() {
                 <div className="cardhead">
                   <div>
                     <h2>Private Agent Workspace</h2>
-                    <p className="tiny muted">Each agent has a separate role definition, private notes, memory namespace, skills and a read-only tool catalogue. These workspaces are stored in this browser profile.</p>
+                    <p className="tiny muted">Each agent has a separate role definition, private notes, memory namespace, skills and a bounded local tool. These workspaces are stored in this browser profile.</p>
                   </div>
                   <span className="mc-pill is-good">IndexedDB · private namespace</span>
                 </div>
@@ -1379,8 +1483,8 @@ export function MissionControl() {
           )}
           <div className="mc-bottom-status">
             <span>Storage mode: {snapshot?.storage?.backend?.toUpperCase() ?? "Not reported"}</span>
-            <span>Agent model inference: not commissioned yet</span>
-            <span>Execution: disabled until model/runtime commissioning</span>
+            <span>Agent model inference: shared browser-local model</span>
+            <span>Execution: manual user-triggered · no background worker</span>
             <span>Production release: disabled</span>
           </div>
         </>
