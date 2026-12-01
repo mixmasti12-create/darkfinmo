@@ -20,6 +20,11 @@ const mainEntry = await readFile(new URL("../src/main.tsx", import.meta.url), "u
 const indexHtml = await readFile(new URL("../index.html", import.meta.url), "utf8");
 const accountWatchlist = await readFile(new URL("../src/account-watchlist.tsx", import.meta.url), "utf8");
 const accountPanel = await readFile(new URL("../src/account-panel.tsx", import.meta.url), "utf8");
+const cloudMigration = await readFile(new URL("../db/migrations/0008_agent_os_cloud_snapshots.sql", import.meta.url), "utf8");
+const agentCore = await readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8");
+const cloudBackupPanel = await readFile(new URL("../src/browser-agent-os/cloud-backup-panel.tsx", import.meta.url), "utf8");
+const missionControlSource = await readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8");
+
 const researchDesk = await readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8");
 
 test("private account export covers all account-owned public tables without exporting owner IDs or Auth secrets", async () => {
@@ -161,4 +166,63 @@ test("private account exports and profile loads are pinned to the initiating aut
   );
   assert.equal((profileLoader.split("assertAuthenticatedUserId(client, current.id)").length - 1), 4);
   assert.match(profileLoader, /userRef\.current\?\.id !== current\.id/);
+});
+
+
+test("Agent OS cloud snapshots are additive, one-per-account and protected by owner RLS", () => {
+  assert.match(cloudMigration, /CREATE TABLE IF NOT EXISTS public\\.agent_os_cloud_snapshots/);
+  assert.match(cloudMigration, /user_id uuid PRIMARY KEY DEFAULT public\\.current_user_id\\(\\)/);
+  assert.match(cloudMigration, /REFERENCES neon_auth\\."user"\\(id\\) ON DELETE CASCADE/);
+  assert.match(cloudMigration, /pg_column_size\\(payload\\) <= 900000/);
+  assert.match(cloudMigration, /ENABLE ROW LEVEL SECURITY/);
+  assert.equal((cloudMigration.match(/CREATE POLICY agent_os_cloud_snapshots_owner_/g) ?? []).length, 3);
+  assert.match(cloudMigration, /FOR SELECT TO authenticated[\\s\\S]*?USING \\(\\(SELECT public\\.current_user_id\\(\\)\\) = user_id\\)/);
+  assert.match(cloudMigration, /FOR INSERT TO authenticated[\\s\\S]*?WITH CHECK \\(\\(SELECT public\\.current_user_id\\(\\)\\) = user_id\\)/);
+  assert.match(cloudMigration, /FOR UPDATE TO authenticated[\\s\\S]*?USING \\(\\(SELECT public\\.current_user_id\\(\\)\\) = user_id\\)/);
+  assert.match(cloudMigration, /GRANT SELECT, INSERT, UPDATE ON TABLE public\\.agent_os_cloud_snapshots/);
+  assert.doesNotMatch(cloudMigration, /GRANT[^;]*DELETE/i);
+  assert.doesNotMatch(cloudMigration, /DROP TABLE|TRUNCATE|ALTER TABLE public\\.(?!agent_os_cloud_snapshots)/i);
+});
+
+test("Agent OS snapshots export only user state and enforce a bounded, consistent read", () => {
+  assert.match(agentCore, /CLOUD_SNAPSHOT_STORE_NAMES = \\[/);
+  assert.match(agentCore, /CLOUD_SNAPSHOT_MAX_BYTES = 800_000/);
+  assert.match(agentCore, /format: "darkfinmo-agent-os-cloud-snapshot"/);
+  assert.match(agentCore, /const transaction = this\\.db\\(\\)\\.transaction\\(storeNames, "readonly"\\)/);
+  assert.match(agentCore, /getAll\\(\\)\\) as Array<Record<string, unknown>>/);
+  for (const excluded of ["agents", "skills", "workspaces", "meta"]) {
+    assert.doesNotMatch(
+      agentCore.slice(agentCore.indexOf("const CLOUD_SNAPSHOT_STORE_NAMES"), agentCore.indexOf("const SAFE_TASK_TYPES")),
+      new RegExp('"' + excluded + '"'),
+    );
+  }
+});
+
+test("Agent OS restore never overwrites local work and disarms restored execution", () => {
+  const restore = agentCore.slice(agentCore.indexOf("async restoreCloudSnapshot"), agentCore.indexOf("async snapshot()"));
+  assert.match(restore, /schemaVersion !== BROWSER_AGENT_OS_SCHEMA_VERSION/);
+  assert.match(restore, /transaction\\.objectStore\\(name\\)\\.count\\(\\)/);
+  assert.match(restore, /clean browser Agent OS profile/);
+  assert.match(restore, /autoDispatch: false/);
+  assert.match(restore, /status: next\\.status === "running" \\? "queued" : next\\.status/);
+  assert.match(restore, /installed: false/);
+  assert.match(restore, /enabled: false/);
+  assert.match(restore, /transaction\\.objectStore\\(storeName\\)\\.put\\(record\\)/);
+  assert.doesNotMatch(restore, /objectStore\\([^)]*\\)\\.clear\\(/);
+  assert.match(agentCore, /route === "\\/cloud-snapshot/export"/);
+  assert.match(agentCore, /route === "\\/cloud-snapshot/restore"/);
+});
+
+test("Agent OS cloud upload and restore require explicit actions bound to the active account", () => {
+  assert.match(cloudBackupPanel, /assertAuthenticatedUserId\\(client, userId\\)/);
+  assert.match(cloudBackupPanel, /readAuthenticatedUserId\\(client\\)/);
+  assert.match(cloudBackupPanel, /\\.from\\("agent_os_cloud_snapshots"\\)/);
+  assert.match(cloudBackupPanel, /\\.insert\\(values\\)/);
+  assert.match(cloudBackupPanel, /\\.update\\(values\\)\\.eq\\("user_id", userId\\)/);
+  assert.match(cloudBackupPanel, /Back up to account/);
+  assert.match(cloudBackupPanel, /Restore to this browser/);
+  assert.match(cloudBackupPanel, /Restore is additive-only/);
+  assert.doesNotMatch(cloudBackupPanel, /user_id\\s*:/);
+  assert.doesNotMatch(cloudBackupPanel, /useEffect\\(/);
+  assert.match(missionControlSource, /<AgentOSCloudBackupPanel \\/>/);
 });
