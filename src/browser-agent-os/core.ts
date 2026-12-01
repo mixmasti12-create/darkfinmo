@@ -901,6 +901,9 @@ export class BrowserAgentOSCore {
     const url = safeOfficialFinanceUrl(input.sourceLocation);
     const claim = cleanText(input.claim, "claim", 500);
     const content = cleanText(input.content, "content", 8000);
+    const sourceName = typeof input.sourceName === "string" ? input.sourceName.trim().slice(0, 160) : null;
+    const publicationDate = typeof input.publicationDate === "string" ? input.publicationDate.trim().slice(0, 80) : null;
+    const eventDate = typeof input.eventDate === "string" ? input.eventDate.trim().slice(0, 80) : null;
     const retrievedAtUtc = typeof input.retrievedAtUtc === "string" && Number.isFinite(Date.parse(input.retrievedAtUtc))
       ? new Date(input.retrievedAtUtc).toISOString() : nowIso();
     const ttlSeconds = Math.max(60, Math.min(7 * 86400, Number(input.ttlSeconds ?? 3600) || 3600));
@@ -908,9 +911,9 @@ export class BrowserAgentOSCore {
     const expiresAt = new Date(Date.parse(retrievedAtUtc) + ttlSeconds * 1000).toISOString();
     const fact = {
       factId: makeId("fact"), missionId: task.missionId, taskId, agentId,
-      domain: url.hostname, claim, sourceLocation: url.toString(), retrievedAtUtc,
+      domain: url.hostname, sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc,
       freshness: { status: Date.now() <= Date.parse(expiresAt) ? "fresh" : "stale", expiresAt, ageSeconds: Math.max(0, Math.round((Date.now() - Date.parse(retrievedAtUtc)) / 1000)) },
-      content, contentSha256: await sha256Json({ claim, sourceLocation: url.toString(), retrievedAtUtc, content }),
+      content, contentSha256: await sha256Json({ sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc, content }),
       verificationStatus: "unverified_search_lead", idempotencyKey, createdAt: timestamp,
     };
     const trace = makeTrace("finance_research_lead_recorded", "Stored an unverified public finance search lead with provenance.", agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname });
