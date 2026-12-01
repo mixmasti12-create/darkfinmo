@@ -29,6 +29,9 @@ const TradingIntelligence = lazy(() =>
 const DataRecoveryConsole = lazy(() =>
   import("./data-recovery-console").then((module) => ({ default: module.DataRecoveryConsole })),
 );
+const MissionControl = lazy(() =>
+  import("./mission-control").then((module) => ({ default: module.MissionControl })),
+);
 
 function LazyWorkspaceGate({ page, label, children }: {
   page: string;
@@ -124,5 +127,10 @@ const marketResearchHost = document.querySelector<HTMLElement>("#page-markets");
 if (!marketResearchHost) throw new Error("DarkFinMo Market Research mount point #page-markets is missing.");
 const marketResearchRoot = createRoot(marketResearchHost);
 flushSync(() => marketResearchRoot.render(<LazyWorkspaceGate page="markets" label="Stock Intelligence"><MarketHistoryPanel /></LazyWorkspaceGate>));
+
+const missionControlHost = document.querySelector<HTMLElement>("#missionControlMount");
+if (!missionControlHost) throw new Error("DarkFinMo Mission Control mount point #missionControlMount is missing.");
+const missionControlRoot = createRoot(missionControlHost);
+flushSync(() => missionControlRoot.render(<LazyWorkspaceGate page="mission-control" label="Mission Control"><MissionControl /></LazyWorkspaceGate>));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
