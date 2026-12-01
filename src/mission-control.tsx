@@ -635,40 +635,31 @@ export function MissionControl() {
           <p className="sub">Five independent agent identities, one local Model Centre, a persistent mission ledger and a two-round adversarial review engine.</p>
         </div>
         <div className="mc-head-actions">
-          <span className={"mc-status " + (connected ? "is-good" : "is-neutral")}><i />{connected ? "Local companion connected" : "Local companion offline"}</span>
+          <span className={"mc-status " + (connected ? "is-good" : "is-neutral")}><i />{connected ? "Browser runtime ready" : connecting ? "Starting browser runtime" : "Browser runtime unavailable"}</span>
           <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh status"}</button>
         </div>
       </div>
 
       <section className="mc-connection card">
         <div className="cardhead">
-          <div><h2>Local Agent OS connection</h2><p className="tiny muted">Runs on this device. On Android, Termux can host the companion and llama.cpp locally; the hosted website does not host the agent process.</p></div>
-          <span className={"badge " + (connected ? "success" : "amber")}>{connected ? "Connected" : "Not connected"}</span>
+          <div>
+            <h2>Browser-local Agent OS</h2>
+            <p className="tiny muted">The five-agent operating system runs in a browser worker on this device. Missions, private memories, messages and traces are stored in IndexedDB for this website.</p>
+          </div>
+          <span className={"badge " + (connected ? "success" : "amber")}>{connected ? "Browser runtime ready" : connecting ? "Starting…" : "Unavailable"}</span>
         </div>
-        <form className="mc-connection-form" onSubmit={connect}>
-          <label>Loopback companion URL
-            <input value={originInput} onChange={event => setOriginInput(event.target.value)} placeholder={DEFAULT_ORIGIN} autoComplete="url" spellCheck={false}/>
-          </label>
-          <label>Local bearer token
-            <input type="password" value={token} onChange={event => setToken(event.target.value)} placeholder="Paste the token printed by npm run agent-os:start" autoComplete="off"/>
-          </label>
-          <button className="btn primary" type="submit" disabled={connecting || !token.trim()}>{connecting ? "Connecting…" : connected ? "Reconnect" : "Connect"}</button>
-        </form>
         <div className="mc-connection-foot">
-          <span className={"badge " + (connected ? "success" : "amber")}>{connected ? "SQLite WAL · authenticated" : "No local data requested"}</span>
+          <span className={"badge " + (connected ? "success" : "amber")}>IndexedDB · same-origin · device-local</span>
           <span className="tiny muted">{notice}</span>
         </div>
+        <div className="mc-actions">
+          <span className="tiny muted">No Termux · no localhost URL · no bearer token · no external AI API</span>
+          <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>
+            {refreshing ? "Refreshing…" : "Refresh browser data"}
+          </button>
+        </div>
+        <p className="tiny muted">The browser worker remains available while this page is open. Chrome may suspend background tabs; persisted records survive reloads, but agent execution will not continue after the page is closed. The Browser Model Centre and agent inference are commissioned in a later phase.</p>
         {error && <div className="mc-error" role="alert">{error}</div>}
-        <details className="mc-help">
-          <summary>Start the local companion</summary>
-          <ol>
-            <li>On Android, install Termux from its official F-Droid or GitHub release, then open it.</li>
-            <li>In Termux, install <code>nodejs-lts</code>, <code>llama-cpp</code>, <code>git</code> and <code>curl</code>. The DarkFinMo phone setup guide provides the exact commands.</li>
-            <li>Start the phone-local launcher, keep Termux running, and copy its local bearer token into this form.</li>
-            <li>Open this preview in Chrome on the same phone, connect to <code>http://127.0.0.1:4317</code>, then inspect the local model in Model Centre.</li>
-          </ol>
-          <p>The token is held only in this page's memory. Reloading the page requires entering it again. The companion API accepts only the configured DarkFinMo website origins and loopback browser connections.</p>
-        </details>
       </section>
 
       <div className="mc-tabs" role="tablist" aria-label="Mission Control sections">
@@ -676,7 +667,7 @@ export function MissionControl() {
       </div>
 
       {!connected ? (
-        <div className="mc-offline card"><strong>Agent operations are unavailable until the local companion connects.</strong><p>Nothing here is simulated as a running agent. Start the companion and connect with its bearer token to load the real SQLite registry and execution history.</p></div>
+        <div className="mc-offline card"><strong>Browser Agent OS is not ready yet.</strong><p>Check whether this browser allows IndexedDB and Web Workers for DarkFinMo, then refresh this page. No remote companion is required.</p></div>
       ) : (
         <>
           {tab === "control" && (
