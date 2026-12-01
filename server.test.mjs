@@ -685,5 +685,11 @@ test('browser inference worker CSP permits only same-origin scripts and required
   assert.ok(policy.includes("connect-src 'self' https://huggingface.co"));
   assert.ok(policy.includes("https://cdn-lfs.huggingface.co"));
   assert.ok(policy.includes("https://cas-bridge.xethub.hf.co"));
+  assert.ok(policy.includes("https://cas-server.xethub.hf.co"));
+  assert.ok(policy.includes("https://cas-server.xethub-eu.hf.co"));
+  assert.ok(policy.includes("https://transfer.xethub-eu.hf.co"));
+  assert.ok(policy.includes("https://cdn-lfs-us-1.hf.co"));
+  assert.ok(policy.includes("https://us-east-1.aws.cdn.hf.co"));
+  assert.ok(policy.includes("https://asia-southeast1.us.gcp.cdn.hf.co"));
   assert.doesNotMatch(policy, /unsafe-inline|esm\\.run/);
 });
