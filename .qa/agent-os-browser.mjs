@@ -18,11 +18,35 @@ page.on("pageerror", error => pageErrors.push(error.message));
 async function assertNoHorizontalOverflow(width) {
   await page.setViewportSize({ width, height: 844 });
   await page.waitForTimeout(120);
-  const metrics = await page.evaluate(() => ({
-    viewport: document.documentElement.clientWidth,
-    document: document.documentElement.scrollWidth,
-    body: document.body.scrollWidth,
-  }));
+  const metrics = await page.evaluate(() => {
+    const viewport = document.documentElement.clientWidth;
+    const offenders = [...document.querySelectorAll("body *")]
+      .map(node => {
+        const rect = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return {
+          tag: node.tagName,
+          id: node.id,
+          className: typeof node.className === "string" ? node.className.slice(0, 100) : "",
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+          scrollWidth: node.scrollWidth,
+          clientWidth: node.clientWidth,
+          overflowX: style.overflowX,
+          text: (node.textContent || "").trim().slice(0, 80),
+        };
+      })
+      .filter(item => item.width > 0 && (item.right > viewport + 2 || item.left < -2))
+      .sort((a, b) => b.right - a.right)
+      .slice(0, 12);
+    return {
+      viewport,
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+      offenders,
+    };
+  });
   assert.ok(
     metrics.document - metrics.viewport <= 2,
     "Unexpected horizontal overflow at " + width + "px: " + JSON.stringify(metrics),
