@@ -4,6 +4,8 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createModelCentre } from "./model-centre.mjs";
+import { createAgentRuntime } from "./runtime.mjs";
+import { createTrustedToolExecutors } from "./tool-adapters.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -76,6 +78,19 @@ export function createLocalAgentOsServer(options = {}) {
     now: options.now,
     timeoutMs: options.ollamaTimeoutMs,
   });
+  const trustedToolExecutors = options.toolExecutors ?? createTrustedToolExecutors({
+    core,
+    fetchImpl: options.financeFetch ?? globalThis.fetch,
+    webSearch: options.webSearch,
+    now: options.now,
+  });
+  const agentRuntime = options.agentRuntime ?? createAgentRuntime({
+    core,
+    modelCentre,
+    toolExecutors: trustedToolExecutors,
+    maxSteps: options.maxAgentSteps,
+    now: options.now,
+  });
   const tickMs = options.schedulerIntervalMs ?? 15_000;
   let scheduler = null;
   const server = createServer(async (req, res) => {
@@ -138,6 +153,36 @@ export function createLocalAgentOsServer(options = {}) {
       }
       if (req.method === "POST" && path === "/models/benchmark") { send(res, 200, await modelCentre.runBenchmark(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/chat") { send(res, 200, await modelCentre.generate(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/runtime/status") {
+        send(res, 200, {
+          version: agentRuntime.version,
+          maxSteps: agentRuntime.maxSteps,
+          executionMode: "explicit_local_run",
+          cloudFallbackEnabled: false,
+          agents: core.listAgents().map(agent => ({
+            agentId: agent.agentId, displayName: agent.displayName, status: agent.status,
+            model: modelCentre.listAssignments().find(item => item.agentId === agent.agentId) ?? null,
+            enabledTools: agentRuntime.availableTools(agent.agentId).map(tool => tool.toolId),
+          })),
+        });
+        return;
+      }
+      if (req.method === "POST" && path === "/runtime/run-next") {
+        const body = await readBody(req);
+        send(res, 200, await agentRuntime.runNext(body.agentId));
+        return;
+      }
+      const agentRunMatch = path.match(/^\/agents\/([A-Za-z0-9_-]+)\/run-next$/);
+      if (req.method === "POST" && agentRunMatch) {
+        send(res, 200, await agentRuntime.runNext(agentRunMatch[1]));
+        return;
+      }
+      if (req.method === "GET" && path === "/runtime/tools") {
+        const agentId = url.searchParams.get("agentId");
+        if (!agentId) { send(res, 400, { error: "agent_id_required", message: "agentId is required." }); return; }
+        send(res, 200, { tools: agentRuntime.availableTools(agentId) });
+        return;
+      }
       if (req.method === "GET" && path === "/snapshot") { send(res, 200, core.getSnapshot()); return; }
       if (req.method === "GET" && path === "/missions") { send(res, 200, { missions: core.listMissions(Number(url.searchParams.get("limit") ?? 50)) }); return; }
       if (req.method === "POST" && path === "/missions") { send(res, 201, core.createMission(await readBody(req))); return; }
@@ -226,7 +271,7 @@ export function createLocalAgentOsServer(options = {}) {
     if (server.listening) await new Promise(resolveClose => server.close(resolveClose));
     if (!options.core) core.close();
   }
-  return { server, core, modelCentre, token, start, close };
+  return { server, core, modelCentre, agentRuntime, trustedToolExecutors, token, start, close };
 }
 
 const invokedPath = process.argv[1] ? new URL(import.meta.url).pathname === process.argv[1] : false;
