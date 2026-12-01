@@ -834,7 +834,7 @@ export function TradingIntelligence() {
     setCloudSyncBusy(true);
     setCloudSyncStatus("Checking your signed-in account and syncing the forecast journal…");
     try {
-      const result = await syncShadowForecastLedger(visibleShadowForecasts);
+      const result = await syncShadowForecastLedger(localForecastOwnerScope, visibleShadowForecasts);
       setCloudShadowForecasts(result.records);
       setShadowForecasts([]);
       setCloudRecordCount(result.cloudRecords);

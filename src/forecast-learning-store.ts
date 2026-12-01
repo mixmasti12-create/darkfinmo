@@ -1,4 +1,5 @@
 import { authConfigured, neonClient } from "./auth-client";
+import { assertAuthenticatedUserId } from "./account-session-guard.mjs";
 import {
   parseShadowForecastLedger,
   sameFrozenShadowForecast,
@@ -34,13 +35,11 @@ function messageFrom(error: unknown, fallback: string) {
   return fallback;
 }
 
-async function authenticatedClient() {
+async function authenticatedClient(expectedUserId: string) {
   if (!authConfigured || !neonClient) {
     throw new Error("Private forecast storage is not configured on this deployment.");
   }
-  const session = await neonClient.auth.getSession();
-  if (session.error) throw new Error("Could not verify the signed-in account. Sign in again before syncing forecasts.");
-  if (!session.data?.session) throw new Error("Sign in to sync forecasts to your private account.");
+  await assertAuthenticatedUserId(neonClient, expectedUserId);
   return neonClient;
 }
 
@@ -103,12 +102,27 @@ function fromCloudRow(row: CloudForecastRow): ShadowForecastRecord {
   return parsed[0];
 }
 
-async function listCloudRows(client: NonNullable<typeof neonClient>): Promise<CloudForecastRow[]> {
+function assertCloudForecastMatchesLocal(record: ShadowForecastRecord, row: CloudForecastRow) {
+  if (!row.forecast || typeof row.forecast !== "object" || Array.isArray(row.forecast)) {
+    throw new Error("A cloud forecast payload is malformed. Local records were preserved.");
+  }
+  const storedForecast = parseShadowForecastLedger(JSON.stringify([row.forecast]))[0];
+  if (!storedForecast || !sameFrozenShadowForecast(record, storedForecast)) {
+    throw new Error("A forecast with the same identity was concurrently stored with a different frozen prediction. No cloud version was overwritten; export both copies for review.");
+  }
+}
+
+async function listCloudRows(
+  client: NonNullable<typeof neonClient>,
+  expectedUserId: string,
+): Promise<CloudForecastRow[]> {
+  await assertAuthenticatedUserId(client, expectedUserId);
   const response = await client.from(TABLE)
     .select("record_key,forecast,status,outcome,created_at,settled_at")
     .order("created_at", { ascending: true })
     .order("record_key", { ascending: true })
     .limit(MAX_CLOUD_RECORDS + 1);
+  await assertAuthenticatedUserId(client, expectedUserId);
   if (response.error) {
     const code = "code" in response.error ? String(response.error.code ?? "") : "";
     if (["42P01", "PGRST205", "PGRST204"].includes(code)) {
@@ -129,44 +143,48 @@ async function listCloudRows(client: NonNullable<typeof neonClient>): Promise<Cl
  * be settled once; an existing cloud outcome is never overwritten.
  */
 export async function syncShadowForecastLedger(
+  expectedUserId: string,
   localRecords: ShadowForecastRecord[],
 ): Promise<ShadowForecastSyncResult> {
   const records = normalizeLocalRecords(localRecords);
-  const client = await authenticatedClient();
-  let cloudRows = await listCloudRows(client);
+  const recordsByKey = new Map(records.map((record) => [shadowForecastRecordKey(record), record]));
+  const client = await authenticatedClient(expectedUserId);
+  let cloudRows = await listCloudRows(client, expectedUserId);
   let cloudByKey = new Map(cloudRows.map((row) => [row.record_key, row]));
   for (const record of records) {
     const key = shadowForecastRecordKey(record);
     const existing = cloudByKey.get(key);
     if (!existing) continue;
-    if (!existing.forecast || typeof existing.forecast !== "object" || Array.isArray(existing.forecast)) {
-      throw new Error("A cloud forecast payload is malformed. Local records were preserved.");
-    }
-    const storedForecast = parseShadowForecastLedger(JSON.stringify([existing.forecast]))[0];
-    if (!storedForecast || !sameFrozenShadowForecast(record, storedForecast)) {
-      throw new Error("A local forecast conflicts with an existing cloud prediction under the same identity. No version was overwritten; export both copies for review.");
-    }
+    assertCloudForecastMatchesLocal(record, existing);
   }
   const missing = records.filter((record) => !cloudByKey.has(shadowForecastRecordKey(record)));
   let uploaded = 0;
 
   for (let offset = 0; offset < missing.length; offset += INSERT_BATCH_SIZE) {
     const batch = missing.slice(offset, offset + INSERT_BATCH_SIZE).map(toInsertRow);
+    await assertAuthenticatedUserId(client, expectedUserId);
     const inserted = await client.from(TABLE)
       .insert(batch)
       .select("record_key");
+    await assertAuthenticatedUserId(client, expectedUserId);
     if (inserted.error) {
       // A second tab/device may have inserted the same unique record key.
-      // Re-read before declaring failure; never overwrite its existing row.
-      cloudRows = await listCloudRows(client);
+      // Re-read, then verify both presence and the frozen prediction before
+      // treating the collision as an idempotent concurrent insert.
+      cloudRows = await listCloudRows(client, expectedUserId);
       cloudByKey = new Map(cloudRows.map((row) => [row.record_key, row]));
+      for (const row of batch) {
+        const existing = cloudByKey.get(row.record_key);
+        const localRecord = recordsByKey.get(row.record_key);
+        if (existing && localRecord) assertCloudForecastMatchesLocal(localRecord, existing);
+      }
       const allPresent = batch.every((row) => cloudByKey.has(row.record_key));
       if (!allPresent) {
         throw new Error(messageFrom(inserted.error, "Some forecasts could not be uploaded. Existing local and cloud records were preserved."));
       }
     } else {
       uploaded += (inserted.data ?? []).length;
-      cloudRows = await listCloudRows(client);
+      cloudRows = await listCloudRows(client, expectedUserId);
       cloudByKey = new Map(cloudRows.map((row) => [row.record_key, row]));
     }
   }
@@ -183,6 +201,7 @@ export async function syncShadowForecastLedger(
       continue;
     }
 
+    await assertAuthenticatedUserId(client, expectedUserId);
     const response = await client.from(TABLE)
       .update({
         status: "scored",
@@ -192,6 +211,7 @@ export async function syncShadowForecastLedger(
       .eq("record_key", key)
       .eq("status", "pending")
       .select("record_key");
+    await assertAuthenticatedUserId(client, expectedUserId);
     if (response.error) {
       throw new Error(messageFrom(response.error, "A matured forecast could not be settled in private storage."));
     }
@@ -200,7 +220,7 @@ export async function syncShadowForecastLedger(
     // final authoritative read below decides which version is displayed.
   }
 
-  cloudRows = await listCloudRows(client);
+  cloudRows = await listCloudRows(client, expectedUserId);
   const cloudRecords = cloudRows.map(fromCloudRow);
   const cloudKeys = new Set(cloudRows.map((row) => row.record_key));
   const merged = [
@@ -208,6 +228,7 @@ export async function syncShadowForecastLedger(
     ...records.filter((record) => !cloudKeys.has(shadowForecastRecordKey(record))),
   ].slice(-MAX_CLOUD_RECORDS);
 
+  await assertAuthenticatedUserId(client, expectedUserId);
   return {
     records: merged,
     cloudRecords: cloudRows.length,

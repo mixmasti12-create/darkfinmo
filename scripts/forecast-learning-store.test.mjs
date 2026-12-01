@@ -69,8 +69,12 @@ test("cloud settlement is one-way and leaves the original prediction immutable",
 
 test("client cloud sync requires an authenticated Neon session and never supplies an owner ID", () => {
   assert.match(store, /if \(!authConfigured \|\| !neonClient\)/);
-  assert.match(store, /await neonClient\.auth\.getSession\(\)/);
-  assert.match(store, /if \(!session\.data\?\.session\)/);
+  assert.match(store, /import \{ assertAuthenticatedUserId \} from "\.\/account-session-guard\.mjs"/);
+  assert.match(store, /await assertAuthenticatedUserId\(neonClient, expectedUserId\)/);
+  assert.match(store, /syncShadowForecastLedger\(\s*expectedUserId: string,\s*localRecords: ShadowForecastRecord\[\]/);
+  assert.match(workspace, /syncShadowForecastLedger\(localForecastOwnerScope, visibleShadowForecasts\)/);
+  const scopedSessionChecks = store.match(/assertAuthenticatedUserId\(client, expectedUserId\)/g) ?? [];
+  assert.ok(scopedSessionChecks.length >= 7, "every multi-step private sync read/write boundary must re-check the initiating account");
   assert.doesNotMatch(store, /user_id\s*:/);
   assert.match(store, /\.from\(TABLE\)/);
   assert.match(store, /\.limit\(MAX_CLOUD_RECORDS \+ 1\)/);
@@ -85,8 +89,11 @@ test("cloud sync inserts missing forecasts, settles only pending rows and preser
   assert.match(store, /if \(cloudRow\.status === "scored"\)/);
   assert.match(store, /Cloud history wins/);
   assert.match(store, /sameFrozenShadowForecast/);
-  assert.match(store, /A local forecast conflicts with an existing cloud prediction/);
+  assert.match(store, /A forecast with the same identity was concurrently stored with a different frozen prediction/);
   assert.match(store, /normalizeLocalRecords/);
+  assert.match(store, /Re-read, then verify both presence and the frozen prediction/);
+  assert.match(store, /if \(existing && localRecord\) assertCloudForecastMatchesLocal\(localRecord, existing\)/);
+  assert.match(store, /concurrently stored with a different frozen prediction/);
   assert.match(store, /No partial cloud history was merged/);
 });
 
