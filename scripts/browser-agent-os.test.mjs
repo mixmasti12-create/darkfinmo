@@ -100,17 +100,18 @@ test("Browser Model Centre persists one approved model and independent per-agent
   assert.match(mission, /api\("\/models\/assign", "POST"/);
 });
 
-test("Agent execution, Round Table and automatic worker remain explicitly disabled until later commissioning phases", async () => {
+test("Browser-native Round Table and manual dispatch are commissioned while automatic workers stay disabled", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
   assert.match(core, /Automatic Agent OS execution is not available/);
-  assert.match(core, /Round Table reasoning is scheduled for Phase 5/);
+  assert.match(core, /status: "browser_local_ready"/);
   assert.match(core, /executionMode: "manual-user-triggered"/);
   assert.match(core, /page_runtime_required/);
   assert.doesNotMatch(core, /Browser Model Centre is scheduled for Phase 2/);
   assert.match(mission, /Run next task/);
   assert.match(mission, /Commander mission plan/);
-  assert.match(mission, /Round Table reasoning unlocks in Phase 5/);
+  assert.match(mission, /Start two-round debate/);
+  assert.match(mission, /Run one manual dispatch cycle/);
   assert.match(mission, /Shared Browser Model Centre/);
   assert.match(mission, /Load shared starter model/);
   assert.match(mission, /Entity Core calls/);
@@ -126,7 +127,7 @@ test("Agent execution, Round Table and automatic worker remain explicitly disabl
 test("Phase 3 creates five private workspaces with versioned role instructions and least-privilege active permissions", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 3/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 4/);
   assert.match(core, /workspaces: \{ keyPath: "agentId"/);
   assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
@@ -204,7 +205,7 @@ test("Workspace persistence remains strict where supported while automatic sched
   assert.match(core, /page_runtime_required/);
   assert.match(core, /manual_user_triggered/);
   assert.match(mission, /Run next task/);
-  assert.match(mission, /Round Table reasoning unlocks in Phase 5/);
+  assert.match(mission, /Run one manual dispatch cycle/);
   assert.match(mission, /Automatic task execution, tool invocation and background scheduling remain disabled/);
   assert.match(css, /\.mc-workspace-grid/);
   assert.match(css, /@media\(max-width:760px\)/);
