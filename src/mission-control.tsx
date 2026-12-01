@@ -6,7 +6,7 @@ import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
-type TabId = "control" | "agents" | "communication" | "models" | "round-table" | "learning" | "trace" | "commissioning";
+type TabId = "control" | "agents" | "workspaces" | "communication" | "models" | "round-table" | "learning" | "trace" | "commissioning";
 
 interface AgentProfile {
   agentId: AgentId;
@@ -14,6 +14,72 @@ interface AgentProfile {
   role: string;
   status: string;
   permissions: string[];
+  workspaceName?: string;
+  objective?: string;
+  operatingInstructions?: string;
+  plannedPermissions?: string[];
+  memoryPolicy?: string;
+  promptVersion?: string;
+}
+interface AgentWorkspaceEntry {
+  entryId: string;
+  agentId: AgentId;
+  entryType: string;
+  title: string;
+  content: string;
+  missionId?: string | null;
+  visibility: "private";
+  createdAt: string;
+}
+interface AgentMemoryRecord {
+  memoryId: string;
+  agentId: AgentId;
+  memoryType: string;
+  title: string;
+  content: string;
+  evidenceIds: string[];
+  missionId?: string | null;
+  taskId?: string | null;
+  confidence: number;
+  importance: number;
+  source: string;
+  visibility: "private";
+  relevanceScore?: number;
+  createdAt: string;
+}
+interface AgentSkillRecord {
+  skillId: string;
+  agentId: AgentId;
+  name: string;
+  category: string;
+  description: string;
+  instructions: string;
+  permittedToolIds: string[];
+  status: string;
+  executable: boolean;
+  version: string;
+}
+interface AgentToolRecord {
+  toolId: string;
+  name: string;
+  description: string;
+  agentIds: AgentId[];
+  permission: string;
+  mode: string;
+  scope: string;
+  status: string;
+  executionPhase: number;
+  executable: boolean;
+  runtimeStatus: string;
+}
+interface AgentWorkspaceDetail {
+  workspace: { agentId: AgentId; name: string; description: string; visibility: string; executionEnabled: boolean };
+  agent: AgentProfile;
+  entries: AgentWorkspaceEntry[];
+  memories: AgentMemoryRecord[];
+  skills: AgentSkillRecord[];
+  tools: AgentToolRecord[];
+  modelAssignment: ModelAssignment | null;
 }
 interface AgentTask {
   taskId: string;
@@ -204,6 +270,7 @@ const AGENTS: Array<{ id: AgentId; name: string; purpose: string }> = [
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "control", label: "Mission Control" },
   { id: "agents", label: "Agents" },
+  { id: "workspaces", label: "Agent Workspaces" },
   { id: "communication", label: "Agent Communication" },
   { id: "models", label: "Model Centre" },
   { id: "round-table", label: "Round Table" },
@@ -270,6 +337,17 @@ export function MissionControl() {
   const [messages, setMessages] = useState<AgentMessage[]>([]);
   const [messageRecipient, setMessageRecipient] = useState<AgentId>("data-scout");
   const [messageText, setMessageText] = useState("");
+  const [workspaceAgentId, setWorkspaceAgentId] = useState<AgentId>("commander");
+  const [workspaceData, setWorkspaceData] = useState<AgentWorkspaceDetail | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [memoryQuery, setMemoryQuery] = useState("");
+  const [memoryTypeFilter, setMemoryTypeFilter] = useState("all");
+  const [memoryTitle, setMemoryTitle] = useState("");
+  const [memoryContent, setMemoryContent] = useState("");
+  const [memoryType, setMemoryType] = useState("semantic");
+  const [workspaceEntryTitle, setWorkspaceEntryTitle] = useState("");
+  const [workspaceEntryContent, setWorkspaceEntryContent] = useState("");
+  const [workspaceEntryType, setWorkspaceEntryType] = useState("note");
   const [commissioningReports, setCommissioningReports] = useState<CommissioningReport[]>([]);
   const [selectedMissionId, setSelectedMissionId] = useState("");
   const [evidence, setEvidence] = useState<EvidenceFact[]>([]);
@@ -500,6 +578,86 @@ export function MissionControl() {
     });
     return () => { active = false; unsubscribe(); };
   }, [api, modelKernel, refresh]);
+
+  const loadAgentWorkspace = useCallback(async (
+    agentId: AgentId,
+    query = "",
+    memoryTypeFilterValue = "all",
+  ) => {
+    setWorkspaceLoading(true);
+    setError("");
+    try {
+      const encodedAgent = encodeURIComponent(agentId);
+      const memoryPath = query.trim()
+        ? "/memory/search?agentId=" + encodedAgent + "&q=" + encodeURIComponent(query.trim()) +
+          (memoryTypeFilterValue !== "all" ? "&memoryType=" + encodeURIComponent(memoryTypeFilterValue) : "") + "&limit=60"
+        : "/memory?agentId=" + encodedAgent +
+          (memoryTypeFilterValue !== "all" ? "&memoryType=" + encodeURIComponent(memoryTypeFilterValue) : "") + "&limit=60";
+      const [detail, memoryResult] = await Promise.all([
+        api<AgentWorkspaceDetail>("/workspaces/" + encodedAgent + "?limit=60"),
+        api<{ agentId: string; memories: AgentMemoryRecord[] }>(memoryPath),
+      ]);
+      if (memoryResult.agentId !== agentId) throw new Error("Private memory response did not match the selected agent.");
+      setWorkspaceData({ ...detail, memories: asArray<AgentMemoryRecord>(memoryResult.memories) });
+    } catch (caught) {
+      setError(errorMessage(caught));
+      setWorkspaceData(null);
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (tab === "workspaces" && connected) void loadAgentWorkspace(workspaceAgentId);
+  }, [tab, connected, workspaceAgentId, loadAgentWorkspace]);
+
+  const searchAgentMemory = useCallback(async () => {
+    await loadAgentWorkspace(workspaceAgentId, memoryQuery, memoryTypeFilter);
+  }, [loadAgentWorkspace, memoryQuery, memoryTypeFilter, workspaceAgentId]);
+
+  const saveAgentMemory = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const title = memoryTitle.trim();
+    const content = memoryContent.trim();
+    if (!title || !content) return;
+    setError("");
+    try {
+      await api("/memory", "POST", {
+        agentId: workspaceAgentId,
+        memoryType,
+        title,
+        content,
+        source: "mission-control-user-entry",
+        createdByAgentId: "commander",
+        missionId: selectedMissionId || null,
+      });
+      setMemoryTitle("");
+      setMemoryContent("");
+      await loadAgentWorkspace(workspaceAgentId, memoryQuery, memoryTypeFilter);
+      setNotice("Private memory saved in " + AGENTS.find(agent => agent.id === workspaceAgentId)?.name + "'s workspace.");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, loadAgentWorkspace, memoryContent, memoryQuery, memoryTitle, memoryType, memoryTypeFilter, selectedMissionId, workspaceAgentId]);
+
+  const saveWorkspaceEntry = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const title = workspaceEntryTitle.trim();
+    const content = workspaceEntryContent.trim();
+    if (!title || !content) return;
+    setError("");
+    try {
+      await api<AgentWorkspaceEntry>("/workspaces/entries", "POST", {
+        agentId: workspaceAgentId,
+        entryType: workspaceEntryType,
+        title,
+        content,
+        missionId: selectedMissionId || null,
+      });
+      setWorkspaceEntryTitle("");
+      setWorkspaceEntryContent("");
+      await loadAgentWorkspace(workspaceAgentId, memoryQuery, memoryTypeFilter);
+      setNotice("Private workspace entry saved for " + AGENTS.find(agent => agent.id === workspaceAgentId)?.name + ".");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, loadAgentWorkspace, memoryQuery, memoryTypeFilter, selectedMissionId, workspaceAgentId, workspaceEntryContent, workspaceEntryTitle, workspaceEntryType]);
 
   const sendAgentMessage = useCallback(async (event: FormEvent) => {
     event.preventDefault();
