@@ -76,6 +76,22 @@ test("Mission Control is independent from Entity Core and no longer asks for a c
   assert.notEqual("darkfinmo-entity-memory", "darkfinmo-agent-os-browser");
 });
 
+test("Browser Model Centre persists one approved model and independent per-agent assignments", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const mission = await read("src/mission-control.tsx");
+  assert.match(core, /async registerModel\(/);
+  assert.match(core, /SmolLM2-360M-Instruct-q4f16_1-MLC/);
+  assert.match(core, /async listModels\(/);
+  assert.match(core, /async listAssignments\(/);
+  assert.match(core, /async assignModel\(/);
+  assert.match(core, /tx\.objectStore\("assignments"\)\.put\(assignment\)/);
+  assert.match(core, /Register and load the shared browser model before assigning it to an agent/);
+  assert.match(mission, /modelKernel\.load\(DEFAULT_SHARED_BROWSER_MODEL_ID\)/);
+  assert.match(mission, /modelKernel\.generate\([\s\S]*system: "agent-os"/);
+  assert.match(mission, /api\("\/models\/register", "POST"/);
+  assert.match(mission, /api\("\/models\/assign", "POST"/);
+});
+
 test("Agent execution, Round Table and automatic worker remain explicitly disabled until later commissioning phases", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
