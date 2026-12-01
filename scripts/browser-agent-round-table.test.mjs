@@ -17,7 +17,7 @@ test("Round Table performs exactly two browser-local specialist rounds, one Quan
   assert.match(runtime, /Quant Strategist · one bounded revision/);
   assert.match(runtime, /Commander · final staging decision/);
   assert.match(runtime, /revisionRaw = await modelJson/);
-  assert.match(runtime, /\\}, 250\\)/);
+  assert.ok(runtime.includes("}, 250)"));
   assert.match(core, /round1: validateReviews\(input\.round1, 1\)/);
   assert.match(core, /round2: validateReviews\(input\.round2, 2\)/);
   assert.match(core, /twoRoundsComplete/);
