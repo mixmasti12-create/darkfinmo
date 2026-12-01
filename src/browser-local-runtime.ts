@@ -1,4 +1,5 @@
 import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal, EntityGoalAction } from "./autonomous-entity-core";
+import { getBrowserModelKernel } from "./browser-model-kernel";
 
 export const DEFAULT_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
 export interface BrowserRuntimeStatus {
@@ -125,76 +126,87 @@ export function formatStorageSize(bytes: number | null): string {
 }
 
 export class BrowserInferenceClient implements BrowserInferencePort {
-  private worker: Worker;
-  private nextId = 0;
-  private pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
-  private loadedModel = false;
+  private probeWorker: Worker | null = null;
+  private nextProbeId = 0;
+  private probePending = new Map<number, { resolve: (value: unknown) => void; reject: (error: Error) => void }>();
+  private unsubscribeProgress: (() => void) | null = null;
+
   constructor(onProgress?: (progress: number | null, text: string) => void) {
-    this.worker = new Worker(new URL("./browser-local-inference.worker.ts", import.meta.url), { type: "module", name: "darkfinmo-browser-ai" });
-    this.worker.onmessage = (event: MessageEvent<WorkerReply>) => {
-      const reply = event.data;
-      const pending = this.pending.get(reply.id);
-      if (!pending) return;
-      if (reply.kind === "progress") { onProgress?.(typeof reply.progress === "number" ? reply.progress : null, reply.text ?? "Loading model…"); return; }
-      this.pending.delete(reply.id);
-      if (reply.kind === "error") pending.reject(new Error(reply.error ?? "Browser inference failed."));
-      else if (reply.kind === "diagnostic") pending.resolve(reply.diagnostic);
-      else pending.resolve(reply.result);
-    };
-    this.worker.onerror = (event: ErrorEvent) => {
-      const detail = [
-        typeof event.message === "string" && event.message ? event.message : "Unspecified worker script error",
-        typeof event.filename === "string" && event.filename ? event.filename.split("/").slice(-2).join("/") : "",
-        typeof event.lineno === "number" && event.lineno > 0 ? "line " + event.lineno : "",
-      ].filter(Boolean).join(" · ").slice(0, 240);
-      const failure = new Error("Browser inference worker crashed: " + detail);
-      for (const item of this.pending.values()) item.reject(failure);
-      this.pending.clear();
-      this.loadedModel = false;
-    };
-    this.worker.onmessageerror = () => {
-      const failure = new Error("Browser inference worker sent a message the page could not decode.");
-      for (const item of this.pending.values()) item.reject(failure);
-      this.pending.clear();
-      this.loadedModel = false;
-    };
-  }
-  private send(kind: "probe" | "load" | "generate", data: Record<string, unknown>): Promise<unknown> {
-    const id = ++this.nextId;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.worker.postMessage({ id, kind, ...data });
+    this.unsubscribeProgress = getBrowserModelKernel().subscribe((status) => {
+      onProgress?.(status.progress, status.message);
     });
   }
+
+  private diagnosticWorker(): Worker {
+    if (this.probeWorker) return this.probeWorker;
+    const worker = new Worker(new URL("./browser-local-inference.worker.ts", import.meta.url), {
+      type: "module", name: "darkfinmo-model-network-diagnostic",
+    });
+    worker.onmessage = (event: MessageEvent<WorkerReply>) => {
+      const reply = event.data;
+      const pending = this.probePending.get(reply.id);
+      if (!pending) return;
+      if (reply.kind === "progress") return;
+      this.probePending.delete(reply.id);
+      if (reply.kind === "error") pending.reject(new Error(reply.error ?? "Browser model diagnostic failed."));
+      else if (reply.kind === "diagnostic") pending.resolve(reply.diagnostic);
+      else pending.reject(new Error("Unexpected diagnostic worker response."));
+    };
+    worker.onerror = (event: ErrorEvent) => {
+      const detail = [event.message || "Worker script error", event.filename || "", event.lineno ? "line " + event.lineno : ""].filter(Boolean).join(" · ");
+      const failure = new Error("Browser model diagnostic worker crashed: " + detail.slice(0, 240));
+      for (const pending of this.probePending.values()) pending.reject(failure);
+      this.probePending.clear();
+    };
+    worker.onmessageerror = () => {
+      const failure = new Error("Browser model diagnostic worker returned an unreadable message.");
+      for (const pending of this.probePending.values()) pending.reject(failure);
+      this.probePending.clear();
+    };
+    this.probeWorker = worker;
+    return worker;
+  }
+
+  private sendProbe(): Promise<BrowserModelProbe> {
+    const id = ++this.nextProbeId;
+    return new Promise((resolve, reject) => {
+      this.probePending.set(id, { resolve: (value) => resolve(value as BrowserModelProbe), reject });
+      try { this.diagnosticWorker().postMessage({ id, kind: "probe" }); }
+      catch (error) {
+        this.probePending.delete(id);
+        reject(error instanceof Error ? error : new Error("Could not start browser model diagnostics."));
+      }
+    });
+  }
+
   async probe(): Promise<BrowserModelProbe> {
-    return await this.send("probe", {}) as BrowserModelProbe;
+    return this.sendProbe();
   }
+
   async load(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<void> {
-    await this.send("load", { modelId });
-    this.loadedModel = true;
+    await getBrowserModelKernel().load(modelId);
   }
+
   async generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number }) {
-    if (!this.loadedModel) throw new Error("Load the browser model first.");
-    const result = await this.send("generate", { messages, ...options });
-    if (!result || typeof result !== "object") throw new Error("Browser model returned an empty response.");
-    return result as { content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null };
+    return getBrowserModelKernel().generate(messages, { ...options, system: "entity-core" });
   }
+
   dispose(): void {
-    this.worker.terminate();
-    for (const item of this.pending.values()) item.reject(new Error("Browser model was unloaded."));
-    this.pending.clear();
-    this.loadedModel = false;
+    this.probeWorker?.terminate();
+    this.probeWorker = null;
+    for (const pending of this.probePending.values()) pending.reject(new Error("Browser model diagnostic worker was closed."));
+    this.probePending.clear();
+    this.unsubscribeProgress?.();
+    this.unsubscribeProgress = null;
   }
 }
 
-let sharedClient: BrowserInferenceClient | null = null;
 export function getBrowserInferenceClient(onProgress?: (progress: number | null, text: string) => void): BrowserInferenceClient {
-  if (!sharedClient) sharedClient = new BrowserInferenceClient(onProgress);
-  return sharedClient;
+  return new BrowserInferenceClient(onProgress);
 }
-export function unloadBrowserInferenceClient(): void {
-  sharedClient?.dispose();
-  sharedClient = null;
+
+export async function unloadBrowserInferenceClient(): Promise<void> {
+  await getBrowserModelKernel().unload();
 }
 
 function parseObject(content: string, expectedKey: "goals" | "hypotheses"): Record<string, unknown> {
