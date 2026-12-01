@@ -89,7 +89,7 @@ test("browser worker bundles the pinned WebLLM package instead of remote runtime
   assert.match(worker, /kind: "probe"/);
   assert.match(runtime, /probeBrowserModelConfigInPage/);
   assert.match(runtime, /probeBrowserModelShardInPage/);
-  assert.match(worker, /params_shard_0\\.bin/);
+  assert.ok(worker.includes("params_shard_0.bin"));
   assert.match(worker, /Range: "bytes=0-0"/);
   assert.match(worker, /Abort immediately after headers/);
   assert.match(runtime, /async probe\(\)/);
