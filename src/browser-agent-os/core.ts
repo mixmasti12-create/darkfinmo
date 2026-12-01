@@ -667,8 +667,9 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 100);
   }
 
-  async claimNextTask(agentIdInput: string): Promise<Record<string, unknown>> {
+  async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
     const agentId = cleanText(agentIdInput, "agentId", 40);
+    const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     return new Promise((resolve, reject) => {
       const stores = ["agents", "tasks", "runs", "checkpoints", "trace"];
@@ -722,7 +723,7 @@ export class BrowserAgentOSCore {
             result = { status: "busy", agentId, taskId: active.taskId, reason: "This agent already has a non-expired run. Wait for it to finish or its lease to expire." };
             return;
           }
-          const next = tasks.filter((item) => item.agentId === agentId && item.status === "queued")
+          const next = tasks.filter((item) => item.agentId === agentId && item.status === "queued" && (!missionId || item.missionId === missionId))
             .sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)))[0];
           if (!next) {
             result = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
@@ -1346,7 +1347,7 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
     if (method === "GET" && route === "/commissioning/reports") return { reports: [] };
     if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
-    if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40));
+    if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40), typeof body.missionId === "string" ? body.missionId : null);
     if (method === "GET" && route === "/runtime/context") {
       const agentId = url.searchParams.get("agentId");
       const taskId = url.searchParams.get("taskId");
