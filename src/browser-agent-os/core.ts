@@ -469,7 +469,8 @@ export class BrowserAgentOSCore {
     const query = typeof queryInput === "string" ? queryInput.toLowerCase().slice(0, 300).trim() : "";
     const terms = [...new Set(query.split(/[^a-z0-9₹$%.-]+/i).filter((term) => term.length > 1))].slice(0, 10);
     const memories = await this.listMemory(agentId, 250, memoryTypeInput);
-    const ranked = memories.map((memory) => {
+    type RankedMemory = Record<string, unknown> & { relevanceScore: number };
+    const ranked: RankedMemory[] = memories.map((memory): RankedMemory => {
       const title = String(memory.title ?? "").toLowerCase();
       const content = String(memory.content ?? "").toLowerCase();
       const haystack = title + " " + content;
@@ -477,7 +478,7 @@ export class BrowserAgentOSCore {
       const score = terms.length ? matches.reduce((total, term) => total + (title.includes(term) ? 3 : 1), 0) : 0;
       return { ...memory, relevanceScore: score };
     }).filter((memory) => terms.length === 0 || memory.relevanceScore > 0);
-    ranked.sort((a, b) => Number(b.relevanceScore) - Number(a.relevanceScore) || String(b.createdAt).localeCompare(String(a.createdAt)));
+    ranked.sort((a, b) => Number(b.relevanceScore) - Number(a.relevanceScore) || String(b["createdAt"]).localeCompare(String(a["createdAt"])));
     return ranked.slice(0, Math.max(1, Math.min(100, limit)));
   }
 
@@ -503,7 +504,7 @@ export class BrowserAgentOSCore {
       this.getAll<Record<string, unknown>>("skills"),
       this.getAll<Record<string, unknown>>("tasks"),
     ]);
-    return workspaces.map((workspace) => ({
+    const result: Array<Record<string, unknown>> = workspaces.map((workspace): Record<string, unknown> => ({
       ...workspace,
       metrics: {
         entries: entries.filter((item) => item.agentId === workspace.agentId).length,
@@ -511,7 +512,8 @@ export class BrowserAgentOSCore {
         skills: skills.filter((item) => item.agentId === workspace.agentId).length,
         queuedTasks: tasks.filter((item) => item.agentId === workspace.agentId && item.status === "queued").length,
       },
-    })).sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)));
+    }));
+    return result.sort((a, b) => String(a["agentId"]).localeCompare(String(b["agentId"])));
   }
 
   async getWorkspace(agentIdInput: string, limit = 40): Promise<Record<string, unknown>> {
