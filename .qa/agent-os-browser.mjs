@@ -70,8 +70,7 @@ try {
     ["Commander", "Data Scout", "Quant Strategist", "Risk Auditor", "UX Intelligence"].sort(),
     "All five registered agent identities must render.",
   );
-  assert.equal(await page.getByText("No automatic worker is enabled.", { exact: false }).count(), 0,
-    "The page does not claim an automatic worker is enabled.");
+  await page.locator(".mc-worker-card .mc-pill").getByText("Disabled by default", { exact: true }).waitFor({ state: "visible" });
 
   await page.getByRole("tab", { name: "Model Centre", exact: true }).click();
   await page.getByRole("heading", { name: "Shared Browser Model Centre", exact: true }).waitFor({ state: "visible" });
@@ -86,7 +85,7 @@ try {
   await page.getByRole("heading", { name: "Round Table Debate Engine", exact: true }).waitFor({ state: "visible" });
   assert.ok((await page.locator(".mc-panel").innerText()).toLowerCase().includes("staging only"),
     "Round Table decisions remain staging-only.");
-  assert.equal(await page.getByRole("button", { name: "Run Round Table", exact: true }).count(), 1,
+  assert.equal(await page.getByRole("button", { name: "Start two-round debate", exact: true }).count(), 1,
     "Round Table requires a visible explicit action.");
 
   // Check mobile layout without running a mission, loading a model or dispatching a task.
