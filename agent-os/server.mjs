@@ -335,6 +335,15 @@ export function createLocalAgentOsServer(options = {}) {
           : core.rejectDoctrineRule({ ruleId, rejectedByAgentId: "commander" }));
         return;
       }
+      if (req.method === "GET" && path === "/commissioning/reports") {
+        send(res, 200, { reports: core.listCommissioningReports(Number(url.searchParams.get("limit") ?? 10)) });
+        return;
+      }
+      if (req.method === "POST" && path === "/commissioning/reports") {
+        const body = await readBody(req);
+        send(res, 201, core.recordCommissioningReport(body));
+        return;
+      }
       if (req.method === "GET" && path === "/runtime/status") {
         send(res, 200, {
           version: agentRuntime.version,
