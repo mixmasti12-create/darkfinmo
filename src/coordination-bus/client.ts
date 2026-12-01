@@ -16,7 +16,7 @@ export interface CoordinationEvent {
 }
 
 export class BrowserCoordinationBusClient {
-  private worker: Worker;
+  private worker: Worker | null = null;
   private nextId = 0;
   private pending = new Map<number, Pending>();
   private listeners = new Set<(event: CoordinationEvent) => void>();
@@ -24,11 +24,19 @@ export class BrowserCoordinationBusClient {
   private failed: Error | null = null;
 
   constructor() {
-    if (typeof Worker === "undefined") throw new Error("Web Workers are not available in this browser.");
-    this.worker = new Worker(new URL("./worker.ts", import.meta.url), {
-      type: "module",
-      name: "darkfinmo-coordination-bus",
-    });
+    if (typeof Worker === "undefined") {
+      this.failed = new Error("Web Workers are not available in this browser.");
+      return;
+    }
+    try {
+      this.worker = new Worker(new URL("./worker.ts", import.meta.url), {
+        type: "module",
+        name: "darkfinmo-coordination-bus",
+      });
+    } catch (error) {
+      this.failed = error instanceof Error ? error : new Error("Could not start the coordination bus worker.");
+      return;
+    }
     this.worker.onmessage = (event: MessageEvent<Reply>) => {
       const reply = event.data;
       const pending = this.pending.get(reply.id);
@@ -80,6 +88,7 @@ export class BrowserCoordinationBusClient {
       }, 15_000);
       this.pending.set(id, { resolve: (value) => resolve(value as T), reject, timeout });
       try {
+        if (!this.worker) throw this.failed ?? new Error("Coordination bus worker is unavailable.");
         this.worker.postMessage({ id, path, method, body });
       } catch (error) {
         window.clearTimeout(timeout);
@@ -95,7 +104,7 @@ export class BrowserCoordinationBusClient {
   }
 
   dispose(): void {
-    this.worker.terminate();
+    this.worker?.terminate();
     this.channel?.close();
     this.channel = null;
     this.rejectPending(new Error("Coordination bus worker was closed."));
