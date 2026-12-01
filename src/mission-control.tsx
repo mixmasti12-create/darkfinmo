@@ -45,6 +45,9 @@ interface LocalModel {
   quantizationLevel: string | null;
   installed: boolean;
   lastVerifiedAt: string;
+  estimatedVramMb?: number;
+  requiredFeatures?: string[];
+  availabilityLabel?: string;
 }
 interface ModelAssignment {
   agentId: AgentId;
@@ -256,6 +259,8 @@ export function MissionControl() {
   const [models, setModels] = useState<LocalModel[]>([]);
   const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => modelKernel.getStatus());
   const [browserModelSupported, setBrowserModelSupported] = useState<boolean | null>(null);
+  const [recommendedBrowserModelId, setRecommendedBrowserModelId] = useState(DEFAULT_SHARED_BROWSER_MODEL_ID);
+  const [browserCompatibilityNote, setBrowserCompatibilityNote] = useState<string | null>(null);
   const [modelLoadBusy, setModelLoadBusy] = useState(false);
   const [modelTestBusy, setModelTestBusy] = useState(false);
   const [modelTestResult, setModelTestResult] = useState("");
@@ -402,9 +407,11 @@ export function MissionControl() {
     try {
       const capability = await inspectBrowserRuntime();
       setBrowserModelSupported(capability.supported);
-      if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run the starter model.");
+      setRecommendedBrowserModelId(capability.recommendedModelId);
+      setBrowserCompatibilityNote(capability.compatibilityNote);
+      if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run a WebGPU model.");
       await requestBrowserStoragePersistence();
-      await modelKernel.load(DEFAULT_SHARED_BROWSER_MODEL_ID);
+      await modelKernel.load(capability.recommendedModelId);
       await refresh();
       setNotice("The shared browser model is loaded. Entity Core and Mission Control now use the same local inference engine with separate identities.");
     } catch (caught) {
@@ -422,8 +429,17 @@ export function MissionControl() {
         { role: "system", content: "You are the DarkFinMo Agent OS model gateway self-test. Return exactly one compact JSON object with keys status, system and local. Set status to ready, system to agent-os, and local to true. Do not describe financial advice or take actions." },
         { role: "user", content: "Run the Agent OS model gateway self-test. Output the required JSON only." },
       ], { temperature: 0, maxTokens: 64, system: "agent-os" });
-      setModelTestResult(result.content.slice(0, 600));
-      setNotice("Agent OS model gateway self-test completed locally · " + (result.inferenceTimeMs === null ? "timing unavailable" : Math.round(result.inferenceTimeMs) + " ms"));
+      const candidate = result.content.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
+      let verified: unknown;
+      try { verified = JSON.parse(candidate); }
+      catch { throw new Error("The local model returned malformed JSON. Output preview: " + candidate.slice(0, 160)); }
+      if (!verified || typeof verified !== "object" || Array.isArray(verified)) throw new Error("The local model self-test did not return a JSON object.");
+      const selfTest = verified as Record<string, unknown>;
+      if (selfTest.status !== "ready" || selfTest.system !== "agent-os" || selfTest.local !== true) {
+        throw new Error("The model response did not pass the Agent OS self-test contract. Output preview: " + candidate.slice(0, 160));
+      }
+      setModelTestResult(JSON.stringify(selfTest));
+      setNotice("Agent OS model gateway self-test passed locally · " + (result.inferenceTimeMs === null ? "timing unavailable" : Math.round(result.inferenceTimeMs) + " ms"));
     } catch (caught) {
       setModelTestResult(errorMessage(caught));
       setError(errorMessage(caught));
@@ -460,7 +476,11 @@ export function MissionControl() {
   useEffect(() => {
     let active = true;
     void inspectBrowserRuntime().then((status) => {
-      if (active) setBrowserModelSupported(status.supported);
+      if (active) {
+        setBrowserModelSupported(status.supported);
+        setRecommendedBrowserModelId(status.recommendedModelId);
+        setBrowserCompatibilityNote(status.compatibilityNote);
+      }
     }).catch(() => { if (active) setBrowserModelSupported(false); });
     const unsubscribe = modelKernel.subscribe((status) => {
       setSharedModelStatus(status);
@@ -716,7 +736,7 @@ export function MissionControl() {
                       <span className={"mc-pill " + statusClass(profile?.status)}>{profile?.status ?? "unregistered"}</span>
                     </div>
                     <p className="tiny muted">{agent.purpose}</p>
-                    <div className="mc-agent-model"><span>Assigned local model</span><strong>{assignment?.modelName ?? "No model assigned"}</strong><small>{assignment?.modelAvailable ? "Installed and verified in last inventory check" : "Model unavailable or not inspected"}</small></div>
+                    <div className="mc-agent-model"><span>Assigned local model</span><strong>{assignment?.modelName ?? "No model assigned"}</strong><small>{assignment?.modelAvailable ? "Registered in this browser Model Centre · load the shared runtime before inference" : "No usable local assignment"}</small></div>
                     <div className="mc-agent-stats"><span>{tasks.length} task(s)</span><span>{tasks.filter(task => task.status === "completed").length} completed</span><span>{tasks.filter(task => task.status === "queued").length} queued</span></div>
                     <div className="mc-agent-last"><small>Latest run</small><strong>{latest?.status ?? "No run recorded"}</strong><small>{formatDate(latest?.startedAt)}</small></div>
                     <button className="btn" type="button" disabled>Agent inference unlocks in Phase 4</button>
@@ -735,7 +755,7 @@ export function MissionControl() {
                   <span className={"mc-pill " + (sharedModelStatus.loaded ? "is-good" : sharedModelStatus.loading ? "is-warn" : "is-neutral")}>{sharedModelStatus.loaded ? "Model loaded" : sharedModelStatus.loading ? "Loading model" : "Model not loaded"}</span>
                 </div>
                 <div className="mc-model-runtime">
-                  <div><span>Model</span><strong>{sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID}</strong></div>
+                  <div><span>Model</span><strong>{sharedModelStatus.modelId ?? recommendedBrowserModelId}</strong></div>
                   <div><span>GPU inference requests</span><strong>{sharedModelStatus.requestCount}</strong></div>
                   <div><span>Entity Core calls</span><strong>{sharedModelStatus.entityCoreCalls}</strong></div>
                   <div><span>Agent OS calls</span><strong>{sharedModelStatus.agentOsCalls}</strong></div>
@@ -744,10 +764,11 @@ export function MissionControl() {
                 {sharedModelStatus.progress !== null && sharedModelStatus.loading && <div className="mc-progress"><div style={{ width: Math.round(sharedModelStatus.progress * 100) + "%" }}/></div>}
                 {sharedModelStatus.lastError && <p className="mc-error">{sharedModelStatus.lastError}</p>}
                 {browserModelSupported === false && <p className="mc-error">This browser did not pass the WebGPU preflight. The model will not load on this device.</p>}
+                {browserCompatibilityNote && <p className="tiny muted">{browserCompatibilityNote}</p>}
                 <div className="mc-actions">
                   <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : "Load shared starter model"}</button>
                   <button className="btn" type="button" disabled={modelLoadBusy || !sharedModelStatus.loaded} onClick={() => void unloadSharedBrowserModel()}>Unload shared model</button>
-                  <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · model cached in this browser profile" : "WebGPU is not supported by this browser/device"}</span>
+                  <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · recommended model: " + recommendedBrowserModelId : "WebGPU is not supported by this browser/device"}</span>
                 </div>
                 <div className="mc-actions">
                   <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelTestBusy} onClick={() => void testSharedBrowserModel()}>{modelTestBusy ? "Testing…" : "Test Agent OS inference"}</button>
@@ -759,8 +780,8 @@ export function MissionControl() {
                 <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Registered models are stored in the Agent OS IndexedDB database. Assign the shared model independently to each role.</p></div><span className="badge">{models.filter(model => model.installed).length} registered</span></div>
                 {models.filter(model => model.installed).length === 0 ? <Empty text="No shared browser model has been registered yet. Load it above or load it from Entity Core; both systems use the same kernel."/> :
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
-                    <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}</small></div>
-                    <span>{formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
+                    <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}{model.requiredFeatures?.length ? " · requires " + model.requiredFeatures.join(", ") : " · no shader-f16 requirement"}</small><small>{model.availabilityLabel ?? "Registered in this browser profile"}</small></div>
+                    <span>{typeof model.estimatedVramMb === "number" ? "~" + model.estimatedVramMb + " MB VRAM" : formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
                     <button className="btn" type="button" disabled>Benchmark unlocks after model commissioning</button>
                   </div>)}</div>}
               </section>
