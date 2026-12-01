@@ -1333,7 +1333,7 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/calculations") return { calculations: await this.listStored("calculations", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/artifacts") return { artifacts: await this.listStored("artifacts", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
-    if (method === "GET" && route === "/round-table/status") return { status: "not_commissioned", enabled: false, maximumRounds: 2, reason: "Round Table model integration is Phase 4." };
+    if (method === "GET" && route === "/round-table/status") return { status: "not_commissioned", enabled: false, maximumRounds: 2, reason: "Round Table model integration is scheduled for Phase 5." };
     if (method === "GET" && route === "/models") return { models: await this.listModels() };
     if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Shared Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Live WebGPU status is read directly from the shared page kernel." };
     if (method === "GET" && route === "/models/assignments") return { assignments: await this.listAssignments() };
@@ -1373,7 +1373,7 @@ export class BrowserAgentOSCore {
     }
     if (method === "POST" && route === "/learning/run") throw new Error("Learning & Doctrine is scheduled for Phase 7.");
     if (method === "POST" && route.startsWith("/learning/rules/")) throw new Error("Doctrine activation is scheduled for Phase 7.");
-    if (method === "POST" && route === "/round-table/debate") throw new Error("Round Table reasoning is scheduled for Phase 4.");
+    if (method === "POST" && route === "/round-table/debate") throw new Error("Round Table reasoning is scheduled for Phase 5.");
     if (method === "POST" && route.startsWith("/models/")) throw new Error("This Browser Model Centre operation has not been commissioned.");
     throw new Error("Browser Agent OS route is not available: " + method + " " + route);
   }
