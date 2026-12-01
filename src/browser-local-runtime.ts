@@ -227,7 +227,7 @@ export async function proposeGoalsWithBrowserModel(client: BrowserInferencePort,
           query: { type: "string" }, priority: { type: "integer", minimum: 1, maximum: 3 },
         }, required: ["title", "rationale", "action", "priority"], additionalProperties: false,
       } } }, required: ["goals"], additionalProperties: false,
-    } }),
+    }) },
   });
   reportUsage(result, onUsage);
   const root = parseObject(result.content);
@@ -258,7 +258,7 @@ export async function proposeHypothesesWithBrowserModel(client: BrowserInference
           confidence: { type: "number", minimum: 0, maximum: 0.6 },
         }, required: ["statement", "rationale", "supportingMemoryIds", "contradictingMemoryIds", "confidence"], additionalProperties: false,
       } } }, required: ["hypotheses"], additionalProperties: false,
-    } },
+    }) },
   });
   reportUsage(result, onUsage);
   const root = parseObject(result.content);
