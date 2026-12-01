@@ -1,0 +1,390 @@
+export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 1;
+export const BROWSER_AGENT_OS_SCOPE = "finance_only";
+
+export const BROWSER_AGENT_PROFILES = Object.freeze([
+  { agentId: "commander", displayName: "Commander", role: "orchestrator", permissions: ["missions.create", "tasks.assign", "tasks.execute", "tasks.review", "schedules.manage", "messages.send", "memory.write", "staging.prepare"] },
+  { agentId: "data-scout", displayName: "Data Scout", role: "finance_research", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "messages.send", "memory.write"] },
+  { agentId: "quant-strategist", displayName: "Quant Strategist", role: "quantitative_analysis", permissions: ["tasks.request", "tasks.execute", "finance.calculate", "scenarios.create", "messages.send", "memory.write"] },
+  { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write"] },
+  { agentId: "ux-intelligence", displayName: "UX Intelligence", role: "website_experience", permissions: ["tasks.request", "tasks.execute", "telemetry.read", "ux.propose", "messages.send", "memory.write"] },
+]);
+
+const STORES = Object.freeze({
+  meta: { keyPath: "key", indexes: [] },
+  agents: { keyPath: "agentId", indexes: [["status", "status"]] },
+  missions: { keyPath: "missionId", indexes: [["status", "status"], ["createdAt", "createdAt"]] },
+  tasks: { keyPath: "taskId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["status", "status"], ["createdAt", "createdAt"]] },
+  messages: { keyPath: "messageId", indexes: [["missionId", "missionId"], ["senderAgentId", "senderAgentId"], ["recipientAgentId", "recipientAgentId"], ["status", "status"], ["createdAt", "createdAt"]] },
+  memories: { keyPath: "memoryId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"]] },
+  evidence: { keyPath: "factId", indexes: [["missionId", "missionId"], ["domain", "domain"], ["createdAt", "createdAt"]] },
+  calculations: { keyPath: "calcId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
+  artifacts: { keyPath: "artifactId", indexes: [["missionId", "missionId"], ["taskId", "taskId"]] },
+  runs: { keyPath: "runId", indexes: [["taskId", "taskId"], ["agentId", "agentId"], ["status", "status"], ["startedAt", "startedAt"]] },
+  checkpoints: { keyPath: "checkpointId", indexes: [["taskId", "taskId"], ["runId", "runId"]] },
+  trace: { keyPath: "traceId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["createdAt", "createdAt"]] },
+  skills: { keyPath: "skillId", indexes: [["agentId", "agentId"], ["status", "status"]] },
+  doctrine: { keyPath: "ruleId", indexes: [["status", "status"]] },
+  debates: { keyPath: "debateId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
+  learningReviews: { keyPath: "reviewId", indexes: [["createdAt", "createdAt"]] },
+  schedules: { keyPath: "scheduleId", indexes: [["agentId", "agentId"], ["enabled", "enabled"]] },
+  models: { keyPath: "modelName", indexes: [["installed", "installed"]] },
+  assignments: { keyPath: "agentId", indexes: [["modelName", "modelName"]] },
+  benchmarks: { keyPath: "benchmarkId", indexes: [["modelName", "modelName"], ["createdAt", "createdAt"]] },
+  invocations: { keyPath: "runId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"]] },
+});
+
+const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "ux_audit", "analysis"]);
+const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
+const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
+const FORBIDDEN_TEXT = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?)\b/i;
+
+function makeId(prefix: string): string {
+  const uuid = globalThis.crypto?.randomUUID?.() ?? [Date.now().toString(36), Math.random().toString(36).slice(2), Math.random().toString(36).slice(2)].join("-");
+  return prefix + "_" + uuid;
+}
+function nowIso(): string { return new Date().toISOString(); }
+function cleanText(value: unknown, field: string, max = 1000): string {
+  if (typeof value !== "string") throw new Error(field + " must be text.");
+  const text = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!text || text.length > max) throw new Error(field + " must contain 1 to " + max + " characters.");
+  return text;
+}
+function jsonObject(value: unknown, field: string, maxBytes = 48_000): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(field + " must be a JSON object.");
+  const encoded = JSON.stringify(value);
+  if (new TextEncoder().encode(encoded).byteLength > maxBytes) throw new Error(field + " exceeds the browser Agent OS size limit.");
+  return value as Record<string, unknown>;
+}
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error("Browser Agent OS storage transaction failed."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Browser Agent OS storage transaction was aborted."));
+  });
+}
+function requestValue<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Browser Agent OS storage request failed."));
+  });
+}
+function sortedNewest<T extends { createdAt?: string; startedAt?: string }>(items: T[], limit = 100): T[] {
+  return items.sort((a, b) => String(b.createdAt ?? b.startedAt ?? "").localeCompare(String(a.createdAt ?? a.startedAt ?? ""))).slice(0, limit);
+}
+function makeTrace(eventType: string, summary: string, agentId: string | null = null, missionId: string | null = null, details: Record<string, unknown> = {}) {
+  return { traceId: makeId("trc"), eventType, summary: cleanText(summary, "trace summary", 500), agentId, missionId, details, createdAt: nowIso() };
+}
+
+export class BrowserAgentOSCore {
+  private database: IDBDatabase | null = null;
+  private initializing: Promise<void> | null = null;
+  private workerEnabled = false;
+
+  async initialize(): Promise<void> {
+    if (this.initializing) return this.initializing;
+    this.initializing = this.openAndSeed().catch((error) => {
+      this.initializing = null;
+      throw error;
+    });
+    return this.initializing;
+  }
+
+  private async openAndSeed(): Promise<void> {
+    if (!globalThis.indexedDB) throw new Error("IndexedDB is unavailable. Open DarkFinMo in a supported browser with site storage enabled.");
+    const openRequest = indexedDB.open(BROWSER_AGENT_OS_DB_NAME, BROWSER_AGENT_OS_SCHEMA_VERSION);
+    openRequest.onupgradeneeded = () => {
+      const db = openRequest.result;
+      for (const [name, definition] of Object.entries(STORES)) {
+        const store = db.objectStoreNames.contains(name)
+          ? openRequest.transaction!.objectStore(name)
+          : db.createObjectStore(name, { keyPath: definition.keyPath });
+        for (const [indexName, keyPath] of definition.indexes) {
+          if (!store.indexNames.contains(indexName)) store.createIndex(indexName, keyPath, { unique: false });
+        }
+      }
+    };
+    const db = await requestValue(openRequest);
+    db.onversionchange = () => db.close();
+    this.database = db;
+
+    const transaction = db.transaction(["agents", "meta"], "readwrite");
+    const agentStore = transaction.objectStore("agents");
+    const metaStore = transaction.objectStore("meta");
+    for (const agent of BROWSER_AGENT_PROFILES) {
+      agentStore.put({ ...agent, status: "registered", createdAt: nowIso(), updatedAt: nowIso() });
+    }
+    metaStore.put({ key: "schemaVersion", value: BROWSER_AGENT_OS_SCHEMA_VERSION });
+    metaStore.put({ key: "createdBy", value: "DarkFinMo Browser Agent OS" });
+    await transactionDone(transaction);
+  }
+
+  private db(): IDBDatabase {
+    if (!this.database) throw new Error("Browser Agent OS has not finished initializing.");
+    return this.database;
+  }
+
+  private async getAll<T>(storeName: keyof typeof STORES): Promise<T[]> {
+    const tx = this.db().transaction([storeName], "readonly");
+    const value = await requestValue(tx.objectStore(storeName).getAll()) as T[];
+    await transactionDone(tx);
+    return value;
+  }
+
+  private async getOne<T>(storeName: keyof typeof STORES, key: IDBValidKey): Promise<T | undefined> {
+    const tx = this.db().transaction([storeName], "readonly");
+    const value = await requestValue(tx.objectStore(storeName).get(key)) as T | undefined;
+    await transactionDone(tx);
+    return value;
+  }
+
+  private async write(stores: Array<keyof typeof STORES>, operation: (transaction: IDBTransaction) => void): Promise<void> {
+    const tx = this.db().transaction(stores, "readwrite");
+    operation(tx);
+    await transactionDone(tx);
+  }
+
+  async listAgents(): Promise<Array<Record<string, unknown>>> {
+    return (await this.getAll<Record<string, unknown>>("agents")).sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)));
+  }
+
+  async setAgentStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const status = input.status;
+    if (status !== "registered" && status !== "active" && status !== "paused") throw new Error("Agent status must be registered, active or paused.");
+    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
+    if (!agent) throw new Error("Agent identity is not registered.");
+    const updated = { ...agent, status, updatedAt: nowIso() };
+    await this.write(["agents", "trace"], (tx) => {
+      tx.objectStore("agents").put(updated);
+      tx.objectStore("trace").put(makeTrace("agent_status_changed", agent.displayName + " status changed to " + status, agentId));
+    });
+    return updated;
+  }
+
+  async createMission(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const objective = cleanText(input.objective, "mission objective", 500);
+    const priority = Number(input.priority ?? 3);
+    if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw new Error("Mission priority must be between 1 and 5.");
+    if (input.scope !== undefined && input.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("Browser Agent OS accepts finance-only missions.");
+    const mission = {
+      missionId: makeId("mis"), objective, scope: BROWSER_AGENT_OS_SCOPE,
+      status: "queued", priority, createdByAgentId: "commander",
+      createdAt: nowIso(), updatedAt: nowIso(), tasks: [],
+    };
+    const trace = makeTrace("mission_created", "Commander created finance mission: " + objective, "commander", mission.missionId);
+    await this.write(["missions", "trace"], (tx) => {
+      tx.objectStore("missions").add(mission);
+      tx.objectStore("trace").add(trace);
+    });
+    return mission;
+  }
+
+  async listMissions(limit = 80): Promise<Array<Record<string, unknown>>> {
+    const [missions, tasks] = await Promise.all([
+      this.getAll<Record<string, unknown>>("missions"),
+      this.getAll<Record<string, unknown>>("tasks"),
+    ]);
+    const taskMap = new Map<string, Record<string, unknown>[]>();
+    for (const task of tasks) {
+      const key = String(task.missionId);
+      const list = taskMap.get(key) ?? [];
+      list.push(task);
+      taskMap.set(key, list);
+    }
+    return sortedNewest(missions).slice(0, Math.max(1, Math.min(200, limit))).map((mission) => ({
+      ...mission,
+      tasks: (taskMap.get(String(mission.missionId)) ?? []).sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt))),
+    }));
+  }
+
+  async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const missionId = cleanText(missionIdInput, "missionId", 100);
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId) || agentId === "commander") throw new Error("Tasks must be assigned to one of the four specialist agents.");
+    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
+    if (!agent || agent.status === "paused") throw new Error("The selected specialist is not available.");
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Mission not found.");
+    const taskType = cleanText(input.taskType ?? "analysis", "taskType", 60);
+    if (!SAFE_TASK_TYPES.has(taskType)) throw new Error("Unsupported finance-only task type.");
+    const objective = cleanText(input.objective, "task objective", 500);
+    if (FORBIDDEN_TEXT.test(objective)) throw new Error("This task requests a prohibited action.");
+    const requestedByAgentId = cleanText(input.requestedByAgentId ?? "commander", "requestedByAgentId", 40);
+    if (!SAFE_AGENT_IDS.has(requestedByAgentId)) throw new Error("Unknown requesting agent.");
+    const task = {
+      taskId: makeId("tsk"), missionId, agentId, requestedByAgentId, taskType, objective,
+      status: "queued", priority: Number.isInteger(input.priority) ? Number(input.priority) : Number(mission.priority ?? 3),
+      input: jsonObject(input.input ?? {}, "task input", 16_000), output: null, outputHash: null,
+      verificationStatus: "pending", attempts: 0, leaseUntil: null, createdAt: nowIso(), updatedAt: nowIso(), completedAt: null,
+    };
+    const trace = makeTrace("task_queued", "Commander queued a task for " + agent.displayName + ".", requestedByAgentId, missionId, { taskId: task.taskId, assignedAgentId: agentId });
+    await this.write(["tasks", "trace", "missions"], (tx) => {
+      tx.objectStore("tasks").add(task);
+      tx.objectStore("trace").add(trace);
+      tx.objectStore("missions").put({ ...mission, status: "running", updatedAt: nowIso() });
+    });
+    return task;
+  }
+
+  async sendMessage(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const senderAgentId = cleanText(input.senderAgentId, "senderAgentId", 40);
+    const recipientAgentId = cleanText(input.recipientAgentId, "recipientAgentId", 40);
+    if (!SAFE_AGENT_IDS.has(senderAgentId) || !SAFE_AGENT_IDS.has(recipientAgentId)) throw new Error("Message sender and recipient must be registered agents.");
+    if (senderAgentId === recipientAgentId) throw new Error("Agents cannot send messages to themselves.");
+    const messageType = cleanText(input.messageType ?? "status", "messageType", 40);
+    if (!MESSAGE_TYPES.has(messageType)) throw new Error("Unsupported agent message type.");
+    const payload = jsonObject(input.payload, "message payload", 16_000);
+    const encoded = JSON.stringify(payload);
+    const content = Object.values(payload).filter((value) => typeof value === "string").join(" ");
+    if (FORBIDDEN_TEXT.test(content)) throw new Error("This message requests a prohibited action.");
+    const [sender, recipient] = await Promise.all([
+      this.getOne<Record<string, unknown>>("agents", senderAgentId),
+      this.getOne<Record<string, unknown>>("agents", recipientAgentId),
+    ]);
+    if (!sender || !recipient) throw new Error("Message sender or recipient was not found.");
+    const missionId = typeof input.missionId === "string" && input.missionId ? input.missionId : null;
+    const message = {
+      messageId: makeId("msg"), missionId, senderAgentId, recipientAgentId, messageType,
+      payload: JSON.parse(encoded) as Record<string, unknown>, status: "pending", createdAt: nowIso(), updatedAt: nowIso(),
+    };
+    const trace = makeTrace("agent_message_sent", sender.displayName + " sent a " + messageType + " message to " + recipient.displayName + ".", senderAgentId, missionId, { messageId: message.messageId });
+    await this.write(["messages", "trace"], (tx) => {
+      tx.objectStore("messages").add(message);
+      tx.objectStore("trace").add(trace);
+    });
+    return message;
+  }
+
+  async listMessages(input: { agentId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const messages = await this.getAll<Record<string, unknown>>("messages");
+    return sortedNewest(messages.filter((message) =>
+      (!input.agentId || message.recipientAgentId === input.agentId || message.senderAgentId === input.agentId) &&
+      (!input.missionId || message.missionId === input.missionId)
+    ), input.limit ?? 100);
+  }
+
+  async updateMessageStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const messageId = cleanText(input.messageId, "messageId", 120);
+    const status = input.status;
+    if (status !== "read" && status !== "completed" && status !== "rejected") throw new Error("Message status must be read, completed or rejected.");
+    const message = await this.getOne<Record<string, unknown>>("messages", messageId);
+    if (!message) throw new Error("Message not found.");
+    const updated = { ...message, status, updatedAt: nowIso() };
+    await this.write(["messages"], (tx) => tx.objectStore("messages").put(updated));
+    return { messageId, status, updatedAt: updated.updatedAt };
+  }
+
+  async recordMemory(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const memoryType = cleanText(input.memoryType ?? "working", "memoryType", 50);
+    const title = cleanText(input.title, "memory title", 180);
+    const content = cleanText(input.content, "memory content", 6000);
+    const evidenceIds = Array.isArray(input.evidenceIds) ? input.evidenceIds.filter((value): value is string => typeof value === "string").slice(0, 20) : [];
+    const memory = { memoryId: makeId("mem"), agentId, memoryType, title, content, evidenceIds, createdAt: nowIso() };
+    const trace = makeTrace("agent_memory_saved", memoryType + " memory saved for " + agentId + ".", agentId, typeof input.missionId === "string" ? input.missionId : null, { memoryId: memory.memoryId });
+    await this.write(["memories", "trace"], (tx) => {
+      tx.objectStore("memories").add(memory);
+      tx.objectStore("trace").add(trace);
+    });
+    return memory;
+  }
+
+  async listMemory(agentId?: string | null, limit = 50): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("memories");
+    return sortedNewest(all.filter((item) => !agentId || item.agentId === agentId), limit);
+  }
+
+  async listRuns(input: { agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("runs");
+    return sortedNewest(all.filter((item) => !input.agentId || item.agentId === input.agentId), input.limit ?? 100);
+  }
+
+  async listTrace(input: { agentId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("trace");
+    return sortedNewest(all.filter((item) =>
+      (!input.agentId || item.agentId === input.agentId) && (!input.missionId || item.missionId === input.missionId)
+    ), input.limit ?? 120);
+  }
+
+  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints", input: { missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>(storeName);
+    return sortedNewest(all.filter((item) => !input.missionId || item.missionId === input.missionId), input.limit ?? 100);
+  }
+
+  async snapshot(): Promise<Record<string, unknown>> {
+    const [agents, missions, tasks, runs, messages, traces, evidence, vetoes] = await Promise.all([
+      this.getAll<Record<string, unknown>>("agents"), this.getAll<Record<string, unknown>>("missions"),
+      this.getAll<Record<string, unknown>>("tasks"), this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("messages"), this.getAll<Record<string, unknown>>("trace"),
+      this.getAll<Record<string, unknown>>("evidence"), this.getAll<Record<string, unknown>>("doctrine"),
+    ]);
+    return {
+      agents: agents.sort((a, b) => String(a.agentId).localeCompare(String(b.agentId))),
+      metrics: {
+        missions: missions.length, tasks: tasks.length,
+        queuedTasks: tasks.filter((task) => task.status === "queued").length,
+        completedTasks: tasks.filter((task) => task.status === "completed").length,
+        blockedTasks: tasks.filter((task) => task.status === "blocked").length,
+        agentRuns: runs.length, messages: messages.length, evidenceFacts: evidence.length,
+        openCriticalVetoes: 0, pendingDoctrineRules: doctrines.filter((rule) => rule.status === "candidate").length,
+      },
+      storage: { backend: "indexeddb", journalMode: "transactional", databasePath: "IndexedDB · this browser profile" },
+      modelCentre: { connected: false, origin: "browser-local", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Browser Model Centre is scheduled for Phase 2." },
+    };
+  }
+
+  async request(path: string, method: "GET" | "POST" = "GET", body: Record<string, unknown> = {}): Promise<unknown> {
+    await this.initialize();
+    const url = new URL(path, "https://darkfinmo-browser-agent-os.invalid");
+    const route = url.pathname;
+    const limit = (fallback: number) => Math.max(1, Math.min(250, Number(url.searchParams.get("limit") ?? fallback) || fallback));
+    if (method === "GET" && route === "/health") return { service: "darkfinmo-agent-os-browser", mode: "browser_local", status: "ok", database: BROWSER_AGENT_OS_DB_NAME, schemaVersion: BROWSER_AGENT_OS_SCHEMA_VERSION };
+    if (method === "GET" && route === "/snapshot") return this.snapshot();
+    if (method === "GET" && route === "/agents") return { agents: await this.listAgents() };
+    if (method === "POST" && route === "/agents/status") return this.setAgentStatus(body);
+    if (method === "GET" && route === "/missions") return { missions: await this.listMissions(limit(80)) };
+    if (method === "POST" && route === "/missions") return this.createMission(body);
+    const taskMatch = route.match(/^\/missions\/([^/]+)\/tasks$/);
+    if (method === "POST" && taskMatch) return this.enqueueTask(decodeURIComponent(taskMatch[1]), body);
+    if (method === "GET" && route === "/runs") return { runs: await this.listRuns({ agentId: url.searchParams.get("agentId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/trace") return { trace: await this.listTrace({ agentId: url.searchParams.get("agentId"), missionId: url.searchParams.get("missionId"), limit: limit(120) }) };
+    if (method === "GET" && route === "/messages") return { messages: await this.listMessages({ agentId: url.searchParams.get("agentId"), missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "POST" && route === "/messages") return this.sendMessage(body);
+    if (method === "POST" && route === "/messages/status") return this.updateMessageStatus(body);
+    if (method === "GET" && route === "/memory") return { memories: await this.listMemory(url.searchParams.get("agentId"), limit(60)) };
+    if (method === "POST" && route === "/memory") return this.recordMemory(body);
+    if (method === "GET" && route === "/evidence") return { evidence: await this.listStored("evidence", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/calculations") return { calculations: await this.listStored("calculations", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/artifacts") return { artifacts: await this.listStored("artifacts", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
+    if (method === "GET" && route === "/round-table/status") return { status: "not_commissioned", enabled: false, maximumRounds: 2, reason: "Round Table model integration is Phase 4." };
+    if (method === "GET" && route === "/models") return { models: [] };
+    if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Model Centre integration is Phase 2." };
+    if (method === "GET" && route === "/models/assignments") return { assignments: [] };
+    if (method === "GET" && route === "/models/benchmarks") return { benchmarks: [] };
+    if (method === "GET" && route === "/models/invocations") return { invocations: await this.getAll("invocations") };
+    if (method === "GET" && route === "/worker/status") return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "not_commissioned", lastTickSummary: {}, updatedAt: null, executionMode: "browser-local", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only" };
+    if (method === "GET" && route === "/learning/status") return { due: false, intervalSeconds: 86400, lastReviewAt: null, nextReviewDueAt: new Date(Date.now() + 86400_000).toISOString(), latestReview: null, pendingRules: 0, approvedRules: 0 };
+    if (method === "GET' && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
+    if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
+    if (method === "GET" && route === "/commissioning/reports") return { reports: [] };
+    if (method === "GET" && route === "/runtime/status") return { ready: false, mode: "browser-local", reason: "Agent inference is Phase 2; execution is not enabled in Phase 1." };
+    if (method === "GET" && route === "/runtime/tools") return { tools: [] };
+    if (method === "GET" && route === "/schedules") return { schedules: [] };
+    if (method === "GET" && route === "/checkpoints") return { checkpoints: await this.listStored("checkpoints", { limit: limit(100) }) };
+    if (method === "POST" && route === "/runtime/run-next") return { status: "blocked", reasonCode: "browser_model_not_commissioned", reason: "Browser Model Centre and the five-agent execution runtime are Phase 2 and Phase 4." };
+    if (method === "POST" && route === "/worker/tick") return { status: "paused", reason: "Browser Agent OS automatic execution is disabled until the model gateway and safety commissioning phases are complete." };
+    if (method === "POST" && route === "/worker/config") {
+      if (body.enabled === true) throw new Error("Automatic Agent OS execution is not available until browser model and safety commissioning are complete.");
+      return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "not_commissioned", lastTickSummary: {}, updatedAt: nowIso(), executionMode: "browser-local", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only" };
+    }
+    if (method === "POST" && route === "/learning/run") throw new Error("Learning & Doctrine is scheduled for Phase 7.");
+    if (method === "POST" && route.startsWith("/learning/rules/")) throw new Error("Doctrine activation is scheduled for Phase 7.");
+    if (method === "POST" && route === "/round-table/debate") throw new Error("Round Table reasoning is scheduled for Phase 4.");
+    if (method === "POST" && route.startsWith("/models/")) throw new Error("Browser Model Centre is scheduled for Phase 2.");
+    throw new Error("Browser Agent OS route is not available: " + method + " " + route);
+  }
+}
