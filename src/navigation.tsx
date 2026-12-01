@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 type PageId =
   | "overview"
+  | "mission-control"
   | "data-studio"
   | "ml-workbench"
   | "scientist-lab"
@@ -17,6 +18,7 @@ type NavigationItem = { page: PageId; icon: string; label: string };
 
 const workspaceItems: NavigationItem[] = [
   { page: "overview", icon: "⌂", label: "Overview" },
+  { page: "mission-control", icon: "◉", label: "Mission Control" },
   { page: "markets", icon: "⌕", label: "Stock Intelligence" },
   { page: "trading", icon: "◷", label: "Forecast Intelligence" },
   { page: "research", icon: "≡", label: "Research Desk" },
