@@ -7,7 +7,7 @@
 .mc-head-actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .mc-status{display:inline-flex;align-items:center;gap:7px;padding:7px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:11px;font-weight:700}
 .mc-status i{width:7px;height:7px;border-radius:50%;background:var(--muted)}
-.mc-status.is-good i{background:#58b58c}
+.mc-status.is-good i{background:var(--mint)}
 .mc-connection{display:grid;gap:12px}
 .mc-connection-form{display:grid;grid-template-columns:minmax(180px,.9fr) minmax(240px,1.3fr) auto;align-items:end;gap:10px}
 .mc-connection-form label,.mc-form label,.mc-field{display:grid;gap:6px;color:var(--muted);font-size:11px;font-weight:700}
@@ -41,7 +41,7 @@
 .mc-mission-main strong{overflow-wrap:anywhere;font-size:12px}
 .mc-mission-main small{color:var(--muted);font-size:10px}
 .mc-pill{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;padding:4px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted);font-size:10px;font-weight:750;text-transform:capitalize;white-space:nowrap}
-.mc-pill.is-good{border-color:color-mix(in srgb,#58b58c 46%,var(--line));color:#66c49a}
+.mc-pill.is-good{border-color:color-mix(in srgb,var(--mint) 46%,var(--line));color:var(--mint2)}
 .mc-pill.is-warn{border-color:color-mix(in srgb,var(--amber) 48%,var(--line));color:var(--amber)}
 .mc-pill.is-neutral{color:var(--muted)}
 .mc-task-list>div,.mc-ledger>div,.mc-debate-list>div{display:grid;gap:6px;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--panel)}
