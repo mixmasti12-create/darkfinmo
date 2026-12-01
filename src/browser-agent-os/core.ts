@@ -662,7 +662,7 @@ export class BrowserAgentOSCore {
     ), input.limit ?? 120);
   }
 
-  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>(storeName);
     return sortedNewest(all.filter((item) =>
       (!input.missionId || item.missionId === input.missionId) &&
@@ -1483,6 +1483,243 @@ export class BrowserAgentOSCore {
     return debate;
   }
 
+  async recordManualCycle(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const missionId = cleanText(input.missionId, "missionId", 100);
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Manual dispatch requires an existing finance mission.");
+    const requested = Number(input.maxTasksPerCycle ?? 1);
+    if (!Number.isInteger(requested) || requested < 1 || requested > 5) throw new Error("A manual cycle is limited to one through five tasks.");
+    if (!Array.isArray(input.results) || input.results.length < 1 || input.results.length > requested) {
+      throw new Error("Manual cycle results must contain between one and the requested task budget.");
+    }
+    const seen = new Set<string>();
+    const results = input.results.map((raw) => {
+      const item = jsonObject(raw, "Manual dispatch result", 2_000);
+      const agentId = cleanText(item.agentId, "agentId", 40);
+      if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId) || seen.has(agentId)) {
+        throw new Error("A foreground cycle may attempt each specialist at most once.");
+      }
+      seen.add(agentId);
+      const status = String(item.status ?? "");
+      if (!["completed", "needs_review", "blocked", "idle", "busy", "failed"].includes(status)) throw new Error("Manual cycle result status is invalid.");
+      return {
+        agentId, status,
+        taskId: typeof item.taskId === "string" ? item.taskId.slice(0, 120) : null,
+        runId: typeof item.runId === "string" ? item.runId.slice(0, 120) : null,
+        summary: typeof item.summary === "string" ? item.summary.slice(0, 300) : null,
+        error: typeof item.error === "string" ? item.error.slice(0, 300) : null,
+      };
+    });
+    const tickId = makeId("tick");
+    const createdAt = nowIso();
+    const nextAgentIndex = Number.isInteger(Number(input.nextAgentIndex)) ? Math.max(0, Math.min(3, Number(input.nextAgentIndex))) : 0;
+    const completed = results.filter((item) => item.status === "completed").length;
+    const failed = results.filter((item) => item.status === "failed").length;
+    const record = {
+      tickId, missionId, executionMode: "browser-foreground-manual", automaticExecution: false,
+      maxTasksPerCycle: requested, nextAgentIndex, results,
+      completed, failed, attempts: results.length,
+      status: failed > 0 ? "completed_with_failures" : "completed",
+      summary: "Manual foreground cycle attempted " + results.length + " specialist(s); " + completed + " completed and " + failed + " failed.",
+      createdAt, completedAt: createdAt,
+    };
+    const trace = makeTrace("manual_dispatch_cycle_completed", record.summary, "commander", missionId, { tickId, attempts: results.length, completed, failed });
+    await this.write(["workerTicks", "trace"], (tx) => {
+      tx.objectStore("workerTicks").add(record);
+      tx.objectStore("trace").add(trace);
+    });
+    return record;
+  }
+
+  async recordModelBenchmark(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const modelName = cleanText(input.modelName, "modelName", 120);
+    const allowed = new Set(["SmolLM2-360M-Instruct-q4f16_1-MLC", "SmolLM2-360M-Instruct-q4f32_1-MLC"]);
+    if (!allowed.has(modelName)) throw new Error("Only the approved 360M browser model variants may be benchmarked.");
+    if (!Array.isArray(input.tests) || input.tests.length < 2 || input.tests.length > 8) throw new Error("A model commissioning benchmark must contain two through eight bounded checks.");
+    const tests = input.tests.map((raw) => {
+      const item = jsonObject(raw, "Model benchmark test", 2_000);
+      const testId = cleanText(item.testId, "testId", 80);
+      if (typeof item.passed !== "boolean") throw new Error("Benchmark pass state must be boolean.");
+      const outputHash = typeof item.outputHash === "string" && /^[a-f0-9]{64}$/i.test(item.outputHash) ? item.outputHash : null;
+      if (!outputHash) throw new Error("Each benchmark result must include a SHA-256 output hash.");
+      return { testId, passed: item.passed, outputHash, durationMs: Number.isFinite(Number(item.durationMs)) ? Math.max(0, Math.min(120_000, Number(item.durationMs))) : null };
+    });
+    if (new Set(tests.map((item) => item.testId)).size !== tests.length) throw new Error("Model benchmark test IDs must be unique.");
+    const passed = tests.filter((item) => item.passed).length;
+    const benchmark = {
+      benchmarkId: makeId("benchmark"), modelName, status: passed === tests.length ? "passed" : "needs_review",
+      tests, passed, failed: tests.length - passed, total: tests.length,
+      medianDurationMs: tests.map((item) => item.durationMs).filter((value): value is number => value !== null).sort((a, b) => a - b)[Math.floor(tests.length / 2)] ?? null,
+      claims: { localInferenceObserved: true, factualAccuracyProven: false, financialAccuracyProven: false, profitabilityProven: false },
+      createdAt: nowIso(),
+    };
+    await this.write(["benchmarks"], (tx) => tx.objectStore("benchmarks").add(benchmark));
+    return benchmark;
+  }
+
+  async recordCommissioningReport(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const report = jsonObject(input.report, "Commissioning report", 30_000);
+    const reportHash = await sha256Json(report);
+    if (typeof input.reportHash === "string" && input.reportHash !== reportHash) throw new Error("Commissioning report hash does not match its content.");
+    const status = String(input.status ?? "needs_review");
+    if (!["workflow_observed", "needs_setup", "needs_review", "blocked"].includes(status)) throw new Error("Commissioning report status is invalid.");
+    const saved = { reportId: makeId("commissioning"), status, reportHash, report, createdAt: nowIso() };
+    await this.write(["commissioningReports"], (tx) => tx.objectStore("commissioningReports").add(saved));
+    return saved;
+  }
+
+  async recordLearningReview(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (input.createdByAgentId !== "commander") throw new Error("Only Commander may create a learning post-mortem.");
+    const missionId = cleanText(input.missionId, "missionId", 100);
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Learning review requires an existing finance mission.");
+    const summary = cleanText(input.summary, "learning summary", 900);
+    if (!Array.isArray(input.candidates) || input.candidates.length > 3) throw new Error("A learning review may propose at most three doctrine candidates.");
+    const [facts, calculations, tasks, runs, traces] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("trace"),
+    ]);
+    const reviewId = makeId("review");
+    const createdAt = nowIso();
+    const rules: Array<Record<string, unknown>> = [];
+    for (const raw of input.candidates) {
+      const candidate = jsonObject(raw, "Doctrine candidate", 8_000);
+      const title = cleanText(candidate.title, "Doctrine title", 160);
+      const ruleText = cleanText(candidate.ruleText, "Doctrine rule", 1_200);
+      if (FORBIDDEN_TEXT.test(title + "\n" + ruleText)) throw new Error("Doctrine text contains a prohibited action.");
+      const scope = String(candidate.scope ?? "");
+      if (scope !== "agent_private") throw new Error("Doctrine candidates must be scoped to one or more private agent memories.");
+      const agentIds = Array.isArray(candidate.agentIds) ? [...new Set(candidate.agentIds.filter((value): value is string => typeof value === "string"))] : [];
+      if (!agentIds.length || agentIds.length > 4 || agentIds.some((id) => !["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(id))) {
+        throw new Error("Doctrine must target one or more specialist agents, not Commander or a global scope.");
+      }
+      const sourceReferences = Array.isArray(candidate.sourceReferences) ? candidate.sourceReferences.slice(0, 8).map((value) => jsonObject(value, "Doctrine source reference", 300)) : [];
+      if (sourceReferences.length < 1 || sourceReferences.length > 8) throw new Error("Each doctrine candidate must reference one through eight existing records.");
+      const normalizedRefs: Array<{ type: string; id: string }> = [];
+      for (const ref of sourceReferences) {
+        const type = String(ref.type ?? "");
+        const id = cleanText(ref.id, "source reference ID", 160);
+        const exists = type === "evidence"
+          ? facts.some((item) => item.factId === id && item.missionId === missionId && item.freshness && (item.freshness as Record<string, unknown>).status === "fresh" && Date.parse(String((item.freshness as Record<string, unknown>).expiresAt ?? "")) >= Date.now())
+          : type === "calculation"
+            ? calculations.some((item) => item.calcId === id && item.missionId === missionId)
+            : type === "task"
+              ? tasks.some((item) => item.taskId === id && item.missionId === missionId && item.status === "completed")
+              : type === "run"
+                ? runs.some((item) => item.runId === id && item.missionId === missionId && item.status === "completed")
+                : type === "trace"
+                  ? traces.some((item) => item.traceId === id && item.missionId === missionId)
+                  : false;
+        if (!exists) throw new Error("Doctrine source reference is missing, stale, incomplete or outside this mission: " + type + "/" + id);
+        if (type === "calculation") {
+          const calc = calculations.find((item) => item.calcId === id)!;
+          const hashes = await sha256Json(calc.inputs) === calc.inputHash && await sha256Json(calc.result) === calc.resultHash;
+          const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+          const recomputed = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) => {
+            const actual = (calc.result as Record<string, unknown>)?.[key];
+            return typeof value === "number" ? nearNumber(actual, value) : JSON.stringify(actual) === JSON.stringify(value);
+          });
+          if (!hashes || !recomputed) throw new Error("Doctrine cannot use a calculation with a hash or recalculation mismatch.");
+        }
+        normalizedRefs.push({ type, id });
+      }
+      const riskReview = jsonObject(candidate.riskReview, "Risk Auditor doctrine review", 2_000);
+      if (riskReview.reviewerAgentId !== "risk-auditor" || typeof riskReview.passed !== "boolean") {
+        throw new Error("Each doctrine candidate needs a separate Risk Auditor review.");
+      }
+      const riskStatus = riskReview.passed ? "passed" : "needs_review";
+      const ruleMaterial = { title, ruleText, scope, agentIds, sourceReferences: normalizedRefs };
+      const rule = {
+        ruleId: makeId("rule"), reviewId, missionId,
+        ...ruleMaterial, riskStatus, riskReview: {
+          reviewerAgentId: "risk-auditor", passed: riskReview.passed,
+          explanation: typeof riskReview.explanation === "string" ? riskReview.explanation.slice(0, 600) : "No explanation supplied.",
+          objections: Array.isArray(riskReview.objections) ? riskReview.objections.slice(0, 4).map((item) => String(item).slice(0, 300)) : [],
+        },
+        ruleHash: await sha256Json(ruleMaterial),
+        status: riskStatus === "passed" ? "candidate" : "needs_review",
+        createdAt,
+      };
+      rules.push(rule);
+    }
+    const review = {
+      reviewId, missionId, createdByAgentId: "commander",
+      status: rules.some((rule) => rule.status === "needs_review") ? "completed_with_review_needed" : "completed",
+      summary, candidateCount: rules.length, blockedReasons: Array.isArray(input.blockedReasons) ? input.blockedReasons.slice(0, 5).map((item) => String(item).slice(0, 300)) : [],
+      createdAt, completedAt: createdAt,
+    };
+    const trace = makeTrace("learning_review_completed", summary, "commander", missionId, { reviewId, candidateCount: rules.length, status: review.status });
+    await this.write(["learningReviews", "doctrine", "trace"], (tx) => {
+      tx.objectStore("learningReviews").add(review);
+      for (const rule of rules) tx.objectStore("doctrine").add(rule);
+      tx.objectStore("trace").add(trace);
+    });
+    return { review, rules };
+  }
+
+  async decideDoctrine(ruleIdInput: string, decision: "approve" | "reject", input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (input.actorAgentId !== "commander") throw new Error("Only Commander may approve or reject a doctrine rule.");
+    const ruleId = cleanText(ruleIdInput, "ruleId", 120);
+    const rule = await this.getOne<Record<string, unknown>>("doctrine", ruleId);
+    if (!rule) throw new Error("Doctrine candidate was not found.");
+    if (rule.status !== "candidate" && rule.status !== "needs_review") throw new Error("Only a pending doctrine candidate can be decided.");
+    const timestamp = nowIso();
+    if (decision === "reject") {
+      const updated = { ...rule, status: "rejected", approvedByAgentId: "commander", decidedAt: timestamp, decisionReason: typeof input.reason === "string" ? input.reason.slice(0, 400) : "Rejected by Commander." };
+      await this.write(["doctrine", "trace"], (tx) => {
+        tx.objectStore("doctrine").put(updated);
+        tx.objectStore("trace").add(makeTrace("doctrine_candidate_rejected", "Commander rejected doctrine candidate " + ruleId + ".", "commander", String(rule.missionId), { ruleId }));
+      });
+      return updated;
+    }
+    if (rule.status !== "candidate" || rule.riskStatus !== "passed") throw new Error("Doctrine activation requires a Risk Auditor-passed candidate.");
+    const material = { title: rule.title, ruleText: rule.ruleText, scope: rule.scope, agentIds: rule.agentIds, sourceReferences: rule.sourceReferences };
+    if (await sha256Json(material) !== rule.ruleHash) throw new Error("Doctrine candidate hash changed after Risk Auditor review.");
+    const [facts, calculations, vetoes] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    const missionId = String(rule.missionId);
+    if (vetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open")) {
+      throw new Error("Open critical Risk Auditor vetoes block doctrine approval.");
+    }
+    const refs = Array.isArray(rule.sourceReferences) ? rule.sourceReferences as Array<{ type: string; id: string }> : [];
+    for (const ref of refs) {
+      if (ref.type === "evidence") {
+        const fact = facts.find((item) => item.factId === ref.id && item.missionId === missionId);
+        if (!fact || !fact.freshness || (fact.freshness as Record<string, unknown>).status !== "fresh" || Date.parse(String((fact.freshness as Record<string, unknown>).expiresAt ?? "")) < Date.now()) {
+          throw new Error("Doctrine source evidence became stale before Commander approval.");
+        }
+      } else if (ref.type === "calculation") {
+        const calc = calculations.find((item) => item.calcId === ref.id && item.missionId === missionId);
+        if (!calc || await sha256Json(calc.inputs) !== calc.inputHash || await sha256Json(calc.result) !== calc.resultHash) throw new Error("Doctrine calculation changed before Commander approval.");
+        const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+        if (!expected || !Object.entries(expected).every(([key, value]) => typeof value === "number" ? nearNumber((calc.result as Record<string, unknown>)?.[key], value) : JSON.stringify((calc.result as Record<string, unknown>)?.[key]) === JSON.stringify(value))) {
+          throw new Error("Doctrine calculation failed independent recomputation before approval.");
+        }
+      }
+    }
+    const agentIds = rule.agentIds as string[];
+    const evidenceIds = refs.filter((ref) => ref.type === "evidence").map((ref) => ref.id);
+    const memoryRecords = agentIds.map((agentId) => ({
+      memoryId: makeId("mem"), agentId, createdByAgentId: "commander",
+      memoryType: "validated_rule", title: String(rule.title), content: String(rule.ruleText),
+      evidenceIds, confidence: 0.6, importance: 0.7, source: "commander-approved-doctrine",
+      missionId, visibility: "private", createdAt: timestamp,
+    }));
+    const updated = { ...rule, status: "approved", approvedByAgentId: "commander", approvedAt: timestamp, decidedAt: timestamp };
+    await this.write(["doctrine", "memories", "trace"], (tx) => {
+      tx.objectStore("doctrine").put(updated);
+      for (const memory of memoryRecords) tx.objectStore("memories").add(memory);
+      tx.objectStore("trace").add(makeTrace("doctrine_rule_approved", "Commander approved an evidence-linked doctrine rule into selected private agent memories.", "commander", missionId, { ruleId, agentIds, evidenceCount: evidenceIds.length }));
+    });
+    return { ...updated, memoriesCreated: memoryRecords.length };
+  }
+
   async request(path: string, method: "GET" | "POST" = "GET", body: Record<string, unknown> = {}): Promise<unknown> {
     await this.initialize();
     const url = new URL(path, "https://darkfinmo-browser-agent-os.invalid");
@@ -1536,14 +1773,20 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/models/assignments") return { assignments: await this.listAssignments() };
     if (method === "GET" && route === "/models/benchmarks") return { benchmarks: await this.listStored("benchmarks", { limit: limit(30) }) };
     if (method === "POST" && route === "/models/register") return this.registerModel(body);
+    if (method === "POST" && route === "/models/benchmarks") return this.recordModelBenchmark(body);
+    if (method === "POST" && route === "/commissioning/reports") return this.recordCommissioningReport(body);
     if (method === "POST" && route === "/models/assign") return this.assignModel(body);
     if (method === "GET" && route === "/models/invocations") return { invocations: await this.getAll("invocations") };
     if (method === "GET" && route === "/worker/status") return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "manual_only", lastTickSummary: {}, updatedAt: null, executionMode: "browser-foreground-manual", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only", history: await this.listStored("workerTicks", { limit: limit(15) }) };
     if (method === "POST" && route === "/worker/manual-cycle-record") return this.recordManualCycle(body);
-    if (method === "GET" && route === "/learning/status") return { due: false, intervalSeconds: 86400, lastReviewAt: null, nextReviewDueAt: new Date(Date.now() + 86400_000).toISOString(), latestReview: null, pendingRules: 0, approvedRules: 0 };
+    if (method === "GET" && route === "/learning/status") {
+      const [reviews, rules] = await Promise.all([this.getAll<Record<string, unknown>>("learningReviews"), this.getAll<Record<string, unknown>>("doctrine")]);
+      const latest = sortedNewest(reviews, 1)[0];
+      return { due: false, mode: "manual_browser_review", automaticReview: false, intervalSeconds: null, lastReviewAt: latest?.completedAt ?? null, nextReviewDueAt: null, latestReview: latest ?? null, pendingRules: rules.filter((item) => item.status === "candidate" || item.status === "needs_review").length, approvedRules: rules.filter((item) => item.status === "approved").length };
+    }
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
-    if (method === "GET" && route === "/commissioning/reports") return { reports: [] };
+    if (method === "GET" && route === "/commissioning/reports") return { reports: await this.listStored("commissioningReports", { limit: limit(20) }) };
     if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
     if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40), typeof body.missionId === "string" ? body.missionId : null);
     if (method === "GET" && route === "/runtime/context") {
