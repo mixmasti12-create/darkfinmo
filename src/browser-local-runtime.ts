@@ -19,7 +19,42 @@ export interface BrowserUsage {
 export interface BrowserInferencePort {
   generate(messages: Array<{ role: "system" | "user"; content: string }>, options: { temperature: number; maxTokens: number }): Promise<{ content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }>;
 }
-type WorkerReply = { id: number; kind: "progress" | "result" | "error"; progress?: number; text?: string; result?: { content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }; error?: string };
+export interface BrowserModelProbe {
+  ok: boolean;
+  status: number | null;
+  responseUrl: string | null;
+  contentType: string | null;
+  bytes: number | null;
+  error: string | null;
+}
+const MODEL_CONFIG_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/mlc-chat-config.json";
+export async function probeBrowserModelConfigInPage(): Promise<BrowserModelProbe> {
+  try {
+    const response = await fetch(MODEL_CONFIG_URL, {
+      method: "GET", mode: "cors", credentials: "omit", cache: "no-store",
+    });
+    const bytes = await response.arrayBuffer();
+    let validJson = false;
+    try {
+      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+      validJson = Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
+    } catch { validJson = false; }
+    return {
+      ok: response.ok && validJson,
+      status: response.status,
+      responseUrl: response.url || null,
+      contentType: response.headers.get("content-type"),
+      bytes: bytes.byteLength,
+      error: !response.ok ? "HTTP " + response.status : !validJson ? "Response was not a JSON object." : null,
+    };
+  } catch (error) {
+    return {
+      ok: false, status: null, responseUrl: null, contentType: null, bytes: null,
+      error: error instanceof Error ? error.name + ": " + error.message : "Fetch failed.",
+    };
+  }
+}
+type WorkerReply = { id: number; kind: "progress" | "result" | "error" | "diagnostic"; progress?: number; text?: string; result?: { content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }; diagnostic?: BrowserModelProbe; error?: string };
 
 export async function inspectBrowserRuntime(): Promise<BrowserRuntimeStatus> {
   const nav = typeof navigator === "undefined" ? null : navigator as Navigator & { gpu?: { requestAdapter(): Promise<{ features?: { has(name: string): boolean } } | null> } };
@@ -79,6 +114,7 @@ export class BrowserInferenceClient implements BrowserInferencePort {
       if (reply.kind === "progress") { onProgress?.(typeof reply.progress === "number" ? reply.progress : null, reply.text ?? "Loading model…"); return; }
       this.pending.delete(reply.id);
       if (reply.kind === "error") pending.reject(new Error(reply.error ?? "Browser inference failed."));
+      else if (reply.kind === "diagnostic") pending.resolve(reply.diagnostic);
       else pending.resolve(reply.result);
     };
     this.worker.onerror = (event: ErrorEvent) => {
@@ -99,12 +135,15 @@ export class BrowserInferenceClient implements BrowserInferencePort {
       this.loadedModel = false;
     };
   }
-  private send(kind: "load" | "generate", data: Record<string, unknown>): Promise<unknown> {
+  private send(kind: "probe" | "load" | "generate", data: Record<string, unknown>): Promise<unknown> {
     const id = ++this.nextId;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
       this.worker.postMessage({ id, kind, ...data });
     });
+  }
+  async probe(): Promise<BrowserModelProbe> {
+    return await this.send("probe", {}) as BrowserModelProbe;
   }
   async load(modelId = DEFAULT_BROWSER_MODEL_ID): Promise<void> {
     await this.send("load", { modelId });
