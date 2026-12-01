@@ -11,6 +11,7 @@ import {
 import {
   STRATEGIES,
   backtestStrategy,
+  backtestPortfolio,
   analyzeRegimePerformance,
   buildTradingCouncil,
   runWalkForwardEvaluation,
@@ -23,6 +24,7 @@ import {
   simulateBacktest,
   validateTradeRisk,
   type BacktestResult,
+  type PortfolioBacktestResult,
   type EntryEvaluation,
   type ImportedTradingData,
   type MonteCarloResult,
@@ -63,7 +65,7 @@ type DatasetAdjustmentTreatment =
   | "total_return_adjusted"
   | "provider_adjusted_unspecified"
   | "not_applicable";
-type TradingTab = "scanner" | "strategy" | "planner" | "learning" | "research" | "decision" | "library" | "council";
+type TradingTab = "scanner" | "strategy" | "portfolio" | "planner" | "learning" | "research" | "decision" | "library" | "council";
 type SavedDecisionReport = WorkspaceRecord<ReturnType<typeof buildMultiHorizonDecision>>;
 const SHADOW_FORECAST_STORAGE_KEY = "darkfinmo-shadow-forecast-ledger-v1";
 
@@ -171,6 +173,9 @@ export function TradingIntelligence() {
 
   const [strategy, setStrategy] = useState("breakout_20d");
   const [backtest, setBacktest] = useState<BacktestResult | null>(null);
+  const [portfolioBacktest, setPortfolioBacktest] = useState<PortfolioBacktestResult | null>(null);
+  const [portfolioGrossCap, setPortfolioGrossCap] = useState("80");
+  const [portfolioMaxPositions, setPortfolioMaxPositions] = useState("5");
   const [simulation, setSimulation] = useState<MonteCarloResult | null>(null);
   const [walkForward, setWalkForward] = useState<ReturnType<typeof runWalkForwardEvaluation> | null>(null);
   const [regimeAnalysis, setRegimeAnalysis] = useState<ReturnType<typeof analyzeRegimePerformance> | null>(null);
@@ -349,6 +354,7 @@ export function TradingIntelligence() {
     setStop(String(Math.max(0.01, lastBar.close - riskDistance)));
     setTarget(String(lastBar.close + riskDistance * 2));
     setBacktest(null);
+    setPortfolioBacktest(null);
     setSimulation(null);
     setWalkForward(null);
     setRegimeAnalysis(null);
@@ -546,6 +552,35 @@ export function TradingIntelligence() {
         : "Backtest completed but produced no entries. Try another strategy or a longer dataset.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The strategy backtest failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function runPortfolioBacktest() {
+    if (!data || data.instruments.length < 2) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = backtestPortfolio(data.bars, {
+        strategy,
+        startingCapital: Number(startingCapital),
+        riskPct: Number(riskPct),
+        maxPositionPct: Number(maxPositionPct),
+        maxGrossExposurePct: Number(portfolioGrossCap),
+        maxOpenPositions: Number(portfolioMaxPositions),
+        quantityStep: Number(quantityStep),
+        feeBps: Number(feeBps),
+        slippageBps: Number(slippageBps),
+        holdBars: 20,
+        targetR: 2,
+      });
+      setPortfolioBacktest(result);
+      setMessage(result.tradeCount
+        ? "Portfolio backtest reconciled. Signals used completed bars; each entry used the next available bar for that instrument."
+        : "Portfolio backtest completed without entries. Try a different strategy or a longer imported history.");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The portfolio backtest failed.");
     } finally {
       setBusy(false);
     }
@@ -927,6 +962,7 @@ export function TradingIntelligence() {
   const tabs: Array<{ id: TradingTab; label: string }> = [
     { id: "scanner", label: "Scanner" },
     { id: "strategy", label: "Strategy Lab" },
+    { id: "portfolio", label: "Portfolio Lab" },
     { id: "planner", label: "Planner & Risk" },
     { id: "learning", label: "Forecast Learning" },
     { id: "research", label: "Research" },
@@ -1403,6 +1439,122 @@ export function TradingIntelligence() {
               {simulation ? <details className="ti-details"><summary>Time Machine methodology and limits</summary><ul>{simulation.limitations.map((item) => <li key={item}>{item}</li>)}</ul></details> : null}
             </>
           ) : <div className="ti-empty">Run a backtest to view trade statistics. A rule match is not evidence of a profitable strategy.</div>}
+        </div>
+      ) : null}
+
+
+      {tab === "portfolio" ? (
+        <div className="ti-panel">
+          <div className="ti-section-head">
+            <div>
+              <h2>Event-driven Portfolio Backtester</h2>
+              <p>One shared cash ledger across imported instruments. Signals are evaluated after bar close and execute on each instrument's next available bar.</p>
+            </div>
+            <StatusTag tone="warn">Offline historical research · long-only</StatusTag>
+          </div>
+          <div className="ti-metrics">
+            <Metric label="Imported instruments" value={number(data?.instruments.length ?? 0, 0)} detail="Symbol + exchange identity"/>
+            <Metric label="Imported bars" value={number(data?.bars.length ?? 0, 0)} detail="User-supplied dataset"/>
+            <Metric label="Currency" value={currencyForInstrument(data?.instruments[0]?.symbol ?? "", data?.instruments[0]?.exchange ?? null) ?? "Unspecified"} detail="Mixed-currency portfolios are blocked"/>
+          </div>
+          <div className="ti-form-grid">
+            <label>Entry strategy
+              <select value={strategy} onChange={(event) => setStrategy(event.currentTarget.value)}>
+                {STRATEGIES.map((item) => <option value={item.id} key={item.id}>{item.label}</option>)}
+              </select>
+            </label>
+            <label>Starting shared cash
+              <input type="number" min="1" value={startingCapital} onChange={(event) => setStartingCapital(event.currentTarget.value)}/>
+            </label>
+            <label>Risk per entry (% of equity)
+              <input type="number" min="0.1" max="5" step="0.1" value={riskPct} onChange={(event) => setRiskPct(event.currentTarget.value)}/>
+            </label>
+            <label>Maximum position (% of equity)
+              <input type="number" min="1" max="100" value={maxPositionPct} onChange={(event) => setMaxPositionPct(event.currentTarget.value)}/>
+            </label>
+            <label>Maximum gross exposure (%)
+              <input type="number" min="1" max="100" value={portfolioGrossCap} onChange={(event) => setPortfolioGrossCap(event.currentTarget.value)}/>
+            </label>
+            <label>Maximum concurrent positions
+              <input type="number" min="1" max="20" step="1" value={portfolioMaxPositions} onChange={(event) => setPortfolioMaxPositions(event.currentTarget.value)}/>
+            </label>
+            <label>Quantity step (user-declared)
+              <input type="number" min="0.000001" step="any" value={quantityStep} onChange={(event) => setQuantityStep(event.currentTarget.value)}/>
+            </label>
+            <label>Fees (bps per side)
+              <input type="number" min="0" max="1000" value={feeBps} onChange={(event) => setFeeBps(event.currentTarget.value)}/>
+            </label>
+            <label>Slippage (bps per side)
+              <input type="number" min="0" max="1000" value={slippageBps} onChange={(event) => setSlippageBps(event.currentTarget.value)}/>
+            </label>
+          </div>
+          <div className="ti-actions">
+            <button className="btn primary" type="button" onClick={runPortfolioBacktest} disabled={!data || data.instruments.length < 2 || busy}>
+              {busy ? "Running portfolio replay…" : "Run event-driven portfolio backtest"}
+            </button>
+            <button className="btn" type="button" onClick={() => portfolioBacktest && downloadJson("darkfinmo-portfolio-backtest.json", portfolioBacktest)} disabled={!portfolioBacktest}>
+              Export portfolio report
+            </button>
+          </div>
+          {data && data.instruments.length < 2 ? <p className="ti-helper">Import one OHLCV CSV with at least two symbol-and-exchange instruments. Each instrument needs at least 30 chronological bars.</p> : null}
+          {portfolioBacktest ? (
+            <>
+              <div className="ti-metrics">
+                <Metric label="Ending equity" value={number(portfolioBacktest.endingCapital) + (portfolioBacktest.currency ? " " + portfolioBacktest.currency : "")}/>
+                <Metric label="Net P&L" value={(portfolioBacktest.netProfit >= 0 ? "+" : "") + number(portfolioBacktest.netProfit)} detail={portfolioBacktest.totalReturnPct.toFixed(2) + "% total return"}/>
+                <Metric label="Maximum drawdown" value={portfolioBacktest.maxDrawdownPct.toFixed(2) + "%"}/>
+                <Metric label="Completed trades" value={number(portfolioBacktest.tradeCount, 0)} detail={portfolioBacktest.winRatePct.toFixed(1) + "% profitable"/>
+                <Metric label="Profit factor" value={portfolioBacktest.profitFactor === null ? "No recorded losses" : portfolioBacktest.profitFactor.toFixed(2)}/>
+                <Metric label="Fees paid" value={number(portfolioBacktest.feesPaid)}/>
+                <Metric label="Peak gross exposure" value={portfolioBacktest.maxGrossExposurePct.toFixed(2) + "%"}/>
+                <Metric label="Rejected entries" value={number(portfolioBacktest.rejectedEntryCount, 0)} detail="Risk and cash constraints"/>
+              </div>
+              <div className="ti-disclosure">
+                <strong>Accounting reconciliation:</strong> {portfolioBacktest.reconciliation.passed ? "PASS" : "FAIL"} · ending equity {number(portfolioBacktest.reconciliation.endingCapital)} = starting cash {number(portfolioBacktest.reconciliation.startingCapital)} + realised net P&L {number(portfolioBacktest.reconciliation.realizedPnl)}. Difference: {portfolioBacktest.reconciliation.delta.toFixed(6)}.
+              </div>
+              <div className="ti-section-head"><div><h3>Instrument attribution</h3><p>Results are grouped by symbol and exchange; an identical ticker on NSE and BSE remains separate.</p></div></div>
+              <div className="ti-table-wrap">
+                <table className="ti-table">
+                  <thead><tr><th>Instrument</th><th>Trades</th><th>Win rate</th><th>Net P&L</th><th>Fees</th></tr></thead>
+                  <tbody>
+                    {portfolioBacktest.instrumentAttribution.map((item) => (
+                      <tr key={item.instrumentKey}>
+                        <td>{item.symbol} · {item.exchange ?? "Exchange unspecified"}</td>
+                        <td>{item.tradeCount}</td>
+                        <td>{item.winRatePct.toFixed(1)}%</td>
+                        <td className={item.netPnl >= 0 ? "positive" : "negative"}>{number(item.netPnl)}</td>
+                        <td>{number(item.fees)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="ti-section-head"><div><h3>Portfolio trade ledger</h3><p>Latest 20 completed trades. The complete ledger is in the JSON export.</p></div></div>
+              <div className="ti-table-wrap">
+                <table className="ti-table">
+                  <thead><tr><th>Instrument</th><th>Signal</th><th>Entry</th><th>Exit</th><th>Quantity</th><th>Net P&L</th><th>Exit reason</th></tr></thead>
+                  <tbody>
+                    {portfolioBacktest.trades.slice(-20).reverse().map((trade, index) => (
+                      <tr key={trade.instrumentKey + "-" + trade.entryTime + "-" + index}>
+                        <td>{trade.symbol} · {trade.exchange ?? "—"}</td>
+                        <td>{dateLabel(trade.signalTime)}</td>
+                        <td>{dateLabel(trade.entryTime)}</td>
+                        <td>{dateLabel(trade.exitTime)}</td>
+                        <td>{number(trade.quantity, 4)}</td>
+                        <td className={trade.netPnl >= 0 ? "positive" : "negative"}>{number(trade.netPnl)}</td>
+                        <td>{trade.reason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <details className="ti-details">
+                <summary>Event-loop methodology and limitations</summary>
+                <p>{portfolioBacktest.method}</p>
+                <ul>{portfolioBacktest.limitations.map((item) => <li key={item}>{item}</li>)}</ul>
+              </details>
+            </>
+          ) : <div className="ti-empty">Run a portfolio replay after importing multiple instruments. No portfolio results are generated from demo prices or live market claims.</div>}
         </div>
       ) : null}
 

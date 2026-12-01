@@ -149,6 +149,65 @@ export interface PaperPortfolio {
   orderCount: number;
   simulatedOnly: true;
 }
+
+export interface PortfolioBacktestTrade {
+  instrumentKey: string;
+  symbol: string;
+  exchange: string | null;
+  strategy: string;
+  signalTime: string;
+  entryTime: string;
+  exitTime: string;
+  entryIndex: number;
+  exitIndex: number;
+  entryPrice: number;
+  exitPrice: number;
+  stopPrice: number;
+  targetPrice: number;
+  quantity: number;
+  grossPnl: number;
+  fees: number;
+  netPnl: number;
+  rMultiple: number;
+  returnPct: number;
+  reason: string;
+}
+export interface PortfolioBacktestResult {
+  engine: string;
+  version: string;
+  method: string;
+  currency: string | null;
+  strategy: string;
+  instruments: number;
+  instrumentKeys: string[];
+  bars: number;
+  firstBar: string;
+  lastBar: string;
+  startingCapital: number;
+  endingCapital: number;
+  netProfit: number;
+  totalReturnPct: number;
+  tradeCount: number;
+  winRatePct: number;
+  averageWin: number;
+  averageLoss: number;
+  profitFactor: number | null;
+  expectancy: number;
+  realizedPnl: number;
+  maxDrawdownPct: number;
+  maxGrossExposurePct: number;
+  maxOpenPositionsObserved: number;
+  feesPaid: number;
+  entryAttempts: number;
+  rejectedEntryCount: number;
+  rejectedEntries: Array<{ instrumentKey: string; symbol: string; exchange: string | null; signalTime: string; entryTime: string; reason: string }>;
+  trades: PortfolioBacktestTrade[];
+  equityCurve: Array<{ timestamp: string; equity: number; cash: number; marketValue: number; grossExposurePct: number; openPositions: number }>;
+  instrumentAttribution: Array<{ instrumentKey: string; symbol: string; exchange: string | null; tradeCount: number; wins: number; losses: number; netPnl: number; fees: number; winRatePct: number }>;
+  reconciliation: { passed: boolean; startingCapital: number; realizedPnl: number; endingCapital: number; delta: number };
+  limitations: string[];
+}
+
 export const TRADING_ENGINE_VERSION: string;
 export const TRADING_LIMITS: Readonly<{ maxCsvBytes: number; maxRows: number; maxReplays: number; minBacktestBars: number; maxDefaultHoldBars: number }>;
 export const STRATEGIES: readonly StrategyDefinition[];
@@ -161,6 +220,7 @@ export function calculateAtr(bars: TradingBar[], index: number, period?: number)
 export function strategySignal(bars: TradingBar[], index: number, strategy: string, options?: Record<string, number>): { strategy: string; label: string; reference: number } | null;
 export function scanMarket(bars: TradingBar[], options?: Record<string, number>): { scannedSymbols: number; hitCount: number; hits: ScanHit[]; skipped: Array<{ instrumentKey: string; symbol: string; exchange: string | null; reason: string }>; asOf: string; sourceStatus: string; note: string };
 export function backtestStrategy(bars: TradingBar[], options?: Record<string, number | string>): BacktestResult;
+export function backtestPortfolio(bars: TradingBar[], options?: Record<string, number | string>): PortfolioBacktestResult;
 export function simulateBacktest(backtest: BacktestResult, options?: { replays?: number; seed?: number; blockLength?: number }): MonteCarloResult;
 export function calculatePositionSize(options: Record<string, number>): PositionSizeResult;
 export function validateTradeRisk(options: Record<string, number | boolean>): RiskCheck;

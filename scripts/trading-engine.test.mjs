@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   backtestStrategy,
+  backtestPortfolio,
   analyzeRegimePerformance,
   classifyMarketRegimes,
   buildTradingCouncil,
@@ -350,6 +351,120 @@ test("paper portfolio auto-counts today's entries and realized losses", () => {
   assert.equal(result.entriesToday, 1);
   assert.equal(result.realizedPnlToday, -8.33);
   assert.equal(result.dailyLossToday, 8.33);
+});
+
+
+function makePortfolioBars(symbol, exchange, signalIndex = 29, overrides = {}) {
+  return makeBars(34, {
+    [signalIndex]: { open: 109.5, high: 111, low: 109, close: 110 },
+    [signalIndex + 1]: { open: 110, high: 112, low: 108.5, close: 111 },
+    [signalIndex + 2]: { open: 111, high: 112, low: 109.5, close: 111 },
+    ...overrides,
+  }).map((bar) => ({ ...bar, symbol, exchange }));
+}
+
+test("event-driven portfolio backtest enters only on each instrument's next available bar and reconciles shared cash", () => {
+  const bars = [
+    ...makePortfolioBars("AAA", "NSE"),
+    ...makePortfolioBars("BBB", "NSE"),
+  ];
+  const result = backtestPortfolio(bars, {
+    strategy: "breakout_20d",
+    startingCapital: 100000,
+    riskPct: 1,
+    maxPositionPct: 20,
+    maxGrossExposurePct: 40,
+    maxOpenPositions: 2,
+    holdBars: 2,
+    feeBps: 10,
+    slippageBps: 5,
+  });
+  assert.equal(result.instruments, 2);
+  assert.ok(result.tradeCount >= 2);
+  assert.ok(result.trades.every((trade) => trade.entryIndex === 30));
+  assert.ok(result.trades.every((trade) => Date.parse(trade.entryTime) > Date.parse(trade.signalTime)));
+  assert.equal(result.reconciliation.passed, true);
+  assert.ok(Math.abs(result.reconciliation.delta) <= 0.02);
+  assert.ok(result.equityCurve.every((point) => point.cash >= -0.01));
+  assert.ok(result.maxGrossExposurePct <= 40.001);
+  assert.equal(result.currency, "INR");
+  assert.match(result.method, /shared long-only cash ledger/i);
+});
+
+test("event-driven portfolio backtest enforces shared cash deterministically for simultaneous entries", () => {
+  const bars = [
+    ...makePortfolioBars("AAA", "NSE"),
+    ...makePortfolioBars("BBB", "NSE"),
+  ];
+  const result = backtestPortfolio(bars, {
+    startingCapital: 1000,
+    riskPct: 100,
+    maxPositionPct: 100,
+    maxGrossExposurePct: 100,
+    maxOpenPositions: 5,
+    holdBars: 2,
+    feeBps: 0,
+    slippageBps: 0,
+  });
+  assert.equal(result.entryAttempts, 2);
+  assert.equal(result.tradeCount, 1);
+  assert.equal(result.rejectedEntryCount, 1);
+  assert.ok(result.equityCurve.every((point) => point.cash >= -0.001));
+  assert.equal(result.reconciliation.passed, true);
+});
+
+test("event-driven portfolio backtest resolves same-bar stop and target ambiguity against the portfolio", () => {
+  const bars = makePortfolioBars("AAA", "NSE", 29, {
+    30: { open: 110, high: 140, low: 80, close: 115 },
+  });
+  const other = makePortfolioBars("BBB", "NSE");
+  const result = backtestPortfolio([...bars, ...other], {
+    startingCapital: 100000,
+    riskPct: 1,
+    maxPositionPct: 10,
+    maxGrossExposurePct: 20,
+    maxOpenPositions: 2,
+    holdBars: 2,
+    stopAtrMultiple: 0.1,
+    minStopPct: 0.005,
+    feeBps: 0,
+    slippageBps: 0,
+  });
+  const firstInstrument = result.trades.find((trade) => trade.symbol === "AAA");
+  assert.ok(firstInstrument);
+  assert.equal(firstInstrument.reason, "stop_first_same_bar");
+  assert.ok(firstInstrument.netPnl < 0);
+});
+
+test("event-driven portfolio backtest keeps exchange-qualified tickers separate", () => {
+  const result = backtestPortfolio([
+    ...makePortfolioBars("SAME", "NSE"),
+    ...makePortfolioBars("SAME", "BSE"),
+  ], {
+    startingCapital: 100000,
+    riskPct: 1,
+    maxPositionPct: 20,
+    maxGrossExposurePct: 40,
+    maxOpenPositions: 2,
+    holdBars: 2,
+    feeBps: 0,
+    slippageBps: 0,
+  });
+  assert.equal(result.instrumentKeys.length, 2);
+  assert.deepEqual(result.trades.map((trade) => trade.exchange).sort(), ["BSE", "NSE"]);
+});
+
+test("event-driven portfolio backtest refuses mixed currencies and invalid chronology", () => {
+  assert.throws(() => backtestPortfolio([
+    ...makePortfolioBars("AAA", "NSE"),
+    ...makePortfolioBars("BBB", "NASDAQ"),
+  ]), /multiple currencies/i);
+  const nonChronological = makePortfolioBars("AAA", "NSE");
+  [nonChronological[29], nonChronological[30]] = [nonChronological[30], nonChronological[29]];
+  assert.throws(() => backtestPortfolio([
+    ...nonChronological,
+    ...makePortfolioBars("BBB", "NSE"),
+  ]), /strictly chronological/i);
 });
 
 function makeTrendingBars(count) {

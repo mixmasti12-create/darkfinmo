@@ -658,6 +658,371 @@ export function backtestStrategy(bars, options = {}) {
 }
 
 
+function portfolioCurrencyFor(symbol, exchange) {
+  const venue = String(exchange ?? "").trim().toUpperCase();
+  const ticker = String(symbol ?? "").trim().toUpperCase();
+  if (["NSE", "BSE", "NSE FO", "BSE FO"].includes(venue) || /(?:\.NS|\.BO)$/.test(ticker) || /(?:^|[-/])INR$/.test(ticker)) return "INR";
+  if (["NASDAQ", "NYSE", "NYSE ARCA", "NYSEARCA", "NYSE AMERICAN", "AMEX"].includes(venue) || /(?:^|[-/])(?:USD|USDT|USDC)$/.test(ticker)) return "USD";
+  return null;
+}
+
+function roundPortfolioMoney(value) {
+  return Number(value.toFixed(2));
+}
+
+export function backtestPortfolio(bars, options = {}) {
+  if (!Array.isArray(bars) || !bars.length) fail("Portfolio backtesting needs imported OHLCV bars for at least two instruments.");
+  const grouped = groupBars(bars);
+  if (grouped.size < 2) fail("Portfolio backtesting needs at least two distinct symbol-and-exchange instruments.");
+
+  const strategy = options.strategy || "breakout_20d";
+  if (!STRATEGIES.some((item) => item.id === strategy)) fail("Choose a supported portfolio strategy.");
+  const startingCapital = finiteNumber(options.startingCapital ?? 100_000, "starting portfolio capital");
+  const riskPct = finiteNumber(options.riskPct ?? 1, "portfolio risk per entry");
+  const maxPositionPct = finiteNumber(options.maxPositionPct ?? 20, "maximum single-position percentage");
+  const maxGrossExposurePct = finiteNumber(options.maxGrossExposurePct ?? 80, "maximum gross exposure percentage");
+  const maxOpenPositionsInput = Number(options.maxOpenPositions ?? 5);
+  const holdBarsInput = Number(options.holdBars ?? 20);
+  const quantityStep = finiteNumber(options.quantityStep ?? 1, "portfolio quantity step");
+  if (riskPct > 100 || maxPositionPct > 100 || maxGrossExposurePct > 100) fail("Portfolio risk, position and gross-exposure percentages cannot exceed 100%.");
+  if (!Number.isInteger(maxOpenPositionsInput) || maxOpenPositionsInput < 1 || maxOpenPositionsInput > 20) fail("Maximum open positions must be a whole number from 1 to 20.");
+  if (!Number.isInteger(holdBarsInput) || holdBarsInput < 1) fail("Maximum portfolio holding bars must be a positive whole number.");
+  if (quantityStep <= 0 || quantityStep > 1_000_000) fail("Portfolio quantity step must be positive and no greater than 1,000,000.");
+  const maxOpenPositions = maxOpenPositionsInput;
+  const holdBars = Math.min(TRADING_LIMITS.maxDefaultHoldBars, holdBarsInput);
+  const feeBps = nonNegativeBps(options.feeBps, "Portfolio fee", 10);
+  const slippageBps = nonNegativeBps(options.slippageBps, "Portfolio slippage", 5);
+  const feeRate = feeBps / 10_000;
+  const slip = slippageBps / 10_000;
+  const stopAtrMultiple = finiteNumber(options.stopAtrMultiple ?? 1.5, "portfolio ATR stop multiple");
+  const targetR = finiteNumber(options.targetR ?? 2, "portfolio reward/risk target");
+  const minStopPct = finiteNumber(options.minStopPct ?? 0.005, "portfolio minimum stop percentage");
+  if (stopAtrMultiple <= 0 || targetR <= 0 || minStopPct <= 0 || minStopPct > 1) {
+    fail("Portfolio stop, target and minimum stop assumptions must be positive and bounded.");
+  }
+
+  const knownCurrencies = new Set();
+  const unknownCurrencyInstruments = [];
+  const states = new Map();
+  const timeline = new Map();
+  for (const [instrumentKey, sourceRows] of grouped.entries()) {
+    if (!Array.isArray(sourceRows) || sourceRows.length < TRADING_LIMITS.minBacktestBars) {
+      fail("Every portfolio instrument needs at least " + TRADING_LIMITS.minBacktestBars + " chronological bars: " + instrumentKey + ".");
+    }
+    const rows = sourceRows.map((bar, index) => {
+      const time = Number.isFinite(bar.time) ? bar.time : Date.parse(bar.timestamp);
+      if (!Number.isFinite(time) || typeof bar.timestamp !== "string" || !Number.isFinite(Date.parse(bar.timestamp))) {
+        fail("Portfolio timestamps must be valid ISO timestamps for " + instrumentKey + ".");
+      }
+      for (const field of ["open", "high", "low", "close"]) {
+        if (!Number.isFinite(bar[field]) || bar[field] <= 0) fail("Portfolio " + field + " values must be positive and finite for " + instrumentKey + ".");
+      }
+      if (bar.high < Math.max(bar.open, bar.close, bar.low) || bar.low > Math.min(bar.open, bar.close, bar.high)) {
+        fail("Portfolio OHLC values are inconsistent for " + instrumentKey + ".");
+      }
+      if (index > 0 && time <= (Number.isFinite(sourceRows[index - 1].time) ? sourceRows[index - 1].time : Date.parse(sourceRows[index - 1].timestamp))) {
+        fail("Portfolio bars must be strictly chronological with no duplicate timestamps for " + instrumentKey + ".");
+      }
+      return { ...bar, time };
+    });
+    const inferredCurrency = portfolioCurrencyFor(rows[0].symbol, rows[0].exchange);
+    if (inferredCurrency) knownCurrencies.add(inferredCurrency);
+    else unknownCurrencyInstruments.push(instrumentKey);
+    const state = {
+      instrumentKey,
+      symbol: rows[0].symbol,
+      exchange: rows[0].exchange ?? null,
+      rows,
+      pending: null,
+      position: null,
+      lastMark: null,
+    };
+    states.set(instrumentKey, state);
+    rows.forEach((bar, index) => {
+      const event = timeline.get(bar.time) || [];
+      event.push({ state, bar, index, isLast: index === rows.length - 1 });
+      timeline.set(bar.time, event);
+    });
+  }
+
+  const declaredCurrency = typeof options.currency === "string" ? options.currency.trim().toUpperCase() : "";
+  if (declaredCurrency && !["INR", "USD"].includes(declaredCurrency)) fail("Portfolio currency must be INR or USD when explicitly declared.");
+  if (knownCurrencies.size > 1) fail("The selected instruments span multiple currencies. Split them into separate portfolios or supply a verified FX-conversion dataset; no FX conversion is inferred.");
+  if (declaredCurrency && knownCurrencies.size && !knownCurrencies.has(declaredCurrency)) fail("The declared portfolio currency conflicts with the exchange-derived instrument currency.");
+  if (knownCurrencies.size === 1 && unknownCurrencyInstruments.length && !declaredCurrency) {
+    fail("Some instruments have unknown currency while others have a known currency. Declare one consistent portfolio currency or separate the datasets.");
+  }
+  const currency = declaredCurrency || [...knownCurrencies][0] || null;
+
+  let cash = startingCapital;
+  let realizedPnl = 0;
+  let feesPaid = 0;
+  let peakEquity = startingCapital;
+  let maxDrawdownPct = 0;
+  let maxGrossExposurePctObserved = 0;
+  let maxOpenPositionsObserved = 0;
+  let entryAttempts = 0;
+  const rejectedEntries = [];
+  const trades = [];
+  const equityCurve = [];
+  const timestamps = [...timeline.keys()].sort((left, right) => left - right);
+  const orderedEvents = timestamps.map((time) => timeline.get(time).sort((left, right) => left.state.instrumentKey.localeCompare(right.state.instrumentKey)));
+
+  function currentGrossExposure() {
+    let total = 0;
+    for (const state of states.values()) {
+      if (!state.position) continue;
+      const mark = state.lastMark && state.lastMark.close > 0 ? state.lastMark.close : state.position.entryPrice;
+      total += state.position.quantity * mark;
+    }
+    return total;
+  }
+
+  function currentEquity() {
+    let value = cash;
+    for (const state of states.values()) {
+      if (!state.position) continue;
+      const mark = state.lastMark && state.lastMark.close > 0 ? state.lastMark.close : state.position.entryPrice;
+      value += state.position.quantity * mark;
+    }
+    return value;
+  }
+
+  function closePortfolioPosition(state, bar, index, rawExitPrice, reason) {
+    const position = state.position;
+    if (!position) return;
+    const exitPrice = rawExitPrice * (1 - slip);
+    const exitNotional = exitPrice * position.quantity;
+    const exitFee = exitNotional * feeRate;
+    const grossPnl = (exitPrice - position.entryPrice) * position.quantity;
+    const totalFees = position.entryFee + exitFee;
+    const netPnl = grossPnl - totalFees;
+    cash += exitNotional - exitFee;
+    realizedPnl += netPnl;
+    feesPaid += exitFee;
+    const riskCash = Math.max(0.000001, position.riskPerUnit * position.quantity);
+    trades.push({
+      instrumentKey: state.instrumentKey,
+      symbol: state.symbol,
+      exchange: state.exchange,
+      strategy,
+      signalTime: position.signalTime,
+      entryTime: position.entryTime,
+      exitTime: bar.timestamp,
+      entryIndex: position.entryIndex,
+      exitIndex: index,
+      entryPrice: Number(position.entryPrice.toFixed(6)),
+      exitPrice: Number(exitPrice.toFixed(6)),
+      stopPrice: Number(position.stopPrice.toFixed(6)),
+      targetPrice: Number(position.targetPrice.toFixed(6)),
+      quantity: Number(position.quantity.toFixed(8)),
+      grossPnl: roundPortfolioMoney(grossPnl),
+      fees: roundPortfolioMoney(totalFees),
+      netPnl: roundPortfolioMoney(netPnl),
+      rMultiple: Number((netPnl / riskCash).toFixed(4)),
+      returnPct: Number((netPnl / Math.max(0.01, position.entryPrice * position.quantity) * 100).toFixed(4)),
+      reason,
+    });
+    state.position = null;
+  }
+
+  for (const events of orderedEvents) {
+    // Pending entries are filled at the next available bar open, before that bar's
+    // intrabar range is inspected. Simultaneous orders use stable instrument-key order.
+    for (const event of events) {
+      const { state, bar, index } = event;
+      const pending = state.pending;
+      state.pending = null;
+      if (!pending) continue;
+      entryAttempts += 1;
+      if (state.position) {
+        rejectedEntries.push({ instrumentKey: state.instrumentKey, symbol: state.symbol, exchange: state.exchange, signalTime: pending.signalTime, entryTime: bar.timestamp, reason: "An existing position already occupies this instrument." });
+        continue;
+      }
+      const openCount = [...states.values()].filter((item) => item.position).length;
+      if (openCount >= maxOpenPositions) {
+        rejectedEntries.push({ instrumentKey: state.instrumentKey, symbol: state.symbol, exchange: state.exchange, signalTime: pending.signalTime, entryTime: bar.timestamp, reason: "Maximum concurrent positions reached." });
+        continue;
+      }
+      const equityBeforeEntry = currentEquity();
+      const entryPrice = bar.open * (1 + slip);
+      const atr = calculateAtr(state.rows, pending.signalIndex, 14) ?? entryPrice * 0.01;
+      const priceRiskPerUnit = Math.max(atr * stopAtrMultiple, entryPrice * minStopPct);
+      const estimatedCostsPerUnit = entryPrice * (2 * feeRate + 2 * slip);
+      const riskPerUnit = priceRiskPerUnit + estimatedCostsPerUnit;
+      const stopPrice = entryPrice - priceRiskPerUnit;
+      const targetPrice = entryPrice + priceRiskPerUnit * targetR;
+      const riskBudget = equityBeforeEntry * (riskPct / 100);
+      const positionValueCap = equityBeforeEntry * (maxPositionPct / 100);
+      const grossExposureCap = equityBeforeEntry * (maxGrossExposurePct / 100);
+      const grossExposure = currentGrossExposure();
+      const riskQuantity = riskBudget / riskPerUnit;
+      const positionQuantity = positionValueCap / entryPrice;
+      const grossQuantity = Math.max(0, grossExposureCap - grossExposure) / entryPrice;
+      const cashQuantity = Math.max(0, cash) / (entryPrice * (1 + feeRate));
+      const rawQuantity = Math.min(riskQuantity, positionQuantity, grossQuantity, cashQuantity);
+      const quantity = Math.floor((rawQuantity + 1e-10) / quantityStep) * quantityStep;
+      if (!(quantity > 0) || !(stopPrice > 0) || !Number.isFinite(quantity)) {
+        rejectedEntries.push({ instrumentKey: state.instrumentKey, symbol: state.symbol, exchange: state.exchange, signalTime: pending.signalTime, entryTime: bar.timestamp, reason: "Risk, gross exposure, position cap or available cash leaves no valid quantity." });
+        continue;
+      }
+      const entryNotional = entryPrice * quantity;
+      const entryFee = entryNotional * feeRate;
+      if (entryNotional + entryFee > cash + 1e-8) {
+        rejectedEntries.push({ instrumentKey: state.instrumentKey, symbol: state.symbol, exchange: state.exchange, signalTime: pending.signalTime, entryTime: bar.timestamp, reason: "Available shared cash cannot fund the simulated entry and fee." });
+        continue;
+      }
+      cash -= entryNotional + entryFee;
+      feesPaid += entryFee;
+      state.position = {
+        signalTime: pending.signalTime,
+        entryTime: bar.timestamp,
+        entryIndex: index,
+        entryPrice,
+        entryNotional,
+        entryFee,
+        quantity,
+        stopPrice,
+        targetPrice,
+        riskPerUnit,
+      };
+    }
+
+    // Existing and newly opened positions are marked against this instrument's
+    // bar. Same-bar stop/target ambiguity is resolved against the portfolio.
+    for (const event of events) {
+      const { state, bar, index, isLast } = event;
+      const position = state.position;
+      if (!position) continue;
+      const stopTouched = bar.low <= position.stopPrice;
+      const targetTouched = bar.high >= position.targetPrice;
+      const heldBars = index - position.entryIndex + 1;
+      if (stopTouched && targetTouched) {
+        closePortfolioPosition(state, bar, index, Math.min(bar.open, position.stopPrice), "stop_first_same_bar");
+      } else if (bar.open <= position.stopPrice) {
+        closePortfolioPosition(state, bar, index, bar.open, "gap_through_stop");
+      } else if (stopTouched) {
+        closePortfolioPosition(state, bar, index, position.stopPrice, "stop");
+      } else if (targetTouched) {
+        // A target gap receives the target price only; no optimistic price improvement is assumed.
+        closePortfolioPosition(state, bar, index, position.targetPrice, "target");
+      } else if (heldBars >= holdBars) {
+        closePortfolioPosition(state, bar, index, bar.close, "time_exit");
+      } else if (isLast) {
+        closePortfolioPosition(state, bar, index, bar.close, "end_of_data");
+      }
+    }
+
+    for (const event of events) {
+      event.state.lastMark = event.bar;
+    }
+    const equity = currentEquity();
+    const grossExposure = currentGrossExposure();
+    const openCount = [...states.values()].filter((item) => item.position).length;
+    peakEquity = Math.max(peakEquity, equity);
+    maxDrawdownPct = Math.max(maxDrawdownPct, peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0);
+    maxGrossExposurePctObserved = Math.max(maxGrossExposurePctObserved, equity > 0 ? grossExposure / equity * 100 : 0);
+    maxOpenPositionsObserved = Math.max(maxOpenPositionsObserved, openCount);
+    equityCurve.push({
+      timestamp: new Date(events[0].bar.time).toISOString(),
+      equity: Number(equity.toFixed(2)),
+      cash: Number(cash.toFixed(2)),
+      marketValue: Number(grossExposure.toFixed(2)),
+      grossExposurePct: Number((equity > 0 ? grossExposure / equity * 100 : 0).toFixed(4)),
+      openPositions: openCount,
+    });
+
+    // Signals are evaluated only after the current bar has closed. Any order
+    // created here can execute no earlier than the next available bar for it.
+    for (const event of events) {
+      const { state, bar, index, isLast } = event;
+      if (isLast || state.position || state.pending) continue;
+      const signal = strategySignal(state.rows, index, strategy, options);
+      if (signal) state.pending = { signalTime: bar.timestamp, signalIndex: index };
+    }
+  }
+
+  // Defensive finalization: this should be empty because each instrument's last bar
+  // closes its position, but reject an inconsistent ledger rather than hiding it.
+  const openAfterEnd = [...states.values()].filter((state) => state.position);
+  if (openAfterEnd.length) fail("Portfolio reconciliation failed: one or more instruments remain open after their final bar.");
+  const winners = trades.filter((trade) => trade.netPnl > 0);
+  const losers = trades.filter((trade) => trade.netPnl < 0);
+  const winningPnl = winners.reduce((sum, trade) => sum + trade.netPnl, 0);
+  const losingPnl = Math.abs(losers.reduce((sum, trade) => sum + trade.netPnl, 0));
+  const endingCapital = currentEquity();
+  const reconciliationDelta = endingCapital - (startingCapital + realizedPnl);
+  const byInstrument = new Map();
+  for (const trade of trades) {
+    const item = byInstrument.get(trade.instrumentKey) || {
+      instrumentKey: trade.instrumentKey, symbol: trade.symbol, exchange: trade.exchange,
+      tradeCount: 0, wins: 0, losses: 0, netPnl: 0, fees: 0,
+    };
+    item.tradeCount += 1;
+    if (trade.netPnl > 0) item.wins += 1;
+    else if (trade.netPnl < 0) item.losses += 1;
+    item.netPnl += trade.netPnl;
+    item.fees += trade.fees;
+    byInstrument.set(trade.instrumentKey, item);
+  }
+  const instrumentAttribution = [...byInstrument.values()].map((item) => ({
+    ...item, netPnl: roundPortfolioMoney(item.netPnl), fees: roundPortfolioMoney(item.fees),
+    winRatePct: item.tradeCount ? Number((item.wins / item.tradeCount * 100).toFixed(2)) : 0,
+  })).sort((left, right) => right.netPnl - left.netPnl);
+  return {
+    engine: "DarkFinMo event-driven multi-instrument portfolio backtester",
+    version: TRADING_ENGINE_VERSION + "-portfolio-1",
+    method: "Global chronological event loop with per-instrument next-available-bar entries and one shared long-only cash ledger.",
+    currency,
+    strategy,
+    instruments: states.size,
+    instrumentKeys: [...states.keys()].sort(),
+    bars: bars.length,
+    firstBar: new Date(timestamps[0]).toISOString(),
+    lastBar: new Date(timestamps[timestamps.length - 1]).toISOString(),
+    startingCapital: roundPortfolioMoney(startingCapital),
+    endingCapital: roundPortfolioMoney(endingCapital),
+    netProfit: roundPortfolioMoney(endingCapital - startingCapital),
+    totalReturnPct: Number((((endingCapital / startingCapital) - 1) * 100).toFixed(4)),
+    tradeCount: trades.length,
+    winRatePct: trades.length ? Number((winners.length / trades.length * 100).toFixed(2)) : 0,
+    averageWin: winners.length ? roundPortfolioMoney(winningPnl / winners.length) : 0,
+    averageLoss: losers.length ? roundPortfolioMoney(losingPnl / losers.length) : 0,
+    profitFactor: losingPnl ? Number((winningPnl / losingPnl).toFixed(4)) : winningPnl ? null : 0,
+    expectancy: trades.length ? roundPortfolioMoney(realizedPnl / trades.length) : 0,
+    realizedPnl: roundPortfolioMoney(realizedPnl),
+    maxDrawdownPct: Number(maxDrawdownPct.toFixed(4)),
+    maxGrossExposurePct: Number(maxGrossExposurePctObserved.toFixed(4)),
+    maxOpenPositionsObserved,
+    feesPaid: roundPortfolioMoney(feesPaid),
+    entryAttempts,
+    rejectedEntryCount: rejectedEntries.length,
+    rejectedEntries: rejectedEntries.slice(0, 250),
+    trades,
+    equityCurve,
+    instrumentAttribution,
+    reconciliation: {
+      passed: Math.abs(reconciliationDelta) <= 0.02,
+      startingCapital: roundPortfolioMoney(startingCapital),
+      realizedPnl: roundPortfolioMoney(realizedPnl),
+      endingCapital: roundPortfolioMoney(endingCapital),
+      delta: Number(reconciliationDelta.toFixed(8)),
+    },
+    limitations: [
+      "All instruments share one cash balance and one declared currency. Mixed currencies are rejected; FX conversion is not inferred or simulated.",
+      "The engine is long-only, uses one position per instrument, and rejects entries that exceed cash, per-position, gross-exposure or concurrent-position limits.",
+      "Signals use completed bars and enter at the next available bar open. There is no same-bar look-ahead for new entries.",
+      "When a bar touches both stop and target, the stop is assumed first. Target gaps are filled at the target, while stop gaps are filled at the worse opening price.",
+      "Marks and drawdown update at observed bar closes; instruments without a bar at a timestamp retain their last available close. No bars or prices are interpolated.",
+      "Fees and slippage are approximations. Taxes, exchange charges, market impact, liquidity, partial fills, halts, auctions and queue priority are not modeled.",
+      "Corporate actions, cash dividends and FX conversions are not automatically applied. The source and adjustment status of imported bars remain user-supplied and unverified.",
+      "Quantity increments are the declared simulation step, not verified exchange lot or tick metadata.",
+      "This is deterministic historical research only. It does not create paper orders, connect to a broker, use live data or establish future profitability.",
+    ],
+  };
+}
+
+
 function median(values) {
   if (!values.length) return null;
   const sorted = [...values].sort((left, right) => left - right);
