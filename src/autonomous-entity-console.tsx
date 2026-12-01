@@ -6,7 +6,7 @@ import {
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama, type LocalOllamaUsageSample } from "./local-ollama-runtime";
-import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserRuntimeStatus } from "./browser-local-runtime";
+import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus } from "./browser-local-runtime";
 import "./autonomous-entity-console.css";
 
 const CYCLE_INTERVAL = 180_000;
@@ -159,6 +159,7 @@ export function AutonomousEntityConsole() {
   const [modelBusy, setModelBusy] = useState(false);
   const [browserStatus, setBrowserStatus] = useState<BrowserRuntimeStatus | null>(null);
   const [browserMessage, setBrowserMessage] = useState("Browser-local AI has not been checked.");
+  const [browserDiagnostic, setBrowserDiagnostic] = useState("");
   const [browserProgress, setBrowserProgress] = useState<number | null>(null);
   const [browserReady, setBrowserReady] = useState(false);
   const [browserBusy, setBrowserBusy] = useState(false);
@@ -201,6 +202,31 @@ export function AutonomousEntityConsole() {
       setBrowserMessage(error instanceof Error ? error.message : "Browser capability check failed.");
     } finally { setBrowserBusy(false); }
   }, []);
+
+  const diagnoseBrowserModelAccess = useCallback(async () => {
+    if (browserBusy) return;
+    setBrowserBusy(true);
+    setBrowserDiagnostic("Testing the small model configuration request from the page and browser worker…");
+    const summarize = (label: string, result: BrowserModelProbe) => {
+      const target = result.responseUrl ? new URL(result.responseUrl).host : "no response URL";
+      return label + ": " + (result.ok
+        ? "OK · HTTP " + result.status + " · " + result.bytes + " bytes · " + target
+        : "FAILED · " + (result.error ?? "unknown error") + (result.status !== null ? " · HTTP " + result.status : "") + (target ? " · " + target : ""));
+    };
+    let workerClient: BrowserInferenceClient | null = null;
+    try {
+      const pageResult = await probeBrowserModelConfigInPage();
+      workerClient = new BrowserInferenceClient();
+      const workerResult = await workerClient.probe();
+      setBrowserDiagnostic(summarize("Page fetch", pageResult) + "\\n" + summarize("Worker fetch", workerResult));
+      setBrowserMessage("Model metadata diagnostic finished. No model weights were downloaded.");
+    } catch (error) {
+      setBrowserDiagnostic("Diagnostic failed: " + (error instanceof Error ? error.message : "unknown error"));
+    } finally {
+      workerClient?.dispose();
+      setBrowserBusy(false);
+    }
+  }, [browserBusy]);
 
   const loadBrowserModel = useCallback(async () => {
     if (browserBusy || !browserStatus?.supported) return;
@@ -415,11 +441,13 @@ export function AutonomousEntityConsole() {
       </div>
       <div className="entity-actions">
         <button type="button" className="btn" onClick={() => void checkBrowser()} disabled={browserBusy}>{browserBusy ? "Checking…" : "Check this device"}</button>
+        <button type="button" className="btn" onClick={() => void diagnoseBrowserModelAccess()} disabled={browserBusy}>{browserBusy ? "Testing…" : "Diagnose model access"}</button>
         <button type="button" className="btn primary" onClick={() => void loadBrowserModel()} disabled={browserBusy || browserReady || !browserStatus?.supported}>{browserBusy ? "Preparing…" : "Download and load starter model"}</button>
         <button type="button" className="btn" onClick={unloadBrowserModel} disabled={!browserReady || browserBusy}>Unload model</button>
       </div>
       {browserProgress !== null ? <progress className="entity-browser-progress" max={1} value={Math.max(0, Math.min(1, browserProgress))} /> : null}
       <p className="entity-muted" role="status" aria-live="polite">{browserMessage}</p>
+      {browserDiagnostic ? <pre className="entity-muted" role="status" aria-live="polite">{browserDiagnostic}</pre> : null}
       {browserStatus ? <div className="entity-learning-grid">
         <div><span>Secure context</span><strong>{browserStatus.secureContext ? "Available" : "Unavailable"}</strong></div>
         <div><span>WebGPU adapter</span><strong>{browserStatus.webgpu ? "Available" : "Unavailable"}</strong></div>
