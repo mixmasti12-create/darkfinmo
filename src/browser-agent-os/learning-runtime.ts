@@ -73,7 +73,7 @@ export async function runBrowserLearningReview(
   ]);
   const mission = missionData.missions.find((item) => item.missionId === missionId);
   if (!mission) throw new Error("The selected mission was not found.");
-  const missionRuns = runs.filter((item) => item.missionId === missionId).slice(0, 40);
+  const missionRuns = runs.runs.filter((item) => item.missionId === missionId).slice(0, 40);
   const missionTrace = trace.trace.slice(0, 60);
   const missionEvidence = evidence.evidence.slice(0, 20);
   const missionCalculations = calculations.calculations.slice(0, 20);
