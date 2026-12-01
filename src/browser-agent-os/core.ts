@@ -183,12 +183,13 @@ export class BrowserAgentOSCore {
     db.onversionchange = () => db.close();
     this.database = db;
 
-    const transaction = db.transaction(["agents", "meta", "workspaces", "skills"], "readwrite");
+    const transaction = db.transaction(["agents", "meta", "workspaces", "skills", "memories"], "readwrite");
     const done = transactionDone(transaction);
     const agentStore = transaction.objectStore("agents");
     const metaStore = transaction.objectStore("meta");
     const workspaceStore = transaction.objectStore("workspaces");
     const skillStore = transaction.objectStore("skills");
+    const memoryStore = transaction.objectStore("memories");
     for (const agent of BROWSER_AGENT_PROFILES) {
       const existing = agentStore.get(agent.agentId);
       existing.onsuccess = () => {
@@ -224,6 +225,21 @@ export class BrowserAgentOSCore {
         });
       };
     }
+    const oldMemories = memoryStore.getAll();
+    oldMemories.onsuccess = () => {
+      for (const value of oldMemories.result as Array<Record<string, unknown>>) {
+        // Backfill optional metadata for Phase 1 memories without changing their content or agent namespace.
+        memoryStore.put({
+          ...value,
+          confidence: typeof value.confidence === "number" ? value.confidence : 0.5,
+          importance: typeof value.importance === "number" ? value.importance : 0.5,
+          source: typeof value.source === "string" ? value.source : "pre-workspace-memory",
+          visibility: "private",
+          createdByAgentId: typeof value.createdByAgentId === "string" ? value.createdByAgentId : "commander",
+          evidenceIds: Array.isArray(value.evidenceIds) ? value.evidenceIds : [],
+        });
+      }
+    };
     metaStore.put({ key: "schemaVersion", value: BROWSER_AGENT_OS_SCHEMA_VERSION });
     metaStore.put({ key: "createdBy", value: "DarkFinMo Browser Agent OS" });
     await done;
