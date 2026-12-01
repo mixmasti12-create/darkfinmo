@@ -6,7 +6,7 @@ import {
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { inspectLocalOllama, proposeGoalsWithOllama, proposeEntityHypothesesWithOllama, type LocalOllamaUsageSample } from "./local-ollama-runtime";
-import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus } from "./browser-local-runtime";
+import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus } from "./browser-local-runtime";
 import "./autonomous-entity-console.css";
 
 const CYCLE_INTERVAL = 180_000;
@@ -217,8 +217,24 @@ export function AutonomousEntityConsole() {
     try {
       const pageResult = await probeBrowserModelConfigInPage();
       workerClient = new BrowserInferenceClient();
-      const workerResult = await workerClient.probe();
-      setBrowserDiagnostic(summarize("Page fetch", pageResult) + "\\n" + summarize("Worker fetch", workerResult));
+      const [pageShard, workerResult] = await Promise.all([
+        probeBrowserModelShardInPage(),
+        workerClient.probe(),
+      ]);
+      const workerShard = (workerResult as BrowserModelProbe & { shard?: BrowserModelProbe }).shard;
+      const summarizeShard = (label: string, result: BrowserModelProbe | undefined) => {
+        if (!result) return label + ": no result";
+        const target = result.responseUrl ? new URL(result.responseUrl).host : "no response URL";
+        return label + ": " + (result.ok
+          ? "HEADERS OK · HTTP " + result.status + " · " + target + " · " + (result.contentRange ?? result.contentLength ?? "size not exposed")
+          : "FAILED · " + (result.error ?? "unknown error") + (target ? " · " + target : ""));
+      };
+      setBrowserDiagnostic([
+        summarize("Page config", pageResult),
+        summarize("Worker config", workerResult),
+        summarizeShard("Page model shard (1-byte range, aborted after headers)", pageShard),
+        summarizeShard("Worker model shard (1-byte range, aborted after headers)", workerShard),
+      ].join("\\n"));
       setBrowserMessage("Model metadata diagnostic finished. No model weights were downloaded.");
     } catch (error) {
       setBrowserDiagnostic("Diagnostic failed: " + (error instanceof Error ? error.message : "unknown error"));
