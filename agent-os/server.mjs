@@ -6,6 +6,7 @@ import { createAgentOS } from "./core.mjs";
 import { createModelCentre } from "./model-centre.mjs";
 import { createAgentRuntime } from "./runtime.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
+import { createRoundTableEngine } from "./round-table.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -93,6 +94,9 @@ export function createLocalAgentOsServer(options = {}) {
     maxSteps: options.maxAgentSteps,
     now: options.now,
   });
+  const roundTableEngine = options.roundTableEngine ?? createRoundTableEngine({
+    core, modelCentre, now: options.now,
+  });
   const tickMs = options.schedulerIntervalMs ?? 15_000;
   let scheduler = null;
   const server = createServer(async (req, res) => {
@@ -155,6 +159,26 @@ export function createLocalAgentOsServer(options = {}) {
       }
       if (req.method === "POST" && path === "/models/benchmark") { send(res, 200, await modelCentre.runBenchmark(await readBody(req))); return; }
       if (req.method === "POST" && path === "/models/chat") { send(res, 200, await modelCentre.generate(await readBody(req))); return; }
+      if (req.method === "GET" && path === "/round-table/status") {
+        send(res, 200, {
+          maxRounds: roundTableEngine.maxRounds,
+          participants: roundTableEngine.participants,
+          decisionScope: "staging_only",
+          productionDeploymentEnabled: false,
+        });
+        return;
+      }
+      if (req.method === "POST" && path === "/round-table/debate") {
+        const body = await readBody(req);
+        send(res, 200, await roundTableEngine.run(body));
+        return;
+      }
+      if (req.method === "GET" && path === "/round-table") {
+        const missionId = url.searchParams.get("missionId");
+        if (!missionId) { send(res, 400, { error: "mission_id_required", message: "missionId is required." }); return; }
+        send(res, 200, { debates: roundTableEngine.list(missionId) });
+        return;
+      }
       if (req.method === "GET" && path === "/runtime/status") {
         send(res, 200, {
           version: agentRuntime.version,
@@ -273,7 +297,7 @@ export function createLocalAgentOsServer(options = {}) {
     if (server.listening) await new Promise(resolveClose => server.close(resolveClose));
     if (!options.core) core.close();
   }
-  return { server, core, modelCentre, agentRuntime, trustedToolExecutors, token, start, close };
+  return { server, core, modelCentre, agentRuntime, roundTableEngine, trustedToolExecutors, token, start, close };
 }
 
 const invokedPath = process.argv[1] ? new URL(import.meta.url).pathname === process.argv[1] : false;
