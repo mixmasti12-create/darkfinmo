@@ -3,7 +3,7 @@ import { CreateMLCEngine, prebuiltAppConfig } from "@mlc-ai/web-llm";
 type Request =
   | { id: number; kind: "probe" }
   | { id: number; kind: "load"; modelId: string }
-  | { id: number; kind: "generate"; messages: Array<{ role: "system" | "user"; content: string }>; temperature: number; maxTokens: number; responseFormat?: { type: "json_object"; schema?: Record<string, unknown> } };
+  | { id: number; kind: "generate"; messages: Array<{ role: "system" | "user"; content: string }>; temperature: number; maxTokens: number; responseFormat?: { type: "json_object"; schema?: string } };
 type ModelConfigProbe = {
   ok: boolean;
   status: number | null;
