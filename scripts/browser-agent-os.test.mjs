@@ -103,7 +103,6 @@ test("Browser Model Centre persists one approved model and independent per-agent
 test("Agent execution, Round Table and automatic worker remain explicitly disabled until later commissioning phases", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /agent_runtime_not_commissioned/);
   assert.match(core, /Automatic Agent OS execution is not available/);
   assert.match(core, /Round Table reasoning is scheduled for Phase 5/);
   assert.match(core, /executionMode: "manual-user-triggered"/);
@@ -166,7 +165,7 @@ test("private memory APIs require one agent identity and prevent cross-agent ref
   assert.match(mission, /Save private memory/);
 });
 
-test("Phase 3 workspaces persist private entries and separate curated skills from non-executable tools", async () => {
+test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded commissioned local tools", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
   assert.match(core, /async listWorkspaces\(/);
@@ -192,7 +191,7 @@ test("Phase 3 workspaces persist private entries and separate curated skills fro
   assert.doesNotMatch(mission, /tools\.map\(tool =>.*execute|onExecuteTool/);
 });
 
-test("workspace persistence requests strict durability where supported and keeps execution disabled", async () => {
+test("Workspace persistence remains strict where supported while automatic scheduling stays disabled", async () => {
   const [core, mission, css] = await Promise.all([
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
