@@ -151,6 +151,7 @@ test("Data API write requests do not append pagination parameters", () => {
 test("private account exports and profile loads are pinned to the initiating authenticated user", () => {
   assert.match(store, /exportPrivateAccountData\(expectedUserId: string\)/);
   assert.match(store, /assertAuthenticatedUserId\(client, expectedUserId\)/);
+  assert.match(store, /rows\.some\(\(row\) => row\.user_id !== expectedUserId\)/);
   assert.match(accountPanel, /exportPrivateAccountData\(requestingUserId\)/);
   assert.match(accountPanel, /assertAuthenticatedUserId\(neonClient, requestingUserId\)/);
 
