@@ -278,13 +278,7 @@ export function MissionControl() {
   const [learningBusy, setLearningBusy] = useState(false);
   const [learningStatusFilter, setLearningStatusFilter] = useState("candidate");
   const [worker, setWorker] = useState<WorkerControl | null>(null);
-  const [workerBusy, setWorkerBusy] = useState(false);
-  const [workerInterval, setWorkerInterval] = useState(60);
-  const [workerBudget, setWorkerBudget] = useState(1);
-  const [busyAgent, setBusyAgent] = useState<AgentId | null>(null);
-  const [modelBusy, setModelBusy] = useState(false);
   const [benchmarkBusy, setBenchmarkBusy] = useState("");
-  const [lastRun, setLastRun] = useState<RunResult | null>(null);
   const [lastDebate, setLastDebate] = useState<JsonObject | null>(null);
 
   const [missionObjective, setMissionObjective] = useState("");
@@ -370,8 +364,6 @@ export function MissionControl() {
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
       setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
       setCommissioningReports(asArray<CommissioningReport>(commissioningData.reports));
-      setWorkerInterval(workerState.intervalSeconds);
-      setWorkerBudget(workerState.maxTasksPerTick);
       if (selected !== selectedMissionId) setSelectedMissionId(selected);
       await loadMissionDetails(selected);
       setConnected(true);
@@ -408,47 +400,6 @@ export function MissionControl() {
     bootstrapped.current = true;
     void connect();
   }, [connect]);
-
-  const updateWorker = useCallback(async (enabled: boolean) => {
-    setWorkerBusy(true); setError("");
-    try {
-      const result = await api<WorkerControl>("/worker/config", "POST", {
-        updatedByAgentId: "commander", enabled,
-        intervalSeconds: workerInterval, maxTasksPerTick: workerBudget,
-      });
-      setWorker(result);
-      await refresh();
-      setNotice(enabled
-        ? "Local automatic runner enabled. It can process only queued finance tasks, within the configured tick and task budget."
-        : "Local automatic runner disabled. Scheduled missions may still be enqueued, but the worker will not execute tasks automatically.");
-    } catch (caught) { setError(errorMessage(caught)); }
-    finally { setWorkerBusy(false); }
-  }, [api, refresh, workerBudget, workerInterval]);
-
-  const saveWorkerLimits = useCallback(async () => {
-    setWorkerBusy(true); setError("");
-    try {
-      const result = await api<WorkerControl>("/worker/config", "POST", {
-        updatedByAgentId: "commander",
-        enabled: worker?.enabled === true,
-        intervalSeconds: workerInterval, maxTasksPerTick: workerBudget,
-      });
-      setWorker(result);
-      await refresh();
-      setNotice("Local worker policy saved. The maximum task budget is applied once per worker tick.");
-    } catch (caught) { setError(errorMessage(caught)); }
-    finally { setWorkerBusy(false); }
-  }, [api, refresh, worker?.enabled, workerBudget, workerInterval]);
-
-  const tickWorkerOnce = useCallback(async () => {
-    setWorkerBusy(true); setError("");
-    try {
-      const result = await api<JsonObject>("/worker/tick", "POST", {});
-      await refresh();
-      setNotice("One manual local worker tick completed: " + String(result.status ?? "unknown") + ".");
-    } catch (caught) { setError(errorMessage(caught)); }
-    finally { setWorkerBusy(false); }
-  }, [api, refresh]);
 
   const runLearningReview = useCallback(async () => {
     setLearningBusy(true); setError("");
@@ -502,21 +453,6 @@ export function MissionControl() {
     } catch (caught) { setError(errorMessage(caught)); }
   }, [api]);
 
-  const runAgent = useCallback(async (agentId: AgentId) => {
-    setBusyAgent(agentId);
-    setError("");
-    try {
-      const result = await api<RunResult>("/runtime/run-next", "POST", { agentId });
-      setLastRun(result);
-      setNotice(AGENTS.find(agent => agent.id === agentId)?.name + ": " + result.status + (result.reason ? " — " + result.reason : ""));
-      await refresh();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusyAgent(null);
-    }
-  }, [api, refresh]);
-
   const createMission = useCallback(async (event: FormEvent) => {
     event.preventDefault();
     const objective = missionObjective.trim();
@@ -547,19 +483,6 @@ export function MissionControl() {
       setNotice("Task queued for " + AGENTS.find(agent => agent.id === taskAgentId)?.name + ": " + shortId(task.taskId));
     } catch (caught) { setError(errorMessage(caught)); }
   }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType]);
-
-  const inspectModels = useCallback(async () => {
-    setModelBusy(true); setError("");
-    try {
-      const result = await api<{ connected: boolean; provider?: string; runtimeName?: string; modelCount: number; error?: string | null }>("/models/inspect", "POST", {});
-      await refresh();
-      const runtimeName = result.runtimeName ?? "Local model runtime";
-      setNotice(result.connected
-        ? runtimeName + " inspected. " + result.modelCount + " installed local model(s) detected."
-        : runtimeName + " is not available: " + (result.error ?? "no response"));
-    } catch (caught) { setError(errorMessage(caught)); }
-    finally { setModelBusy(false); }
-  }, [api, refresh]);
 
   const assignModel = useCallback(async (agentId: AgentId, modelName: string) => {
     if (!modelName) return;
@@ -636,7 +559,7 @@ export function MissionControl() {
         </div>
         <div className="mc-head-actions">
           <span className={"mc-status " + (connected ? "is-good" : "is-neutral")}><i />{connected ? "Browser runtime ready" : connecting ? "Starting browser runtime" : "Browser runtime unavailable"}</span>
-          <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh status"}</button>
+          <button className="btn" type="button" disabled={connecting || refreshing} onClick={() => void (connected ? refresh() : connect())}>{connecting ? "Starting…" : refreshing ? "Refreshing…" : connected ? "Refresh status" : "Retry browser runtime"}</button>
         </div>
       </div>
 
@@ -684,22 +607,8 @@ export function MissionControl() {
                   <div><span>Execution scope</span><strong>Finance-only queued tasks</strong></div>
                 </div>
                 <div className="mc-worker-controls">
-                  <label>Worker interval
-                    <select value={workerInterval} onChange={event => setWorkerInterval(Number(event.target.value))}>
-                      <option value={60}>Every 1 minute</option>
-                      <option value={300}>Every 5 minutes</option>
-                      <option value={900}>Every 15 minutes</option>
-                      <option value={1800}>Every 30 minutes</option>
-                      <option value={3600}>Every 60 minutes</option>
-                    </select>
-                  </label>
-                  <label>Maximum tasks per tick
-                    <select value={workerBudget} onChange={event => setWorkerBudget(Number(event.target.value))}>
-                      <option value={1}>1 task</option><option value={2}>2 tasks</option><option value={3}>3 tasks</option><option value={4}>4 tasks</option><option value={5}>5 tasks</option>
-                    </select>
-                  </label>
-                  <button className="btn" type="button" disabled>Execution controls unlock after model commissioning</button>
-                  <button className="btn" type="button" disabled>Agent execution not commissioned yet</button>
+                  <span className="tiny muted">Browser scheduling will be enabled after the local Model Centre and agent execution runtime pass their commissioning tests. Automatic execution is currently disabled.</span>
+                  <button className="btn" type="button" disabled>Not commissioned in Phase 1</button>
                 </div>
                 <p className="tiny muted">Safety: the scheduler is disabled by default. This phase only persists missions, task assignments and messages. Browser-local model inference and tool execution will be enabled only after their own test and safety phases.</p>
               </section>
@@ -784,35 +693,30 @@ export function MissionControl() {
                     <div className="mc-agent-model"><span>Assigned local model</span><strong>{assignment?.modelName ?? "No model assigned"}</strong><small>{assignment?.modelAvailable ? "Installed and verified in last inventory check" : "Model unavailable or not inspected"}</small></div>
                     <div className="mc-agent-stats"><span>{tasks.length} task(s)</span><span>{tasks.filter(task => task.status === "completed").length} completed</span><span>{tasks.filter(task => task.status === "queued").length} queued</span></div>
                     <div className="mc-agent-last"><small>Latest run</small><strong>{latest?.status ?? "No run recorded"}</strong><small>{formatDate(latest?.startedAt)}</small></div>
-                    <button className="btn primary" type="button" disabled={busyAgent !== null || !assignment?.modelAvailable || profile?.status === "paused"} onClick={() => void runAgent(agent.id)}>
-                      {busyAgent === agent.id ? "Running one task…" : "Run next task"}
-                    </button>
+                    <button className="btn" type="button" disabled>Agent inference unlocks in Phase 4</button>
                   </section>;
                 })}
               </div>
-              {lastRun && <section className="card mc-result-card"><div className="cardhead"><h2>Last agent result</h2><span className={"mc-pill " + statusClass(lastRun.status)}>{lastRun.status}</span></div>
-                <p>{isObject(lastRun.artifact) && typeof lastRun.artifact.summary === "string" ? lastRun.artifact.summary : lastRun.reason ?? lastRun.error ?? "No result summary returned."}</p>
-                <div className="tiny muted">Task {shortId(lastRun.taskId)} · Run {shortId(lastRun.runId)} · Output hash {shortId(lastRun.outputHash)}</div>
-              </section>}
+              <section className="card"><p className="tiny muted">Five agent identities and persistent task queues are available. Model-backed task execution is not commissioned yet.</p></section>
             </div>
           )}
 
           {tab === "models" && (
             <div className="mc-panel">
               <section className="card">
-                <div className="cardhead"><div><h2>Local Model Centre</h2><p className="tiny muted">Only an on-device model server on loopback · no paid APIs · no automatic model downloads</p></div><span className={"mc-pill " + statusClass(modelStatus?.connected ? "connected" : "disconnected")}>{modelStatus?.connected ? (modelStatus?.runtimeName ?? "Local runtime") + " connected" : (modelStatus?.runtimeName ?? "Local runtime") + " unavailable"}</span></div>
+                <div className="cardhead"><div><h2>Browser Model Centre</h2><p className="tiny muted">One local WebLLM engine shared by agent identities in a later phase. No Ollama, llama.cpp, local server or external AI API.</p></div><span className="mc-pill is-neutral">Phase 2 · not commissioned</span></div>
                 <div className="mc-model-runtime">
-                  <div><span>Origin</span><strong>{modelStatus?.origin ?? "http://127.0.0.1:11434"}</strong></div>
-                  <div><span>Runtime</span><strong>{modelStatus?.runtimeName ?? "Local runtime"}</strong></div>
+                  <div><span>Execution</span><strong>In-browser Web Worker</strong></div>
+                  <div><span>Model engine</span><strong>Shared local WebLLM · Phase 2</strong></div>
                   <div><span>CPU / architecture</span><strong>{modelStatus?.hostProfile?.cpuLogicalCores ?? "—"} cores · {modelStatus?.hostProfile?.architecture ?? "Unknown"}</strong></div>
                   <div><span>Physical memory</span><strong>{formatBytes(modelStatus?.hostProfile?.totalMemoryBytes)}</strong></div>
                 </div>
                 {modelStatus?.error && <p className="mc-error">{modelStatus.error}</p>}
-                <div className="mc-actions"><button className="btn primary" type="button" disabled={modelBusy} onClick={() => void inspectModels()}>{modelBusy ? "Inspecting…" : "Inspect installed models"}</button><span className="tiny muted">Read-only inventory; model installation stays under your control.</span></div>
+                <div className="mc-actions"><button className="btn" type="button" disabled>Browser model gateway is part of Phase 2</button><span className="tiny muted">The Entity Core model is separate and is not assigned to the five agents in this phase.</span></div>
               </section>
               <section className="card">
-                <div className="cardhead"><div><h2>Installed model library</h2><p className="tiny muted">Model names are read from the connected on-device runtime; these records are not model downloads.</p></div><span className="badge">{models.filter(model => model.installed).length} installed</span></div>
-                {models.filter(model => model.installed).length === 0 ? <Empty text="No installed local models have been detected. Install a GGUF model on this device, then inspect again."/> :
+                <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Agent model inventory will be exposed after the browser Model Centre is connected to the shared local model kernel.</p></div><span className="badge">Not commissioned</span></div>
+                {models.filter(model => model.installed).length === 0 ? <Empty text="No Agent OS models are assigned yet. The Entity Core model remains separate; the shared browser Model Centre is Phase 2."/> :
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
                     <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}</small></div>
                     <span>{formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
@@ -820,7 +724,7 @@ export function MissionControl() {
                   </div>)}</div>}
               </section>
               <section className="card">
-                <div className="cardhead"><div><h2>Per-agent model assignments</h2><p className="tiny muted">The five identities may share a model while retaining separate prompts, memory and runs.</p></div><span className={"mc-pill " + (allModelAssignmentsReady ? "is-good" : "is-warn")}>{allModelAssignmentsReady ? "All five assigned" : "Assignments incomplete"}</span></div>
+                <div className="cardhead"><div><h2>Per-agent model assignments</h2><p className="tiny muted">All agents will use the shared inference engine while retaining separate prompts, memory and runs.</p></div><span className={"mc-pill " + (allModelAssignmentsReady ? "is-good" : "is-warn")}>{allModelAssignmentsReady ? "All five assigned" : "Assignments incomplete"}</span></div>
                 <div className="mc-assignment-list">
                   {AGENTS.map(agent => <ModelAssignmentRow key={agent.id} agent={agent} assignment={assignmentsByAgent.get(agent.id)} models={models} onAssign={assignModel}/>)}
                 </div>
@@ -862,8 +766,8 @@ export function MissionControl() {
                       </label>)}
                   </div>
                   <div className="mc-actions">
-                    <button className="btn primary" type="submit" disabled={!selectedMissionId || !proposalTitle.trim() || !proposalContent.trim() || !allModelAssignmentsReady || (!selectedFactIds.length && !selectedCalcIds.length)}>Run two-round debate</button>
-                    <span className="tiny muted">Requires a local model assignment for Commander and all four specialists. Cannot deploy production.</span>
+                    <button className="btn" type="button" disabled>Round Table reasoning unlocks in Phase 4</button>
+                    <span className="tiny muted">The evidence selection and debate ledger are preserved; model-backed adversarial review is not yet enabled.</span>
                   </div>
                 </form>
               </section>
