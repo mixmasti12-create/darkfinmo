@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createAgentOS } from "./core.mjs";
+import { createLearningEngine } from "./learning-engine.mjs";
+
+function fixture(t) {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-learning-engine-"));
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite") });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: "Review source and task execution quality for finance research." });
+  const fact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Official finance source record retrieved for the mission.",
+    sourceLocation: "https://www.rbi.org.in/press",
+    retrievedAtUtc: new Date().toISOString(), ttlSeconds: 3600,
+    content: "Official source excerpt.",
+  });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Review primary-source publication freshness." });
+  const trace = core.listTrace({ missionId: mission.missionId })[0];
+  return { core, mission, fact, task, trace, dir };
+}
+function fakeModels(options = {}) {
+  const calls = [];
+  const modelCentre = {
+    listAssignments: () => [
+      { agentId: "commander", modelName: "local-commander", modelAvailable: options.commanderAvailable !== false },
+      { agentId: "risk-auditor", modelName: "local-risk", modelAvailable: options.riskAvailable !== false },
+    ],
+    async generate(input) {
+      calls.push(input.agentId);
+      if (input.agentId === "commander") {
+        return { output: {
+          summary: "A repeated source-freshness issue suggests a narrow research operating rule.",
+          rules: [{
+            title: "Recheck source freshness before current-use claims",
+            ruleText: "Before using a source for a current financial claim, verify that its retrieval timestamp is within the declared freshness window and prefer the original official publication.",
+            scope: "data_scout",
+            agentIds: ["data-scout"],
+            reason: "One recent mission records an official-source retrieval and the task asks for primary-source freshness review.",
+            sourceReferences: options.invalidReference
+              ? [{ type: "fact", id: "fact_not_in_ledger" }]
+              : [{ type: "fact", id: options.factId }, { type: "task", id: options.taskId }],
+          }],
+        } };
+      }
+      return { output: {
+        decision: options.riskDecision ?? "passed",
+        explanation: options.riskExplanation ?? "The rule is narrow, source-backed and does not expand any permissions.",
+        sourceConcerns: options.sourceConcerns ?? [],
+        safetyConcerns: options.safetyConcerns ?? [],
+      } };
+    },
+  };
+  return { modelCentre, calls };
+}
+
+test("Commander proposes a doctrine rule and Risk Auditor reviews it without automatic activation", async (t) => {
+  const { core, mission, fact, task } = fixture(t);
+  const { modelCentre, calls } = fakeModels({ factId: fact.factId, taskId: task.taskId });
+  const engine = createLearningEngine({ core, modelCentre });
+  const result = await engine.runReview({ force: true });
+  assert.equal(result.status, "completed");
+  assert.equal(result.candidateCount, 1);
+  assert.deepEqual(calls, ["commander", "risk-auditor"]);
+  assert.equal(result.candidates[0].riskStatus, "passed");
+  assert.equal(result.candidates[0].status, "candidate");
+  assert.equal(core.listMemory("data-scout").length, 0);
+  assert.equal(core.getLearningStatus().pendingRules, 1);
+  assert.equal(core.listLearningReviews()[0].reviewId, result.reviewId);
+  const approved = core.approveDoctrineRule({ ruleId: result.candidates[0].ruleId });
+  assert.equal(approved.status, "approved");
+  assert.equal(core.listMemory("data-scout")[0].memoryType, "validated_rule");
+  assert.match(core.listMemory("data-scout")[0].content, /Recheck source freshness/);
+  assert.equal(core.getLearningStatus().approvedRules, 1);
+});
+
+test("learning review records a blocked state when Commander or Risk Auditor lacks an installed local model", async (t) => {
+  const { core } = fixture(t);
+  const { modelCentre, calls } = fakeModels({ commanderAvailable: false });
+  const engine = createLearningEngine({ core, modelCentre });
+  const result = await engine.runReview({ force: true });
+  assert.equal(result.status, "blocked");
+  assert.equal(result.review.status, "blocked");
+  assert.deepEqual(calls, []);
+  assert.equal(core.getLearningStatus().latestReview.status, "blocked");
+});
+
+test("Risk Auditor can hold a candidate for review instead of making it doctrine", async (t) => {
+  const { core, fact, task } = fixture(t);
+  const { modelCentre } = fakeModels({
+    factId: fact.factId, taskId: task.taskId,
+    riskDecision: "needs_review",
+    sourceConcerns: ["Publication date needs primary-document confirmation."],
+  });
+  const engine = createLearningEngine({ core, modelCentre });
+  const result = await engine.runReview({ force: true });
+  assert.equal(result.candidates[0].riskStatus, "needs_review");
+  assert.throws(() => core.approveDoctrineRule({ ruleId: result.candidates[0].ruleId }), error => error.code === "doctrine_risk_review_required");
+  assert.equal(core.listMemory("data-scout").length, 0);
+});
+
+test("learning engine rejects source IDs not present in its bounded review window", async (t) => {
+  const { core } = fixture(t);
+  const { modelCentre } = fakeModels({ invalidReference: true });
+  const engine = createLearningEngine({ core, modelCentre });
+  const result = await engine.runReview({ force: true });
+  assert.equal(result.candidateCount, 0);
+  assert.equal(result.status, "no_candidates");
+  assert.equal(result.rejectedByValidation.length, 1);
+  assert.equal(result.rejectedByValidation[0].reason.includes("missing"), true);
+});
+
+test("automatic learning review respects the 24-hour cadence after a completed review", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-learning-cadence-"));
+  let clock = new Date("2026-12-01T04:00:00.000Z");
+  const core = createAgentOS({ dbPath: join(dir, "agent-os.sqlite"), now: () => new Date(clock) });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: "Record a trace-backed learning review." });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Produce a first-party task trace." });
+  const trace = core.listTrace({ missionId: mission.missionId })[0];
+  core.recordLearningReview({
+    status: "no_candidates", summary: "Nothing repeatable passed the review.",
+    sourceWindowStart: "2026-11-30T04:00:00.000Z",
+    candidates: [],
+  });
+  const modelCentre = {
+    listAssignments: () => [],
+    generate: async () => { throw new Error("The model should not run before the daily interval expires."); },
+  };
+  const engine = createLearningEngine({ core, modelCentre, now: () => new Date(clock) });
+  assert.equal((await engine.runIfDue()).status, "not_due");
+  clock = new Date(clock.getTime() + 86_401_000);
+  assert.equal((await engine.runIfDue()).status, "blocked");
+});
