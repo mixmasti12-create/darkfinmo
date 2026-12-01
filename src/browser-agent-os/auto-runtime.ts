@@ -56,7 +56,7 @@ export interface BrowserAgentAutoStatus {
   queuedResearchMissions: number;
 }
 
-export interface BrowserAgentAutoRuntime {
+export interface BrowserAgentAutoRuntimeController {
   getStatus(): BrowserAgentAutoStatus;
   setEnabled(enabled: boolean): void;
   tick(): Promise<void>;
@@ -73,7 +73,7 @@ type AgentOSApi = <T = unknown>(
 const STORAGE_KEY = "darkfinmo.agent-os.auto-runtime.v1";
 const LOCK_NAME = "darkfinmo-agent-os-auto-runtime";
 const TICK_INTERVAL_MS = 60_000;
-const MAX_AUTO_SOURCES = 5;
+const MAX_AUTO_SOURCES = 3;
 const OFFICIAL_FINANCE_HOSTS = [
   "rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov",
   "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org",
@@ -126,7 +126,7 @@ function sourceLeads(report: IntelligenceReport): Array<Record<string, unknown>>
     if (!isObject(item)) continue;
     const url = isOfficialFinanceUrl(item.url);
     const title = cleanText(item.title, 240);
-    const snippet = cleanText(item.snippet, 2800);
+    const snippet = cleanText(item.snippet, 1500);
     if (!url || !title) continue;
     const publicationDate = cleanText(item.publishedDate, 80);
     leads.push({
@@ -157,7 +157,7 @@ function publishStatus(status: BrowserAgentAutoStatus, listeners: Set<(value: Br
   }
 }
 
-class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntime {
+class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   private enabled = readEnabled();
   private timer: number | null = null;
   private running = false;
@@ -416,9 +416,9 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntime {
   }
 }
 
-let runtime: BrowserAgentAutoRuntime | null = null;
+let runtime: BrowserAgentAutoRuntimeController | null = null;
 
-export function startBrowserAgentAutoRuntime(): BrowserAgentAutoRuntime {
+export function startBrowserAgentAutoRuntime(): BrowserAgentAutoRuntimeController {
   if (typeof window === "undefined" || typeof document === "undefined") {
     throw new Error("Browser Agent OS automatic runtime requires a browser page.");
   }
