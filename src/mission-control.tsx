@@ -174,9 +174,6 @@ function statusClass(value?: string | null): string {
   if (["failed", "rejected", "blocked", "paused", "stale", "needs_human_review"].includes(status)) return "is-warn";
   return "is-neutral";
 }
-function commaIds(value: string): string[] {
-  return [...new Set(value.split(/[,\n\s]+/).map(item => item.trim()).filter(Boolean))];
-}
 function safeLoopbackOrigin(raw: string): string {
   let url: URL;
   try { url = new URL(raw.trim()); }
@@ -679,7 +676,7 @@ export function MissionControl() {
                 <div className="cardhead"><div><h2>Debate history</h2><p className="tiny muted">{selectedMission?.objective ?? "Select a mission to load recorded Round Table results."}</p></div><span className="badge">{debates.length} saved</span></div>
                 {debates.length === 0 ? <Empty text="No Round Table transcript has been recorded for this mission."/> :
                   <div className="mc-debate-list">{debates.map(debate => <div key={debate.debateId}>
-                    <span className={"mc-pill " + statusClass(debate.status)}>{debate.status.replace(/_/g, " ")}</span>
+                    <span className={"mc-pill " + statusClass(typeof debate.status === "string" ? debate.status : null)}>{debate.status.replace(/_/g, " ")}</span>
                     <strong>{debate.proposalTitle}</strong><small>{shortId(debate.debateId)} · {debate.roundsUsed} rounds · {formatDate(debate.createdAt)}</small>
                     {isObject(debate.decision) && typeof debate.decision.justification === "string" && <p>{debate.decision.justification}</p>}
                   </div>)}</div>}
