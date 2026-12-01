@@ -211,7 +211,7 @@ export function createModelCentre(options = {}) {
       const schemaInstruction = "Return exactly one JSON object matching this JSON Schema. Do not add markdown or surrounding text. Schema: " + JSON.stringify(format);
       const llamaMessages = messages.map(message => ({ ...message }));
       const systemIndex = llamaMessages.findIndex(message => message.role === "system");
-      if (systemIndex >= 0) llamaMessages[systemIndex].content = String(llamaMessages[systemIndex].content) + "\\n\\n" + schemaInstruction;
+      if (systemIndex >= 0) llamaMessages[systemIndex].content = String(llamaMessages[systemIndex].content) + "\n\n" + schemaInstruction;
       else llamaMessages.unshift({ role: "system", content: schemaInstruction });
       const payload = await requestJson(fetcher, origin + "/v1/chat/completions", {
         model: modelName,
