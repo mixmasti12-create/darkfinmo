@@ -80,7 +80,8 @@ function fakeModelCentre(core, options = {}) {
           output: {
             stance: "needs_human_review",
             summary: "The risk review found a blocking calculation issue that requires independent resolution.",
-            objections: [{
+            objections: [],
+            vetoFlags: [{
               severity: "critical",
               category: "math",
               claim: "The calculation record must be independently corrected before staging.",
@@ -92,7 +93,22 @@ function fakeModelCentre(core, options = {}) {
           },
         };
       }
-      return { output: { stance: "support", summary: roleSummary(input.agentId), objections: [] } };
+      if (input.agentId === "risk-auditor" && isRoundTwo && options.unsupportedRiskObjection) {
+        return {
+          output: {
+            stance: "needs_human_review",
+            summary: "One objection lacks ledger support.",
+            objections: [{
+              severity: "critical", category: "risk",
+              claim: "A potential regulatory issue has no traceable supporting source.",
+              factIds: [], calcIds: [], proposalExcerpt: "",
+              requiredResolution: "Provide primary evidence.",
+            }],
+            vetoFlags: [],
+          },
+        };
+      }
+      return { output: { stance: "support", summary: roleSummary(input.agentId), objections: [], vetoFlags: [] } };
     },
   };
   return { modelCentre, calls };
@@ -202,24 +218,9 @@ test("proposal without a linked source fact or deterministic calculation cannot 
 
 test("unsupported specialist objections remain visible but cannot become evidence-backed vetoes", async (t) => {
   const { core, mission, fact, calculation, proposal } = fixture(t);
-  const { modelCentre } = fakeModelCentre(core, { factId: fact.factId, calcId: calculation.calcId });
-  const originalGenerate = modelCentre.generate.bind(modelCentre);
-  modelCentre.generate = async input => {
-    if (input.agentId === "risk-auditor" && input.messages[0].content.includes("Round 2")) {
-      return {
-        output: {
-          stance: "needs_human_review",
-          summary: "One unsupported objection was raised without traceable basis.",
-          objections: [{
-            severity: "critical", category: "risk",
-            claim: "A serious regulatory breach may exist, but no source was supplied.",
-            factIds: [], calcIds: [], proposalExcerpt: "", requiredResolution: "Provide a primary source.",
-          }],
-        },
-      };
-    }
-    return originalGenerate(input);
-  };
+  const { modelCentre } = fakeModelCentre(core, {
+    factId: fact.factId, calcId: calculation.calcId, unsupportedRiskObjection: true,
+  });
   const engine = createRoundTableEngine({ core, modelCentre });
   const result = await engine.run({ missionId: mission.missionId, proposal });
   assert.equal(result.status, "approved_for_staging");
