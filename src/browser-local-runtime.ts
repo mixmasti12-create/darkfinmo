@@ -197,15 +197,16 @@ export function unloadBrowserInferenceClient(): void {
   sharedClient = null;
 }
 
-function parseObject(content: string): Record<string, unknown> {
+function parseObject(content: string, expectedKey: "goals" | "hypotheses"): Record<string, unknown> {
   const cleaned = content.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
+  // Prefer the expected top-level array. This also recovers a model reply that
+  // omitted only the outer braces while preserving nested item objects.
+  const fragment = cleaned.match(new RegExp('"' + expectedKey + '"\\s*:\\s*\\[[\\s\\S]*\\]'));
   const first = cleaned.indexOf("{");
   const last = cleaned.lastIndexOf("}");
-  let candidate = first >= 0 && last > first ? cleaned.slice(first, last + 1) : "";
-  if (!candidate) {
-    const fragment = cleaned.match(/"(?:goals|hypotheses)"\s*:\s*\[[\s\S]*\]/);
-    if (fragment) candidate = "{" + fragment[0] + "}";
-  }
+  const candidate = fragment
+    ? "{" + fragment[0] + "}"
+    : first >= 0 && last > first ? cleaned.slice(first, last + 1) : "";
   if (!candidate) {
     const preview = cleaned.replace(/\s+/g, " ").slice(0, 100);
     throw new Error("The local model did not return a JSON object. Output preview: " + (preview || "(empty response)"));
@@ -231,7 +232,7 @@ export async function proposeGoalsWithBrowserModel(client: BrowserInferencePort,
     responseFormat: { type: "json_object" },
   });
   reportUsage(result, onUsage);
-  const root = parseObject(result.content);
+  const root = parseObject(result.content, "goals");
   if (!Array.isArray(root.goals)) throw new Error("The local model response has no goals array.");
   return root.goals.slice(0, 3).flatMap((value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return [];
@@ -253,7 +254,7 @@ export async function proposeHypothesesWithBrowserModel(client: BrowserInference
     responseFormat: { type: "json_object" },
   });
   reportUsage(result, onUsage);
-  const root = parseObject(result.content);
+  const root = parseObject(result.content, "hypotheses");
   if (!Array.isArray(root.hypotheses)) throw new Error("The local model response has no hypotheses array.");
   return root.hypotheses.slice(0, 5).flatMap((value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return [];
