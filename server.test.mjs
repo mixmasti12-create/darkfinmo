@@ -682,8 +682,8 @@ test('website root serves the app and CSP headers', async () => {
 test('browser inference worker CSP permits only same-origin scripts and required public model hosts', () => {
   const policy = buildBrowserInferenceWorkerContentSecurityPolicy();
   assert.match(policy, /script-src 'self' 'wasm-unsafe-eval'/);
-  assert.match(policy, /connect-src 'self'.*https:\\/\\/huggingface\\.co/);
-  assert.match(policy, /https:\\/\\/cdn-lfs\\.huggingface\\.co/);
-  assert.match(policy, /https:\\/\\/cas-bridge\\.xethub\\.hf\\.co/);
-  assert.doesNotMatch(policy, /unsafe-inline|https:\\/\\/esm\\.run/);
+  assert.ok(policy.includes("connect-src 'self' https://huggingface.co"));
+  assert.ok(policy.includes("https://cdn-lfs.huggingface.co"));
+  assert.ok(policy.includes("https://cas-bridge.xethub.hf.co"));
+  assert.doesNotMatch(policy, /unsafe-inline|esm\\.run/);
 });
