@@ -69,6 +69,25 @@ test("public finance search records each returned lead as unverified, timestampe
   assert.equal(JSON.parse(facts[0].content).evidenceStatus, "unverified_search_lead");
 });
 
+test("public finance search discards results outside the official-source allowlist", async (t) => {
+  const { core, mission, context } = fixture(t);
+  const webSearch = {
+    search: async () => ({
+      provider: "Free public HTML search", searchNode: "SearXNG", retrievedAt: "2026-11-30T12:00:00.000Z",
+      results: [
+        { title: "Official RBI statement", url: "https://www.rbi.org.in/press", snippet: "official", retrievedAt: "2026-11-30T12:00:00.000Z" },
+        { title: "Unapproved blog", url: "https://randomfinanceblog.example/article", snippet: "blog", retrievedAt: "2026-11-30T12:00:00.000Z" },
+      ],
+    }),
+  };
+  const tools = createTrustedToolExecutors({ core, webSearch });
+  const result = await tools["finance.public_search"]({ query: "RBI monetary policy", limit: 5 }, context);
+  assert.equal(result.result.results.length, 1);
+  assert.equal(result.result.results[0].title, "Official RBI statement");
+  assert.equal(result.result.excludedNonOfficialResults, 1);
+  assert.equal(core.listEvidence(mission.missionId).length, 1);
+});
+
 test("public search refuses non-finance missions and never stores non-HTTPS result URLs", async (t) => {
   const { core, context } = fixture(t, { objective: "Research AI memory and agent reasoning architectures." });
   let calls = 0;
