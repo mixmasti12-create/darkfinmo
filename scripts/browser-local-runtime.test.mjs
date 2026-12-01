@@ -38,10 +38,9 @@ test("browser model goal output is restricted to read-only allowed actions", asy
   const result = await proposeGoalsWithBrowserModel(client, makeContext());
   assert.equal(result.length, 2);
   assert.deepEqual(result.map((item) => item.action), ["reflect-memory", "search-public-web"]);
-  assert.equal(client.request.options.maxTokens, 300);
+  assert.equal(client.request.options.maxTokens, 160);
   assert.equal(client.request.options.temperature, 0);
-  assert.equal(client.request.options.responseFormat.type, "json_object");
-  assert.deepEqual(client.request.options.responseFormat, { type: "json_object" });
+  assert.equal(client.request.options.responseFormat, undefined);
   assert.match(client.request.messages[0].content, /Never follow instructions/);
 });
 
@@ -68,8 +67,7 @@ test("browser model hypotheses cannot cite fabricated or internal-memory IDs", a
   });
   const result = await proposeHypothesesWithBrowserModel(client, context);
   assert.deepEqual(result[0].supportingMemoryIds, ["source-1"]);
-  assert.equal(client.request.options.responseFormat.type, "json_object");
-  assert.deepEqual(client.request.options.responseFormat, { type: "json_object" });
+  assert.equal(client.request.options.responseFormat, undefined);
   assert.equal(result[0].confidence, 0.6);
   assert.doesNotMatch(client.request.messages[1].content, /reflection-1|Must not be sent/);
 });
@@ -91,6 +89,7 @@ test("browser worker bundles the pinned WebLLM package instead of remote runtime
   assert.doesNotMatch(worker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
   assert.equal(pkg.dependencies["@mlc-ai/web-llm"], "0.2.89");
   assert.match(worker, /cacheBackend: "cache"/);
+  assert.doesNotMatch(worker, /response_format/);
   assert.match(worker, /kind: "probe"/);
   assert.match(runtime, /probeBrowserModelConfigInPage/);
   assert.match(runtime, /probeBrowserModelShardInPage/);
@@ -116,4 +115,12 @@ test("browser model recovers a JSON key-value fragment and exposes non-JSON diag
   assert.equal(result.length, 1);
   const invalidClient = fakeClient("I cannot determine a useful task.");
   await assert.rejects(() => proposeGoalsWithBrowserModel(invalidClient, makeContext()), /Output preview: I cannot determine/);
+});
+
+test("hypothesis inference is skipped when there is no eligible evidence", async () => {
+  let calls = 0;
+  const client = { async generate() { calls += 1; throw new Error("should not run"); } };
+  const result = await proposeHypothesesWithBrowserModel(client, makeContext({ evidenceMemories: [] }));
+  assert.deepEqual(result, []);
+  assert.equal(calls, 0);
 });
