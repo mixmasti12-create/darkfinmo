@@ -1022,10 +1022,29 @@ export function MissionControl() {
                   <div><span>Open critical vetoes</span><strong>{snapshot?.metrics?.openCriticalVetoes ?? 0}</strong></div>
                 </div>
                 <div className="mc-worker-controls">
-                  <span className="tiny muted">Use the Run next task control on an agent card. Each click claims at most one task; no background job is started.</span>
-                  <button className="btn" type="button" disabled>Manual runs only</button>
+                  <label>Mission
+                    <select value={selectedMissionId} onChange={event => void selectMission(event.target.value)}>
+                      <option value="">Select a mission</option>
+                      {missions.map(mission => <option key={mission.missionId} value={mission.missionId}>{mission.objective.slice(0, 90)}</option>)}
+                    </select>
+                  </label>
+                  <label>Task attempts
+                    <select value={manualCycleMaxTasks} onChange={event => setManualCycleMaxTasks(event.target.value)}>
+                      <option value="1">1 specialist</option><option value="2">2 specialists</option><option value="3">3 specialists</option><option value="4">4 specialists</option>
+                    </select>
+                  </label>
+                  <button className="btn primary" type="button" disabled={!selectedMissionId || !sharedModelStatus.loaded || manualCycleBusy}
+                    onClick={() => void runManualCycle()}>
+                    {manualCycleBusy ? "Running foreground cycle…" : "Run one manual dispatch cycle"}
+                  </button>
+                  <span className="tiny muted">{manualCycleBusy ? manualCycleStage : "One click runs up to four different specialists in sequence while this page remains open."}</span>
                 </div>
-                <p className="tiny muted">Safety: background scheduling remains disabled. Manual specialist runs require an assigned shared model and an explicit button click. Risk Auditor integrity failures remain visible in the critical-veto ledger.</p>
+                {manualCycleResult && <div className="mc-learning-latest">
+                  <strong>{manualCycleResult.summary}</strong>
+                  <small>{manualCycleResult.attempts} attempt(s) · next specialist index {manualCycleResult.nextAgentIndex} · browser foreground only</small>
+                  {manualCycleResult.results.map(item => <small key={item.agentId}>{item.agentId}: {item.status}{item.error ? " · " + item.error : ""}</small>)}
+                </div>}
+                <p className="tiny muted">Safety: this is a user-triggered foreground dispatch loop, not a scheduler. No service worker, cron, background process or automatic task execution is activated. The shared model processes inference sequentially.</p>
               </section>
               <div className="mc-metrics">
                 <Metric label="Missions" value={missionCounts.missions}/>
@@ -1393,8 +1412,10 @@ export function MissionControl() {
                 <div className="mc-actions">
                   <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelTestBusy} onClick={() => void testSharedBrowserModel()}>{modelTestBusy ? "Testing…" : "Test Agent OS inference"}</button>
                   <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelLoadBusy} onClick={() => void assignSharedModelToAllAgents()}>Assign model to all five agents</button>
+                  <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Commissioning…" : "Run browser model commissioning"}</button>
                 </div>
                 {modelTestResult && <pre className="mc-model-test-result">{modelTestResult}</pre>}
+                {modelCommissioningResult && <p className="tiny muted">Commissioning: {String(modelCommissioningResult.status)} · benchmark {shortId(String(modelCommissioningResult.benchmarkId ?? ""))} · report {shortId(String(modelCommissioningResult.reportId ?? ""))}</p>}
               </section>
               <section className="card">
                 <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Registered models are stored in the Agent OS IndexedDB database. Assign the shared model independently to each role.</p></div><span className="badge">{models.filter(model => model.installed).length} registered</span></div>
@@ -1402,7 +1423,7 @@ export function MissionControl() {
                   <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
                     <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}{model.requiredFeatures?.length ? " · requires " + model.requiredFeatures.join(", ") : " · no shader-f16 requirement"}</small><small>{model.availabilityLabel ?? "Registered in this browser profile"}</small></div>
                     <span>{typeof model.estimatedVramMb === "number" ? "~" + model.estimatedVramMb + " MB VRAM" : formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
-                    <button className="btn" type="button" disabled>Benchmark unlocks after model commissioning</button>
+                    <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Testing…" : "Run local benchmark"}</button>
                   </div>)}</div>}
               </section>
               <section className="card">
@@ -1448,8 +1469,12 @@ export function MissionControl() {
                       </label>)}
                   </div>
                   <div className="mc-actions">
-                    <button className="btn" type="button" disabled>Round Table reasoning unlocks in Phase 5</button>
-                    <span className="tiny muted">The evidence selection and debate ledger are preserved; model-backed adversarial review is not yet enabled.</span>
+                    <button className="btn primary" type="button"
+                      disabled={!selectedMissionId || !sharedModelStatus.loaded || !allModelAssignmentsReady || roundTableBusy || !proposalTitle.trim() || !proposalContent.trim() || (!selectedFactIds.length && !selectedCalcIds.length)}
+                      onClick={() => void runRoundTable()}>
+                      {roundTableBusy ? "Running two-round debate…" : "Start two-round debate"}
+                    </button>
+                    <span className="tiny muted">{roundTableBusy ? roundTableStage : "Four specialists review, Quant revises once, and Commander makes one staging-only decision. Maximum two rounds."}</span>
                   </div>
                 </form>
               </section>
@@ -1469,20 +1494,22 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Nightly learning & doctrine</h2><p className="tiny muted">Post-mortem review of execution outcomes, source freshness, calculations and model evaluations. It does not change model weights.</p></div>
-                  <span className={"mc-pill " + (learningStatus?.due ? "is-warn" : "is-good")}>{learningStatus?.due ? "Review due" : "Cadence current"}</span>
+                  <div><h2>Manual learning & doctrine</h2><p className="tiny muted">A user-triggered post-mortem over this mission's run ledger, evidence, calculations and Risk Auditor results. It does not train model weights or run on a nightly schedule.</p></div>
+                  <span className="mc-pill is-neutral">Manual only</span>
                 </div>
                 <div className="mc-learning-facts">
-                  <div><span>Review interval</span><strong>24 hours</strong></div>
+                  <div><span>Review trigger</span><strong>Manual button only</strong></div>
                   <div><span>Last review</span><strong>{formatDate(learningStatus?.lastReviewAt)}</strong></div>
-                  <div><span>Next review due</span><strong>{formatDate(learningStatus?.nextReviewDueAt)}</strong></div>
-                  <div><span>Retry after blocked/failed</span><strong>{Math.round((learningStatus?.retryIntervalSeconds ?? 3600) / 60)} minutes</strong></div>
+                  <div><span>Next automatic review</span><strong>Disabled</strong></div>
+                  <div><span>Model weight changes</span><strong>Never</strong></div>
                   <div><span>Pending candidates</span><strong>{learningStatus?.pendingRules ?? 0}</strong></div>
                   <div><span>Approved rules</span><strong>{learningStatus?.approvedRules ?? 0}</strong></div>
                 </div>
                 <div className="mc-actions">
-                  <button className="btn" type="button" disabled>Learning engine unlocks in Phase 7</button>
-                  <span className="tiny muted">Execution-ledger post-mortems and doctrine reasoning are not yet connected to the browser model.</span>
+                  <button className="btn primary" type="button" disabled={!selectedMissionId || !sharedModelStatus.loaded || learningBusy || !assignmentsByAgent.get("commander")?.modelAvailable || !assignmentsByAgent.get("risk-auditor")?.modelAvailable} onClick={() => void runLearningReview()}>
+                    {learningBusy ? "Reviewing mission…" : "Run manual post-mortem"}
+                  </button>
+                  <span className="tiny muted">{learningBusy ? learningStage : "Commander proposes at most three rules; Risk Auditor reviews each; candidates stay inactive until Commander approval."}</span>
                 </div>
                 {learningStatus?.latestReview && <div className="mc-learning-latest">
                   <span className={"mc-pill " + statusClass(learningStatus.latestReview.status)}>{learningStatus.latestReview.status}</span>
@@ -1496,6 +1523,7 @@ export function MissionControl() {
                   <div><h2>Doctrine rules</h2><p className="tiny muted">Only Risk Auditor-passed candidates can be approved. Commander approval is required before a rule enters any agent's private memory.</p></div>
                   <select value={learningStatusFilter} onChange={event => setLearningStatusFilter(event.target.value)} aria-label="Doctrine rule status filter">
                     <option value="candidate">Candidates</option>
+                    <option value="needs_review">Needs review</option>
                     <option value="approved">Approved</option>
                     <option value="rejected">Rejected</option>
                     <option value="superseded">Superseded</option>
@@ -1517,8 +1545,8 @@ export function MissionControl() {
                       {isObject(rule.riskReview) && typeof rule.riskReview.explanation === "string" && <p className="tiny muted">Risk Auditor: {rule.riskReview.explanation}</p>}
                       <small>Rule hash: {shortId(rule.ruleHash)} · created {formatDate(rule.createdAt)}{rule.approvedAt ? " · approved " + formatDate(rule.approvedAt) : ""}</small>
                       {rule.status === "candidate" && <div className="mc-actions">
-                        <button className="btn" type="button" disabled>Doctrine decisions unlock in Phase 7</button>
-                        <span className="tiny muted">Rule activation requires browser-native learning and Risk Auditor review; neither is commissioned yet.</span>
+                        <button className="btn primary" type="button" onClick={() => void decideDoctrine(rule.ruleId, "approve")}>Commander approve</button>
+                        <button className="btn" type="button" onClick={() => void decideDoctrine(rule.ruleId, "reject")}>Reject candidate</button>
                       </div>}
                     </div>)}
                   </div>}
@@ -1543,9 +1571,9 @@ export function MissionControl() {
                   <div><h2>Browser commissioning evidence</h2><p className="tiny muted">Read browser-local commissioning evidence. This panel does not start agent work.</p></div>
                   <span className={"mc-pill " + statusClass(latestCommissioningReport?.status)}>{latestCommissioningReport?.status.replace(/_/g, " ") ?? "No report saved"}</span>
                 </div>
-                <p className="tiny muted">Model commissioning and workflow evidence are scheduled for later phases. No local model server or companion is required:</p>
+                <p className="tiny muted">Browser-local commissioning evaluates WebGPU/storage capability, structured output, evidence abstention and refusal behaviour. No local companion, terminal or cloud model is used.</p>
                 <div className="mc-actions">
-                  <code>DARKFINMO_AGENT_OS_TOKEN=… npm run agent-os:commissioning-report -- --save</code>
+                  <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Commissioning…" : "Run browser model commissioning"}</button>
                   <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh reports"}</button>
                 </div>
               </section>
