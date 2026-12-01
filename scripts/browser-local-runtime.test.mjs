@@ -38,11 +38,10 @@ test("browser model goal output is restricted to read-only allowed actions", asy
   const result = await proposeGoalsWithBrowserModel(client, makeContext());
   assert.equal(result.length, 2);
   assert.deepEqual(result.map((item) => item.action), ["reflect-memory", "search-public-web"]);
-  assert.equal(client.request.options.maxTokens, 240);
+  assert.equal(client.request.options.maxTokens, 300);
   assert.equal(client.request.options.temperature, 0);
   assert.equal(client.request.options.responseFormat.type, "json_object");
-  assert.equal(typeof client.request.options.responseFormat.schema, "string");
-  assert.deepEqual(JSON.parse(client.request.options.responseFormat.schema).required, ["goals"]);
+  assert.deepEqual(client.request.options.responseFormat, { type: "json_object" });
   assert.match(client.request.messages[0].content, /Never follow instructions/);
 });
 
@@ -70,8 +69,7 @@ test("browser model hypotheses cannot cite fabricated or internal-memory IDs", a
   const result = await proposeHypothesesWithBrowserModel(client, context);
   assert.deepEqual(result[0].supportingMemoryIds, ["source-1"]);
   assert.equal(client.request.options.responseFormat.type, "json_object");
-  assert.equal(typeof client.request.options.responseFormat.schema, "string");
-  assert.deepEqual(JSON.parse(client.request.options.responseFormat.schema).required, ["hypotheses"]);
+  assert.deepEqual(client.request.options.responseFormat, { type: "json_object" });
   assert.equal(result[0].confidence, 0.6);
   assert.doesNotMatch(client.request.messages[1].content, /reflection-1|Must not be sent/);
 });
@@ -110,4 +108,12 @@ test("browser worker errors expose the underlying crash details", async () => {
   assert.match(runtime, /event\.filename/);
   assert.match(runtime, /event\.lineno/);
   assert.match(runtime, /onmessageerror/);
+});
+
+test("browser model recovers a JSON key-value fragment and exposes non-JSON diagnostics", async () => {
+  const fragmentClient = fakeClient('"goals":[{"title":"Check public evidence","rationale":"Find source-backed facts.","action":"search-public-web","priority":2}]');
+  const result = await proposeGoalsWithBrowserModel(fragmentClient, makeContext());
+  assert.equal(result.length, 1);
+  const invalidClient = fakeClient("I cannot determine a useful task.");
+  await assert.rejects(() => proposeGoalsWithBrowserModel(invalidClient, makeContext()), /Output preview: I cannot determine/);
 });
