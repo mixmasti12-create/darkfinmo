@@ -995,7 +995,7 @@ export function MissionControl() {
             {refreshing ? "Refreshing…" : "Refresh browser data"}
           </button>
         </div>
-        <p className="tiny muted">The browser storage worker remains available while this page is open. Chrome may suspend background tabs; records survive reloads. The shared model kernel runs locally while loaded; the five agents' task reasoning and Round Table are being commissioned separately.</p>
+        <p className="tiny muted">The browser storage worker remains available while this page is open. Chrome may suspend background tabs; records survive reloads. Specialist task runs, manual dispatch and the two-round Round Table are implemented as explicit user-triggered workflows, not background services. Entity Core and Agent OS share one local inference kernel while keeping separate prompts and memory.</p>
         {error && <div className="mc-error" role="alert">{error}</div>}
       </section>
 
