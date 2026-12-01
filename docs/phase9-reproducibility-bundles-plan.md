@@ -2,7 +2,7 @@
 
 Status: implemented and preview-verified. The full CI and browser workflow passed on the feature source head; reproducibility exports are available from Scientist Lab.
 
-Status: implemented in the current feature branch. Unit and browser tests exist; current CI acceptance remains required before this is marked release-verified.
+Status: implemented and preview-verified on the current source snapshot. Unit tests and Scientist Lab browser export/accessibility acceptance passed in GitHub Actions.
 
 ## Research basis
 
