@@ -44,6 +44,7 @@ test("The cross-system bus rejects same-system messages and unknown identities",
   assert.throws(() => normalizeMessageDraft({
     ...validEntityMessage,
     recipientSystem: "entity-core",
+    recipientId: "entity-core",
   }), /Entity Core ↔ Agent OS/);
   assert.throws(() => normalizeMessageDraft({
     ...validEntityMessage,
