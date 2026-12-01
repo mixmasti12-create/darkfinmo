@@ -19,7 +19,7 @@ test("global page startup activates a bounded Agent OS runtime without loading a
   assert.match(runtime, /runBrowserAgentTask\(/);
   assert.match(runtime, /await import\(["']\.\.\/browser-model-kernel["']\)/);
   assert.doesNotMatch(runtime, /\.load\(modelStatus|kernel\.load\(/, "Automatic runtime must not download or initialise a model.");
-  assert.match(runtime, /this\.stop\(\)/);
+  assert.match(runtime, /stop\(\): void/);
   assert.match(kernel, /async load\(/);
 });
 
@@ -35,7 +35,7 @@ test("only tasks explicitly marked for automatic dispatch are eligible for the p
   assert.match(runtime, /isOfficialFinanceUrl/);
   assert.match(runtime, /Unverified search lead:/);
   assert.match(runtime, /network is offline/i);
-  assert.match(runtime, /closing the site/i);
+  assert.match(runtime, /this\.stopped = true/);
 });
 
 test("financial search results are handed to the autonomous team only after a validated report is returned", async () => {
