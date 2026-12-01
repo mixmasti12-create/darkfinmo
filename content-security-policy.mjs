@@ -43,8 +43,13 @@ function validatedHttpsOrigin(value) {
   }
 }
 
-export function buildContentSecurityPolicy(env = process.env) {
+export function buildContentSecurityPolicy(env = process.env, scriptNonce = null) {
   const connectSources = new Set(["'self'", "http://127.0.0.1:11434", "http://localhost:11434", "wss://ws.kraken.com", "https://api.kraken.com"]);
+  const scriptSources = ["'self'"];
+  if (typeof scriptNonce === "string" && /^[A-Za-z0-9+/_-]+={0,2}$/.test(scriptNonce)) {
+    scriptSources.push("'nonce-" + scriptNonce + "'");
+  }
+  scriptSources.push("'wasm-unsafe-eval'", "https://esm.run", "https://cdn.jsdelivr.net");
   for (const name of NEON_ENDPOINT_ENV) {
     const origin = validatedHttpsOrigin(env?.[name]);
     if (origin) connectSources.add(origin);
@@ -53,7 +58,7 @@ export function buildContentSecurityPolicy(env = process.env) {
   for (const origin of BROWSER_MODEL_CONNECT_ORIGINS) connectSources.add(origin);
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net",
+    "script-src " + scriptSources.join(" "),
     "worker-src 'self' blob:",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
