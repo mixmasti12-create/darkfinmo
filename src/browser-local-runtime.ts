@@ -1,4 +1,5 @@
 import type { EntityCycleContext, EntityGoalProposal, EntityHypothesisProposal, EntityGoalAction } from "./autonomous-entity-core";
+import { subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status.ts";
 
 export const DEFAULT_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f16_1-MLC";
 export const COMPATIBLE_BROWSER_MODEL_ID = "SmolLM2-360M-Instruct-q4f32_1-MLC";
@@ -154,19 +155,13 @@ export class BrowserInferenceClient implements BrowserInferencePort {
   constructor(onProgress?: (progress: number | null, text: string) => void) {
     this.onProgress = onProgress;
     // Defer WebLLM import so Node tests and pure parsers do not initialize WebGPU.
-    void this.attachKernelProgress();
+    this.attachKernelProgress();
   }
 
-  private async attachKernelProgress(): Promise<void> {
-    try {
-      const { getBrowserModelKernel } = await import("./browser-model-kernel");
-      if (this.disposed) return;
-      this.unsubscribeProgress = getBrowserModelKernel().subscribe((status) => {
-        this.onProgress?.(status.progress, status.message);
-      });
-    } catch (error) {
-      this.onProgress?.(null, error instanceof Error ? error.message : "Browser model kernel could not be initialized.");
-    }
+  private attachKernelProgress(): void {
+    this.unsubscribeProgress = subscribeBrowserModelKernelStatus((status) => {
+      if (!this.disposed) this.onProgress?.(status.progress, status.message);
+    });
   }
 
   private diagnosticWorker(): Worker {

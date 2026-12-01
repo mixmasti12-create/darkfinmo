@@ -7,7 +7,7 @@ import {
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
-import { getBrowserModelKernel } from "./browser-model-kernel";
+import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import "./autonomous-entity-console.css";
 
 // Give phone GPUs time to cool down between on-device inference cycles.
@@ -98,7 +98,7 @@ async function executeGoal(goal: EntityGoal, state: EntityState): Promise<Entity
     };
   }
   if (goal.action === "check-local-model") {
-    const status = getBrowserModelKernel().getStatus();
+    const status = getBrowserModelKernelStatus();
     return {
       summary: status.loaded
         ? "Shared browser model is loaded: " + (status.modelId ?? "model ID unavailable") + "."
@@ -183,7 +183,7 @@ export function AutonomousEntityConsole() {
       setBrowserMessage(text);
     });
     browserClientRef.current = client;
-    const unsubscribe = getBrowserModelKernel().subscribe((status) => {
+    const unsubscribe = subscribeBrowserModelKernelStatus((status) => {
       setBrowserReady(status.loaded);
       setBrowserModelId(status.loaded ? status.modelId : null);
       if (status.progress !== null) setBrowserProgress(status.progress);

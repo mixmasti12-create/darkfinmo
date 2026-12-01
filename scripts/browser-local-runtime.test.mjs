@@ -78,7 +78,7 @@ test("malformed browser model response fails closed", async () => {
 });
 
 
-test("one shared WebLLM worker serves both systems and keeps the runtime bundled", async () => {
+test("one shared WebLLM worker serves both systems", async () => {
   const [diagnosticWorker, modelWorker, kernel, runtime, packageJson] = await Promise.all([
     readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
@@ -149,7 +149,8 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
-  assert.match(entityConsole, /getBrowserModelKernel\(\)/);
+  assert.match(entityConsole, /subscribeBrowserModelKernelStatus/);
+  assert.doesNotMatch(entityConsole, /from ["']\.\/browser-model-kernel["']/);
   assert.match(entityConsole, /proposeGoalsWithBrowserModel/);
   assert.match(entityConsole, /proposeHypothesesWithBrowserModel/);
   assert.match(entityConsole, /deterministic-fallback/);
@@ -161,4 +162,33 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
   assert.equal(scripts["agent-os:phone-install"], undefined);
   assert.equal(scripts["agent-os:phone-model"], undefined);
   assert.equal(scripts["agent-os:phone-start"], undefined);
+});
+
+
+test("Agent OS screens load the heavy model kernel only after a user action", async () => {
+  const [missionControl, entityConsole, runtime, statusStore, kernel] = await Promise.all([
+    readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-kernel-status.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+  ]);
+
+  assert.doesNotMatch(missionControl, /from ["']\.\/browser-model-kernel["']/);
+  assert.match(missionControl, /await import\(["']\.\/browser-model-kernel["']\)/);
+  assert.match(missionControl, /subscribeBrowserModelKernelStatus/);
+  assert.doesNotMatch(entityConsole, /from ["']\.\/browser-model-kernel["']/);
+  assert.match(entityConsole, /subscribeBrowserModelKernelStatus/);
+
+  const constructor = runtime.match(/constructor\([\s\S]*?\n  \}/);
+  assert.ok(constructor, "BrowserInferenceClient constructor should exist");
+  assert.doesNotMatch(constructor[0], /import\(["']\.\/browser-model-kernel/);
+
+  const attachProgress = runtime.match(/private attachKernelProgress\(\): void \{[\s\S]*?\n  \}/);
+  assert.ok(attachProgress, "shared status subscription should exist");
+  assert.match(attachProgress[0], /subscribeBrowserModelKernelStatus/);
+  assert.doesNotMatch(attachProgress[0], /import\(/);
+
+  assert.doesNotMatch(statusStore, /@mlc-ai\/web-llm|browser-model-kernel["']/);
+  assert.match(kernel, /publishBrowserModelKernelStatus/);
 });
