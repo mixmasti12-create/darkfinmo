@@ -5,6 +5,7 @@ import { planMissionWithCommander, runBrowserAgentTask, type AgentExecutionResul
 import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
 import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
 import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
+import { getBrowserAgentAutoRuntimeStatus, setBrowserAgentAutoRuntimeEnabled, subscribeBrowserAgentAutoRuntime, type BrowserAgentAutoStatus } from "./browser-agent-os/auto-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
@@ -375,6 +376,7 @@ export function MissionControl() {
   const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
   const [learningStatusFilter, setLearningStatusFilter] = useState("candidate");
   const [worker, setWorker] = useState<WorkerControl | null>(null);
+  const [autoRuntimeStatus, setAutoRuntimeStatus] = useState<BrowserAgentAutoStatus>(() => getBrowserAgentAutoRuntimeStatus());
 
   const [missionObjective, setMissionObjective] = useState("");
   const [taskAgentId, setTaskAgentId] = useState<AgentId>("data-scout");
@@ -401,6 +403,8 @@ export function MissionControl() {
   const [learningStage, setLearningStage] = useState("");
   const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
   const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
+
+  useEffect(() => subscribeBrowserAgentAutoRuntime(setAutoRuntimeStatus), []);
 
   const assignmentsByAgent = useMemo(() => new Map(assignments.map(item => [item.agentId, item])), [assignments]);
   const selectedMission = missions.find(item => item.missionId === selectedMissionId) ?? null;
@@ -1018,7 +1022,7 @@ export function MissionControl() {
             {refreshing ? "Refreshing…" : "Refresh browser data"}
           </button>
         </div>
-        <p className="tiny muted">The browser storage worker remains available while this page is open. Chrome may suspend background tabs; records survive reloads. Specialist task runs, manual dispatch and the two-round Round Table are implemented as explicit user-triggered workflows, not background services. Entity Core and Agent OS share one local inference kernel while keeping separate prompts and memory.</p>
+        <p className="tiny muted">The browser storage worker remains available while this page is open. The bounded autonomous coordinator pauses when this tab is hidden or closed and resumes on return. Specialist runs require a preloaded and assigned browser-local model; the model is never downloaded automatically. Entity Core and Agent OS share one local inference kernel while keeping separate prompts and memory.</p>
         {error && <div className="mc-error" role="alert">{error}</div>}
       </section>
 
@@ -1034,14 +1038,15 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card mc-worker-card">
                 <div className="cardhead">
-                  <div><h2>Browser execution controls</h2><p className="tiny muted">Specialist tasks run only after an explicit user click. The shared local model handles one inference at a time; separate agent ledgers and tool operations remain independent. Background scheduling stays disabled.</p></div>
-                  <span className={"mc-pill " + statusClass(worker?.enabled ? "active" : "disabled")}>{worker?.enabled ? "Automatic execution enabled" : "Disabled by default"}</span>
+                  <div><h2>Browser execution controls</h2><p className="tiny muted">While this website is open and visible, the coordinator checks eligible search missions once per minute and runs at most one queued specialist task at a time. It requires an already-loaded, assigned browser-local model; it never downloads a model automatically.</p></div>
+                  <div className="mc-actions"><span className={"mc-pill " + statusClass(autoRuntimeStatus.enabled ? "active" : "disabled")}>{autoRuntimeStatus.enabled ? "Automatic mode enabled" : "Automatic mode paused"}</span><button className="btn" type="button" onClick={() => setBrowserAgentAutoRuntimeEnabled(!autoRuntimeStatus.enabled)}>{autoRuntimeStatus.enabled ? "Pause auto-run" : "Enable auto-run"}</button></div>
                 </div>
                 <div className="mc-worker-facts">
                   <div><span>Browser runtime</span><strong>{connected ? "Ready" : "Unavailable"}</strong></div>
-                  <div><span>Last tick</span><strong>{formatDate(worker?.lastTickAt)}</strong></div>
-                  <div><span>Last result</span><strong>{worker?.lastTickStatus ?? "Not run"}</strong></div>
+                  <div><span>Last tick</span><strong>{formatDate(autoRuntimeStatus.lastTickAt)}</strong></div>
+                  <div><span>Last result</span><strong>{autoRuntimeStatus.lastTaskStatus ?? "Not run"}</strong></div>
                   <div><span>Execution scope</span><strong>Finance-only queued tasks</strong></div>
+                  <div><span>Runtime state</span><strong>{autoRuntimeStatus.state.replace(/_/g, " ")}</strong></div>
                   <div><span>Open critical vetoes</span><strong>{snapshot?.metrics?.openCriticalVetoes ?? 0}</strong></div>
                 </div>
                 <div className="mc-worker-controls">
@@ -1067,7 +1072,8 @@ export function MissionControl() {
                   <small>{manualCycleResult.attempts} attempt(s) · next specialist index {manualCycleResult.nextAgentIndex} · browser foreground only</small>
                   {manualCycleResult.results.map(item => <small key={item.agentId}>{item.agentId}: {item.status}{item.error ? " · " + item.error : ""}</small>)}
                 </div>}
-                <p className="tiny muted">Safety: this is a user-triggered foreground dispatch loop, not a scheduler. No service worker, cron, background process or automatic task execution is activated. The shared model processes inference sequentially.</p>
+                <p className="tiny muted">Safety: automatic dispatch is limited to tasks created from completed financial searches and their linked Risk Auditor reviews. One specialist runs at a time; the browser cross-tab lock prevents duplicate workers. Hidden tabs pause execution, closing the site stops the loop, and existing evidence, tool-permission and critical-veto checks remain enforced. Existing manual dispatch remains available.</p>
+                <p className="tiny muted" role="status" aria-live="polite">{autoRuntimeStatus.message}</p>
               </section>
               <div className="mc-metrics">
                 <Metric label="Missions" value={missionCounts.missions}/>
