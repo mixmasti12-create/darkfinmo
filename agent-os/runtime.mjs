@@ -67,13 +67,14 @@ export function createAgentRuntime(options = {}) {
     if (agent.status === "paused") throw fail("agent_paused", "Paused agents cannot run tasks.", 409);
     const mission = core.getMission(task.missionId);
     const tools = core.listTools(agentId).filter(item => item.enabled);
-    const memory = core.listMemory(agentId, 8).map(item => ({
-      memoryId: item.memoryId, memoryType: item.memoryType, title: item.title, content: item.content.slice(0, 900), evidenceIds: item.evidenceIds,
+    const memory = core.listMemory(agentId, 4).map(item => ({
+      memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
+      content: item.content.slice(0, 360), evidenceIds: item.evidenceIds,
     }));
-    const evidence = core.listEvidence(task.missionId, 24).map(item => ({
-      factId: item.factId, domain: item.domain, claim: item.claim, sourceLocation: item.sourceLocation,
+    const evidence = core.listEvidence(task.missionId, 8).map(item => ({
+      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 220), sourceLocation: item.sourceLocation,
       retrievedAtUtc: item.retrievedAtUtc, ttlSeconds: item.ttlSeconds, freshness: item.freshness.status,
-      contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 900),
+      contentSha256: item.contentSha256, contentExcerpt: item.content.slice(0, 300),
     }));
     return { agent, mission, tools, memory, evidence, state };
   }
@@ -89,7 +90,11 @@ export function createAgentRuntime(options = {}) {
       availableTools,
       eligibleEvidence: context.evidence,
       privateMemory: context.memory,
-      completedSteps: state.toolResults,
+      completedSteps: state.toolResults.map(item => ({
+        stepNumber: item.stepNumber, toolId: item.toolId, actionSummary: item.actionSummary,
+        resultSummary: item.resultSummary, resultExcerpt: JSON.stringify(item.result).slice(0, 700),
+        evidenceFactIds: item.evidenceFactIds,
+      })),
       currentStep: state.stepCount + 1,
       maximumSteps: maxSteps,
       resumeNote: state.resumedFromCheckpoint ? "This is a resumed run. Continue from the saved checkpoint; do not repeat completed tool steps unless evidence shows they must be repeated." : "This is a new run.",
