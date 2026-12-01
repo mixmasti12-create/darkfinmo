@@ -421,7 +421,7 @@ export async function runCommissioningReport(argv = process.argv.slice(2), env =
     persistence = { savedToLocalLedger: true, reportId: stored.reportId, reportHash: stored.reportHash };
   }
   const outputPath = resolve(options.output ?? ".darkfinmo/commissioning-" + report.generatedAt.replace(/[:.]/g, "-") + ".json");
-  const fileContent = { ...report, persistence: { ...persistence, localFile: outputPath } };
+  const fileContent = { ...report, persistence: { ...persistence, localFileWritten: true } };
   await mkdir(dirname(outputPath), { recursive: true });
   await writeFile(outputPath, JSON.stringify(fileContent, null, 2) + "\n", { mode: 0o600 });
   return {
