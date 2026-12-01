@@ -1519,13 +1519,13 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Manual learning & doctrine</h2><p className="tiny muted">A user-triggered cycle: Commander diagnoses outcomes, Evolution Agent proposes evidence-linked process improvements, Risk Auditor challenges each proposal, and Commander alone approves candidates. It does not train model weights or run on a schedule.</p></div>
-                  <span className="mc-pill is-neutral">Manual only</span>
+                  <div><h2>Learning & doctrine</h2><p className="tiny muted">When an automatically dispatched finance research mission finishes and Risk Auditor completes verification, the visible-page runtime runs one bounded learning review. Manual post-mortems remain available. Evolution proposals stay inactive until Commander approval; model weights are never changed.</p></div>
+                  <span className="mc-pill is-neutral">Automatic + manual</span>
                 </div>
                 <div className="mc-learning-facts">
-                  <div><span>Review trigger</span><strong>Manual button only</strong></div>
+                  <div><span>Review trigger</span><strong>After verified auto-dispatch missions + manual</strong></div>
                   <div><span>Last review</span><strong>{formatDate(learningStatus?.lastReviewAt)}</strong></div>
-                  <div><span>Next automatic review</span><strong>Disabled</strong></div>
+                  <div><span>Next automatic review</span><strong>After next eligible mission completes</strong></div>
                   <div><span>Model weight changes</span><strong>Never</strong></div>
                   <div><span>Pending candidates</span><strong>{learningStatus?.pendingRules ?? 0}</strong></div>
                   <div><span>Approved rules</span><strong>{learningStatus?.approvedRules ?? 0}</strong></div>
@@ -1534,7 +1534,7 @@ export function MissionControl() {
                   <button className="btn primary" type="button" disabled={!selectedMissionId || !sharedModelStatus.loaded || learningBusy || !assignmentsByAgent.get("commander")?.modelAvailable || !assignmentsByAgent.get("risk-auditor")?.modelAvailable} onClick={() => void runLearningReview()}>
                     {learningBusy ? "Reviewing mission…" : "Run manual post-mortem"}
                   </button>
-                  <span className="tiny muted">{learningBusy ? learningStage : "Evolution Agent proposes at most three evidence-linked improvements; Risk Auditor reviews each; candidates stay inactive until Commander approval."}</span>
+                  <span className="tiny muted">{learningBusy ? learningStage : "Automatic reviews run only after Data Scout and Risk Auditor finish an auto-dispatched mission. Evolution Agent proposes at most three evidence-linked improvements; candidates stay inactive until Commander approval."}</span>
                 </div>
                 {learningStatus?.latestReview && <div className="mc-learning-latest">
                   <span className={"mc-pill " + statusClass(learningStatus.latestReview.status)}>{learningStatus.latestReview.status}</span>
