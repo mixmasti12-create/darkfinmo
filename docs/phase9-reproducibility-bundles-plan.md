@@ -1,5 +1,7 @@
 # Phase 9 — Reproducibility Bundles and Data Fingerprints
 
+Status: implemented and preview-verified. The full CI and browser workflow passed on the feature source head; reproducibility exports are available from Scientist Lab.
+
 Status: implemented in the current feature branch. Unit and browser tests exist; current CI acceptance remains required before this is marked release-verified.
 
 ## Research basis
