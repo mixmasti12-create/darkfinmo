@@ -231,6 +231,7 @@ function calculate(input) {
     if (risk <= 0 || reward <= 0) throw fail("invalid_risk_reward_levels", "Entry, stop-loss and target do not form a valid risk/reward setup for the selected direction.");
     return {
       operation, direction, entry, stopLoss: stop, target,
+      formula: direction === "long" ? "risk = entry - stopLoss; reward = target - entry; ratio = reward / risk" : "risk = stopLoss - entry; reward = entry - target; ratio = reward / risk",
       riskPerUnit: rounded(risk), rewardPerUnit: rounded(reward),
       rewardToRiskRatio: rounded(reward / risk),
       note: "Arithmetic only. This is not a trade recommendation, probability estimate or price forecast.",
