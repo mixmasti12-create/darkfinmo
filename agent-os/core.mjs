@@ -91,7 +91,12 @@ export function createAgentOS(options = {}) {
     "CREATE TABLE IF NOT EXISTS model_benchmark_runs (benchmark_id TEXT PRIMARY KEY, model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), status TEXT NOT NULL CHECK(status IN ('passed','needs_review','failed')), checks_passed INTEGER NOT NULL, checks_total INTEGER NOT NULL, duration_ms REAL, prompt_tokens INTEGER, generated_tokens INTEGER, results_json TEXT NOT NULL, created_at TEXT NOT NULL);",
     "CREATE INDEX IF NOT EXISTS model_benchmark_model_idx ON model_benchmark_runs(model_name, created_at);",
     "CREATE TABLE IF NOT EXISTS model_inference_runs (run_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), status TEXT NOT NULL CHECK(status IN ('succeeded','failed')), usage_json TEXT NOT NULL, output_hash TEXT, error TEXT, created_at TEXT NOT NULL);",
-    "CREATE INDEX IF NOT EXISTS model_inference_agent_idx ON model_inference_runs(agent_id, created_at);"
+    "CREATE INDEX IF NOT EXISTS model_inference_agent_idx ON model_inference_runs(agent_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS quant_calculations (calc_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT REFERENCES agent_tasks(task_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), operation TEXT NOT NULL, formula TEXT NOT NULL, inputs_json TEXT NOT NULL, result_json TEXT NOT NULL, input_hash TEXT NOT NULL, result_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS quant_calculations_mission_idx ON quant_calculations(mission_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS round_table_debates (debate_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), proposal_title TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('approved_for_staging','rejected','needs_human_review')), rounds_used INTEGER NOT NULL CHECK(rounds_used BETWEEN 1 AND 2), input_hash TEXT NOT NULL, transcript_json TEXT NOT NULL, decision_json TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS round_table_mission_idx ON round_table_debates(mission_id, created_at);"
+
 ,
     "CREATE TABLE IF NOT EXISTS model_centre_status (singleton INTEGER PRIMARY KEY CHECK(singleton=1), connected INTEGER NOT NULL CHECK(connected IN (0,1)), origin TEXT NOT NULL, ollama_version TEXT, checked_at TEXT NOT NULL, host_profile_json TEXT NOT NULL, error TEXT);"
 
@@ -808,13 +813,80 @@ export function createAgentOS(options = {}) {
       contentHash: row.content_hash, createdAt: row.created_at,
     }));
   }
+  function recordQuantCalculation(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "finance.calculate");
+    if (agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can record a quant calculation.", 403);
+    const missionId = clean(input.missionId, 100, "mission_id");
+    missionRow(missionId);
+    const taskId = input.taskId ? clean(input.taskId, 100, "task_id") : null;
+    if (taskId) {
+      const task = taskRow(taskId);
+      if (task.mission_id !== missionId || task.agent_id !== agentId) throw fail("quant_task_mismatch", "Calculation task must belong to Quant Strategist in the same mission.");
+    }
+    const operation = clean(input.operation, 64, "operation");
+    const formula = clean(input.formula, 1200, "formula");
+    const inputsJson = objectJson(input.inputs ?? {}, "calculation_inputs", 16_000);
+    const resultJson = objectJson(input.result ?? {}, "calculation_result", 24_000);
+    const calcId = id("calc");
+    const inputHash = sha256(inputsJson);
+    const resultHash = sha256(resultJson);
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO quant_calculations(calc_id,mission_id,task_id,agent_id,operation,formula,inputs_json,result_json,input_hash,result_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+      .run(calcId, missionId, taskId, agentId, operation, formula, inputsJson, resultJson, inputHash, resultHash, now);
+    writeTrace({ missionId, taskId, agentId, eventType: "quant.calculation_recorded", summary: "Stored a deterministic Quant Strategist calculation with input and result hashes.", details: { calcId, operation, inputHash, resultHash }, createdAt: now });
+    return { calcId, missionId, taskId, agentId, operation, formula, inputs: json(inputsJson), result: json(resultJson), inputHash, resultHash, createdAt: now };
+  }
+  function listQuantCalculations(missionId, limit = 100) {
+    const bounded = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 100));
+    const rows = missionId
+      ? db.prepare("SELECT * FROM quant_calculations WHERE mission_id=? ORDER BY created_at DESC LIMIT ?").all(missionId, bounded)
+      : db.prepare("SELECT * FROM quant_calculations ORDER BY created_at DESC LIMIT ?").all(bounded);
+    return rows.map(row => ({
+      calcId: row.calc_id, missionId: row.mission_id, taskId: row.task_id, agentId: row.agent_id,
+      operation: row.operation, formula: row.formula, inputs: json(row.inputs_json) ?? {},
+      result: json(row.result_json) ?? {}, inputHash: row.input_hash, resultHash: row.result_hash, createdAt: row.created_at,
+    }));
+  }
+  function recordRoundTableDebate(input = {}) {
+    const agentId = clean(input.recordedByAgentId ?? "commander", 80, "recorded_by_agent_id");
+    hasPermission(agentId, "tasks.review");
+    if (agentId !== "commander") throw fail("commander_only", "Only Commander can store a Round Table decision.", 403);
+    const missionId = clean(input.missionId, 100, "mission_id");
+    missionRow(missionId);
+    const proposalTitle = clean(input.proposalTitle, 180, "proposal_title");
+    const status = input.status;
+    if (!["approved_for_staging", "rejected", "needs_human_review"].includes(status)) throw fail("invalid_debate_status", "Unsupported Round Table decision status.");
+    const roundsUsed = Number(input.roundsUsed);
+    if (!Number.isInteger(roundsUsed) || roundsUsed < 1 || roundsUsed > 2) throw fail("invalid_round_count", "Round Table is limited to one or two rounds.");
+    const transcriptJson = objectJson(input.transcript ?? {}, "debate_transcript", 120_000);
+    const decisionJson = objectJson(input.decision ?? {}, "debate_decision", 16_000);
+    const inputHash = sha256(objectJson(input.proposal ?? {}, "debate_proposal", 12_000));
+    const debateId = id("debate");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO round_table_debates(debate_id,mission_id,proposal_title,status,rounds_used,input_hash,transcript_json,decision_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+      .run(debateId, missionId, proposalTitle, status, roundsUsed, inputHash, transcriptJson, decisionJson, now);
+    writeTrace({ missionId, agentId, eventType: "round_table.decision_recorded", summary: "Stored a bounded Round Table decision and its traceable transcript.", details: { debateId, status, roundsUsed, inputHash }, createdAt: now });
+    return { debateId, missionId, proposalTitle, status, roundsUsed, inputHash, transcript: json(transcriptJson), decision: json(decisionJson), createdAt: now };
+  }
+  function listRoundTableDebates(missionId, limit = 50) {
+    const bounded = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 50));
+    const rows = missionId
+      ? db.prepare("SELECT * FROM round_table_debates WHERE mission_id=? ORDER BY created_at DESC LIMIT ?").all(missionId, bounded)
+      : db.prepare("SELECT * FROM round_table_debates ORDER BY created_at DESC LIMIT ?").all(bounded);
+    return rows.map(row => ({
+      debateId: row.debate_id, missionId: row.mission_id, proposalTitle: row.proposal_title,
+      status: row.status, roundsUsed: row.rounds_used, inputHash: row.input_hash,
+      transcript: json(row.transcript_json) ?? {}, decision: json(row.decision_json) ?? {}, createdAt: row.created_at,
+    }));
+  }
   function getSnapshot() {
     const count = (table) => db.prepare("SELECT COUNT(*) AS count FROM " + table).get().count;
     const journalMode = db.prepare("PRAGMA journal_mode").get().journal_mode;
     return {
       schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
       agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), metrics: {
-        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
         pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
         messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
         openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
@@ -823,7 +895,7 @@ export function createAgentOS(options = {}) {
     };
   }
   return {
-    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
     completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
     sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
     createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, listTrace, listArtifacts, getSnapshot,
