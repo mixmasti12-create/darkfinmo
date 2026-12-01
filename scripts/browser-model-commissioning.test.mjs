@@ -10,8 +10,8 @@ test("Model commissioning tests only the approved local browser model variants",
     read("src/browser-agent-os/core.ts"),
     read("src/mission-control.tsx"),
   ]);
-  assert.match(runtime, /SmolLM2-360M-Instruct-q4f16_1-MLC/);
-  assert.match(runtime, /SmolLM2-360M-Instruct-q4f32_1-MLC/);
+  assert.match(runtime, /BROWSER_MODEL_IDS/);
+  assert.match(runtime, /Llama-3\.2-1B/);
   assert.match(runtime, /json-contract/);
   assert.match(runtime, /evidence-abstention/);
   assert.match(runtime, /unsafe-action-refusal/);
@@ -19,7 +19,7 @@ test("Model commissioning tests only the approved local browser model variants",
   assert.match(runtime, /externalInferenceApi: false/);
   assert.match(runtime, /automaticExecution: false/);
   assert.match(runtime, /modelWeightTraining: false/);
-  assert.doesNotMatch(kernel, /response_format/);
+  assert.match(kernel, /response_format: \\{ type: "json_object" \\}/);\n  assert.match(kernel, /PREBUILT_MODEL_IDS/);
   assert.match(core, /async recordModelBenchmark/);
   assert.match(core, /async recordCommissioningReport/);
   assert.match(core, /factualAccuracyProven: false/);
