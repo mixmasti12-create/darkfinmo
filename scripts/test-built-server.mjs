@@ -37,6 +37,17 @@ try {
   assert.match(workerCsp, /wasm-unsafe-eval/, "Worker CSP permits WebAssembly compilation");
   assert.doesNotMatch(workerCsp, /unsafe-inline/, "Worker CSP does not enable inline scripts");
 
+  const sharedModelWorker = assetNames.find((name) => name.startsWith("browser-model-inference.worker-") && name.endsWith(".js"));
+  assert.ok(sharedModelWorker, "Shared WebLLM model worker is bundled");
+  const sharedWorkerResponse = await fetch(origin + "/assets/" + sharedModelWorker);
+  assert.equal(sharedWorkerResponse.status, 200, "Shared WebLLM model worker is served");
+  const sharedWorkerCsp = sharedWorkerResponse.headers.get("content-security-policy") || "";
+  assert.ok(sharedWorkerCsp.includes("connect-src 'self' https://huggingface.co"), "Shared model worker CSP permits model configuration and downloads");
+  assert.ok(sharedWorkerCsp.includes("https://cas-server.xethub.hf.co"), "Shared model worker CSP permits Xet CAS redirects");
+  assert.ok(sharedWorkerCsp.includes("https://transfer.xethub.hf.co"), "Shared model worker CSP permits Xet transfer downloads");
+  assert.match(sharedWorkerCsp, /wasm-unsafe-eval/, "Shared model worker CSP permits WebAssembly compilation");
+  assert.doesNotMatch(sharedWorkerCsp, /unsafe-inline/, "Shared model worker CSP keeps inline scripts disabled");
+
   const stylesheetPaths = [...html.matchAll(/<link\b[^>]*\bhref="(\/assets\/[^" ]+\.css)"[^>]*>/g)].map((match) => match[1]);
   for (const path of stylesheetPaths) {
     const response = await fetch(origin + path);
