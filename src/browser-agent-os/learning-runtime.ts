@@ -41,7 +41,7 @@ async function infer(
 export interface LearningRunResult {
   review: JsonObject;
   rules: JsonObject[];
-  automaticReview: false;
+  automaticReview: boolean;
   modelWeightsChanged: false;
   evolutionMemorySaved: boolean;
 }
@@ -51,6 +51,7 @@ export async function runBrowserLearningReview(
   kernel: RuntimeModelKernel,
   missionIdInput: string,
   onStage?: (stage: string) => void,
+  options: { automatic?: boolean } = {},
 ): Promise<LearningRunResult> {
   const missionId = missionIdInput.trim();
   if (!missionId) throw new Error("Select a mission before starting a learning review.");
@@ -224,7 +225,7 @@ export async function runBrowserLearningReview(
     review: saved.review,
     rules: saved.rules,
     evolutionMemorySaved,
-    automaticReview: false,
+    automaticReview: options.automatic === true,
     modelWeightsChanged: false,
   };
 }

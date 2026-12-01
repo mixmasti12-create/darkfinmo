@@ -1,5 +1,6 @@
 import { getBrowserAgentOSClient } from "./client";
 import { runBrowserAgentTask, type RuntimeAgentId } from "./execution-runtime";
+import { runBrowserLearningReview } from "./learning-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "../browser-model-kernel-status";
 
 type JsonObject = Record<string, unknown>;
@@ -17,6 +18,7 @@ type MissionRecord = JsonObject & {
   missionId: string;
   objective: string;
   tasks: MissionTask[];
+  createdAt?: string;
 };
 type IntelligenceSource = {
   title?: unknown;
@@ -166,6 +168,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   private stopped = false;
   private listeners = new Set<(status: BrowserAgentAutoStatus) => void>();
   private recentQueries = new Map<string, number>();
+  private recentLearningAttempts = new Map<string, number>();
   private unsubscribeModel: (() => void) | null = null;
   private status: BrowserAgentAutoStatus = {
     enabled: this.enabled,
@@ -317,6 +320,68 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     }
   }
 
+  private async runDueLearningReview(
+    api: AgentOSApi,
+    missions: MissionRecord[],
+    modelId: string,
+  ): Promise<boolean> {
+    const reviewData = await api<{ reviews: Array<JsonObject & { missionId?: string }> }>("/learning/reviews?limit=120");
+    const reviewedMissionIds = new Set(reviewData.reviews.map((review) => String(review.missionId ?? "")));
+    const now = Date.now();
+    const ready = missions
+      .filter((mission) => {
+        const tasks = Array.isArray(mission.tasks) ? mission.tasks : [];
+        const dataScoutCompleted = tasks.some((task) =>
+          task.agentId === "data-scout" && task.status === "completed" && task.input?.autoDispatch === true
+        );
+        const riskReviewCompleted = tasks.some((task) =>
+          task.agentId === "risk-auditor" && task.taskType === "risk_review" &&
+          task.status === "completed" && task.input?.autoDispatch === true
+        );
+        const allTasksTerminal = tasks.length > 0 && tasks.every((task) =>
+          ["completed", "failed", "blocked", "cancelled", "needs_review"].includes(task.status)
+        );
+        return dataScoutCompleted && riskReviewCompleted && allTasksTerminal &&
+          !reviewedMissionIds.has(mission.missionId) &&
+          now - (this.recentLearningAttempts.get(mission.missionId) ?? 0) >= 10 * 60_000;
+      })
+      .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")));
+    const mission = ready[0];
+    if (!mission) return false;
+
+    const assignments = await api<{ assignments: Array<{ agentId: RuntimeAgentId; modelName: string | null }> }>("/models/assignments");
+    const commanderAssigned = assignments.assignments.some((item) => item.agentId === "commander" && item.modelName === modelId);
+    const riskAssigned = assignments.assignments.some((item) => item.agentId === "risk-auditor" && item.modelName === modelId);
+    if (!commanderAssigned || !riskAssigned) {
+      this.setState("waiting_for_assignment", "A completed research mission is ready for learning, but the loaded model must be assigned to Commander and Risk Auditor first.");
+      return true;
+    }
+
+    this.recentLearningAttempts.set(mission.missionId, now);
+    this.setState("running", "Evolution Agent · reviewing completed finance mission " + mission.missionId + ".");
+    try {
+      const { getBrowserModelKernel } = await import("../browser-model-kernel");
+      const kernel = getBrowserModelKernel();
+      const result = await runBrowserLearningReview(
+        api,
+        kernel,
+        mission.missionId,
+        (stage) => this.setState("running", stage),
+        { automatic: true },
+      );
+      this.status = { ...this.status, lastTickAt: new Date().toISOString() };
+      this.setState("idle",
+        "Automatic learning review completed · " + result.rules.length + " candidate(s) · " +
+        (result.evolutionMemorySaved ? "Evolution memory saved." : "Review saved; private memory write needs checking.") +
+        " All candidates remain inactive until Commander approval.");
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Automatic learning review failed.";
+      this.setState("error", "Learning review for " + mission.missionId + " failed: " + message.slice(0, 300));
+      return true;
+    }
+  }
+
   async tick(): Promise<void> {
     if (this.stopped || !this.enabled || this.running) return;
     if (typeof document === "undefined" || document.visibilityState !== "visible") return;
@@ -363,8 +428,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           );
 
         if (queued.length === 0) {
+          const reviewed = await this.runDueLearningReview(api, refreshed.missions ?? [], modelStatus.modelId);
+          if (reviewed) return;
           this.status = { ...this.status, lastTickAt: new Date().toISOString() };
-          this.setState("idle", "No eligible automatic finance tasks are queued. Waiting for a new search or approved mission.");
+          this.setState("idle", "No eligible automatic finance tasks or completed missions awaiting learning review. Waiting for a new search or approved mission.");
           return;
         }
 

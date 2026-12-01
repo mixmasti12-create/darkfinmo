@@ -65,3 +65,21 @@ test("Mission Control exposes a pause/resume control and reports the actual page
   assert.match(mission, /autoRuntimeStatus\.message/);
   assert.match(mission, /at most one queued specialist task at a time/);
 });
+
+
+test("completed auto-dispatched research missions trigger one governed learning review after Risk Auditor finishes", async () => {
+  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  const learning = await read("src/browser-agent-os/learning-runtime.ts");
+  assert.match(runtime, /runBrowserLearningReview/);
+  assert.match(runtime, /\/learning\/reviews\?limit=120/);
+  assert.match(runtime, /dataScoutCompleted/);
+  assert.match(runtime, /riskReviewCompleted/);
+  assert.match(runtime, /allTasksTerminal/);
+  assert.match(runtime, /recentLearningAttempts/);
+  assert.match(runtime, /10 \* 60_000/);
+  assert.match(runtime, /\{ automatic: true \}/);
+  assert.match(runtime, /All candidates remain inactive until Commander approval/);
+  assert.match(learning, /automaticReview: options\.automatic === true/);
+  assert.match(learning, /modelWeightsChanged: false/);
+  assert.match(runtime, /No eligible automatic finance tasks or completed missions awaiting learning review/);
+});
