@@ -1,4 +1,4 @@
-type Request = { id: number; kind: "probe" };
+type Request = { id: number; kind: "probe"; modelId: string };
 type ProbeResult = {
   ok: boolean;
   status: number | null;
@@ -13,8 +13,15 @@ type Reply =
   | { id: number; kind: "diagnostic"; diagnostic: ProbeResult & { shard: ProbeResult } }
   | { id: number; kind: "error"; error: string };
 
-const MODEL_CONFIG_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/mlc-chat-config.json";
-const MODEL_SHARD_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/params_shard_0.bin";
+const MODEL_REPOSITORIES: Record<string, string> = {
+  "SmolLM2-360M-Instruct-q4f16_1-MLC": "SmolLM2-360M-Instruct-q4f16_1-MLC",
+  "SmolLM2-360M-Instruct-q4f32_1-MLC": "SmolLM2-360M-Instruct-q4f32_1-MLC",
+};
+function modelAssetUrl(modelId: string, filename: string): string {
+  const repository = MODEL_REPOSITORIES[modelId];
+  if (!repository) throw new Error("Unsupported browser model diagnostic target.");
+  return "https://huggingface.co/mlc-ai/" + repository + "/resolve/main/" + filename;
+}
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.name + ": " + error.message : "Browser model diagnostic failed.";
@@ -60,8 +67,8 @@ self.onmessage = (event: MessageEvent<Request>) => {
   void (async () => {
     try {
       const [config, shard] = await Promise.all([
-        probeUrl(MODEL_CONFIG_URL, true),
-        probeUrl(MODEL_SHARD_URL, false),
+        probeUrl(modelAssetUrl(request.modelId, "mlc-chat-config.json"), true),
+        probeUrl(modelAssetUrl(request.modelId, "params_shard_0.bin"), false),
       ]);
       (self as unknown as Worker).postMessage({
         id: request.id, kind: "diagnostic", diagnostic: { ...config, shard },
