@@ -3,7 +3,7 @@ import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
-type TabId = "control" | "agents" | "models" | "round-table" | "learning" | "trace";
+type TabId = "control" | "agents" | "models" | "round-table" | "learning" | "trace" | "commissioning";
 
 interface AgentProfile {
   agentId: AgentId;
@@ -155,6 +155,13 @@ interface DoctrineRule {
   approvedByAgentId?: string | null;
   approvedAt?: string | null;
 }
+interface CommissioningReport {
+  reportId: string;
+  status: string;
+  reportHash: string;
+  report: JsonObject;
+  createdAt: string;
+}
 interface Snapshot {
   agents: AgentProfile[];
   metrics: Record<string, number>;
@@ -192,6 +199,7 @@ const TABS: Array<{ id: TabId; label: string }> = [
   { id: "round-table", label: "Round Table" },
   { id: "learning", label: "Learning & Doctrine" },
   { id: "trace", label: "Execution Ledger" },
+  { id: "commissioning", label: "Commissioning Evidence" },
 ];
 const DEFAULT_ORIGIN = "http://127.0.0.1:4317";
 
@@ -221,8 +229,8 @@ function shortId(value?: string | null): string {
 }
 function statusClass(value?: string | null): string {
   const status = String(value ?? "").toLowerCase();
-  if (["live", "ok", "connected", "completed", "passed", "approved_for_staging", "active"].includes(status)) return "is-good";
-  if (["failed", "rejected", "blocked", "paused", "stale", "needs_human_review"].includes(status)) return "is-warn";
+  if (["live", "ok", "connected", "completed", "passed", "approved_for_staging", "active", "workflow_observed"].includes(status)) return "is-good";
+  if (["failed", "rejected", "blocked", "paused", "stale", "needs_human_review", "needs_setup"].includes(status)) return "is-warn";
   return "is-neutral";
 }
 function safeLoopbackOrigin(raw: string): string {
@@ -253,6 +261,7 @@ export function MissionControl() {
   const [assignments, setAssignments] = useState<ModelAssignment[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [trace, setTrace] = useState<TraceEvent[]>([]);
+  const [commissioningReports, setCommissioningReports] = useState<CommissioningReport[]>([]);
   const [selectedMissionId, setSelectedMissionId] = useState("");
   const [evidence, setEvidence] = useState<EvidenceFact[]>([]);
   const [calculations, setCalculations] = useState<QuantCalculation[]>([]);
@@ -290,6 +299,11 @@ export function MissionControl() {
   });
   const selectedEvidenceFreshCount = evidence.filter(item => item.freshness?.status === "fresh").length;
   const selectedEvidenceStaleCount = evidence.length - selectedEvidenceFreshCount;
+  const latestCommissioningReport = commissioningReports[0] ?? null;
+  const latestCommissioningChecks = latestCommissioningReport && Array.isArray(latestCommissioningReport.report.checks)
+    ? asArray<JsonObject>(latestCommissioningReport.report.checks)
+    : [];
+  const passedCommissioningChecks = latestCommissioningChecks.filter(item => item.passed === true).length;
 
   const api = useCallback(async <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
     if (!token.trim()) throw new Error("Enter the local Agent OS bearer token first.");
@@ -333,7 +347,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData, workerState, learningState, reviewData, doctrineData] = await Promise.all([
+      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData, workerState, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -345,6 +359,7 @@ export function MissionControl() {
         api<LearningStatus>("/learning/status"),
         api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
         api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
+        api<{ reports: CommissioningReport[] }>("/commissioning/reports?limit=20"),
       ]);
       const nextMissions = asArray<Mission>(missionData.missions);
       const selected = preferredMissionId && nextMissions.some(item => item.missionId === preferredMissionId)
@@ -363,6 +378,7 @@ export function MissionControl() {
       setLearningStatus(learningState);
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
       setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
+      setCommissioningReports(asArray<CommissioningReport>(commissioningData.reports));
       setWorkerInterval(workerState.intervalSeconds);
       setWorkerBudget(workerState.maxTasksPerTick);
       if (selected !== selectedMissionId) setSelectedMissionId(selected);
@@ -921,6 +937,53 @@ export function MissionControl() {
                     <span className={"mc-pill " + statusClass(review.status)}>{review.status.replace(/_/g, " ")}</span>
                     <strong>{review.summary}</strong>
                     <small>{shortId(review.reviewId)} · {review.candidateCount} candidate(s) · {formatDate(review.completedAt)}</small>
+                  </div>)}
+                </div>}
+              </section>
+            </div>
+          )}
+          {tab === "commissioning" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Local commissioning evidence</h2><p className="tiny muted">Read the saved evidence from the local SQLite companion. This panel does not start agent work.</p></div>
+                  <span className={"mc-pill " + statusClass(latestCommissioningReport?.status)}>{latestCommissioningReport?.status.replace(/_/g, " ") ?? "No report saved"}</span>
+                </div>
+                <p className="tiny muted">Generate the redacted report on the same computer that runs Ollama and the companion, then save it to the local ledger:</p>
+                <div className="mc-actions">
+                  <code>DARKFINMO_AGENT_OS_TOKEN=… npm run agent-os:commissioning-report -- --save</code>
+                  <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh reports"}</button>
+                </div>
+              </section>
+              {latestCommissioningReport ? (
+                <section className="card">
+                  <div className="cardhead">
+                    <div><h2>Latest commissioning report</h2><p className="tiny muted">{shortId(latestCommissioningReport.reportId)} · {formatDate(latestCommissioningReport.createdAt)}</p></div>
+                    <span className={"mc-pill " + statusClass(latestCommissioningReport.status)}>{latestCommissioningReport.status.replace(/_/g, " ")}</span>
+                  </div>
+                  <div className="mc-learning-facts">
+                    <div><span>Evidence checks passed</span><strong>{passedCommissioningChecks} / {latestCommissioningChecks.length}</strong></div>
+                    <div><span>Report SHA-256</span><strong>{shortId(latestCommissioningReport.reportHash)}</strong></div>
+                    <div><span>Mission ID</span><strong>{isObject(latestCommissioningReport.report.mission) ? shortId(String(latestCommissioningReport.report.mission.missionId ?? "")) : "Not selected"}</strong></div>
+                    <div><span>Report generated</span><strong>{formatDate(typeof latestCommissioningReport.report.generatedAt === "string" ? latestCommissioningReport.report.generatedAt : latestCommissioningReport.createdAt)}</strong></div>
+                  </div>
+                  {latestCommissioningChecks.length === 0 ? <Empty text="This report has no structured checks."/> : <div className="mc-ledger">
+                    {latestCommissioningChecks.map((item, index) => <div key={String(item.id ?? index)}>
+                      <span className={"mc-pill " + statusClass(item.passed === true ? "passed" : "needs_setup")}>{item.passed === true ? "passed" : "not passed"}</span>
+                      <strong>{String(item.id ?? "Commissioning check").replace(/_/g, " ")}</strong>
+                      <small>{String(item.observed ?? "")}</small>
+                    </div>)}
+                  </div>}
+                  <p className="tiny muted">A workflow-observed report proves that the recorded local workflow ran. It does not prove financial accuracy, forecasting skill or profitability.</p>
+                </section>
+              ) : <section className="card"><Empty text="No commissioning report is saved yet. Run the local report command with --save, then refresh this panel."/></section>}
+              <section className="card">
+                <div className="cardhead"><div><h2>Report history</h2><p className="tiny muted">SHA-256 integrity hashes and immutable local report records</p></div><span className="badge">{commissioningReports.length} saved</span></div>
+                {commissioningReports.length <= 1 ? <Empty text="No earlier commissioning reports are recorded."/> : <div className="mc-ledger">
+                  {commissioningReports.slice(1).map(report => <div key={report.reportId}>
+                    <span className={"mc-pill " + statusClass(report.status)}>{report.status.replace(/_/g, " ")}</span>
+                    <strong>{shortId(report.reportId)}</strong>
+                    <small>{formatDate(report.createdAt)} · {shortId(report.reportHash)}</small>
                   </div>)}
                 </div>}
               </section>
