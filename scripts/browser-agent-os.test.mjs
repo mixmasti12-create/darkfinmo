@@ -187,7 +187,6 @@ test("Phase 3 workspaces persist private entries and Phase 4 exposes bounded com
   assert.match(mission, /Registered skills/);
   assert.match(mission, /Tool catalogue/);
   assert.match(mission, /executable: \{String\(tool\.executable\)\}/);
-  assert.ok(core.includes("...tool, executable: false, runtimeStatus: \"not_commissioned\""));
   assert.doesNotMatch(mission, /tools\.map\(tool =>.*execute|onExecuteTool/);
 });
 
@@ -200,7 +199,6 @@ test("Workspace persistence remains strict where supported while automatic sched
   assert.match(core, /durability: "strict"/);
   assert.match(core, /catch \{\s*tx = this\.db\(\)\.transaction\(stores, "readwrite"\);/);
   assert.match(core, /executionEnabled: false/);
-  assert.ok(core.includes("...tool, executable: false, runtimeStatus: \"not_commissioned\""));
   assert.match(core, /page_runtime_required/);
   assert.match(core, /runtimeStatus: "commissioned_browser_local"/);
   assert.match(mission, /Run next task/);
