@@ -112,20 +112,24 @@ export function createAgentOS(options = {}) {
     }
   }
   const builtinTools = [
+    ["commander.mission.inspect", "Mission inspection", "Inspect mission progress, specialist tasks, evidence IDs and risk state.", "tasks.review", "finance"],
+    ["commander.mission.create", "Finance mission creation", "Create a new finance-only mission with a bounded objective.", "missions.create", "finance"],
+    ["commander.assign.specialist", "Specialist task assignment", "Assign a bounded task to one of the four specialist agents.", "tasks.assign", "finance"],
     ["finance.public_search", "Public finance search", "Search permitted public finance sources and return source leads.", "finance.research", "finance"],
     ["finance.source_fetch", "Public source fetch", "Fetch a permitted public financial source for inspection.", "finance.research", "finance"],
     ["finance.evidence.record", "Evidence recording", "Record a timestamped finance evidence item with provenance.", "evidence.create", "finance"],
     ["quant.decimal.calculate", "Deterministic calculation", "Run an allowlisted deterministic financial calculation.", "finance.calculate", "finance"],
     ["quant.scenario.create", "Scenario builder", "Build labelled Bull, Base and Stress scenarios from supplied inputs.", "scenarios.create", "finance"],
     ["risk.artifact.verify", "Independent artifact verification", "Recalculate or validate a specialist output independently.", "audit.verify", "finance"],
-    ["ux.telemetry.read", "First-party telemetry read", "Read privacy-safe first-party route performance metrics.", "telemetry.read", "website"],
-    ["ux.feedback.aggregate", "Customer feedback aggregation", "Aggregate privacy-safe first-party feedback by route and issue.", "telemetry.read", "website"]
+    ["ux.telemetry.read", "First-party telemetry read", "Read privacy-safe first-party route performance metrics when a telemetry reader is configured.", "telemetry.read", "website"],
+    ["ux.feedback.aggregate", "Customer feedback aggregation", "Aggregate privacy-safe first-party feedback by route and issue when a feedback reader is configured.", "telemetry.read", "website"]
   ];
   const insertTool = db.prepare("INSERT OR IGNORE INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
   for (const [toolId, name, description, permissionKey, domain] of builtinTools) {
     insertTool.run(toolId, name, description, JSON.stringify({ type: "object", additionalProperties: true }), permissionKey, domain, "1.0.0", 1, now, now);
   }
   const builtinBindings = {
+    "commander": ["commander.mission.inspect", "commander.mission.create", "commander.assign.specialist"],
     "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
     "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create"],
     "risk-auditor": ["risk.artifact.verify"],
