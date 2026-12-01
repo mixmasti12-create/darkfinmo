@@ -261,6 +261,8 @@ export function buildCommissioningReport(data = {}) {
     localCompanion: { origin: data.origin ?? "http://127.0.0.1:4317", health: data.health?.status ?? "unknown" },
     ollama: {
       connected, checkedAt: modelStatus.checkedAt ?? null,
+      provider: modelStatus.provider ?? "ollama",
+      runtimeName: modelStatus.runtimeName ?? "Ollama",
       version: modelStatus.ollamaVersion ?? null,
       cloudFallbackEnabled: modelStatus.cloudFallbackEnabled === true,
       downloadsEnabled: modelStatus.downloadsEnabled === true,
