@@ -57,8 +57,8 @@ function fakeModelCentre(core, options = {}) {
               content: "Hypothetical monthly payment scenario uses verified source context and the existing deterministic repayment calculation.",
             },
             resolvedObjectionIds,
-            factIds: [options.factId],
-            calcIds: [options.calcId],
+            factIds: options.factId ? [options.factId] : [],
+            calcIds: options.calcId ? [options.calcId] : [],
           },
         };
       }
