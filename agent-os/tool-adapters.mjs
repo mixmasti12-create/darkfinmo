@@ -443,17 +443,36 @@ export function createTrustedToolExecutors(options = {}) {
       };
     },
 
-    "quant.decimal.calculate": async input => ({
-      summary: "Completed a deterministic, allowlisted financial calculation from the supplied numeric inputs.",
-      result: calculate(input),
-      evidenceFactIds: [],
-    }),
+    "quant.decimal.calculate": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can use the deterministic calculator.", 403);
+      const result = calculate(input);
+      const calculation = core.recordQuantCalculation({
+        agentId: context.agentId, missionId: context.missionId, taskId: context.taskId,
+        operation: result.operation, formula: result.formula, inputs: input, result,
+      });
+      return {
+        summary: "Completed a deterministic financial calculation and stored its reproducible calc_id, inputs, formula and output hash.",
+        result: { ...result, calcId: calculation.calcId, inputHash: calculation.inputHash, resultHash: calculation.resultHash },
+        calcId: calculation.calcId, calcIds: [calculation.calcId], evidenceFactIds: [],
+      };
+    },
 
-    "quant.scenario.create": async input => ({
-      summary: "Created three hypothetical sensitivity cases using the supplied assumptions only.",
-      result: createScenario(input),
-      evidenceFactIds: [],
-    }),
+    "quant.scenario.create": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can create scenario calculations.", 403);
+      const result = createScenario(input);
+      const calculation = core.recordQuantCalculation({
+        agentId: context.agentId, missionId: context.missionId, taskId: context.taskId,
+        operation: "scenario_sensitivity", formula: "baseValue * (1 + changePercent / 100) for each supplied case",
+        inputs: input, result,
+      });
+      return {
+        summary: "Created hypothetical sensitivity cases and stored the assumptions, scenario outputs and hashes under a calc_id.",
+        result: { ...result, calcId: calculation.calcId, inputHash: calculation.inputHash, resultHash: calculation.resultHash },
+        calcId: calculation.calcId, calcIds: [calculation.calcId], evidenceFactIds: [],
+      };
+    },
 
     "risk.artifact.verify": async (input, context) => {
       validMissionContext(context);
