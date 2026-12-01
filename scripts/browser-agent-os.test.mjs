@@ -83,6 +83,10 @@ test("Agent execution, Round Table and automatic worker remain explicitly disabl
   assert.match(core, /Browser Model Centre is scheduled for Phase 2/);
   assert.match(mission, /Agent inference unlocks in Phase 4/);
   assert.match(mission, /Round Table reasoning unlocks in Phase 4/);
-  assert.match(mission, /Phase 2 · not commissioned/);
+  assert.match(mission, /Shared Browser Model Centre/);
+  assert.match(mission, /Load shared starter model/);
+  assert.match(mission, /Entity Core calls/);
+  assert.match(mission, /Agent OS calls/);
+  assert.match(mission, /assignments/);
   assert.doesNotMatch(mission, /Enable automatic execution|Run one tick now/);
 });
