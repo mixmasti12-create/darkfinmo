@@ -237,11 +237,12 @@ export function AutonomousEntityConsole() {
     };
     let workerClient: BrowserInferenceClient | null = null;
     try {
-      const pageResult = await probeBrowserModelConfigInPage();
+      const modelId = browserStatus?.recommendedModelId ?? DEFAULT_BROWSER_MODEL_ID;
+      const pageResult = await probeBrowserModelConfigInPage(modelId);
       workerClient = new BrowserInferenceClient();
       const [pageShard, workerResult] = await Promise.all([
-        probeBrowserModelShardInPage(),
-        workerClient.probe(),
+        probeBrowserModelShardInPage(modelId),
+        workerClient.probe(modelId),
       ]);
       const workerShard = (workerResult as BrowserModelProbe & { shard?: BrowserModelProbe }).shard;
       const summarizeShard = (label: string, result: BrowserModelProbe | undefined) => {
@@ -252,6 +253,7 @@ export function AutonomousEntityConsole() {
           : "FAILED · " + (result.error ?? "unknown error") + (target ? " · " + target : ""));
       };
       setBrowserDiagnostic([
+        "Selected model: " + modelId,
         summarize("Page config", pageResult),
         summarize("Worker config", workerResult),
         summarizeShard("Page model shard (1-byte range, aborted after headers)", pageShard),
@@ -264,7 +266,7 @@ export function AutonomousEntityConsole() {
       workerClient?.dispose();
       setBrowserBusy(false);
     }
-  }, [browserBusy]);
+  }, [browserBusy, browserStatus?.recommendedModelId]);
 
   const loadBrowserModel = useCallback(async () => {
     if (browserBusy || !browserStatus?.supported) return;
