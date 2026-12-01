@@ -47,7 +47,7 @@ test("Commander previews a draft and cannot bypass an open critical veto", async
   assert.match(runtime, /open critical Risk Auditor veto exists/);
   assert.match(runtime, /No specialist task was created automatically/);
   const commander = runtime.slice(runtime.indexOf("export async function planMissionWithCommander"));
-  assert.doesNotMatch(commander, /\\/tasks/);
+  assert.ok(!commander.includes("/tasks"), "Commander may preview but cannot queue specialist tasks automatically.");
 });
 
 test("Specialist execution is one-task-per-click; no background worker is started", async () => {
@@ -58,4 +58,17 @@ test("Specialist execution is one-task-per-click; no background worker is starte
   assert.match(core, /User-triggered agent run started/);
   assert.match(core, /automaticExecution: false/);
   assert.match(core, /Automatic Agent OS execution is disabled/);
+});
+
+
+test("Agent task claims are scoped to the selected mission", async () => {
+  const [runtime, core, mission] = await Promise.all([
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/core.ts"),
+    read("src/mission-control.tsx"),
+  ]);
+  assert.match(runtime, /missionId: missionId \?\? null/);
+  assert.match(core, /claimNextTask\(agentIdInput: string, missionIdInput\?: string \| null\)/);
+  assert.match(core, /item\.missionId === missionId/);
+  assert.match(mission, /task\.missionId === selectedMissionId/);
 });
