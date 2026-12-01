@@ -1,9 +1,33 @@
 const NEON_ENDPOINT_ENV = Object.freeze(["VITE_NEON_AUTH_URL", "VITE_NEON_DATA_API_URL"]);
+// Exact HTTPS hosts from Hugging Face's live Hub metadata, plus the legacy Xet bridge and pinned runtime host.
+// Recheck https://huggingface.co/.well-known/meta.json when updating this list.
 const BROWSER_MODEL_CONNECT_ORIGINS = Object.freeze([
   "https://huggingface.co",
-  "https://cdn-lfs.huggingface.co",
-  "https://raw.githubusercontent.com",
+  "https://hf.co",
+  "https://huggingface.com",
+  "https://cdn-lfs.hf.co",
+  "https://cdn-lfs-us-1.hf.co",
+  "https://cdn-lfs-eu-1.hf.co",
+  "https://transfer.xethub.hf.co",
+  "https://transfer.xethub-eu.hf.co",
+  "https://cas-server.xethub.hf.co",
+  "https://cas-server.xethub-eu.hf.co",
   "https://cas-bridge.xethub.hf.co",
+  "https://aws.cdn.hf.co",
+  "https://us.aws.cdn.hf.co",
+  "https://us-east-1.aws.cdn.hf.co",
+  "https://us-west-2.aws.cdn.hf.co",
+  "https://eu-west-3.aws.cdn.hf.co",
+  "https://ap-southeast-1.aws.cdn.hf.co",
+  "https://us.gcp.cdn.hf.co",
+  "https://us-east1.us.gcp.cdn.hf.co",
+  "https://us-central1.us.gcp.cdn.hf.co",
+  "https://us-west4.us.gcp.cdn.hf.co",
+  "https://europe-west4.us.gcp.cdn.hf.co",
+  "https://asia-southeast1.us.gcp.cdn.hf.co",
+  "https://s3.us-east-1.amazonaws.com",
+  "https://s3.eu-west-3.amazonaws.com",
+  "https://raw.githubusercontent.com",
   "https://cdn.jsdelivr.net"
 ]);
 
