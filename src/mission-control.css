@@ -99,6 +99,17 @@
 .mc-review-rounds span{color:var(--muted);font-size:10px}
 .mc-forced-list{display:grid;gap:5px;margin:0;padding-left:18px;color:var(--amber);font-size:11px}
 .mc-bottom-status{display:flex;gap:7px;flex-wrap:wrap;padding:10px 12px;border:1px solid var(--line);border-radius:8px;color:var(--muted);font-size:10px}
+.mc-worker-card{display:grid;gap:12px}
+.mc-worker-facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.mc-worker-facts>div{display:grid;gap:5px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.mc-worker-facts span{color:var(--muted);font-size:10px}
+.mc-worker-facts strong{color:var(--text);font-size:11px;overflow-wrap:anywhere}
+.mc-worker-controls{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
+.mc-worker-controls label{display:grid;gap:5px;color:var(--muted);font-size:10px;font-weight:700;min-width:140px}
+.mc-worker-controls select{padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);font:inherit;font-size:11px}
+.mc-worker-controls .btn{min-height:36px}
+.mc-worker-controls .btn.danger{border-color:color-mix(in srgb,var(--red) 50%,var(--line));color:var(--red)}
+
 .mc-bottom-status span{padding-right:10px;border-right:1px solid var(--line)}
 .mc-bottom-status span:last-child{border:0}
 @media(max-width:1020px){
