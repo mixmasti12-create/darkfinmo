@@ -60,6 +60,13 @@ export function createAgentRuntime(options = {}) {
     if (missing.length) throw fail("unknown_evidence_fact", "Agent output referenced evidence IDs not recorded for this mission: " + missing.join(", "));
     return ids;
   }
+  function validateCalculationIds(missionId, ids) {
+    const calculations = core.listQuantCalculations(missionId);
+    const known = new Set(calculations.map(item => item.calcId));
+    const missing = ids.filter(id => !known.has(id));
+    if (missing.length) throw fail("unknown_calculation", "Agent output referenced calculation IDs not recorded for this mission: " + missing.join(", "));
+    return ids;
+  }
 
   function taskContext(agentId, task, state) {
     const agent = core.listAgents().find(item => item.agentId === agentId);
@@ -89,11 +96,16 @@ export function createAgentRuntime(options = {}) {
       task: { taskId: task.taskId, type: task.taskType, objective: task.objective, input: task.input },
       availableTools,
       eligibleEvidence: context.evidence,
+      eligibleCalculations: core.listQuantCalculations(task.missionId, 12).map(item => ({
+        calcId: item.calcId, operation: item.operation, formula: item.formula,
+        inputs: item.inputs, result: item.result, inputHash: item.inputHash,
+        resultHash: item.resultHash, createdAt: item.createdAt,
+      })),
       privateMemory: context.memory,
       completedSteps: state.toolResults.map(item => ({
         stepNumber: item.stepNumber, toolId: item.toolId, actionSummary: item.actionSummary,
         resultSummary: item.resultSummary, resultExcerpt: JSON.stringify(item.result).slice(0, 700),
-        evidenceFactIds: item.evidenceFactIds,
+        evidenceFactIds: item.evidenceFactIds, calculationIds: item.calculationIds ?? [],
       })),
       currentStep: state.stepCount + 1,
       maximumSteps: maxSteps,
@@ -147,6 +159,8 @@ export function createAgentRuntime(options = {}) {
           }), "tool_result", 12_000);
           const toolEvidenceIds = stringIds(execution.evidenceFactIds ?? [], "tool_evidence_fact_ids");
           validateEvidenceIds(task.missionId, toolEvidenceIds);
+          const calculationIds = stringIds(execution.calcIds ?? (execution.calcId ? [execution.calcId] : []), "tool_calculation_ids");
+          validateCalculationIds(task.missionId, calculationIds);
           const normalized = {
             stepNumber: state.stepCount + 1,
             toolId,
@@ -154,6 +168,7 @@ export function createAgentRuntime(options = {}) {
             resultSummary: text(execution.summary ?? "Tool execution returned a structured result.", "tool_result_summary", 800),
             result: object(execution.result ?? {}, "tool_result_content", 8_000),
             evidenceFactIds: [...new Set([...evidenceIds, ...toolEvidenceIds])],
+            calculationIds,
             completedAt: now().toISOString(),
           };
           state = {
@@ -182,7 +197,9 @@ export function createAgentRuntime(options = {}) {
           if (state.stepCount < 1) throw fail("agent_complete_without_work", "An agent must complete at least one validated tool step before submitting a result.", 409);
           const resultSummary = text(action.resultSummary, "result_summary", 2400);
           const usedEvidence = [...new Set([...state.toolResults.flatMap(item => item.evidenceFactIds), ...evidenceIds])];
+          const usedCalculations = [...new Set(state.toolResults.flatMap(item => item.calculationIds ?? []))];
           validateEvidenceIds(task.missionId, usedEvidence);
+          validateCalculationIds(task.missionId, usedCalculations);
           const artifact = {
             schemaVersion: AGENT_RUNTIME_VERSION,
             missionId: task.missionId,
@@ -197,6 +214,7 @@ export function createAgentRuntime(options = {}) {
             actionSummary,
             toolResults: state.toolResults,
             evidenceFactIds: usedEvidence,
+            calculationIds: usedCalculations,
             resumedFromCheckpoint: state.resumedFromCheckpoint,
             completedAt: now().toISOString(),
           };
