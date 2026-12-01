@@ -137,6 +137,7 @@ export function AgentOSCloudBackupPanel() {
       setHasSnapshot(true);
       setLastBackupAt(row.updated_at);
       setMessage("Restored " + result.restoredRecords + " Agent OS records to this browser. Pending tasks remain manual; the local model must be downloaded on this device.");
+      window.dispatchEvent(new CustomEvent("darkfinmo:agent-os-cloud-restored"));
     } catch (error) {
       setMessage(errorText(error));
     } finally {
