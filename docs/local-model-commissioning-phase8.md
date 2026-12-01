@@ -1,96 +1,138 @@
-# DarkFinMo Local Model Commissioning — Phase 8
+# DarkFinMo Local Model Commissioning — Phase 8 (Android-first)
 
-Status: the local Ollama HTTP integration contract is covered by `agent-os/end-to-end-workflow.test.mjs`. A real device commissioning run still requires a computer with Ollama and at least one model installed.
+Status: the preview supports a **phone-local Android runtime**. You do not need a desktop computer. On Android, Termux runs the local Agent OS companion and the llama.cpp model server; Chrome on the same phone opens the hosted DarkFinMo preview and connects to those loopback services.
 
-## What the automated end-to-end test proves
+This is still local inference: prompts and outputs go to the model process running on the phone, not to a paid inference API. The hosted website does not host the five agents. The phone must remain on and Termux must remain active while agents are running.
 
-The test starts a local HTTP server that implements the Ollama endpoints used by DarkFinMo:
+## Phone-only setup (no computer)
 
-- `GET /api/tags` returns an installed-model inventory.
-- `GET /api/version` returns a local runtime version.
-- `POST /api/chat` receives actual structured requests from the Model Centre and returns schema-shaped fixture outputs.
+### 1. Install Termux
 
-It then drives the real DarkFinMo Agent OS, SQLite ledger, model gateway, trusted tool adapters, task runtime, risk verifier, Round Table and learning engine. It checks that the four specialists run independently, that deterministic calculations produce stored hashes, that Risk Auditor verifies the Quant artifact, that the Round Table is limited to two rounds and staging-only, and that doctrine requires Risk review and Commander approval.
+Install Termux from one official source:
 
-The fixture source is synthetic and the model server is a test double. It does **not** prove that an installed model reasons correctly, that the user's hardware can run a chosen model, that public web sources are reachable, or that current financial data has been verified.
+- [Termux on F-Droid](https://f-droid.org/packages/com.termux/)
+- [Official Termux GitHub releases](https://github.com/termux/termux-app/releases)
 
-## Run the real local companion
+Do not mix APKs signed by different distribution sources when updating Termux.
 
-Run these commands on the same computer that will open the DarkFinMo preview in its browser:
+### 2. Install the phone runtime
+
+Open Termux and paste:
 
 ```bash
-node --version
-npm ci
-npm run agent-os:start
+pkg update -y && pkg upgrade -y
+pkg install -y nodejs-lts llama-cpp git curl
 ```
 
-The repository declares Node.js 22.12 or newer. Keep the companion terminal open. On first start it prints a local bearer token; copy it into Mission Control's local companion connection form.
+The Termux package repository currently provides Node.js LTS and a `llama-cpp` package containing the local inference runtime. DarkFinMo requires Node.js 22.12 or newer and Node's built-in SQLite module. The included installer verifies both before continuing.
 
-The default companion address is `http://127.0.0.1:4317`. The companion binds to loopback only. Do not expose it on a public interface or change its loopback security boundary.
+The repository includes these phone commands:
 
-## Install and assign a local model
+- `scripts/termux-install.sh` — install and verify the prerequisites.
+- `scripts/termux-download-small-model.sh` — download an optional small GGUF starter model.
+- `scripts/termux-phone-start.sh` — start llama.cpp and the loopback Agent OS companion.
 
-1. Install Ollama using its official installer for your operating system.
-2. Start the local Ollama service.
-3. Select a model that fits the device's available memory and performance. Model size and quantization matter; DarkFinMo does not automatically download a model or choose one based on guessed hardware capacity.
-4. In Mission Control → Model Centre, click **Inspect Ollama**.
-5. Confirm that the installed model appears in the inventory.
-6. Assign an installed model to Commander, Data Scout, Quant Strategist, Risk Auditor and UX Intelligence. A single installed model may be assigned to more than one role; each agent still has separate identity, memory, tool permissions and execution records.
-7. Run the Model Centre benchmark. This tests structured-output and bounded-instruction compliance only; it is not a finance-accuracy benchmark.
+### 3. Get the DarkFinMo source onto the phone
 
-There is no paid API fallback. If Ollama is unavailable or a model is not assigned, the affected run must remain blocked.
+In Termux, paste:
+
+```bash
+git clone --depth 1 --branch ui/product-redesign-2026-11 https://github.com/mixmasti12-create/darkfinmo.git
+cd darkfinmo
+bash scripts/termux-install.sh
+```
+
+This checks that Node SQLite and `llama-server` are installed. No desktop build tools or Android Studio are needed.
+
+### 4. Download a small local model
+
+For the initial device test, use the Qwen3.5 0.8B Q4_K_M GGUF model (approximately half a gigabyte):
+
+```bash
+bash scripts/termux-download-small-model.sh
+```
+
+The model file is downloaded from [axteam/Qwen3.5-0.8B-GGUF](https://huggingface.co/axteam/Qwen3.5-0.8B-GGUF). This is a small starter model for verifying the phone runtime and structured-response pipeline. **It is not a finance-grade forecasting model and must not be treated as evidence of trading skill or profitability.**
+
+The model download is explicit. DarkFinMo never silently downloads or changes model weights. Leave enough free storage and memory for the model and its context cache. The launcher defaults to a 4,096-token context; lower it to 2,048 on a memory-constrained phone:
+
+```bash
+DARKFINMO_CONTEXT_SIZE=2048 bash scripts/termux-phone-start.sh "$HOME/.darkfinmo/models/Qwen3.5-0.8B-Q4_K_M.gguf"
+```
+
+### 5. Start the phone-local agent system
+
+For the normal start:
+
+```bash
+bash scripts/termux-phone-start.sh "$HOME/.darkfinmo/models/Qwen3.5-0.8B-Q4_K_M.gguf"
+```
+
+The launcher starts:
+
+- llama.cpp on `http://127.0.0.1:8080`
+- DarkFinMo's authenticated Agent OS companion on `http://127.0.0.1:4317`
+- SQLite WAL storage in `$HOME/.darkfinmo/agent-os.sqlite`
+
+Both services bind to loopback only. The launcher prints a local bearer token. Keep that token private. It also requests a Termux wake lock when the Termux:API helper is available, and releases it when the launcher exits.
+
+Keep the Termux session running. Android battery optimisation or memory pressure may stop background terminal processes; set Termux battery usage to unrestricted, and do not force-stop Termux while using Mission Control.
+
+### 6. Connect from Chrome on the same phone
+
+1. Leave the Termux launcher running.
+2. Open [DarkFinMo preview](https://darkfinmo-preview.onrender.com) in Chrome on this same Android phone.
+3. Open Mission Control.
+4. Enter `http://127.0.0.1:4317` as the companion URL.
+5. Paste the local bearer token printed in Termux and connect.
+6. Open Model Centre and click **Inspect installed models**.
+7. Confirm the local `llama.cpp` model appears, then assign it to Commander, Data Scout, Quant Strategist, Risk Auditor and UX Intelligence.
+
+The five agents can use the same installed model while retaining separate role prompts, private memories, permissions and execution histories. The model server is serialised per model to avoid competing requests on a phone.
 
 ## First manual commissioning mission
 
 Keep the local worker disabled during commissioning.
 
-1. Open the preview website in the browser on the **same computer** that runs Ollama and the Agent OS companion.
-2. Connect Mission Control to `http://127.0.0.1:4317` with the printed bearer token.
-3. Inspect Model Centre status and confirm all five assignments are available.
-4. Create one finance-only mission with a narrow objective.
-5. Queue one task each for Data Scout, Quant Strategist, Risk Auditor and UX Intelligence.
-6. Run each specialist manually from the Agents section and inspect its run record, tool calls, evidence/calculation IDs, checkpoints and result artifact.
-7. Verify the Quant artifact with Risk Auditor. Confirm the Quant task's verification status is `passed` and the stored calculation hashes match.
-8. Submit a Round Table proposal that references only fresh source fact IDs and calculation IDs from that mission. Confirm the transcript contains exactly two rounds.
-9. Run the post-mortem review. Inspect any doctrine candidate and its Risk Auditor result. Approve only a narrow rule whose references remain fresh and whose scope is appropriate.
-10. Confirm the approved rule appears in the selected specialist's private memory. Do not enable the automatic worker until this manual path is understood and accepted.
+1. Create one narrow finance-only mission.
+2. Queue one task each for Data Scout, Quant Strategist, Risk Auditor and UX Intelligence.
+3. Run the four specialist tasks manually. Inspect each run record, evidence/calculation IDs, checkpoints and result artifact.
+4. Verify the Quant artifact with Risk Auditor. Confirm the task verification status is `passed` and calculation hashes match.
+5. Submit a Round Table proposal that references only fresh source fact IDs and calculation IDs. Confirm that the transcript contains exactly two rounds.
+6. Run the post-mortem review. Review any doctrine candidate and its Risk Auditor result. Only approve a narrow rule whose references remain fresh and whose scope is appropriate.
+7. Confirm any approved rule appears in the intended specialist's private memory.
+
+Do not enable the automatic worker until the manual path has been inspected and accepted.
 
 ## Create a redacted commissioning report
 
-After running the manual mission and review steps, generate a local evidence file from the same computer:
+After the manual mission, save a redacted report to the phone's local SQLite ledger. Run this in a second Termux session while the launcher session remains active:
 
 ```bash
-DARKFINMO_AGENT_OS_TOKEN="<token printed by the companion>" npm run agent-os:commissioning-report
+DARKFINMO_AGENT_OS_TOKEN="<token printed by the launcher>" node scripts/commissioning-report.mjs --save
 ```
 
-The command actively re-inspects the local Ollama inventory, then reads Mission Control's local SQLite records through the loopback companion. It does not queue tasks, run an agent, start a debate, execute a learning review, change worker settings or deploy anything.
-
-Options:
-
-- `--mission-id <id>` selects a specific mission; without it, the most recent mission is selected.
-- `--output <path>` changes the JSON output location.
-- `--save` also stores the redacted report in the local SQLite commissioning ledger. Without `--save`, only the local JSON file is written.
-- `--url <origin>` changes the companion origin, but it accepts only plain-HTTP loopback URLs (`127.0.0.1`, `localhost` or `[::1]`).
-
-Example:
+To select a particular mission:
 
 ```bash
-DARKFINMO_AGENT_OS_TOKEN="<local-token>" npm run agent-os:commissioning-report -- --mission-id <mission-id> --save
+DARKFINMO_AGENT_OS_TOKEN="<local-token>" node scripts/commissioning-report.mjs --mission-id "<mission-id>" --save
 ```
 
-The report is written under `.darkfinmo/` by default. Its classification is one of:
+The command re-inspects the phone-local model server and reads the local Agent OS ledger. It does not queue tasks, run an agent, start a debate, execute a learning review, change worker settings, trade or deploy anything.
 
-- `needs_setup`: Ollama is unavailable, no installed model is visible, or one or more of the five agents lacks an installed-model assignment.
-- `ready_for_manual_run`: local model setup is ready, but one or more mission, risk, evidence, Round Table or learning checks is incomplete.
+The report is written under `.darkfinmo/` by default and saved through the authenticated loopback endpoint when `--save` is used. Its classification is:
+
+- `needs_setup`: the local model server is unavailable, no installed model is visible, or one or more of the five agents lacks an installed-model assignment.
+- `ready_for_manual_run`: model setup is ready, but one or more mission, risk, evidence, Round Table or learning checks remains incomplete.
 - `workflow_observed`: the report found successful local inference for all five roles, completed specialist tasks, passed Quant risk verification, fresh source evidence, a deterministic calculation, a completed two-round Round Table, an accepted learning/doctrine outcome and a disabled automatic worker.
 
-The output intentionally excludes model prompts/responses, source claim text, full source URLs, raw calculation inputs/results, bearer tokens and private database paths. It keeps source host names, evidence IDs/hashes, calculation IDs/hashes, model usage metadata, task/run IDs and review/debate identifiers. A passing status records that the workflow was observed, not that financial claims or forecasts are accurate.
+The report intentionally excludes prompts/responses, source claim text, full source URLs, raw calculation inputs/results, bearer tokens and private database paths. It retains source hosts, evidence IDs/hashes, calculation IDs/hashes, model usage metadata, task/run IDs and review/debate identifiers. A `workflow_observed` result proves the recorded workflow ran; it does not prove that financial claims or forecasts are accurate.
 
-`--save` uses the authenticated local endpoints `GET /commissioning/reports` and `POST /commissioning/reports`; the saved row receives a SHA-256 report hash. These endpoints remain loopback-only and bearer-token protected.
+## What the automated end-to-end test proves
 
-## Device/browser constraint
+The automated test starts a local HTTP server that implements the llama.cpp OpenAI-compatible contract and a test-double model response. It drives the real DarkFinMo Agent OS, SQLite ledger, model gateway, trusted tool adapters, task runtime, risk verifier, Round Table and learning engine.
 
-`127.0.0.1` always means the device running the browser. If the companion and Ollama run on a desktop computer, open the DarkFinMo website in that desktop's browser. Opening the hosted website on a phone does not make the phone's `127.0.0.1` point to the desktop. This is intentional: the companion accepts loopback connections only and does not expose a remote-control port.
+It verifies code integration and governance behavior. It does **not** prove that the user's particular phone has enough RAM, that the GGUF model will run at an acceptable speed, or that its financial reasoning is accurate. Only a report collected from the actual phone can establish that the local model calls and agent workflow were observed there.
 
 ## Safe operating limits
 
@@ -101,7 +143,8 @@ The output intentionally excludes model prompts/responses, source claim text, fu
 - Local model calls stay on loopback. No cloud model fallback is enabled.
 - Finance-source search results remain unverified until original records and claims are reviewed; a retrieved official-domain page is not, by itself, proof of a financial claim.
 - UX telemetry and customer feedback remain `not_configured` until first-party privacy-safe readers are explicitly integrated.
+- The local worker and model process stop when Android terminates Termux. The website may remain online, but local inference will be unavailable until the phone runtime is restarted.
 
 ## Commissioning evidence to retain
 
-For a real-device run, retain the Model Centre inspection timestamp and model name, the five model assignments, the mission ID, each specialist run ID, source fact IDs and timestamps, calculation ID and hashes, Risk Auditor verification, Round Table transcript ID and final decision, and any doctrine review/rule IDs. This is the evidence needed to distinguish a real model-backed run from the automated test fixture.
+For a real phone run, retain the Model Centre inspection timestamp and model name, the five model assignments, the mission ID, each specialist run ID, source fact IDs and timestamps, calculation ID and hashes, Risk Auditor verification, Round Table transcript ID and final decision, and any doctrine review/rule IDs. This distinguishes a real phone-local inference run from the automated test fixture.
