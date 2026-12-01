@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
-type TabId = "control" | "agents" | "models" | "round-table" | "learning" | "trace" | "commissioning";
+type TabId = "control" | "agents" | "communication" | "models" | "round-table" | "learning" | "trace" | "commissioning";
 
 interface AgentProfile {
   agentId: AgentId;
@@ -95,6 +96,17 @@ interface TraceEvent {
   eventType: string;
   summary: string;
   createdAt: string;
+}
+interface AgentMessage {
+  messageId: string;
+  missionId?: string | null;
+  senderAgentId: string;
+  recipientAgentId: string;
+  messageType: string;
+  payload: JsonObject;
+  status: string;
+  createdAt: string;
+  updatedAt?: string;
 }
 interface Artifact {
   artifactId: string;
@@ -197,14 +209,13 @@ const AGENTS: Array<{ id: AgentId; name: string; purpose: string }> = [
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "control", label: "Mission Control" },
   { id: "agents", label: "Agents" },
+  { id: "communication", label: "Agent Communication" },
   { id: "models", label: "Model Centre" },
   { id: "round-table", label: "Round Table" },
   { id: "learning", label: "Learning & Doctrine" },
   { id: "trace", label: "Execution Ledger" },
   { id: "commissioning", label: "Commissioning Evidence" },
 ];
-const DEFAULT_ORIGIN = "http://127.0.0.1:4317";
-
 function isObject(value: unknown): value is JsonObject {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
@@ -235,27 +246,16 @@ function statusClass(value?: string | null): string {
   if (["failed", "rejected", "blocked", "paused", "stale", "needs_human_review", "needs_setup"].includes(status)) return "is-warn";
   return "is-neutral";
 }
-function safeLoopbackOrigin(raw: string): string {
-  let url: URL;
-  try { url = new URL(raw.trim()); }
-  catch { throw new Error("Enter a valid local companion URL."); }
-  const hostname = url.hostname.toLowerCase();
-  if (url.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(hostname) ||
-      url.username || url.password || url.search || url.hash || url.pathname !== "/") {
-    throw new Error("For security, the companion URL must be a plain HTTP loopback address such as http://127.0.0.1:4317.");
-  }
-  return url.origin;
-}
 
 export function MissionControl() {
+  const browserClient = useMemo(() => getBrowserAgentOSClient(), []);
+  const bootstrapped = useRef(false);
   const [tab, setTab] = useState<TabId>("control");
-  const [originInput, setOriginInput] = useState(DEFAULT_ORIGIN);
-  const [token, setToken] = useState("");
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("The local companion has not been connected.");
+  const [notice, setNotice] = useState("Starting the browser-local Agent OS worker…");
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
   const [missions, setMissions] = useState<Mission[]>([]);
   const [models, setModels] = useState<LocalModel[]>([]);
@@ -263,6 +263,9 @@ export function MissionControl() {
   const [assignments, setAssignments] = useState<ModelAssignment[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [trace, setTrace] = useState<TraceEvent[]>([]);
+  const [messages, setMessages] = useState<AgentMessage[]>([]);
+  const [messageRecipient, setMessageRecipient] = useState<AgentId>("data-scout");
+  const [messageText, setMessageText] = useState("");
   const [commissioningReports, setCommissioningReports] = useState<CommissioningReport[]>([]);
   const [selectedMissionId, setSelectedMissionId] = useState("");
   const [evidence, setEvidence] = useState<EvidenceFact[]>([]);
@@ -308,24 +311,8 @@ export function MissionControl() {
   const passedCommissioningChecks = latestCommissioningChecks.filter(item => item.passed === true).length;
 
   const api = useCallback(async <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
-    if (!token.trim()) throw new Error("Enter the local Agent OS bearer token first.");
-    const requestOrigin = safeLoopbackOrigin(originInput);
-    const headers: Record<string, string> = { Accept: "application/json", Authorization: "Bearer " + token.trim() };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
-    const response = await fetch(requestOrigin.replace(/\/+$/, "") + path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      cache: "no-store",
-    });
-    const data: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const message = isObject(data) && typeof data.message === "string" ? data.message : "Agent OS returned HTTP " + response.status + ".";
-      throw new Error(message);
-    }
-    if (!isObject(data)) throw new Error("The local Agent OS returned an invalid JSON response.");
-    return data as unknown as T;
-  }, [originInput, token]);
+    return browserClient.request<T>(path, method, isObject(body) ? body : {});
+  }, [browserClient]);
 
   const loadMissionDetails = useCallback(async (missionId: string) => {
     if (!missionId) {
@@ -349,7 +336,7 @@ export function MissionControl() {
     setRefreshing(true);
     setError("");
     try {
-      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData, workerState, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
+      const [snapshotData, missionData, modelData, modelState, assignmentData, runData, traceData, messageData, workerState, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
         api<Snapshot>("/snapshot"),
         api<{ missions: Mission[] }>("/missions?limit=80"),
         api<{ models: LocalModel[] }>("/models"),
@@ -357,6 +344,7 @@ export function MissionControl() {
         api<{ assignments: ModelAssignment[] }>("/models/assignments"),
         api<{ runs: AgentRun[] }>("/runs?limit=100"),
         api<{ trace: TraceEvent[] }>("/trace?limit=120"),
+        api<{ messages: AgentMessage[] }>("/messages?limit=100"),
         api<WorkerControl>("/worker/status"),
         api<LearningStatus>("/learning/status"),
         api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
@@ -376,6 +364,7 @@ export function MissionControl() {
       setAssignments(asArray<ModelAssignment>(assignmentData.assignments));
       setRuns(asArray<AgentRun>(runData.runs));
       setTrace(asArray<TraceEvent>(traceData.trace));
+      setMessages(asArray<AgentMessage>(messageData.messages));
       setWorker(workerState);
       setLearningStatus(learningState);
       setLearningReviews(asArray<LearningReview>(reviewData.reviews));
@@ -386,7 +375,7 @@ export function MissionControl() {
       if (selected !== selectedMissionId) setSelectedMissionId(selected);
       await loadMissionDetails(selected);
       setConnected(true);
-      setNotice("Connected to the local SQLite Agent OS companion. Operations are explicitly user-triggered.");
+      setNotice("Browser Agent OS is ready. Missions, agent messages and execution records are stored in this browser profile.");
     } catch (caught) {
       setConnected(false);
       setError(errorMessage(caught));
