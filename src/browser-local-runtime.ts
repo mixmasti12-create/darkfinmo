@@ -26,33 +26,57 @@ export interface BrowserModelProbe {
   contentType: string | null;
   bytes: number | null;
   error: string | null;
+  contentRange?: string | null;
+  contentLength?: string | null;
 }
 const MODEL_CONFIG_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/mlc-chat-config.json";
-export async function probeBrowserModelConfigInPage(): Promise<BrowserModelProbe> {
+const MODEL_SHARD_URL = "https://huggingface.co/mlc-ai/SmolLM2-360M-Instruct-q4f16_1-MLC/resolve/main/params_shard_0.bin";
+async function probeUrl(url: string, jsonExpected: boolean): Promise<BrowserModelProbe> {
+  const controller = new AbortController();
   try {
-    const response = await fetch(MODEL_CONFIG_URL, {
+    const response = await fetch(url, {
       method: "GET", mode: "cors", credentials: "omit", cache: "no-store",
+      ...(jsonExpected ? {} : { headers: { Range: "bytes=0-0" }, signal: controller.signal }),
     });
-    const bytes = await response.arrayBuffer();
-    let validJson = false;
-    try {
-      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-      validJson = Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
-    } catch { validJson = false; }
-    return {
-      ok: response.ok && validJson,
+    const result: BrowserModelProbe = {
+      ok: response.ok,
       status: response.status,
       responseUrl: response.url || null,
       contentType: response.headers.get("content-type"),
-      bytes: bytes.byteLength,
-      error: !response.ok ? "HTTP " + response.status : !validJson ? "Response was not a JSON object." : null,
+      bytes: null,
+      error: response.ok ? null : "HTTP " + response.status,
+      contentRange: response.headers.get("content-range"),
+      contentLength: response.headers.get("content-length"),
     };
+    if (jsonExpected) {
+      const bytes = await response.arrayBuffer();
+      let validJson = false;
+      try {
+        const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
+        validJson = Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed));
+      } catch { validJson = false; }
+      result.ok = response.ok && validJson;
+      result.bytes = bytes.byteLength;
+      if (!response.ok) result.error = "HTTP " + response.status;
+      else if (!validJson) result.error = "Response was not a JSON object.";
+    } else {
+      // Abort immediately after headers so this probe never downloads the 33.5 MB shard.
+      controller.abort();
+    }
+    return result;
   } catch (error) {
     return {
       ok: false, status: null, responseUrl: null, contentType: null, bytes: null,
+      contentRange: null, contentLength: null,
       error: error instanceof Error ? error.name + ": " + error.message : "Fetch failed.",
     };
-  }
+  } finally { controller.abort(); }
+}
+export async function probeBrowserModelConfigInPage(): Promise<BrowserModelProbe> {
+  return probeUrl(MODEL_CONFIG_URL, true);
+}
+export async function probeBrowserModelShardInPage(): Promise<BrowserModelProbe> {
+  return probeUrl(MODEL_SHARD_URL, false);
 }
 type WorkerReply = { id: number; kind: "progress" | "result" | "error" | "diagnostic"; progress?: number; text?: string; result?: { content: string; promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null }; diagnostic?: BrowserModelProbe; error?: string };
 
