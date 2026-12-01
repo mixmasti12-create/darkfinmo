@@ -210,7 +210,8 @@ test("Workspace persistence remains strict while the page runtime uses explicit 
   assert.match(core, /manual_user_triggered/);
   assert.match(mission, /Run next task/);
   assert.match(mission, /Run one manual dispatch cycle/);
-  assert.match(mission, /Pause auto-run/);\n  assert.match(mission, /automatic dispatch is limited to tasks created from completed financial searches/);
+  assert.match(mission, /Pause auto-run/);
+  assert.match(mission, /automatic dispatch is limited to tasks created from completed financial searches/);
   assert.match(css, /\.mc-workspace-grid/);
   assert.match(css, /@media\(max-width:760px\)/);
 });
