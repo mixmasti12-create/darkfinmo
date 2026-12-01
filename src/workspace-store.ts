@@ -123,6 +123,14 @@ export async function exportPrivateAccountData(expectedUserId: string): Promise<
       );
     }
 
+    // Check returned ownership as well as the session before and after each
+    // request. This catches a token/session change that overlaps a single read.
+    if (rows.some((row) => row.user_id !== expectedUserId)) {
+      throw new Error(
+        "The " + definition.table + " table returned a row outside the initiating account. No export was created.",
+      );
+    }
+
     // The authenticated owner ID is used by RLS but is not needed in a
     // portable copy and should not be included in the downloaded file.
     data[definition.table] = rows.map((row) =>
