@@ -114,7 +114,7 @@ export function createDarkFinmoServer(options = {}) {
           '.ttf': 'font/ttf',
           '.otf': 'font/otf'
         })[extname(assetName).toLowerCase()] || 'application/octet-stream';
-        const isBrowserInferenceWorker = assetName.startsWith('browser-local-inference.worker-');
+        const isBrowserInferenceWorker = assetName.startsWith('browser-local-inference.worker-') || assetName.startsWith('browser-model-inference.worker-');
         const assetCsp = isBrowserInferenceWorker
           ? buildBrowserInferenceWorkerContentSecurityPolicy()
           : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'";
