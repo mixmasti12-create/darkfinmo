@@ -588,7 +588,9 @@ export async function runAutonomousEntityCycle(
   const context = buildContext(state, observations, now);
   let proposals: EntityGoalProposal[] = [];
   let modelProposalError: string | null = null;
-  if (ports.proposeGoals) {
+  // Reuse queued work before spending another expensive on-device inference call.
+  const hasQueuedGoals = state.goals.some((goal) => goal.status === "queued");
+  if (!hasQueuedGoals && ports.proposeGoals) {
     try {
       proposals = validateEntityGoalProposals(await ports.proposeGoals(context), state.goals, nowDate);
       if (proposals.length) state = { ...state, reasoningMode: "local-model" };
@@ -599,7 +601,7 @@ export async function runAutonomousEntityCycle(
   const hasPendingResearch = state.goals.some((goal) =>
     goal.action === "search-public-web" && (goal.status === "queued" || goal.status === "in-progress"));
   if (hasPendingResearch) proposals = proposals.filter((proposal) => proposal.action !== "search-public-web");
-  if (!proposals.length) {
+  if (!hasQueuedGoals && !proposals.length) {
     proposals = validateEntityGoalProposals(fallbackProposals(state, observations, nowDate), state.goals, nowDate);
     state = { ...state, reasoningMode: "deterministic-fallback" };
   }
