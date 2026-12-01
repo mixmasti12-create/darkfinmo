@@ -246,11 +246,11 @@ test("deterministic calculator supports bounded percentage, growth, loan and ris
   const ratio = await tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 95, target: 115 }, quantContext);
   assert.equal(ratio.result.rewardToRiskRatio, 3);
   await assert.rejects(
-    tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 105, target: 115 }, context),
+    tools["quant.decimal.calculate"]({ operation: "risk_reward", direction: "long", entry: 100, stopLoss: 105, target: 115 }, quantContext),
     error => error.code === "invalid_risk_reward_levels",
   );
   await assert.rejects(
-    tools["quant.decimal.calculate"]({ operation: "percent_change", fromValue: 0, toValue: 10 }, context),
+    tools["quant.decimal.calculate"]({ operation: "percent_change", fromValue: 0, toValue: 10 }, quantContext),
     error => error.code === "division_by_zero",
   );
 });
@@ -258,6 +258,7 @@ test("deterministic calculator supports bounded percentage, growth, loan and ris
 test("scenario builder labels user inputs as hypothetical and does not invent probabilities", async (t) => {
   const { core, context } = fixture(t);
   const tools = createTrustedToolExecutors({ core, webSearch: { search: async () => ({ results: [] }) } });
+  const quantContext = { ...context, agentId: "quant-strategist" };
   const result = await tools["quant.scenario.create"]({
     baseValue: 100, bullChangePercent: 20, baseChangePercent: 5, stressChangePercent: -30,
   }, quantContext);
