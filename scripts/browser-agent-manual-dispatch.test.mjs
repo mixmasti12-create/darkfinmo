@@ -21,7 +21,7 @@ test("Manual dispatch runs bounded specialist tasks in the foreground and record
   assert.match(core, /Automatic Agent OS execution is not available/);
   assert.match(mission, /Run one manual dispatch cycle/);
   assert.match(mission, /while this page remains open/);
-  assert.doesNotMatch(runtime + core + mission, /setInterval|setTimeout|cron.schedule|worker\\.start\\(/);
+  assert.doesNotMatch(runtime + core + mission, /setInterval|setTimeout|cron\.schedule|worker\.start/);
 });
 
 test("Background scheduling cannot be enabled by the manual dispatch phase", async () => {
