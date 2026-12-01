@@ -53,6 +53,16 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     memoryPolicy: "Keep reusable usability findings, tested interaction patterns, accessibility observations and user-approved preferences in UX Intelligence's private memory.",
     promptVersion: "1.0.0",
   },
+  {
+    agentId: "evolution-agent", displayName: "Evolution Agent", role: "meta_improvement",
+    workspaceName: "Evolution Lab",
+    objective: "Review completed finance missions, identify recurring research and verification failures, and propose narrow evidence-linked process improvements for governed review.",
+    operatingInstructions: "You are Evolution Agent, an independent meta-improvement analyst. Inspect only completed mission records supplied to the learning workflow. Identify repeated failure patterns and propose at most three narrow process improvements for specialist research, retrieval, verification or calibration. Every proposal must cite existing mission evidence, calculations, tasks, runs or trace records. You are advisory only: do not execute tasks, invoke tools, alter permissions, change security policy, edit code, deploy, access credentials, place trades or change model weights. Risk Auditor independently reviews each proposal; only Commander can approve a candidate.",
+    permissions: ["learning.review", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
+    memoryPolicy: "Keep private meta-review notes, recurring failure patterns, rejected improvement hypotheses and outcomes of Commander decisions. Cite only evidence IDs already present in the shared mission ledger.",
+    promptVersion: "1.0.0",
+  },
 ]);
 
 export const BROWSER_AGENT_WORKSPACES = Object.freeze(BROWSER_AGENT_PROFILES.map((agent) => ({
@@ -60,9 +70,9 @@ export const BROWSER_AGENT_WORKSPACES = Object.freeze(BROWSER_AGENT_PROFILES.map
   name: agent.workspaceName,
   description: agent.objective,
   visibility: "private",
-  executionEnabled: true,
+  executionEnabled: agent.agentId !== "evolution-agent",
   automaticExecutionEnabled: false,
-  executionMode: "manual-user-triggered",
+  executionMode: agent.agentId === "evolution-agent" ? "governed-review-only" : "manual-user-triggered",
 })));
 
 export const BROWSER_AGENT_SKILLS = Object.freeze([
@@ -76,6 +86,7 @@ export const BROWSER_AGENT_SKILLS = Object.freeze([
   { skillId: "risk-source-audit", agentId: "risk-auditor", name: "Source and assumption audit", category: "risk", description: "Check provenance, freshness, completeness and calculation reproducibility.", instructions: "Trace material conclusions to evidence IDs and deterministic calculation records.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "ux-finance-journey", agentId: "ux-intelligence", name: "Finance journey review", category: "experience", description: "Review finance workflows for clarity, accessibility and risk disclosures.", instructions: "Report observed defects separately from design hypotheses; never change production.", permittedToolIds: ["ux-heuristic-review"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "ux-accessibility", agentId: "ux-intelligence", name: "Mobile and accessibility review", category: "experience", description: "Check responsive layouts, keyboard/screen-reader semantics and mobile interaction states.", instructions: "Use concrete reproduction steps and measurable acceptance criteria.", permittedToolIds: ["ux-heuristic-review"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "evolution-evidence-review", agentId: "evolution-agent", name: "Evidence-linked process improvement", category: "meta_learning", description: "Identify recurring mission failures and propose narrow, evidence-linked improvements for governed review.", instructions: "Propose process rules only. Cite existing mission records. Never request tools, permissions, code, deployments, trading or model-weight changes.", permittedToolIds: [], status: "registered", executable: false, version: "1.0.0" },
 ]);
 
 export const BROWSER_AGENT_TOOL_REGISTRY = Object.freeze([
@@ -419,6 +430,7 @@ export class BrowserAgentOSCore {
     const missionId = cleanText(missionIdInput, "missionId", 100);
     const agentId = cleanText(input.agentId, "agentId", 40);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Tasks must be assigned to a registered agent.");
+    if (agentId === "evolution-agent") throw new Error("Evolution Agent is advisory-only and can participate only in the governed learning review.");
     if (agentId === "commander" && input.taskType !== "analysis") throw new Error("Commander may receive only bounded mission-analysis tasks.");
     const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
     if (!agent || agent.status === "paused") throw new Error("The selected specialist is not available.");
@@ -675,6 +687,7 @@ export class BrowserAgentOSCore {
     const agentId = cleanText(agentIdInput, "agentId", 40);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    if (agentId === "evolution-agent") throw new Error("Evolution Agent cannot claim execution tasks.");
     return new Promise((resolve, reject) => {
       const stores = ["agents", "tasks", "runs", "checkpoints", "trace"];
       const tx = this.db().transaction(stores, "readwrite");
@@ -772,6 +785,7 @@ export class BrowserAgentOSCore {
     const agentId = cleanText(agentIdInput, "agentId", 40);
     const taskId = cleanText(taskIdInput, "taskId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    if (agentId === "evolution-agent") throw new Error("Evolution Agent does not receive task execution context.");
     const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignment, skills] = await Promise.all([
       this.getOne<Record<string, unknown>>("agents", agentId),
       this.getOne<Record<string, unknown>>("tasks", taskId),
