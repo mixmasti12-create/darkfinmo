@@ -31,7 +31,7 @@ test("Doctrine can only enter private agent memories after fresh evidence and de
   const core = await read("src/browser-agent-os/core.ts");
   assert.match(core, /type === "evidence"/);
   assert.match(core, /type === "calculation"/);
-  assert.match(core, /independently recomputed/);
+  assert.match(core, /independent recomputation/);
   assert.match(core, /visibility: "private"/);
   assert.match(core, /memoryType: "validated_rule"/);
   assert.doesNotMatch(core, /setInterval|scheduleDoctrineActivation/);
