@@ -110,10 +110,10 @@ try {
   await page.getByRole("tab", { name: "Model Centre", exact: true }).click();
   await page.getByRole("heading", { name: "Shared Browser Model Centre", exact: true }).waitFor({ state: "visible" });
   assert.ok(
-    (await page.locator(".mc-panel").innerText()).includes("One WebLLM worker and one cached model are shared by Entity Core and the five-agent OS"),
+    (await page.locator(".mc-panel").innerText()).includes("One WebLLM worker and one selected model are shared by Entity Core and all five Agent OS identities"),
     "Model Centre must disclose a single shared kernel.",
   );
-  assert.equal(await page.getByRole("button", { name: "Load shared starter model", exact: true }).count(), 1,
+  assert.equal(await page.getByRole("button", { name: "Download and load selected model", exact: true }).count(), 1,
     "Model loading remains an explicit user action.");
 
   await page.getByRole("tab", { name: "Round Table", exact: true }).click();
