@@ -427,7 +427,7 @@ export class BrowserAgentOSCore {
       memoryId: makeId("mem"), agentId, memoryType, title, content, evidenceIds,
       missionId, taskId, confidence, importance,
       source: typeof input.source === "string" ? input.source.slice(0, 180) : "agent-workspace",
-      createdByAgentId: typeof input.createdByAgentId === "string" && SAFE_AGENT_IDS.has(input.createdByAgentId) ? input.createdByAgentId : agentId,
+      createdByAgentId: "commander",
       visibility: "private", createdAt: timestamp, updatedAt: timestamp,
     };
     const trace = makeTrace("agent_memory_saved", memoryType + " private memory saved for " + agentId + ".", agentId, missionId, { memoryId: memory.memoryId, taskId, evidenceCount: evidenceIds.length });
@@ -696,7 +696,7 @@ export class BrowserAgentOSCore {
     }
     if (method === "POST" && route === "/memory") return this.recordMemory(body);
     if (method === "GET" && route === "/workspaces") return { workspaces: await this.listWorkspaces() };
-    const workspaceMatch = route.match(/^\\/workspaces\\/([^/]+)$/);
+    const workspaceMatch = route.match(new RegExp("^/workspaces/([^/]+)$"));
     if (method === "GET" && workspaceMatch) return this.getWorkspace(decodeURIComponent(workspaceMatch[1]), limit(40));
     if (method === "POST" && route === "/workspaces/entries") return this.createWorkspaceEntry(body);
     if (method === "GET" && route === "/skills") return { skills: await this.listSkills(url.searchParams.get("agentId")) };
