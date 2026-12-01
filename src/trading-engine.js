@@ -1055,7 +1055,7 @@ export function buildTradingCouncil(input = {}) {
       id: "risk-officer",
       name: "Risk Officer",
       status: risk ? (risk.passed ? "complete" : "blocked") : "needs-review",
-      summary: risk ? (risk.passed ? "Current plan passes deterministic paper-risk checks." : risk.blockers.join(" ")) : "No complete entry, stop and target plan has been risk-checked.",
+      summary: risk ? (risk.passed ? "Current plan passes deterministic scenario-risk checks." : risk.blockers.join(" ")) : "No complete entry, stop and target plan has been risk-checked.",
     },
     {
       id: "skeptical-reviewer",
