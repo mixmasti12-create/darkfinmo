@@ -1,57 +1,23 @@
-# DarkFinMo Local Worker — Phase 6
+# DarkFinMo Agent OS — Phase 6 (Foreground Manual Dispatch)
 
-Status: opt-in local background runner implementation candidate on the feature branch. The default worker setting is disabled. Preview build validation is required before this controller is considered verified.
+Status: implemented as a browser-local, explicitly user-triggered dispatch cycle. No background scheduler is enabled.
 
 ## Purpose
 
-The companion already persisted scheduled mission triggers and exposed explicit per-agent Run next task actions. The local worker adds an optional bounded dispatcher that can pick up due schedules and execute queued agent tasks while the local companion process remains alive.
+A single Mission Control action can attempt one through four queued specialist tasks for the selected finance mission. The dispatcher rotates its starting specialist across Data Scout, Quant Strategist, Risk Auditor and UX Intelligence. Each specialist can be attempted at most once per cycle. Commander remains the coordinator and is not a task executor.
 
-## Defaults and controls
+## Execution boundary
 
-- Automatic execution is disabled by default in SQLite.
-- The minimum automatic interval is 60 seconds; maximum is 3,600 seconds.
-- The maximum task budget per tick is 1–5; default is 1.
-- Commander alone can enable or disable the worker and change its limits.
-- A manual one-tick action can be requested from Mission Control even when automatic execution is disabled.
-- Each run still uses the agent's installed local model assignment, its role permissions and its enabled trusted tools.
-- A blocked or paused agent is recorded as blocked and does not consume a task result slot.
-- There is one worker tick at a time; overlapping ticks are rejected as busy.
-- The agent cursor rotates across Commander and the four specialists between ticks.
+The cycle runs sequentially in the currently open browser page and calls the Phase 4 task runtime for each specialist. The shared model kernel serializes inference, preventing separate agents from competing for the device GPU/RAM. Each attempt continues to use the specialist's own task queue, permissions, private memory, checkpoints and execution ledger.
 
-## How to enable it
+The page records a bounded cycle summary and rotation cursor in the `workerTicks` IndexedDB store. If the page closes, the foreground cycle stops. A later user click may start a new cycle; there is no restart or continuation in the background.
 
-1. Start the local companion with `npm run agent-os:start`.
-2. Connect Mission Control using its loopback URL and bearer token.
-3. Inspect Ollama and assign installed local models.
-4. Create or schedule finance-only tasks.
-5. In Mission Control, choose an interval and maximum tasks per tick.
-6. Explicitly click **Enable automatic execution**.
+## Disabled by design
 
-To stop automatic task execution, click **Disable automatic execution**. One in-flight bounded task may finish before the stop takes effect; new worker ticks will not start. No worker is enabled merely because the companion process starts.
+- Automatic worker ticks remain disabled.
+- Worker configuration rejects attempts to enable automatic execution.
+- No cron, timer, service worker, background process, remote queue or companion daemon is started.
+- The legacy local companion and Termux scripts are not part of the browser product workflow.
+- No broker, live-trading or paper-trading action is available through this dispatcher.
 
-## Execution boundaries
-
-- The worker is a local computer process. It is not a Render worker or cloud function.
-- It operates only while the local computer is powered on and the companion process is running.
-- If the companion is stopped or the device is off, no task executes. Persisted schedules and task records remain in SQLite and can be picked up after restart.
-- Local model calls use Ollama on loopback only. No cloud fallback or paid API call is made.
-- The task executor uses only trusted adapters enabled for the assigned agent.
-- No shell access, arbitrary generated-code execution, account access, secrets access, trades or production deploys are permitted.
-- The worker can execute only already queued tasks in finance-only missions or first-party website operations.
-- It does not create a third Round Table debate round; the Round Table remains bounded to two.
-
-## API
-
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/worker/status` | Read persisted config and last tick state |
-| POST | `/worker/config` | Commander enables/disables and changes bounded limits |
-| POST | `/worker/tick` | Explicitly execute one manual worker tick |
-
-All routes are available only from loopback and require the local bearer token. Browser requests from the hosted DarkFinMo preview/production domains must pass the exact-origin allowlist preflight.
-
-## Verification
-
-The tests verify: default disabled state, Commander-only configuration, valid interval/task limits, manual tick while automatic mode is disabled, maximum tasks dispatched per tick, cursor rotation and persisted tick summaries.
-
-A successful build does not mean the worker has been turned on or that a real local Ollama model is installed. Automatic execution remains off until the user explicitly enables it from Mission Control.
+A completed cycle reports completed, blocked, idle, busy or failed attempts without pretending that unclaimed tasks ran.
