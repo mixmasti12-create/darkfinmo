@@ -1062,9 +1062,10 @@ export function createAgentOS(options = {}) {
     const last = db.prepare("SELECT * FROM learning_reviews ORDER BY created_at DESC LIMIT 1").get();
     const now = options.now ? options.now() : new Date();
     const lastReviewAt = last?.completed_at ?? null;
-    const nextReviewDueAt = lastReviewAt ? new Date(new Date(lastReviewAt).getTime() + 86_400_000).toISOString() : now.toISOString();
+    const retryIntervalSeconds = last && ["blocked", "failed"].includes(last.status) ? 3_600 : 86_400;
+    const nextReviewDueAt = lastReviewAt ? new Date(new Date(lastReviewAt).getTime() + retryIntervalSeconds * 1000).toISOString() : now.toISOString();
     return {
-      intervalSeconds: 86_400, lastReviewAt, nextReviewDueAt,
+      intervalSeconds: 86_400, retryIntervalSeconds, lastReviewAt, nextReviewDueAt,
       due: !lastReviewAt || now.getTime() >= new Date(nextReviewDueAt).getTime(),
       latestReview: last ? { reviewId: last.review_id, status: last.status, summary: last.summary, candidateCount: last.candidate_count, completedAt: last.completed_at } : null,
       pendingRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='candidate'").get().count,
