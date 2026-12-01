@@ -262,8 +262,98 @@ export function createTrustedToolExecutors(options = {}) {
     fetchImpl,
     now: () => now().getTime(),
   });
+  const readTelemetry = options.readTelemetry;
+  const aggregateFeedback = options.aggregateFeedback;
 
   const executors = {
+    "commander.mission.inspect": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "commander") throw fail("commander_only", "Only Commander can inspect organisation-level mission state.", 403);
+      const missionId = typeof input.missionId === "string" && input.missionId.trim() ? record(input.missionId, "mission_id", 100) : context.missionId;
+      const mission = core.getMission(missionId);
+      const evidence = core.listEvidence(missionId, 100);
+      const artifacts = core.listArtifacts(missionId);
+      const trace = core.listTrace({ missionId, limit: 20 });
+      return {
+        summary: "Inspected the selected finance-only mission and its recorded work. Task completion is not the same as independent verification.",
+        result: {
+          missionId: mission.missionId, objective: mission.objective, status: mission.status,
+          tasks: mission.tasks.map(task => ({
+            taskId: task.taskId, agentId: task.agentId, taskType: task.taskType,
+            objective: task.objective, status: task.status, verificationStatus: task.verificationStatus,
+            outputHash: task.outputHash,
+          })),
+          evidenceCount: evidence.length,
+          freshEvidenceCount: evidence.filter(item => item.freshness.status === "fresh").length,
+          staleEvidenceCount: evidence.filter(item => item.freshness.status === "stale").length,
+          artifactCount: artifacts.length,
+          criticalVetoOpen: core.hasCriticalVeto(missionId),
+          recentTrace: trace.slice(0, 12),
+        },
+        evidenceFactIds: [],
+      };
+    },
+    "commander.mission.create": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "commander") throw fail("commander_only", "Only Commander can create missions.", 403);
+      const objective = record(input.objective, "mission_objective", 500);
+      const priority = Number.isInteger(input.priority) ? input.priority : 3;
+      const mission = core.createMission({ createdByAgentId: "commander", objective, priority, scope: "finance_only" });
+      return {
+        summary: "Created a new finance-only mission in the persistent Agent OS ledger.",
+        result: { missionId: mission.missionId, objective: mission.objective, priority: mission.priority, status: mission.status, scope: mission.scope },
+        evidenceFactIds: [],
+      };
+    },
+    "commander.assign.specialist": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "commander") throw fail("commander_only", "Only Commander can assign specialist work.", 403);
+      const agentId = record(input.agentId, "agent_id", 80);
+      if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId)) {
+        throw fail("specialist_target_invalid", "Commander can assign work only to one of the four specialist agents.");
+      }
+      const missionId = typeof input.missionId === "string" && input.missionId.trim() ? record(input.missionId, "mission_id", 100) : context.missionId;
+      const task = core.enqueueTask({
+        missionId, agentId, requestedByAgentId: "commander",
+        taskType: record(input.taskType ?? "analysis", "task_type", 64),
+        objective: record(input.objective, "task_objective", 500),
+        priority: Number.isInteger(input.priority) ? input.priority : undefined,
+        input: input.taskInput && typeof input.taskInput === "object" && !Array.isArray(input.taskInput) ? input.taskInput : {},
+      });
+      return {
+        summary: "Assigned a bounded task to the selected specialist. The specialist must be run independently and its output remains unverified until reviewed.",
+        result: { taskId: task.taskId, missionId: task.missionId, agentId: task.agentId, objective: task.objective, status: task.status },
+        evidenceFactIds: [],
+      };
+    },
+    "ux.telemetry.read": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "ux-intelligence") throw fail("ux_agent_only", "Only UX Intelligence can read first-party site telemetry.", 403);
+      const route = typeof input.route === "string" && input.route.trim() ? record(input.route, "route", 180) : null;
+      if (typeof readTelemetry !== "function") {
+        return {
+          summary: "First-party telemetry is not configured in this local runtime. No LCP, INP, latency or error-rate value was invented.",
+          result: { available: false, status: "not_configured", route, requiredIntegration: "A privacy-safe first-party telemetry reader must be injected before this tool can return metrics." },
+          evidenceFactIds: [],
+        };
+      }
+      const payload = object(await readTelemetry({ route, missionId: context.missionId }), "telemetry_result", 8000);
+      return { summary: "Retrieved privacy-safe first-party route telemetry.", result: payload, evidenceFactIds: [] };
+    },
+    "ux.feedback.aggregate": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "ux-intelligence") throw fail("ux_agent_only", "Only UX Intelligence can aggregate first-party website feedback.", 403);
+      const route = typeof input.route === "string" && input.route.trim() ? record(input.route, "route", 180) : null;
+      if (typeof aggregateFeedback !== "function") {
+        return {
+          summary: "First-party feedback aggregation is not configured in this local runtime. No customer counts or issue clusters were invented.",
+          result: { available: false, status: "not_configured", route, requiredIntegration: "A privacy-safe aggregate feedback reader must be injected before this tool can return issue clusters." },
+          evidenceFactIds: [],
+        };
+      }
+      const payload = object(await aggregateFeedback({ route, missionId: context.missionId }), "feedback_result", 8000);
+      return { summary: "Retrieved privacy-safe aggregate customer feedback.", result: payload, evidenceFactIds: [] };
+    },
     "finance.public_search": async (input, context) => {
       validMissionContext(context);
       const query = record(input.query, "query", 220);
