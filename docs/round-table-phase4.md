@@ -33,7 +33,8 @@ There is no Round 3. The maximum is two debate rounds and one Quant revision bet
 - Unsupported objections remain in the transcript but do not independently become evidence-backed vetoes.
 - A proposal without at least one valid source fact or deterministic calculation cannot be approved for staging.
 - A high/critical Round 1 objection must be explicitly addressed by Quant; otherwise the result is human review.
-- A supported critical Risk Auditor veto is non-overridable in either round, even if Quant claims it is resolved and Commander requests approval.
+- Every specialist response contains a structured `vetoFlags` array; only Risk Auditor may populate it, and all other specialists must return an empty array.
+- A supported critical Risk Auditor `vetoFlag` is non-overridable in either round, even if Quant claims it is resolved and Commander requests approval.
 - Any high/critical Round 2 objection blocks staging approval.
 - An existing open critical veto in the mission blocks approval.
 - Commander references to objection IDs absent from the transcript block approval.
