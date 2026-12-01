@@ -1,5 +1,7 @@
 # Phase 10 — Multi-horizon Rolling-Origin Forecast Backtesting
 
+Status: implemented and preview-verified. Full CI and browser workflow passed; the browser acceptance exercises forecast horizons and exports.
+
 Date: 2026-11-11  
 Branch: feat/phase10-multi-horizon-backtesting  
 Base: feat/phase9-reproducibility-bundles @ 36a219ed
