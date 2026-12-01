@@ -323,6 +323,78 @@ export class BrowserAgentOSCore {
     return sortedNewest(all.filter((item) => !input.missionId || item.missionId === input.missionId), input.limit ?? 100);
   }
 
+  async listModels(): Promise<Array<Record<string, unknown>>> {
+    return sortedNewest(await this.getAll<Record<string, unknown>>("models"), 100);
+  }
+
+  async registerModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const modelName = cleanText(input.modelName, "modelName", 160);
+    if (modelName !== "SmolLM2-360M-Instruct-q4f16_1-MLC") {
+      throw new Error("Only the approved starter WebLLM model can be registered in this phase.");
+    }
+    const existing = await this.getOne<Record<string, unknown>>("models", modelName);
+    const timestamp = nowIso();
+    const model = {
+      modelName,
+      sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
+      digest: typeof input.digest === "string" ? input.digest.slice(0, 160) : null,
+      family: "SmolLM2",
+      parameterSize: "360M",
+      quantizationLevel: "q4f16_1",
+      provider: "webllm-browser",
+      installed: true,
+      lastVerifiedAt: timestamp,
+      firstSeenAt: existing?.firstSeenAt ?? timestamp,
+      lastSeenAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const trace = makeTrace("browser_model_registered", "Shared browser model registered in the Agent OS Model Centre.", "commander", null, { modelName });
+    await this.write(["models", "trace"], (tx) => {
+      tx.objectStore("models").put(model);
+      tx.objectStore("trace").add(trace);
+    });
+    return model;
+  }
+
+  async listAssignments(): Promise<Array<Record<string, unknown>>> {
+    const [agents, assignments, models] = await Promise.all([
+      this.listAgents(), this.getAll<Record<string, unknown>>("assignments"), this.getAll<Record<string, unknown>>("models"),
+    ]);
+    const modelMap = new Map(models.map((model) => [String(model.modelName), model]));
+    const assignmentMap = new Map(assignments.map((assignment) => [String(assignment.agentId), assignment]));
+    return agents.map((agent) => {
+      const assignment = assignmentMap.get(String(agent.agentId));
+      const model = assignment ? modelMap.get(String(assignment.modelName)) : null;
+      return {
+        agentId: agent.agentId,
+        modelName: assignment?.modelName ?? null,
+        assignmentRole: assignment?.assignmentRole ?? "shared-browser-local",
+        modelAvailable: Boolean(model?.installed),
+        updatedAt: assignment?.updatedAt ?? null,
+      };
+    });
+  }
+
+  async assignModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const modelName = cleanText(input.modelName, "modelName", 160);
+    const model = await this.getOne<Record<string, unknown>>("models", modelName);
+    if (!model?.installed) throw new Error("Register and load the shared browser model before assigning it to an agent.");
+    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
+    if (!agent || agent.status === "paused") throw new Error("The selected agent is not available for model assignment.");
+    const assignment = {
+      agentId, modelName, assignmentRole: "shared-browser-local",
+      assignedByAgentId: "commander", updatedAt: nowIso(), modelAvailable: true,
+    };
+    const trace = makeTrace("agent_model_assigned", "Commander assigned the shared browser model to " + agent.displayName + ".", "commander", null, { modelName });
+    await this.write(["assignments", "trace"], (tx) => {
+      tx.objectStore("assignments").put(assignment);
+      tx.objectStore("trace").add(trace);
+    });
+    return assignment;
+  }
+
   async snapshot(): Promise<Record<string, unknown>> {
     const [agents, missions, tasks, runs, messages, traces, evidence, doctrines] = await Promise.all([
       this.getAll<Record<string, unknown>>("agents"), this.getAll<Record<string, unknown>>("missions"),
@@ -370,10 +442,12 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/artifacts") return { artifacts: await this.listStored("artifacts", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
     if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
     if (method === "GET" && route === "/round-table/status") return { status: "not_commissioned", enabled: false, maximumRounds: 2, reason: "Round Table model integration is Phase 4." };
-    if (method === "GET" && route === "/models") return { models: [] };
+    if (method === "GET" && route === "/models") return { models: await this.listModels() };
     if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Model Centre integration is Phase 2." };
-    if (method === "GET" && route === "/models/assignments") return { assignments: [] };
+    if (method === "GET" && route === "/models/assignments") return { assignments: await this.listAssignments() };
     if (method === "GET" && route === "/models/benchmarks") return { benchmarks: [] };
+    if (method === "POST" && route === "/models/register") return this.registerModel(body);
+    if (method === "POST" && route === "/models/assign") return this.assignModel(body);
     if (method === "GET" && route === "/models/invocations") return { invocations: await this.getAll("invocations") };
     if (method === "GET" && route === "/worker/status") return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "not_commissioned", lastTickSummary: {}, updatedAt: null, executionMode: "browser-local", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only" };
     if (method === "GET" && route === "/learning/status") return { due: false, intervalSeconds: 86400, lastReviewAt: null, nextReviewDueAt: new Date(Date.now() + 86400_000).toISOString(), latestReview: null, pendingRules: 0, approvedRules: 0 };
