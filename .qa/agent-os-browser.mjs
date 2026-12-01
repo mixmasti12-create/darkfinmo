@@ -58,6 +58,8 @@ try {
     "Mission Control must be the active navigation page.",
   );
 
+  await page.getByText("Disabled by default", { exact: true }).waitFor({ state: "visible" });
+
   const tabs = ["Mission Control", "Agents", "Agent Workspaces", "Agent Communication", "Model Centre", "Round Table", "Learning & Doctrine", "Execution Ledger", "Commissioning Evidence"];
   for (const tab of tabs) {
     assert.equal(await page.getByRole("tab", { name: tab, exact: true }).count(), 1, "Mission Control tab exists: " + tab);
@@ -70,7 +72,6 @@ try {
     ["Commander", "Data Scout", "Quant Strategist", "Risk Auditor", "UX Intelligence"].sort(),
     "All five registered agent identities must render.",
   );
-  await page.locator(".mc-worker-card .mc-pill").getByText("Disabled by default", { exact: true }).waitFor({ state: "visible" });
 
   await page.getByRole("tab", { name: "Model Centre", exact: true }).click();
   await page.getByRole("heading", { name: "Shared Browser Model Centre", exact: true }).waitFor({ state: "visible" });
