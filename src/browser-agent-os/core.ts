@@ -392,11 +392,38 @@ export class BrowserAgentOSCore {
     const agentId = cleanText(input.agentId, "agentId", 40);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const memoryType = cleanText(input.memoryType ?? "working", "memoryType", 50);
+    const allowedTypes = new Set(["working", "episodic", "semantic", "procedural", "preference", "lesson", "decision", "research_note"]);
+    if (!allowedTypes.has(memoryType)) throw new Error("Unsupported private memory type.");
     const title = cleanText(input.title, "memory title", 180);
     const content = cleanText(input.content, "memory content", 6000);
-    const evidenceIds = Array.isArray(input.evidenceIds) ? input.evidenceIds.filter((value): value is string => typeof value === "string").slice(0, 20) : [];
-    const memory = { memoryId: makeId("mem"), agentId, memoryType, title, content, evidenceIds, createdAt: nowIso() };
-    const trace = makeTrace("agent_memory_saved", memoryType + " memory saved for " + agentId + ".", agentId, typeof input.missionId === "string" ? input.missionId : null, { memoryId: memory.memoryId });
+    if (FORBIDDEN_TEXT.test(content)) throw new Error("This memory contains a prohibited execution or privileged-access request.");
+    const evidenceIds = Array.isArray(input.evidenceIds) ? [...new Set(input.evidenceIds.filter((value): value is string => typeof value === "string").slice(0, 20))] : [];
+    if (evidenceIds.length) {
+      const evidence = await this.getAll<Record<string, unknown>>("evidence");
+      const evidenceIdsInLedger = new Set(evidence.map((item) => String(item.factId)));
+      const missing = evidenceIds.filter((id) => !evidenceIdsInLedger.has(id));
+      if (missing.length) throw new Error("Private memory may cite only evidence IDs from the browser Agent OS ledger: " + missing.slice(0, 3).join(", "));
+    }
+    const missionId = typeof input.missionId === "string" && input.missionId.trim() ? input.missionId.trim() : null;
+    const taskId = typeof input.taskId === "string" && input.taskId.trim() ? input.taskId.trim() : null;
+    if (missionId && !(await this.getOne<Record<string, unknown>>("missions", missionId))) throw new Error("Memory mission reference was not found.");
+    if (taskId) {
+      const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+      if (!task || task.agentId !== agentId) throw new Error("Private memory task reference must belong to the selected agent.");
+    }
+    const confidence = input.confidence === undefined ? 0.5 : Number(input.confidence);
+    const importance = input.importance === undefined ? 0.5 : Number(input.importance);
+    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new Error("Memory confidence must be between 0 and 1.");
+    if (!Number.isFinite(importance) || importance < 0 || importance > 1) throw new Error("Memory importance must be between 0 and 1.");
+    const timestamp = nowIso();
+    const memory = {
+      memoryId: makeId("mem"), agentId, memoryType, title, content, evidenceIds,
+      missionId, taskId, confidence, importance,
+      source: typeof input.source === "string" ? input.source.slice(0, 180) : "agent-workspace",
+      createdByAgentId: typeof input.createdByAgentId === "string" && SAFE_AGENT_IDS.has(input.createdByAgentId) ? input.createdByAgentId : agentId,
+      visibility: "private", createdAt: timestamp, updatedAt: timestamp,
+    };
+    const trace = makeTrace("agent_memory_saved", memoryType + " private memory saved for " + agentId + ".", agentId, missionId, { memoryId: memory.memoryId, taskId, evidenceCount: evidenceIds.length });
     await this.write(["memories", "trace"], (tx) => {
       tx.objectStore("memories").add(memory);
       tx.objectStore("trace").add(trace);
@@ -404,9 +431,111 @@ export class BrowserAgentOSCore {
     return memory;
   }
 
-  async listMemory(agentId?: string | null, limit = 50): Promise<Array<Record<string, unknown>>> {
+  async listMemory(agentIdInput?: string | null, limit = 50, memoryTypeInput?: string | null): Promise<Array<Record<string, unknown>>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Private memory access requires one registered agent identity.");
     const all = await this.getAll<Record<string, unknown>>("memories");
-    return sortedNewest(all.filter((item) => !agentId || item.agentId === agentId), limit);
+    return sortedNewest(all.filter((item) =>
+      item.agentId === agentId && (!memoryTypeInput || item.memoryType === memoryTypeInput)
+    ), limit);
+  }
+
+  async searchMemory(agentIdInput: string, queryInput: string, limit = 30, memoryTypeInput?: string | null): Promise<Array<Record<string, unknown>>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Private memory search requires one registered agent identity.");
+    const query = typeof queryInput === "string" ? queryInput.toLowerCase().slice(0, 300).trim() : "";
+    const terms = [...new Set(query.split(/[^a-z0-9₹$%.-]+/i).filter((term) => term.length > 1))].slice(0, 10);
+    const memories = await this.listMemory(agentId, 250, memoryTypeInput);
+    const ranked = memories.map((memory) => {
+      const title = String(memory.title ?? "").toLowerCase();
+      const content = String(memory.content ?? "").toLowerCase();
+      const haystack = title + " " + content;
+      const matches = terms.filter((term) => haystack.includes(term));
+      const score = terms.length ? matches.reduce((total, term) => total + (title.includes(term) ? 3 : 1), 0) : 0;
+      return { ...memory, relevanceScore: score };
+    }).filter((memory) => terms.length === 0 || memory.relevanceScore > 0);
+    ranked.sort((a, b) => Number(b.relevanceScore) - Number(a.relevanceScore) || String(b.createdAt).localeCompare(String(a.createdAt)));
+    return ranked.slice(0, Math.max(1, Math.min(100, limit)));
+  }
+
+  async listSkills(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
+    if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
+    const skills = await this.getAll<Record<string, unknown>>("skills");
+    return skills.filter((skill) => !agentIdInput || skill.agentId === agentIdInput)
+      .sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)) || String(a.name).localeCompare(String(b.name)));
+  }
+
+  async listTools(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
+    if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
+    return BROWSER_AGENT_TOOL_REGISTRY.filter((tool) => !agentIdInput || tool.agentIds.includes(agentIdInput)).map((tool) => ({
+      ...tool, executable: false, runtimeStatus: "not_commissioned",
+    }));
+  }
+
+  async listWorkspaces(): Promise<Array<Record<string, unknown>>> {
+    const [workspaces, entries, memories, skills, tasks] = await Promise.all([
+      this.getAll<Record<string, unknown>>("workspaces"),
+      this.getAll<Record<string, unknown>>("workspaceEntries"),
+      this.getAll<Record<string, unknown>>("memories"),
+      this.getAll<Record<string, unknown>>("skills"),
+      this.getAll<Record<string, unknown>>("tasks"),
+    ]);
+    return workspaces.map((workspace) => ({
+      ...workspace,
+      metrics: {
+        entries: entries.filter((item) => item.agentId === workspace.agentId).length,
+        privateMemories: memories.filter((item) => item.agentId === workspace.agentId).length,
+        skills: skills.filter((item) => item.agentId === workspace.agentId).length,
+        queuedTasks: tasks.filter((item) => item.agentId === workspace.agentId && item.status === "queued").length,
+      },
+    })).sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)));
+  }
+
+  async getWorkspace(agentIdInput: string, limit = 40): Promise<Record<string, unknown>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent workspace.");
+    const [workspace, agent, entries, memories, skills, tools, assignment] = await Promise.all([
+      this.getOne<Record<string, unknown>>("workspaces", agentId),
+      this.getOne<Record<string, unknown>>("agents", agentId),
+      this.getAll<Record<string, unknown>>("workspaceEntries"),
+      this.listMemory(agentId, limit),
+      this.listSkills(agentId),
+      Promise.resolve(await this.listTools(agentId)),
+      this.getOne<Record<string, unknown>>("assignments", agentId),
+    ]);
+    if (!workspace || !agent) throw new Error("Agent workspace has not been initialized.");
+    return {
+      workspace, agent,
+      entries: sortedNewest(entries.filter((item) => item.agentId === agentId), limit),
+      memories, skills, tools,
+      modelAssignment: assignment ?? null,
+    };
+  }
+
+  async createWorkspaceEntry(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent workspace.");
+    const workspace = await this.getOne<Record<string, unknown>>("workspaces", agentId);
+    if (!workspace) throw new Error("Agent workspace has not been initialized.");
+    const entryType = cleanText(input.entryType ?? "note", "entryType", 40);
+    const allowedTypes = new Set(["note", "plan", "decision", "research_brief", "calculation_plan", "audit_checklist", "ux_review"]);
+    if (!allowedTypes.has(entryType)) throw new Error("Unsupported workspace entry type.");
+    const title = cleanText(input.title, "workspace entry title", 180);
+    const content = cleanText(input.content, "workspace entry content", 6000);
+    if (FORBIDDEN_TEXT.test(content)) throw new Error("This workspace entry requests a prohibited action.");
+    const missionId = typeof input.missionId === "string" && input.missionId.trim() ? input.missionId.trim() : null;
+    if (missionId && !(await this.getOne<Record<string, unknown>>("missions", missionId))) throw new Error("Workspace mission reference was not found.");
+    const timestamp = nowIso();
+    const entry = {
+      entryId: makeId("wse"), agentId, entryType, title, content, missionId,
+      visibility: "private", createdByAgentId: "commander", createdAt: timestamp, updatedAt: timestamp,
+    };
+    const trace = makeTrace("workspace_entry_saved", agentId + " workspace saved a " + entryType + ".", agentId, missionId, { entryId: entry.entryId });
+    await this.write(["workspaceEntries", "trace"], (tx) => {
+      tx.objectStore("workspaceEntries").add(entry);
+      tx.objectStore("trace").add(trace);
+    });
+    return entry;
   }
 
   async listRuns(input: { agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
