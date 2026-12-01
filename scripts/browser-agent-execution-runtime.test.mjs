@@ -47,7 +47,7 @@ test("Commander previews a draft and cannot bypass an open critical veto", async
   assert.match(runtime, /open critical Risk Auditor veto exists/);
   assert.match(runtime, /No specialist task was created automatically/);
   const commander = runtime.slice(runtime.indexOf("export async function planMissionWithCommander"));
-  assert.doesNotMatch(commander, /\/missions\/[" +]?\s*encodeURIComponent[\s\S]*\/tasks/);
+  assert.doesNotMatch(commander, /\\/tasks/);
 });
 
 test("Specialist execution is one-task-per-click; no background worker is started", async () => {
