@@ -413,7 +413,7 @@ export class BrowserAgentOSCore {
         openCriticalVetoes: 0, pendingDoctrineRules: doctrines.filter((rule) => rule.status === "candidate").length,
       },
       storage: { backend: "indexeddb", journalMode: "transactional", databasePath: "IndexedDB · this browser profile" },
-      modelCentre: { connected: false, origin: "browser-local", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Browser Model Centre is scheduled for Phase 2." },
+      modelCentre: { connected: false, origin: "browser-local", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Shared model status is managed by the browser page kernel; this IndexedDB snapshot contains no live GPU state." },
     };
   }
 
@@ -443,7 +443,7 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
     if (method === "GET" && route === "/round-table/status") return { status: "not_commissioned", enabled: false, maximumRounds: 2, reason: "Round Table model integration is Phase 4." };
     if (method === "GET" && route === "/models") return { models: await this.listModels() };
-    if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Model Centre integration is Phase 2." };
+    if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Shared Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Live WebGPU status is read directly from the shared page kernel." };
     if (method === "GET" && route === "/models/assignments") return { assignments: await this.listAssignments() };
     if (method === "GET" && route === "/models/benchmarks") return { benchmarks: [] };
     if (method === "POST" && route === "/models/register") return this.registerModel(body);
@@ -454,11 +454,11 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
     if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
     if (method === "GET" && route === "/commissioning/reports") return { reports: [] };
-    if (method === "GET" && route === "/runtime/status") return { ready: false, mode: "browser-local", reason: "Agent inference is Phase 2; execution is not enabled in Phase 1." };
+    if (method === "GET" && route === "/runtime/status") return { ready: false, mode: "browser-local", reason: "The shared model kernel is available; specialist task execution and governed tool adapters are scheduled for Phase 4." };
     if (method === "GET" && route === "/runtime/tools") return { tools: [] };
     if (method === "GET" && route === "/schedules") return { schedules: [] };
     if (method === "GET" && route === "/checkpoints") return { checkpoints: await this.listStored("checkpoints", { limit: limit(100) }) };
-    if (method === "POST" && route === "/runtime/run-next") return { status: "blocked", reasonCode: "browser_model_not_commissioned", reason: "Browser Model Centre and the five-agent execution runtime are Phase 2 and Phase 4." };
+    if (method === "POST" && route === "/runtime/run-next") return { status: "blocked", reasonCode: "agent_runtime_not_commissioned", reason: "The shared browser model may be loaded, but five-agent task execution, run ledger claims and governed tool adapters are scheduled for Phase 4." };
     if (method === "POST" && route === "/worker/tick") return { status: "paused", reason: "Browser Agent OS automatic execution is disabled until the model gateway and safety commissioning phases are complete." };
     if (method === "POST" && route === "/worker/config") {
       if (body.enabled === true) throw new Error("Automatic Agent OS execution is not available until browser model and safety commissioning are complete.");
@@ -467,7 +467,7 @@ export class BrowserAgentOSCore {
     if (method === "POST" && route === "/learning/run") throw new Error("Learning & Doctrine is scheduled for Phase 7.");
     if (method === "POST" && route.startsWith("/learning/rules/")) throw new Error("Doctrine activation is scheduled for Phase 7.");
     if (method === "POST" && route === "/round-table/debate") throw new Error("Round Table reasoning is scheduled for Phase 4.");
-    if (method === "POST" && route.startsWith("/models/")) throw new Error("Browser Model Centre is scheduled for Phase 2.");
+    if (method === "POST" && route.startsWith("/models/")) throw new Error("This Browser Model Centre operation has not been commissioned.");
     throw new Error("Browser Agent OS route is not available: " + method + " " + route);
   }
 }
