@@ -346,3 +346,46 @@ test("loopback companion permits only allowlisted DarkFinMo origins and authenti
   assert.equal(rejected.status, 403);
   assert.equal(rejected.headers.get("access-control-allow-origin"), null);
 });
+
+test("local worker controls are authenticated, default disabled and only manual ticks run when disabled", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-worker-api-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-worker-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const unauthorized = await fetch(base + "/worker/status");
+  assert.equal(unauthorized.status, 401);
+  const before = await fetch(base + "/worker/status", { headers });
+  assert.equal(before.status, 200);
+  const initial = await before.json();
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.processRunning, true);
+  assert.equal(initial.automaticExecution, false);
+  const disabledTick = await fetch(base + "/worker/tick", { method: "POST", headers, body: "{}" });
+  assert.equal(disabledTick.status, 200);
+  assert.equal((await disabledTick.json()).status, "manual");
+  const enabled = await fetch(base + "/worker/config", {
+    method: "POST", headers,
+    body: JSON.stringify({ updatedByAgentId: "commander", enabled: true, intervalSeconds: 300, maxTasksPerTick: 2 }),
+  });
+  assert.equal(enabled.status, 200);
+  const config = await enabled.json();
+  assert.equal(config.enabled, true);
+  assert.equal(config.maxTasksPerTick, 2);
+  assert.equal(config.intervalSeconds, 300);
+  const rejected = await fetch(base + "/worker/config", {
+    method: "POST", headers,
+    body: JSON.stringify({ updatedByAgentId: "data-scout", enabled: false, intervalSeconds: 300, maxTasksPerTick: 2 }),
+  });
+  assert.equal(rejected.status, 403);
+  const disabled = await fetch(base + "/worker/config", {
+    method: "POST", headers,
+    body: JSON.stringify({ updatedByAgentId: "commander", enabled: false, intervalSeconds: 300, maxTasksPerTick: 2 }),
+  });
+  assert.equal((await disabled.json()).enabled, false);
+});
