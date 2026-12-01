@@ -203,7 +203,8 @@ test("Workspace persistence remains strict while the page runtime uses explicit 
   ]);
   assert.match(core, /durability: "strict"/);
   assert.match(core, /catch \{\s*tx = this\.db\(\)\.transaction\(stores, "readwrite"\);/);
-  assert.match(core, /executionEnabled: true/);
+  assert.match(core, /executionEnabled: agent\.agentId !== "evolution-agent"/);
+  assert.match(core, /executionMode: agent\.agentId === "evolution-agent" \? "governed-review-only" : "manual-user-triggered"/);
   assert.match(core, /automaticExecutionEnabled: false/);
   assert.match(core, /executionMode: "manual-user-triggered"/);
   assert.match(core, /page_runtime_required/);
