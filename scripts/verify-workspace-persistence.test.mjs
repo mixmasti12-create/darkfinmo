@@ -224,6 +224,7 @@ test("Agent OS restore never overwrites local work and disarms restored executio
 test("Agent OS cloud upload and restore require explicit actions bound to the active account", () => {
   for (const fragment of [
     "assertAuthenticatedUserId(client, userId)",
+    "user_id: userId",
     "readAuthenticatedUserId(client)",
     '.from("agent_os_cloud_snapshots")',
     ".insert(values)",
@@ -232,7 +233,7 @@ test("Agent OS cloud upload and restore require explicit actions bound to the ac
     "Restore to this browser",
     "Restore is additive-only",
   ]) assert.ok(cloudBackupPanel.includes(fragment), "cloud panel must include " + fragment);
-  assert.ok(!cloudBackupPanel.includes("user_id:"), "the client must not provide an owner ID");
+  assert.ok(cloudBackupPanel.includes("user_id: userId"), "the client binds the insert to the verified session owner");
   assert.ok(!cloudBackupPanel.includes("useEffect("), "cloud backup must not run automatically");
   assert.ok(missionControlSource.includes("<AgentOSCloudBackupPanel />"));
   assert.ok(cloudBackupPanel.includes('darkfinmo:agent-os-cloud-restored'));
