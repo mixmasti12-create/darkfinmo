@@ -73,7 +73,7 @@ test("Commander proposes a doctrine rule and Risk Auditor reviews it without aut
   const approved = core.approveDoctrineRule({ ruleId: result.candidates[0].ruleId });
   assert.equal(approved.status, "approved");
   assert.equal(core.listMemory("data-scout")[0].memoryType, "validated_rule");
-  assert.match(core.listMemory("data-scout")[0].content, /Recheck source freshness/);
+  assert.match(core.listMemory("data-scout")[0].content, /Before using a source for a current financial claim/);
   assert.equal(core.getLearningStatus().approvedRules, 1);
 });
 
