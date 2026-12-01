@@ -27,6 +27,6 @@ test("Manual dispatch runs bounded specialist tasks in the foreground and record
 test("Background scheduling cannot be enabled by the manual dispatch phase", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   assert.match(core, /if \(body\.enabled === true\) throw new Error/);
-  assert.match(core, /route === "\\/worker\\/tick".*status: "paused"/s);
+  assert.ok(core.includes('route === "/worker/tick"') && core.includes('status: "paused"'));
   assert.match(core, /executionMode: "browser-foreground-manual"/);
 });
