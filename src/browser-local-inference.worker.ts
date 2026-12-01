@@ -50,7 +50,7 @@ scope.onmessage = async (event: MessageEvent<Request>) => {
     if (!engine || !modelId) throw new Error("Load the browser model before inference.");
     const started = performance.now();
     const response = await engine.chat.completions.create({
-      model: modelId, messages: request.messages, stream: false,
+      messages: request.messages, stream: false,
       temperature: request.temperature, max_tokens: request.maxTokens,
     });
     const content = response.choices?.[0]?.message?.content;
