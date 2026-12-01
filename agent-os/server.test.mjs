@@ -647,5 +647,5 @@ test("commissioning report API is authenticated, redacted by the client and pers
     method: "POST", headers,
     body: JSON.stringify({ status: "ready_for_manual_run", report: { content: "x".repeat(29_000) } }),
   });
-  assert.equal(oversized.status, 400);
+  assert.equal(oversized.status, 413);
 });
