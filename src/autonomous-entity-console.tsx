@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CoordinationPanel } from "./coordination-bus/panel";
 import {
   createInitialEntityState, createInitialEntityModelUsage, runAutonomousEntityCycle, setEntityStatus, summarizeEntityLearning,
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal,
@@ -600,5 +601,6 @@ export function AutonomousEntityConsole() {
         </li>;
       })}</ul> : <p className="entity-muted">No hypotheses yet. A connected local model can propose source-cited hypotheses during evidence reflection.</p>}
     </div>
+    <CoordinationPanel system="entity-core" />
   </section>;
 }
