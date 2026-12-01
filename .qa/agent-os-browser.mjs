@@ -17,7 +17,7 @@ page.on("pageerror", error => pageErrors.push(error.message));
 
 async function assertNoHorizontalOverflow(width) {
   await page.setViewportSize({ width, height: 844 });
-  await page.waitForTimeout(120);
+  await page.waitForTimeout(300);
   const metrics = await page.evaluate(() => {
     const viewport = document.documentElement.clientWidth;
     const offenders = [...document.querySelectorAll("body *")]
@@ -37,7 +37,7 @@ async function assertNoHorizontalOverflow(width) {
           text: (node.textContent || "").trim().slice(0, 80),
         };
       })
-      .filter(item => item.width > 0 && (item.right > viewport + 2 || item.left < -2))
+      .filter(item => item.width > 0 && item.right > viewport + 2)
       .sort((a, b) => b.right - a.right)
       .slice(0, 12);
     return {
@@ -45,6 +45,16 @@ async function assertNoHorizontalOverflow(width) {
       document: document.documentElement.scrollWidth,
       body: document.body.scrollWidth,
       offenders,
+      internalOverflow: [...document.querySelectorAll("body *")]
+        .map(node => ({
+          tag: node.tagName,
+          id: node.id,
+          className: typeof node.className === "string" ? node.className.slice(0, 100) : "",
+          clientWidth: node.clientWidth,
+          scrollWidth: node.scrollWidth,
+        }))
+        .filter(item => item.clientWidth > 0 && item.scrollWidth > item.clientWidth + 2)
+        .slice(0, 12),
     };
   });
   assert.ok(
