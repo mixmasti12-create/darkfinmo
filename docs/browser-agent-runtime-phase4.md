@@ -1,8 +1,6 @@
 # Browser Agent Runtime — Phase 4
 
-Status: implemented and verified on the isolated preview. GitHub CI, browser acceptance and Render build/built-server smoke checks passed on the deployed source snapshot. Physical Android WebGPU inference remains device-specific and has not been claimed as verified.
-
-Status: implemented, GitHub CI/browser-verified and deployed to the isolated Render preview. Physical Android WebGPU model execution is still device-specific and unverified.
+Status: implemented and verified on the isolated preview. GitHub CI, browser acceptance, Render build and built-server smoke checks passed. Physical Android WebGPU inference remains device-specific and unverified.
 
 ## Two separate systems, one shared model kernel
 
