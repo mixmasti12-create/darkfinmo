@@ -26,13 +26,19 @@ const MarketHistoryPanel = lazy(() =>
 const TradingIntelligence = lazy(() =>
   import("./trading-intelligence").then((module) => ({ default: module.TradingIntelligence })),
 );
+const DataRecoveryConsole = lazy(() =>
+  import("./data-recovery-console").then((module) => ({ default: module.DataRecoveryConsole })),
+);
+const MissionControl = lazy(() =>
+  import("./mission-control").then((module) => ({ default: module.MissionControl })),
+);
 
 function LazyWorkspaceGate({ page, label, children }: {
   page: string;
   label: string;
   children: ReactNode;
 }) {
-  const [opened, setOpened] = useState(page === "data-studio");
+  const [opened, setOpened] = useState(page === "data-studio" || page === "scientist-lab");
 
   useEffect(() => {
     const onPageChanged = (event: Event) => {
@@ -95,7 +101,7 @@ flushSync(() => mlWorkbenchRoot.render(<LazyWorkspaceGate page="ml-workbench" la
 const scientistLabHost = document.querySelector<HTMLElement>("#scientistLabMount");
 if (!scientistLabHost) throw new Error("DarkFinMo Scientist Lab mount point #scientistLabMount is missing.");
 const scientistLabRoot = createRoot(scientistLabHost);
-flushSync(() => scientistLabRoot.render(<LazyWorkspaceGate page="scientist-lab" label="Scientist Lab"><ScientistLab /></LazyWorkspaceGate>));
+flushSync(() => scientistLabRoot.render(<LazyWorkspaceGate page="scientist-lab" label="Entity Core"><ScientistLab /></LazyWorkspaceGate>));
 
 const researchDeskHost = document.querySelector<HTMLElement>("#researchDeskMount");
 if (!researchDeskHost) throw new Error("DarkFinmo Research Desk mount point #researchDeskMount is missing.");
@@ -112,9 +118,19 @@ if (!tradingHost) throw new Error("DarkFinmo Trading Intelligence mount point is
 const tradingRoot = createRoot(tradingHost);
 flushSync(() => tradingRoot.render(<LazyWorkspaceGate page="trading" label="Forecast Intelligence"><TradingIntelligence /></LazyWorkspaceGate>));
 
+const dataRecoveryHost = document.querySelector<HTMLElement>("#dataRecoveryMount");
+if (!dataRecoveryHost) throw new Error("DarkFinMo data recovery mount point #dataRecoveryMount is missing.");
+const dataRecoveryRoot = createRoot(dataRecoveryHost);
+flushSync(() => dataRecoveryRoot.render(<LazyWorkspaceGate page="data-recovery" label="Data Recovery Core"><DataRecoveryConsole /></LazyWorkspaceGate>));
+
 const marketResearchHost = document.querySelector<HTMLElement>("#page-markets");
 if (!marketResearchHost) throw new Error("DarkFinMo Market Research mount point #page-markets is missing.");
 const marketResearchRoot = createRoot(marketResearchHost);
 flushSync(() => marketResearchRoot.render(<LazyWorkspaceGate page="markets" label="Stock Intelligence"><MarketHistoryPanel /></LazyWorkspaceGate>));
+
+const missionControlHost = document.querySelector<HTMLElement>("#missionControlMount");
+if (!missionControlHost) throw new Error("DarkFinMo Mission Control mount point #missionControlMount is missing.");
+const missionControlRoot = createRoot(missionControlHost);
+flushSync(() => missionControlRoot.render(<LazyWorkspaceGate page="mission-control" label="Mission Control"><MissionControl /></LazyWorkspaceGate>));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));

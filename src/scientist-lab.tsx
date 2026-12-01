@@ -1,4 +1,5 @@
 import { useEffect, useState, type ChangeEvent } from "react";
+import { AutonomousEntityConsole } from "./autonomous-entity-console";
 import { StatisticalInferenceLab } from "./statistical-inference-lab";
 import { PairedStatisticalInferenceLab } from "./paired-statistical-inference-lab";
 import { runScientistCouncil } from "./scientist-orchestrator";
@@ -210,14 +211,16 @@ export function ScientistLab() {
       <div className="pagehead">
         <div>
           <div className="eyebrow">Evidence-linked research assistant</div>
-          <h1>Scientist Lab</h1>
+          <h1>Entity Core &amp; Scientist Lab</h1>
           <p className="sub">Turn data-quality signals and model experiments into observations, testable hypotheses and a reproducible report.</p>
         </div>
-        <span className="badge">Deterministic v1 · no LLM API</span>
+        <span className="badge">Autonomous entity · experimental</span>
       </div>
 
+      <AutonomousEntityConsole />
+
       <div className="scientist-privacy" role="note">
-        <strong>Important:</strong> Scientist Lab v1 uses transparent rules, not a generative AI model. It suggests hypotheses and follow-up tests; it does not confirm discoveries, infer causality, or run external experiments. Your data and experiment history stay in browser memory.
+        <strong>Important:</strong> The Scientist Council below remains deterministic and evidence-linked; it is not a group of independent generative models. The Independent Entity Core above is experimental: it can generate and pursue bounded research objectives, using a private local Ollama model only when one is installed and configured. Its memory is browser-local, and its current actions are read-only. Neither component proves consciousness or scientific discovery.
       </div>
 
       <section className="card scientist-runtime" aria-labelledby="scientist-runtime-title">

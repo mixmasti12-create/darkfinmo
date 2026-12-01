@@ -1,4 +1,6 @@
-# Phase 8 — Scientist Council and Evidence Audit
+# Phase 8 — Scientist Council and Evidence Audit (Data Science Council)
+
+> This document describes the deterministic Scientist Lab council for general data-science reports. It is distinct from the five-role finance-only Agent OS Round Table and from Agent OS Phase 8 model commissioning. See [Agent OS Phase 5](./mission-control-phase5.md) and [Agent OS Phase 8](./local-model-commissioning-phase8.md).
 
 Date: 2026-11-11  
 Branch: feat/phase8-scientist-council  

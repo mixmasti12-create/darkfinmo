@@ -1,5 +1,17 @@
 # DarkFinmo product roadmap
 
+## 1 December 2026 — Browser Agent OS phase completion and isolated preview
+
+The browser-first Agent OS/research track (Phases 1–11) is implemented on `ui/product-redesign-2026-11` and deployed to the isolated DarkFinMo preview. Its current phase-by-phase status, test evidence and explicit boundaries are recorded in [the 1 December phase status report](docs/agent-os-and-trading-phase-status-2026-12-01.md).
+
+The current verified implementation uses separate Entity Core and Agent OS storage/memory with one shared page-level WebLLM kernel. Specialist execution, Round Table, manual dispatch, learning doctrine and model commissioning are user-triggered/manual. Automatic workers, paper order-entry, broker connectivity, production deployment and provider-gated market data remain disabled.
+
+This does **not** mean the wider Trading Intelligence v2 roadmap is complete. Its Phase 1 data-source verification, full multi-instrument portfolio backtester, full Time Machine, account-level risk acceptance, paper-ledger migration acceptance, approved feeds, comprehensive financial disclosures, backup/restore and broker/compliance gates remain as classified in the linked report.
+
+- Feature branch: `ui/product-redesign-2026-11`; PR #97 remains draft/open/unmerged.
+- Isolated preview: https://darkfinmo-preview.onrender.com — deployed commit `866364317a46900bbc3063581b0705142ad8e9eb`.
+- Production remains unchanged on its prior deployment; no production database, secrets, broker or worker configuration was changed.
+
 ## Free-tier live beta release — 2026-11-27
 
 **Status: a separate DarkFinMo website is live and has passed an independent hosted production probe. This is a free-tier beta, not an always-on paid production service and not completion of the full Phase 1 roadmap.**

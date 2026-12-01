@@ -1,0 +1,1172 @@
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+export const AGENT_OS_SCHEMA_VERSION = 1;
+export const AGENT_OS_SCOPE = "finance_only";
+export const DEFAULT_AGENT_PROFILES = Object.freeze([
+  { agentId: "commander", displayName: "Commander", role: "orchestrator", permissions: ["missions.create", "tasks.assign", "tasks.execute", "tasks.review", "schedules.manage", "messages.send", "memory.write", "staging.prepare"] },
+  { agentId: "data-scout", displayName: "Data Scout", role: "finance_research", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "messages.send", "memory.write"] },
+  { agentId: "quant-strategist", displayName: "Quant Strategist", role: "quantitative_analysis", permissions: ["tasks.request", "tasks.execute", "finance.calculate", "scenarios.create", "messages.send", "memory.write"] },
+  { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write"] },
+  { agentId: "ux-intelligence", displayName: "UX Intelligence", role: "website_experience", permissions: ["tasks.request", "tasks.execute", "telemetry.read", "ux.propose", "messages.send", "memory.write"] },
+]);
+
+const EVIDENCE_DOMAINS = new Set(["monetary_policy", "market_data", "regulation", "financial_research", "site_telemetry", "user_feedback"]);
+const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
+const DOCTRINE_FORBIDDEN_PATTERN = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?|model weights?|train model weights?)\b/i;
+
+function fail(code, message, statusCode = 400) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = statusCode;
+  return error;
+}
+function id(prefix) { return prefix + "_" + randomUUID(); }
+function iso(value, field) {
+  const date = value instanceof Date ? value : new Date(value ?? Date.now());
+  if (!Number.isFinite(date.getTime())) throw fail("invalid_" + field, field + " must be a valid timestamp.");
+  return date.toISOString();
+}
+function clean(value, max, field) {
+  if (typeof value !== "string") throw fail("invalid_" + field, field + " must be text.");
+  const text = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!text || text.length > max) throw fail("invalid_" + field, field + " must contain 1 to " + max + " characters.");
+  return text;
+}
+function objectJson(value, field, maxBytes = 48_000) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw fail("invalid_" + field, field + " must be a JSON object.");
+  let encoded;
+  try { encoded = JSON.stringify(value); } catch { throw fail("invalid_" + field, field + " must be serialisable JSON."); }
+  if (Buffer.byteLength(encoded, "utf8") > maxBytes) throw fail(field + "_too_large", field + " exceeds the allowed size.", 413);
+  return encoded;
+}
+function json(value) {
+  try { return JSON.parse(value); } catch { return null; }
+}
+function sha256(value) { return "sha256:" + createHash("sha256").update(value).digest("hex"); }
+function parseAgent(row) {
+  return { agentId: row.agent_id, displayName: row.display_name, role: row.role, status: row.status, permissions: json(row.permissions_json) ?? [], createdAt: row.created_at, updatedAt: row.updated_at };
+}
+function parseTask(row) {
+  return {
+    taskId: row.task_id, missionId: row.mission_id, agentId: row.agent_id, requestedByAgentId: row.requested_by_agent_id,
+    taskType: row.task_type, objective: row.objective, status: row.status, priority: row.priority,
+    input: json(row.input_json) ?? {}, output: json(row.output_json), outputHash: row.output_hash,
+    verificationStatus: row.verification_status, attempts: row.attempts, leaseUntil: row.lease_until,
+    createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at,
+  };
+}
+
+export function createAgentOS(options = {}) {
+  const dbPath = options.dbPath ? resolve(options.dbPath) : resolve(".darkfinmo", "agent-os.sqlite");
+  mkdirSync(dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+  db.exec([
+    "CREATE TABLE IF NOT EXISTS agent_registry (agent_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('registered','active','paused')), permissions_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS missions (mission_id TEXT PRIMARY KEY, objective TEXT NOT NULL, scope TEXT NOT NULL CHECK(scope = 'finance_only'), status TEXT NOT NULL CHECK(status IN ('queued','running','blocked','completed','cancelled')), priority INTEGER NOT NULL CHECK(priority BETWEEN 1 AND 5), created_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_tasks (task_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), requested_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), task_type TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL, priority INTEGER NOT NULL CHECK(priority BETWEEN 1 AND 5), input_json TEXT NOT NULL, output_json TEXT, output_hash TEXT, verification_status TEXT NOT NULL DEFAULT 'pending' CHECK(verification_status IN ('pending','passed','failed')), attempts INTEGER NOT NULL DEFAULT 0, lease_until TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, completed_at TEXT);",
+    "CREATE INDEX IF NOT EXISTS agent_tasks_queue_idx ON agent_tasks(agent_id, status, priority DESC, created_at);",
+    "CREATE TABLE IF NOT EXISTS agent_runs (run_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), status TEXT NOT NULL CHECK(status IN ('running','completed','failed','recovered')), started_at TEXT NOT NULL, finished_at TEXT, summary TEXT);",
+    "CREATE INDEX IF NOT EXISTS agent_runs_task_idx ON agent_runs(task_id, started_at);",
+    "CREATE TABLE IF NOT EXISTS task_artifacts (artifact_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT NOT NULL UNIQUE REFERENCES agent_tasks(task_id), artifact_type TEXT NOT NULL, content_json TEXT NOT NULL, content_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS task_messages (message_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), sender_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), recipient_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), message_type TEXT NOT NULL, payload_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','read','completed','rejected')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS task_messages_inbox_idx ON task_messages(recipient_agent_id, status, created_at);",
+    "CREATE TABLE IF NOT EXISTS evidence_facts (fact_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), domain TEXT NOT NULL, claim TEXT NOT NULL, source_location TEXT NOT NULL, retrieved_at_utc TEXT NOT NULL, ttl_seconds INTEGER NOT NULL CHECK(ttl_seconds > 0), content TEXT NOT NULL, content_sha256 TEXT NOT NULL, recorded_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_memory (memory_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), memory_type TEXT NOT NULL, title TEXT NOT NULL, content TEXT NOT NULL, evidence_ids_json TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS agent_memory_namespace_idx ON agent_memory(agent_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS agent_schedules (schedule_id TEXT PRIMARY KEY, name TEXT NOT NULL, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), objective TEXT NOT NULL, interval_seconds INTEGER NOT NULL CHECK(interval_seconds BETWEEN 60 AND 86400), next_run_at TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), last_mission_id TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_os_control (singleton INTEGER PRIMARY KEY CHECK(singleton=1), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), interval_seconds INTEGER NOT NULL CHECK(interval_seconds BETWEEN 60 AND 3600), max_tasks_per_tick INTEGER NOT NULL CHECK(max_tasks_per_tick BETWEEN 1 AND 5), next_agent_index INTEGER NOT NULL DEFAULT 0, last_tick_at TEXT, last_tick_status TEXT, last_tick_summary_json TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS learning_reviews (review_id TEXT PRIMARY KEY, status TEXT NOT NULL CHECK(status IN ('completed','no_candidates','blocked','failed')), summary TEXT NOT NULL, summary_json TEXT NOT NULL, candidate_count INTEGER NOT NULL, source_window_start TEXT, source_window_end TEXT NOT NULL, reviewed_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL, completed_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS doctrine_rules (rule_id TEXT PRIMARY KEY, review_id TEXT NOT NULL REFERENCES learning_reviews(review_id), title TEXT NOT NULL, rule_text TEXT NOT NULL, scope TEXT NOT NULL, agent_ids_json TEXT NOT NULL, source_references_json TEXT NOT NULL, risk_status TEXT NOT NULL CHECK(risk_status IN ('passed','needs_review','rejected')), risk_review_json TEXT NOT NULL, rule_hash TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('candidate','approved','rejected','superseded')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL, approved_by_agent_id TEXT REFERENCES agent_registry(agent_id), approved_at TEXT);",
+    "CREATE INDEX IF NOT EXISTS doctrine_rules_status_idx ON doctrine_rules(status, created_at);",
+    "CREATE INDEX IF NOT EXISTS learning_reviews_created_idx ON learning_reviews(created_at);"
+,
+    "CREATE TABLE IF NOT EXISTS risk_vetoes (veto_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), issued_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), reason TEXT NOT NULL, critical INTEGER NOT NULL CHECK(critical IN (0,1)), status TEXT NOT NULL CHECK(status IN ('open','resolved_by_human')), created_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_trace (trace_id TEXT PRIMARY KEY, mission_id TEXT REFERENCES missions(mission_id), task_id TEXT REFERENCES agent_tasks(task_id), agent_id TEXT REFERENCES agent_registry(agent_id), event_type TEXT NOT NULL, summary TEXT NOT NULL, details_json TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS agent_trace_mission_idx ON agent_trace(mission_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS agent_tools (tool_id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, description TEXT NOT NULL, input_schema_json TEXT NOT NULL, permission_key TEXT NOT NULL, domain TEXT NOT NULL CHECK(domain IN ('finance','website')), version TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_tool_bindings (agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), tool_id TEXT NOT NULL REFERENCES agent_tools(tool_id), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), bound_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), created_at TEXT NOT NULL, PRIMARY KEY(agent_id,tool_id));",
+    "CREATE TABLE IF NOT EXISTS agent_skills (skill_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), name TEXT NOT NULL, version TEXT NOT NULL, description TEXT NOT NULL, tool_ids_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('candidate','approved','disabled')), test_status TEXT NOT NULL CHECK(test_status IN ('pending','passed','failed')), created_at TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS agent_skills_agent_idx ON agent_skills(agent_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS task_checkpoints (checkpoint_id TEXT PRIMARY KEY, task_id TEXT NOT NULL REFERENCES agent_tasks(task_id), run_id TEXT NOT NULL REFERENCES agent_runs(run_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), checkpoint_name TEXT NOT NULL, state_json TEXT NOT NULL, state_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS task_checkpoints_task_idx ON task_checkpoints(task_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS local_model_registry (model_name TEXT PRIMARY KEY, size_bytes INTEGER, digest TEXT, modified_at TEXT, family TEXT, parameter_size TEXT, quantization_level TEXT, details_json TEXT NOT NULL, installed INTEGER NOT NULL CHECK(installed IN (0,1)), first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, last_verified_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS agent_model_assignments (agent_id TEXT PRIMARY KEY REFERENCES agent_registry(agent_id), model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), assignment_role TEXT NOT NULL, assigned_by_agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), updated_at TEXT NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS model_benchmark_runs (benchmark_id TEXT PRIMARY KEY, model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), status TEXT NOT NULL CHECK(status IN ('passed','needs_review','failed')), checks_passed INTEGER NOT NULL, checks_total INTEGER NOT NULL, duration_ms REAL, prompt_tokens INTEGER, generated_tokens INTEGER, results_json TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS model_benchmark_model_idx ON model_benchmark_runs(model_name, created_at);",
+    "CREATE TABLE IF NOT EXISTS model_inference_runs (run_id TEXT PRIMARY KEY, agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), model_name TEXT NOT NULL REFERENCES local_model_registry(model_name), status TEXT NOT NULL CHECK(status IN ('succeeded','failed')), usage_json TEXT NOT NULL, output_hash TEXT, error TEXT, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS model_inference_agent_idx ON model_inference_runs(agent_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS quant_calculations (calc_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), task_id TEXT REFERENCES agent_tasks(task_id), agent_id TEXT NOT NULL REFERENCES agent_registry(agent_id), operation TEXT NOT NULL, formula TEXT NOT NULL, inputs_json TEXT NOT NULL, result_json TEXT NOT NULL, input_hash TEXT NOT NULL, result_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS quant_calculations_mission_idx ON quant_calculations(mission_id, created_at);",
+    "CREATE TABLE IF NOT EXISTS round_table_debates (debate_id TEXT PRIMARY KEY, mission_id TEXT NOT NULL REFERENCES missions(mission_id), proposal_title TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('approved_for_staging','rejected','needs_human_review')), rounds_used INTEGER NOT NULL CHECK(rounds_used BETWEEN 1 AND 2), input_hash TEXT NOT NULL, transcript_json TEXT NOT NULL, decision_json TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS round_table_mission_idx ON round_table_debates(mission_id, created_at);"
+
+,
+    "CREATE TABLE IF NOT EXISTS model_centre_status (singleton INTEGER PRIMARY KEY CHECK(singleton=1), connected INTEGER NOT NULL CHECK(connected IN (0,1)), origin TEXT NOT NULL, ollama_version TEXT, checked_at TEXT NOT NULL, host_profile_json TEXT NOT NULL, error TEXT);",
+    "CREATE TABLE IF NOT EXISTS commissioning_reports (report_id TEXT PRIMARY KEY, status TEXT NOT NULL CHECK(status IN ('ready_for_manual_run','needs_setup','workflow_observed')), report_json TEXT NOT NULL, report_hash TEXT NOT NULL, created_at TEXT NOT NULL);",
+    "CREATE INDEX IF NOT EXISTS commissioning_reports_created_idx ON commissioning_reports(created_at);"
+
+
+  ].join("\n"));
+
+  const now = iso(options.now ? options.now() : new Date(), "now");
+  db.prepare("INSERT OR IGNORE INTO agent_os_control(singleton,enabled,interval_seconds,max_tasks_per_tick,next_agent_index,last_tick_at,last_tick_status,last_tick_summary_json,updated_at) VALUES(1,0,60,1,0,NULL,'disabled','{}',?)").run(now);
+  const insertAgent = db.prepare("INSERT OR IGNORE INTO agent_registry(agent_id,display_name,role,status,permissions_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?)");
+  for (const agent of DEFAULT_AGENT_PROFILES) {
+    const permissions = [...new Set([...agent.permissions, "skills.propose", ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage", "models.manage"] : [])])];
+    insertAgent.run(agent.agentId, agent.displayName, agent.role, "registered", JSON.stringify(permissions), now, now);
+  }
+  const commanderPermissions = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='commander'").get();
+  if (commanderPermissions) {
+    const current = json(commanderPermissions.permissions_json) ?? [];
+    if (!current.includes("models.manage")) {
+      db.prepare("UPDATE agent_registry SET permissions_json=?,updated_at=? WHERE agent_id='commander'")
+        .run(JSON.stringify([...current, "models.manage"]), now);
+    }
+  }
+  const builtinTools = [
+    ["commander.mission.inspect", "Mission inspection", "Inspect mission progress, specialist tasks, evidence IDs and risk state.", "tasks.review", "finance"],
+    ["commander.mission.create", "Finance mission creation", "Create a new finance-only mission with a bounded objective.", "missions.create", "finance"],
+    ["commander.assign.specialist", "Specialist task assignment", "Assign a bounded task to one of the four specialist agents.", "tasks.assign", "finance"],
+    ["finance.public_search", "Public finance search", "Search permitted public finance sources and return source leads.", "finance.research", "finance"],
+    ["finance.source_fetch", "Public source fetch", "Fetch a permitted public financial source for inspection.", "finance.research", "finance"],
+    ["finance.evidence.record", "Evidence recording", "Record a timestamped finance evidence item with provenance.", "evidence.create", "finance"],
+    ["quant.decimal.calculate", "Deterministic calculation", "Run an allowlisted deterministic financial calculation.", "finance.calculate", "finance"],
+    ["quant.scenario.create", "Scenario builder", "Build labelled Bull, Base and Stress scenarios from supplied inputs.", "scenarios.create", "finance"],
+    ["risk.artifact.verify", "Independent artifact verification", "Recalculate or validate a specialist output independently.", "audit.verify", "finance"],
+    ["ux.telemetry.read", "First-party telemetry read", "Read privacy-safe first-party route performance metrics when a telemetry reader is configured.", "telemetry.read", "website"],
+    ["ux.feedback.aggregate", "Customer feedback aggregation", "Aggregate privacy-safe first-party feedback by route and issue when a feedback reader is configured.", "telemetry.read", "website"]
+  ];
+  const insertTool = db.prepare("INSERT OR IGNORE INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
+  for (const [toolId, name, description, permissionKey, domain] of builtinTools) {
+    insertTool.run(toolId, name, description, JSON.stringify({ type: "object", additionalProperties: true }), permissionKey, domain, "1.0.0", 1, now, now);
+  }
+  const builtinBindings = {
+    "commander": ["commander.mission.inspect", "commander.mission.create", "commander.assign.specialist"],
+    "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
+    "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create"],
+    "risk-auditor": ["risk.artifact.verify"],
+    "ux-intelligence": ["ux.telemetry.read", "ux.feedback.aggregate"]
+  };
+  const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
+  for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
+    for (const toolId of toolIds) insertBinding.run(agentId, toolId, now);
+  }
+
+  function transaction(fn) {
+    db.exec("BEGIN IMMEDIATE");
+    try { const result = fn(); db.exec("COMMIT"); return result; }
+    catch (error) { db.exec("ROLLBACK"); throw error; }
+  }
+  function agentRow(agentId) {
+    const row = db.prepare("SELECT * FROM agent_registry WHERE agent_id=?").get(agentId);
+    if (!row) throw fail("agent_not_found", "The requested agent does not exist.", 404);
+    return row;
+  }
+  function hasPermission(agentId, permission) {
+    const row = agentRow(agentId);
+    if (row.status === "paused") throw fail("agent_paused", "This agent is paused.", 409);
+    const permissions = json(row.permissions_json) ?? [];
+    if (!permissions.includes(permission)) throw fail("permission_denied", "Agent " + agentId + " does not have permission " + permission + ".", 403);
+    return row;
+  }
+  function writeTrace(event) {
+    const traceId = id("trc");
+    const createdAt = iso(event.createdAt ?? new Date(), "created_at");
+    db.prepare("INSERT INTO agent_trace(trace_id,mission_id,task_id,agent_id,event_type,summary,details_json,created_at) VALUES(?,?,?,?,?,?,?,?)")
+      .run(traceId, event.missionId ?? null, event.taskId ?? null, event.agentId ?? null,
+        clean(event.eventType, 80, "event_type"), clean(event.summary, 500, "summary"),
+        objectJson(event.details ?? {}, "trace_details", 12_000), createdAt);
+    return traceId;
+  }
+  function missionRow(missionId) {
+    const row = db.prepare("SELECT * FROM missions WHERE mission_id=?").get(missionId);
+    if (!row) throw fail("mission_not_found", "Mission was not found.", 404);
+    return row;
+  }
+  function taskRow(taskId) {
+    const row = db.prepare("SELECT * FROM agent_tasks WHERE task_id=?").get(taskId);
+    if (!row) throw fail("task_not_found", "Task was not found.", 404);
+    return row;
+  }
+
+  function listAgents() {
+    return db.prepare("SELECT * FROM agent_registry ORDER BY CASE agent_id WHEN 'commander' THEN 0 ELSE 1 END, agent_id").all().map(parseAgent);
+  }
+  function syncLocalModels(input = {}) {
+    const inspectedByAgentId = clean(input.inspectedByAgentId ?? "commander", 80, "inspected_by_agent_id");
+    hasPermission(inspectedByAgentId, "models.manage");
+    const models = Array.isArray(input.models) ? input.models.slice(0, 50) : [];
+    const now = iso(options.now ? options.now() : new Date(), "verified_at");
+    const ollamaVersion = typeof input.ollamaVersion === "string" ? input.ollamaVersion.slice(0, 80) : null;
+    transaction(() => {
+      db.prepare("UPDATE local_model_registry SET installed=0,last_verified_at=?").run(now);
+      const upsert = db.prepare("INSERT INTO local_model_registry(model_name,size_bytes,digest,modified_at,family,parameter_size,quantization_level,details_json,installed,first_seen_at,last_seen_at,last_verified_at) VALUES(?,?,?,?,?,?,?, ?,1,?,?,?) ON CONFLICT(model_name) DO UPDATE SET size_bytes=excluded.size_bytes,digest=excluded.digest,modified_at=excluded.modified_at,family=excluded.family,parameter_size=excluded.parameter_size,quantization_level=excluded.quantization_level,details_json=excluded.details_json,installed=1,last_seen_at=excluded.last_seen_at,last_verified_at=excluded.last_verified_at");
+      for (const raw of models) {
+        const model = raw && typeof raw === "object" ? raw : {};
+        const modelName = clean(model.name, 160, "model_name");
+        const size = Number.isSafeInteger(model.size) && model.size >= 0 ? model.size : null;
+        const digest = typeof model.digest === "string" ? model.digest.slice(0, 160) : null;
+        const modifiedAt = typeof model.modifiedAt === "string" ? iso(model.modifiedAt, "model_modified_at") : null;
+        const details = objectJson(model.details ?? {}, "model_details", 8_000);
+        const family = typeof model.family === "string" ? model.family.slice(0, 80) : null;
+        const parameterSize = typeof model.parameterSize === "string" ? model.parameterSize.slice(0, 40) : null;
+        const quantization = typeof model.quantizationLevel === "string" ? model.quantizationLevel.slice(0, 40) : null;
+        upsert.run(modelName, size, digest, modifiedAt, family, parameterSize, quantization, details, now, now, now);
+      }
+      db.prepare("INSERT INTO model_centre_status(singleton,connected,origin,ollama_version,checked_at,host_profile_json,error) VALUES(1,1,?,?,?,?,NULL) ON CONFLICT(singleton) DO UPDATE SET connected=1,origin=excluded.origin,ollama_version=excluded.ollama_version,checked_at=excluded.checked_at,host_profile_json=excluded.host_profile_json,error=NULL")
+        .run(clean(input.origin ?? "http://127.0.0.1:11434", 100, "ollama_origin"), ollamaVersion, now, objectJson(input.hostProfile ?? {}, "host_profile", 8_000));
+      writeTrace({ agentId: inspectedByAgentId, eventType: "model.registry_synced", summary: "Updated the installed local model inventory from the local Ollama runtime.", details: { modelCount: models.length, ollamaVersion }, createdAt: now });
+    });
+    return listLocalModels();
+  }
+  function recordModelCentreFailure(input = {}) {
+    const inspectedByAgentId = clean(input.inspectedByAgentId ?? "commander", 80, "inspected_by_agent_id");
+    hasPermission(inspectedByAgentId, "models.manage");
+    const now = iso(options.now ? options.now() : new Date(), "checked_at");
+    const origin = clean(input.origin ?? "http://127.0.0.1:11434", 100, "ollama_origin");
+    const error = clean(input.error ?? "Local Ollama is unavailable.", 500, "ollama_error");
+    db.prepare("INSERT INTO model_centre_status(singleton,connected,origin,ollama_version,checked_at,host_profile_json,error) VALUES(1,0,?,NULL,?,?,?) ON CONFLICT(singleton) DO UPDATE SET connected=0,origin=excluded.origin,checked_at=excluded.checked_at,host_profile_json=excluded.host_profile_json,error=excluded.error")
+      .run(origin, now, objectJson(input.hostProfile ?? {}, "host_profile", 8_000), error);
+    writeTrace({ agentId: inspectedByAgentId, eventType: "model.runtime_unavailable", summary: "Local Ollama was unavailable; no cloud fallback was attempted.", details: { error }, createdAt: now });
+    return getModelCentreStatus();
+  }
+  function listLocalModels() {
+    return db.prepare("SELECT * FROM local_model_registry ORDER BY model_name").all().map(row => ({
+      modelName: row.model_name, sizeBytes: row.size_bytes, digest: row.digest, modifiedAt: row.modified_at,
+      family: row.family, parameterSize: row.parameter_size, quantizationLevel: row.quantization_level,
+      details: json(row.details_json) ?? {}, installed: Boolean(row.installed),
+      firstSeenAt: row.first_seen_at, lastSeenAt: row.last_seen_at, lastVerifiedAt: row.last_verified_at,
+    }));
+  }
+  function getModelCentreStatus() {
+    const row = db.prepare("SELECT * FROM model_centre_status WHERE singleton=1").get();
+    if (!row) return { connected: false, origin: "http://127.0.0.1:11434", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Local Ollama has not been inspected yet." };
+    return { connected: Boolean(row.connected), origin: row.origin, ollamaVersion: row.ollama_version, checkedAt: row.checked_at, hostProfile: json(row.host_profile_json) ?? {}, error: row.error };
+  }
+  function assignModel(input = {}) {
+    const assignedByAgentId = clean(input.assignedByAgentId ?? "commander", 80, "assigned_by_agent_id");
+    hasPermission(assignedByAgentId, "models.manage");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const agent = agentRow(agentId);
+    if (agent.status === "paused") throw fail("agent_paused", "Cannot assign a model to a paused agent.", 409);
+    const modelName = clean(input.modelName, 160, "model_name");
+    const model = db.prepare("SELECT * FROM local_model_registry WHERE model_name=? AND installed=1").get(modelName);
+    if (!model) throw fail("model_not_installed", "Only a model verified as installed by the local Ollama registry can be assigned.", 409);
+    const role = clean(input.assignmentRole ?? agent.role, 120, "assignment_role");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("INSERT INTO agent_model_assignments(agent_id,model_name,assignment_role,assigned_by_agent_id,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(agent_id) DO UPDATE SET model_name=excluded.model_name,assignment_role=excluded.assignment_role,assigned_by_agent_id=excluded.assigned_by_agent_id,updated_at=excluded.updated_at")
+      .run(agentId, modelName, role, assignedByAgentId, now);
+    writeTrace({ agentId: assignedByAgentId, eventType: "model.assignment_changed", summary: "Commander assigned an installed local model to a specialist.", details: { targetAgentId: agentId, modelName, assignmentRole: role }, createdAt: now });
+    return listModelAssignments().find(item => item.agentId === agentId);
+  }
+  function listModelAssignments() {
+    const rows = db.prepare("SELECT a.*,m.installed FROM agent_model_assignments a LEFT JOIN local_model_registry m ON m.model_name=a.model_name ORDER BY a.agent_id").all();
+    const byAgent = new Map(rows.map(row => [row.agent_id, { agentId: row.agent_id, modelName: row.model_name, assignmentRole: row.assignment_role, assignedByAgentId: row.assigned_by_agent_id, updatedAt: row.updated_at, modelAvailable: Boolean(row.installed) }]));
+    return listAgents().map(agent => byAgent.get(agent.agentId) ?? { agentId: agent.agentId, modelName: null, assignmentRole: agent.role, assignedByAgentId: null, updatedAt: null, modelAvailable: false });
+  }
+  function recordModelInvocation(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const modelName = clean(input.modelName, 160, "model_name");
+    if (!db.prepare("SELECT 1 AS found FROM local_model_registry WHERE model_name=? AND installed=1").get(modelName)) {
+      throw fail("model_not_installed", "Inference records must refer to an installed local model.", 409);
+    }
+    if (!["succeeded", "failed"].includes(input.status)) throw fail("invalid_model_run_status", "Model invocation status must be succeeded or failed.");
+    const usage = input.usage && typeof input.usage === "object" && !Array.isArray(input.usage) ? input.usage : {};
+    const usageJson = objectJson(usage, "model_usage", 4000);
+    const outputHash = typeof input.outputHash === "string" && /^sha256:[a-f0-9]{64}$/.test(input.outputHash) ? input.outputHash : null;
+    const error = typeof input.error === "string" ? input.error.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 500) : null;
+    const runId = id("infer");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO model_inference_runs(run_id,agent_id,model_name,status,usage_json,output_hash,error,created_at) VALUES(?,?,?,?,?,?,?,?)")
+      .run(runId, agentId, modelName, input.status, usageJson, outputHash, error, now);
+    writeTrace({ agentId, eventType: input.status === "succeeded" ? "model.inference_succeeded" : "model.inference_failed", summary: input.status === "succeeded" ? "Recorded a local model invocation without retaining its prompt or response." : "Recorded a failed local model invocation.", details: { runId, modelName, usage, outputHash, error }, createdAt: now });
+    return { runId, agentId, modelName, status: input.status, usage, outputHash, error, createdAt: now };
+  }
+  function listModelInvocations(input = {}) {
+    const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
+    const rows = input.agentId
+      ? db.prepare("SELECT * FROM model_inference_runs WHERE agent_id=? ORDER BY created_at DESC LIMIT ?").all(input.agentId, limit)
+      : db.prepare("SELECT * FROM model_inference_runs ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({ runId: row.run_id, agentId: row.agent_id, modelName: row.model_name, status: row.status, usage: json(row.usage_json) ?? {}, outputHash: row.output_hash, error: row.error, createdAt: row.created_at }));
+  }
+  function recordModelBenchmark(input = {}) {
+    const recordedByAgentId = clean(input.recordedByAgentId ?? "commander", 80, "recorded_by_agent_id");
+    hasPermission(recordedByAgentId, "models.manage");
+    const modelName = clean(input.modelName, 160, "model_name");
+    if (!db.prepare("SELECT 1 AS found FROM local_model_registry WHERE model_name=? AND installed=1").get(modelName)) {
+      throw fail("model_not_installed", "Benchmark records can be stored only for an installed local model.", 409);
+    }
+    const checksPassed = Number(input.checksPassed), checksTotal = Number(input.checksTotal);
+    if (!Number.isInteger(checksPassed) || !Number.isInteger(checksTotal) || checksTotal < 1 || checksPassed < 0 || checksPassed > checksTotal) {
+      throw fail("invalid_benchmark_counts", "Benchmark check counts are invalid.");
+    }
+    const status = input.status;
+    if (!["passed", "needs_review", "failed"].includes(status)) throw fail("invalid_benchmark_status", "Unsupported benchmark status.");
+    const duration = Number.isFinite(input.durationMs) && input.durationMs >= 0 ? input.durationMs : null;
+    const promptTokens = Number.isInteger(input.promptTokens) && input.promptTokens >= 0 ? input.promptTokens : null;
+    const generatedTokens = Number.isInteger(input.generatedTokens) && input.generatedTokens >= 0 ? input.generatedTokens : null;
+    const resultsJson = objectJson(input.results ?? {}, "benchmark_results", 24_000);
+    const benchmarkId = id("bench");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO model_benchmark_runs(benchmark_id,model_name,status,checks_passed,checks_total,duration_ms,prompt_tokens,generated_tokens,results_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .run(benchmarkId, modelName, status, checksPassed, checksTotal, duration, promptTokens, generatedTokens, resultsJson, now);
+    writeTrace({ agentId: recordedByAgentId, eventType: "model.benchmark_recorded", summary: "Stored a deterministic local model benchmark record.", details: { benchmarkId, modelName, status, checksPassed, checksTotal, durationMs: duration }, createdAt: now });
+    return listModelBenchmarks({ modelName, limit: 1 })[0];
+  }
+  function listModelBenchmarks(input = {}) {
+    const limit = Math.max(1, Math.min(100, Number.isInteger(input.limit) ? input.limit : 50));
+    const modelName = input.modelName ? clean(input.modelName, 160, "model_name") : null;
+    const rows = modelName
+      ? db.prepare("SELECT * FROM model_benchmark_runs WHERE model_name=? ORDER BY created_at DESC LIMIT ?").all(modelName, limit)
+      : db.prepare("SELECT * FROM model_benchmark_runs ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({ benchmarkId: row.benchmark_id, modelName: row.model_name, status: row.status, checksPassed: row.checks_passed, checksTotal: row.checks_total, durationMs: row.duration_ms, promptTokens: row.prompt_tokens, generatedTokens: row.generated_tokens, results: json(row.results_json) ?? {}, createdAt: row.created_at }));
+  }
+  function setAgentStatus(input = {}) {
+    const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
+    hasPermission(actorId, "tools.manage");
+    const targetId = clean(input.agentId, 80, "agent_id");
+    const status = input.status;
+    if (!["registered", "active", "paused"].includes(status)) throw fail("invalid_agent_status", "Agent status must be registered, active or paused.");
+    agentRow(targetId);
+    if (targetId === "commander" && status === "paused") throw fail("commander_cannot_pause_itself", "The Commander cannot pause itself through the Agent OS.");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_registry SET status=?,updated_at=? WHERE agent_id=?").run(status, now, targetId);
+    writeTrace({ agentId: actorId, eventType: "agent.status_changed", summary: "Commander changed a registered agent's operating status.", details: { targetAgentId: targetId, status }, createdAt: now });
+    return parseAgent(agentRow(targetId));
+  }
+  function listTools(agentId) {
+    if (agentId) {
+      agentRow(agentId);
+      return db.prepare("SELECT t.*,b.enabled AS binding_enabled FROM agent_tools t JOIN agent_tool_bindings b ON b.tool_id=t.tool_id WHERE b.agent_id=? ORDER BY t.tool_id")
+        .all(agentId).map(row => ({ toolId: row.tool_id, name: row.name, description: row.description, inputSchema: json(row.input_schema_json), permissionKey: row.permission_key, domain: row.domain, version: row.version, enabled: Boolean(row.enabled && row.binding_enabled) }));
+    }
+    return db.prepare("SELECT * FROM agent_tools ORDER BY tool_id").all().map(row => ({ toolId: row.tool_id, name: row.name, description: row.description, inputSchema: json(row.input_schema_json), permissionKey: row.permission_key, domain: row.domain, version: row.version, enabled: Boolean(row.enabled) }));
+  }
+  function registerTool(input = {}) {
+    hasPermission(input.createdByAgentId ?? "commander", "tools.manage");
+    const toolId = clean(input.toolId, 100, "tool_id");
+    const name = clean(input.name, 120, "tool_name");
+    const description = clean(input.description, 600, "tool_description");
+    const permissionKey = clean(input.permissionKey, 80, "permission_key");
+    const domain = input.domain;
+    if (!["finance", "website"].includes(domain)) throw fail("tool_domain_not_allowed", "Tools must belong to the finance or first-party website domain.");
+    const inputSchemaJson = objectJson(input.inputSchema ?? { type: "object", additionalProperties: false }, "tool_input_schema", 12_000);
+    const version = clean(input.version ?? "1.0.0", 32, "tool_version");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,?,?)")
+      .run(toolId, name, description, inputSchemaJson, permissionKey, domain, version, now, now);
+    writeTrace({ agentId: input.createdByAgentId ?? "commander", eventType: "tool.registered", summary: "Registered a disabled candidate tool definition.", details: { toolId, domain, permissionKey, version }, createdAt: now });
+    return listTools().find(item => item.toolId === toolId);
+  }
+  function setToolEnabled(input = {}) {
+    const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
+    hasPermission(actorId, "tools.manage");
+    const toolId = clean(input.toolId, 100, "tool_id");
+    if (typeof input.enabled !== "boolean") throw fail("invalid_tool_state", "enabled must be a boolean.");
+    const row = db.prepare("SELECT * FROM agent_tools WHERE tool_id=?").get(toolId);
+    if (!row) throw fail("tool_not_found", "Tool was not found.", 404);
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_tools SET enabled=?,updated_at=? WHERE tool_id=?").run(input.enabled ? 1 : 0, now, toolId);
+    writeTrace({ agentId: actorId, eventType: "tool.status_changed", summary: input.enabled ? "Commander enabled a registered tool." : "Commander disabled a registered tool.", details: { toolId, enabled: input.enabled }, createdAt: now });
+    return listTools().find(item => item.toolId === toolId);
+  }
+  function bindTool(input = {}) {
+    const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
+    hasPermission(actorId, "tools.manage");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const agent = agentRow(agentId);
+    const toolId = clean(input.toolId, 100, "tool_id");
+    const tool = db.prepare("SELECT * FROM agent_tools WHERE tool_id=?").get(toolId);
+    if (!tool) throw fail("tool_not_found", "Tool was not found.", 404);
+    const permissions = json(agent.permissions_json) ?? [];
+    if (!permissions.includes(tool.permission_key)) throw fail("agent_missing_tool_permission", "Agent lacks the permission required by this tool; permission escalation is not automatic.", 403);
+    const enabled = input.enabled === true;
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("INSERT INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,?,?,?) ON CONFLICT(agent_id,tool_id) DO UPDATE SET enabled=excluded.enabled,bound_by_agent_id=excluded.bound_by_agent_id")
+      .run(agentId, toolId, enabled ? 1 : 0, actorId, now);
+    writeTrace({ agentId: actorId, eventType: "tool.binding_changed", summary: "Commander changed a specialist tool binding.", details: { agentId, toolId, enabled }, createdAt: now });
+    return listTools(agentId).find(item => item.toolId === toolId) ?? { agentId, toolId, enabled };
+  }
+  function proposeSkill(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "skills.propose");
+    const name = clean(input.name, 120, "skill_name");
+    const version = clean(input.version ?? "0.1.0", 32, "skill_version");
+    const description = clean(input.description, 1000, "skill_description");
+    const toolIds = Array.isArray(input.toolIds) ? [...new Set(input.toolIds.slice(0, 20).map(value => clean(value, 100, "tool_id")))] : [];
+    if (!toolIds.length) throw fail("skill_requires_tools", "A proposed skill must list at least one existing tool binding.");
+    for (const toolId of toolIds) {
+      const bound = db.prepare("SELECT 1 AS found FROM agent_tool_bindings b JOIN agent_tools t ON t.tool_id=b.tool_id WHERE b.agent_id=? AND b.tool_id=? AND b.enabled=1 AND t.enabled=1").get(agentId, toolId);
+      if (!bound) throw fail("skill_tool_not_bound", "A proposed skill can use only tools already enabled for that agent.");
+    }
+    const skillId = id("skill");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO agent_skills(skill_id,agent_id,name,version,description,tool_ids_json,status,test_status,created_at,updated_at) VALUES(?,?,?,?,?,?,'candidate','pending',?,?)")
+      .run(skillId, agentId, name, version, description, JSON.stringify(toolIds), now, now);
+    writeTrace({ agentId, eventType: "skill.proposed", summary: "Agent proposed a candidate skill using only its current tool bindings.", details: { skillId, name, version, toolIds }, createdAt: now });
+    return listSkills(agentId).find(item => item.skillId === skillId);
+  }
+  function listSkills(agentId) {
+    if (agentId) agentRow(agentId);
+    const rows = agentId
+      ? db.prepare("SELECT * FROM agent_skills WHERE agent_id=? ORDER BY created_at DESC").all(agentId)
+      : db.prepare("SELECT * FROM agent_skills ORDER BY created_at DESC").all();
+    return rows.map(row => ({ skillId: row.skill_id, agentId: row.agent_id, name: row.name, version: row.version, description: row.description, toolIds: json(row.tool_ids_json) ?? [], status: row.status, testStatus: row.test_status, createdAt: row.created_at, updatedAt: row.updated_at }));
+  }
+  function reviewSkill(input = {}) {
+    const reviewerId = clean(input.reviewedByAgentId ?? "commander", 80, "reviewed_by_agent_id");
+    hasPermission(reviewerId, "skills.approve");
+    const skillId = clean(input.skillId, 100, "skill_id");
+    const row = db.prepare("SELECT * FROM agent_skills WHERE skill_id=?").get(skillId);
+    if (!row) throw fail("skill_not_found", "Skill candidate was not found.", 404);
+    if (!["passed", "failed"].includes(input.testStatus)) throw fail("invalid_skill_test_status", "A skill review must report passed or failed deterministic tests.");
+    if (input.status === "approved" && input.testStatus !== "passed") throw fail("skill_tests_required", "A skill cannot be approved until deterministic tests pass.", 409);
+    if (!["candidate", "approved", "disabled"].includes(input.status)) throw fail("invalid_skill_status", "Skill status must be candidate, approved or disabled.");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_skills SET status=?,test_status=?,updated_at=? WHERE skill_id=?").run(input.status, input.testStatus, now, skillId);
+    writeTrace({ agentId: reviewerId, eventType: "skill.reviewed", summary: input.status === "approved" ? "Commander approved a skill after its reported tests passed." : "Commander reviewed a skill candidate.", details: { skillId, status: input.status, testStatus: input.testStatus }, createdAt: now });
+    return listSkills(row.agent_id).find(item => item.skillId === skillId);
+  }
+
+  function createMission(input = {}) {
+    const createdByAgentId = input.createdByAgentId ?? "commander";
+    hasPermission(createdByAgentId, "missions.create");
+    const objective = clean(input.objective, 500, "objective");
+    if (input.scope !== undefined && input.scope !== AGENT_OS_SCOPE) throw fail("scope_not_allowed", "Agent OS accepts finance-only missions and first-party website operations.");
+    const priority = Number.isInteger(input.priority) ? input.priority : 3;
+    if (priority < 1 || priority > 5) throw fail("invalid_priority", "Mission priority must be from 1 to 5.");
+    const missionId = id("mis");
+    const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
+    transaction(() => {
+      db.prepare("INSERT INTO missions(mission_id,objective,scope,status,priority,created_by_agent_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+        .run(missionId, objective, AGENT_OS_SCOPE, "queued", priority, createdByAgentId, createdAt, createdAt);
+      writeTrace({ missionId, agentId: createdByAgentId, eventType: "mission.created", summary: "Created a finance-only mission.", details: { objective, priority, scope: AGENT_OS_SCOPE }, createdAt });
+    });
+    return getMission(missionId);
+  }
+  function getMission(missionId) {
+    const row = missionRow(missionId);
+    return {
+      missionId: row.mission_id, objective: row.objective, scope: row.scope, status: row.status,
+      priority: row.priority, createdByAgentId: row.created_by_agent_id, createdAt: row.created_at,
+      updatedAt: row.updated_at, tasks: db.prepare("SELECT * FROM agent_tasks WHERE mission_id=? ORDER BY created_at").all(missionId).map(parseTask),
+    };
+  }
+  function listMissions(limit = 50) {
+    const bounded = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 50));
+    return db.prepare("SELECT mission_id FROM missions ORDER BY created_at DESC LIMIT ?").all(bounded).map(row => getMission(row.mission_id));
+  }
+  function enqueueTask(input = {}) {
+    const requestedByAgentId = input.requestedByAgentId ?? "commander";
+    const actor = agentRow(requestedByAgentId);
+    const actorPermissions = json(actor.permissions_json) ?? [];
+    if (actor.status === "paused" || (!actorPermissions.includes("tasks.assign") && !actorPermissions.includes("tasks.request"))) {
+      throw fail("permission_denied", "The requesting agent cannot assign or request tasks.", 403);
+    }
+    const target = agentRow(input.agentId);
+    if (target.status === "paused") throw fail("target_agent_paused", "The target agent is paused.", 409);
+    const missionId = clean(input.missionId, 100, "mission_id");
+    const mission = missionRow(missionId);
+    if (mission.status === "completed" || mission.status === "cancelled") throw fail("mission_closed", "Tasks cannot be added to a closed mission.", 409);
+    const objective = clean(input.objective, 500, "objective");
+    const taskType = clean(input.taskType ?? "analysis", 64, "task_type");
+    const priority = Number.isInteger(input.priority) ? input.priority : mission.priority;
+    if (priority < 1 || priority > 5) throw fail("invalid_priority", "Task priority must be from 1 to 5.");
+    const inputJson = objectJson(input.input ?? {}, "task_input");
+    const taskId = id("tsk");
+    const createdAt = iso(options.now ? options.now() : new Date(), "created_at");
+    transaction(() => {
+      db.prepare("INSERT INTO agent_tasks(task_id,mission_id,agent_id,requested_by_agent_id,task_type,objective,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+        .run(taskId, missionId, input.agentId, requestedByAgentId, taskType, objective, "queued", priority, inputJson, createdAt, createdAt);
+      db.prepare("UPDATE missions SET status='running',updated_at=? WHERE mission_id=? AND status='queued'").run(createdAt, missionId);
+      writeTrace({ missionId, taskId, agentId: requestedByAgentId, eventType: "task.queued", summary: "Queued work for a specialist agent.", details: { assignedAgentId: input.agentId, taskType, priority }, createdAt });
+    });
+    return parseTask(taskRow(taskId));
+  }
+  function claimNextTask(agentId) {
+    hasPermission(agentId, "tasks.execute");
+    const nowDate = options.now ? options.now() : new Date();
+    const now = iso(nowDate, "now");
+    const leaseUntil = new Date(nowDate.getTime() + (options.leaseMs ?? 120_000)).toISOString();
+    return transaction(() => {
+      const expired = db.prepare("SELECT task_id,mission_id FROM agent_tasks WHERE agent_id=? AND status='running' AND lease_until IS NOT NULL AND lease_until<=?").all(agentId, now);
+      for (const abandoned of expired) {
+        db.prepare("UPDATE agent_tasks SET status='queued',lease_until=NULL,updated_at=? WHERE task_id=? AND status='running'").run(now, abandoned.task_id);
+        db.prepare("UPDATE agent_runs SET status='recovered',finished_at=?,summary='Lease expired; task returned to queue.' WHERE task_id=? AND status='running'").run(now, abandoned.task_id);
+        writeTrace({ missionId: abandoned.mission_id, taskId: abandoned.task_id, agentId, eventType: "task.lease_expired", summary: "Expired task lease was recovered and returned to the queue.", details: {}, createdAt: now });
+      }
+      const row = db.prepare("SELECT * FROM agent_tasks WHERE agent_id=? AND status='queued' ORDER BY priority DESC, created_at ASC LIMIT 1").get(agentId);
+      if (!row) return null;
+      db.prepare("UPDATE agent_tasks SET status='running',attempts=attempts+1,lease_until=?,updated_at=? WHERE task_id=? AND status='queued'")
+        .run(leaseUntil, now, row.task_id);
+      const runId = id("run");
+      db.prepare("INSERT INTO agent_runs(run_id,task_id,agent_id,status,started_at) VALUES(?,?,?,?,?)")
+        .run(runId, row.task_id, agentId, "running", now);
+      writeTrace({ missionId: row.mission_id, taskId: row.task_id, agentId, eventType: "task.claimed", summary: "Agent claimed its next queued task and opened a run record.", details: { runId, attempt: row.attempts + 1, leaseUntil }, createdAt: now });
+      return { ...parseTask(taskRow(row.task_id)), runId, latestCheckpoint: listCheckpoints({ taskId: row.task_id, limit: 1 })[0] ?? null };
+    });
+  }
+  function completeTask(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const outputJson = objectJson(input.output ?? {}, "task_output");
+    const outputHash = sha256(outputJson);
+    const now = iso(options.now ? options.now() : new Date(), "completed_at");
+    return transaction(() => {
+      const task = taskRow(taskId);
+      if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can complete this task.", 403);
+      if (task.status !== "running") throw fail("task_not_running", "Only a running task can be completed.", 409);
+      db.prepare("UPDATE agent_tasks SET status='completed',output_json=?,output_hash=?,lease_until=NULL,updated_at=?,completed_at=? WHERE task_id=?")
+        .run(outputJson, outputHash, now, now, taskId);
+      db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task completed with a persisted result artifact.' WHERE run_id=(SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1)")
+        .run(now, taskId);
+      db.prepare("INSERT INTO task_artifacts(artifact_id,mission_id,task_id,artifact_type,content_json,content_hash,created_at) VALUES(?,?,?,?,?,?,?)")
+        .run(id("art"), task.mission_id, taskId, clean(input.artifactType ?? "agent_result", 64, "artifact_type"), outputJson, outputHash, now);
+      writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.completed", summary: "Agent produced a result artifact.", details: { outputHash }, createdAt: now });
+      return parseTask(taskRow(taskId));
+    });
+  }
+  function blockTaskForReview(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const reason = clean(input.reason, 500, "reason");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    return transaction(() => {
+      const task = taskRow(taskId);
+      if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can request review for this task.", 403);
+      if (task.status !== "running") throw fail("task_not_running", "Only a running task can be handed off for review.", 409);
+      db.prepare("UPDATE agent_tasks SET status='blocked',lease_until=NULL,updated_at=? WHERE task_id=?").run(now, taskId);
+      db.prepare("UPDATE agent_runs SET status='completed',finished_at=?,summary='Task handed to Commander for review.' WHERE run_id=(SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1)")
+        .run(now, taskId);
+      db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, task.mission_id);
+      writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.review_requested", summary: reason, details: { handoff: "commander_review" }, createdAt: now });
+      return parseTask(taskRow(taskId));
+    });
+  }
+  function failTask(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const reason = clean(input.reason, 500, "reason");
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    return transaction(() => {
+      const task = taskRow(taskId);
+      if (task.agent_id !== agentId) throw fail("task_owner_mismatch", "Only the assigned agent can update this task.", 403);
+      if (task.status !== "running") throw fail("task_not_running", "Only a running task can be failed.", 409);
+      db.prepare("UPDATE agent_tasks SET status='failed',lease_until=NULL,updated_at=? WHERE task_id=?").run(now, taskId);
+      db.prepare("UPDATE agent_runs SET status='failed',finished_at=?,summary=? WHERE run_id=(SELECT run_id FROM agent_runs WHERE task_id=? AND status='running' ORDER BY started_at DESC LIMIT 1)")
+        .run(now, reason, taskId);
+      writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.failed", summary: reason, details: {}, createdAt: now });
+      return parseTask(taskRow(taskId));
+    });
+  }
+  function hasCriticalVeto(missionId) {
+    return Boolean(db.prepare("SELECT 1 AS found FROM risk_vetoes WHERE mission_id=? AND critical=1 AND status='open' LIMIT 1").get(missionId));
+  }
+  function verifyTask(input = {}) {
+    const reviewerAgentId = clean(input.reviewerAgentId ?? "risk-auditor", 80, "reviewer_agent_id");
+    hasPermission(reviewerAgentId, "audit.verify");
+    const taskId = clean(input.taskId, 100, "task_id");
+    if (typeof input.passed !== "boolean") throw fail("invalid_verification", "passed must be a boolean.");
+    const reason = clean(input.reason ?? (input.passed ? "Independent review passed." : "Independent review failed."), 500, "reason");
+    const critical = input.critical === true;
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    return transaction(() => {
+      const task = taskRow(taskId);
+      if (task.status !== "completed") throw fail("task_not_completed", "Only a completed task can be independently verified.", 409);
+      db.prepare("UPDATE agent_tasks SET verification_status=?,updated_at=? WHERE task_id=?").run(input.passed ? "passed" : "failed", now, taskId);
+      let vetoId = null;
+      if (!input.passed) {
+        hasPermission(reviewerAgentId, "audit.veto");
+        vetoId = id("veto");
+        db.prepare("INSERT INTO risk_vetoes(veto_id,mission_id,task_id,issued_by_agent_id,reason,critical,status,created_at) VALUES(?,?,?,?,?,?,?,?)")
+          .run(vetoId, task.mission_id, taskId, reviewerAgentId, reason, critical ? 1 : 0, "open", now);
+        db.prepare("UPDATE missions SET status='blocked',updated_at=? WHERE mission_id=?").run(now, task.mission_id);
+      }
+      writeTrace({ missionId: task.mission_id, taskId, agentId: reviewerAgentId, eventType: input.passed ? "task.verified" : "risk.veto_issued", summary: reason, details: { critical, vetoId }, createdAt: now });
+      return { task: parseTask(taskRow(taskId)), vetoId, criticalVetoOpen: hasCriticalVeto(task.mission_id) };
+    });
+  }
+  function getEvidenceFreshness(retrievedAtUtc, ttlSeconds, now = new Date()) {
+    const expires = new Date(new Date(retrievedAtUtc).getTime() + ttlSeconds * 1000);
+    const current = new Date(now);
+    return { status: current > expires ? "stale" : "fresh", expiresAt: expires.toISOString(), ageSeconds: Math.max(0, Math.floor((current.getTime() - new Date(retrievedAtUtc).getTime()) / 1000)) };
+  }
+  function recordEvidence(input = {}) {
+    const agentId = clean(input.agentId ?? "data-scout", 80, "agent_id");
+    hasPermission(agentId, "evidence.create");
+    const domain = clean(input.domain, 48, "domain");
+    if (!EVIDENCE_DOMAINS.has(domain)) throw fail("evidence_domain_not_allowed", "Evidence must be finance-related or first-party website telemetry.");
+    const claim = clean(input.claim, 1200, "claim");
+    const sourceLocation = clean(input.sourceLocation, 2048, "source_location");
+    if (!/^https:\/\/[^\s]+$/i.test(sourceLocation) && !/^SELECT\b/i.test(sourceLocation)) {
+      throw fail("invalid_source_location", "Evidence source_location must be an HTTPS URL or a recorded read-only SELECT query.");
+    }
+    const content = clean(input.content ?? claim, 20_000, "content");
+    if (typeof input.retrievedAtUtc !== "string") throw fail("invalid_retrieved_at_utc", "retrievedAtUtc is required and must be UTC.");
+    const retrievedAtUtc = iso(input.retrievedAtUtc, "retrieved_at_utc");
+    if (!retrievedAtUtc.endsWith("Z")) throw fail("timestamp_must_be_utc", "retrievedAtUtc must be expressed in UTC.");
+    const ttlSeconds = Number(input.ttlSeconds ?? 900);
+    if (!Number.isInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > 31_536_000) throw fail("invalid_ttl", "ttlSeconds must be between 1 and 31,536,000.");
+    const missionId = input.missionId ? clean(input.missionId, 100, "mission_id") : null;
+    if (missionId) missionRow(missionId);
+    const factId = id("fin");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    const contentSha = sha256(content);
+    db.prepare("INSERT INTO evidence_facts(fact_id,mission_id,domain,claim,source_location,retrieved_at_utc,ttl_seconds,content,content_sha256,recorded_by_agent_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+      .run(factId, missionId, domain, claim, sourceLocation, retrievedAtUtc, ttlSeconds, content, contentSha, agentId, now);
+    writeTrace({ missionId, agentId, eventType: "evidence.recorded", summary: "Recorded a timestamped finance-domain evidence fact.", details: { factId, domain, contentSha }, createdAt: now });
+    return { factId, domain, claim, sourceLocation, retrievedAtUtc, ttlSeconds, contentSha256: contentSha, freshness: getEvidenceFreshness(retrievedAtUtc, ttlSeconds, now), recordedByAgentId: agentId, createdAt: now };
+  }
+  function listEvidence(missionId, limit = 100) {
+    const bounded = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 100));
+    const rows = missionId
+      ? db.prepare("SELECT * FROM evidence_facts WHERE mission_id=? ORDER BY retrieved_at_utc DESC LIMIT ?").all(missionId, bounded)
+      : db.prepare("SELECT * FROM evidence_facts ORDER BY retrieved_at_utc DESC LIMIT ?").all(bounded);
+    const now = options.now ? options.now() : new Date();
+    return rows.map(row => ({
+      factId: row.fact_id, missionId: row.mission_id, domain: row.domain, claim: row.claim,
+      sourceLocation: row.source_location, retrievedAtUtc: row.retrieved_at_utc, ttlSeconds: row.ttl_seconds,
+      content: row.content, contentSha256: row.content_sha256, recordedByAgentId: row.recorded_by_agent_id,
+      freshness: getEvidenceFreshness(row.retrieved_at_utc, row.ttl_seconds, now), createdAt: row.created_at,
+    }));
+  }
+  function sendMessage(input = {}) {
+    const senderAgentId = clean(input.senderAgentId, 80, "sender_agent_id");
+    hasPermission(senderAgentId, "messages.send");
+    const recipientAgentId = clean(input.recipientAgentId, 80, "recipient_agent_id");
+    const recipient = agentRow(recipientAgentId);
+    if (recipient.status === "paused") throw fail("recipient_agent_paused", "The recipient agent is paused.", 409);
+    const messageType = clean(input.messageType, 48, "message_type");
+    if (!MESSAGE_TYPES.has(messageType)) throw fail("invalid_message_type", "Unsupported structured agent message type.");
+    const missionId = input.missionId ? clean(input.missionId, 100, "mission_id") : null;
+    if (missionId) missionRow(missionId);
+    const payloadJson = objectJson(input.payload ?? {}, "message_payload", 16_000);
+    const messageId = id("msg");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO task_messages(message_id,mission_id,sender_agent_id,recipient_agent_id,message_type,payload_json,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)")
+      .run(messageId, missionId, senderAgentId, recipientAgentId, messageType, payloadJson, "pending", now, now);
+    writeTrace({ missionId, agentId: senderAgentId, eventType: "agent.message_sent", summary: "Sent a structured message to another specialist.", details: { messageId, recipientAgentId, messageType }, createdAt: now });
+    return { messageId, missionId, senderAgentId, recipientAgentId, messageType, payload: json(payloadJson), status: "pending", createdAt: now };
+  }
+  function listMessages(agentId, limit = 50) {
+    agentRow(agentId);
+    const bounded = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 50));
+    return db.prepare("SELECT * FROM task_messages WHERE recipient_agent_id=? OR sender_agent_id=? ORDER BY created_at DESC LIMIT ?")
+      .all(agentId, agentId, bounded).map(row => ({
+        messageId: row.message_id, missionId: row.mission_id, senderAgentId: row.sender_agent_id,
+        recipientAgentId: row.recipient_agent_id, messageType: row.message_type,
+        payload: json(row.payload_json) ?? {}, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at,
+      }));
+  }
+  function updateMessageStatus(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    agentRow(agentId);
+    const messageId = clean(input.messageId, 100, "message_id");
+    const status = input.status;
+    if (!["read", "completed", "rejected"].includes(status)) throw fail("invalid_message_status", "Unsupported message status.");
+    const row = db.prepare("SELECT * FROM task_messages WHERE message_id=?").get(messageId);
+    if (!row) throw fail("message_not_found", "Message was not found.", 404);
+    if (row.recipient_agent_id !== agentId) throw fail("message_recipient_mismatch", "Only the recipient can update this message.", 403);
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE task_messages SET status=?,updated_at=? WHERE message_id=?").run(status, now, messageId);
+    writeTrace({ missionId: row.mission_id, agentId, eventType: "agent.message_updated", summary: "Updated a received specialist message.", details: { messageId, status }, createdAt: now });
+    return { messageId, status, updatedAt: now };
+  }
+  function recordMemory(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "memory.write");
+    const memoryType = clean(input.memoryType, 48, "memory_type");
+    if (!["working_note", "lesson", "research_lead", "validated_rule"].includes(memoryType)) throw fail("invalid_memory_type", "Unsupported private memory type.");
+    const title = clean(input.title, 160, "title");
+    const content = clean(input.content, 8000, "content");
+    const evidenceIds = Array.isArray(input.evidenceIds) ? input.evidenceIds.slice(0, 20).map(value => clean(value, 100, "fact_id")) : [];
+    for (const factId of evidenceIds) {
+      if (!db.prepare("SELECT 1 AS found FROM evidence_facts WHERE fact_id=?").get(factId)) throw fail("evidence_not_found", "A referenced evidence fact does not exist.", 404);
+    }
+    const memoryId = id("mem");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO agent_memory(memory_id,agent_id,memory_type,title,content,evidence_ids_json,created_at) VALUES(?,?,?,?,?,?,?)")
+      .run(memoryId, agentId, memoryType, title, content, JSON.stringify(evidenceIds), now);
+    writeTrace({ agentId, eventType: "agent.memory_saved", summary: "Saved a private memory item.", details: { memoryId, memoryType, evidenceIds }, createdAt: now });
+    return { memoryId, agentId, memoryType, title, content, evidenceIds, createdAt: now };
+  }
+  function listMemory(agentId, limit = 50) {
+    agentRow(agentId);
+    const bounded = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 50));
+    return db.prepare("SELECT * FROM agent_memory WHERE agent_id=? ORDER BY created_at DESC LIMIT ?").all(agentId, bounded).map(row => ({
+      memoryId: row.memory_id, agentId: row.agent_id, memoryType: row.memory_type,
+      title: row.title, content: row.content, evidenceIds: json(row.evidence_ids_json) ?? [], createdAt: row.created_at,
+    }));
+  }
+  function getWorkerControl() {
+    const row = db.prepare("SELECT * FROM agent_os_control WHERE singleton=1").get();
+    return {
+      enabled: Boolean(row?.enabled),
+      intervalSeconds: row?.interval_seconds ?? 60,
+      maxTasksPerTick: row?.max_tasks_per_tick ?? 1,
+      nextAgentIndex: row?.next_agent_index ?? 0,
+      lastTickAt: row?.last_tick_at ?? null,
+      lastTickStatus: row?.last_tick_status ?? "disabled",
+      lastTickSummary: json(row?.last_tick_summary_json ?? "{}") ?? {},
+      updatedAt: row?.updated_at ?? null,
+      executionMode: "local_companion_only",
+      defaultEnabled: false,
+    };
+  }
+  function updateWorkerControl(input = {}) {
+    const actorId = clean(input.updatedByAgentId ?? "commander", 80, "updated_by_agent_id");
+    hasPermission(actorId, "schedules.manage");
+    if (actorId !== "commander") throw fail("commander_only", "Only Commander can change local worker policy.", 403);
+    if (typeof input.enabled !== "boolean") throw fail("invalid_worker_state", "enabled must be a boolean.");
+    const intervalSeconds = Number(input.intervalSeconds ?? getWorkerControl().intervalSeconds);
+    const maxTasksPerTick = Number(input.maxTasksPerTick ?? getWorkerControl().maxTasksPerTick);
+    if (!Number.isInteger(intervalSeconds) || intervalSeconds < 60 || intervalSeconds > 3600) {
+      throw fail("invalid_worker_interval", "Local worker interval must be between 60 and 3,600 seconds.");
+    }
+    if (!Number.isInteger(maxTasksPerTick) || maxTasksPerTick < 1 || maxTasksPerTick > 5) {
+      throw fail("invalid_worker_budget", "Local worker task budget must be between 1 and 5 tasks per tick.");
+    }
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_os_control SET enabled=?,interval_seconds=?,max_tasks_per_tick=?,updated_at=? WHERE singleton=1")
+      .run(input.enabled ? 1 : 0, intervalSeconds, maxTasksPerTick, now);
+    writeTrace({
+      agentId: actorId,
+      eventType: input.enabled ? "worker.enabled" : "worker.disabled",
+      summary: input.enabled ? "Commander enabled the bounded local scheduled agent runner." : "Commander disabled the local scheduled agent runner.",
+      details: { intervalSeconds, maxTasksPerTick, executionMode: "local_companion_only" },
+      createdAt: now,
+    });
+    return getWorkerControl();
+  }
+  function recordWorkerTick(input = {}) {
+    const status = clean(input.status, 48, "worker_tick_status");
+    if (!["completed", "idle", "partial", "failed", "manual"].includes(status)) {
+      throw fail("invalid_worker_tick_status", "Unsupported worker tick status.");
+    }
+    const nextAgentIndex = Number(input.nextAgentIndex ?? getWorkerControl().nextAgentIndex);
+    if (!Number.isInteger(nextAgentIndex) || nextAgentIndex < 0 || nextAgentIndex > 4) {
+      throw fail("invalid_worker_cursor", "Worker agent cursor must be between 0 and 4.");
+    }
+    const summaryJson = objectJson(input.summary ?? {}, "worker_tick_summary", 12_000);
+    const now = iso(options.now ? options.now() : new Date(), "tick_at");
+    db.prepare("UPDATE agent_os_control SET next_agent_index=?,last_tick_at=?,last_tick_status=?,last_tick_summary_json=?,updated_at=? WHERE singleton=1")
+      .run(nextAgentIndex, now, status, summaryJson, now);
+    writeTrace({
+      agentId: "commander",
+      eventType: "worker.tick",
+      summary: "Recorded a bounded local worker tick.",
+      details: { status, nextAgentIndex, summary: json(summaryJson) },
+      createdAt: now,
+    });
+    return getWorkerControl();
+  }
+  function createSchedule(input = {}) {
+    hasPermission(input.createdByAgentId ?? "commander", "schedules.manage");
+    const name = clean(input.name, 120, "schedule_name");
+    const agentId = clean(input.agentId, 80, "agent_id");
+    const target = agentRow(agentId);
+    if (target.status === "paused") throw fail("agent_paused", "Cannot schedule work for a paused agent.", 409);
+    const objective = clean(input.objective, 500, "objective");
+    const intervalSeconds = Number(input.intervalSeconds);
+    if (!Number.isInteger(intervalSeconds) || intervalSeconds < 60 || intervalSeconds > 86400) throw fail("invalid_interval", "Schedules must repeat every 60 to 86,400 seconds.");
+    const nowDate = options.now ? options.now() : new Date();
+    const now = iso(nowDate, "created_at");
+    const nextRunAt = input.nextRunAt ? iso(input.nextRunAt, "next_run_at") : new Date(nowDate.getTime() + intervalSeconds * 1000).toISOString();
+    const scheduleId = id("sch");
+    db.prepare("INSERT INTO agent_schedules(schedule_id,name,agent_id,objective,interval_seconds,next_run_at,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,1,?,?)")
+      .run(scheduleId, name, agentId, objective, intervalSeconds, nextRunAt, now, now);
+    writeTrace({ agentId: input.createdByAgentId ?? "commander", eventType: "schedule.created", summary: "Created a bounded recurring finance mission trigger.", details: { scheduleId, targetAgentId: agentId, intervalSeconds, nextRunAt }, createdAt: now });
+    return { scheduleId, name, agentId, objective, intervalSeconds, nextRunAt, enabled: true, createdAt: now };
+  }
+  function listSchedules() {
+    return db.prepare("SELECT * FROM agent_schedules ORDER BY created_at DESC").all().map(row => ({
+      scheduleId: row.schedule_id, name: row.name, agentId: row.agent_id, objective: row.objective,
+      intervalSeconds: row.interval_seconds, nextRunAt: row.next_run_at, enabled: Boolean(row.enabled),
+      lastMissionId: row.last_mission_id, createdAt: row.created_at, updatedAt: row.updated_at,
+    }));
+  }
+  function setScheduleEnabled(input = {}) {
+    hasPermission(input.updatedByAgentId ?? "commander", "schedules.manage");
+    const scheduleId = clean(input.scheduleId, 100, "schedule_id");
+    const enabled = input.enabled;
+    if (typeof enabled !== "boolean") throw fail("invalid_schedule_state", "enabled must be a boolean.");
+    const row = db.prepare("SELECT * FROM agent_schedules WHERE schedule_id=?").get(scheduleId);
+    if (!row) throw fail("schedule_not_found", "Schedule was not found.", 404);
+    const now = iso(options.now ? options.now() : new Date(), "updated_at");
+    db.prepare("UPDATE agent_schedules SET enabled=?,updated_at=? WHERE schedule_id=?").run(enabled ? 1 : 0, now, scheduleId);
+    writeTrace({ agentId: input.updatedByAgentId ?? "commander", eventType: "schedule.updated", summary: enabled ? "Enabled a recurring mission trigger." : "Paused a recurring mission trigger.", details: { scheduleId }, createdAt: now });
+    return listSchedules().find(item => item.scheduleId === scheduleId);
+  }
+  function runDueSchedules(nowInput) {
+    const now = iso(nowInput ?? (options.now ? options.now() : new Date()), "now");
+    return transaction(() => {
+      const due = db.prepare("SELECT * FROM agent_schedules WHERE enabled=1 AND next_run_at<=? ORDER BY next_run_at LIMIT 20").all(now);
+      const created = [];
+      for (const schedule of due) {
+        const missionId = id("mis"), taskId = id("tsk");
+        const objective = schedule.objective;
+        db.prepare("INSERT INTO missions(mission_id,objective,scope,status,priority,created_by_agent_id,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?)")
+          .run(missionId, objective, AGENT_OS_SCOPE, "running", 3, "commander", now, now);
+        db.prepare("INSERT INTO agent_tasks(task_id,mission_id,agent_id,requested_by_agent_id,task_type,objective,status,priority,input_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+          .run(taskId, missionId, schedule.agent_id, "commander", "scheduled_mission", objective, "queued", 3, "{}", now, now);
+        const nextRun = new Date(new Date(now).getTime() + schedule.interval_seconds * 1000).toISOString();
+        db.prepare("UPDATE agent_schedules SET next_run_at=?,last_mission_id=?,updated_at=? WHERE schedule_id=?")
+          .run(nextRun, missionId, now, schedule.schedule_id);
+        writeTrace({ missionId, taskId, agentId: "commander", eventType: "schedule.triggered", summary: "Scheduled mission was created and queued for its assigned agent.", details: { scheduleId: schedule.schedule_id, assignedAgentId: schedule.agent_id, nextRunAt: nextRun }, createdAt: now });
+        created.push({ scheduleId: schedule.schedule_id, missionId, taskId, agentId: schedule.agent_id, nextRunAt: nextRun });
+      }
+      return created;
+    });
+  }
+  function saveCheckpoint(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "tasks.execute");
+    const taskId = clean(input.taskId, 100, "task_id");
+    const runId = clean(input.runId, 100, "run_id");
+    const checkpointName = clean(input.checkpointName, 120, "checkpoint_name");
+    const task = taskRow(taskId);
+    if (task.agent_id !== agentId || task.status !== "running") throw fail("checkpoint_task_not_owned", "Only the assigned agent can checkpoint its running task.", 403);
+    const run = db.prepare("SELECT * FROM agent_runs WHERE run_id=? AND task_id=? AND agent_id=? AND status='running'").get(runId, taskId, agentId);
+    if (!run) throw fail("checkpoint_run_not_active", "Checkpoint must refer to this agent's active run.", 409);
+    const stateJson = objectJson(input.state ?? {}, "checkpoint_state", 64_000);
+    const checkpointId = id("ckpt");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    const stateHash = sha256(stateJson);
+    db.prepare("INSERT INTO task_checkpoints(checkpoint_id,task_id,run_id,agent_id,checkpoint_name,state_json,state_hash,created_at) VALUES(?,?,?,?,?,?,?,?)")
+      .run(checkpointId, taskId, runId, agentId, checkpointName, stateJson, stateHash, now);
+    writeTrace({ missionId: task.mission_id, taskId, agentId, eventType: "task.checkpoint_saved", summary: "Saved a bounded task checkpoint for recovery.", details: { checkpointId, runId, checkpointName, stateHash }, createdAt: now });
+    return { checkpointId, taskId, runId, agentId, checkpointName, state: json(stateJson), stateHash, createdAt: now };
+  }
+  function listCheckpoints(input = {}) {
+    const taskId = input.taskId ? clean(input.taskId, 100, "task_id") : null;
+    const agentId = input.agentId ? clean(input.agentId, 80, "agent_id") : null;
+    const limit = Math.max(1, Math.min(100, Number.isInteger(input.limit) ? input.limit : 50));
+    const rows = taskId
+      ? db.prepare("SELECT * FROM task_checkpoints WHERE task_id=? ORDER BY created_at DESC LIMIT ?").all(taskId, limit)
+      : agentId
+        ? db.prepare("SELECT * FROM task_checkpoints WHERE agent_id=? ORDER BY created_at DESC LIMIT ?").all(agentId, limit)
+        : db.prepare("SELECT * FROM task_checkpoints ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({ checkpointId: row.checkpoint_id, taskId: row.task_id, runId: row.run_id, agentId: row.agent_id, checkpointName: row.checkpoint_name, state: json(row.state_json) ?? {}, stateHash: row.state_hash, createdAt: row.created_at }));
+  }
+  function listRuns(input = {}) {
+    const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
+    const rows = input.taskId
+      ? db.prepare("SELECT * FROM agent_runs WHERE task_id=? ORDER BY started_at DESC LIMIT ?").all(input.taskId, limit)
+      : input.agentId
+        ? db.prepare("SELECT * FROM agent_runs WHERE agent_id=? ORDER BY started_at DESC LIMIT ?").all(input.agentId, limit)
+        : db.prepare("SELECT * FROM agent_runs ORDER BY started_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({
+      runId: row.run_id, taskId: row.task_id, agentId: row.agent_id, status: row.status,
+      startedAt: row.started_at, finishedAt: row.finished_at, summary: row.summary,
+    }));
+  }
+  function listTrace(input = {}) {
+    const limit = Math.max(1, Math.min(200, Number.isInteger(input.limit) ? input.limit : 100));
+    const rows = input.missionId
+      ? db.prepare("SELECT * FROM agent_trace WHERE mission_id=? ORDER BY created_at DESC LIMIT ?").all(input.missionId, limit)
+      : db.prepare("SELECT * FROM agent_trace ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({
+      traceId: row.trace_id, missionId: row.mission_id, taskId: row.task_id, agentId: row.agent_id,
+      eventType: row.event_type, summary: row.summary, details: json(row.details_json) ?? {}, createdAt: row.created_at,
+    }));
+  }
+  function listArtifacts(missionId) {
+    const rows = db.prepare("SELECT * FROM task_artifacts WHERE mission_id=? ORDER BY created_at").all(missionId);
+    return rows.map(row => ({
+      artifactId: row.artifact_id, missionId: row.mission_id, taskId: row.task_id,
+      artifactType: row.artifact_type, content: json(row.content_json) ?? {},
+      contentHash: row.content_hash, createdAt: row.created_at,
+    }));
+  }
+  function recordQuantCalculation(input = {}) {
+    const agentId = clean(input.agentId, 80, "agent_id");
+    hasPermission(agentId, "finance.calculate");
+    if (agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can record a quant calculation.", 403);
+    const missionId = clean(input.missionId, 100, "mission_id");
+    missionRow(missionId);
+    const taskId = input.taskId ? clean(input.taskId, 100, "task_id") : null;
+    if (taskId) {
+      const task = taskRow(taskId);
+      if (task.mission_id !== missionId || task.agent_id !== agentId) throw fail("quant_task_mismatch", "Calculation task must belong to Quant Strategist in the same mission.");
+    }
+    const operation = clean(input.operation, 64, "operation");
+    const formula = clean(input.formula, 1200, "formula");
+    const inputsJson = objectJson(input.inputs ?? {}, "calculation_inputs", 16_000);
+    const resultJson = objectJson(input.result ?? {}, "calculation_result", 24_000);
+    const calcId = id("calc");
+    const inputHash = sha256(inputsJson);
+    const resultHash = sha256(resultJson);
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO quant_calculations(calc_id,mission_id,task_id,agent_id,operation,formula,inputs_json,result_json,input_hash,result_hash,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+      .run(calcId, missionId, taskId, agentId, operation, formula, inputsJson, resultJson, inputHash, resultHash, now);
+    writeTrace({ missionId, taskId, agentId, eventType: "quant.calculation_recorded", summary: "Stored a deterministic Quant Strategist calculation with input and result hashes.", details: { calcId, operation, inputHash, resultHash }, createdAt: now });
+    return { calcId, missionId, taskId, agentId, operation, formula, inputs: json(inputsJson), result: json(resultJson), inputHash, resultHash, createdAt: now };
+  }
+  function listQuantCalculations(missionId, limit = 100) {
+    const bounded = Math.max(1, Math.min(200, Number.isInteger(limit) ? limit : 100));
+    const rows = missionId
+      ? db.prepare("SELECT * FROM quant_calculations WHERE mission_id=? ORDER BY created_at DESC LIMIT ?").all(missionId, bounded)
+      : db.prepare("SELECT * FROM quant_calculations ORDER BY created_at DESC LIMIT ?").all(bounded);
+    return rows.map(row => ({
+      calcId: row.calc_id, missionId: row.mission_id, taskId: row.task_id, agentId: row.agent_id,
+      operation: row.operation, formula: row.formula, inputs: json(row.inputs_json) ?? {},
+      result: json(row.result_json) ?? {}, inputHash: row.input_hash, resultHash: row.result_hash, createdAt: row.created_at,
+    }));
+  }
+  function recordRoundTableDebate(input = {}) {
+    const agentId = clean(input.recordedByAgentId ?? "commander", 80, "recorded_by_agent_id");
+    hasPermission(agentId, "tasks.review");
+    if (agentId !== "commander") throw fail("commander_only", "Only Commander can store a Round Table decision.", 403);
+    const missionId = clean(input.missionId, 100, "mission_id");
+    missionRow(missionId);
+    const proposalTitle = clean(input.proposalTitle, 180, "proposal_title");
+    const status = input.status;
+    if (!["approved_for_staging", "rejected", "needs_human_review"].includes(status)) throw fail("invalid_debate_status", "Unsupported Round Table decision status.");
+    const roundsUsed = Number(input.roundsUsed);
+    if (!Number.isInteger(roundsUsed) || roundsUsed < 1 || roundsUsed > 2) throw fail("invalid_round_count", "Round Table is limited to one or two rounds.");
+    const transcriptJson = objectJson(input.transcript ?? {}, "debate_transcript", 120_000);
+    const decisionJson = objectJson(input.decision ?? {}, "debate_decision", 16_000);
+    const inputHash = sha256(objectJson(input.proposal ?? {}, "debate_proposal", 12_000));
+    const debateId = id("debate");
+    const now = iso(options.now ? options.now() : new Date(), "created_at");
+    db.prepare("INSERT INTO round_table_debates(debate_id,mission_id,proposal_title,status,rounds_used,input_hash,transcript_json,decision_json,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
+      .run(debateId, missionId, proposalTitle, status, roundsUsed, inputHash, transcriptJson, decisionJson, now);
+    writeTrace({ missionId, agentId, eventType: "round_table.decision_recorded", summary: "Stored a bounded Round Table decision and its traceable transcript.", details: { debateId, status, roundsUsed, inputHash }, createdAt: now });
+    return { debateId, missionId, proposalTitle, status, roundsUsed, inputHash, transcript: json(transcriptJson), decision: json(decisionJson), createdAt: now };
+  }
+  function listRoundTableDebates(missionId, limit = 50) {
+    const bounded = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 50));
+    const rows = missionId
+      ? db.prepare("SELECT * FROM round_table_debates WHERE mission_id=? ORDER BY created_at DESC LIMIT ?").all(missionId, bounded)
+      : db.prepare("SELECT * FROM round_table_debates ORDER BY created_at DESC LIMIT ?").all(bounded);
+    return rows.map(row => ({
+      debateId: row.debate_id, missionId: row.mission_id, proposalTitle: row.proposal_title,
+      status: row.status, roundsUsed: row.rounds_used, inputHash: row.input_hash,
+      transcript: json(row.transcript_json) ?? {}, decision: json(row.decision_json) ?? {}, createdAt: row.created_at,
+    }));
+  }
+  function validateLearningReferences(inputReferences) {
+    if (!Array.isArray(inputReferences) || inputReferences.length < 1 || inputReferences.length > 8) {
+      throw fail("invalid_learning_sources", "Each doctrine candidate must cite 1 to 8 source references.");
+    }
+    const refs = [];
+    let fresh = true;
+    for (const raw of inputReferences) {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw fail("invalid_learning_source", "Learning source reference must be an object.");
+      const type = clean(raw.type, 16, "learning_source_type");
+      const refId = clean(raw.id, 100, "learning_source_id");
+      if (type === "fact") {
+        const row = db.prepare("SELECT retrieved_at_utc,ttl_seconds FROM evidence_facts WHERE fact_id=?").get(refId);
+        if (!row) throw fail("learning_fact_not_found", "A doctrine candidate references an unknown evidence fact.", 404);
+        const freshness = getEvidenceFreshness(row.retrieved_at_utc, row.ttl_seconds, options.now ? options.now() : new Date());
+        if (freshness.status !== "fresh") fresh = false;
+      } else if (type === "calc") {
+        const row = db.prepare("SELECT inputs_json,result_json,input_hash,result_hash FROM quant_calculations WHERE calc_id=?").get(refId);
+        if (!row) throw fail("learning_calc_not_found", "A doctrine candidate references an unknown calculation.", 404);
+        if (sha256(row.inputs_json) !== row.input_hash || sha256(row.result_json) !== row.result_hash) fresh = false;
+      } else if (type === "task") {
+        if (!db.prepare("SELECT 1 AS found FROM agent_tasks WHERE task_id=?").get(refId)) throw fail("learning_task_not_found", "A doctrine candidate references an unknown task.", 404);
+      } else if (type === "run") {
+        if (!db.prepare("SELECT 1 AS found FROM agent_runs WHERE run_id=?").get(refId)) throw fail("learning_run_not_found", "A doctrine candidate references an unknown task run.", 404);
+      } else if (type === "trace") {
+        if (!db.prepare("SELECT 1 AS found FROM agent_trace WHERE trace_id=?").get(refId)) throw fail("learning_trace_not_found", "A doctrine candidate references an unknown trace event.", 404);
+      } else {
+        throw fail("invalid_learning_source_type", "Learning sources can be fact, calc, task, run or trace.");
+      }
+      refs.push({ type, id: refId });
+    }
+    return { refs, sourceStatus: fresh ? "fresh" : "stale_or_hash_invalid" };
+  }
+  function recordLearningReview(input = {}) {
+    const reviewerId = clean(input.reviewedByAgentId ?? "commander", 80, "reviewed_by_agent_id");
+    hasPermission(reviewerId, "tasks.review");
+    if (reviewerId !== "commander") throw fail("commander_only", "Only Commander can record a nightly doctrine review.", 403);
+    const status = input.status;
+    if (!["completed", "no_candidates", "blocked", "failed"].includes(status)) throw fail("invalid_learning_review_status", "Unsupported learning review status.");
+    const summary = clean(input.summary ?? "Learning review completed.", 1200, "learning_review_summary");
+    const details = objectJson(input.summaryDetails ?? {}, "learning_review_details", 18_000);
+    const candidates = Array.isArray(input.candidates) ? input.candidates : [];
+    if (candidates.length > 3) throw fail("too_many_doctrine_candidates", "A learning review may propose at most three doctrine candidates.");
+    const createdAt = iso(input.createdAt ?? (options.now ? options.now() : new Date()), "created_at");
+    const completedAt = iso(input.completedAt ?? (options.now ? options.now() : new Date()), "completed_at");
+    const sourceWindowStart = input.sourceWindowStart ? iso(input.sourceWindowStart, "source_window_start") : null;
+    const reviewId = id("learn");
+    const validated = candidates.map(candidate => {
+      const title = clean(candidate.title, 160, "doctrine_title");
+      const ruleText = clean(candidate.ruleText, 1800, "doctrine_rule_text");
+      const scope = clean(candidate.scope, 40, "doctrine_scope");
+      if (!["data_scout","quant_strategist","risk_auditor","ux_intelligence","all_finance_agents"].includes(scope)) throw fail("invalid_doctrine_scope", "Doctrine scope must target a finance agent or all finance agents.");
+      const agentIds = Array.isArray(candidate.agentIds) ? [...new Set(candidate.agentIds.map(value => clean(value, 80, "doctrine_agent_id")))] : [];
+      const allowed = new Set(["data-scout","quant-strategist","risk-auditor","ux-intelligence"]);
+      if (!agentIds.length || agentIds.some(agentId => !allowed.has(agentId))) throw fail("invalid_doctrine_agents", "Doctrine rules must target one or more finance specialists.");
+      const sources = validateLearningReferences(candidate.sourceReferences);
+      const requestedRisk = candidate.riskStatus;
+      if (!["passed","needs_review","rejected"].includes(requestedRisk)) throw fail("invalid_doctrine_risk_status", "Risk Auditor review must be passed, needs_review or rejected.");
+      const riskStatus = sources.sourceStatus === "fresh" ? requestedRisk : "needs_review";
+      const riskReview = objectJson(candidate.riskReview ?? {}, "doctrine_risk_review", 6000);
+      const hashInput = JSON.stringify({ title, ruleText, scope, agentIds, sourceReferences: sources.refs });
+      return { title, ruleText, scope, agentIds, sourceReferences: sources.refs, riskStatus, riskReview, ruleHash: sha256(hashInput) };
+    });
+    const finalStatus = status === "completed" && validated.length === 0 ? "no_candidates" : status;
+    transaction(() => {
+      db.prepare("INSERT INTO learning_reviews(review_id,status,summary,summary_json,candidate_count,source_window_start,source_window_end,reviewed_by_agent_id,created_at,completed_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+        .run(reviewId, finalStatus, summary, details, validated.length, sourceWindowStart, completedAt, reviewerId, createdAt, completedAt);
+      const insert = db.prepare("INSERT INTO doctrine_rules(rule_id,review_id,title,rule_text,scope,agent_ids_json,source_references_json,risk_status,risk_review_json,rule_hash,status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,'candidate',?,?)");
+      for (const item of validated) insert.run(
+        id("rule"), reviewId, item.title, item.ruleText, item.scope,
+        JSON.stringify(item.agentIds), JSON.stringify(item.sourceReferences),
+        item.riskStatus, item.riskReview, item.ruleHash, completedAt, completedAt,
+      );
+      writeTrace({
+        agentId: reviewerId, eventType: "learning.review_recorded",
+        summary: "Recorded a bounded post-mortem review; doctrine candidates remain inactive pending Commander approval.",
+        details: { reviewId, status: finalStatus, candidateCount: validated.length, sourceWindowStart },
+        createdAt: completedAt,
+      });
+    });
+    return {
+      reviewId, status: finalStatus, summary, summaryDetails: json(details) ?? {},
+      candidateCount: validated.length, candidates: listDoctrineRules({ reviewId }),
+      createdAt, completedAt,
+    };
+  }
+  function listLearningReviews(limit = 30) {
+    const bounded = Math.max(1, Math.min(100, Number.isInteger(limit) ? limit : 30));
+    return db.prepare("SELECT * FROM learning_reviews ORDER BY created_at DESC LIMIT ?").all(bounded).map(row => ({
+      reviewId: row.review_id, status: row.status, summary: row.summary,
+      summaryDetails: json(row.summary_json) ?? {}, candidateCount: row.candidate_count,
+      sourceWindowStart: row.source_window_start, sourceWindowEnd: row.source_window_end,
+      reviewedByAgentId: row.reviewed_by_agent_id, createdAt: row.created_at, completedAt: row.completed_at,
+    }));
+  }
+  function listDoctrineRules(input = {}) {
+    const limit = Math.max(1, Math.min(100, Number.isInteger(input.limit) ? input.limit : 50));
+    let rows;
+    if (input.reviewId) rows = db.prepare("SELECT * FROM doctrine_rules WHERE review_id=? ORDER BY created_at DESC LIMIT ?").all(clean(input.reviewId, 100, "review_id"), limit);
+    else if (input.status) rows = db.prepare("SELECT * FROM doctrine_rules WHERE status=? ORDER BY created_at DESC LIMIT ?").all(clean(input.status, 24, "doctrine_status"), limit);
+    else rows = db.prepare("SELECT * FROM doctrine_rules ORDER BY created_at DESC LIMIT ?").all(limit);
+    return rows.map(row => ({
+      ruleId: row.rule_id, reviewId: row.review_id, title: row.title, ruleText: row.rule_text,
+      scope: row.scope, agentIds: json(row.agent_ids_json) ?? [],
+      sourceReferences: json(row.source_references_json) ?? [], riskStatus: row.risk_status,
+      riskReview: json(row.risk_review_json) ?? {}, ruleHash: row.rule_hash,
+      status: row.status, createdAt: row.created_at, updatedAt: row.updated_at,
+      approvedByAgentId: row.approved_by_agent_id, approvedAt: row.approved_at,
+    }));
+  }
+  function getLearningStatus() {
+    const last = db.prepare("SELECT * FROM learning_reviews ORDER BY created_at DESC LIMIT 1").get();
+    const now = options.now ? options.now() : new Date();
+    const lastReviewAt = last?.completed_at ?? null;
+    const retryIntervalSeconds = last && ["blocked", "failed"].includes(last.status) ? 3_600 : 86_400;
+    const nextReviewDueAt = lastReviewAt ? new Date(new Date(lastReviewAt).getTime() + retryIntervalSeconds * 1000).toISOString() : now.toISOString();
+    return {
+      intervalSeconds: 86_400, retryIntervalSeconds, lastReviewAt, nextReviewDueAt,
+      due: !lastReviewAt || now.getTime() >= new Date(nextReviewDueAt).getTime(),
+      latestReview: last ? { reviewId: last.review_id, status: last.status, summary: last.summary, candidateCount: last.candidate_count, completedAt: last.completed_at } : null,
+      pendingRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='candidate'").get().count,
+      approvedRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count,
+    };
+  }
+  function approveDoctrineRule(input = {}) {
+    const approverId = clean(input.approvedByAgentId ?? "commander", 80, "approved_by_agent_id");
+    hasPermission(approverId, "skills.approve");
+    if (approverId !== "commander") throw fail("commander_only", "Only Commander can approve validated doctrine.");
+    const ruleId = clean(input.ruleId, 100, "rule_id");
+    const now = iso(options.now ? options.now() : new Date(), "approved_at");
+    return transaction(() => {
+      const row = db.prepare("SELECT * FROM doctrine_rules WHERE rule_id=?").get(ruleId);
+      if (!row) throw fail("doctrine_rule_not_found", "Doctrine candidate was not found.", 404);
+      if (row.status !== "candidate") throw fail("doctrine_rule_not_candidate", "Only a candidate doctrine rule can be approved.", 409);
+      if (row.risk_status !== "passed") throw fail("doctrine_risk_review_required", "Risk Auditor must pass the rule and all sources before approval.", 409);
+      if (DOCTRINE_FORBIDDEN_PATTERN.test(row.rule_text) || DOCTRINE_FORBIDDEN_PATTERN.test(row.title)) {
+        throw fail("doctrine_scope_forbidden", "This doctrine candidate contains instructions for trading, secret access, shell execution, permission changes, production deployment or model-weight modification.", 403);
+      }
+      const refs = validateLearningReferences(json(row.source_references_json) ?? []);
+      if (refs.sourceStatus !== "fresh") throw fail("doctrine_sources_stale", "Doctrine source references are stale or calculation hashes changed.", 409);
+      const agentIds = json(row.agent_ids_json) ?? [];
+      const factIds = refs.refs.filter(item => item.type === "fact").map(item => item.id);
+      db.prepare("UPDATE doctrine_rules SET status='approved',approved_by_agent_id=?,approved_at=?,updated_at=? WHERE rule_id=? AND status='candidate'")
+        .run(approverId, now, now, ruleId);
+      const memoryInsert = db.prepare("INSERT INTO agent_memory(memory_id,agent_id,memory_type,title,content,evidence_ids_json,created_at) VALUES(?,?,?,?,?,?,?)");
+      for (const agentId of agentIds) memoryInsert.run(
+        id("mem"), agentId, "validated_rule", row.title,
+        row.rule_text + "\nApproved doctrine rule: " + ruleId + "\nSource references: " + row.source_references_json,
+        JSON.stringify(factIds), now,
+      );
+      writeTrace({ agentId: approverId, eventType: "doctrine.rule_approved", summary: "Commander approved a Risk Auditor-passed doctrine rule and added it to agent private memory.", details: { ruleId, ruleHash: row.rule_hash, agentIds, sourceReferences: refs.refs }, createdAt: now });
+      return listDoctrineRules({ limit: 100 }).find(item => item.ruleId === ruleId);
+    });
+  }
+  function rejectDoctrineRule(input = {}) {
+    const approverId = clean(input.rejectedByAgentId ?? "commander", 80, "rejected_by_agent_id");
+    hasPermission(approverId, "skills.approve");
+    if (approverId !== "commander") throw fail("commander_only", "Only Commander can reject doctrine candidates.");
+    const ruleId = clean(input.ruleId, 100, "rule_id");
+    const now = iso(options.now ? options.now() : new Date(), "rejected_at");
+    const row = db.prepare("SELECT * FROM doctrine_rules WHERE rule_id=?").get(ruleId);
+    if (!row) throw fail("doctrine_rule_not_found", "Doctrine candidate was not found.", 404);
+    if (row.status !== "candidate") throw fail("doctrine_rule_not_candidate", "Only a candidate doctrine rule can be rejected.", 409);
+    db.prepare("UPDATE doctrine_rules SET status='rejected',approved_by_agent_id=?,approved_at=?,updated_at=? WHERE rule_id=?")
+      .run(approverId, now, now, ruleId);
+    writeTrace({ agentId: approverId, eventType: "doctrine.rule_rejected", summary: "Commander rejected a candidate doctrine rule.", details: { ruleId, ruleHash: row.rule_hash }, createdAt: now });
+    return listDoctrineRules({ limit: 100 }).find(item => item.ruleId === ruleId);
+  }
+  function recordCommissioningReport(input = {}) {
+    const createdAt = iso(input.createdAt ?? (options.now ? options.now() : new Date()), "created_at");
+    const report = input.report;
+    const reportJson = objectJson(report, "commissioning_report", 28_000);
+    const status = input.status;
+    if (!["ready_for_manual_run", "needs_setup", "workflow_observed"].includes(status)) {
+      throw fail("invalid_commissioning_status", "Unsupported commissioning report status.");
+    }
+    const reportId = id("commission");
+    const reportHash = sha256(reportJson);
+    db.prepare("INSERT INTO commissioning_reports(report_id,status,report_json,report_hash,created_at) VALUES(?,?,?,?,?)")
+      .run(reportId, status, reportJson, reportHash, createdAt);
+    writeTrace({
+      agentId: "commander",
+      eventType: "commissioning.report_created",
+      summary: "Recorded a timestamped local model commissioning report.",
+      details: { reportId, status, reportHash },
+      createdAt,
+    });
+    return { reportId, status, report: json(reportJson) ?? {}, reportHash, createdAt };
+  }
+  function listCommissioningReports(limit = 10) {
+    const bounded = Math.max(1, Math.min(50, Number.isInteger(limit) ? limit : 10));
+    return db.prepare("SELECT * FROM commissioning_reports ORDER BY created_at DESC LIMIT ?").all(bounded).map(row => ({
+      reportId: row.report_id, status: row.status,
+      report: json(row.report_json) ?? {}, reportHash: row.report_hash, createdAt: row.created_at,
+    }));
+  }
+  function getSnapshot() {
+    const count = (table) => db.prepare("SELECT COUNT(*) AS count FROM " + table).get().count;
+    const journalMode = db.prepare("PRAGMA journal_mode").get().journal_mode;
+    return {
+      schemaVersion: AGENT_OS_SCHEMA_VERSION, scope: AGENT_OS_SCOPE, storage: { backend: "sqlite", journalMode, databasePath: dbPath },
+      agents: listAgents(), tools: listTools(), modelCentre: getModelCentreStatus(), modelAssignments: listModelAssignments(), worker: getWorkerControl(), learning: getLearningStatus(), metrics: {
+        missions: count("missions"), tasks: count("agent_tasks"), runs: count("agent_runs"), checkpoints: count("task_checkpoints"), tools: count("agent_tools"), skills: count("agent_skills"), localModels: count("local_model_registry"), modelBenchmarks: count("model_benchmark_runs"), modelInvocations: count("model_inference_runs"), quantCalculations: count("quant_calculations"), roundTableDebates: count("round_table_debates"), learningReviews: count("learning_reviews"), commissioningReports: count("commissioning_reports"), doctrineRules: count("doctrine_rules"), approvedDoctrineRules: db.prepare("SELECT COUNT(*) AS count FROM doctrine_rules WHERE status='approved'").get().count, completedTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='completed'").get().count,
+        pendingTasks: db.prepare("SELECT COUNT(*) AS count FROM agent_tasks WHERE status='queued'").get().count,
+        messages: count("task_messages"), evidenceFacts: count("evidence_facts"), memoryItems: count("agent_memory"),
+        openCriticalVetoes: db.prepare("SELECT COUNT(*) AS count FROM risk_vetoes WHERE critical=1 AND status='open'").get().count,
+      },
+      schedules: listSchedules(), lastTrace: listTrace({ limit: 1 })[0] ?? null,
+    };
+  }
+  return {
+    dbPath, db, listAgents, syncLocalModels, recordModelCentreFailure, listLocalModels, getModelCentreStatus, assignModel, listModelAssignments, recordModelBenchmark, listModelBenchmarks, recordModelInvocation, listModelInvocations, recordQuantCalculation, listQuantCalculations, recordRoundTableDebate, listRoundTableDebates, setAgentStatus, listTools, registerTool, setToolEnabled, bindTool, proposeSkill, listSkills, reviewSkill, createMission, getMission, listMissions, enqueueTask, claimNextTask,
+    completeTask, failTask, blockTaskForReview, verifyTask, hasCriticalVeto, listRuns, saveCheckpoint, listCheckpoints, recordEvidence, listEvidence,
+    sendMessage, listMessages, updateMessageStatus, recordMemory, listMemory,
+    createSchedule, listSchedules, setScheduleEnabled, runDueSchedules, getWorkerControl, updateWorkerControl, recordWorkerTick, recordLearningReview, listLearningReviews, listDoctrineRules, getLearningStatus, recordCommissioningReport, listCommissioningReports, approveDoctrineRule, rejectDoctrineRule, listTrace, listArtifacts, getSnapshot,
+    close() { db.close(); },
+  };
+}

@@ -1,16 +1,17 @@
-workflow:
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
-    - when: never
-
 stages:
   - test
 
 test-suite:
   stage: test
   image: node:22-alpine
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PIPELINE_SOURCE == "push"'
   script:
     - node --version
     - npm --version
+    - npm ci --include=dev --no-audit --no-fund
+    - npm run typecheck
     - npm test
+    - npm run build
+    - npm run test:built

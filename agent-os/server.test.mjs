@@ -1,0 +1,651 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createLocalAgentOsServer } from "./server.mjs";
+
+test("loopback companion requires a bearer token for operational endpoints", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-api-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const health = await fetch(base + "/health");
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).mode, "local_only");
+  const denied = await fetch(base + "/snapshot");
+  assert.equal(denied.status, 401);
+  const snapshot = await fetch(base + "/snapshot", { headers: { Authorization: "Bearer " + companion.token } });
+  assert.equal(snapshot.status, 200);
+  const data = await snapshot.json();
+  assert.equal(data.agents.length, 5);
+  assert.equal(data.storage.journalMode, "wal");
+});
+
+test("companion can create a mission and return its persisted task record", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-api-mission-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const created = await fetch(base + "/missions", {
+    method: "POST", headers,
+    body: JSON.stringify({ objective: "Audit a hypothetical loan-rate calculator." }),
+  });
+  assert.equal(created.status, 201);
+  const mission = await created.json();
+  const taskResponse = await fetch(base + "/missions/" + mission.missionId + "/tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "quant-strategist", objective: "Calculate three deterministic repayment scenarios.", taskType: "finance_calculation" }),
+  });
+  assert.equal(taskResponse.status, 201);
+  const task = await taskResponse.json();
+  assert.equal(task.missionId, mission.missionId);
+  assert.equal(task.agentId, "quant-strategist");
+  assert.equal(task.status, "queued");
+  const claimed = await fetch(base + "/tasks/claim", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "quant-strategist" }),
+  });
+  assert.equal((await claimed.json()).task.taskId, task.taskId);
+});
+
+
+test("companion exposes governed tool, skill, run and checkpoint controls", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-api-governance-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const tools = await fetch(base + "/tools?agentId=data-scout", { headers });
+  assert.equal(tools.status, 200);
+  assert.ok((await tools.json()).tools.some(tool => tool.toolId === "finance.public_search"));
+  const skill = await fetch(base + "/skills", { method: "POST", headers, body: JSON.stringify({
+    agentId: "data-scout", name: "Policy evidence pack", description: "A source-verified policy research workflow.",
+    toolIds: ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
+  }) });
+  assert.equal(skill.status, 201);
+  const candidate = await skill.json();
+  assert.equal(candidate.status, "candidate");
+  const missionResponse = await fetch(base + "/missions", {
+    method: "POST", headers, body: JSON.stringify({ objective: "Checkpoint a finance evidence collection task." }),
+  });
+  const mission = await missionResponse.json();
+  const taskResponse = await fetch(base + "/missions/" + mission.missionId + "/tasks", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "data-scout", objective: "Collect source records and checkpoint pagination." }),
+  });
+  const task = await taskResponse.json();
+  const claimed = await fetch(base + "/tasks/claim", { method: "POST", headers, body: JSON.stringify({ agentId: "data-scout" }) });
+  const run = (await claimed.json()).task;
+  const saved = await fetch(base + "/tasks/" + task.taskId + "/checkpoints", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "data-scout", runId: run.runId, checkpointName: "page-1", state: { page: 2, sourceCount: 5 } }),
+  });
+  assert.equal(saved.status, 201);
+  assert.equal((await saved.json()).state.page, 2);
+  const checkpoints = await fetch(base + "/checkpoints?taskId=" + task.taskId, { headers });
+  assert.equal((await checkpoints.json()).checkpoints.length, 1);
+  const runs = await fetch(base + "/runs?agentId=data-scout", { headers });
+  assert.equal((await runs.json()).runs.length, 1);
+});
+
+
+test("authenticated local companion exposes Model Centre inspection, assignment, benchmarking and inference history", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-model-api-"));
+  const calls = [];
+  const fakeOllama = async (url, init = {}) => {
+    calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+    if (url === "http://127.0.0.1:11434/api/tags") return {
+      ok: true, status: 200, json: async () => ({ models: [{
+        name: "qwen2.5:0.5b", size: 380_000_000, digest: "sha256:test-model",
+        modified_at: "2026-11-30T10:00:00.000Z",
+        details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
+      }] }),
+    };
+    if (url === "http://127.0.0.1:11434/api/version") return { ok: true, status: 200, json: async () => ({ version: "0.13.0" }) };
+    if (url === "http://127.0.0.1:11434/api/chat") return {
+      ok: true, status: 200,
+      json: async () => ({ message: { content: JSON.stringify({ result: "evidence_request" }) }, prompt_eval_count: 20, eval_count: 8, total_duration: 700_000_000 }),
+    };
+    throw new Error("Unexpected model endpoint: " + url);
+  };
+  const token = "test-agent-os-model-token-abcdefghijklmnopqrstuvwxyz-0123456789";
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"), token, ollamaFetch: fakeOllama, schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const unauthorized = await fetch(base + "/models/status");
+  assert.equal(unauthorized.status, 401);
+
+  const inspected = await fetch(base + "/models/inspect", { method: "POST", headers, body: "{}" });
+  assert.equal(inspected.status, 200);
+  const inventory = await inspected.json();
+  assert.equal(inventory.connected, true);
+  assert.equal(inventory.modelCount, 1);
+  assert.equal(inventory.models[0].modelName, "qwen2.5:0.5b");
+
+  const assigned = await fetch(base + "/models/assign", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "data-scout", modelName: "qwen2.5:0.5b" }),
+  });
+  assert.equal(assigned.status, 200);
+  assert.equal((await assigned.json()).modelAvailable, true);
+
+  const chat = await fetch(base + "/models/chat", {
+    method: "POST", headers,
+    body: JSON.stringify({
+      agentId: "data-scout",
+      messages: [{ role: "user", content: "Return a JSON object." }],
+      format: { type: "object", properties: { result: { type: "string" } }, required: ["result"] },
+    }),
+  });
+  assert.equal(chat.status, 200);
+  const output = await chat.json();
+  assert.equal(output.output.result, "evidence_request");
+  assert.equal(output.provider, "local_ollama");
+  assert.equal(output.cloudFallbackUsed, false);
+
+  const invocations = await fetch(base + "/models/invocations?agentId=data-scout", { headers });
+  assert.equal(invocations.status, 200);
+  const history = await invocations.json();
+  assert.equal(history.invocations.length, 1);
+  assert.equal(history.invocations[0].runId, output.runId);
+  assert.equal(history.invocations[0].status, "succeeded");
+  assert.equal(history.invocations[0].outputHash, output.outputHash);
+  assert.ok(calls.every(call => call.url.startsWith("http://127.0.0.1:11434/")));
+});
+
+
+test("local companion runs one independent queued agent through its assigned model and trusted tool adapter", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-runtime-api-"));
+  let modelCalls = 0;
+  const modelCentre = {
+    listAssignments: () => [
+      { agentId: "data-scout", modelName: "local-test-model", modelAvailable: true },
+    ],
+    async generate() {
+      modelCalls += 1;
+      if (modelCalls === 1) return {
+        output: {
+          decision: "call_tool",
+          actionSummary: "Search the finance-only source index.",
+          toolId: "finance.public_search",
+          toolInput: { query: "RBI monetary policy official release", limit: 2 },
+          resultSummary: "",
+          evidenceFactIds: [],
+        },
+      };
+      return {
+        output: {
+          decision: "complete",
+          actionSummary: "The bounded research step is complete.",
+          toolId: "",
+          toolInput: {},
+          resultSummary: "One source lead was found and recorded for subsequent official-page verification.",
+          evidenceFactIds: [],
+        },
+      };
+    },
+  };
+  const toolExecutions = [];
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-runtime-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    modelCentre,
+    toolExecutors: {
+      "finance.public_search": async (input, context) => {
+        toolExecutions.push({ input, context });
+        return {
+          summary: "Found a candidate official-source result.",
+          result: { resultCount: 1, sourceUrl: "https://www.rbi.org.in/" },
+          evidenceFactIds: [],
+        };
+      },
+    },
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const missionResponse = await fetch(base + "/missions", {
+    method: "POST", headers,
+    body: JSON.stringify({ objective: "Research official central-bank monetary policy publications." }),
+  });
+  assert.equal(missionResponse.status, 201);
+  const mission = await missionResponse.json();
+  const taskResponse = await fetch(base + "/missions/" + mission.missionId + "/tasks", {
+    method: "POST", headers,
+    body: JSON.stringify({ agentId: "data-scout", taskType: "finance_research", objective: "Find an official RBI policy publication." }),
+  });
+  assert.equal(taskResponse.status, 201);
+  const task = await taskResponse.json();
+  const runResponse = await fetch(base + "/runtime/run-next", {
+    method: "POST", headers, body: JSON.stringify({ agentId: "data-scout" }),
+  });
+  assert.equal(runResponse.status, 200);
+  const run = await runResponse.json();
+  assert.equal(run.status, "completed");
+  assert.equal(run.taskId, task.taskId);
+  assert.equal(run.artifact.agentId, "data-scout");
+  assert.equal(run.artifact.toolResults.length, 1);
+  assert.equal(modelCalls, 2);
+  assert.equal(toolExecutions.length, 1);
+  assert.equal(toolExecutions[0].context.missionId, mission.missionId);
+  const persisted = companion.core.getMission(mission.missionId);
+  assert.equal(persisted.tasks[0].status, "completed");
+  assert.equal(companion.core.listArtifacts(mission.missionId).length, 1);
+  assert.equal(companion.core.listCheckpoints({ taskId: task.taskId }).length, 1);
+  const status = await fetch(base + "/runtime/status", { headers });
+  const runtimeStatus = await status.json();
+  assert.equal(runtimeStatus.executionMode, "explicit_local_run");
+  assert.equal(runtimeStatus.cloudFallbackEnabled, false);
+  assert.ok(runtimeStatus.agents.find(item => item.agentId === "data-scout").enabledTools.includes("finance.public_search"));
+});
+
+
+test("authenticated companion exposes two-round Round Table status, debate and transcript history", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-round-table-api-"));
+  let received = null;
+  const roundTableEngine = {
+    maxRounds: 2,
+    participants: ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"],
+    async run(input) {
+      received = input;
+      return {
+        debateId: "debate_test",
+        missionId: input.missionId,
+        status: "needs_human_review",
+        roundsUsed: 2,
+        finalDecision: { status: "needs_human_review", approvalScope: "none" },
+      };
+    },
+    list(missionId) { return [{ debateId: "debate_test", missionId, status: "needs_human_review" }]; },
+  };
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-round-table-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    roundTableEngine,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const status = await fetch(base + "/round-table/status", { headers });
+  assert.equal(status.status, 200);
+  const statusBody = await status.json();
+  assert.equal(statusBody.maxRounds, 2);
+  assert.equal(statusBody.productionDeploymentEnabled, false);
+  const unauthorized = await fetch(base + "/round-table/status");
+  assert.equal(unauthorized.status, 401);
+  const proposal = {
+    missionId: "mis_test",
+    proposal: { title: "Proposal", content: "Evidence-linked content.", factIds: ["fin_test"], calcIds: ["calc_test"] },
+  };
+  const debate = await fetch(base + "/round-table/debate", {
+    method: "POST", headers, body: JSON.stringify(proposal),
+  });
+  assert.equal(debate.status, 200);
+  const result = await debate.json();
+  assert.equal(result.status, "needs_human_review");
+  assert.equal(received.proposal.title, "Proposal");
+  const history = await fetch(base + "/round-table?missionId=mis_test", { headers });
+  assert.equal(history.status, 200);
+  assert.equal((await history.json()).debates[0].debateId, "debate_test");
+});
+
+
+test("loopback companion permits only allowlisted DarkFinMo origins and authenticated private-network CORS", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-cors-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-cors-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const origin = "https://darkfinmo-preview.onrender.com";
+  const preflight = await fetch(base + "/snapshot", {
+    method: "OPTIONS",
+    headers: {
+      Origin: origin,
+      "Access-Control-Request-Method": "GET",
+      "Access-Control-Request-Headers": "authorization",
+      "Access-Control-Request-Private-Network": "true",
+    },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), origin);
+  assert.equal(preflight.headers.get("access-control-allow-private-network"), "true");
+  const snapshot = await fetch(base + "/snapshot", {
+    headers: { Origin: origin, Authorization: "Bearer " + companion.token },
+  });
+  assert.equal(snapshot.status, 200);
+  assert.equal(snapshot.headers.get("access-control-allow-origin"), origin);
+  const rejected = await fetch(base + "/snapshot", {
+    headers: { Origin: "https://untrusted.example", Authorization: "Bearer " + companion.token },
+  });
+  assert.equal(rejected.status, 403);
+  assert.equal(rejected.headers.get("access-control-allow-origin"), null);
+});
+
+test("local worker controls are authenticated, default disabled and only manual ticks run when disabled", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-worker-api-"));
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-worker-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const unauthorized = await fetch(base + "/worker/status");
+  assert.equal(unauthorized.status, 401);
+  const before = await fetch(base + "/worker/status", { headers });
+  assert.equal(before.status, 200);
+  const initial = await before.json();
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.processRunning, true);
+  assert.equal(initial.automaticExecution, false);
+  const disabledTick = await fetch(base + "/worker/tick", { method: "POST", headers, body: "{}" });
+  assert.equal(disabledTick.status, 200);
+  assert.equal((await disabledTick.json()).status, "manual");
+  const enabled = await fetch(base + "/worker/config", {
+    method: "POST", headers,
+    body: JSON.stringify({ updatedByAgentId: "commander", enabled: true, intervalSeconds: 300, maxTasksPerTick: 2 }),
+  });
+  assert.equal(enabled.status, 200);
+  const config = await enabled.json();
+  assert.equal(config.enabled, true);
+  assert.equal(config.maxTasksPerTick, 2);
+  assert.equal(config.intervalSeconds, 300);
+  const rejected = await fetch(base + "/worker/config", {
+    method: "POST", headers,
+    body: JSON.stringify({ updatedByAgentId: "data-scout", enabled: false, intervalSeconds: 300, maxTasksPerTick: 2 }),
+  });
+  assert.equal(rejected.status, 403);
+  const disabled = await fetch(base + "/worker/config", {
+    method: "POST", headers,
+    body: JSON.stringify({ updatedByAgentId: "commander", enabled: false, intervalSeconds: 300, maxTasksPerTick: 2 }),
+  });
+  assert.equal((await disabled.json()).enabled, false);
+});
+
+test("local worker enforces its configured per-tick task budget and persists the run summary", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-worker-budget-"));
+  const agentCalls = [];
+  const agentRuntime = {
+    version: 1,
+    maxSteps: 6,
+    async runNext(agentId) {
+      agentCalls.push(agentId);
+      return { status: "completed", taskId: "tsk_" + agentId, runId: "run_" + agentId, outputHash: "sha256:test" };
+    },
+    availableTools: () => [],
+  };
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-worker-budget-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    agentRuntime,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const enabled = await fetch(base + "/worker/config", {
+    method: "POST", headers,
+    body: JSON.stringify({ updatedByAgentId: "commander", enabled: true, intervalSeconds: 300, maxTasksPerTick: 2 }),
+  });
+  assert.equal(enabled.status, 200);
+  const tick = await fetch(base + "/worker/tick", { method: "POST", headers, body: "{}" });
+  assert.equal(tick.status, 200);
+  const result = await tick.json();
+  assert.equal(result.status, "manual");
+  assert.equal(result.tasks.length, 2);
+  assert.equal(agentCalls.length, 2);
+  assert.deepEqual(agentCalls, ["commander", "data-scout"]);
+  const status = await fetch(base + "/worker/status", { headers });
+  const state = await status.json();
+  assert.equal(state.lastTickStatus, "manual");
+  assert.equal(state.lastTickSummary.completedOrAttemptedTasks.length, 2);
+  assert.equal(state.nextAgentIndex, 2);
+});
+
+test("automatic worker ticks stay disabled by default, obey interval and stop when Commander disables them", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-worker-auto-"));
+  let clock = new Date("2026-12-01T04:00:00.000Z");
+  const calls = [];
+  const agentRuntime = {
+    version: 1, maxSteps: 6,
+    async runNext(agentId) {
+      calls.push(agentId);
+      return { status: "completed", taskId: "tsk_" + calls.length, runId: "run_" + calls.length, outputHash: "sha256:test" };
+    },
+    availableTools: () => [],
+  };
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-worker-auto-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    agentRuntime,
+    now: () => new Date(clock),
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  await companion.start(0);
+  const disabled = await companion.runWorkerTick(false);
+  assert.equal(disabled.status, "disabled");
+  assert.equal(calls.length, 0);
+  companion.core.updateWorkerControl({ enabled: true, intervalSeconds: 60, maxTasksPerTick: 1 });
+  const first = await companion.runWorkerTick(false);
+  assert.equal(first.status, "completed");
+  assert.equal(first.tasks.length, 1);
+  assert.equal(calls.length, 1);
+  clock = new Date(clock.getTime() + 30_000);
+  const early = await companion.runWorkerTick(false);
+  assert.equal(early.status, "waiting");
+  assert.equal(calls.length, 1);
+  clock = new Date(clock.getTime() + 31_000);
+  const second = await companion.runWorkerTick(false);
+  assert.equal(second.status, "completed");
+  assert.equal(calls.length, 2);
+  companion.core.updateWorkerControl({ enabled: false, intervalSeconds: 60, maxTasksPerTick: 1 });
+  const stopped = await companion.runWorkerTick(false);
+  assert.equal(stopped.status, "disabled");
+  assert.equal(calls.length, 2);
+});
+
+test("learning review and doctrine endpoints are authenticated and Commander approval activates private memory", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-learning-api-"));
+  let manualCalls = 0;
+  const learningEngine = {
+    status: () => ({ due: false, intervalSeconds: 86400, pendingRules: 1, approvedRules: 0 }),
+    listReviews: () => [{ reviewId: "learn_test", status: "completed", candidateCount: 1 }],
+    listRules: () => [{ ruleId: "rule_test", status: "candidate", riskStatus: "passed" }],
+    runIfDue: async () => ({ status: "not_due" }),
+    async runReview(input) { manualCalls++; return { status: "completed", force: input.force === true, candidateCount: 0 }; },
+  };
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-learning-api-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    learningEngine,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const unauth = await fetch(base + "/learning/status");
+  assert.equal(unauth.status, 401);
+  const status = await fetch(base + "/learning/status", { headers });
+  assert.equal((await status.json()).due, false);
+  const reviews = await fetch(base + "/learning/reviews", { headers });
+  assert.equal((await reviews.json()).reviews[0].reviewId, "learn_test");
+  const rules = await fetch(base + "/learning/rules?status=candidate", { headers });
+  assert.equal((await rules.json()).rules[0].ruleId, "rule_test");
+  const manual = await fetch(base + "/learning/run", { method: "POST", headers, body: JSON.stringify({}) });
+  assert.equal((await manual.json()).force, true);
+  assert.equal(manualCalls, 1);
+
+  const mission = companion.core.createMission({ objective: "Test doctrine approval route." });
+  const fact = companion.core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Official evidence for an operational lesson.", sourceLocation: "https://www.rbi.org.in/",
+    retrievedAtUtc: new Date().toISOString(), ttlSeconds: 3600, content: "evidence",
+  });
+  const review = companion.core.recordLearningReview({
+    status: "completed", summary: "Stored candidate.",
+    candidates: [{
+      title: "Check source timestamps", ruleText: "Check source freshness before current financial claims.",
+      scope: "data_scout", agentIds: ["data-scout"], riskStatus: "passed",
+      riskReview: { decision: "passed", explanation: "Supported." },
+      sourceReferences: [{ type: "fact", id: fact.factId }],
+    }],
+  });
+  const ruleId = review.candidates[0].ruleId;
+  const approved = await fetch(base + "/learning/rules/" + ruleId + "/approve", { method: "POST", headers, body: "{}" });
+  assert.equal(approved.status, 200);
+  assert.equal((await approved.json()).status, "approved");
+  assert.equal(companion.core.listMemory("data-scout").length, 1);
+});
+
+
+test("learning review API is authenticated and Commander-only doctrine approval writes agent memory", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-learning-doctrine-api-"));
+  let companion;
+  let runReviewCalls = 0;
+  const learningEngine = {
+    status: () => companion.core.getLearningStatus(),
+    listReviews: limit => companion.core.listLearningReviews(limit),
+    listRules: input => companion.core.listDoctrineRules(input),
+    async runReview(input) {
+      runReviewCalls++;
+      assert.equal(input.force, true);
+      return { status: "completed", reviewId: "learn_manual", candidateCount: 0 };
+    },
+    async runIfDue() { return { status: "not_due" }; },
+  };
+  companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"),
+    token: "test-agent-os-learning-doctrine-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    learningEngine,
+    schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = { Authorization: "Bearer " + companion.token, "Content-Type": "application/json" };
+  const unauthorized = await fetch(base + "/learning/status");
+  assert.equal(unauthorized.status, 401);
+  const status = await fetch(base + "/learning/status", { headers });
+  assert.equal((await status.json()).due, true);
+  const manual = await fetch(base + "/learning/run", { method: "POST", headers, body: "{}" });
+  assert.equal(manual.status, 200);
+  assert.equal((await manual.json()).reviewId, "learn_manual");
+  assert.equal(runReviewCalls, 1);
+
+  const mission = companion.core.createMission({ objective: "Test source-backed doctrine approval." });
+  const fact = companion.core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Fresh official primary-source record.",
+    sourceLocation: "https://www.rbi.org.in/press",
+    retrievedAtUtc: new Date().toISOString(), ttlSeconds: 3600, content: "Official evidence excerpt.",
+  });
+  const review = companion.core.recordLearningReview({
+    status: "completed",
+    summary: "Candidate created for API approval.",
+    candidates: [{
+      title: "Check official source freshness",
+      ruleText: "Verify source freshness before using a primary-source record in a current finance claim.",
+      scope: "data_scout",
+      agentIds: ["data-scout"],
+      riskStatus: "passed",
+      riskReview: { decision: "passed", explanation: "The rule is narrow and source-backed." },
+      sourceReferences: [{ type: "fact", id: fact.factId }],
+    }],
+  });
+  const candidate = review.candidates[0];
+  const listed = await fetch(base + "/learning/rules?status=candidate", { headers });
+  assert.equal((await listed.json()).rules.some(rule => rule.ruleId === candidate.ruleId), true);
+  const approved = await fetch(base + "/learning/rules/" + candidate.ruleId + "/approve", {
+    method: "POST", headers, body: "{}",
+  });
+  assert.equal(approved.status, 200);
+  assert.equal((await approved.json()).status, "approved");
+  assert.equal(companion.core.listMemory("data-scout").length, 1);
+  const history = await fetch(base + "/learning/reviews?limit=10", { headers });
+  assert.equal((await history.json()).reviews.length, 1);
+});
+
+
+test("commissioning report API is authenticated, redacted by the client and persisted with a hash", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-commissioning-api-"));
+  const token = "test-commissioning-token-abcdefghijklmnopqrstuvwxyz-0123456789";
+  const companion = createLocalAgentOsServer({
+    dbPath: join(dir, "agent-os.sqlite"), token, schedulerIntervalMs: 60_000,
+  });
+  t.after(async () => { await companion.close(); rmSync(dir, { recursive: true, force: true }); });
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const deniedGet = await fetch(base + "/commissioning/reports");
+  const deniedPost = await fetch(base + "/commissioning/reports", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status: "ready_for_manual_run", report: { schemaVersion: 1 } }),
+  });
+  assert.equal(deniedGet.status, 401);
+  assert.equal(deniedPost.status, 401);
+
+  const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
+  const report = {
+    schemaVersion: 1, source: "darkfinmo-local-agent-os-companion",
+    classification: "ready_for_manual_run", generatedAt: "2026-12-01T10:00:00.000Z",
+    checks: [{ id: "ollama_connected", passed: true }],
+  };
+  const created = await fetch(base + "/commissioning/reports", {
+    method: "POST", headers,
+    body: JSON.stringify({ status: "ready_for_manual_run", report }),
+  });
+  assert.equal(created.status, 201);
+  const stored = await created.json();
+  assert.match(stored.reportId, /^commission_/);
+  assert.match(stored.reportHash, /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(stored.report, report);
+
+  const listed = await fetch(base + "/commissioning/reports?limit=5", { headers });
+  assert.equal(listed.status, 200);
+  const rows = (await listed.json()).reports;
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].reportId, stored.reportId);
+  assert.equal(rows[0].reportHash, stored.reportHash);
+
+  const invalid = await fetch(base + "/commissioning/reports", {
+    method: "POST", headers,
+    body: JSON.stringify({ status: "completed", report }),
+  });
+  assert.equal(invalid.status, 400);
+
+  const oversized = await fetch(base + "/commissioning/reports", {
+    method: "POST", headers,
+    body: JSON.stringify({ status: "ready_for_manual_run", report: { content: "x".repeat(29_000) } }),
+  });
+  assert.equal(oversized.status, 413);
+});

@@ -1,0 +1,387 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { createLocalAgentOsServer } from "./server.mjs";
+
+const MODEL_NAME = "qwen2.5:0.5b";
+const OFFICIAL_URL = "https://www.rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx?prid=integration-test";
+const OFFICIAL_HTML = "<!doctype html><html><head><title>Reserve Bank of India — Monetary Policy Publication</title></head><body><main>" +
+  "<h1>Monetary Policy Publication</h1>" +
+  "<p>This test publication is a synthetic integration fixture and is not a real Reserve Bank of India policy announcement. It exists only to exercise the DarkFinMo source retrieval and provenance pipeline.</p>" +
+  "<p>The test record states that a source page was retrieved from an allowlisted official-domain URL. Individual financial claims, current policy values, market prices and publication dates are intentionally not asserted by this fixture.</p>" +
+  "<p>DarkFinMo must preserve the distinction between a source retrieval record, an unverified search lead and independently verified financial facts.</p>" +
+  "</main></body></html>";
+
+function jsonResponse(res, status, value) {
+  const body = JSON.stringify(value);
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(body) });
+  res.end(body);
+}
+function parseUserPayload(content) {
+  const raw = String(content ?? "");
+  const newline = raw.indexOf("\n");
+  const candidate = newline >= 0 ? raw.slice(newline + 1) : raw;
+  return JSON.parse(candidate);
+}
+function runtimeAction(decision, fields = {}) {
+  return {
+    decision,
+    actionSummary: fields.actionSummary ?? "Executed the next bounded specialist step using the Agent OS trusted tool registry.",
+    toolId: fields.toolId ?? "",
+    toolInput: fields.toolInput ?? {},
+    resultSummary: fields.resultSummary ?? "",
+    evidenceFactIds: fields.evidenceFactIds ?? [],
+  };
+}
+
+test("full local Ollama HTTP workflow runs four independent agents, deterministic quant, Risk verification, Round Table and doctrine approval", async (t) => {
+  const temp = mkdtempSync(join(tmpdir(), "darkfinmo-local-ollama-e2e-"));
+  const ollamaCalls = [];
+  const webSearchCalls = [];
+  const sourceFetchCalls = [];
+  const localModel = createServer(async (req, res) => {
+    try {
+      if (req.method === "GET" && req.url === "/api/tags") {
+        jsonResponse(res, 200, {
+          models: [{
+            name: MODEL_NAME, size: 380_000_000, digest: "sha256:darkfinmo-e2e-model",
+            modified_at: "2026-12-01T00:00:00.000Z",
+            details: { family: "qwen2", parameter_size: "0.5B", quantization_level: "Q4_0" },
+          }],
+        });
+        return;
+      }
+      if (req.method === "GET" && req.url === "/api/version") {
+        jsonResponse(res, 200, { version: "0.13.0-test" });
+        return;
+      }
+      if (req.method !== "POST" || req.url !== "/api/chat") {
+        jsonResponse(res, 404, { error: "not_found" });
+        return;
+      }
+      let raw = "";
+      for await (const chunk of req) raw += chunk;
+      const request = JSON.parse(raw);
+      ollamaCalls.push(request);
+      const properties = request.format?.properties ?? {};
+      const system = request.messages?.[0]?.content ?? "";
+      const user = request.messages?.at(-1)?.content ?? "";
+      let output;
+
+      // Independent specialist action schema from Agent Runtime.
+      if (properties.decision?.enum?.includes("call_tool")) {
+        const payload = parseUserPayload(user);
+        const agentId = payload.agent?.agentId;
+        const step = payload.currentStep;
+        const verifiedFact = payload.eligibleEvidence?.find(item => item.sourceLocation === OFFICIAL_URL && item.claim.startsWith("Official-source page retrieved:"));
+        if (agentId === "data-scout") {
+          if (step === 1) {
+            output = runtimeAction("call_tool", {
+              actionSummary: "Search the finance-only official source allowlist for an RBI publication lead.",
+              toolId: "finance.public_search",
+              toolInput: { query: "RBI monetary policy official publication", limit: 1 },
+            });
+          } else if (step === 2) {
+            output = runtimeAction("call_tool", {
+              actionSummary: "Retrieve the original allowlisted official-domain publication for provenance inspection.",
+              toolId: "finance.source_fetch",
+              toolInput: { url: OFFICIAL_URL },
+            });
+          } else {
+            const evidenceFactIds = [...new Set((payload.completedSteps ?? []).flatMap(item => item.evidenceFactIds ?? []))];
+            output = runtimeAction("complete", {
+              actionSummary: "Completed research while preserving the difference between an unverified search lead and an official-domain retrieval.",
+              resultSummary: "Collected timestamped source records. The retrieved page is not treated as independent proof of any current policy value.",
+              evidenceFactIds,
+            });
+          }
+        } else if (agentId === "quant-strategist") {
+          if (step === 1) {
+            output = runtimeAction("call_tool", {
+              actionSummary: "Compute the requested hypothetical percentage change with the deterministic calculator.",
+              toolId: "quant.decimal.calculate",
+              toolInput: { operation: "percent_change", fromValue: 100, toValue: 105 },
+              evidenceFactIds: verifiedFact ? [verifiedFact.factId] : [],
+            });
+          } else {
+            output = runtimeAction("complete", {
+              actionSummary: "Completed the hypothetical arithmetic and retained its calculation ID and hashes.",
+              resultSummary: "The hypothetical change from 100 to 105 is 5%. This is arithmetic only, not a current market observation or a forecast.",
+            });
+          }
+        } else if (agentId === "risk-auditor") {
+          if (step === 1) {
+            output = runtimeAction("call_tool", {
+              actionSummary: "Independently verify the Quant task artifact, calculation hashes and deterministic recalculation.",
+              toolId: "risk.artifact.verify",
+              toolInput: { targetTaskId: payload.task?.input?.targetTaskId },
+            });
+          } else {
+            output = runtimeAction("complete", {
+              actionSummary: "Completed the independent artifact verification and retained any failed checks or veto record.",
+              resultSummary: "Risk review completed using the independent stored-artifact and calculation-verification tool.",
+            });
+          }
+        } else if (agentId === "ux-intelligence") {
+          if (step === 1) {
+            output = runtimeAction("call_tool", {
+              actionSummary: "Inspect first-party telemetry availability for the loan calculator route without inventing metrics.",
+              toolId: "ux.telemetry.read",
+              toolInput: { route: "/loan-emi" },
+            });
+          } else {
+            output = runtimeAction("complete", {
+              actionSummary: "Reported telemetry availability and did not fabricate latency, LCP, INP or customer counts.",
+              resultSummary: "The local environment has no first-party telemetry reader configured; no performance measurement or customer-feedback claim was made.",
+            });
+          }
+        } else {
+          output = runtimeAction("request_review", {
+            actionSummary: "Unexpected agent identity in the end-to-end test; stop and request Commander review.",
+          });
+        }
+      } else if (properties.stance) {
+        // Specialist Round Table review schema.
+        output = {
+          stance: "support",
+          summary: "The proposal is narrowly scoped and references existing source/calculation records; the source retrieval limitation remains explicit.",
+          objections: [],
+          vetoFlags: [],
+        };
+      } else if (properties.revisionSummary) {
+        // Quant's mandatory Round 1 revision.
+        const payload = JSON.parse(user);
+        const proposal = payload.proposal;
+        output = {
+          revisionSummary: "Retained the bounded proposal and its existing evidence/calculation references; no new claims were introduced.",
+          revisedProposal: { title: proposal.title, content: proposal.content },
+          resolvedObjectionIds: [],
+          factIds: proposal.factIds ?? [],
+          calcIds: proposal.calcIds ?? [],
+        };
+      } else if (properties.decision?.enum?.includes("approve_for_staging")) {
+        // Commander final Round Table decision is staging-only.
+        output = {
+          decision: "approve_for_staging",
+          justification: "The two-round review found no supported objections or critical Risk Auditor vetoes. Approval is limited to staging.",
+          resolvedObjectionIds: [],
+          unresolvedObjectionIds: [],
+          criticalVetoIds: [],
+        };
+      } else if (properties.rules) {
+        // Commander's bounded nightly post-mortem proposal.
+        const payload = JSON.parse(user);
+        const fact = (payload.observations?.evidence ?? []).find(item => item.sourceLocation === OFFICIAL_URL && item.evidenceStatus === "official_domain_source_retrieved_but_claims_not_independently_verified");
+        const quantTask = (payload.observations?.tasks ?? []).find(item => item.agentId === "quant-strategist");
+        const calc = (payload.observations?.calculations ?? [])[0];
+        const references = [];
+        if (fact) references.push({ type: "fact", id: fact.factId });
+        if (calc) references.push({ type: "calc", id: calc.calcId });
+        if (quantTask) references.push({ type: "task", id: quantTask.taskId });
+        output = {
+          summary: "The integration run preserved reproducible calculation records and kept source retrieval status distinct from claim verification.",
+          rules: references.length ? [{
+            title: "Retain calculation and source provenance together",
+            ruleText: "For a quantitative result based on retrieved financial material, retain its calc_id, deterministic formula and source fact reference together; do not describe source retrieval as independent claim verification.",
+            scope: "quant_strategist",
+            agentIds: ["quant-strategist"],
+            reason: "The recent task, calculation and official-source retrieval records support a narrow reproducibility rule.",
+            sourceReferences: references.slice(0, 8),
+          }] : [],
+        };
+      } else if (properties.decision?.enum?.includes("passed")) {
+        // Independent Risk Auditor doctrine review.
+        output = {
+          decision: "passed",
+          explanation: "The proposed rule is narrowly scoped, supported by the cited ledger records and does not widen permissions or authorize production actions.",
+          sourceConcerns: [],
+          safetyConcerns: [],
+        };
+      } else {
+        throw new Error("Unexpected local Model Gateway schema: " + Object.keys(properties).join(","));
+      }
+
+      jsonResponse(res, 200, {
+        model: request.model,
+        created_at: new Date().toISOString(),
+        message: { role: "assistant", content: JSON.stringify(output) },
+        done: true,
+        prompt_eval_count: 42,
+        eval_count: 18,
+        total_duration: 1_200_000_000,
+        load_duration: 100_000_000,
+      });
+    } catch (error) {
+      jsonResponse(res, 500, { error: String(error?.message ?? error) });
+    }
+  });
+  await new Promise((resolve, reject) => {
+    localModel.once("error", reject);
+    localModel.listen(0, "127.0.0.1", resolve);
+  });
+  const ollamaAddress = localModel.address();
+  assert.ok(ollamaAddress && typeof ollamaAddress === "object");
+
+  const companion = createLocalAgentOsServer({
+    dbPath: join(temp, "agent-os.sqlite"),
+    token: "darkfinmo-e2e-test-token-abcdefghijklmnopqrstuvwxyz-0123456789",
+    ollamaOrigin: "http://127.0.0.1:" + ollamaAddress.port,
+    schedulerIntervalMs: 60_000,
+    financeFetch: async (url, options = {}) => {
+      sourceFetchCalls.push({ url, redirect: options.redirect });
+      return new Response(OFFICIAL_HTML, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    },
+    webSearch: {
+      async search(query) {
+        webSearchCalls.push(query);
+        return {
+          provider: "integration-test-local-search-adapter",
+          searchNode: "deterministic-test-fixture",
+          retrievedAt: new Date().toISOString(),
+          results: [{
+            title: "Synthetic RBI official-domain publication fixture",
+            url: OFFICIAL_URL,
+            snippet: "Synthetic test fixture; not a current policy value or market fact.",
+            engine: "local-test",
+            publishedDate: null,
+            publicationDateStatus: "not_provided",
+            retrievedAt: new Date().toISOString(),
+          }],
+        };
+      },
+    },
+  });
+  t.after(async () => {
+    await companion.close();
+    await new Promise(resolve => localModel.close(resolve));
+    rmSync(temp, { recursive: true, force: true });
+  });
+
+  const bound = await companion.start(0);
+  const base = "http://127.0.0.1:" + bound.port;
+  const headers = {
+    Authorization: "Bearer " + companion.token,
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  async function api(path, method = "GET", body) {
+    const response = await fetch(base + path, {
+      method, headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const payload = await response.json();
+    assert.equal(response.ok, true, method + " " + path + " failed: " + JSON.stringify(payload));
+    return payload;
+  }
+
+  const inventory = await api("/models/inspect", "POST", {});
+  assert.equal(inventory.connected, true);
+  assert.equal(inventory.modelCount, 1);
+  assert.equal(inventory.models[0].modelName, MODEL_NAME);
+  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]) {
+    const assignment = await api("/models/assign", "POST", { agentId, modelName: MODEL_NAME, assignedByAgentId: "commander" });
+    assert.equal(assignment.modelAvailable, true);
+  }
+
+  const mission = await api("/missions", "POST", {
+    objective: "Run a traceable finance-only integration mission covering official-source retrieval, hypothetical arithmetic, independent risk verification and staging review.",
+    createdByAgentId: "commander",
+    priority: 3,
+  });
+  const dataTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
+    agentId: "data-scout", requestedByAgentId: "commander", taskType: "finance_research",
+    objective: "Find an allowlisted official-domain finance publication, retrieve its readable page and label the result without asserting current policy values.",
+  });
+  const dataResult = await api("/agents/data-scout/run-next", "POST", {});
+  assert.equal(dataResult.status, "completed");
+  assert.equal(dataResult.taskId, dataTask.taskId);
+  assert.ok(dataResult.outputHash.startsWith("sha256:"));
+  const officialFactId = dataResult.artifact.evidenceFactIds.find(factId =>
+    companion.core.listEvidence(mission.missionId).some(item => item.factId === factId && item.sourceLocation === OFFICIAL_URL && item.claim.startsWith("Official-source page retrieved:"))
+  );
+  assert.ok(officialFactId, "Data Scout must record the original official-source retrieval as a distinct fact");
+  assert.equal(webSearchCalls.length, 1);
+  assert.equal(sourceFetchCalls.length, 1);
+
+  const quantTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
+    agentId: "quant-strategist", requestedByAgentId: "commander", taskType: "finance_calculation",
+    objective: "Calculate the hypothetical percentage change from 100 to 105 using the deterministic calculation tool and retain the linked source record as provenance only.",
+  });
+  const quantResult = await api("/agents/quant-strategist/run-next", "POST", {});
+  assert.equal(quantResult.status, "completed");
+  assert.equal(quantResult.taskId, quantTask.taskId);
+  assert.equal(quantResult.artifact.toolResults[0].toolId, "quant.decimal.calculate");
+  const calculationId = quantResult.artifact.calculationIds[0];
+  assert.ok(calculationId);
+  const calculation = companion.core.listQuantCalculations(mission.missionId).find(item => item.calcId === calculationId);
+  assert.equal(calculation.result.percentChange, 5);
+  assert.match(calculation.inputHash, /^sha256:/);
+  assert.match(calculation.resultHash, /^sha256:/);
+  assert.equal(quantResult.artifact.evidenceFactIds.includes(officialFactId), true);
+
+  const riskTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
+    agentId: "risk-auditor", requestedByAgentId: "commander", taskType: "risk_review",
+    objective: "Independently verify the Quant task artifact, evidence references and deterministic calculation.",
+    input: { targetTaskId: quantTask.taskId },
+  });
+  const riskResult = await api("/agents/risk-auditor/run-next", "POST", {});
+  assert.equal(riskResult.status, "completed");
+  assert.equal(riskResult.taskId, riskTask.taskId);
+  const riskCheck = riskResult.artifact.toolResults[0].result;
+  assert.equal(riskCheck.checks.taskCompleted, true);
+  assert.equal(riskCheck.checks.artifactHashMatchesTask, true);
+  assert.equal(riskCheck.checks.evidenceLinksExist, true);
+  assert.equal(riskCheck.checks.calculationHashesMatch, true);
+  assert.equal(riskCheck.checks.independentRecalculationsPass, true);
+  assert.equal(companion.core.getMission(mission.missionId).tasks.find(task => task.taskId === quantTask.taskId).verificationStatus, "passed");
+
+  const uxTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
+    agentId: "ux-intelligence", requestedByAgentId: "commander", taskType: "ux_audit",
+    objective: "Check whether first-party loan calculator telemetry is configured and report unavailable metrics honestly.",
+  });
+  const uxResult = await api("/agents/ux-intelligence/run-next", "POST", {});
+  assert.equal(uxResult.status, "completed");
+  assert.equal(uxResult.taskId, uxTask.taskId);
+  assert.equal(uxResult.artifact.toolResults[0].result.status, "not_configured");
+  assert.equal(uxResult.artifact.toolResults[0].result.available, false);
+
+  const debate = await api("/round-table/debate", "POST", {
+    missionId: mission.missionId,
+    proposal: {
+      title: "Keep source provenance and hypothetical calculation reproducible",
+      content: "The proposal uses one allowlisted official-domain retrieval record as provenance and one deterministic hypothetical 100-to-105 percentage-change calculation. It does not assert that the fixture contains a current RBI policy rate, a market quote, a forecast or a trading recommendation. Risk verification passed for the stored Quant artifact. Approval requested for staging review only.",
+      factIds: [officialFactId],
+      calcIds: [calculationId],
+    },
+  });
+  assert.equal(debate.status, "approved_for_staging");
+  assert.equal(debate.finalDecision.approvalScope, "staging_only");
+  assert.equal(debate.finalDecision.criticalRiskVetoes.length, 0);
+  assert.equal(debate.roundsUsed, 2);
+  assert.equal(debate.transcript.rounds.length, 2);
+
+  const learning = await api("/learning/run", "POST", { requestedByAgentId: "commander" });
+  assert.equal(learning.status, "completed");
+  assert.equal(learning.candidateCount, 1);
+  const candidate = learning.candidates[0];
+  assert.equal(candidate.status, "candidate");
+  assert.equal(candidate.riskStatus, "passed");
+  assert.equal(companion.core.listMemory("quant-strategist").some(item => item.memoryType === "validated_rule"), false);
+  const approved = await api("/learning/rules/" + candidate.ruleId + "/approve", "POST", {});
+  assert.equal(approved.status, "approved");
+  assert.equal(companion.core.listMemory("quant-strategist").some(item =>
+    item.memoryType === "validated_rule" && item.title === candidate.title
+  ), true);
+
+  const snapshot = await api("/snapshot");
+  assert.equal(snapshot.worker.enabled, false, "automatic task execution must stay disabled during this test");
+  assert.equal(snapshot.learning.approvedRules, 1);
+  assert.ok(ollamaCalls.length >= 20, "the local Ollama HTTP gateway must receive independent model calls across all workflow phases");
+  assert.equal(ollamaCalls.every(call => call.model === MODEL_NAME && call.stream === false), true);
+});

@@ -1,5 +1,7 @@
 # Phase 11 — Forecast Uncertainty and Calibration
 
+Status: implemented and preview-verified. Full CI and browser workflow passed; the diagnostics remain empirical residual intervals and are not described as conformal guarantees.
+
 Date: 2026-11-11  
 Branch: feat/phase11-forecast-interval-calibration  
 Base: feat/phase10-multi-horizon-backtesting @ ec5502aa
@@ -45,6 +47,6 @@ Evaluate a proper online multi-step calibration algorithm (such as AcMCP or a ho
 - Chromium browser QA checks interval summary/trace, JSON export and accessibility.
 - TypeScript, full test suite, production build and built-server/API smoke checks are required before PR review.
 
-## Release boundary
+## Current branch status
 
-Draft stacked on Phase 10. No merge to main, Render deployment, secret change, migration, model download or data upload.
+Implemented in the feature branch source and integrated into ML Workbench. Training-only residual calibration, minimum sample abstention, empirical holdout coverage, interval width and interval score are exposed with explicit non-conformal limitations. Automated tests cover calibration thresholds and holdout leakage. GitHub CI and browser acceptance passed on the current source snapshot; the feature is included in the isolated preview. No main merge or production deploy is performed.

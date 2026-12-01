@@ -8,11 +8,13 @@ import { analyzeCloseSeries } from './series-analysis.mjs';
 import { createMarketDataService } from './market-data.mjs';
 import { createEquityDataService } from './equity-data.mjs';
 import { createFreeWebSearchService } from './web-search.mjs';
+import { createResearchPageService } from './research-page.mjs';
+import { createSocialResearchService } from './social-research.mjs';
 import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { createStockIntelligenceService } from './stock-intelligence.mjs';
 import { createSecCompanyFactsService } from './sec-company-facts.mjs';
-import { buildContentSecurityPolicy } from './content-security-policy.mjs';
+import { buildContentSecurityPolicy, buildBrowserInferenceWorkerContentSecurityPolicy } from './content-security-policy.mjs';
 import { getExchangeCalendarContext, getRegularSessionContext, listExchangeCalendarCoverage, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
 import { getMarketSegmentCalendarContext, listMarketSegmentCalendarCoverage } from './market-segment-calendars.mjs';
 
@@ -65,6 +67,8 @@ export function createDarkFinmoServer(options = {}) {
   const marketData = options.marketData || createMarketDataService(options.marketDataOptions);
   const equityData = options.equityData || createEquityDataService(options.equityDataOptions);
   const webSearch = options.webSearch || createFreeWebSearchService(options.webSearchOptions);
+  const researchPage = options.researchPage || createResearchPageService(options.researchPageOptions);
+  const socialResearch = options.socialResearch || createSocialResearchService(options.socialResearchOptions);
   const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
   const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
   const secCompanyFacts = options.secCompanyFacts || createSecCompanyFactsService(options.secCompanyFactsOptions);
@@ -110,10 +114,14 @@ export function createDarkFinmoServer(options = {}) {
           '.ttf': 'font/ttf',
           '.otf': 'font/otf'
         })[extname(assetName).toLowerCase()] || 'application/octet-stream';
+        const isBrowserInferenceWorker = assetName.startsWith('browser-local-inference.worker-') || assetName.startsWith('browser-model-inference.worker-');
+        const assetCsp = isBrowserInferenceWorker
+          ? buildBrowserInferenceWorkerContentSecurityPolicy()
+          : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'";
         res.writeHead(200, {
           ...SECURITY_HEADERS,
           'Content-Type': contentType,
-          'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'"
+          'Content-Security-Policy': assetCsp
         });
         res.end(asset);
         return;
@@ -379,6 +387,59 @@ export function createDarkFinmoServer(options = {}) {
               message: String(error.message || 'Free web search is unavailable.').slice(0, 220),
               apiKeyRequired: false,
               fallbackAvailable: true
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/social/status') {
+        sendJson(res, 200, socialResearch.status());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/social/search') {
+        const query = requestUrl.searchParams.get('q') || '';
+        const hashtags = requestUrl.searchParams.get('hashtags') || '';
+        const limit = requestUrl.searchParams.get('limit') || undefined;
+        try {
+          sendJson(res, 200, await socialResearch.search(query, { hashtags, limit }));
+        } catch (error) {
+          const known = new Set(['invalid_query', 'invalid_hashtags', 'invalid_result_limit', 'social_rate_limited']);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 400, {
+              error: error.code,
+              message: String(error.message || 'Social research query is invalid.').slice(0, 220),
+              apiKeyRequired: false,
+              paidProviderRequired: false
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/page/status') {
+        sendJson(res, 200, researchPage.status());
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/research/page') {
+        const body = await readJson(req);
+        try {
+          sendJson(res, 200, await researchPage.retrieve(body.url));
+        } catch (error) {
+          const known = new Set([
+            'invalid_page_url', 'unsafe_page_url', 'unsafe_page_destination', 'page_host_unavailable',
+            'page_fetch_failed', 'page_timeout', 'page_too_large', 'page_rate_limited',
+            'page_redirect_loop', 'page_redirect_limit', 'page_redirect_invalid',
+            'unsupported_page_type', 'page_text_unavailable'
+          ]);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 503, {
+              error: error.code,
+              message: String(error.message || 'The public page could not be imported.').slice(0, 240),
+              apiKeyRequired: false,
+              paidProviderRequired: false
             });
             return;
           }

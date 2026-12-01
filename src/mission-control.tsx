@@ -1,0 +1,1722 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { CoordinationPanel } from "./coordination-bus/panel";
+import { getBrowserAgentOSClient } from "./browser-agent-os/client";
+import { planMissionWithCommander, runBrowserAgentTask, type AgentExecutionResult } from "./browser-agent-os/execution-runtime";
+import { runBrowserRoundTable } from "./browser-agent-os/round-table-runtime";
+import { runManualDispatchCycle, type ManualCycleResult } from "./browser-agent-os/manual-dispatch-runtime";
+import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
+import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
+import { DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernel, type BrowserModelKernelStatus } from "./browser-model-kernel";
+import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
+import "./mission-control.css";
+
+type JsonObject = Record<string, unknown>;
+type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
+type TabId = "control" | "agents" | "workspaces" | "communication" | "models" | "round-table" | "learning" | "trace" | "commissioning";
+
+interface AgentProfile {
+  agentId: AgentId;
+  displayName: string;
+  role: string;
+  status: string;
+  permissions: string[];
+  workspaceName?: string;
+  objective?: string;
+  operatingInstructions?: string;
+  plannedPermissions?: string[];
+  memoryPolicy?: string;
+  promptVersion?: string;
+}
+interface CommanderMissionPlan {
+  missionId: string;
+  tasks: Array<{ agentId: Exclude<AgentId, "commander" | "risk-auditor">; taskType: string; objective: string; requiredInput: string }>;
+  note: string;
+}
+interface AgentWorkspaceEntry {
+  entryId: string;
+  agentId: AgentId;
+  entryType: string;
+  title: string;
+  content: string;
+  missionId?: string | null;
+  visibility: "private";
+  createdAt: string;
+}
+interface AgentMemoryRecord {
+  memoryId: string;
+  agentId: AgentId;
+  memoryType: string;
+  title: string;
+  content: string;
+  evidenceIds: string[];
+  missionId?: string | null;
+  taskId?: string | null;
+  confidence: number;
+  importance: number;
+  source: string;
+  visibility: "private";
+  relevanceScore?: number;
+  createdAt: string;
+}
+interface AgentSkillRecord {
+  skillId: string;
+  agentId: AgentId;
+  name: string;
+  category: string;
+  description: string;
+  instructions: string;
+  permittedToolIds: string[];
+  status: string;
+  executable: boolean;
+  version: string;
+}
+interface AgentToolRecord {
+  toolId: string;
+  name: string;
+  description: string;
+  agentIds: AgentId[];
+  permission: string;
+  mode: string;
+  scope: string;
+  status: string;
+  executionPhase: number;
+  executable: boolean;
+  runtimeStatus: string;
+}
+interface AgentWorkspaceDetail {
+  workspace: { agentId: AgentId; name: string; description: string; visibility: string; executionEnabled: boolean };
+  agent: AgentProfile;
+  entries: AgentWorkspaceEntry[];
+  memories: AgentMemoryRecord[];
+  skills: AgentSkillRecord[];
+  tools: AgentToolRecord[];
+  modelAssignment: ModelAssignment | null;
+}
+interface AgentTask {
+  taskId: string;
+  missionId: string;
+  agentId: AgentId;
+  taskType: string;
+  objective: string;
+  status: string;
+  verificationStatus: string;
+  outputHash?: string | null;
+  createdAt: string;
+  completedAt?: string | null;
+}
+interface Mission {
+  missionId: string;
+  objective: string;
+  scope: string;
+  status: string;
+  priority: number;
+  createdAt: string;
+  tasks: AgentTask[];
+}
+interface LocalModel {
+  modelName: string;
+  sizeBytes: number | null;
+  digest: string | null;
+  family: string | null;
+  parameterSize: string | null;
+  quantizationLevel: string | null;
+  installed: boolean;
+  lastVerifiedAt: string;
+  estimatedVramMb?: number;
+  requiredFeatures?: string[];
+  availabilityLabel?: string;
+}
+interface ModelAssignment {
+  agentId: AgentId;
+  modelName: string | null;
+  assignmentRole: string;
+  modelAvailable: boolean;
+}
+interface ModelStatus {
+  connected: boolean;
+  provider?: string;
+  runtimeName?: string;
+  origin: string;
+  ollamaVersion: string | null;
+  checkedAt: string | null;
+  hostProfile?: { platform?: string; architecture?: string; cpuLogicalCores?: number; totalMemoryBytes?: number; freeMemoryBytes?: number; gpu?: string };
+  error?: string | null;
+}
+interface EvidenceFact {
+  factId: string;
+  domain: string;
+  claim: string;
+  sourceLocation: string;
+  retrievedAtUtc: string;
+  freshness: { status: string; expiresAt: string; ageSeconds: number };
+  contentSha256: string;
+}
+interface QuantCalculation {
+  calcId: string;
+  operation: string;
+  formula: string;
+  inputs: JsonObject;
+  result: JsonObject;
+  inputHash: string;
+  resultHash: string;
+  createdAt: string;
+}
+interface AgentRun {
+  runId: string;
+  taskId: string;
+  agentId: AgentId;
+  status: string;
+  startedAt: string;
+  finishedAt?: string | null;
+  summary?: string | null;
+}
+interface TraceEvent {
+  traceId: string;
+  missionId?: string | null;
+  taskId?: string | null;
+  agentId?: string | null;
+  eventType: string;
+  summary: string;
+  createdAt: string;
+}
+interface AgentMessage {
+  messageId: string;
+  missionId?: string | null;
+  senderAgentId: string;
+  recipientAgentId: string;
+  messageType: string;
+  payload: JsonObject;
+  status: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+interface Artifact {
+  artifactId: string;
+  taskId: string;
+  artifactType: string;
+  contentHash: string;
+  content: JsonObject;
+  createdAt: string;
+}
+interface Debate {
+  debateId: string;
+  missionId: string;
+  proposalTitle: string;
+  status: string;
+  roundsUsed: number;
+  decision: JsonObject;
+  createdAt: string;
+}
+interface LearningStatus {
+  due: boolean;
+  intervalSeconds: number;
+  retryIntervalSeconds?: number;
+  lastReviewAt: string | null;
+  nextReviewDueAt: string;
+  latestReview: { reviewId: string; status: string; summary: string; candidateCount: number; completedAt: string } | null;
+  pendingRules: number;
+  approvedRules: number;
+}
+interface LearningReview {
+  reviewId: string;
+  status: string;
+  summary: string;
+  candidateCount: number;
+  createdAt: string;
+  completedAt: string;
+}
+interface DoctrineRule {
+  ruleId: string;
+  reviewId: string;
+  title: string;
+  ruleText: string;
+  scope: string;
+  agentIds: AgentId[];
+  sourceReferences: Array<{ type: string; id: string }>;
+  riskStatus: string;
+  riskReview: JsonObject;
+  ruleHash: string;
+  status: string;
+  createdAt: string;
+  approvedByAgentId?: string | null;
+  approvedAt?: string | null;
+}
+interface CommissioningReport {
+  reportId: string;
+  status: string;
+  reportHash: string;
+  report: JsonObject;
+  createdAt: string;
+}
+interface Snapshot {
+  agents: AgentProfile[];
+  metrics: Record<string, number>;
+  storage: { backend: string; journalMode: string; databasePath: string };
+  modelCentre: ModelStatus;
+}
+interface WorkerControl {
+  enabled: boolean;
+  intervalSeconds: number;
+  maxTasksPerTick: number;
+  nextAgentIndex: number;
+  lastTickAt: string | null;
+  lastTickStatus: string;
+  lastTickSummary: JsonObject;
+  updatedAt: string | null;
+  executionMode: string;
+  defaultEnabled: boolean;
+  processRunning?: boolean;
+  automaticExecution?: boolean;
+  scope?: string;
+}
+
+
+const AGENTS: Array<{ id: AgentId; name: string; purpose: string }> = [
+  { id: "commander", name: "Commander", purpose: "Mission planning, assignments and final decisions" },
+  { id: "data-scout", name: "Data Scout", purpose: "Finance research and evidence provenance" },
+  { id: "quant-strategist", name: "Quant Strategist", purpose: "Deterministic calculations and scenarios" },
+  { id: "risk-auditor", name: "Risk Auditor", purpose: "Independent verification and critical vetoes" },
+  { id: "ux-intelligence", name: "UX Intelligence", purpose: "Website clarity and first-party experience data" },
+];
+const TABS: Array<{ id: TabId; label: string }> = [
+  { id: "control", label: "Mission Control" },
+  { id: "agents", label: "Agents" },
+  { id: "workspaces", label: "Agent Workspaces" },
+  { id: "communication", label: "Agent Communication" },
+  { id: "models", label: "Model Centre" },
+  { id: "round-table", label: "Round Table" },
+  { id: "learning", label: "Learning & Doctrine" },
+  { id: "trace", label: "Execution Ledger" },
+  { id: "commissioning", label: "Commissioning Evidence" },
+];
+function isObject(value: unknown): value is JsonObject {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value));
+}
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? value as T[] : [];
+}
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "The local Agent OS request failed.";
+}
+function formatDate(value?: string | null): string {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Not recorded" : date.toLocaleString();
+}
+function formatBytes(value?: number | null): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "Not reported";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let amount = value, unit = 0;
+  while (amount >= 1024 && unit < units.length - 1) { amount /= 1024; unit += 1; }
+  return amount.toFixed(unit > 1 ? 1 : 0) + " " + units[unit];
+}
+function shortId(value?: string | null): string {
+  return value ? value.slice(0, 18) + (value.length > 18 ? "…" : "") : "—";
+}
+function statusClass(value?: string | null): string {
+  const status = String(value ?? "").toLowerCase();
+  if (["live", "ok", "connected", "completed", "passed", "approved_for_staging", "active", "workflow_observed"].includes(status)) return "is-good";
+  if (["failed", "rejected", "blocked", "paused", "stale", "needs_human_review", "needs_setup"].includes(status)) return "is-warn";
+  return "is-neutral";
+}
+
+export function MissionControl() {
+  const browserClient = useMemo(() => getBrowserAgentOSClient(), []);
+  const modelKernel = useMemo(() => getBrowserModelKernel(), []);
+  const bootstrapped = useRef(false);
+  const registeredModelRef = useRef<string | null>(null);
+  const registeringModelRef = useRef<string | null>(null);
+  const [tab, setTab] = useState<TabId>("control");
+  const [connected, setConnected] = useState(false);
+  const [connecting, setConnecting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("Starting the browser-local Agent OS worker…");
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [missions, setMissions] = useState<Mission[]>([]);
+  const [models, setModels] = useState<LocalModel[]>([]);
+  const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => modelKernel.getStatus());
+  const [browserModelSupported, setBrowserModelSupported] = useState<boolean | null>(null);
+  const [recommendedBrowserModelId, setRecommendedBrowserModelId] = useState(DEFAULT_SHARED_BROWSER_MODEL_ID);
+  const [browserCompatibilityNote, setBrowserCompatibilityNote] = useState<string | null>(null);
+  const [modelLoadBusy, setModelLoadBusy] = useState(false);
+  const [modelTestBusy, setModelTestBusy] = useState(false);
+  const [modelTestResult, setModelTestResult] = useState("");
+  const [assignments, setAssignments] = useState<ModelAssignment[]>([]);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
+  const [trace, setTrace] = useState<TraceEvent[]>([]);
+  const [messages, setMessages] = useState<AgentMessage[]>([]);
+  const [messageRecipient, setMessageRecipient] = useState<AgentId>("data-scout");
+  const [messageText, setMessageText] = useState("");
+  const [workspaceAgentId, setWorkspaceAgentId] = useState<AgentId>("commander");
+  const [workspaceData, setWorkspaceData] = useState<AgentWorkspaceDetail | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [memoryQuery, setMemoryQuery] = useState("");
+  const [memoryTypeFilter, setMemoryTypeFilter] = useState("all");
+  const [memoryTitle, setMemoryTitle] = useState("");
+  const [memoryContent, setMemoryContent] = useState("");
+  const [memoryType, setMemoryType] = useState("semantic");
+  const [workspaceEntryTitle, setWorkspaceEntryTitle] = useState("");
+  const [workspaceEntryContent, setWorkspaceEntryContent] = useState("");
+  const [workspaceEntryType, setWorkspaceEntryType] = useState("note");
+  const [commissioningReports, setCommissioningReports] = useState<CommissioningReport[]>([]);
+  const [selectedMissionId, setSelectedMissionId] = useState("");
+  const [evidence, setEvidence] = useState<EvidenceFact[]>([]);
+  const [calculations, setCalculations] = useState<QuantCalculation[]>([]);
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
+  const [debates, setDebates] = useState<Debate[]>([]);
+  const [learningStatus, setLearningStatus] = useState<LearningStatus | null>(null);
+  const [learningReviews, setLearningReviews] = useState<LearningReview[]>([]);
+  const [doctrineRules, setDoctrineRules] = useState<DoctrineRule[]>([]);
+  const [learningStatusFilter, setLearningStatusFilter] = useState("candidate");
+  const [worker, setWorker] = useState<WorkerControl | null>(null);
+
+  const [missionObjective, setMissionObjective] = useState("");
+  const [taskAgentId, setTaskAgentId] = useState<AgentId>("data-scout");
+  const [taskObjective, setTaskObjective] = useState("");
+  const [taskType, setTaskType] = useState("finance_research");
+  const [taskInputJson, setTaskInputJson] = useState("{}");
+  const [riskTargetTaskId, setRiskTargetTaskId] = useState("");
+  const [runningAgentStages, setRunningAgentStages] = useState<Partial<Record<AgentId, string>>>({});
+  const [agentRunResults, setAgentRunResults] = useState<Partial<Record<AgentId, AgentExecutionResult>>>({});
+  const [commanderPlanning, setCommanderPlanning] = useState(false);
+  const [commanderPlan, setCommanderPlan] = useState<CommanderMissionPlan | null>(null);
+  const [proposalTitle, setProposalTitle] = useState("");
+  const [proposalContent, setProposalContent] = useState("");
+  const [selectedFactIds, setSelectedFactIds] = useState<string[]>([]);
+  const [selectedCalcIds, setSelectedCalcIds] = useState<string[]>([]);
+
+  const [roundTableBusy, setRoundTableBusy] = useState(false);
+  const [roundTableStage, setRoundTableStage] = useState("");
+  const [manualCycleBusy, setManualCycleBusy] = useState(false);
+  const [manualCycleStage, setManualCycleStage] = useState("");
+  const [manualCycleMaxTasks, setManualCycleMaxTasks] = useState("4");
+  const [manualCycleResult, setManualCycleResult] = useState<ManualCycleResult | null>(null);
+  const [learningBusy, setLearningBusy] = useState(false);
+  const [learningStage, setLearningStage] = useState("");
+  const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
+  const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
+
+  const assignmentsByAgent = useMemo(() => new Map(assignments.map(item => [item.agentId, item])), [assignments]);
+  const selectedMission = missions.find(item => item.missionId === selectedMissionId) ?? null;
+  const allModelAssignmentsReady = AGENTS.every(agent => {
+    const item = assignmentsByAgent.get(agent.id);
+    return Boolean(item?.modelName && item.modelAvailable);
+  });
+  const selectedEvidenceFreshCount = evidence.filter(item => item.freshness?.status === "fresh").length;
+  const selectedEvidenceStaleCount = evidence.length - selectedEvidenceFreshCount;
+  const latestCommissioningReport = commissioningReports[0] ?? null;
+  const latestCommissioningChecks = latestCommissioningReport && Array.isArray(latestCommissioningReport.report.checks)
+    ? asArray<JsonObject>(latestCommissioningReport.report.checks)
+    : [];
+  const passedCommissioningChecks = latestCommissioningChecks.filter(item => item.passed === true).length;
+
+  const api = useCallback(async <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
+    return browserClient.request<T>(path, method, isObject(body) ? body : {});
+  }, [browserClient]);
+
+  const loadMissionDetails = useCallback(async (missionId: string) => {
+    if (!missionId) {
+      setEvidence([]); setCalculations([]); setArtifacts([]); setDebates([]);
+      return;
+    }
+    const encoded = encodeURIComponent(missionId);
+    const [ev, calc, artifactData, debateData] = await Promise.all([
+      api<{ evidence: EvidenceFact[] }>("/evidence?missionId=" + encoded + "&limit=100"),
+      api<{ calculations: QuantCalculation[] }>("/calculations?missionId=" + encoded + "&limit=100"),
+      api<{ artifacts: Artifact[] }>("/artifacts?missionId=" + encoded),
+      api<{ debates: Debate[] }>("/round-table?missionId=" + encoded),
+    ]);
+    setEvidence(asArray<EvidenceFact>(ev.evidence));
+    setCalculations(asArray<QuantCalculation>(calc.calculations));
+    setArtifacts(asArray<Artifact>(artifactData.artifacts));
+    setDebates(asArray<Debate>(debateData.debates));
+  }, [api]);
+
+  const refresh = useCallback(async (preferredMissionId?: string) => {
+    setRefreshing(true);
+    setError("");
+    try {
+      const [snapshotData, missionData, modelData, assignmentData, runData, traceData, messageData, workerState, learningState, reviewData, doctrineData, commissioningData] = await Promise.all([
+        api<Snapshot>("/snapshot"),
+        api<{ missions: Mission[] }>("/missions?limit=80"),
+        api<{ models: LocalModel[] }>("/models"),
+        api<{ assignments: ModelAssignment[] }>("/models/assignments"),
+        api<{ runs: AgentRun[] }>("/runs?limit=100"),
+        api<{ trace: TraceEvent[] }>("/trace?limit=120"),
+        api<{ messages: AgentMessage[] }>("/messages?limit=100"),
+        api<WorkerControl>("/worker/status"),
+        api<LearningStatus>("/learning/status"),
+        api<{ reviews: LearningReview[] }>("/learning/reviews?limit=30"),
+        api<{ rules: DoctrineRule[] }>("/learning/rules?limit=60"),
+        api<{ reports: CommissioningReport[] }>("/commissioning/reports?limit=20"),
+      ]);
+      const nextMissions = asArray<Mission>(missionData.missions);
+      const selected = preferredMissionId && nextMissions.some(item => item.missionId === preferredMissionId)
+        ? preferredMissionId
+        : selectedMissionId && nextMissions.some(item => item.missionId === selectedMissionId)
+          ? selectedMissionId
+          : nextMissions[0]?.missionId ?? "";
+      setSnapshot(snapshotData);
+      setMissions(nextMissions);
+      setModels(asArray<LocalModel>(modelData.models));
+      setAssignments(asArray<ModelAssignment>(assignmentData.assignments));
+      setRuns(asArray<AgentRun>(runData.runs));
+      setTrace(asArray<TraceEvent>(traceData.trace));
+      setMessages(asArray<AgentMessage>(messageData.messages));
+      setWorker(workerState);
+      setLearningStatus(learningState);
+      setLearningReviews(asArray<LearningReview>(reviewData.reviews));
+      setDoctrineRules(asArray<DoctrineRule>(doctrineData.rules));
+      setCommissioningReports(asArray<CommissioningReport>(commissioningData.reports));
+      if (selected !== selectedMissionId) setSelectedMissionId(selected);
+      await loadMissionDetails(selected);
+      setConnected(true);
+      setNotice("Browser Agent OS is ready. Missions, agent messages and execution records are stored in this browser profile.");
+    } catch (caught) {
+      setConnected(false);
+      setError(errorMessage(caught));
+      throw caught;
+    } finally {
+      setRefreshing(false);
+    }
+  }, [api, loadMissionDetails, modelKernel, selectedMissionId]);
+
+  const connect = useCallback(async () => {
+    setConnecting(true);
+    setError("");
+    try {
+      const health = await browserClient.health();
+      if (health.service !== "darkfinmo-agent-os-browser" || health.mode !== "browser_local") {
+        throw new Error("The browser Agent OS worker did not return its expected identity.");
+      }
+      await refresh();
+      setNotice("Browser Agent OS ready · IndexedDB persistence · no companion or bearer token required.");
+    } catch (caught) {
+      setConnected(false);
+      setError(errorMessage(caught));
+    } finally {
+      setConnecting(false);
+    }
+  }, [browserClient, refresh]);
+
+  useEffect(() => {
+    if (bootstrapped.current) return;
+    bootstrapped.current = true;
+    void connect();
+  }, [connect]);
+
+  const loadSharedBrowserModel = useCallback(async () => {
+    if (modelLoadBusy || sharedModelStatus.loading) return;
+    setModelLoadBusy(true);
+    setError("");
+    try {
+      const capability = await inspectBrowserRuntime();
+      setBrowserModelSupported(capability.supported);
+      setRecommendedBrowserModelId(capability.recommendedModelId);
+      setBrowserCompatibilityNote(capability.compatibilityNote);
+      if (!capability.supported) throw new Error(capability.reason ?? "This browser cannot run a WebGPU model.");
+      await requestBrowserStoragePersistence();
+      await modelKernel.load(capability.recommendedModelId);
+      await refresh();
+      setNotice("The shared browser model is loaded. Entity Core and Mission Control now use the same local inference engine with separate identities.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally { setModelLoadBusy(false); }
+  }, [api, modelKernel, modelLoadBusy, refresh, sharedModelStatus.loading]);
+
+  const testSharedBrowserModel = useCallback(async () => {
+    if (!sharedModelStatus.loaded || modelTestBusy) return;
+    setModelTestBusy(true);
+    setModelTestResult("");
+    setError("");
+    try {
+      const result = await modelKernel.generate([
+        { role: "system", content: "You are the DarkFinMo Agent OS model gateway self-test. Return exactly one compact JSON object with keys status, system and local. Set status to ready, system to agent-os, and local to true. Do not describe financial advice or take actions." },
+        { role: "user", content: "Run the Agent OS model gateway self-test. Output the required JSON only." },
+      ], { temperature: 0, maxTokens: 64, system: "agent-os" });
+      const candidate = result.content.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
+      let verified: unknown;
+      try { verified = JSON.parse(candidate); }
+      catch { throw new Error("The local model returned malformed JSON. Output preview: " + candidate.slice(0, 160)); }
+      if (!verified || typeof verified !== "object" || Array.isArray(verified)) throw new Error("The local model self-test did not return a JSON object.");
+      const selfTest = verified as Record<string, unknown>;
+      if (selfTest.status !== "ready" || selfTest.system !== "agent-os" || selfTest.local !== true) {
+        throw new Error("The model response did not pass the Agent OS self-test contract. Output preview: " + candidate.slice(0, 160));
+      }
+      setModelTestResult(JSON.stringify(selfTest));
+      setNotice("Agent OS model gateway self-test passed locally · " + (result.inferenceTimeMs === null ? "timing unavailable" : Math.round(result.inferenceTimeMs) + " ms"));
+    } catch (caught) {
+      setModelTestResult(errorMessage(caught));
+      setError(errorMessage(caught));
+    } finally { setModelTestBusy(false); }
+  }, [modelKernel, modelTestBusy, sharedModelStatus.loaded]);
+
+  const assignSharedModelToAllAgents = useCallback(async () => {
+    if (!sharedModelStatus.loaded || modelLoadBusy) return;
+    setModelLoadBusy(true);
+    setError("");
+    try {
+      const modelName = sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID;
+      const profiles = snapshot?.agents ?? [];
+      const paused = profiles.filter((agent) => agent.status === "paused").map((agent) => String(agent.displayName ?? agent.agentId));
+      if (paused.length) throw new Error("Resume paused agents before assigning a model: " + paused.join(", "));
+      await Promise.all(AGENTS.map((agent) => api("/models/assign", "POST", { agentId: agent.id, modelName })));
+      await refresh();
+      setNotice("Shared local model assigned to all five agent identities. This does not enable task execution.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setModelLoadBusy(false); }
+  }, [api, modelLoadBusy, refresh, sharedModelStatus.loaded, sharedModelStatus.modelId, snapshot?.agents]);
+
+  const unloadSharedBrowserModel = useCallback(async () => {
+    if (modelLoadBusy) return;
+    setModelLoadBusy(true);
+    setError("");
+    try {
+      await modelKernel.unload();
+      setNotice("The shared browser model has been unloaded. Cached model files remain in browser storage.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setModelLoadBusy(false); }
+  }, [modelKernel, modelLoadBusy]);
+
+  useEffect(() => {
+    let active = true;
+    void inspectBrowserRuntime().then((status) => {
+      if (active) {
+        setBrowserModelSupported(status.supported);
+        setRecommendedBrowserModelId(status.recommendedModelId);
+        setBrowserCompatibilityNote(status.compatibilityNote);
+      }
+    }).catch(() => { if (active) setBrowserModelSupported(false); });
+    const unsubscribe = modelKernel.subscribe((status) => {
+      setSharedModelStatus(status);
+      if (status.loaded && status.modelId && registeredModelRef.current !== status.modelId && registeringModelRef.current !== status.modelId) {
+        const modelId = status.modelId;
+        registeringModelRef.current = modelId;
+        void api("/models/register", "POST", { modelName: modelId })
+          .then(() => {
+            registeredModelRef.current = modelId;
+            return refresh();
+          })
+          .catch((caught) => setError(errorMessage(caught)))
+          .finally(() => {
+            if (registeringModelRef.current === modelId) registeringModelRef.current = null;
+          });
+      }
+    });
+    return () => { active = false; unsubscribe(); };
+  }, [api, modelKernel, refresh]);
+
+  const loadAgentWorkspace = useCallback(async (
+    agentId: AgentId,
+    query = "",
+    memoryTypeFilterValue = "all",
+  ) => {
+    setWorkspaceLoading(true);
+    setError("");
+    try {
+      const encodedAgent = encodeURIComponent(agentId);
+      const memoryPath = query.trim()
+        ? "/memory/search?agentId=" + encodedAgent + "&q=" + encodeURIComponent(query.trim()) +
+          (memoryTypeFilterValue !== "all" ? "&memoryType=" + encodeURIComponent(memoryTypeFilterValue) : "") + "&limit=60"
+        : "/memory?agentId=" + encodedAgent +
+          (memoryTypeFilterValue !== "all" ? "&memoryType=" + encodeURIComponent(memoryTypeFilterValue) : "") + "&limit=60";
+      const [detail, memoryResult] = await Promise.all([
+        api<AgentWorkspaceDetail>("/workspaces/" + encodedAgent + "?limit=60"),
+        api<{ agentId: string; memories: AgentMemoryRecord[] }>(memoryPath),
+      ]);
+      if (memoryResult.agentId !== agentId) throw new Error("Private memory response did not match the selected agent.");
+      setWorkspaceData({ ...detail, memories: asArray<AgentMemoryRecord>(memoryResult.memories) });
+    } catch (caught) {
+      setError(errorMessage(caught));
+      setWorkspaceData(null);
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    if (tab === "workspaces" && connected) void loadAgentWorkspace(workspaceAgentId);
+  }, [tab, connected, workspaceAgentId, loadAgentWorkspace]);
+
+  const searchAgentMemory = useCallback(async () => {
+    await loadAgentWorkspace(workspaceAgentId, memoryQuery, memoryTypeFilter);
+  }, [loadAgentWorkspace, memoryQuery, memoryTypeFilter, workspaceAgentId]);
+
+  const saveAgentMemory = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const title = memoryTitle.trim();
+    const content = memoryContent.trim();
+    if (!title || !content) return;
+    setError("");
+    try {
+      await api("/memory", "POST", {
+        agentId: workspaceAgentId,
+        memoryType,
+        title,
+        content,
+        source: "mission-control-user-entry",
+        createdByAgentId: "commander",
+        missionId: selectedMissionId || null,
+      });
+      setMemoryTitle("");
+      setMemoryContent("");
+      await loadAgentWorkspace(workspaceAgentId, memoryQuery, memoryTypeFilter);
+      setNotice("Private memory saved in " + AGENTS.find(agent => agent.id === workspaceAgentId)?.name + "'s workspace.");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, loadAgentWorkspace, memoryContent, memoryQuery, memoryTitle, memoryType, memoryTypeFilter, selectedMissionId, workspaceAgentId]);
+
+  const saveWorkspaceEntry = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const title = workspaceEntryTitle.trim();
+    const content = workspaceEntryContent.trim();
+    if (!title || !content) return;
+    setError("");
+    try {
+      await api<AgentWorkspaceEntry>("/workspaces/entries", "POST", {
+        agentId: workspaceAgentId,
+        entryType: workspaceEntryType,
+        title,
+        content,
+        missionId: selectedMissionId || null,
+      });
+      setWorkspaceEntryTitle("");
+      setWorkspaceEntryContent("");
+      await loadAgentWorkspace(workspaceAgentId, memoryQuery, memoryTypeFilter);
+      setNotice("Private workspace entry saved for " + AGENTS.find(agent => agent.id === workspaceAgentId)?.name + ".");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, loadAgentWorkspace, memoryQuery, memoryTypeFilter, selectedMissionId, workspaceAgentId, workspaceEntryContent, workspaceEntryTitle, workspaceEntryType]);
+
+  const sendAgentMessage = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const text = messageText.trim();
+    if (!text) return;
+    setError("");
+    try {
+      await api<AgentMessage>("/messages", "POST", {
+        senderAgentId: "commander",
+        recipientAgentId: messageRecipient,
+        missionId: selectedMissionId || null,
+        messageType: "status",
+        payload: { text },
+      });
+      setMessageText("");
+      const result = await api<{ messages: AgentMessage[] }>("/messages?limit=100");
+      setMessages(asArray<AgentMessage>(result.messages));
+      setNotice("Commander message saved to the browser-local agent communication bus.");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, messageRecipient, messageText, selectedMissionId]);
+
+  const markAgentMessageRead = useCallback(async (messageId: string) => {
+    setError("");
+    try {
+      await api("/messages/status", "POST", { messageId, status: "read" });
+      const result = await api<{ messages: AgentMessage[] }>("/messages?limit=100");
+      setMessages(asArray<AgentMessage>(result.messages));
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api]);
+
+  const createMission = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const objective = missionObjective.trim();
+    if (!objective) return;
+    setError("");
+    try {
+      const created = await api<Mission>("/missions", "POST", { objective, priority: 3, scope: "finance_only" });
+      setMissionObjective("");
+      setSelectedMissionId(created.missionId);
+      await refresh(created.missionId);
+      setNotice("Finance-only mission created: " + shortId(created.missionId));
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, missionObjective, refresh]);
+
+  const assignTask = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    if (!selectedMissionId || !taskObjective.trim()) return;
+    setError("");
+    let input: JsonObject;
+    if (taskAgentId === "risk-auditor") {
+      if (!riskTargetTaskId) {
+        setError("Select one completed specialist task for Risk Auditor to verify.");
+        return;
+      }
+      input = { targetTaskId: riskTargetTaskId };
+    } else {
+      try {
+        const parsed: unknown = JSON.parse(taskInputJson || "{}");
+        if (!isObject(parsed)) throw new Error("Agent input must be one JSON object.");
+        input = parsed;
+      } catch (caught) {
+        setError(caught instanceof Error ? "Agent input JSON: " + caught.message : "Agent input JSON is invalid.");
+        return;
+      }
+    }
+    try {
+      const task = await api<AgentTask>("/missions/" + encodeURIComponent(selectedMissionId) + "/tasks", "POST", {
+        agentId: taskAgentId,
+        taskType,
+        objective: taskObjective.trim(),
+        input,
+        requestedByAgentId: "commander",
+      });
+      setTaskObjective("");
+      setTaskInputJson("{}");
+      setRiskTargetTaskId("");
+      await refresh(selectedMissionId);
+      setNotice("Task queued for " + AGENTS.find(agent => agent.id === taskAgentId)?.name + ": " + shortId(task.taskId));
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType, taskInputJson, riskTargetTaskId]);
+
+  const runNextForAgent = useCallback(async (agentId: AgentId) => {
+    if (agentId === "commander") return;
+    setError("");
+    setRunningAgentStages(current => ({ ...current, [agentId]: "Starting manual run…" }));
+    try {
+      if (!selectedMissionId) throw new Error("Select a mission before running a specialist task.");
+      const result = await runBrowserAgentTask(api, modelKernel, agentId, stage => {
+        setRunningAgentStages(current => ({ ...current, [agentId]: stage }));
+      }, selectedMissionId);
+      setAgentRunResults(current => ({ ...current, [agentId]: result }));
+      if (result.status === "failed" || result.status === "blocked") {
+        setError(result.error ?? (AGENTS.find(agent => agent.id === agentId)?.name + " could not run."));
+      } else if (result.status === "completed") {
+        if (agentId === "risk-auditor") {
+          const passed = result.verification?.passed === true;
+          const critical = result.verification?.critical === true;
+          setNotice(passed
+            ? "Risk Auditor verification passed. This is an integrity check, not proof that the underlying financial claim is true."
+            : critical
+              ? "Risk Auditor opened a critical veto. Commander cannot accept this mission until it is independently resolved."
+              : "Risk Auditor review completed with findings requiring human review.");
+        } else {
+          setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " completed task " + shortId(result.taskId) + ". Result and private memory were saved locally.");
+        }
+      } else if (result.status === "needs_review") {
+        setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " handed task " + shortId(result.taskId) + " to Commander for review.");
+      } else if (result.status === "idle") {
+        setNotice("No queued task is waiting for " + AGENTS.find(agent => agent.id === agentId)?.name + ".");
+      } else if (result.status === "busy") {
+        setNotice(AGENTS.find(agent => agent.id === agentId)?.name + " already has an active task run.");
+      }
+      await refresh(selectedMissionId || undefined);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setRunningAgentStages(current => {
+        const next = { ...current };
+        delete next[agentId];
+        return next;
+      });
+    }
+  }, [api, modelKernel, refresh, selectedMissionId]);
+
+  const askCommanderToPlan = useCallback(async () => {
+    if (!selectedMissionId) return;
+    setCommanderPlanning(true);
+    setError("");
+    setCommanderPlan(null);
+    try {
+      const plan = await planMissionWithCommander(api, modelKernel, selectedMissionId);
+      setCommanderPlan(plan);
+      setNotice(plan.note);
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setCommanderPlanning(false); }
+  }, [api, modelKernel, selectedMissionId]);
+
+  const runRoundTable = useCallback(async () => {
+    if (!selectedMissionId || roundTableBusy) return;
+    if (!proposalTitle.trim() || !proposalContent.trim()) { setError("Enter a proposal title and content first."); return; }
+    setRoundTableBusy(true);
+    setRoundTableStage("Checking model assignments and mission evidence");
+    setError("");
+    try {
+      const result = await runBrowserRoundTable(api, modelKernel, {
+        missionId: selectedMissionId,
+        proposalTitle,
+        proposalContent,
+        evidenceFactIds: selectedFactIds,
+        calculationIds: selectedCalcIds,
+      }, setRoundTableStage);
+      await refresh(selectedMissionId);
+      setNotice("Round Table completed · " + result.status.replace(/_/g, " ") + ". Approval scope is staging only; no tasks, trades or deployment were started.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setRoundTableBusy(false);
+      setRoundTableStage("");
+    }
+  }, [api, modelKernel, proposalContent, proposalTitle, refresh, roundTableBusy, selectedCalcIds, selectedFactIds, selectedMissionId]);
+
+  const runManualCycle = useCallback(async () => {
+    if (!selectedMissionId || manualCycleBusy) return;
+    setManualCycleBusy(true);
+    setManualCycleStage("Preparing one foreground dispatch cycle");
+    setError("");
+    try {
+      const result = await runManualDispatchCycle(
+        api, modelKernel, selectedMissionId, Number(manualCycleMaxTasks), setManualCycleStage,
+      );
+      setManualCycleResult(result);
+      await refresh(selectedMissionId);
+      setNotice(result.summary ?? ("Manual cycle completed · " + result.completed + " specialist task(s) completed."));
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setManualCycleBusy(false);
+      setManualCycleStage("");
+    }
+  }, [api, manualCycleBusy, manualCycleMaxTasks, modelKernel, refresh, selectedMissionId]);
+
+  const runLearningReview = useCallback(async () => {
+    if (!selectedMissionId || learningBusy) return;
+    setLearningBusy(true);
+    setLearningStage("Preparing evidence-linked post-mortem");
+    setError("");
+    try {
+      const result = await runBrowserLearningReview(api, modelKernel, selectedMissionId, setLearningStage);
+      await refresh(selectedMissionId);
+      setNotice("Manual learning review saved · " + result.rules.length + " doctrine candidate(s). No model weights were changed.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLearningBusy(false);
+      setLearningStage("");
+    }
+  }, [api, learningBusy, modelKernel, refresh, selectedMissionId]);
+
+  const decideDoctrine = useCallback(async (ruleId: string, decision: "approve" | "reject") => {
+    setError("");
+    try {
+      await api("/learning/rules/" + encodeURIComponent(ruleId) + "/" + decision, "POST", {
+        actorAgentId: "commander",
+        reason: decision === "approve" ? "Commander approved after the browser-local source and hash recheck." : "Commander rejected the doctrine candidate.",
+      });
+      await refresh(selectedMissionId);
+      setNotice(decision === "approve" ? "Doctrine approved into the selected specialist's private memory." : "Doctrine candidate rejected.");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, refresh, selectedMissionId]);
+
+  const runModelCommissioning = useCallback(async () => {
+    if (modelCommissioningBusy || !sharedModelStatus.loaded) return;
+    setModelCommissioningBusy(true);
+    setError("");
+    setModelCommissioningResult(null);
+    try {
+      const capability = await inspectBrowserRuntime();
+      const result = await runBrowserModelCommissioning(api, modelKernel, capability as unknown as JsonObject);
+      setModelCommissioningResult({
+        modelName: result.modelName,
+        status: result.status,
+        benchmarkId: result.benchmark.benchmarkId,
+        reportId: result.report.reportId,
+        reportHash: result.report.reportHash,
+      });
+      await refresh(selectedMissionId);
+      setNotice("Browser model commissioning finished · " + result.status.replace(/_/g, " ") + ". This tests format/refusal behaviour only, not finance accuracy.");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setModelCommissioningBusy(false);
+    }
+  }, [api, modelCommissioningBusy, modelKernel, refresh, selectedMissionId, sharedModelStatus.loaded]);
+
+  const useCommanderPlanTask = useCallback((task: CommanderMissionPlan["tasks"][number]) => {
+    setTaskAgentId(task.agentId);
+    setTaskType(task.taskType);
+    setTaskObjective(task.objective);
+    setTaskInputJson("{}");
+    setRiskTargetTaskId("");
+    setNotice("Commander selected " + AGENTS.find(agent => agent.id === task.agentId)?.name + ". " + task.requiredInput);
+  }, []);
+
+  const assignModel = useCallback(async (agentId: AgentId, modelName: string) => {
+    if (!modelName) return;
+    setError("");
+    try {
+      await api("/models/assign", "POST", { agentId, modelName });
+      await refresh();
+      setNotice("Assigned " + modelName + " to " + AGENTS.find(agent => agent.id === agentId)?.name + ".");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, refresh]);
+
+  const selectMission = useCallback(async (missionId: string) => {
+    setSelectedMissionId(missionId);
+    setSelectedFactIds([]); setSelectedCalcIds([]);
+    try { await loadMissionDetails(missionId); }
+    catch (caught) { setError(errorMessage(caught)); }
+  }, [loadMissionDetails]);
+
+  const toggleId = (id: string, selected: string[], setSelected: (value: string[]) => void) => {
+    setSelected(selected.includes(id) ? selected.filter(item => item !== id) : [...selected, id]);
+  };
+
+  const missionCounts = useMemo(() => {
+    const tasks = missions.flatMap(mission => mission.tasks ?? []);
+    return {
+      missions: missions.length,
+      tasks: tasks.length,
+      completed: tasks.filter(task => task.status === "completed").length,
+      queued: tasks.filter(task => task.status === "queued").length,
+      blocked: tasks.filter(task => task.status === "blocked").length,
+    };
+  }, [missions]);
+  const agentTasks = (agentId: AgentId) => missions.flatMap(mission => mission.tasks ?? []).filter(task => task.agentId === agentId);
+  const missionLabel = selectedMission ? selectedMission.objective : "No mission selected";
+
+  return (
+    <div className="mission-control">
+      <div className="mc-heading">
+        <div>
+          <div className="eyebrow">DarkFinMo · autonomous finance operating system</div>
+          <h1>Mission Control</h1>
+          <p className="sub">Five independent agent identities, one local Model Centre, a persistent mission ledger and a two-round adversarial review engine.</p>
+        </div>
+        <div className="mc-head-actions">
+          <span className={"mc-status " + (connected ? "is-good" : "is-neutral")}><i />{connected ? "Browser runtime ready" : connecting ? "Starting browser runtime" : "Browser runtime unavailable"}</span>
+          <button className="btn" type="button" disabled={connecting || refreshing} onClick={() => void (connected ? refresh() : connect())}>{connecting ? "Starting…" : refreshing ? "Refreshing…" : connected ? "Refresh status" : "Retry browser runtime"}</button>
+        </div>
+      </div>
+
+      <section className="mc-connection card">
+        <div className="cardhead">
+          <div>
+            <h2>Browser-local Agent OS</h2>
+            <p className="tiny muted">The five-agent operating system runs in a browser worker on this device. Missions, private memories, messages and traces are stored in IndexedDB for this website.</p>
+          </div>
+          <span className={"badge " + (connected ? "success" : "amber")}>{connected ? "Browser runtime ready" : connecting ? "Starting…" : "Unavailable"}</span>
+        </div>
+        <div className="mc-connection-foot">
+          <span className={"badge " + (connected ? "success" : "amber")}>IndexedDB · same-origin · device-local</span>
+          <span className="tiny muted">{notice}</span>
+        </div>
+        <div className="mc-actions">
+          <span className="tiny muted">No Termux · no localhost URL · no bearer token · no external AI API</span>
+          <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>
+            {refreshing ? "Refreshing…" : "Refresh browser data"}
+          </button>
+        </div>
+        <p className="tiny muted">The browser storage worker remains available while this page is open. Chrome may suspend background tabs; records survive reloads. The shared model kernel runs locally while loaded; the five agents' task reasoning and Round Table are being commissioned separately.</p>
+        {error && <div className="mc-error" role="alert">{error}</div>}
+      </section>
+
+      <div className="mc-tabs" role="tablist" aria-label="Mission Control sections">
+        {TABS.map(item => <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} className={tab === item.id ? "active" : ""} onClick={() => setTab(item.id)}>{item.label}</button>)}
+      </div>
+
+      {!connected ? (
+        <div className="mc-offline card"><strong>Browser Agent OS is not ready yet.</strong><p>Check whether this browser allows IndexedDB and Web Workers for DarkFinMo, then refresh this page. No remote companion is required.</p></div>
+      ) : (
+        <>
+          {tab === "control" && (
+            <div className="mc-panel">
+              <section className="card mc-worker-card">
+                <div className="cardhead">
+                  <div><h2>Browser execution controls</h2><p className="tiny muted">Specialist tasks run only after an explicit user click. The shared local model handles one inference at a time; separate agent ledgers and tool operations remain independent. Background scheduling stays disabled.</p></div>
+                  <span className={"mc-pill " + statusClass(worker?.enabled ? "active" : "disabled")}>{worker?.enabled ? "Automatic execution enabled" : "Disabled by default"}</span>
+                </div>
+                <div className="mc-worker-facts">
+                  <div><span>Browser runtime</span><strong>{connected ? "Ready" : "Unavailable"}</strong></div>
+                  <div><span>Last tick</span><strong>{formatDate(worker?.lastTickAt)}</strong></div>
+                  <div><span>Last result</span><strong>{worker?.lastTickStatus ?? "Not run"}</strong></div>
+                  <div><span>Execution scope</span><strong>Finance-only queued tasks</strong></div>
+                  <div><span>Open critical vetoes</span><strong>{snapshot?.metrics?.openCriticalVetoes ?? 0}</strong></div>
+                </div>
+                <div className="mc-worker-controls">
+                  <label>Mission
+                    <select value={selectedMissionId} onChange={event => void selectMission(event.target.value)}>
+                      <option value="">Select a mission</option>
+                      {missions.map(mission => <option key={mission.missionId} value={mission.missionId}>{mission.objective.slice(0, 90)}</option>)}
+                    </select>
+                  </label>
+                  <label>Task attempts
+                    <select value={manualCycleMaxTasks} onChange={event => setManualCycleMaxTasks(event.target.value)}>
+                      <option value="1">1 specialist</option><option value="2">2 specialists</option><option value="3">3 specialists</option><option value="4">4 specialists</option>
+                    </select>
+                  </label>
+                  <button className="btn primary" type="button" disabled={!selectedMissionId || !sharedModelStatus.loaded || manualCycleBusy}
+                    onClick={() => void runManualCycle()}>
+                    {manualCycleBusy ? "Running foreground cycle…" : "Run one manual dispatch cycle"}
+                  </button>
+                  <span className="tiny muted">{manualCycleBusy ? manualCycleStage : "One click runs up to four different specialists in sequence while this page remains open."}</span>
+                </div>
+                {manualCycleResult && <div className="mc-learning-latest">
+                  <strong>{manualCycleResult.summary}</strong>
+                  <small>{manualCycleResult.attempts} attempt(s) · next specialist index {manualCycleResult.nextAgentIndex} · browser foreground only</small>
+                  {manualCycleResult.results.map(item => <small key={item.agentId}>{item.agentId}: {item.status}{item.error ? " · " + item.error : ""}</small>)}
+                </div>}
+                <p className="tiny muted">Safety: this is a user-triggered foreground dispatch loop, not a scheduler. No service worker, cron, background process or automatic task execution is activated. The shared model processes inference sequentially.</p>
+              </section>
+              <div className="mc-metrics">
+                <Metric label="Missions" value={missionCounts.missions}/>
+                <Metric label="Tasks" value={missionCounts.tasks}/>
+                <Metric label="Completed" value={missionCounts.completed}/>
+                <Metric label="Queued" value={missionCounts.queued}/>
+                <Metric label="Blocked" value={missionCounts.blocked}/>
+                <Metric label="Open critical vetoes" value={snapshot?.metrics?.openCriticalVetoes ?? 0}/>
+              </div>
+              <div className="mc-grid two">
+                <section className="card">
+                  <div className="cardhead"><div><h2>Create a finance mission</h2><p className="tiny muted">Commander-owned · scope is locked to finance-only</p></div><span className="badge">Priority 3</span></div>
+                  <form className="mc-form" onSubmit={createMission}>
+                    <label>Mission objective
+                      <textarea value={missionObjective} onChange={event => setMissionObjective(event.target.value)} rows={3} maxLength={500} placeholder="Example: Review an EMI calculator rate assumption using timestamped official evidence." required/>
+                    </label>
+                    <button className="btn primary" type="submit" disabled={!missionObjective.trim()}>Create mission</button>
+                  </form>
+                </section>
+                <section className="card">
+                  <div className="cardhead"><div><h2>Assign specialist work</h2><p className="tiny muted">Queues one bounded task for an independent agent run</p></div></div>
+                  <form className="mc-form" onSubmit={assignTask}>
+                    <label>Mission
+                      <select value={selectedMissionId} onChange={event => void selectMission(event.target.value)}>
+                        <option value="">Select a mission</option>
+                        {missions.map(mission => <option key={mission.missionId} value={mission.missionId}>{mission.objective.slice(0, 90)}</option>)}
+                      </select>
+                    </label>
+                    <label>Agent
+                      <select value={taskAgentId} onChange={event => {
+                        const next = event.target.value as AgentId;
+                        setTaskAgentId(next);
+                        setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "ux_audit");
+                        setTaskInputJson("{}");
+                        setRiskTargetTaskId("");
+                      }}>
+                        {AGENTS.filter(agent => agent.id !== "commander").map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                      </select>
+                    </label>
+                    <label>Task objective
+                      <textarea value={taskObjective} onChange={event => setTaskObjective(event.target.value)} rows={3} maxLength={500} placeholder="Specify the output and success criteria." required/>
+                    </label>
+                    <label>Task type
+                      <select value={taskType} onChange={event => setTaskType(event.target.value)}>
+                        {taskAgentId === "data-scout" && <option value="finance_research">Finance research</option>}
+                        {taskAgentId === "quant-strategist" && <option value="finance_calculation">Finance calculation</option>}
+                        {taskAgentId === "risk-auditor" && <option value="risk_review">Risk review</option>}
+                        {taskAgentId === "ux-intelligence" && <option value="ux_audit">UX audit</option>}
+                      </select>
+                    </label>
+                    {taskAgentId === "risk-auditor" ? (
+                      <label>Completed specialist task to verify
+                        <select value={riskTargetTaskId} onChange={event => setRiskTargetTaskId(event.target.value)}>
+                          <option value="">Select one completed task</option>
+                          {(selectedMission?.tasks ?? []).filter(task => task.status === "completed" && task.agentId !== "risk-auditor").map(task => (
+                            <option key={task.taskId} value={task.taskId}>{AGENTS.find(agent => agent.id === task.agentId)?.name} · {task.objective.slice(0, 90)} · {shortId(task.taskId)}</option>
+                          ))}
+                        </select>
+                        <small>Risk Auditor independently verifies one completed specialist artifact at a time. Its deterministic verifier can leave an open critical veto.</small>
+                      </label>
+                    ) : (
+                      <label>Local tool input · JSON
+                        <textarea value={taskInputJson} onChange={event => setTaskInputJson(event.target.value)} rows={5} maxLength={16000}
+                          placeholder={taskAgentId === "data-scout"
+                            ? '{"sources":[{"claim":"...","sourceLocation":"https://rbi.org.in/...","content":"Paste a public source excerpt here","retrievedAtUtc":"YYYY-MM-DDTHH:mm:ssZ","ttlSeconds":3600}]}'
+                            : taskAgentId === "quant-strategist"
+                              ? '{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
+                              : '{"uiFindings":[{"area":"mobile search","observation":"Describe the observed first-party UI issue","severity":"medium","viewport":"390x844"}]}'}
+                        />
+                        <small>Data Scout reads only source text you paste/import. No API, web request, account access or automatic scraping is performed by these task tools.</small>
+                      </label>
+                    )}
+                    <button className="btn primary" type="submit" disabled={!selectedMissionId || !taskObjective.trim() || (taskAgentId === "risk-auditor" && !riskTargetTaskId)}>Queue task</button>
+                  </form>
+                </section>
+              </div>
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Commander mission plan</h2><p className="tiny muted">Commander uses the shared local model to propose a draft task breakdown. Nothing is queued until you select a task and complete its user-supplied inputs.</p></div>
+                  <span className="mc-pill">User approval required</span>
+                </div>
+                <button className="btn primary" type="button" onClick={() => void askCommanderToPlan()}
+                  disabled={!selectedMissionId || !sharedModelStatus.loaded || !assignmentsByAgent.get("commander")?.modelAvailable || commanderPlanning}>
+                  {commanderPlanning ? "Commander is planning…" : "Ask Commander to plan selected mission"}
+                </button>
+                {commanderPlan && commanderPlan.missionId === selectedMissionId ? (
+                  <div className="mc-ledger">
+                    {commanderPlan.tasks.map((item, index) => <div key={item.agentId + "-" + index}>
+                      <span className="eyebrow">{AGENTS.find(agent => agent.id === item.agentId)?.name} · {item.taskType}</span>
+                      <strong>{item.objective}</strong>
+                      <p>{item.requiredInput}</p>
+                      <button className="btn" type="button" onClick={() => useCommanderPlanTask(item)}>Use this task in the queue form</button>
+                    </div>)}
+                    <p className="tiny muted">{commanderPlan.note}</p>
+                  </div>
+                ) : <p className="tiny muted">Select a mission and assign the loaded browser model to Commander to request a plan.</p>}
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Mission ledger</h2><p className="tiny muted">Persistent mission and task records from browser IndexedDB</p></div><span className="badge">{missions.length} loaded</span></div>
+                {missions.length === 0 ? <Empty text="No missions have been created yet."/> : <div className="mc-mission-list">
+                  {missions.map(mission => <button key={mission.missionId} type="button" className={"mc-mission-row " + (selectedMissionId === mission.missionId ? "selected" : "")} onClick={() => void selectMission(mission.missionId)}>
+                    <span className="mc-mission-main"><strong>{mission.objective}</strong><small>{shortId(mission.missionId)} · {mission.tasks?.length ?? 0} task(s) · created {formatDate(mission.createdAt)}</small></span>
+                    <span className={"mc-pill " + statusClass(mission.status)}>{mission.status.replace(/_/g, " ")}</span>
+                  </button>)}
+                </div>}
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Selected mission detail</h2><p className="tiny muted">{missionLabel}</p></div><span className={"mc-pill " + statusClass(selectedMission?.status)}>{selectedMission?.status ?? "none selected"}</span></div>
+                {selectedMission?.tasks?.length ? <TaskList tasks={selectedMission.tasks}/> : <Empty text="This mission has no queued work yet."/>}
+              </section>
+            </div>
+          )}
+
+          {tab === "agents" && (
+            <div className="mc-panel">
+              <div className="mc-grid agents">
+                {AGENTS.map(agent => {
+                  const profile = snapshot?.agents?.find(item => item.agentId === agent.id);
+                  const assignment = assignmentsByAgent.get(agent.id);
+                  const tasks = agentTasks(agent.id);
+                  const latest = runs.find(run => run.agentId === agent.id);
+                  return <section className="card mc-agent-card" key={agent.id}>
+                    <div className="mc-agent-head">
+                      <div><span className="eyebrow">{agent.id}</span><h2>{agent.name}</h2></div>
+                      <span className={"mc-pill " + statusClass(profile?.status)}>{profile?.status ?? "unregistered"}</span>
+                    </div>
+                    <p className="tiny muted">{profile?.objective ?? agent.purpose}</p>
+                    {profile?.workspaceName && <small className="mc-workspace-name">Workspace: {profile.workspaceName}</small>}
+                    <div className="mc-agent-model"><span>Assigned local model</span><strong>{assignment?.modelName ?? "No model assigned"}</strong><small>{assignment?.modelAvailable ? "Registered in this browser Model Centre · load the shared runtime before inference" : "No usable local assignment"}</small></div>
+                    <div className="mc-agent-stats"><span>{tasks.length} task(s)</span><span>{tasks.filter(task => task.status === "completed").length} completed</span><span>{tasks.filter(task => task.status === "queued").length} queued</span></div>
+                    <div className="mc-agent-last"><small>Latest run</small><strong>{latest?.status ?? "No run recorded"}</strong><small>{formatDate(latest?.startedAt)}</small></div>
+                    <div className="mc-agent-card-actions">
+                      <button className="btn" type="button" onClick={() => { setWorkspaceAgentId(agent.id); setTab("workspaces"); }}>Open workspace</button>
+                      {agent.id === "commander" ? (
+                        <button className="btn primary" type="button" onClick={() => void askCommanderToPlan()}
+                          disabled={!selectedMissionId || !sharedModelStatus.loaded || !assignment?.modelAvailable || commanderPlanning}>
+                          {commanderPlanning ? "Planning…" : "Plan selected mission"}
+                        </button>
+                      ) : (
+                        <button className="btn primary" type="button" onClick={() => void runNextForAgent(agent.id)}
+                          disabled={!selectedMissionId || !sharedModelStatus.loaded || !assignment?.modelName || assignment.modelName !== sharedModelStatus.modelId || Boolean(runningAgentStages[agent.id]) || !tasks.some(task => task.status === "queued" && task.missionId === selectedMissionId)}>
+                          {runningAgentStages[agent.id] ? runningAgentStages[agent.id] : "Run next task"}
+                        </button>
+                      )}
+                      {agentRunResults[agent.id]?.summary && <small>{agentRunResults[agent.id]?.summary}</small>}
+                    </div>
+                  </section>;
+                })}
+              </div>
+              <section className="card"><p className="tiny muted">Each specialist now runs one user-triggered task through the shared browser model and its own deterministic tool adapter. The same model engine is shared with Entity Core and inference requests are serialized to protect mobile GPU memory. No automatic worker is enabled.</p></section>
+            </div>
+          )}
+
+          {tab === "workspaces" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div>
+                    <h2>Private Agent Workspace</h2>
+                    <p className="tiny muted">Each agent has a separate role definition, private notes, memory namespace, skills and a bounded local tool. These workspaces are stored in this browser profile.</p>
+                  </div>
+                  <span className="mc-pill is-good">IndexedDB · private namespace</span>
+                </div>
+                <label className="mc-field">Select agent workspace
+                  <select value={workspaceAgentId} onChange={event => setWorkspaceAgentId(event.target.value as AgentId)}>
+                    {AGENTS.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                  </select>
+                </label>
+                {workspaceLoading && <p className="tiny muted">Loading the selected agent workspace…</p>}
+              </section>
+
+              {workspaceData ? (
+                <>
+                  <section className="card">
+                    <div className="cardhead">
+                      <div>
+                        <div className="eyebrow">{workspaceData.agent.role} · {workspaceData.agent.promptVersion ?? "role profile"}</div>
+                        <h2>{workspaceData.workspace.name}</h2>
+                        <p className="tiny muted">{workspaceData.workspace.description}</p>
+                      </div>
+                      <span className={"mc-pill " + statusClass(workspaceData.agent.status)}>{workspaceData.agent.status}</span>
+                    </div>
+                    <div className="mc-workspace-detail">
+                      <div>
+                        <span className="eyebrow">Primary objective</span>
+                        <p>{workspaceData.agent.objective ?? workspaceData.workspace.description}</p>
+                      </div>
+                      <div>
+                        <span className="eyebrow">Operating instructions</span>
+                        <p>{workspaceData.agent.operatingInstructions ?? "Role instructions have not been populated."}</p>
+                      </div>
+                      <div>
+                        <span className="eyebrow">Private memory policy</span>
+                        <p>{workspaceData.agent.memoryPolicy ?? "No memory policy is recorded."}</p>
+                      </div>
+                      <div>
+                        <span className="eyebrow">Model assignment</span>
+                        <p>{workspaceData.modelAssignment?.modelName ?? "No model assigned"} · inference {sharedModelStatus.loaded ? "available in shared kernel" : "not loaded"}</p>
+                      </div>
+                    </div>
+                    <div className="mc-agent-permissions">
+                      <div>
+                        <strong>Active permissions</strong>
+                        <div className="mc-tag-list">
+                          {(workspaceData.agent.permissions ?? []).map(permission => <span key={permission}>{permission}</span>)}
+                        </div>
+                      </div>
+                      <div>
+                        <strong>Planned permissions · not active</strong>
+                        <div className="mc-tag-list muted-tags">
+                          {(workspaceData.agent.plannedPermissions ?? []).map(permission => <span key={permission}>{permission}</span>)}
+                        </div>
+                      </div>
+                    </div>
+                    <p className="tiny muted">Automatic task execution, tool invocation and background scheduling remain disabled. Workspace content is context storage, not proof of an autonomous agent run.</p>
+                  </section>
+
+                  <div className="mc-workspace-grid">
+                    <section className="card">
+                      <div className="cardhead">
+                        <div><h2>Private memory</h2><p className="tiny muted">Only {workspaceData.agent.displayName}'s memory records are returned by this view.</p></div>
+                        <span className="badge">{workspaceData.memories.length} shown</span>
+                      </div>
+                      <form className="mc-memory-search" onSubmit={event => { event.preventDefault(); void searchAgentMemory(); }}>
+                        <input value={memoryQuery} onChange={event => setMemoryQuery(event.target.value)} placeholder="Search this agent's memory"/>
+                        <select value={memoryTypeFilter} onChange={event => setMemoryTypeFilter(event.target.value)} aria-label="Filter private memory type">
+                          <option value="all">All memory types</option>
+                          <option value="semantic">Semantic</option>
+                          <option value="episodic">Episodic</option>
+                          <option value="procedural">Procedural</option>
+                          <option value="preference">Preference</option>
+                          <option value="lesson">Lessons</option>
+                          <option value="decision">Decisions</option>
+                          <option value="research_note">Research notes</option>
+                          <option value="working">Working</option>
+                        </select>
+                        <button className="btn" type="submit" disabled={workspaceLoading}>Search</button>
+                      </form>
+                      {workspaceData.memories.length === 0 ? <Empty text="No matching private memories. Add the first entry below or change the search filter."/> :
+                        <div className="mc-ledger">
+                          {workspaceData.memories.map(memory => <div key={memory.memoryId}>
+                            <span className="mc-pill is-neutral">{memory.memoryType.replace(/_/g, " ")}</span>
+                            <strong>{memory.title}</strong>
+                            <p>{memory.content}</p>
+                            <small>{shortId(memory.memoryId)} · confidence {Math.round((memory.confidence ?? 0.5) * 100)}% · importance {Math.round((memory.importance ?? 0.5) * 100)}% · {formatDate(memory.createdAt)}</small>
+                            {memory.evidenceIds.length > 0 && <small>Evidence IDs: {memory.evidenceIds.map(shortId).join(", ")}</small>}
+                            {memory.missionId && <small>Mission: {shortId(memory.missionId)}</small>}
+                          </div>)}
+                        </div>}
+                      <div className="mc-workspace-divider"/>
+                      <form className="mc-form" onSubmit={saveAgentMemory}>
+                        <strong>Add a private memory</strong>
+                        <label>Memory type
+                          <select value={memoryType} onChange={event => setMemoryType(event.target.value)}>
+                            <option value="semantic">Semantic knowledge</option>
+                            <option value="episodic">Experience / episode</option>
+                            <option value="procedural">Procedure</option>
+                            <option value="preference">Preference</option>
+                            <option value="lesson">Lesson</option>
+                            <option value="decision">Decision</option>
+                            <option value="research_note">Research note</option>
+                            <option value="working">Working note</option>
+                          </select>
+                        </label>
+                        <label>Title
+                          <input value={memoryTitle} onChange={event => setMemoryTitle(event.target.value)} maxLength={180} placeholder="A durable finding or lesson" required/>
+                        </label>
+                        <label>Memory content
+                          <textarea value={memoryContent} onChange={event => setMemoryContent(event.target.value)} rows={4} maxLength={6000} placeholder="Write source-backed knowledge, assumptions, a procedure or a reviewed lesson. Do not add secrets or execution instructions." required/>
+                        </label>
+                        <button className="btn primary" type="submit" disabled={!connected || workspaceLoading || !memoryTitle.trim() || !memoryContent.trim()}>Save private memory</button>
+                      </form>
+                    </section>
+
+                    <section className="card">
+                      <div className="cardhead">
+                        <div><h2>Workspace notebook</h2><p className="tiny muted">Private planning and review notes for this agent; optionally linked to the selected mission.</p></div>
+                        <span className="badge">{workspaceData.entries.length} entries</span>
+                      </div>
+                      {workspaceData.entries.length === 0 ? <Empty text="No workspace notes have been saved for this agent."/> :
+                        <div className="mc-ledger">
+                          {workspaceData.entries.map(entry => <div key={entry.entryId}>
+                            <span className="mc-pill is-neutral">{entry.entryType.replace(/_/g, " ")}</span>
+                            <strong>{entry.title}</strong>
+                            <p>{entry.content}</p>
+                            <small>{shortId(entry.entryId)} · {formatDate(entry.createdAt)}{entry.missionId ? " · mission " + shortId(entry.missionId) : ""}</small>
+                          </div>)}
+                        </div>}
+                      <div className="mc-workspace-divider"/>
+                      <form className="mc-form" onSubmit={saveWorkspaceEntry}>
+                        <strong>Add a workspace entry</strong>
+                        <label>Entry type
+                          <select value={workspaceEntryType} onChange={event => setWorkspaceEntryType(event.target.value)}>
+                            <option value="note">Note</option>
+                            <option value="plan">Plan</option>
+                            <option value="decision">Decision</option>
+                            <option value="research_brief">Research brief</option>
+                            <option value="calculation_plan">Calculation plan</option>
+                            <option value="audit_checklist">Audit checklist</option>
+                            <option value="ux_review">UX review</option>
+                          </select>
+                        </label>
+                        <label>Title
+                          <input value={workspaceEntryTitle} onChange={event => setWorkspaceEntryTitle(event.target.value)} maxLength={180} placeholder="Workspace note title" required/>
+                        </label>
+                        <label>Content
+                          <textarea value={workspaceEntryContent} onChange={event => setWorkspaceEntryContent(event.target.value)} rows={4} maxLength={6000} placeholder="Record a plan, review checklist, research brief or design observation." required/>
+                        </label>
+                        <button className="btn primary" type="submit" disabled={!connected || workspaceLoading || !workspaceEntryTitle.trim() || !workspaceEntryContent.trim()}>Save workspace entry</button>
+                        {selectedMissionId && <span className="tiny muted">Will link to selected mission {shortId(selectedMissionId)}.</span>}
+                      </form>
+                    </section>
+                  </div>
+
+                  <div className="mc-workspace-grid">
+                    <section className="card">
+                      <div className="cardhead"><div><h2>Registered skills</h2><p className="tiny muted">Role-specific capability definitions, not executable code.</p></div><span className="badge">{workspaceData.skills.length}</span></div>
+                      {workspaceData.skills.map(skill => <div className="mc-catalog-item" key={skill.skillId}>
+                        <div><strong>{skill.name}</strong><small>{skill.category} · v{skill.version}</small></div>
+                        <span className="mc-pill is-neutral">{skill.executable ? "executable" : "catalogue only"}</span>
+                        <p>{skill.description}</p>
+                        <small>{skill.instructions}</small>
+                        <small>Permitted catalogue tools: {skill.permittedToolIds.join(", ") || "none"}</small>
+                      </div>)}
+                    </section>
+                    <section className="card">
+                      <div className="cardhead"><div><h2>Tool catalogue</h2><p className="tiny muted">Tools available to this role after the governed runtime phase; none can be invoked in this phase.</p></div><span className="badge">{workspaceData.tools.length}</span></div>
+                      {workspaceData.tools.map(tool => <div className="mc-catalog-item" key={tool.toolId}>
+                        <div><strong>{tool.name}</strong><small>{tool.mode} · {tool.permission}</small></div>
+                        <span className="mc-pill is-neutral">{tool.runtimeStatus.replace(/_/g, " ")}</span>
+                        <p>{tool.description}</p>
+                        <small>Scope: {tool.scope} · execution phase {tool.executionPhase} · executable: {String(tool.executable)}</small>
+                      </div>)}
+                    </section>
+                  </div>
+                </>
+              ) : (
+                <section className="card"><Empty text={workspaceLoading ? "Loading the selected private workspace…" : "Select or reload an agent workspace to view its private records."}/></section>
+              )}
+            </div>
+          )}
+          {tab === "models" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Shared Browser Model Centre</h2><p className="tiny muted">One WebLLM worker and one cached model are shared by Entity Core and the five-agent OS. Prompts, memories and execution records remain separate.</p></div>
+                  <span className={"mc-pill " + (sharedModelStatus.loaded ? "is-good" : sharedModelStatus.loading ? "is-warn" : "is-neutral")}>{sharedModelStatus.loaded ? "Model loaded" : sharedModelStatus.loading ? "Loading model" : "Model not loaded"}</span>
+                </div>
+                <div className="mc-model-runtime">
+                  <div><span>Model</span><strong>{sharedModelStatus.modelId ?? recommendedBrowserModelId}</strong></div>
+                  <div><span>GPU inference requests</span><strong>{sharedModelStatus.requestCount}</strong></div>
+                  <div><span>Entity Core calls</span><strong>{sharedModelStatus.entityCoreCalls}</strong></div>
+                  <div><span>Agent OS calls</span><strong>{sharedModelStatus.agentOsCalls}</strong></div>
+                </div>
+                <p className="tiny muted">{sharedModelStatus.message}</p>
+                {sharedModelStatus.progress !== null && sharedModelStatus.loading && <div className="mc-progress"><div style={{ width: Math.round(sharedModelStatus.progress * 100) + "%" }}/></div>}
+                {sharedModelStatus.lastError && <p className="mc-error">{sharedModelStatus.lastError}</p>}
+                {browserModelSupported === false && <p className="mc-error">This browser did not pass the WebGPU preflight. The model will not load on this device.</p>}
+                {browserCompatibilityNote && <p className="tiny muted">{browserCompatibilityNote}</p>}
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={modelLoadBusy || sharedModelStatus.loading || sharedModelStatus.loaded || browserModelSupported === false} onClick={() => void loadSharedBrowserModel()}>{modelLoadBusy || sharedModelStatus.loading ? "Loading…" : "Load shared starter model"}</button>
+                  <button className="btn" type="button" disabled={modelLoadBusy || !sharedModelStatus.loaded} onClick={() => void unloadSharedBrowserModel()}>Unload shared model</button>
+                  <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · recommended model: " + recommendedBrowserModelId : "WebGPU is not supported by this browser/device"}</span>
+                </div>
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelTestBusy} onClick={() => void testSharedBrowserModel()}>{modelTestBusy ? "Testing…" : "Test Agent OS inference"}</button>
+                  <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelLoadBusy} onClick={() => void assignSharedModelToAllAgents()}>Assign model to all five agents</button>
+                  <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Commissioning…" : "Run browser model commissioning"}</button>
+                </div>
+                {modelTestResult && <pre className="mc-model-test-result">{modelTestResult}</pre>}
+                {modelCommissioningResult && <p className="tiny muted">Commissioning: {String(modelCommissioningResult.status)} · benchmark {shortId(String(modelCommissioningResult.benchmarkId ?? ""))} · report {shortId(String(modelCommissioningResult.reportId ?? ""))}</p>}
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Registered models are stored in the Agent OS IndexedDB database. Assign the shared model independently to each role.</p></div><span className="badge">{models.filter(model => model.installed).length} registered</span></div>
+                {models.filter(model => model.installed).length === 0 ? <Empty text="No shared browser model has been registered yet. Load it above or load it from Entity Core; both systems use the same kernel."/> :
+                  <div className="mc-model-list">{models.filter(model => model.installed).map(model => <div className="mc-model-row" key={model.modelName}>
+                    <div><strong>{model.modelName}</strong><small>{model.family ?? "Unknown family"} · {model.parameterSize ?? "Size unknown"} · {model.quantizationLevel ?? "quantization unknown"}{model.requiredFeatures?.length ? " · requires " + model.requiredFeatures.join(", ") : " · no shader-f16 requirement"}</small><small>{model.availabilityLabel ?? "Registered in this browser profile"}</small></div>
+                    <span>{typeof model.estimatedVramMb === "number" ? "~" + model.estimatedVramMb + " MB VRAM" : formatBytes(model.sizeBytes)}</span><small>{shortId(model.digest)}</small>
+                    <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Testing…" : "Run local benchmark"}</button>
+                  </div>)}</div>}
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Per-agent model assignments</h2><p className="tiny muted">All agents will use the shared inference engine while retaining separate prompts, memory and runs.</p></div><span className={"mc-pill " + (allModelAssignmentsReady ? "is-good" : "is-warn")}>{allModelAssignmentsReady ? "All five assigned" : "Assignments incomplete"}</span></div>
+                <div className="mc-assignment-list">
+                  {AGENTS.map(agent => <ModelAssignmentRow key={agent.id} agent={agent} assignment={assignmentsByAgent.get(agent.id)} models={models} onAssign={assignModel}/>)}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {tab === "round-table" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead"><div><h2>Round Table Debate Engine</h2><p className="tiny muted">Four specialists · maximum two rounds · one Commander decision · staging only</p></div><span className={"mc-pill " + (allModelAssignmentsReady ? "is-good" : "is-warn")}>{allModelAssignmentsReady ? "Models ready" : "Needs five model assignments"}</span></div>
+                <div className="mc-round-table-rules">
+                  <span>Data Scout · provenance</span><span>Quant · revision</span><span>Risk Auditor · vetoFlags</span><span>UX · customer clarity</span><span>Commander · final decision</span>
+                </div>
+                <label className="mc-field">Mission
+                  <select value={selectedMissionId} onChange={event => void selectMission(event.target.value)}>
+                    <option value="">Select a mission</option>{missions.map(item => <option key={item.missionId} value={item.missionId}>{item.objective.slice(0, 100)}</option>)}
+                  </select>
+                </label>
+                <form className="mc-form" onSubmit={event => event.preventDefault()}>
+                  <label>Proposal title<input value={proposalTitle} onChange={event => setProposalTitle(event.target.value)} maxLength={180} required placeholder="Example: Improve loan repayment scenario explanation"/></label>
+                  <label>Proposal content<textarea value={proposalContent} onChange={event => setProposalContent(event.target.value)} rows={4} maxLength={7000} required placeholder="Describe the change and the financial assumptions. Every financial statement should point to a source fact or deterministic calculation."/></label>
+                  <div className="mc-evidence-picker">
+                    <div><strong>Link source facts</strong><small>{selectedEvidenceFreshCount} fresh · {selectedEvidenceStaleCount} stale · select only relevant records</small></div>
+                    {evidence.length === 0 ? <Empty text="No source facts in this mission. Run Data Scout first."/> :
+                      evidence.map(item => <label className="mc-check-row" key={item.factId}>
+                        <input type="checkbox" checked={selectedFactIds.includes(item.factId)} onChange={() => toggleId(item.factId, selectedFactIds, setSelectedFactIds)}/>
+                        <span><strong>{item.claim}</strong><small>{shortId(item.factId)} · {item.domain} · {formatDate(item.retrievedAtUtc)}</small></span>
+                        <span className={"mc-pill " + statusClass(item.freshness?.status)}>{item.freshness?.status ?? "unknown"}</span>
+                      </label>)}
+                  </div>
+                  <div className="mc-evidence-picker">
+                    <div><strong>Link deterministic calculations</strong><small>{calculations.length} recorded for this mission</small></div>
+                    {calculations.length === 0 ? <Empty text="No calculation records in this mission. Run Quant Strategist first."/> :
+                      calculations.map(item => <label className="mc-check-row" key={item.calcId}>
+                        <input type="checkbox" checked={selectedCalcIds.includes(item.calcId)} onChange={() => toggleId(item.calcId, selectedCalcIds, setSelectedCalcIds)}/>
+                        <span><strong>{item.operation.replace(/_/g, " ")}</strong><small>{shortId(item.calcId)} · {item.formula}</small><small>Result: {JSON.stringify(item.result).slice(0, 220)}</small></span>
+                        <span className="mc-pill is-good">hashed</span>
+                      </label>)}
+                  </div>
+                  <div className="mc-actions">
+                    <button className="btn primary" type="button"
+                      disabled={!selectedMissionId || !sharedModelStatus.loaded || !allModelAssignmentsReady || roundTableBusy || !proposalTitle.trim() || !proposalContent.trim() || (!selectedFactIds.length && !selectedCalcIds.length)}
+                      onClick={() => void runRoundTable()}>
+                      {roundTableBusy ? "Running two-round debate…" : "Start two-round debate"}
+                    </button>
+                    <span className="tiny muted">{roundTableBusy ? roundTableStage : "Four specialists review, Quant revises once, and Commander makes one staging-only decision. Maximum two rounds."}</span>
+                  </div>
+                </form>
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Debate history</h2><p className="tiny muted">{selectedMission?.objective ?? "Select a mission to load recorded Round Table results."}</p></div><span className="badge">{debates.length} saved</span></div>
+                {debates.length === 0 ? <Empty text="No Round Table transcript has been recorded for this mission."/> :
+                  <div className="mc-debate-list">{debates.map(debate => <div key={debate.debateId}>
+                    <span className={"mc-pill " + statusClass(typeof debate.status === "string" ? debate.status : null)}>{debate.status.replace(/_/g, " ")}</span>
+                    <strong>{debate.proposalTitle}</strong><small>{shortId(debate.debateId)} · {debate.roundsUsed} rounds · {formatDate(debate.createdAt)}</small>
+                    {isObject(debate.decision) && typeof debate.decision.justification === "string" && <p>{debate.decision.justification}</p>}
+                  </div>)}</div>}
+              </section>
+            </div>
+          )}
+
+          {tab === "learning" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Manual learning & doctrine</h2><p className="tiny muted">A user-triggered post-mortem over this mission's run ledger, evidence, calculations and Risk Auditor results. It does not train model weights or run on a nightly schedule.</p></div>
+                  <span className="mc-pill is-neutral">Manual only</span>
+                </div>
+                <div className="mc-learning-facts">
+                  <div><span>Review trigger</span><strong>Manual button only</strong></div>
+                  <div><span>Last review</span><strong>{formatDate(learningStatus?.lastReviewAt)}</strong></div>
+                  <div><span>Next automatic review</span><strong>Disabled</strong></div>
+                  <div><span>Model weight changes</span><strong>Never</strong></div>
+                  <div><span>Pending candidates</span><strong>{learningStatus?.pendingRules ?? 0}</strong></div>
+                  <div><span>Approved rules</span><strong>{learningStatus?.approvedRules ?? 0}</strong></div>
+                </div>
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={!selectedMissionId || !sharedModelStatus.loaded || learningBusy || !assignmentsByAgent.get("commander")?.modelAvailable || !assignmentsByAgent.get("risk-auditor")?.modelAvailable} onClick={() => void runLearningReview()}>
+                    {learningBusy ? "Reviewing mission…" : "Run manual post-mortem"}
+                  </button>
+                  <span className="tiny muted">{learningBusy ? learningStage : "Commander proposes at most three rules; Risk Auditor reviews each; candidates stay inactive until Commander approval."}</span>
+                </div>
+                {learningStatus?.latestReview && <div className="mc-learning-latest">
+                  <span className={"mc-pill " + statusClass(learningStatus.latestReview.status)}>{learningStatus.latestReview.status}</span>
+                  <strong>{learningStatus.latestReview.summary}</strong>
+                  <small>{shortId(learningStatus.latestReview.reviewId)} · {learningStatus.latestReview.candidateCount} candidate(s) · {formatDate(learningStatus.latestReview.completedAt)}</small>
+                </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Doctrine rules</h2><p className="tiny muted">Only Risk Auditor-passed candidates can be approved. Commander approval is required before a rule enters any agent's private memory.</p></div>
+                  <select value={learningStatusFilter} onChange={event => setLearningStatusFilter(event.target.value)} aria-label="Doctrine rule status filter">
+                    <option value="candidate">Candidates</option>
+                    <option value="needs_review">Needs review</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="superseded">Superseded</option>
+                  </select>
+                </div>
+                {doctrineRules.filter(rule => rule.status === learningStatusFilter).length === 0
+                  ? <Empty text={learningStatusFilter === "candidate" ? "No doctrine candidates are waiting for Commander review." : "No doctrine rules exist in this status."}/>
+                  : <div className="mc-doctrine-list">
+                    {doctrineRules.filter(rule => rule.status === learningStatusFilter).map(rule => <div key={rule.ruleId} className="mc-doctrine-item">
+                      <div className="mc-doctrine-heading">
+                        <div><strong>{rule.title}</strong><small>{shortId(rule.ruleId)} · {rule.scope.replace(/_/g, " ")} · agents: {rule.agentIds.join(", ")}</small></div>
+                        <span className={"mc-pill " + statusClass(rule.riskStatus)}>{rule.riskStatus.replace(/_/g, " ")}</span>
+                      </div>
+                      <p>{rule.ruleText}</p>
+                      <div className="mc-doctrine-sources">
+                        <strong>Source references</strong>
+                        {rule.sourceReferences.map(source => <span key={source.type + ":" + source.id}>{source.type} · {shortId(source.id)}</span>)}
+                      </div>
+                      {isObject(rule.riskReview) && typeof rule.riskReview.explanation === "string" && <p className="tiny muted">Risk Auditor: {rule.riskReview.explanation}</p>}
+                      <small>Rule hash: {shortId(rule.ruleHash)} · created {formatDate(rule.createdAt)}{rule.approvedAt ? " · approved " + formatDate(rule.approvedAt) : ""}</small>
+                      {rule.status === "candidate" && <div className="mc-actions">
+                        <button className="btn primary" type="button" onClick={() => void decideDoctrine(rule.ruleId, "approve")}>Commander approve</button>
+                        <button className="btn" type="button" onClick={() => void decideDoctrine(rule.ruleId, "reject")}>Reject candidate</button>
+                      </div>}
+                    </div>)}
+                  </div>}
+              </section>
+
+              <section className="card">
+                <div className="cardhead"><div><h2>Review history</h2><p className="tiny muted">A record is stored for completed, blocked and failed review attempts.</p></div><span className="badge">{learningReviews.length} recorded</span></div>
+                {learningReviews.length === 0 ? <Empty text="No post-mortem reviews have run yet."/> : <div className="mc-ledger">
+                  {learningReviews.map(review => <div key={review.reviewId}>
+                    <span className={"mc-pill " + statusClass(review.status)}>{review.status.replace(/_/g, " ")}</span>
+                    <strong>{review.summary}</strong>
+                    <small>{shortId(review.reviewId)} · {review.candidateCount} candidate(s) · {formatDate(review.completedAt)}</small>
+                  </div>)}
+                </div>}
+              </section>
+            </div>
+          )}
+          {tab === "commissioning" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Browser commissioning evidence</h2><p className="tiny muted">Read browser-local commissioning evidence. This panel does not start agent work.</p></div>
+                  <span className={"mc-pill " + statusClass(latestCommissioningReport?.status)}>{latestCommissioningReport?.status.replace(/_/g, " ") ?? "No report saved"}</span>
+                </div>
+                <p className="tiny muted">Browser-local commissioning evaluates WebGPU/storage capability, structured output, evidence abstention and refusal behaviour. No local companion, terminal or cloud model is used.</p>
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelCommissioningBusy} onClick={() => void runModelCommissioning()}>{modelCommissioningBusy ? "Commissioning…" : "Run browser model commissioning"}</button>
+                  <button className="btn" type="button" disabled={!connected || refreshing} onClick={() => void refresh()}>{refreshing ? "Refreshing…" : "Refresh reports"}</button>
+                </div>
+              </section>
+              {latestCommissioningReport ? (
+                <section className="card">
+                  <div className="cardhead">
+                    <div><h2>Latest commissioning report</h2><p className="tiny muted">{shortId(latestCommissioningReport.reportId)} · {formatDate(latestCommissioningReport.createdAt)}</p></div>
+                    <span className={"mc-pill " + statusClass(latestCommissioningReport.status)}>{latestCommissioningReport.status.replace(/_/g, " ")}</span>
+                  </div>
+                  <div className="mc-learning-facts">
+                    <div><span>Evidence checks passed</span><strong>{passedCommissioningChecks} / {latestCommissioningChecks.length}</strong></div>
+                    <div><span>Report SHA-256</span><strong>{shortId(latestCommissioningReport.reportHash)}</strong></div>
+                    <div><span>Mission ID</span><strong>{isObject(latestCommissioningReport.report.mission) ? shortId(String(latestCommissioningReport.report.mission.missionId ?? "")) : "Not selected"}</strong></div>
+                    <div><span>Report generated</span><strong>{formatDate(typeof latestCommissioningReport.report.generatedAt === "string" ? latestCommissioningReport.report.generatedAt : latestCommissioningReport.createdAt)}</strong></div>
+                  </div>
+                  {latestCommissioningChecks.length === 0 ? <Empty text="This report has no structured checks."/> : <div className="mc-ledger">
+                    {latestCommissioningChecks.map((item, index) => <div key={String(item.id ?? index)}>
+                      <span className={"mc-pill " + statusClass(item.passed === true ? "passed" : "needs_setup")}>{item.passed === true ? "passed" : "not passed"}</span>
+                      <strong>{String(item.id ?? "Commissioning check").replace(/_/g, " ")}</strong>
+                      <small>{String(item.observed ?? "")}</small>
+                    </div>)}
+                  </div>}
+                  <p className="tiny muted">A workflow-observed report proves that the recorded local workflow ran. It does not prove financial accuracy, forecasting skill or profitability.</p>
+                </section>
+              ) : <section className="card"><Empty text="Browser commissioning evidence has not been generated yet."/></section>}
+              <section className="card">
+                <div className="cardhead"><div><h2>Report history</h2><p className="tiny muted">SHA-256 integrity hashes and immutable local report records</p></div><span className="badge">{commissioningReports.length} saved</span></div>
+                {commissioningReports.length <= 1 ? <Empty text="No earlier commissioning reports are recorded."/> : <div className="mc-ledger">
+                  {commissioningReports.slice(1).map(report => <div key={report.reportId}>
+                    <span className={"mc-pill " + statusClass(report.status)}>{report.status.replace(/_/g, " ")}</span>
+                    <strong>{shortId(report.reportId)}</strong>
+                    <small>{formatDate(report.createdAt)} · {shortId(report.reportHash)}</small>
+                  </div>)}
+                </div>}
+              </section>
+            </div>
+          )}
+          {tab === "communication" && (
+            <div className="mc-panel">
+              <section className="card">
+                <div className="cardhead">
+                  <div><h2>Private agent-to-agent message bus</h2><p className="tiny muted">Internal messages between the five agent identities stay inside the Agent OS database and do not expose private agent memory to Entity Core.</p></div>
+                  <span className="badge">{messages.length} messages</span>
+                </div>
+                <form className="mc-form" onSubmit={sendAgentMessage}>
+                  <label>Recipient
+                    <select value={messageRecipient} onChange={event => setMessageRecipient(event.target.value as AgentId)}>
+                      {AGENTS.filter(agent => agent.id !== "commander").map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                    </select>
+                  </label>
+                  <label>Message
+                    <textarea value={messageText} onChange={event => setMessageText(event.target.value)} rows={3} maxLength={1200} placeholder="Send a mission instruction, evidence request or status message to a specialist." required/>
+                  </label>
+                  <button className="btn primary" type="submit" disabled={!connected || !messageText.trim()}>Send from Commander</button>
+                </form>
+              </section>
+              <section className="card">
+                <div className="cardhead"><div><h2>Inbox and outbox</h2><p className="tiny muted">Sender, recipient, message type and mission references are retained for traceability.</p></div><span className="badge">{messages.filter(item => item.status === "pending").length} pending</span></div>
+                {messages.length === 0 ? <Empty text="No agent messages yet. Send a message from Commander to create the first persistent communication record."/> :
+                  <div className="mc-ledger">
+                    {messages.map(item => <div key={item.messageId}>
+                      <span className={"mc-pill " + statusClass(item.status)}>{item.status}</span>
+                      <strong>{AGENTS.find(agent => agent.id === item.senderAgentId)?.name ?? item.senderAgentId} → {AGENTS.find(agent => agent.id === item.recipientAgentId)?.name ?? item.recipientAgentId}</strong>
+                      <small>{item.messageType.replace(/_/g, " ")} · {shortId(item.missionId)} · {formatDate(item.createdAt)}</small>
+                      <p>{typeof item.payload?.text === "string" ? item.payload.text : JSON.stringify(item.payload)}</p>
+                      {item.status === "pending" && <button className="btn" type="button" onClick={() => void markAgentMessageRead(item.messageId)}>Mark as read</button>}
+                    </div>)}
+                  </div>}
+              </section>
+              <CoordinationPanel system="agent-os" />
+              <p className="tiny muted">Private agent-to-agent messaging remains separate. Use the bridge above to share only deliberately published cross-system messages and knowledge with Entity Core.</p>
+            </div>
+          )}
+          {tab === "trace" && (
+            <div className="mc-panel">
+              <div className="mc-grid two">
+                <section className="card">
+                  <div className="cardhead"><div><h2>Agent runs</h2><p className="tiny muted">Claimed task attempts and recovery states</p></div><span className="badge">{runs.length}</span></div>
+                  {runs.length === 0 ? <Empty text="No agent run has been started."/> : <div className="mc-ledger">
+                    {runs.map(run => <div key={run.runId}><span className={"mc-pill " + statusClass(run.status)}>{run.status}</span><strong>{AGENTS.find(agent => agent.id === run.agentId)?.name ?? run.agentId}</strong><small>{shortId(run.taskId)} · {shortId(run.runId)} · {formatDate(run.startedAt)}</small>{run.summary && <p>{run.summary}</p>}</div>)}
+                  </div>}
+                </section>
+                <section className="card">
+                  <div className="cardhead"><div><h2>Execution trace</h2><p className="tiny muted">Timestamped action summaries from the persistent ledger</p></div><span className="badge">{trace.length}</span></div>
+                  {trace.length === 0 ? <Empty text="No trace events have been recorded."/> : <div className="mc-ledger">
+                    {trace.map(event => <div key={event.traceId}><span className="eyebrow">{event.eventType}</span><strong>{event.summary}</strong><small>{event.agentId ?? "system"} · {shortId(event.missionId)} · {formatDate(event.createdAt)}</small></div>)}
+                  </div>}
+                </section>
+              </div>
+              <section className="card">
+                <div className="cardhead"><div><h2>Result artifacts</h2><p className="tiny muted">{missionLabel}</p></div><span className="badge">{artifacts.length}</span></div>
+                {artifacts.length === 0 ? <Empty text="No result artifact exists for the selected mission."/> :
+                  <div className="mc-ledger">{artifacts.map(item => <div key={item.artifactId}>
+                    <span className="eyebrow">{item.artifactType}</span><strong>{String(item.content.summary ?? "Agent result")}</strong>
+                    <small>{shortId(item.taskId)} · {shortId(item.artifactId)} · {formatDate(item.createdAt)}</small>
+                    <code>{item.contentHash}</code>
+                  </div>)}</div>}
+              </section>
+            </div>
+          )}
+          <div className="mc-bottom-status">
+            <span>Storage mode: {snapshot?.storage?.backend?.toUpperCase() ?? "Not reported"}</span>
+            <span>Agent model inference: shared browser-local model</span>
+            <span>Execution: manual user-triggered · no background worker</span>
+            <span>Production release: disabled</span>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: number }) {
+  return <div className="mc-metric"><span>{label}</span><strong>{value.toLocaleString()}</strong></div>;
+}
+function Empty({ text }: { text: string }) {
+  return <div className="mc-empty">{text}</div>;
+}
+function TaskList({ tasks }: { tasks: AgentTask[] }) {
+  return <div className="mc-task-list">{tasks.map(task => <div key={task.taskId}>
+    <span className={"mc-pill " + statusClass(task.status)}>{task.status}</span>
+    <strong>{AGENTS.find(agent => agent.id === task.agentId)?.name ?? task.agentId}</strong>
+    <p>{task.objective}</p>
+    <small>{shortId(task.taskId)} · {task.taskType} · verification: {task.verificationStatus}</small>
+    {task.outputHash && <code>{task.outputHash}</code>}
+  </div>)}</div>;
+}
+function ModelAssignmentRow({ agent, assignment, models, onAssign }: {
+  agent: { id: AgentId; name: string };
+  assignment?: ModelAssignment;
+  models: LocalModel[];
+  onAssign: (agentId: AgentId, model: string) => void;
+}) {
+  const [model, setModel] = useState(assignment?.modelName ?? "");
+  useEffect(() => { setModel(assignment?.modelName ?? ""); }, [assignment?.modelName]);
+  const installed = models.filter(item => item.installed);
+  return <div className="mc-assignment-row">
+    <div><strong>{agent.name}</strong><small>{assignment?.modelAvailable ? "Assigned and available" : "No usable local assignment"}</small></div>
+    <select aria-label={"Model for " + agent.name} value={model} onChange={event => setModel(event.target.value)} disabled={installed.length === 0}>
+      <option value="">Select installed model</option>
+      {installed.map(item => <option key={item.modelName} value={item.modelName}>{item.modelName}</option>)}
+    </select>
+    <button type="button" className="btn" disabled={!model || model === assignment?.modelName} onClick={() => onAssign(agent.id, model)}>Assign</button>
+  </div>;
+}
+

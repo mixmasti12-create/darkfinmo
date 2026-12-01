@@ -1,0 +1,441 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createInitialEntityState, runAutonomousEntityCycle, setEntityStatus,
+  validateEntityGoalProposals, isAllowedEntityResearchQuery,
+  validateEntityHypothesisProposals, mergeEntityHypotheses,
+  summarizeEntityLearning, scoreEntityGoalForLearning,
+} from '../src/autonomous-entity-core.ts';
+
+const observations = [
+  { title: 'Platform health', content: 'status=ok; persistence=configured', source: 'DarkFinMo API' },
+  { title: 'Research connector', content: 'free public search is available', source: 'DarkFinMo API' },
+];
+function ports(overrides = {}) {
+  let sequence = 0;
+  return {
+    now: () => new Date('2026-11-28T18:00:00.000Z'),
+    makeId: (prefix) => prefix + '-' + (++sequence),
+    observe: async () => observations,
+    execute: async (goal) => ({ summary: 'completed ' + goal.action }),
+    ...overrides,
+  };
+}
+test('entity begins paused with an empty versioned memory state', () => {
+  const state = createInitialEntityState();
+  assert.equal(state.status, 'paused');
+  assert.equal(state.entityId, 'darkfinmo-autonomous-entity');
+  assert.equal(state.cycleCount, 0);
+  assert.deepEqual(state.goals, []);
+  assert.deepEqual(state.memories, []);
+  assert.deepEqual(state.modelUsage, {
+    goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+    promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
+    modelAssistedCycles: 0, deterministicFallbackCycles: 0,
+    lastCallAt: null, lastModelName: null,
+  });
+});
+test('paused entity cannot observe, generate goals or execute actions', async () => {
+  let calls = 0;
+  const result = await runAutonomousEntityCycle(createInitialEntityState(), ports({
+    observe: async () => { calls++; return observations; },
+    execute: async () => { calls++; return { summary: 'unexpected' }; },
+  }));
+  assert.equal(result.outcome, 'paused');
+  assert.equal(calls, 0);
+  assert.equal(result.state.cycleCount, 0);
+});
+test('first active cycle observes DarkFinMo and completes a bounded self-audit', async () => {
+  const state = setEntityStatus(createInitialEntityState(), 'running');
+  const result = await runAutonomousEntityCycle(state, ports());
+  assert.equal(result.outcome, 'executed');
+  assert.equal(result.goal?.action, 'audit-platform');
+  assert.equal(result.goal?.status, 'completed');
+  assert.equal(result.state.cycleCount, 1);
+  assert.ok(result.state.memories.some((item) => item.title === 'Platform health'));
+});
+test('model proposals are bounded to approved read-only actions and AI research questions', () => {
+  const goals = validateEntityGoalProposals([
+    { title: 'Research persistent agent memory', rationale: 'Find approaches to memory and state continuity.', action: 'search-public-web', query: 'persistent memory architectures for autonomous AI agents', priority: 3 },
+    { title: 'Run an arbitrary script', rationale: 'Try a shell command.', action: 'run-shell', priority: 3 },
+    { title: 'Search account secrets', rationale: 'Look for private data.', action: 'search-public-web', query: 'AI agent account credentials and private user data', priority: 3 },
+    { title: 'Deploy a new version', rationale: 'Modify production.', action: 'deploy', priority: 2 },
+  ]);
+  assert.equal(goals.length, 1);
+  assert.equal(goals[0].action, 'search-public-web');
+  assert.equal(isAllowedEntityResearchQuery('persistent memory architectures for autonomous AI agents'), true);
+  assert.equal(isAllowedEntityResearchQuery('sell stocks based on AI signals'), false);
+});
+test('completed goals are not recreated on later cycles', async () => {
+  let now = new Date('2026-11-28T18:00:00.000Z');
+  const p = ports({
+    now: () => now,
+    proposeGoals: async () => [{ title: 'Review autonomous memory architecture', rationale: 'Inspect current memory evidence.', action: 'reflect-memory', priority: 3 }],
+  });
+  let state = setEntityStatus(createInitialEntityState(), 'running');
+  state = (await runAutonomousEntityCycle(state, p)).state;
+  now = new Date(now.getTime() + 180000);
+  const second = await runAutonomousEntityCycle(state, p);
+  assert.equal(second.state.goals.filter((goal) => goal.title === 'Review autonomous memory architecture').length, 1);
+});
+test('fallback research goals observe cooldown before proposing more public research', async () => {
+  let now = new Date('2026-11-28T18:00:00.000Z');
+  const p = ports({ now: () => now });
+  let state = setEntityStatus(createInitialEntityState(), 'running');
+  for (let i = 0; i < 3; i++) {
+    state = (await runAutonomousEntityCycle(state, p)).state;
+    now = new Date(now.getTime() + 1000);
+  }
+  assert.equal(state.goals.filter((goal) => goal.action === 'search-public-web').length, 1);
+  assert.equal((await runAutonomousEntityCycle(state, p)).state.goals.filter((goal) => goal.action === 'search-public-web').length, 1);
+});
+test('failed actions are marked blocked without granting new permissions', async () => {
+  const result = await runAutonomousEntityCycle(setEntityStatus(createInitialEntityState(), 'running'), ports({
+    execute: async () => { throw new Error('public search route unavailable'); },
+  }));
+  assert.equal(result.goal?.status, 'blocked');
+  assert.match(result.goal?.outcome ?? '', /unavailable/);
+  assert.equal(result.state.status, 'running');
+});
+
+
+test('completed and blocked research goals become eligible again after the cooldown', () => {
+  const oldGoal = {
+    id: 'goal-old-research',
+    title: 'Research persistent agent memory',
+    rationale: 'A previous search result was saved for this question.',
+    action: 'search-public-web',
+    query: 'persistent memory architectures for autonomous AI agents',
+    priority: 2,
+    status: 'completed',
+    origin: 'fallback-policy',
+    createdAt: '2026-11-28T17:00:00.000Z',
+    updatedAt: '2026-11-28T17:00:00.000Z',
+    completedAt: '2026-11-28T17:00:00.000Z',
+    outcome: 'Saved two unverified source leads.',
+  };
+  const proposal = {
+    title: oldGoal.title, rationale: oldGoal.rationale, action: oldGoal.action,
+    query: oldGoal.query, priority: 2,
+  };
+  const beforeCooldown = validateEntityGoalProposals([proposal], [oldGoal], new Date('2026-11-28T17:10:00.000Z'));
+  const afterCooldown = validateEntityGoalProposals([proposal], [oldGoal], new Date('2026-11-28T17:20:00.000Z'));
+  assert.equal(beforeCooldown.length, 0);
+  assert.equal(afterCooldown.length, 1);
+});
+
+
+const evidenceMemories = [
+  {
+    id: 'memory-a', kind: 'research', title: 'Agent memory study',
+    content: 'Research excerpt about memory retrieval in long-running agents.',
+    source: 'Research source A', sourceUrl: 'https://example.org/a',
+    confidence: 0.3, verification: 'unverified-source', recordedAt: '2026-11-28T18:00:00.000Z',
+  },
+  {
+    id: 'memory-b', kind: 'research', title: 'Continual learning study',
+    content: 'Research excerpt describing limitations of persistent memory retrieval.',
+    source: 'Research source B', sourceUrl: 'https://example.net/b',
+    confidence: 0.3, verification: 'unverified-source', recordedAt: '2026-11-28T18:01:00.000Z',
+  },
+];
+
+test('world-model hypotheses require real memory IDs and an AI research claim', () => {
+  const proposals = validateEntityHypothesisProposals([
+    {
+      statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+      rationale: 'Two saved source leads discuss memory retrieval and long-running agents.',
+      supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.98, status: 'verified',
+    },
+    {
+      statement: 'Autonomous AI agents can expose personal data from untrusted memory.',
+      rationale: 'An unsupported private-data claim.',
+      supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 1,
+    },
+    {
+      statement: 'AI agents have persistent memory capabilities.',
+      rationale: 'The model invented a citation.',
+      supportingMemoryIds: ['made-up-memory-id'], contradictingMemoryIds: [], confidence: 0.8,
+    },
+  ], evidenceMemories);
+  assert.equal(proposals.length, 1);
+  assert.deepEqual(proposals[0].supportingMemoryIds, ['memory-a']);
+  assert.ok(proposals[0].confidence <= 0.65);
+});
+
+test('internal reflections cannot be cited as evidence for world-model claims', () => {
+  const reflectionMemories = [
+    {
+      ...evidenceMemories[0],
+      id: 'reflection-a',
+      kind: 'reflection',
+      verification: 'internal-reflection',
+      title: 'Prior model reflection',
+      content: 'The model previously generated a similar claim without external evidence.',
+    },
+    {
+      ...evidenceMemories[1],
+      id: 'reflection-b',
+      verification: 'internal-reflection',
+      title: 'Mislabelled internal reflection',
+    },
+  ];
+  const proposal = {
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The model cites its own earlier reflection as support.',
+    supportingMemoryIds: ['reflection-a'], contradictingMemoryIds: [], confidence: 0.5,
+  };
+  assert.deepEqual(validateEntityHypothesisProposals([proposal], [...evidenceMemories, ...reflectionMemories]), []);
+  assert.deepEqual(validateEntityHypothesisProposals([{
+    ...proposal, supportingMemoryIds: ['reflection-b'],
+  }], [...evidenceMemories, ...reflectionMemories]), []);
+});
+
+test('contradictory citations keep a hypothesis contested, never verified', () => {
+  const proposals = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'One source supports the claim and another source raises a limitation.',
+    supportingMemoryIds: ['memory-a'], contradictingMemoryIds: ['memory-b'], confidence: 0.7,
+  }], evidenceMemories);
+  const hypotheses = mergeEntityHypotheses([], proposals, '2026-11-28T18:05:00.000Z', (prefix) => prefix + '-1');
+  assert.equal(hypotheses[0].status, 'contested');
+  assert.deepEqual(hypotheses[0].contradictingMemoryIds, ['memory-b']);
+  assert.ok(!('verified' in hypotheses[0]));
+});
+
+test('one memory cannot be both supporting and contradicting evidence', () => {
+  const proposal = {
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The same source was assigned to both sides by an invalid model response.',
+    supportingMemoryIds: ['memory-a'], contradictingMemoryIds: ['memory-a'], confidence: 0.6,
+  };
+  assert.deepEqual(validateEntityHypothesisProposals([proposal], evidenceMemories), []);
+  assert.deepEqual(mergeEntityHypotheses([], [proposal], '2026-11-28T18:05:00.000Z'), []);
+});
+
+test('a later proposal cannot silently reverse a stored memory classification', () => {
+  const first = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The first model response classified this source as supporting evidence.',
+    supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.4,
+  }], evidenceMemories);
+  const second = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The later model response attempts to relabel the same source.',
+    supportingMemoryIds: ['memory-b'], contradictingMemoryIds: ['memory-a'], confidence: 0.6,
+  }], evidenceMemories);
+  const initial = mergeEntityHypotheses([], first, '2026-11-28T18:05:00.000Z', (prefix) => prefix + '-1');
+  const updated = mergeEntityHypotheses(initial, second, '2026-11-28T18:06:00.000Z', (prefix) => prefix + '-2');
+  assert.deepEqual(updated[0].supportingMemoryIds, ['memory-a']);
+  assert.deepEqual(updated[0].contradictingMemoryIds, []);
+  assert.equal(updated[0].rationale, initial[0].rationale);
+  assert.equal(updated[0].updatedAt, initial[0].updatedAt);
+});
+
+test('a non-contradicted hypothesis remains provisional even with multiple source leads', () => {
+  const proposals = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'Multiple unverified source leads appear relevant but require independent review.',
+    supportingMemoryIds: ['memory-a', 'memory-b'], contradictingMemoryIds: [], confidence: 0.99,
+  }], evidenceMemories);
+  const hypotheses = mergeEntityHypotheses([], proposals, '2026-11-28T18:05:00.000Z', (prefix) => prefix + '-2');
+  assert.equal(hypotheses[0].status, 'needs-corroboration');
+  assert.ok(hypotheses[0].confidence <= 0.65);
+});
+
+test('world-model updates merge provenance instead of duplicating the same statement', () => {
+  const first = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'The first source discusses retrieval.',
+    supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.4,
+  }], evidenceMemories);
+  const second = validateEntityHypothesisProposals([{
+    statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+    rationale: 'A second source lead was collected.',
+    supportingMemoryIds: ['memory-b'], contradictingMemoryIds: [], confidence: 0.6,
+  }], evidenceMemories);
+  const initial = mergeEntityHypotheses([], first, '2026-11-28T18:05:00.000Z', (prefix) => prefix + '-1');
+  const updated = mergeEntityHypotheses(initial, second, '2026-11-28T18:06:00.000Z', (prefix) => prefix + '-2');
+  assert.equal(updated.length, 1);
+  assert.deepEqual(updated[0].supportingMemoryIds, ['memory-a', 'memory-b']);
+});
+
+
+test('reflection cycles convert cited local-model proposals into provisional world-model entries', async () => {
+  const now = new Date('2026-11-28T18:00:00.000Z');
+  const fingerprint = JSON.stringify(observations.map((item) => [
+    item.source, item.title, item.content,
+  ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const initial = createInitialEntityState();
+  const seeded = {
+    ...initial,
+    memories: evidenceMemories,
+    lastAuditFingerprint: fingerprint,
+    lastModelCheckAt: now.toISOString(),
+    lastResearchAt: now.toISOString(),
+  };
+  let receivedContext;
+  const result = await runAutonomousEntityCycle(setEntityStatus(seeded, 'running'), ports({
+    proposeHypotheses: async (context) => {
+      receivedContext = context;
+      return [{
+        statement: 'Persistent memory retrieval can improve continuity in autonomous AI agents.',
+        rationale: 'A saved source lead explicitly discusses memory retrieval.',
+        supportingMemoryIds: ['memory-a'], contradictingMemoryIds: [], confidence: 0.6,
+      }];
+    },
+  }));
+  assert.equal(result.goal?.action, 'reflect-memory');
+  assert.ok(receivedContext.recentMemories.some((item) => item.id === 'memory-a'));
+  assert.ok(receivedContext.evidenceMemories?.some((item) => item.id === 'memory-a'));
+  assert.equal(result.state.hypotheses?.length, 1);
+  assert.equal(result.state.hypotheses?.[0].status, 'needs-corroboration');
+  assert.equal(result.state.learningRecords?.at(-1).acceptedHypothesisCount, 1);
+});
+
+
+
+test('a rejected evidence-role reversal does not count as an accepted learning update', async () => {
+  const now = new Date('2026-11-28T18:00:00.000Z');
+  const statement = 'Persistent memory retrieval can improve continuity in autonomous AI agents.';
+  const priorHypothesis = {
+    id: 'hypothesis-existing',
+    statement,
+    rationale: 'Earlier provisional classification from an unverified research lead.',
+    supportingMemoryIds: ['memory-a'],
+    contradictingMemoryIds: [],
+    confidence: 0.4,
+    status: 'needs-corroboration',
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+  };
+  const thirdMemory = {
+    ...evidenceMemories[1],
+    id: 'memory-c',
+    title: 'Agent planning study',
+    content: 'A third unverified study about planning in autonomous AI agents.',
+    source: 'Research source C',
+    sourceUrl: 'https://example.com/c',
+    recordedAt: '2026-11-28T18:02:00.000Z',
+  };
+  const fingerprint = JSON.stringify(observations.map((item) => [
+    item.source, item.title, item.content,
+  ]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+  const seeded = {
+    ...createInitialEntityState(),
+    memories: [...evidenceMemories, thirdMemory],
+    hypotheses: [priorHypothesis],
+    lastAuditFingerprint: fingerprint,
+    lastModelCheckAt: now.toISOString(),
+    lastResearchAt: now.toISOString(),
+  };
+  const result = await runAutonomousEntityCycle(setEntityStatus(seeded, 'running'), ports({
+    proposeHypotheses: async () => [{
+      statement,
+      rationale: 'The model attempts to reverse the earlier memory classification.',
+      supportingMemoryIds: ['memory-b'],
+      contradictingMemoryIds: ['memory-a'],
+      confidence: 0.6,
+    }],
+  }));
+  assert.equal(result.goal?.action, 'reflect-memory');
+  assert.deepEqual(result.state.hypotheses?.[0].supportingMemoryIds, ['memory-a']);
+  assert.deepEqual(result.state.hypotheses?.[0].contradictingMemoryIds, []);
+  assert.equal(result.state.learningRecords?.at(-1).acceptedHypothesisCount, 0);
+});
+
+test('operational learning records tool yield without treating it as scientific accuracy', async () => {
+  const state = setEntityStatus(createInitialEntityState(), 'running');
+  const result = await runAutonomousEntityCycle(state, ports({
+    proposeGoals: async () => [{
+      title: 'Research autonomous agent memory systems',
+      rationale: 'Collect several source leads to support later evidence review.',
+      action: 'search-public-web',
+      query: 'persistent memory architectures for autonomous AI agents',
+      priority: 2,
+    }],
+    execute: async () => ({
+      summary: 'Collected three unverified source leads.',
+      memories: [
+        { kind: 'research', title: 'Agent memory paper A', content: 'Excerpt A', source: 'Search A', sourceUrl: 'https://example.org/a', confidence: 0.3, verification: 'unverified-source' },
+        { kind: 'research', title: 'Agent memory paper B', content: 'Excerpt B', source: 'Search B', sourceUrl: 'https://example.net/b', confidence: 0.3, verification: 'unverified-source' },
+        { kind: 'research', title: 'Agent memory paper C', content: 'Excerpt C', source: 'Search C', sourceUrl: 'https://example.org/c', confidence: 0.3, verification: 'unverified-source' },
+      ],
+    }),
+  }));
+  const record = result.state.learningRecords?.at(-1);
+  assert.equal(record?.action, 'search-public-web');
+  assert.equal(record?.outcome, 'useful-progress');
+  assert.equal(record?.evidenceCount, 3);
+  assert.equal(record?.newMemoryCount, 3);
+  assert.equal(record?.independentSourceCount, 2);
+  assert.equal(record?.acceptedHypothesisCount, 0);
+  assert.ok((record?.operationalYield ?? 0) > 0.5);
+  assert.match(record?.note ?? '', /source truth was not evaluated/);
+});
+
+test('blocked goals create explicit zero-yield learning records', async () => {
+  const result = await runAutonomousEntityCycle(setEntityStatus(createInitialEntityState(), 'running'), ports({
+    proposeGoals: async () => [{
+      title: 'Research safe autonomous agent planning',
+      rationale: 'Collect an AI safety source lead.',
+      action: 'search-public-web',
+      query: 'safe planning methods for autonomous AI agents',
+      priority: 2,
+    }],
+    execute: async () => { throw new Error('public search node unavailable'); },
+  }));
+  const record = result.state.learningRecords?.at(-1);
+  assert.equal(record?.outcome, 'blocked');
+  assert.equal(record?.operationalYield, 0);
+  assert.match(record?.note ?? '', /blocked/);
+});
+
+test('action learning profiles affect tie-breaking but do not override objective priority', () => {
+  const now = '2026-11-28T18:00:00.000Z';
+  const searchGoal = {
+    id: 'goal-search', title: 'Research AI agents', rationale: 'Collect public evidence.',
+    action: 'search-public-web', priority: 2, query: 'autonomous AI agent memory research',
+    status: 'queued', origin: 'local-model', createdAt: now, updatedAt: now,
+    completedAt: null, outcome: null,
+  };
+  const auditGoal = {
+    id: 'goal-audit', title: 'Audit platform', rationale: 'Check capabilities.',
+    action: 'audit-platform', priority: 2, status: 'queued', origin: 'fallback-policy',
+    createdAt: now, updatedAt: now, completedAt: null, outcome: null,
+  };
+  const blockedHistory = Array.from({ length: 4 }, (_, index) => ({
+    id: 'learning-' + index, goalId: 'goal-search', action: 'search-public-web',
+    outcome: 'blocked', operationalYield: 0, evidenceCount: 0, newMemoryCount: 0,
+    independentSourceCount: 0, acceptedHypothesisCount: 0, evidenceMemoryIds: [],
+    note: 'Search unavailable.', recordedAt: now,
+  }));
+  assert.ok(scoreEntityGoalForLearning(auditGoal, blockedHistory) > scoreEntityGoalForLearning(searchGoal, blockedHistory));
+  const lowerPriority = { ...searchGoal, priority: 1, action: 'reflect-memory' };
+  assert.ok(scoreEntityGoalForLearning(auditGoal, blockedHistory) > scoreEntityGoalForLearning(lowerPriority, blockedHistory));
+  const profile = summarizeEntityLearning(blockedHistory).find((item) => item.action === 'search-public-web');
+  assert.equal(profile?.sampleCount, 4);
+  assert.equal(profile?.blockedRate, 1);
+});
+
+test('queued objectives are executed before another expensive model proposal call', async () => {
+  let proposalCalls = 0;
+  const state = setEntityStatus(createInitialEntityState(), 'running');
+  const p = ports({
+    proposeGoals: async () => {
+      proposalCalls += 1;
+      return [
+        { title: 'Audit read-only platform state', rationale: 'Check current platform capabilities.', action: 'audit-platform', priority: 3 },
+        { title: 'Check local model availability', rationale: 'Check the browser and local runtime state.', action: 'check-local-model', priority: 3 },
+      ];
+    },
+  });
+  const first = await runAutonomousEntityCycle(state, p);
+  assert.equal(first.outcome, 'executed');
+  assert.equal(proposalCalls, 1);
+  assert.equal(first.state.goals.filter((goal) => goal.status === 'queued').length, 1);
+  const second = await runAutonomousEntityCycle(first.state, p);
+  assert.equal(second.outcome, 'executed');
+  assert.equal(proposalCalls, 1);
+  assert.equal(second.state.goals.filter((goal) => goal.status === 'queued').length, 0);
+});

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createDarkFinmoServer } from './server.mjs';
-import { buildContentSecurityPolicy } from './content-security-policy.mjs';
+import { buildContentSecurityPolicy, buildBrowserInferenceWorkerContentSecurityPolicy } from './content-security-policy.mjs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
@@ -89,6 +89,23 @@ test.before(async () => {
           cache: { hit: false, ageSeconds: 0, ttlSeconds: 21600 },
           rawSeriesIncluded: false, rawBarsReturnedToClient: false, forecastGenerated: false,
           decision: 'abstain', disclaimer: 'Delayed derived historical statistics only.'
+        };
+      }
+    },
+    researchPage: {
+      status: () => ({ mode: 'test_public_html_extraction', apiKeyRequired: false, paidProviderRequired: false }),
+      retrieve: async (url) => {
+        if (url === 'http://127.0.0.1/private') {
+          const error = new Error('Only public HTTPS websites can be imported.');
+          error.code = 'unsafe_page_url'; error.statusCode = 400; throw error;
+        }
+        return {
+          sourceUrl: url, finalUrl: url, canonicalUrl: url, title: 'Recovered test page',
+          description: 'A sample public HTML page.', publishedAt: null, headings: ['Recovered test page'],
+          text: 'A recovered public article contains enough text for a local analysis flow and source review. This text remains unverified page content.',
+          wordCount: 23, paragraphCount: 1, paragraphs: ['A recovered public article contains enough text for a local analysis flow and source review.'],
+          retrievedAt: '2026-11-29T09:00:00.000Z', contentType: 'text/html',
+          status: 'extracted_unverified_public_page', apiKeyRequired: false
         };
       }
     },
@@ -423,6 +440,39 @@ test('financial intelligence endpoint rejects invalid queries and exposes capabi
   assert.equal(capabilities.validatedForecasts, 'not_generated');
 });
 
+test('public page recovery route returns extracted source text with provenance and no provider key', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/page', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url: 'https://example.com/research' })
+  });
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.sourceUrl, 'https://example.com/research');
+  assert.equal(result.title, 'Recovered test page');
+  assert.equal(result.status, 'extracted_unverified_public_page');
+  assert.equal(result.apiKeyRequired, false);
+  assert.equal(result.retrievedAt, '2026-11-29T09:00:00.000Z');
+  assert.ok(result.text.includes('remains unverified'));
+});
+test('public page recovery route rejects an unsafe URL without fetching it', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/page', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url: 'http://127.0.0.1/private' })
+  });
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).error, 'unsafe_page_url');
+});
+
+test('public page recovery status reports no provider key requirement', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/page/status');
+  const result = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(result.apiKeyRequired, false);
+  assert.equal(result.paidProviderRequired, false);
+});
+
 test('free web search route returns linked public search results without API keys', async () => {
   const r = await fetch(baseUrl + '/api/v1/research/search?q=NSE%20risk');
   const b = await r.json();
@@ -600,21 +650,25 @@ test('unknown API routes return 404 with security headers', async () => {
 
 test('CSP allows only configured HTTPS Neon origins and defaults to same-origin', () => {
   const lockedDown = buildContentSecurityPolicy({});
-  assert.match(lockedDown, /connect-src 'self'/);
+  assert.match(lockedDown, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434/);
+  assert.match(lockedDown, /wss:\/\/ws\.kraken\.com/, "the documented user-started public research WebSocket must be allowed by CSP");
   assert.doesNotMatch(lockedDown, /neonauth|apirest|attacker/);
+  assert.match(lockedDown, /script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https:\/\/esm\.run/);
+  assert.match(lockedDown, /worker-src 'self' blob:/);
+  assert.match(lockedDown, /https:\/\/huggingface\.co/);
 
   const configured = buildContentSecurityPolicy({
     VITE_NEON_AUTH_URL: 'https://auth-validation.example.test/neondb/auth',
     VITE_NEON_DATA_API_URL: 'https://data-validation.example.test/neondb/rest/v1'
   });
-  assert.match(configured, /connect-src 'self' https:\/\/auth-validation\.example\.test https:\/\/data-validation\.example\.test/);
+  assert.match(configured, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434 wss:\/\/ws\.kraken\.com https:\/\/api\.kraken\.com https:\/\/auth-validation\.example\.test https:\/\/data-validation\.example\.test/);
   assert.doesNotMatch(configured, /attacker\.example/);
 
   const rejectsUnsafe = buildContentSecurityPolicy({
     VITE_NEON_AUTH_URL: 'http://insecure.example.test/auth',
     VITE_NEON_DATA_API_URL: 'https://user:password@private.example.test/rest'
   });
-  assert.match(rejectsUnsafe, /connect-src 'self'/);
+  assert.match(rejectsUnsafe, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434/);
   assert.doesNotMatch(rejectsUnsafe, /insecure\.example|private\.example/);
 });
 
@@ -622,4 +676,20 @@ test('website root serves the app and CSP headers', async () => {
   const r = await fetch(baseUrl + '/'); const b = await r.text();
   assert.equal(r.status, 200); assert.match(b, /DarkFinmo/); assert.match(b, /DEMO DATA/);
   assert.equal(r.headers.get('x-content-type-options'), 'nosniff'); assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/);
+});
+
+
+test('browser inference worker CSP permits only same-origin scripts and required public model hosts', () => {
+  const policy = buildBrowserInferenceWorkerContentSecurityPolicy();
+  assert.match(policy, /script-src 'self' 'wasm-unsafe-eval'/);
+  assert.ok(policy.includes("connect-src 'self' https://huggingface.co"));
+  assert.ok(policy.includes("https://cdn-lfs.huggingface.co"));
+  assert.ok(policy.includes("https://cas-bridge.xethub.hf.co"));
+  assert.ok(policy.includes("https://cas-server.xethub.hf.co"));
+  assert.ok(policy.includes("https://cas-server.xethub-eu.hf.co"));
+  assert.ok(policy.includes("https://transfer.xethub-eu.hf.co"));
+  assert.ok(policy.includes("https://cdn-lfs-us-1.hf.co"));
+  assert.ok(policy.includes("https://us-east-1.aws.cdn.hf.co"));
+  assert.ok(policy.includes("https://asia-southeast1.us.gcp.cdn.hf.co"));
+  assert.doesNotMatch(policy, /unsafe-inline|esm\\.run/);
 });

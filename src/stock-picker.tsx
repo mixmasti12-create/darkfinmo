@@ -105,6 +105,9 @@ export function StockPicker({
   const [catalog, setCatalog] = useState<Instrument[]>([]);
   const [catalogCount, setCatalogCount] = useState(0);
   const [catalogError, setCatalogError] = useState("");
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [catalogStatus, setCatalogStatus] = useState("Loading the starter instrument catalogue…");
+  const [selectionStatus, setSelectionStatus] = useState("");
   const [query, setQuery] = useState("");
   const [market, setMarket] = useState<MarketFilter>("All");
   const [asset, setAsset] = useState<AssetFilter>("all");
@@ -129,11 +132,15 @@ export function StockPicker({
         setCatalog(items.map(catalogInstrument).filter((item): item is Instrument => item !== null));
         setCatalogCount(Number.isInteger(value.count) ? Number(value.count) : items.length);
         setCatalogError("");
+        setCatalogStatus("Starter catalogue ready. Listings are reference metadata only.");
       } catch (error) {
         if (controller.signal.aborted) return;
         setCatalog([]);
         setCatalogCount(0);
         setCatalogError(error instanceof Error ? error.message : "Could not load the starter catalogue.");
+        setCatalogStatus("Starter catalogue unavailable. Local imports can still be selected.");
+      } finally {
+        if (!controller.signal.aborted) setCatalogLoading(false);
       }
     }
     void loadCatalog();
@@ -201,7 +208,7 @@ export function StockPicker({
         </label>
       </div>
 
-      <div className="sp-market-filters" aria-label="Filter instruments by market">
+      <div className="sp-market-filters" role="group" aria-label="Filter instruments by market">
         {(["All", "India", "United States", "Crypto"] as const).map((value) => (
           <button
             key={value}
@@ -216,9 +223,10 @@ export function StockPicker({
       </div>
 
       <div className="sp-results-heading">
-        <strong>{filtered.length.toLocaleString("en-IN")} shown</strong>
-        <span>{catalogCount} built-in reference(s) · {localCount} locally imported</span>
+        <strong>{catalogLoading && filtered.length === 0 ? "Loading starter list…" : filtered.length.toLocaleString("en-IN") + " shown"}</strong>
+        <span>{catalogLoading ? localCount + " locally imported · starter list loading" : catalogCount + " built-in reference(s) · " + localCount + " locally imported"}</span>
       </div>
+      <p className="sp-status" role="status" aria-live="polite" aria-atomic="true">{selectionStatus || catalogStatus}</p>
 
       {catalogError ? <p className="sp-warning" role="status">{catalogError} Local imports can still be selected.</p> : null}
 
@@ -234,15 +242,21 @@ export function StockPicker({
               <span className={item.origin === "local" ? "sp-origin local" : "sp-origin"}>
                 {item.origin === "local" ? "Local import" : "Starter list"} · unverified
               </span>
-              <button type="button" className="btn" aria-label={"Use " + item.symbol} onClick={() => onSelect({
-                symbol: item.symbol, name: item.name, exchange: item.exchange, exchangeId: item.exchangeId
-              })}>
-                Use stock
+              <button type="button" className="btn" aria-label={"Use " + item.symbol + " in Stock Intelligence search"} onClick={() => {
+                onSelect({
+                  symbol: item.symbol, name: item.name, exchange: item.exchange, exchangeId: item.exchangeId
+                });
+                setSelectionStatus(item.symbol + " (" + item.exchange + ") selected. Run intelligence search above to check source coverage.");
+              }}>
+                Use in search
               </button>
             </div>
           </article>
         ))}
-        {filtered.length === 0 ? (
+        {catalogLoading && filtered.length === 0 ? (
+          <div className="sp-empty sp-loading">Loading the starter instrument catalogue…</div>
+        ) : null}
+        {!catalogLoading && filtered.length === 0 ? (
           <div className="sp-empty">No matching reference was found. Import an exchange directory below or search the name directly.</div>
         ) : null}
       </div>

@@ -127,17 +127,44 @@ try {
   assert.match(await page.locator(".ti-source-declaration").innerText(), /user assertions only/i);
   assert.match(await page.locator(".ti-source-meta").innerText(), /user-supplied \/ unverified/i);
 
+  // Previous imports disable the file input until React has committed the completed state.
+  await page.waitForFunction(() => {
+    const input = document.querySelector(".ti-file-button input[type=file]");
+    return input instanceof HTMLInputElement && !input.disabled;
+  }, null, { timeout: 10000 });
   await page.getByLabel("Historical file format").selectOption("bse-udiff");
+  await page.waitForFunction(() => {
+    const format = document.querySelector('select[aria-label="Historical file format"]');
+    const input = document.querySelector(".ti-file-button input[type=file]");
+    return format?.value === "bse-udiff" &&
+      input instanceof HTMLInputElement && input.multiple && !input.disabled;
+  }, null, { timeout: 10000 });
+
   const bseRow1 = "2026-11-25,CM,STK,RELIANCE,A,1300,1310,1295,1305,220000,INE002A01018,RELIANCE INDUSTRIES LTD.";
   const bseRow2 = "2026-11-26,CM,STK,RELIANCE,A,1305,1320,1300,1315,240000,INE002A01018,RELIANCE INDUSTRIES LTD.";
   await page.locator(".ti-file-button input[type=file]").setInputFiles([
     { name: "bse-bhavcopy-2026-11-25.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + bseRow1 + "\n") },
     { name: "bse-bhavcopy-2026-11-26.csv", mimeType: "text/csv", buffer: Buffer.from(udiffHeader + "\n" + bseRow2 + "\n") },
   ]);
-  await page.waitForFunction(() =>
-    document.querySelector('select[aria-label="Active instrument"]')?.value === '["RELIANCE","BSE"]',
-    null,
-    { timeout: 15000 },
+  await page.waitForFunction(() => {
+    const input = document.querySelector(".ti-file-button input[type=file]");
+    const status = document.querySelector(".ti-import-status");
+    const error = document.querySelector(".ti-error");
+    const completed = input instanceof HTMLInputElement && input.value === "" &&
+      status instanceof HTMLElement && /2 daily bar\(s\).*BSE UDiFF file\(s\)/i.test(status.textContent ?? "");
+    return completed || (error instanceof HTMLElement && Boolean(error.textContent?.trim()));
+  }, null, { timeout: 15000 });
+  const bseError = await page.locator(".ti-error").allInnerTexts().then((items) => items.join(" "));
+  const bseStatus = await page.locator(".ti-import-status").innerText();
+  assert.match(
+    bseStatus,
+    /2 daily bar\(s\).*BSE UDiFF file\(s\)/i,
+    "BSE UDiFF import did not complete. Status: " + bseStatus + " Error: " + bseError,
+  );
+  assert.equal(
+    await page.getByRole("combobox", { name: "Active instrument" }).inputValue(),
+    JSON.stringify(["RELIANCE", "BSE"]),
+    "BSE UDiFF import did not select the BSE instrument. Status: " + bseStatus + " Error: " + bseError,
   );
   assert.match(await page.locator(".ti-source-meta").innerText(), /2 bars/);
   assert.equal(await page.getByRole("combobox", { name: "Active instrument" }).inputValue(), JSON.stringify(["RELIANCE", "BSE"]));

@@ -1,0 +1,74 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+test("Page runtime uses the injected shared Model Centre and does not create another model or worker", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  assert.match(runtime, /RuntimeModelKernel/);
+  assert.match(runtime, /modelKernel\.generate/);
+  assert.doesNotMatch(runtime, /CreateWebWorkerMLCEngine|new Worker|WebLLMEngine/);
+  assert.doesNotMatch(runtime, /\bfetch\s*\(|XMLHttpRequest|WebSocket/);
+  assert.match(runtime, /modelAssignment\.modelName !== status\.modelId/);
+});
+
+test("Each specialist uses only its fixed task tool and explicit local inputs", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const contract = await read("src/browser-agent-os/runtime-contract.mjs");
+  for (const route of ["/runtime/evidence", "/runtime/calculations", "/runtime/invocations", "/runtime/checkpoint", "/runtime/complete"]) {
+    assert.ok(runtime.includes(route), "Missing runtime persistence route " + route);
+  }
+  assert.match(runtime, /user_supplied_local_import/);
+  assert.match(runtime, /networkRequests: 0/);
+  assert.match(runtime, /calculateFinance/);
+  assert.match(runtime, /uiFindings/);
+  assert.match(contract, /exactly one completed task ID/);
+  assert.match(runtime, /browserDomInspected: false/);
+  assert.doesNotMatch(runtime, /\bfetch\s*\(|https:\/\/api\./i);
+});
+
+test("Risk Auditor delegates the integrity decision to the independent persistent verifier", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(runtime, /\/runtime\/verify-task/);
+  assert.match(runtime, /reviewerAgentId: "risk-auditor"/);
+  assert.match(core, /Only Risk Auditor may verify another agent's completed artifact/);
+  assert.match(core, /artifactHashMatchesTask/);
+  assert.match(core, /independentRecalculationsPass/);
+  assert.match(core, /tx\.objectStore\("riskVetoes"\)\.add\(veto\)/);
+  assert.match(core, /critical: true, status: "open"/);
+});
+
+test("Commander previews a draft and cannot bypass an open critical veto", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  assert.match(runtime, /planMissionWithCommander/);
+  assert.match(runtime, /\/risk-vetoes\?missionId=/);
+  assert.match(runtime, /open critical Risk Auditor veto exists/);
+  assert.match(runtime, /No specialist task was created automatically/);
+  const commander = runtime.slice(runtime.indexOf("export async function planMissionWithCommander"));
+  assert.ok(!commander.includes("/tasks"), "Commander may preview but cannot queue specialist tasks automatically.");
+});
+
+test("Specialist execution is one-task-per-click; no background worker is started", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(runtime, /\/runtime\/claim-next/);
+  assert.match(runtime, /maxTokens: 260/);
+  assert.match(core, /User-triggered agent run started/);
+  assert.match(core, /automaticExecution: false/);
+  assert.match(core, /Browser Agent OS automatic execution is disabled/);
+});
+
+
+test("Agent task claims are scoped to the selected mission", async () => {
+  const [runtime, core, mission] = await Promise.all([
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/core.ts"),
+    read("src/mission-control.tsx"),
+  ]);
+  assert.match(runtime, /missionId: missionId \?\? null/);
+  assert.match(core, /claimNextTask\(agentIdInput: string, missionIdInput\?: string \| null\)/);
+  assert.match(core, /item\.missionId === missionId/);
+  assert.match(mission, /task\.missionId === selectedMissionId/);
+});

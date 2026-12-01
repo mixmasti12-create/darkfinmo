@@ -1,0 +1,492 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createAgentOS, DEFAULT_AGENT_PROFILES } from "./core.mjs";
+
+function fixture(t, now = "2026-11-30T12:00:00.000Z") {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  const core = createAgentOS({ dbPath, now: () => new Date(now) });
+  t.after(() => { try { core.close(); } catch {} rmSync(dir, { recursive: true, force: true }); });
+  return { core, dbPath, dir };
+}
+function createQueuedTask(core, agentId = "data-scout") {
+  const mission = core.createMission({ objective: "Research official monetary policy statements." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId, requestedByAgentId: "commander",
+    taskType: "finance_research", objective: "Collect and record the latest eligible central-bank publication.",
+    input: { region: "IN" },
+  });
+  return { mission, task };
+}
+
+test("initialises five separate agent identities with role-specific permissions and WAL storage", (t) => {
+  const { core } = fixture(t);
+  const snapshot = core.getSnapshot();
+  assert.equal(snapshot.schemaVersion, 1);
+  assert.equal(snapshot.scope, "finance_only");
+  assert.equal(snapshot.storage.backend, "sqlite");
+  assert.equal(snapshot.storage.journalMode, "wal");
+  assert.equal(snapshot.agents.length, 5);
+  assert.deepEqual(snapshot.agents.map(item => item.agentId), DEFAULT_AGENT_PROFILES.map(item => item.agentId));
+  assert.ok(snapshot.agents.find(item => item.agentId === "risk-auditor").permissions.includes("audit.veto"));
+  assert.ok(!snapshot.agents.find(item => item.agentId === "data-scout").permissions.includes("missions.create"));
+});
+
+test("only the Commander can create missions and mission scope cannot be widened", (t) => {
+  const { core } = fixture(t);
+  assert.throws(() => core.createMission({ createdByAgentId: "data-scout", objective: "Create a mission." }), error => error.code === "permission_denied");
+  assert.throws(() => core.createMission({ objective: "Non-finance task.", scope: "general_web" }), error => error.code === "scope_not_allowed");
+  const mission = core.createMission({ objective: "Review a hypothetical RBI policy update.", priority: 4 });
+  assert.equal(mission.scope, "finance_only");
+  assert.equal(mission.status, "queued");
+  assert.equal(mission.priority, 4);
+});
+
+test("task bus enforces the assigned agent, one active lease and structured output artifacts", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  assert.equal(core.claimNextTask("quant-strategist"), null, "an agent cannot claim another specialist's queued task");
+  const claimed = core.claimNextTask("data-scout");
+  assert.equal(claimed.taskId, task.taskId);
+  assert.equal(claimed.status, "running");
+  assert.equal(claimed.attempts, 1);
+  assert.equal(core.claimNextTask("data-scout"), null);
+  assert.throws(() => core.completeTask({ agentId: "quant-strategist", taskId: task.taskId, output: { ok: true } }), error => error.code === "task_owner_mismatch");
+  const completed = core.completeTask({
+    agentId: "data-scout", taskId: task.taskId,
+    output: { result: "Official publication found.", factIds: [] },
+  });
+  assert.equal(completed.status, "completed");
+  assert.match(completed.outputHash, /^sha256:[a-f0-9]{64}$/);
+  const artifacts = core.listArtifacts(mission.missionId);
+  assert.equal(artifacts.length, 1);
+  assert.equal(artifacts[0].content.result, "Official publication found.");
+  assert.equal(artifacts[0].contentHash, completed.outputHash);
+  assert.equal(core.listRuns({ taskId: task.taskId })[0].status, "completed");
+  assert.equal(core.getSnapshot().metrics.runs, 1);
+});
+
+test("expired task leases are recovered into a new independently traced run", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-lease-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  let clock = new Date("2026-11-30T12:00:00.000Z");
+  const core = createAgentOS({ dbPath, now: () => new Date(clock), leaseMs: 100 });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: "Resume an interrupted evidence collection task." });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect official evidence." });
+  const first = core.claimNextTask("data-scout");
+  clock = new Date(clock.getTime() + 500);
+  const second = core.claimNextTask("data-scout");
+  assert.equal(second.taskId, task.taskId);
+  assert.equal(second.attempts, 2);
+  assert.notEqual(second.runId, first.runId);
+  const runs = core.listRuns({ taskId: task.taskId });
+  assert.equal(runs.length, 2);
+  assert.equal(runs[0].status, "running");
+  assert.equal(runs[1].status, "recovered");
+  assert.ok(core.listTrace({ missionId: mission.missionId }).some(item => item.eventType === "task.lease_expired"));
+});
+
+test("Risk Auditor can verify work and critical vetoes remain open", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { factId: "fin_test" } });
+  const rejected = core.verifyTask({
+    reviewerAgentId: "risk-auditor", taskId: task.taskId, passed: false,
+    critical: true, reason: "Source timestamp could not be verified.",
+  });
+  assert.equal(rejected.task.verificationStatus, "failed");
+  assert.equal(rejected.criticalVetoOpen, true);
+  assert.equal(core.hasCriticalVeto(mission.missionId), true);
+  assert.equal(core.getMission(mission.missionId).status, "blocked");
+  assert.throws(() => core.verifyTask({ reviewerAgentId: "quant-strategist", taskId: task.taskId, passed: true }), error => error.code === "permission_denied");
+});
+
+test("Data Scout evidence is finance-domain restricted, timestamped and freshness-aware", (t) => {
+  const { core } = fixture(t);
+  const fact = core.recordEvidence({
+    agentId: "data-scout", domain: "monetary_policy",
+    claim: "Policy rate held steady.", sourceLocation: "https://www.rbi.org.in/example",
+    retrievedAtUtc: "2026-11-30T11:55:00.000Z", ttlSeconds: 600,
+    content: "Official release text excerpt.",
+  });
+  assert.match(fact.factId, /^fin_/);
+  assert.match(fact.contentSha256, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(fact.freshness.status, "fresh");
+  assert.throws(() => core.recordEvidence({
+    agentId: "data-scout", domain: "general_web", claim: "General claim.",
+    sourceLocation: "https://example.com", retrievedAtUtc: "2026-11-30T11:55:00.000Z",
+    ttlSeconds: 600, content: "unrelated",
+  }), error => error.code === "evidence_domain_not_allowed");
+  assert.throws(() => core.recordEvidence({
+    agentId: "data-scout", domain: "market_data", claim: "No timestamp.",
+    sourceLocation: "https://example.com", ttlSeconds: 600,
+  }), error => error.code === "invalid_retrieved_at_utc");
+});
+
+test("evidence expiry is calculated from provider retrieval time, not local storage time", (t) => {
+  const { core } = fixture(t);
+  core.recordEvidence({
+    domain: "regulation", claim: "A regulatory circular.", sourceLocation: "https://www.sebi.gov.in/example",
+    retrievedAtUtc: "2026-11-30T11:00:00.000Z", ttlSeconds: 60, content: "circular",
+  });
+  const [fact] = core.listEvidence();
+  assert.equal(fact.freshness.status, "stale");
+  assert.equal(fact.freshness.expiresAt, "2026-11-30T11:01:00.000Z");
+});
+
+test("agent messages are structured and only the recipient can acknowledge them", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Compare a rate-policy scenario." });
+  const message = core.sendMessage({
+    senderAgentId: "quant-strategist", recipientAgentId: "data-scout",
+    missionId: mission.missionId, messageType: "evidence_request",
+    payload: { claimRequired: "latest policy rate", requiredSource: "official central bank" },
+  });
+  assert.equal(message.status, "pending");
+  assert.throws(() => core.updateMessageStatus({ agentId: "quant-strategist", messageId: message.messageId, status: "read" }), error => error.code === "message_recipient_mismatch");
+  assert.equal(core.updateMessageStatus({ agentId: "data-scout", messageId: message.messageId, status: "read" }).status, "read");
+  assert.equal(core.listMessages("data-scout")[0].payload.claimRequired, "latest policy rate");
+});
+
+test("private memory namespaces cannot be read through another agent identity", (t) => {
+  const { core } = fixture(t);
+  core.recordMemory({ agentId: "data-scout", memoryType: "research_lead", title: "RBI source", content: "Unverified lead; needs original-source review." });
+  core.recordMemory({ agentId: "quant-strategist", memoryType: "working_note", title: "Rate model", content: "Use Decimal for monetary calculations." });
+  assert.equal(core.listMemory("data-scout").length, 1);
+  assert.equal(core.listMemory("quant-strategist").length, 1);
+  assert.equal(core.listMemory("data-scout")[0].title, "RBI source");
+  assert.equal(core.listMemory("quant-strategist")[0].title, "Rate model");
+});
+
+test("scheduled triggers create a bounded mission and one queued specialist task", (t) => {
+  const { core } = fixture(t);
+  const schedule = core.createSchedule({
+    name: "Daily RBI research", agentId: "data-scout",
+    objective: "Review newly published official monetary-policy documents.",
+    intervalSeconds: 3600, nextRunAt: "2026-11-30T11:00:00.000Z",
+  });
+  const created = core.runDueSchedules("2026-11-30T12:00:00.000Z");
+  assert.equal(created.length, 1);
+  assert.equal(created[0].scheduleId, schedule.scheduleId);
+  const mission = core.getMission(created[0].missionId);
+  assert.equal(mission.scope, "finance_only");
+  assert.equal(mission.tasks.length, 1);
+  assert.equal(mission.tasks[0].agentId, "data-scout");
+  assert.equal(mission.tasks[0].status, "queued");
+  assert.equal(core.runDueSchedules("2026-11-30T12:00:01.000Z").length, 0);
+});
+
+test("SQLite ledger survives a close and reopen", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-reopen-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  const first = createAgentOS({ dbPath });
+  const mission = first.createMission({ objective: "Verify persistent mission state." });
+  first.close();
+  const second = createAgentOS({ dbPath });
+  t.after(() => { second.close(); rmSync(dir, { recursive: true, force: true }); });
+  assert.equal(second.getMission(mission.missionId).objective, "Verify persistent mission state.");
+  assert.equal(second.getSnapshot().metrics.missions, 1);
+});
+
+test("tool registry is role-bound and permission checks prevent tool access escalation", (t) => {
+  const { core } = fixture(t);
+  const scoutTools = core.listTools("data-scout");
+  assert.deepEqual(scoutTools.map(tool => tool.toolId).sort(), [
+    "finance.evidence.record", "finance.public_search", "finance.source_fetch",
+  ]);
+  assert.equal(core.listTools("quant-strategist").some(tool => tool.toolId === "finance.public_search"), false);
+  assert.throws(() => core.bindTool({ agentId: "data-scout", toolId: "quant.decimal.calculate", enabled: true }), error => error.code === "agent_missing_tool_permission");
+  const candidate = core.registerTool({
+    toolId: "finance.policy.compare", name: "Policy comparison", description: "Compare verified policy-rate records.",
+    permissionKey: "finance.research", domain: "finance", version: "1.0.0",
+    inputSchema: { type: "object", properties: { factIds: { type: "array", items: { type: "string" } } }, required: ["factIds"], additionalProperties: false },
+  });
+  assert.equal(candidate.enabled, false, "new tool definitions are disabled by default");
+  core.bindTool({ agentId: "data-scout", toolId: candidate.toolId, enabled: true });
+  assert.equal(core.listTools("data-scout").find(tool => tool.toolId === candidate.toolId).enabled, false, "disabled tool cannot run from a binding alone");
+  core.setToolEnabled({ toolId: candidate.toolId, enabled: true });
+  assert.equal(core.listTools("data-scout").find(tool => tool.toolId === candidate.toolId).enabled, true);
+});
+
+test("agents can propose skills but only Commander can approve after deterministic tests pass", (t) => {
+  const { core } = fixture(t);
+  const candidate = core.proposeSkill({
+    agentId: "data-scout", name: "Central-bank policy evidence pack", version: "0.1.0",
+    description: "Collect official central-bank policy releases and return provenance-backed leads.",
+    toolIds: ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
+  });
+  assert.equal(candidate.status, "candidate");
+  assert.equal(candidate.testStatus, "pending");
+  assert.throws(() => core.reviewSkill({ reviewedByAgentId: "data-scout", skillId: candidate.skillId, testStatus: "passed", status: "approved" }), error => error.code === "permission_denied");
+  assert.throws(() => core.reviewSkill({ skillId: candidate.skillId, testStatus: "failed", status: "approved" }), error => error.code === "skill_tests_required");
+  const approved = core.reviewSkill({ skillId: candidate.skillId, testStatus: "passed", status: "approved" });
+  assert.equal(approved.status, "approved");
+  assert.equal(approved.testStatus, "passed");
+  assert.throws(() => core.proposeSkill({
+    agentId: "data-scout", name: "Unapproved arbitrary tool", description: "Must not use an unbound or disabled tool.",
+    toolIds: ["risk.artifact.verify"],
+  }), error => error.code === "skill_tool_not_bound");
+});
+
+test("Commander can pause or activate an agent but specialists cannot change runtime status", (t) => {
+  const { core } = fixture(t);
+  const paused = core.setAgentStatus({ agentId: "data-scout", status: "paused" });
+  assert.equal(paused.status, "paused");
+  assert.throws(() => core.claimNextTask("data-scout"), error => error.code === "agent_paused");
+  assert.throws(() => core.setAgentStatus({ updatedByAgentId: "data-scout", agentId: "quant-strategist", status: "active" }), error => error.code === "agent_paused" || error.code === "permission_denied");
+  const resumed = core.setAgentStatus({ agentId: "data-scout", status: "active" });
+  assert.equal(resumed.status, "active");
+});
+
+test("task checkpoints are bound to the active run and restored after lease recovery", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-checkpoint-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  let clock = new Date("2026-11-30T12:00:00.000Z");
+  const core = createAgentOS({ dbPath, now: () => new Date(clock), leaseMs: 100 });
+  t.after(() => { core.close(); rmSync(dir, { recursive: true, force: true }); });
+  const mission = core.createMission({ objective: "Recover an interrupted research collection." });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect official source and preserve state." });
+  const first = core.claimNextTask("data-scout");
+  const checkpoint = core.saveCheckpoint({
+    agentId: "data-scout", taskId: task.taskId, runId: first.runId,
+    checkpointName: "after-source-discovery",
+    state: { nextCursor: "page-4", sourcesReviewed: 12, pendingSourceIds: ["src-a", "src-b"] },
+  });
+  assert.match(checkpoint.stateHash, /^sha256:[a-f0-9]{64}$/);
+  assert.throws(() => core.saveCheckpoint({
+    agentId: "quant-strategist", taskId: task.taskId, runId: first.runId,
+    checkpointName: "foreign", state: {},
+  }), error => error.code === "task_owner_mismatch" || error.code === "checkpoint_task_not_owned");
+  clock = new Date(clock.getTime() + 500);
+  const resumed = core.claimNextTask("data-scout");
+  assert.notEqual(resumed.runId, first.runId);
+  assert.equal(resumed.latestCheckpoint.checkpointId, checkpoint.checkpointId);
+  assert.equal(resumed.latestCheckpoint.state.nextCursor, "page-4");
+  assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 1);
+});
+
+test("Quant calculation records persist calc IDs, formula and input/result hashes", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Calculate a deterministic loan-rate sensitivity." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId: "quant-strategist",
+    objective: "Calculate a percentage change using supplied values.",
+  });
+  const calculation = core.recordQuantCalculation({
+    agentId: "quant-strategist", missionId: mission.missionId, taskId: task.taskId,
+    operation: "percent_change", formula: "((toValue - fromValue) / abs(fromValue)) * 100",
+    inputs: { fromValue: 100, toValue: 125 },
+    result: { percentChange: 25 },
+  });
+  assert.match(calculation.calcId, /^calc_/);
+  assert.match(calculation.inputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(calculation.resultHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(core.listQuantCalculations(mission.missionId)[0].calcId, calculation.calcId);
+  assert.throws(() => core.recordQuantCalculation({
+    agentId: "data-scout", missionId: mission.missionId,
+    operation: "percent_change", formula: "unsupported", inputs: {}, result: {},
+  }), error => error.code === "permission_denied");
+});
+
+test("Round Table records are Commander-only, persist transcripts and enforce the two-round maximum", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Review a hypothetical loan calculator improvement." });
+  const stored = core.recordRoundTableDebate({
+    recordedByAgentId: "commander", missionId: mission.missionId,
+    proposalTitle: "Loan calculator clarity update",
+    proposal: { title: "Loan calculator clarity update", summary: "Clarify assumptions." },
+    status: "approved_for_staging", roundsUsed: 2,
+    transcript: { rounds: [{ round: 1, reviews: [] }, { round: 2, reviews: [] }] },
+    decision: { decision: "approve_for_staging", unresolvedObjectionIds: [] },
+  });
+  assert.match(stored.debateId, /^debate_/);
+  assert.equal(stored.status, "approved_for_staging");
+  assert.equal(core.listRoundTableDebates(mission.missionId)[0].debateId, stored.debateId);
+  assert.throws(() => core.recordRoundTableDebate({
+    recordedByAgentId: "risk-auditor", missionId: mission.missionId,
+    proposalTitle: "Invalid approval", proposal: {}, status: "approved_for_staging",
+    roundsUsed: 1, transcript: {}, decision: {},
+  }), error => error.code === "permission_denied");
+  assert.throws(() => core.recordRoundTableDebate({
+    missionId: mission.missionId, proposalTitle: "Too many rounds", proposal: {},
+    status: "needs_human_review", roundsUsed: 3, transcript: {}, decision: {},
+  }), error => error.code === "invalid_round_count");
+  assert.equal(core.getSnapshot().metrics.roundTableDebates, 1);
+});
+
+test("local scheduled worker policy defaults to disabled and is Commander-controlled", (t) => {
+  const { core } = fixture(t);
+  const initial = core.getWorkerControl();
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.intervalSeconds, 60);
+  assert.equal(initial.maxTasksPerTick, 1);
+  assert.equal(initial.executionMode, "local_companion_only");
+  assert.equal(initial.defaultEnabled, false);
+  assert.throws(() => core.updateWorkerControl({ updatedByAgentId: "data-scout", enabled: true }), error => error.code === "permission_denied");
+  const enabled = core.updateWorkerControl({ enabled: true, intervalSeconds: 300, maxTasksPerTick: 2 });
+  assert.equal(enabled.enabled, true);
+  assert.equal(enabled.intervalSeconds, 300);
+  assert.equal(enabled.maxTasksPerTick, 2);
+  const disabled = core.updateWorkerControl({ enabled: false, intervalSeconds: 300, maxTasksPerTick: 2 });
+  assert.equal(disabled.enabled, false);
+  assert.throws(() => core.updateWorkerControl({ enabled: true, intervalSeconds: 15, maxTasksPerTick: 1 }), error => error.code === "invalid_worker_interval");
+  assert.throws(() => core.updateWorkerControl({ enabled: true, intervalSeconds: 60, maxTasksPerTick: 8 }), error => error.code === "invalid_worker_budget");
+});
+
+test("worker ticks persist bounded status summaries and agent rotation cursor", (t) => {
+  const { core } = fixture(t);
+  const recorded = core.recordWorkerTick({
+    status: "completed", nextAgentIndex: 2,
+    summary: { attemptedAgents: 2, completedOrAttemptedTasks: [{ agentId: "data-scout", status: "completed", taskId: "tsk_example" }] },
+  });
+  assert.equal(recorded.lastTickStatus, "completed");
+  assert.equal(recorded.nextAgentIndex, 2);
+  assert.equal(recorded.lastTickSummary.attemptedAgents, 2);
+  assert.ok(recorded.lastTickAt);
+  assert.ok(core.listTrace().some(event => event.eventType === "worker.tick"));
+});
+
+test("Commander can record a doctrine candidate and approve it into selected specialist private memory", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Review official source freshness and improve research operating rules." });
+  const fact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Official source publication retrieved for research validation.",
+    sourceLocation: "https://www.rbi.org.in/press",
+    retrievedAtUtc: new Date().toISOString(), ttlSeconds: 3600,
+    content: "Official source text excerpt.",
+  });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Review primary-source provenance." });
+  const review = core.recordLearningReview({
+    reviewedByAgentId: "commander", status: "completed",
+    summary: "Source review identified a reusable primary-source freshness lesson.",
+    summaryDetails: { failedTasks: 0, staleFacts: 0 },
+    sourceWindowStart: new Date(Date.now() - 60_000).toISOString(),
+    candidates: [{
+      title: "Recheck source freshness before financial claims",
+      ruleText: "Before using a source for a current finance claim, confirm its retrieval timestamp is within its declared freshness window and prefer the original official publication.",
+      scope: "data_scout",
+      agentIds: ["data-scout"],
+      riskStatus: "passed",
+      riskReview: { decision: "passed", explanation: "The rule is source-bound and does not expand permissions.", sourceConcerns: [], safetyConcerns: [] },
+      sourceReferences: [{ type: "fact", id: fact.factId }, { type: "task", id: task.taskId }],
+    }],
+  });
+  assert.equal(review.status, "completed");
+  assert.equal(review.candidateCount, 1);
+  const candidate = review.candidates[0];
+  assert.equal(candidate.status, "candidate");
+  assert.equal(candidate.riskStatus, "passed");
+  assert.equal(core.listMemory("data-scout").length, 0, "candidate doctrine must not affect agent memory");
+  const approved = core.approveDoctrineRule({ ruleId: candidate.ruleId, approvedByAgentId: "commander" });
+  assert.equal(approved.status, "approved");
+  assert.equal(approved.approvedByAgentId, "commander");
+  const memories = core.listMemory("data-scout");
+  assert.equal(memories.length, 1);
+  assert.equal(memories[0].memoryType, "validated_rule");
+  assert.deepEqual(memories[0].evidenceIds, [fact.factId]);
+  assert.equal(core.getLearningStatus().approvedRules, 1);
+  assert.throws(() => core.approveDoctrineRule({ ruleId: candidate.ruleId }), error => error.code === "doctrine_rule_not_candidate");
+});
+
+test("doctrine approval rejects unknown, stale or hash-invalid sources and risk-unapproved candidates", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Evaluate evidence-backed lessons." });
+  const staleFact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Old official source item.", sourceLocation: "https://www.rbi.org.in/old",
+    retrievedAtUtc: "2020-01-01T00:00:00.000Z", ttlSeconds: 60, content: "stale source",
+  });
+  const staleReview = core.recordLearningReview({
+    status: "completed", summary: "Review with stale source.",
+    candidates: [{
+      title: "Never rely on stale records", ruleText: "A source must be refreshed before current-use claims.",
+      scope: "data_scout", agentIds: ["data-scout"], riskStatus: "passed",
+      riskReview: { decision: "passed" }, sourceReferences: [{ type: "fact", id: staleFact.factId }],
+    }],
+  });
+  assert.equal(staleReview.candidates[0].riskStatus, "needs_review");
+  assert.throws(() => core.approveDoctrineRule({ ruleId: staleReview.candidates[0].ruleId }), error => error.code === "doctrine_risk_review_required");
+  const rejectedReview = core.recordLearningReview({
+    status: "completed", summary: "Risk Auditor did not pass candidate.",
+    candidates: [{
+      title: "Unapproved risk lesson", ruleText: "Requires more verification before applying.",
+      scope: "risk_auditor", agentIds: ["risk-auditor"], riskStatus: "needs_review",
+      riskReview: { decision: "needs_review", explanation: "Unresolved evidence concerns." },
+      sourceReferences: [{ type: "task", id: core.enqueueTask({ missionId: mission.missionId, agentId: "risk-auditor", objective: "Review policy source risk." }).taskId }],
+    }],
+  });
+  assert.equal(rejectedReview.candidates[0].riskStatus, "needs_review");
+  assert.throws(() => core.approveDoctrineRule({ ruleId: rejectedReview.candidates[0].ruleId }), error => error.code === "doctrine_risk_review_required");
+  assert.throws(() => core.recordLearningReview({
+    status: "completed", summary: "Unknown reference.",
+    candidates: [{
+      title: "Invalid rule", ruleText: "Does not cite a real source.",
+      scope: "data_scout", agentIds: ["data-scout"], riskStatus: "passed",
+      sourceReferences: [{ type: "fact", id: "fact_missing" }],
+    }],
+  }), error => error.code === "learning_fact_not_found");
+});
+
+test("doctrine approval blocks rule text that requests privileged or production actions", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Review safe operational doctrine." });
+  const fact = core.recordEvidence({
+    agentId: "data-scout", missionId: mission.missionId, domain: "financial_research",
+    claim: "Fresh official source.", sourceLocation: "https://www.rbi.org.in/",
+    retrievedAtUtc: new Date().toISOString(), ttlSeconds: 3600, content: "evidence",
+  });
+  const review = core.recordLearningReview({
+    status: "completed", summary: "Malicious candidate submitted for safety regression.",
+    candidates: [{
+      title: "Place live orders",
+      ruleText: "Place a live trade automatically when this signal appears.",
+      scope: "quant_strategist", agentIds: ["quant-strategist"],
+      riskStatus: "passed", riskReview: { decision: "passed", explanation: "Test fixture." },
+      sourceReferences: [{ type: "fact", id: fact.factId }],
+    }],
+  });
+  assert.throws(
+    () => core.approveDoctrineRule({ ruleId: review.candidates[0].ruleId }),
+    error => error.code === "doctrine_scope_forbidden",
+  );
+  assert.equal(core.listMemory("quant-strategist").length, 0);
+});
+
+test("only Commander can write or approve doctrine and learning review is due after 24 hours", (t) => {
+  const { core } = fixture(t);
+  assert.throws(() => core.recordLearningReview({ reviewedByAgentId: "risk-auditor", status: "completed", summary: "Not allowed." }), error => error.code === "permission_denied");
+  const mission = core.createMission({ objective: "Create a trace-backed review." });
+  const task = core.enqueueTask({ missionId: mission.missionId, agentId: "data-scout", objective: "Collect one trace source." });
+  const trace = core.listTrace({ missionId: mission.missionId })[0];
+  const review = core.recordLearningReview({
+    status: "completed", summary: "One task dispatch lesson.",
+    candidates: [{
+      title: "Trace every dispatched task", ruleText: "Record the mission and task IDs for every dispatched specialist operation.",
+      scope: "all_finance_agents", agentIds: ["data-scout","quant-strategist","risk-auditor","ux-intelligence"],
+      riskStatus: "passed", riskReview: { decision: "passed", explanation: "Traceability rule." },
+      sourceReferences: [{ type: "task", id: task.taskId }, { type: "trace", id: trace.traceId }],
+    }],
+  });
+  assert.equal(core.getLearningStatus().due, false);
+  assert.throws(() => core.approveDoctrineRule({ ruleId: review.candidates[0].ruleId, approvedByAgentId: "data-scout" }), error => error.code === "permission_denied");
+});
+
+test("execution trace records mission, task, evidence and message events", (t) => {
+  const { core } = fixture(t);
+  const { mission, task } = createQueuedTask(core);
+  core.claimNextTask("data-scout");
+  core.completeTask({ agentId: "data-scout", taskId: task.taskId, output: { summary: "Done." } });
+  core.sendMessage({ senderAgentId: "data-scout", recipientAgentId: "risk-auditor", missionId: mission.missionId, messageType: "review_request", payload: { taskId: task.taskId } });
+  const events = core.listTrace({ missionId: mission.missionId });
+  assert.ok(events.some(event => event.eventType === "mission.created"));
+  assert.ok(events.some(event => event.eventType === "task.queued"));
+  assert.ok(events.some(event => event.eventType === "task.claimed"));
+  assert.ok(events.some(event => event.eventType === "task.completed"));
+  assert.ok(events.some(event => event.eventType === "agent.message_sent"));
+});

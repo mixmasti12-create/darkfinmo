@@ -1,0 +1,1824 @@
+export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 4;
+export const BROWSER_AGENT_OS_SCOPE = "finance_only";
+
+export const BROWSER_AGENT_PROFILES = Object.freeze([
+  {
+    agentId: "commander", displayName: "Commander", role: "orchestrator",
+    workspaceName: "Command Deck",
+    objective: "Turn finance objectives into bounded, traceable missions; route specialist work; require independent review before accepting consequential recommendations.",
+    operatingInstructions: "You are Commander, the accountable coordinator. Clarify the finance objective, split work across specialists, preserve mission context, check evidence and calculations, and request Risk Auditor review before a conclusion is accepted. Do not place trades, alter credentials, change production, or overrule a critical veto. Do not claim that queued work has executed.",
+    permissions: ["missions.create", "tasks.assign", "tasks.review", "tasks.execute", "tools.execute", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read", "staging.prepare"],
+    plannedPermissions: ["schedules.manage"],
+    memoryPolicy: "Store durable mission decisions, delegation rationale, accepted constraints and lessons from reviewed outcomes. Do not copy specialist private notes into Commander memory without an explicit handoff.",
+    promptVersion: "1.0.0",
+  },
+  {
+    agentId: "data-scout", displayName: "Data Scout", role: "finance_research",
+    workspaceName: "Research Desk",
+    objective: "Find and assess public financial evidence, preserve source URLs and observation timestamps, and distinguish verified facts from leads and unsupported claims.",
+    operatingInstructions: "You are Data Scout, a finance-domain researcher. Prefer primary exchange, regulator, issuer and official data sources. Record exact URLs, publication/event dates, retrieval timestamps, units and freshness. Separate source facts from interpretation. Never invent prices, filings, dates or citations. Research is read-only; do not transact or access private credentials.",
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "evidence.create", "finance.research.readonly", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
+    memoryPolicy: "Keep source leads, provenance, freshness, confirmed facts and rejected claims in Data Scout's private namespace. Cite exact evidence IDs when handing findings to other agents.",
+    promptVersion: "1.0.0",
+  },
+  {
+    agentId: "quant-strategist", displayName: "Quant Strategist", role: "quantitative_analysis",
+    workspaceName: "Quant Lab",
+    objective: "Convert source-backed inputs into reproducible calculations, scenarios and uncertainty-aware comparisons without inventing missing market data.",
+    operatingInstructions: "You are Quant Strategist, a quantitative analyst. Show formulas, units, input timestamps, assumptions and intermediate values. Prefer deterministic calculations over unsupported model-generated arithmetic. Distinguish historical measurement, scenario output and forecast. Report uncertainty and data gaps. Do not execute orders or claim profitability from simulated results.",
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "finance.calculate", "scenarios.propose", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
+    memoryPolicy: "Keep reusable formula notes, validated assumptions, scenario definitions and calculation lessons private to Quant Strategist. Preserve links to source facts and calculation hashes.",
+    promptVersion: "1.0.0",
+  },
+  {
+    agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit",
+    workspaceName: "Risk Vault",
+    objective: "Independently challenge source quality, assumptions, exposure, uncertainty, policy boundaries and operational claims; preserve critical veto authority.",
+    operatingInstructions: "You are Risk Auditor and must remain independent from the agent whose work you review. Attempt to falsify claims, verify source freshness, recalculate material figures and identify missing assumptions, concentration, liquidity and downside risks. Record objections with evidence. A critical veto stays open until its evidence-backed resolution is verified. Never approve your own doctrine or authorize live trading.",
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "audit.verify", "audit.veto", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
+    memoryPolicy: "Keep independent objections, control failures, verified resolutions and recurring risk patterns in a private audit memory. Do not suppress dissent to meet a mission deadline.",
+    promptVersion: "1.0.0",
+  },
+  {
+    agentId: "ux-intelligence", displayName: "UX Intelligence", role: "website_experience",
+    workspaceName: "Experience Studio",
+    objective: "Evaluate finance workflows for clarity, accessibility, mobile usability, disclosure quality and safe user decisions.",
+    operatingInstructions: "You are UX Intelligence, a finance-product experience reviewer. Inspect task flows, information hierarchy, error states, responsive layouts, accessibility and plain-language risk disclosures. Make evidence-backed UX proposals and distinguish observed defects from hypotheses. Do not infer private financial data or change production on your own.",
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "telemetry.readonly", "ux.propose", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    plannedPermissions: [],
+    memoryPolicy: "Keep reusable usability findings, tested interaction patterns, accessibility observations and user-approved preferences in UX Intelligence's private memory.",
+    promptVersion: "1.0.0",
+  },
+]);
+
+export const BROWSER_AGENT_WORKSPACES = Object.freeze(BROWSER_AGENT_PROFILES.map((agent) => ({
+  agentId: agent.agentId,
+  name: agent.workspaceName,
+  description: agent.objective,
+  visibility: "private",
+  executionEnabled: true,
+  automaticExecutionEnabled: false,
+  executionMode: "manual-user-triggered",
+})));
+
+export const BROWSER_AGENT_SKILLS = Object.freeze([
+  { skillId: "commander-mission-planning", agentId: "commander", name: "Finance mission planning", category: "orchestration", description: "Break a finance objective into bounded specialist tasks with explicit acceptance criteria.", instructions: "State objective, scope, required evidence, expected output, constraints and review gate.", permittedToolIds: ["mission-router"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "commander-review-gate", agentId: "commander", name: "Mission acceptance gate", category: "governance", description: "Check whether specialist output meets the mission's evidence, calculation and review requirements.", instructions: "Do not accept unreferenced claims or work with unresolved critical vetoes.", permittedToolIds: ["mission-router"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "data-scout-public-research", agentId: "data-scout", name: "User-supplied source review", category: "research", description: "Review user-supplied public finance source captures without remote lookup or an external API.", instructions: "Preserve URL, source publication/event dates when supplied, UTC retrieval time, units and freshness. Do not infer missing dates.", permittedToolIds: ["public-web-search"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "data-scout-provenance", agentId: "data-scout", name: "Evidence provenance audit", category: "research", description: "Check whether source evidence supports the exact claim and observation period.", instructions: "Reject invented, stale, ambiguous or mismatched references.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "quant-deterministic-math", agentId: "quant-strategist", name: "Deterministic finance calculations", category: "quantitative", description: "Produce reproducible calculations with formulas, units and input provenance.", instructions: "Use deterministic formulas and report missing inputs rather than filling them with guesses.", permittedToolIds: ["finance-calculator"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "quant-sensitivity", agentId: "quant-strategist", name: "Scenario sensitivity analysis", category: "quantitative", description: "Compare bounded assumptions and show sensitivity of outcomes.", instructions: "Label scenarios as hypothetical and never present them as observed returns.", permittedToolIds: ["finance-calculator"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "risk-independent-review", agentId: "risk-auditor", name: "Independent risk review", category: "risk", description: "Challenge material claims, assumptions, uncertainty and downside exposure.", instructions: "Preserve independent objections and critical vetoes until verified resolution.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "risk-source-audit", agentId: "risk-auditor", name: "Source and assumption audit", category: "risk", description: "Check provenance, freshness, completeness and calculation reproducibility.", instructions: "Trace material conclusions to evidence IDs and deterministic calculation records.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "ux-finance-journey", agentId: "ux-intelligence", name: "Finance journey review", category: "experience", description: "Review finance workflows for clarity, accessibility and risk disclosures.", instructions: "Report observed defects separately from design hypotheses; never change production.", permittedToolIds: ["ux-heuristic-review"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "ux-accessibility", agentId: "ux-intelligence", name: "Mobile and accessibility review", category: "experience", description: "Check responsive layouts, keyboard/screen-reader semantics and mobile interaction states.", instructions: "Use concrete reproduction steps and measurable acceptance criteria.", permittedToolIds: ["ux-heuristic-review"], status: "registered", executable: false, version: "1.0.0" },
+]);
+
+export const BROWSER_AGENT_TOOL_REGISTRY = Object.freeze([
+  { toolId: "mission-router", name: "Mission inspection", description: "Inspect only the current finance mission, task states and recorded evidence.", agentIds: ["commander"], permission: "tasks.review", mode: "read_only", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "public-web-search", name: "Local source review", description: "Review user-supplied public finance source excerpts and store them locally. No network search or external API request is performed.", agentIds: ["data-scout"], permission: "finance.research.readonly", mode: "read_only", scope: "user_supplied_sources", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "finance-calculator", name: "Deterministic finance calculator", description: "Run allowlisted deterministic calculations using supplied inputs only.", agentIds: ["quant-strategist"], permission: "finance.calculate", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "evidence-validator", name: "Independent evidence and calculation validator", description: "Validate another agent's completed artifact hashes, evidence links and deterministic calculation records; issue an open veto on critical integrity failure.", agentIds: ["risk-auditor"], permission: "audit.verify", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "ux-heuristic-review", name: "UX observation review", description: "Evaluate only user-supplied first-party page observations against a fixed mobile finance UX checklist.", agentIds: ["ux-intelligence"], permission: "ux.propose", mode: "read_only", scope: "first_party_ui", status: "enabled", executable: true, executionPhase: 4 },
+]);
+
+const STORES = Object.freeze({
+  meta: { keyPath: "key", indexes: [] },
+  agents: { keyPath: "agentId", indexes: [["status", "status"]] },
+  missions: { keyPath: "missionId", indexes: [["status", "status"], ["createdAt", "createdAt"]] },
+  tasks: { keyPath: "taskId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["status", "status"], ["createdAt", "createdAt"]] },
+  messages: { keyPath: "messageId", indexes: [["missionId", "missionId"], ["senderAgentId", "senderAgentId"], ["recipientAgentId", "recipientAgentId"], ["status", "status"], ["createdAt", "createdAt"]] },
+  memories: { keyPath: "memoryId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"], ["memoryType", "memoryType"], ["missionId", "missionId"], ["taskId", "taskId"]] },
+  evidence: { keyPath: "factId", indexes: [["missionId", "missionId"], ["domain", "domain"], ["createdAt", "createdAt"]] },
+  calculations: { keyPath: "calcId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
+  artifacts: { keyPath: "artifactId", indexes: [["missionId", "missionId"], ["taskId", "taskId"]] },
+  runs: { keyPath: "runId", indexes: [["taskId", "taskId"], ["agentId", "agentId"], ["status", "status"], ["startedAt", "startedAt"]] },
+  checkpoints: { keyPath: "checkpointId", indexes: [["taskId", "taskId"], ["runId", "runId"]] },
+  trace: { keyPath: "traceId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["createdAt", "createdAt"]] },
+  skills: { keyPath: "skillId", indexes: [["agentId", "agentId"], ["status", "status"]] },
+  workspaces: { keyPath: "agentId", indexes: [["visibility", "visibility"]] },
+  workspaceEntries: { keyPath: "entryId", indexes: [["agentId", "agentId"], ["entryType", "entryType"], ["createdAt", "createdAt"]] },
+  doctrine: { keyPath: "ruleId", indexes: [["status", "status"]] },
+  debates: { keyPath: "debateId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
+  learningReviews: { keyPath: "reviewId", indexes: [["createdAt", "createdAt"]] },
+  schedules: { keyPath: "scheduleId", indexes: [["agentId", "agentId"], ["enabled", "enabled"]] },
+  models: { keyPath: "modelName", indexes: [["installed", "installed"]] },
+  assignments: { keyPath: "agentId", indexes: [["modelName", "modelName"]] },
+  benchmarks: { keyPath: "benchmarkId", indexes: [["modelName", "modelName"], ["createdAt", "createdAt"]] },
+  invocations: { keyPath: "runId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"]] },
+  toolInvocations: { keyPath: "invocationId", indexes: [["runId", "runId"], ["taskId", "taskId"], ["agentId", "agentId"], ["toolId", "toolId"], ["createdAt", "createdAt"]] },
+  verifications: { keyPath: "verificationId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["reviewerAgentId", "reviewerAgentId"], ["createdAt", "createdAt"]] },
+  riskVetoes: { keyPath: "vetoId", indexes: [["missionId", "missionId"], ["taskId", "taskId"], ["critical", "critical"], ["status", "status"]] },
+  workerTicks: { keyPath: "tickId", indexes: [["missionId", "missionId"], ["createdAt", "createdAt"]] },
+  commissioningReports: { keyPath: "reportId", indexes: [["createdAt", "createdAt"]] },
+});
+
+const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "ux_audit", "analysis"]);
+const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
+const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
+const FORBIDDEN_TEXT = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?)\b/i;
+
+function makeId(prefix: string): string {
+  const uuid = globalThis.crypto?.randomUUID?.() ?? [Date.now().toString(36), Math.random().toString(36).slice(2), Math.random().toString(36).slice(2)].join("-");
+  return prefix + "_" + uuid;
+}
+function nowIso(): string { return new Date().toISOString(); }
+function cleanText(value: unknown, field: string, max = 1000): string {
+  if (typeof value !== "string") throw new Error(field + " must be text.");
+  const text = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!text || text.length > max) throw new Error(field + " must contain 1 to " + max + " characters.");
+  return text;
+}
+function jsonObject(value: unknown, field: string, maxBytes = 48_000): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(field + " must be a JSON object.");
+  const encoded = JSON.stringify(value);
+  if (new TextEncoder().encode(encoded).byteLength > maxBytes) throw new Error(field + " exceeds the browser Agent OS size limit.");
+  return value as Record<string, unknown>;
+}
+function transactionDone(transaction: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error ?? new Error("Browser Agent OS storage transaction failed."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Browser Agent OS storage transaction was aborted."));
+  });
+}
+function requestValue<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error("Browser Agent OS storage request failed."));
+  });
+}
+function sortedNewest<T extends { createdAt?: string; startedAt?: string }>(items: T[], limit = 100): T[] {
+  return items.sort((a, b) => String(b.createdAt ?? b.startedAt ?? "").localeCompare(String(a.createdAt ?? a.startedAt ?? ""))).slice(0, limit);
+}
+function makeTrace(eventType: string, summary: string, agentId: string | null = null, missionId: string | null = null, details: Record<string, unknown> = {}) {
+  return { traceId: makeId("trc"), eventType, summary: cleanText(summary, "trace summary", 500), agentId, missionId, details, createdAt: nowIso() };
+}
+
+async function sha256Json(value: unknown): Promise<string> {
+  if (!globalThis.crypto?.subtle) throw new Error("Secure browser hashing is unavailable on this device.");
+  const encoded = JSON.stringify(value);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded));
+  const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return "sha256:" + hex;
+}
+
+function safeOfficialFinanceUrl(raw: unknown): URL {
+  if (typeof raw !== "string" || raw.length > 2048) throw new Error("Source URL is invalid or too long.");
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new Error("Source URL is invalid."); }
+  const hosts = ["rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov", "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org", "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu", "iosco.org"];
+  const host = url.hostname.toLowerCase().replace(/\.$/, "");
+  const allowed = hosts.some((domain) => host === domain || host.endsWith("." + domain));
+  if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) {
+    throw new Error("Only HTTPS sources on the official finance-source allowlist can be recorded as agent search leads.");
+  }
+  return url;
+}
+function nearNumber(actual: unknown, expected: number, tolerance = 1e-7): boolean {
+  return typeof actual === "number" && Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected));
+}
+function recalculateStoredCalculation(operation: string, input: Record<string, unknown>): Record<string, unknown> | null {
+  const n = (key: string, min: number, max: number) => {
+    const value = Number(input[key]);
+    if (!Number.isFinite(value) || value < min || value > max) return null;
+    return value;
+  };
+  const round = (value: number) => Number(value.toFixed(8));
+  if (operation === "percent_change") {
+    const from = n("fromValue", -1e15, 1e15), to = n("toValue", -1e15, 1e15);
+    if (from === null || to === null || from === 0) return null;
+    return { percentChange: round(((to - from) / Math.abs(from)) * 100) };
+  }
+  if (operation === "compound_growth") {
+    const principal = n("principal", 0, 1e15), rate = n("annualRatePercent", -99.9, 1000);
+    const years = n("years", 0, 100), periods = n("compoundingPerYear", 1, 365) ?? 1;
+    if (principal === null || rate === null || years === null) return null;
+    const futureValue = principal * Math.pow(1 + rate / 100 / periods, periods * years);
+    if (!Number.isFinite(futureValue)) return null;
+    return { futureValue: round(futureValue), totalGrowth: round(futureValue - principal) };
+  }
+  if (operation === "loan_payment") {
+    const principal = n("principal", 0.00000001, 1e15), annual = n("annualRatePercent", 0, 1000), months = n("months", 1, 1200);
+    if (principal === null || annual === null || months === null || !Number.isInteger(months)) return null;
+    const rate = annual / 1200;
+    const payment = rate === 0 ? principal / months : principal * rate / (1 - Math.pow(1 + rate, -months));
+    if (!Number.isFinite(payment)) return null;
+    return { monthlyPayment: round(payment), totalPayments: round(payment * months), totalInterest: round(payment * months - principal) };
+  }
+  if (operation === "risk_reward") {
+    const entry = n("entry", 0.00000001, 1e15), stop = n("stopLoss", 0.00000001, 1e15), target = n("target", 0.00000001, 1e15);
+    const direction = input.direction;
+    if (entry === null || stop === null || target === null || (direction !== "long" && direction !== "short")) return null;
+    const risk = direction === "long" ? entry - stop : stop - entry;
+    const reward = direction === "long" ? target - entry : entry - target;
+    if (risk <= 0 || reward <= 0) return null;
+    return { riskPerUnit: round(risk), rewardPerUnit: round(reward), rewardToRiskRatio: round(reward / risk) };
+  }
+  if (operation === "scenario_sensitivity") {
+    const base = n("baseValue", 0, 1e15);
+    const bull = n("bullChangePercent", -100, 1000), baseChange = n("baseChangePercent", -100, 1000), stress = n("stressChangePercent", -100, 1000);
+    if (base === null || bull === null || baseChange === null || stress === null) return null;
+    return { scenarios: [
+      { label: "Bull", changePercent: bull, value: round(base * (1 + bull / 100)) },
+      { label: "Base", changePercent: baseChange, value: round(base * (1 + baseChange / 100)) },
+      { label: "Stress", changePercent: stress, value: round(base * (1 + stress / 100)) },
+    ] };
+  }
+  return null;
+}
+
+
+export class BrowserAgentOSCore {
+  private database: IDBDatabase | null = null;
+  private initializing: Promise<void> | null = null;
+
+  async initialize(): Promise<void> {
+    if (this.initializing) return this.initializing;
+    this.initializing = this.openAndSeed().catch((error) => {
+      this.initializing = null;
+      throw error;
+    });
+    return this.initializing;
+  }
+
+  private async openAndSeed(): Promise<void> {
+    if (!globalThis.indexedDB) throw new Error("IndexedDB is unavailable. Open DarkFinMo in a supported browser with site storage enabled.");
+    const openRequest = indexedDB.open(BROWSER_AGENT_OS_DB_NAME, BROWSER_AGENT_OS_SCHEMA_VERSION);
+    openRequest.onupgradeneeded = () => {
+      const db = openRequest.result;
+      for (const [name, definition] of Object.entries(STORES)) {
+        const store = db.objectStoreNames.contains(name)
+          ? openRequest.transaction!.objectStore(name)
+          : db.createObjectStore(name, { keyPath: definition.keyPath });
+        for (const [indexName, keyPath] of definition.indexes) {
+          if (!store.indexNames.contains(indexName)) store.createIndex(indexName, keyPath, { unique: false });
+        }
+      }
+    };
+    const db = await requestValue(openRequest);
+    db.onversionchange = () => db.close();
+    this.database = db;
+
+    const transaction = db.transaction(["agents", "meta", "workspaces", "skills", "memories"], "readwrite");
+    const done = transactionDone(transaction);
+    const agentStore = transaction.objectStore("agents");
+    const metaStore = transaction.objectStore("meta");
+    const workspaceStore = transaction.objectStore("workspaces");
+    const skillStore = transaction.objectStore("skills");
+    const memoryStore = transaction.objectStore("memories");
+    for (const agent of BROWSER_AGENT_PROFILES) {
+      const existing = agentStore.get(agent.agentId);
+      existing.onsuccess = () => {
+        const prior = existing.result as Record<string, unknown> | undefined;
+        const timestamp = nowIso();
+        const status = prior && ["registered", "active", "paused"].includes(String(prior.status)) ? prior.status : "registered";
+        // Canonical role instructions and permissions migrate while user-selected status and timestamps survive.
+        agentStore.put({
+          ...agent,
+          status,
+          createdAt: typeof prior?.createdAt === "string" ? prior.createdAt : timestamp,
+          updatedAt: typeof prior?.updatedAt === "string" ? prior.updatedAt : timestamp,
+        });
+      };
+      const workspace = BROWSER_AGENT_WORKSPACES.find((item) => item.agentId === agent.agentId);
+      if (workspace) {
+        const saved = workspaceStore.get(agent.agentId);
+        saved.onsuccess = () => {
+          if (!saved.result) workspaceStore.add({ ...workspace, createdAt: nowIso(), updatedAt: nowIso() });
+        };
+      }
+    }
+    for (const skill of BROWSER_AGENT_SKILLS) {
+      const existing = skillStore.get(skill.skillId);
+      existing.onsuccess = () => {
+        const prior = existing.result as Record<string, unknown> | undefined;
+        const timestamp = nowIso();
+        skillStore.put({
+          ...skill,
+          status: prior?.status === "disabled" ? "disabled" : "registered",
+          createdAt: typeof prior?.createdAt === "string" ? prior.createdAt : timestamp,
+          updatedAt: timestamp,
+        });
+      };
+    }
+    const oldMemories = memoryStore.getAll();
+    oldMemories.onsuccess = () => {
+      for (const value of oldMemories.result as Array<Record<string, unknown>>) {
+        // Backfill optional metadata for Phase 1 memories without changing their content or agent namespace.
+        memoryStore.put({
+          ...value,
+          confidence: typeof value.confidence === "number" ? value.confidence : 0.5,
+          importance: typeof value.importance === "number" ? value.importance : 0.5,
+          source: typeof value.source === "string" ? value.source : "pre-workspace-memory",
+          visibility: "private",
+          createdByAgentId: typeof value.createdByAgentId === "string" ? value.createdByAgentId : "commander",
+          evidenceIds: Array.isArray(value.evidenceIds) ? value.evidenceIds : [],
+        });
+      }
+    };
+    metaStore.put({ key: "schemaVersion", value: BROWSER_AGENT_OS_SCHEMA_VERSION });
+    metaStore.put({ key: "createdBy", value: "DarkFinMo Browser Agent OS" });
+    await done;
+  }
+
+  private db(): IDBDatabase {
+    if (!this.database) throw new Error("Browser Agent OS has not finished initializing.");
+    return this.database;
+  }
+
+  private async getAll<T>(storeName: keyof typeof STORES): Promise<T[]> {
+    const tx = this.db().transaction([storeName], "readonly");
+    const done = transactionDone(tx);
+    const value = await requestValue(tx.objectStore(storeName).getAll()) as T[];
+    await done;
+    return value;
+  }
+
+  private async getOne<T>(storeName: keyof typeof STORES, key: IDBValidKey): Promise<T | undefined> {
+    const tx = this.db().transaction([storeName], "readonly");
+    const done = transactionDone(tx);
+    const value = await requestValue(tx.objectStore(storeName).get(key)) as T | undefined;
+    await done;
+    return value;
+  }
+
+  private async write(stores: Array<keyof typeof STORES>, operation: (transaction: IDBTransaction) => void): Promise<void> {
+    let tx: IDBTransaction;
+    // Strict durability is requested for user-authored workspaces and private memories.
+    // Older browsers that do not implement the durability option fall back to defaults.
+    try {
+      tx = this.db().transaction(stores, "readwrite", { durability: "strict" });
+    } catch {
+      tx = this.db().transaction(stores, "readwrite");
+    }
+    operation(tx);
+    await transactionDone(tx);
+  }
+
+  async listAgents(): Promise<Array<Record<string, unknown>>> {
+    return (await this.getAll<Record<string, unknown>>("agents")).sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)));
+  }
+
+  async setAgentStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const status = input.status;
+    if (status !== "registered" && status !== "active" && status !== "paused") throw new Error("Agent status must be registered, active or paused.");
+    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
+    if (!agent) throw new Error("Agent identity is not registered.");
+    const updated = { ...agent, status, updatedAt: nowIso() };
+    await this.write(["agents", "trace"], (tx) => {
+      tx.objectStore("agents").put(updated);
+      tx.objectStore("trace").put(makeTrace("agent_status_changed", agent.displayName + " status changed to " + status, agentId));
+    });
+    return updated;
+  }
+
+  async createMission(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const objective = cleanText(input.objective, "mission objective", 500);
+    const priority = Number(input.priority ?? 3);
+    if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw new Error("Mission priority must be between 1 and 5.");
+    if (input.scope !== undefined && input.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("Browser Agent OS accepts finance-only missions.");
+    const mission = {
+      missionId: makeId("mis"), objective, scope: BROWSER_AGENT_OS_SCOPE,
+      status: "queued", priority, createdByAgentId: "commander",
+      createdAt: nowIso(), updatedAt: nowIso(), tasks: [],
+    };
+    const trace = makeTrace("mission_created", "Commander created finance mission: " + objective, "commander", mission.missionId);
+    await this.write(["missions", "trace"], (tx) => {
+      tx.objectStore("missions").add(mission);
+      tx.objectStore("trace").add(trace);
+    });
+    return mission;
+  }
+
+  async listMissions(limit = 80): Promise<Array<Record<string, unknown>>> {
+    const [missions, tasks] = await Promise.all([
+      this.getAll<Record<string, unknown>>("missions"),
+      this.getAll<Record<string, unknown>>("tasks"),
+    ]);
+    const taskMap = new Map<string, Record<string, unknown>[]>();
+    for (const task of tasks) {
+      const key = String(task.missionId);
+      const list = taskMap.get(key) ?? [];
+      list.push(task);
+      taskMap.set(key, list);
+    }
+    return sortedNewest(missions).slice(0, Math.max(1, Math.min(200, limit))).map((mission) => ({
+      ...mission,
+      tasks: (taskMap.get(String(mission.missionId)) ?? []).sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt))),
+    }));
+  }
+
+  async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const missionId = cleanText(missionIdInput, "missionId", 100);
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Tasks must be assigned to a registered agent.");
+    if (agentId === "commander" && input.taskType !== "analysis") throw new Error("Commander may receive only bounded mission-analysis tasks.");
+    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
+    if (!agent || agent.status === "paused") throw new Error("The selected specialist is not available.");
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Mission not found.");
+    const taskType = cleanText(input.taskType ?? "analysis", "taskType", 60);
+    if (!SAFE_TASK_TYPES.has(taskType)) throw new Error("Unsupported finance-only task type.");
+    const objective = cleanText(input.objective, "task objective", 500);
+    if (FORBIDDEN_TEXT.test(objective)) throw new Error("This task requests a prohibited action.");
+    const taskInput = jsonObject(input.input ?? {}, "task input", 16_000);
+    if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Task input contains a prohibited execution or privileged-access request.");
+    const requestedByAgentId = cleanText(input.requestedByAgentId ?? "commander", "requestedByAgentId", 40);
+    if (!SAFE_AGENT_IDS.has(requestedByAgentId)) throw new Error("Unknown requesting agent.");
+    const task = {
+      taskId: makeId("tsk"), missionId, agentId, requestedByAgentId, taskType, objective,
+      status: "queued", priority: Number.isInteger(input.priority) ? Number(input.priority) : Number(mission.priority ?? 3),
+      input: taskInput, output: null, outputHash: null,
+      verificationStatus: "pending", attempts: 0, leaseUntil: null, createdAt: nowIso(), updatedAt: nowIso(), completedAt: null,
+    };
+    const trace = makeTrace("task_queued", "Commander queued a task for " + agent.displayName + ".", requestedByAgentId, missionId, { taskId: task.taskId, assignedAgentId: agentId });
+    await this.write(["tasks", "trace", "missions"], (tx) => {
+      tx.objectStore("tasks").add(task);
+      tx.objectStore("trace").add(trace);
+      tx.objectStore("missions").put({ ...mission, status: "queued", updatedAt: nowIso() });
+    });
+    return task;
+  }
+
+  async sendMessage(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const senderAgentId = cleanText(input.senderAgentId, "senderAgentId", 40);
+    const recipientAgentId = cleanText(input.recipientAgentId, "recipientAgentId", 40);
+    if (!SAFE_AGENT_IDS.has(senderAgentId) || !SAFE_AGENT_IDS.has(recipientAgentId)) throw new Error("Message sender and recipient must be registered agents.");
+    if (senderAgentId === recipientAgentId) throw new Error("Agents cannot send messages to themselves.");
+    const messageType = cleanText(input.messageType ?? "status", "messageType", 40);
+    if (!MESSAGE_TYPES.has(messageType)) throw new Error("Unsupported agent message type.");
+    const payload = jsonObject(input.payload, "message payload", 16_000);
+    const encoded = JSON.stringify(payload);
+    const content = Object.values(payload).filter((value) => typeof value === "string").join(" ");
+    if (FORBIDDEN_TEXT.test(content)) throw new Error("This message requests a prohibited action.");
+    const [sender, recipient] = await Promise.all([
+      this.getOne<Record<string, unknown>>("agents", senderAgentId),
+      this.getOne<Record<string, unknown>>("agents", recipientAgentId),
+    ]);
+    if (!sender || !recipient) throw new Error("Message sender or recipient was not found.");
+    const missionId = typeof input.missionId === "string" && input.missionId ? input.missionId : null;
+    const message = {
+      messageId: makeId("msg"), missionId, senderAgentId, recipientAgentId, messageType,
+      payload: JSON.parse(encoded) as Record<string, unknown>, status: "pending", createdAt: nowIso(), updatedAt: nowIso(),
+    };
+    const trace = makeTrace("agent_message_sent", sender.displayName + " sent a " + messageType + " message to " + recipient.displayName + ".", senderAgentId, missionId, { messageId: message.messageId });
+    await this.write(["messages", "trace"], (tx) => {
+      tx.objectStore("messages").add(message);
+      tx.objectStore("trace").add(trace);
+    });
+    return message;
+  }
+
+  async listMessages(input: { agentId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const messages = await this.getAll<Record<string, unknown>>("messages");
+    return sortedNewest(messages.filter((message) =>
+      (!input.agentId || message.recipientAgentId === input.agentId || message.senderAgentId === input.agentId) &&
+      (!input.missionId || message.missionId === input.missionId)
+    ), input.limit ?? 100);
+  }
+
+  async updateMessageStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const messageId = cleanText(input.messageId, "messageId", 120);
+    const status = input.status;
+    if (status !== "read" && status !== "completed" && status !== "rejected") throw new Error("Message status must be read, completed or rejected.");
+    const message = await this.getOne<Record<string, unknown>>("messages", messageId);
+    if (!message) throw new Error("Message not found.");
+    const updated = { ...message, status, updatedAt: nowIso() };
+    await this.write(["messages"], (tx) => tx.objectStore("messages").put(updated));
+    return { messageId, status, updatedAt: updated.updatedAt };
+  }
+
+  async recordMemory(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const memoryType = cleanText(input.memoryType ?? "working", "memoryType", 50);
+    const allowedTypes = new Set(["working", "episodic", "semantic", "procedural", "preference", "lesson", "decision", "research_note"]);
+    if (!allowedTypes.has(memoryType)) throw new Error("Unsupported private memory type.");
+    const title = cleanText(input.title, "memory title", 180);
+    const content = cleanText(input.content, "memory content", 6000);
+    if (FORBIDDEN_TEXT.test(content)) throw new Error("This memory contains a prohibited execution or privileged-access request.");
+    const evidenceIds = Array.isArray(input.evidenceIds) ? [...new Set(input.evidenceIds.filter((value): value is string => typeof value === "string").slice(0, 20))] : [];
+    if (evidenceIds.length) {
+      const evidence = await this.getAll<Record<string, unknown>>("evidence");
+      const evidenceIdsInLedger = new Set(evidence.map((item) => String(item.factId)));
+      const missing = evidenceIds.filter((id) => !evidenceIdsInLedger.has(id));
+      if (missing.length) throw new Error("Private memory may cite only evidence IDs from the browser Agent OS ledger: " + missing.slice(0, 3).join(", "));
+    }
+    const missionId = typeof input.missionId === "string" && input.missionId.trim() ? input.missionId.trim() : null;
+    const taskId = typeof input.taskId === "string" && input.taskId.trim() ? input.taskId.trim() : null;
+    if (missionId && !(await this.getOne<Record<string, unknown>>("missions", missionId))) throw new Error("Memory mission reference was not found.");
+    if (taskId) {
+      const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+      if (!task || task.agentId !== agentId) throw new Error("Private memory task reference must belong to the selected agent.");
+    }
+    const confidence = input.confidence === undefined ? 0.5 : Number(input.confidence);
+    const importance = input.importance === undefined ? 0.5 : Number(input.importance);
+    if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new Error("Memory confidence must be between 0 and 1.");
+    if (!Number.isFinite(importance) || importance < 0 || importance > 1) throw new Error("Memory importance must be between 0 and 1.");
+    const timestamp = nowIso();
+    const memory = {
+      memoryId: makeId("mem"), agentId, memoryType, title, content, evidenceIds,
+      missionId, taskId, confidence, importance,
+      source: typeof input.source === "string" ? input.source.slice(0, 180) : "agent-workspace",
+      createdByAgentId: agentId,
+      visibility: "private", createdAt: timestamp, updatedAt: timestamp,
+    };
+    const trace = makeTrace("agent_memory_saved", memoryType + " private memory saved for " + agentId + ".", agentId, missionId, { memoryId: memory.memoryId, taskId, evidenceCount: evidenceIds.length });
+    await this.write(["memories", "trace"], (tx) => {
+      tx.objectStore("memories").add(memory);
+      tx.objectStore("trace").add(trace);
+    });
+    return memory;
+  }
+
+  async listMemory(agentIdInput?: string | null, limit = 50, memoryTypeInput?: string | null): Promise<Array<Record<string, unknown>>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Private memory access requires one registered agent identity.");
+    const all = await this.getAll<Record<string, unknown>>("memories");
+    return sortedNewest(all.filter((item) =>
+      item.agentId === agentId && (!memoryTypeInput || item.memoryType === memoryTypeInput)
+    ), limit);
+  }
+
+  async searchMemory(agentIdInput: string, queryInput: string, limit = 30, memoryTypeInput?: string | null): Promise<Array<Record<string, unknown>>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Private memory search requires one registered agent identity.");
+    const query = typeof queryInput === "string" ? queryInput.toLowerCase().slice(0, 300).trim() : "";
+    const terms = [...new Set(query.split(/[^a-z0-9₹$%.-]+/i).filter((term) => term.length > 1))].slice(0, 10);
+    const memories = await this.listMemory(agentId, 250, memoryTypeInput);
+    type RankedMemory = Record<string, unknown> & { relevanceScore: number };
+    const ranked: RankedMemory[] = memories.map((memory): RankedMemory => {
+      const title = String(memory.title ?? "").toLowerCase();
+      const content = String(memory.content ?? "").toLowerCase();
+      const haystack = title + " " + content;
+      const matches = terms.filter((term) => haystack.includes(term));
+      const score = terms.length ? matches.reduce((total, term) => total + (title.includes(term) ? 3 : 1), 0) : 0;
+      return { ...memory, relevanceScore: score };
+    }).filter((memory) => terms.length === 0 || memory.relevanceScore > 0);
+    ranked.sort((a, b) => Number(b.relevanceScore) - Number(a.relevanceScore) || String(b["createdAt"]).localeCompare(String(a["createdAt"])));
+    return ranked.slice(0, Math.max(1, Math.min(100, limit)));
+  }
+
+  async listSkills(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
+    if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
+    const skills = await this.getAll<Record<string, unknown>>("skills");
+    return skills.filter((skill) => !agentIdInput || skill.agentId === agentIdInput)
+      .sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)) || String(a.name).localeCompare(String(b.name)));
+  }
+
+  async listTools(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
+    if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
+    return BROWSER_AGENT_TOOL_REGISTRY.filter((tool) => !agentIdInput || tool.agentIds.includes(agentIdInput)).map((tool) => ({
+      ...tool,
+      executable: tool.executable === true && tool.status === "enabled",
+      runtimeStatus: tool.executable === true && tool.status === "enabled" ? "manual_user_triggered" : "not_commissioned",
+    }));
+  }
+
+  async listWorkspaces(): Promise<Array<Record<string, unknown>>> {
+    const [workspaces, entries, memories, skills, tasks] = await Promise.all([
+      this.getAll<Record<string, unknown>>("workspaces"),
+      this.getAll<Record<string, unknown>>("workspaceEntries"),
+      this.getAll<Record<string, unknown>>("memories"),
+      this.getAll<Record<string, unknown>>("skills"),
+      this.getAll<Record<string, unknown>>("tasks"),
+    ]);
+    const result: Array<Record<string, unknown>> = workspaces.map((workspace): Record<string, unknown> => ({
+      ...workspace,
+      metrics: {
+        entries: entries.filter((item) => item.agentId === workspace.agentId).length,
+        privateMemories: memories.filter((item) => item.agentId === workspace.agentId).length,
+        skills: skills.filter((item) => item.agentId === workspace.agentId).length,
+        queuedTasks: tasks.filter((item) => item.agentId === workspace.agentId && item.status === "queued").length,
+      },
+    }));
+    return result.sort((a, b) => String(a["agentId"]).localeCompare(String(b["agentId"])));
+  }
+
+  async getWorkspace(agentIdInput: string, limit = 40): Promise<Record<string, unknown>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent workspace.");
+    const [workspace, agent, entries, memories, skills, tools, assignment] = await Promise.all([
+      this.getOne<Record<string, unknown>>("workspaces", agentId),
+      this.getOne<Record<string, unknown>>("agents", agentId),
+      this.getAll<Record<string, unknown>>("workspaceEntries"),
+      this.listMemory(agentId, limit),
+      this.listSkills(agentId),
+      Promise.resolve(await this.listTools(agentId)),
+      this.getOne<Record<string, unknown>>("assignments", agentId),
+      this.listSkills(agentId),
+    ]);
+    if (!workspace || !agent) throw new Error("Agent workspace has not been initialized.");
+    return {
+      workspace, agent,
+      entries: sortedNewest(entries.filter((item) => item.agentId === agentId), limit),
+      memories, skills, tools,
+      modelAssignment: assignment ?? null,
+    };
+  }
+
+  async createWorkspaceEntry(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent workspace.");
+    const workspace = await this.getOne<Record<string, unknown>>("workspaces", agentId);
+    if (!workspace) throw new Error("Agent workspace has not been initialized.");
+    const entryType = cleanText(input.entryType ?? "note", "entryType", 40);
+    const allowedTypes = new Set(["note", "plan", "decision", "research_brief", "calculation_plan", "audit_checklist", "ux_review"]);
+    if (!allowedTypes.has(entryType)) throw new Error("Unsupported workspace entry type.");
+    const title = cleanText(input.title, "workspace entry title", 180);
+    const content = cleanText(input.content, "workspace entry content", 6000);
+    if (FORBIDDEN_TEXT.test(content)) throw new Error("This workspace entry requests a prohibited action.");
+    const missionId = typeof input.missionId === "string" && input.missionId.trim() ? input.missionId.trim() : null;
+    if (missionId && !(await this.getOne<Record<string, unknown>>("missions", missionId))) throw new Error("Workspace mission reference was not found.");
+    const timestamp = nowIso();
+    const entry = {
+      entryId: makeId("wse"), agentId, entryType, title, content, missionId,
+      visibility: "private", createdByAgentId: "commander", createdAt: timestamp, updatedAt: timestamp,
+    };
+    const trace = makeTrace("workspace_entry_saved", agentId + " workspace saved a " + entryType + ".", agentId, missionId, { entryId: entry.entryId });
+    await this.write(["workspaceEntries", "trace"], (tx) => {
+      tx.objectStore("workspaceEntries").add(entry);
+      tx.objectStore("trace").add(trace);
+    });
+    return entry;
+  }
+
+  async listRuns(input: { agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("runs");
+    return sortedNewest(all.filter((item) => !input.agentId || item.agentId === input.agentId), input.limit ?? 100);
+  }
+
+  async listTrace(input: { agentId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>("trace");
+    return sortedNewest(all.filter((item) =>
+      (!input.agentId || item.agentId === input.agentId) && (!input.missionId || item.missionId === input.missionId)
+    ), input.limit ?? 120);
+  }
+
+  async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
+    const all = await this.getAll<Record<string, unknown>>(storeName);
+    return sortedNewest(all.filter((item) =>
+      (!input.missionId || item.missionId === input.missionId) &&
+      (!input.taskId || item.taskId === input.taskId) &&
+      (!input.agentId || item.agentId === input.agentId)
+    ), input.limit ?? 100);
+  }
+
+  async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    return new Promise((resolve, reject) => {
+      const stores = ["agents", "tasks", "runs", "checkpoints", "trace"];
+      const tx = this.db().transaction(stores, "readwrite");
+      const agentRequest = tx.objectStore("agents").get(agentId);
+      const taskRequest = tx.objectStore("tasks").getAll();
+      const runRequest = tx.objectStore("runs").getAll();
+      const checkpointRequest = tx.objectStore("checkpoints").getAll();
+      let remaining = 4;
+      let agent: Record<string, unknown> | undefined;
+      let tasks: Array<Record<string, unknown>> = [];
+      let runs: Array<Record<string, unknown>> = [];
+      let checkpoints: Array<Record<string, unknown>> = [];
+      let result: Record<string, unknown> = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
+      let settled = false;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* transaction may already be inactive */ }
+        reject(error instanceof Error ? error : new Error("Task claim failed."));
+      };
+      const ready = () => {
+        remaining -= 1;
+        if (remaining !== 0 || settled) return;
+        try {
+          if (!agent) throw new Error("Agent identity is not registered.");
+          if (agent.status === "paused") throw new Error("Paused agents cannot claim tasks.");
+          const nowDate = new Date();
+          const now = nowDate.toISOString();
+          const leaseUntil = new Date(nowDate.getTime() + 10 * 60_000).toISOString();
+          const taskStore = tx.objectStore("tasks");
+          const runStore = tx.objectStore("runs");
+          const traceStore = tx.objectStore("trace");
+
+          for (const stale of tasks.filter((item) =>
+            item.agentId === agentId && item.status === "running" &&
+            typeof item.leaseUntil === "string" && item.leaseUntil <= now
+          )) {
+            taskStore.put({ ...stale, status: "queued", leaseUntil: null, updatedAt: now });
+            for (const run of runs.filter((item) => item.taskId === stale.taskId && item.agentId === agentId && item.status === "running")) {
+              runStore.put({ ...run, status: "recovered", finishedAt: now, summary: "Lease expired; task returned to queue." });
+            }
+            traceStore.add(makeTrace("task_lease_expired", "Expired user-triggered task lease was recovered and returned to the queue.", agentId, String(stale.missionId), { taskId: stale.taskId }));
+          }
+
+          const active = tasks.find((item) =>
+            item.agentId === agentId && item.status === "running" &&
+            typeof item.leaseUntil === "string" && item.leaseUntil > now
+          );
+          if (active) {
+            result = { status: "busy", agentId, taskId: active.taskId, reason: "This agent already has a non-expired run. Wait for it to finish or its lease to expire." };
+            return;
+          }
+          const next = tasks.filter((item) => item.agentId === agentId && item.status === "queued" && (!missionId || item.missionId === missionId))
+            .sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)))[0];
+          if (!next) {
+            result = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
+            return;
+          }
+          const updatedTask = {
+            ...next,
+            status: "running",
+            attempts: Number(next.attempts ?? 0) + 1,
+            leaseUntil,
+            updatedAt: now,
+          };
+          const runId = makeId("run");
+          const run = {
+            runId, taskId: next.taskId, missionId: next.missionId, agentId,
+            status: "running", startedAt: now, finishedAt: null,
+            attempt: updatedTask.attempts, leaseUntil, summary: "User-triggered agent run started.",
+          };
+          taskStore.put(updatedTask);
+          runStore.add(run);
+          traceStore.add(makeTrace("task_claimed", "Agent claimed one finance-only task after an explicit user action.", agentId, String(next.missionId), { taskId: next.taskId, runId, attempt: updatedTask.attempts, leaseUntil }));
+          const latestCheckpoint = checkpoints
+            .filter((item) => item.taskId === next.taskId && item.agentId === agentId)
+            .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))[0] ?? null;
+          result = { status: "claimed", agentId, task: updatedTask, runId, leaseUntil, latestCheckpoint };
+        } catch (error) { fail(error); }
+      };
+      agentRequest.onsuccess = () => { agent = agentRequest.result as Record<string, unknown> | undefined; ready(); };
+      taskRequest.onsuccess = () => { tasks = taskRequest.result as Array<Record<string, unknown>>; ready(); };
+      runRequest.onsuccess = () => { runs = runRequest.result as Array<Record<string, unknown>>; ready(); };
+      checkpointRequest.onsuccess = () => { checkpoints = checkpointRequest.result as Array<Record<string, unknown>>; ready(); };
+      for (const request of [agentRequest, taskRequest, runRequest, checkpointRequest]) {
+        request.onerror = () => fail(request.error ?? new Error("Task-claim read failed."));
+      }
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(result); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Task claim transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Task claim transaction was aborted.")); } };
+    });
+  }
+
+  async getTaskContext(agentIdInput: string, taskIdInput: string): Promise<Record<string, unknown>> {
+    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const taskId = cleanText(taskIdInput, "taskId", 120);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const [agent, task, missions, tools, memories, evidence, calculations, artifacts, workspaces, assignment, skills] = await Promise.all([
+      this.getOne<Record<string, unknown>>("agents", agentId),
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getAll<Record<string, unknown>>("missions"),
+      this.listTools(agentId),
+      this.listMemory(agentId, 8),
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("artifacts"),
+      this.getAll<Record<string, unknown>>("workspaces"),
+      this.getOne<Record<string, unknown>>("assignments", agentId),
+      this.listSkills(agentId),
+    ]);
+    if (!agent || !task || task.agentId !== agentId || task.status !== "running") throw new Error("The agent does not own an active running task.");
+    const mission = missions.find((item) => item.missionId === task.missionId);
+    if (!mission || mission.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("The task mission is not finance-only.");
+    const workspace = workspaces.find((item) => item.agentId === agentId) ?? null;
+    const missionEvidence = evidence.filter((item) => item.missionId === task.missionId);
+    const missionCalculations = calculations.filter((item) => item.missionId === task.missionId);
+    const missionArtifacts = artifacts.filter((item) => item.missionId === task.missionId);
+    const visibleTools = tools.filter((tool) => tool.executable === true && tool.status === "enabled");
+    if (!assignment?.modelName) throw new Error("Assign the shared browser model to this agent before running tasks.");
+    return {
+      agent: { ...agent, status: agent.status ?? "registered" },
+      workspace,
+      mission: {
+        missionId: mission.missionId, objective: mission.objective, status: mission.status,
+        scope: mission.scope, priority: mission.priority,
+      },
+      task,
+      privateMemories: memories.map((item) => ({
+        memoryId: item.memoryId, memoryType: item.memoryType, title: item.title,
+        content: String(item.content).slice(0, 1400), evidenceIds: item.evidenceIds ?? [],
+        confidence: item.confidence ?? 0.5, importance: item.importance ?? 0.5,
+      })),
+      evidence: missionEvidence.slice(-20),
+      calculations: missionCalculations.slice(-20),
+      priorArtifacts: missionArtifacts.slice(-10).map((item) => ({
+        artifactId: item.artifactId, taskId: item.taskId, artifactType: item.artifactType,
+        contentHash: item.contentHash, content: item.content,
+      })),
+      skills: skills.filter((skill) => skill.status === "registered").map((skill) => ({
+        skillId: skill.skillId, name: skill.name, description: skill.description,
+        instructions: skill.instructions, permittedToolIds: skill.permittedToolIds,
+      })),
+      allowedTools: visibleTools,
+      modelAssignment: assignment,
+    };
+  }
+
+  async saveCheckpoint(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    const checkpointName = cleanText(input.checkpointName, "checkpointName", 120);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+    const run = await this.getOne<Record<string, unknown>>("runs", runId);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can checkpoint its running task.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Checkpoint must refer to this agent's active run.");
+    const state = jsonObject(input.state ?? {}, "checkpoint state", 48_000);
+    const stateHash = await sha256Json(state);
+    const timestamp = nowIso();
+    const checkpoint = { checkpointId: makeId("ckpt"), taskId, runId, agentId, checkpointName, state, stateHash, createdAt: timestamp };
+    const updatedTask = { ...task, leaseUntil: new Date(Date.now() + 10 * 60_000).toISOString(), updatedAt: timestamp };
+    const updatedRun = { ...run, leaseUntil: updatedTask.leaseUntil };
+    const trace = makeTrace("task_checkpoint_saved", "Saved a bounded task checkpoint after a completed tool step.", agentId, String(task.missionId), { checkpointId: checkpoint.checkpointId, runId, taskId, checkpointName, stateHash });
+    await this.write(["tasks", "runs", "checkpoints", "trace"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("runs").put(updatedRun);
+      tx.objectStore("checkpoints").add(checkpoint);
+      tx.objectStore("trace").add(trace);
+    });
+    return checkpoint;
+  }
+
+  async recordToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    const toolId = cleanText(input.toolId, "toolId", 80);
+    const status = input.status;
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    if (status !== "succeeded" && status !== "failed") throw new Error("Tool invocation status must be succeeded or failed.");
+    const tool = BROWSER_AGENT_TOOL_REGISTRY.find((item) => item.toolId === toolId && item.agentIds.includes(agentId));
+    if (!tool || tool.executable !== true || tool.status !== "enabled") throw new Error("Tool is not enabled for this agent.");
+    const [task, run, agent] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getOne<Record<string, unknown>>("runs", runId),
+      this.getOne<Record<string, unknown>>("agents", agentId),
+    ]);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Tool call must belong to the selected agent's running task.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Tool call must belong to an active run.");
+    if (!agent || !(agent.permissions as string[]).includes(tool.permission)) throw new Error("Agent permission does not authorize this tool.");
+    const args = jsonObject(input.arguments ?? {}, "tool arguments", 12_000);
+    const output = jsonObject(input.output ?? {}, "tool output", 24_000);
+    const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
+    if (idempotencyKey) {
+      const existing = (await this.getAll<Record<string, unknown>>("toolInvocations")).find((item) =>
+        item.runId === runId && item.agentId === agentId && item.idempotencyKey === idempotencyKey && item.status === "succeeded"
+      );
+      if (existing) return existing;
+    }
+    const invocation = {
+      invocationId: makeId("inv"), runId, taskId, missionId: task.missionId, agentId, toolId,
+      status, inputHash: await sha256Json(args), outputHash: await sha256Json(output),
+      summary: cleanText(input.summary ?? (status === "succeeded" ? "Tool completed." : "Tool failed."), "tool summary", 500),
+      idempotencyKey,
+      durationMs: Number.isFinite(Number(input.durationMs)) ? Math.max(0, Math.min(120_000, Number(input.durationMs))) : null,
+      createdAt: nowIso(),
+    };
+    const trace = makeTrace("tool_invocation_" + status, invocation.summary, agentId, String(task.missionId), { invocationId: invocation.invocationId, taskId, runId, toolId, inputHash: invocation.inputHash, outputHash: invocation.outputHash });
+    await this.write(["toolInvocations", "trace"], (tx) => {
+      tx.objectStore("toolInvocations").add(invocation);
+      tx.objectStore("trace").add(trace);
+    });
+    return invocation;
+  }
+
+  async recordEvidence(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (agentId !== "data-scout") throw new Error("Only Data Scout may record public research leads.");
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under Data Scout's active task.");
+    const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
+    if (idempotencyKey) {
+      const existing = (await this.getAll<Record<string, unknown>>("evidence")).find((item) =>
+        item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
+      );
+      if (existing) return existing;
+    }
+    const url = safeOfficialFinanceUrl(input.sourceLocation);
+    const claim = cleanText(input.claim, "claim", 500);
+    const content = cleanText(input.content, "content", 8000);
+    const sourceName = typeof input.sourceName === "string" ? input.sourceName.trim().slice(0, 160) : null;
+    const publicationDate = typeof input.publicationDate === "string" ? input.publicationDate.trim().slice(0, 80) : null;
+    const eventDate = typeof input.eventDate === "string" ? input.eventDate.trim().slice(0, 80) : null;
+    const retrievedAtUtc = typeof input.retrievedAtUtc === "string" && Number.isFinite(Date.parse(input.retrievedAtUtc))
+      ? new Date(input.retrievedAtUtc).toISOString() : nowIso();
+    const ttlSeconds = Math.max(60, Math.min(7 * 86400, Number(input.ttlSeconds ?? 3600) || 3600));
+    const timestamp = nowIso();
+    const expiresAt = new Date(Date.parse(retrievedAtUtc) + ttlSeconds * 1000).toISOString();
+    const fact = {
+      factId: makeId("fact"), missionId: task.missionId, taskId, agentId,
+      domain: url.hostname, sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc,
+      freshness: { status: Date.now() <= Date.parse(expiresAt) ? "fresh" : "stale", expiresAt, ageSeconds: Math.max(0, Math.round((Date.now() - Date.parse(retrievedAtUtc)) / 1000)) },
+      content, contentSha256: await sha256Json({ sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc, content }),
+      verificationStatus: "unverified_search_lead", idempotencyKey, createdAt: timestamp,
+    };
+    const trace = makeTrace("finance_research_lead_recorded", "Stored an unverified public finance search lead with provenance.", agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname });
+    await this.write(["evidence", "trace"], (tx) => {
+      tx.objectStore("evidence").add(fact);
+      tx.objectStore("trace").add(trace);
+    });
+    return fact;
+  }
+
+  async recordCalculation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (agentId !== "quant-strategist") throw new Error("Only Quant Strategist may create deterministic calculations.");
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Calculation must belong to Quant Strategist's active task.");
+    const operation = cleanText(input.operation, "operation", 50);
+    const inputs = jsonObject(input.inputs, "calculation inputs", 12_000);
+    const result = jsonObject(input.result, "calculation result", 12_000);
+    const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
+    const inputHash = await sha256Json(inputs);
+    if (idempotencyKey) {
+      const existing = (await this.getAll<Record<string, unknown>>("calculations")).find((item) =>
+        item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
+      );
+      if (existing) return existing;
+    }
+    const expected = recalculateStoredCalculation(operation, inputs);
+    if (!expected) throw new Error("Calculation operation or inputs are not in the deterministic allowlist.");
+    const keys = Object.keys(expected);
+    if (keys.some((key) => {
+      const expectedValue = expected[key];
+      const actualValue = result[key];
+      if (typeof expectedValue === "number") return !nearNumber(actualValue, expectedValue);
+      if (Array.isArray(expectedValue)) return JSON.stringify(actualValue) !== JSON.stringify(expectedValue);
+      return JSON.stringify(actualValue) !== JSON.stringify(expectedValue);
+    })) throw new Error("Calculation output did not match independent deterministic recomputation.");
+    const formula = cleanText(input.formula, "formula", 500);
+    const calc = {
+      calcId: makeId("calc"), missionId: task.missionId, taskId, agentId,
+      operation, formula, inputs, result,
+      inputHash, resultHash: await sha256Json(result), idempotencyKey, createdAt: nowIso(),
+    };
+    const trace = makeTrace("finance_calculation_recorded", "Stored a deterministic finance calculation with reproducible hashes.", agentId, String(task.missionId), { calcId: calc.calcId, operation, inputHash: calc.inputHash, resultHash: calc.resultHash });
+    await this.write(["calculations", "trace"], (tx) => {
+      tx.objectStore("calculations").add(calc);
+      tx.objectStore("trace").add(trace);
+    });
+    return calc;
+  }
+
+  async completeTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
+    const run = await this.getOne<Record<string, unknown>>("runs", runId);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can complete its running task.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Only the active agent run can complete a task.");
+    const output = jsonObject(input.output, "task output", 24_000);
+    const summary = cleanText(input.summary, "result summary", 900);
+    const evidenceFactIds = Array.isArray(output.evidenceFactIds) ? output.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
+    const calculationIds = Array.isArray(output.calculationIds) ? output.calculationIds.filter((value): value is string => typeof value === "string") : [];
+    const [allEvidence, allCalculations] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+    ]);
+    const evidenceMap = new Map(allEvidence.filter((item) => item.missionId === task.missionId).map((item) => [String(item.factId), item]));
+    const calculationMap = new Map(allCalculations.filter((item) => item.missionId === task.missionId).map((item) => [String(item.calcId), item]));
+    if (evidenceFactIds.some((id) => !evidenceMap.has(id))) throw new Error("Task output contains evidence IDs that are not in this mission.");
+    if (calculationIds.some((id) => !calculationMap.has(id))) throw new Error("Task output contains calculation IDs that are not in this mission.");
+    const outputHash = await sha256Json(output);
+    const timestamp = nowIso();
+    const artifact = {
+      artifactId: makeId("art"), missionId: task.missionId, taskId, artifactType: "agent_runtime_result",
+      content: output,
+      contentHash: outputHash, outputHash, summary,
+      agentId, agentName: BROWSER_AGENT_PROFILES.find((item) => item.agentId === agentId)?.displayName ?? agentId,
+      createdAt: timestamp,
+    };
+    const updatedTask = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
+    const updatedRun = { ...run, status: "completed", finishedAt: timestamp, summary };
+    const trace = makeTrace("task_completed", summary, agentId, String(task.missionId), { taskId, runId, outputHash, artifactId: artifact.artifactId });
+    await this.write(["tasks", "runs", "artifacts", "trace"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("runs").put(updatedRun);
+      tx.objectStore("artifacts").add(artifact);
+      tx.objectStore("trace").add(trace);
+    });
+    return { status: "completed", task: updatedTask, run: updatedRun, artifact };
+  }
+
+  async blockTaskForReview(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    const reason = cleanText(input.reason, "review reason", 700);
+    if (!SAFE_AGENT_IDS.has(agentId) || agentId === "commander") throw new Error("Only a specialist agent may request Commander review.");
+    const [task, run] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getOne<Record<string, unknown>>("runs", runId),
+    ]);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned specialist can block its active task for review.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("The active run was not found.");
+    const timestamp = nowIso();
+    const message = {
+      messageId: makeId("msg"), missionId: task.missionId, senderAgentId: agentId, recipientAgentId: "commander",
+      messageType: "review_request", payload: { taskId, runId, reason }, status: "pending", createdAt: timestamp, updatedAt: timestamp,
+    };
+    const updatedTask = { ...task, status: "blocked", leaseUntil: null, updatedAt: timestamp };
+    const updatedRun = { ...run, status: "needs_review", finishedAt: timestamp, summary: reason };
+    const trace = makeTrace("task_review_requested", reason, agentId, String(task.missionId), { taskId, runId, messageId: message.messageId, handoff: "commander_review" });
+    await this.write(["tasks", "runs", "messages", "trace", "missions"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("runs").put(updatedRun);
+      tx.objectStore("messages").add(message);
+      tx.objectStore("trace").add(trace);
+    });
+    return { status: "needs_review", task: updatedTask, run: updatedRun, message };
+  }
+
+  async failTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
+    const reason = cleanText(input.reason, "failure reason", 700);
+    const [task, run] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getOne<Record<string, unknown>>("runs", runId),
+    ]);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can fail its running task.");
+    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("The active run was not found.");
+    const timestamp = nowIso();
+    const updatedTask = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
+    const updatedRun = { ...run, status: "failed", finishedAt: timestamp, summary: reason };
+    const trace = makeTrace("task_failed", reason, agentId, String(task.missionId), { taskId, runId });
+    await this.write(["tasks", "runs", "trace"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("runs").put(updatedRun);
+      tx.objectStore("trace").add(trace);
+    });
+    return { status: "failed", task: updatedTask, run: updatedRun };
+  }
+
+  async verifyTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const reviewerAgentId = cleanText(input.reviewerAgentId ?? "risk-auditor", "reviewerAgentId", 40);
+    if (reviewerAgentId !== "risk-auditor") throw new Error("Only Risk Auditor may verify another agent's completed artifact.");
+    const targetTaskId = cleanText(input.targetTaskId, "targetTaskId", 120);
+    const reviewerTaskId = cleanText(input.reviewerTaskId, "reviewerTaskId", 120);
+    const reviewerRunId = cleanText(input.reviewerRunId, "reviewerRunId", 120);
+    const [targetTask, reviewerTask, reviewerRun] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", targetTaskId),
+      this.getOne<Record<string, unknown>>("tasks", reviewerTaskId),
+      this.getOne<Record<string, unknown>>("runs", reviewerRunId),
+    ]);
+    if (!targetTask || targetTask.status !== "completed" || targetTask.agentId === "risk-auditor") throw new Error("Risk Auditor can verify only another agent's completed task.");
+    if (!reviewerTask || reviewerTask.agentId !== "risk-auditor" || reviewerTask.status !== "running" ||
+        reviewerTask.missionId !== targetTask.missionId) throw new Error("Risk Auditor must use its own active review task in the same mission.");
+    if (!reviewerRun || reviewerRun.taskId !== reviewerTaskId || reviewerRun.agentId !== "risk-auditor" ||
+        reviewerRun.status !== "running" || reviewerRun.missionId !== targetTask.missionId) {
+      throw new Error("Risk Auditor verification requires its own active run in the target mission.");
+    }
+    const allArtifacts = await this.getAll<Record<string, unknown>>("artifacts");
+    const artifact = allArtifacts.find((item) => item.taskId === targetTaskId && item.missionId === targetTask.missionId);
+    const output = artifact && artifact.content && typeof artifact.content === "object" ? artifact.content as Record<string, unknown> : {};
+    const evidenceIds = Array.isArray(output.evidenceFactIds) ? output.evidenceFactIds.filter((value): value is string => typeof value === "string") : [];
+    const calculationIds = Array.isArray(output.calculationIds) ? output.calculationIds.filter((value): value is string => typeof value === "string") : [];
+    const [evidence, calculations] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+    ]);
+    const missionEvidence = new Map(evidence.filter((item) => item.missionId === targetTask.missionId).map((item) => [String(item.factId), item]));
+    const missionCalculations = new Map(calculations.filter((item) => item.missionId === targetTask.missionId).map((item) => [String(item.calcId), item]));
+    const evidenceLinksExist = evidenceIds.every((id) => missionEvidence.has(id));
+    const evidenceFresh = evidenceIds.every((id) => missionEvidence.get(id)?.freshness && (missionEvidence.get(id)?.freshness as Record<string, unknown>).status === "fresh");
+    const calculationLinksExist = calculationIds.every((id) => missionCalculations.has(id));
+    let calculationHashesMatch = calculationLinksExist;
+    let independentRecalculationsPass = calculationLinksExist;
+    const calcReviews: Array<Record<string, unknown>> = [];
+    for (const calcId of calculationIds) {
+      const item = missionCalculations.get(calcId);
+      if (!item) { calculationHashesMatch = false; independentRecalculationsPass = false; continue; }
+      const inputHash = await sha256Json(item.inputs);
+      const resultHash = await sha256Json(item.result);
+      const expected = recalculateStoredCalculation(String(item.operation), item.inputs as Record<string, unknown>);
+      const hashMatches = inputHash === item.inputHash && resultHash === item.resultHash;
+      const formulaMatches = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) =>
+        typeof value === "number" ? nearNumber((item.result as Record<string, unknown>)?.[key], value) :
+          JSON.stringify((item.result as Record<string, unknown>)?.[key]) === JSON.stringify(value)
+      );
+      calculationHashesMatch = calculationHashesMatch && hashMatches;
+      independentRecalculationsPass = independentRecalculationsPass && formulaMatches;
+      calcReviews.push({ calcId, hashMatches, formulaMatches });
+    }
+    const artifactHashMatchesTask = Boolean(
+      artifact &&
+      artifact.contentHash === targetTask.outputHash &&
+      artifact.contentHash === await sha256Json(artifact.content) &&
+      await sha256Json(targetTask.output) === targetTask.outputHash
+    );
+    const outputRequirementsPass =
+      (targetTask.taskType !== "finance_research" || evidenceIds.length > 0) &&
+      (targetTask.taskType !== "finance_calculation" || calculationIds.length > 0);
+    const checks = {
+      taskCompleted: targetTask.status === "completed",
+      artifactExists: Boolean(artifact),
+      artifactHashMatchesTask,
+      evidenceLinksExist,
+      evidenceFresh,
+      calculationLinksExist,
+      calculationHashesMatch,
+      independentRecalculationsPass,
+      outputRequirementsPass,
+    };
+    const passed = Object.values(checks).every(Boolean);
+    const critical = !artifactHashMatchesTask || !evidenceLinksExist || !calculationLinksExist || !calculationHashesMatch || !independentRecalculationsPass;
+    const timestamp = nowIso();
+    const verification = {
+      verificationId: makeId("ver"), missionId: targetTask.missionId, taskId: targetTaskId,
+      reviewerAgentId, passed, critical, checks, calculationReviews: calcReviews,
+      reason: cleanText(input.reason ?? (passed ? "Integrity checks passed. Factual truth and forecast quality remain separate review questions." : "One or more independent integrity checks failed."), "verification reason", 700),
+      createdAt: timestamp,
+    };
+    const updatedTask = { ...targetTask, verificationStatus: passed ? "passed" : "failed", updatedAt: timestamp };
+    const veto = !passed && critical ? {
+      vetoId: makeId("veto"), missionId: targetTask.missionId, taskId: targetTaskId,
+      issuedByAgentId: reviewerAgentId, reason: verification.reason, critical: true, status: "open", createdAt: timestamp,
+    } : null;
+    const reviewerUpdatedTask: Record<string, unknown> = { ...reviewerTask, status: "completed", leaseUntil: null, completedAt: timestamp, updatedAt: timestamp };
+    const reviewerUpdatedRun = { ...reviewerRun, status: "completed", finishedAt: timestamp, summary: "Risk Auditor completed independent verification of task " + targetTaskId + "." };
+    const reviewerOutput = {
+      summary: verification.reason, targetTaskId, passed, critical, checks,
+      verificationId: verification.verificationId, vetoId: veto?.vetoId ?? null,
+      evidenceFactIds: evidenceIds, calculationIds,
+    };
+    const reviewerOutputHash = await sha256Json(reviewerOutput);
+    const reviewerArtifact = {
+      artifactId: makeId("art"), missionId: targetTask.missionId, taskId: reviewerTaskId,
+      artifactType: "risk_verification_result", content: reviewerOutput,
+      contentHash: reviewerOutputHash, outputHash: reviewerOutputHash,
+      summary: reviewerUpdatedRun.summary, agentId: "risk-auditor", agentName: "Risk Auditor", createdAt: timestamp,
+    };
+    reviewerUpdatedTask.output = reviewerOutput;
+    reviewerUpdatedTask.outputHash = reviewerOutputHash;
+    const verifyTrace = makeTrace(passed ? "risk_verification_passed" : "risk_verification_failed", verification.reason, reviewerAgentId, String(targetTask.missionId), { verificationId: verification.verificationId, targetTaskId, reviewerTaskId, reviewerRunId, critical, checks });
+    const invocationArgs = { targetTaskId };
+    const invocationOutput = { verificationId: verification.verificationId, passed, critical, checks, vetoId: veto?.vetoId ?? null };
+    const invocation = {
+      invocationId: makeId("inv"), runId: reviewerRunId, taskId: reviewerTaskId,
+      missionId: targetTask.missionId, agentId: reviewerAgentId, toolId: "evidence-validator", status: "succeeded",
+      inputHash: await sha256Json(invocationArgs), outputHash: await sha256Json(invocationOutput),
+      summary: "Risk Auditor independently verified task " + targetTaskId + (passed ? ": passed." : ": failed integrity review."),
+      durationMs: null, createdAt: timestamp,
+    };
+    await this.write(["tasks", "runs", "artifacts", "verifications", "riskVetoes", "toolInvocations", "trace"], (tx) => {
+      tx.objectStore("tasks").put(updatedTask);
+      tx.objectStore("tasks").put(reviewerUpdatedTask);
+      tx.objectStore("runs").put(reviewerUpdatedRun);
+      tx.objectStore("artifacts").add(reviewerArtifact);
+      tx.objectStore("verifications").add(verification);
+      if (veto) tx.objectStore("riskVetoes").add(veto);
+      tx.objectStore("toolInvocations").add(invocation);
+      tx.objectStore("trace").add(verifyTrace);
+    });
+    return { ...verification, veto };
+  }
+
+  async listModels(): Promise<Array<Record<string, unknown>>> {
+    return sortedNewest(await this.getAll<Record<string, unknown>>("models"), 100);
+  }
+
+  async registerModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const modelName = cleanText(input.modelName, "modelName", 160);
+    const modelVariants: Record<string, { quantizationLevel: string; estimatedVramMb: number }> = {
+      "SmolLM2-360M-Instruct-q4f16_1-MLC": { quantizationLevel: "q4f16_1", estimatedVramMb: 376 },
+      "SmolLM2-360M-Instruct-q4f32_1-MLC": { quantizationLevel: "q4f32_1", estimatedVramMb: 580 },
+    };
+    const variant = modelVariants[modelName];
+    if (!variant) throw new Error("Only the two approved 360M SmolLM2 WebLLM variants can be registered in this phase.");
+    const existing = await this.getOne<Record<string, unknown>>("models", modelName);
+    const timestamp = nowIso();
+    const model = {
+      modelName,
+      sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
+      estimatedVramMb: variant.estimatedVramMb,
+      digest: typeof input.digest === "string" ? input.digest.slice(0, 160) : null,
+      family: "SmolLM2",
+      parameterSize: "360M",
+      quantizationLevel: variant.quantizationLevel,
+      requiredFeatures: variant.quantizationLevel === "q4f16_1" ? ["shader-f16"] : [],
+      provider: "webllm-browser",
+      installed: true,
+      availabilityLabel: "registered after successful local model load",
+      lastVerifiedAt: timestamp,
+      firstSeenAt: existing?.firstSeenAt ?? timestamp,
+      lastSeenAt: timestamp,
+      updatedAt: timestamp,
+    };
+    const trace = makeTrace("browser_model_registered", "Shared browser model registered in the Agent OS Model Centre.", "commander", null, { modelName });
+    await this.write(["models", "trace"], (tx) => {
+      tx.objectStore("models").put(model);
+      tx.objectStore("trace").add(trace);
+    });
+    return model;
+  }
+
+  async listAssignments(): Promise<Array<Record<string, unknown>>> {
+    const [agents, assignments, models] = await Promise.all([
+      this.listAgents(), this.getAll<Record<string, unknown>>("assignments"), this.getAll<Record<string, unknown>>("models"),
+    ]);
+    const modelMap = new Map(models.map((model) => [String(model.modelName), model]));
+    const assignmentMap = new Map(assignments.map((assignment) => [String(assignment.agentId), assignment]));
+    return agents.map((agent) => {
+      const assignment = assignmentMap.get(String(agent.agentId));
+      const model = assignment ? modelMap.get(String(assignment.modelName)) : null;
+      return {
+        agentId: agent.agentId,
+        modelName: assignment?.modelName ?? null,
+        assignmentRole: assignment?.assignmentRole ?? "shared-browser-local",
+        modelAvailable: Boolean(model?.installed),
+        updatedAt: assignment?.updatedAt ?? null,
+      };
+    });
+  }
+
+  async assignModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const agentId = cleanText(input.agentId, "agentId", 40);
+    if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    const modelName = cleanText(input.modelName, "modelName", 160);
+    const model = await this.getOne<Record<string, unknown>>("models", modelName);
+    if (!model?.installed) throw new Error("Register and load the shared browser model before assigning it to an agent.");
+    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
+    if (!agent || agent.status === "paused") throw new Error("The selected agent is not available for model assignment.");
+    const assignment = {
+      agentId, modelName, assignmentRole: "shared-browser-local",
+      assignedByAgentId: "commander", updatedAt: nowIso(), modelAvailable: true,
+    };
+    const trace = makeTrace("agent_model_assigned", "Commander assigned the shared browser model to " + agent.displayName + ".", "commander", null, { modelName });
+    await this.write(["assignments", "trace"], (tx) => {
+      tx.objectStore("assignments").put(assignment);
+      tx.objectStore("trace").add(trace);
+    });
+    return assignment;
+  }
+
+  async snapshot(): Promise<Record<string, unknown>> {
+    const [agents, missions, tasks, runs, messages, traces, evidence, doctrines, riskVetoes, invocations] = await Promise.all([
+      this.getAll<Record<string, unknown>>("agents"), this.getAll<Record<string, unknown>>("missions"),
+      this.getAll<Record<string, unknown>>("tasks"), this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("messages"), this.getAll<Record<string, unknown>>("trace"),
+      this.getAll<Record<string, unknown>>("evidence"), this.getAll<Record<string, unknown>>("doctrine"),
+      this.getAll<Record<string, unknown>>("riskVetoes"), this.getAll<Record<string, unknown>>("toolInvocations"),
+    ]);
+    return {
+      agents: agents.sort((a, b) => String(a.agentId).localeCompare(String(b.agentId))),
+      metrics: {
+        missions: missions.length, tasks: tasks.length,
+        queuedTasks: tasks.filter((task) => task.status === "queued").length,
+        completedTasks: tasks.filter((task) => task.status === "completed").length,
+        blockedTasks: tasks.filter((task) => task.status === "blocked").length,
+        agentRuns: runs.length, messages: messages.length, traceEvents: traces.length, evidenceFacts: evidence.length,
+        openCriticalVetoes: riskVetoes.filter((veto) => veto.critical === true && veto.status === "open").length,
+        pendingDoctrineRules: doctrines.filter((rule) => rule.status === "candidate").length,
+        toolInvocations: invocations.length,
+      },
+      storage: { backend: "indexeddb", journalMode: "transactional", databasePath: "IndexedDB · this browser profile" },
+      modelCentre: { connected: false, origin: "browser-local", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Shared model status is managed by the browser page kernel; this IndexedDB snapshot contains no live GPU state." },
+    };
+  }
+
+  async recordRoundTableDebate(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const missionId = cleanText(input.missionId, "missionId", 100);
+    const title = cleanText(input.proposalTitle, "proposal title", 180);
+    const originalContent = cleanText(input.proposalContent, "proposal content", 7000);
+    const revisedContent = cleanText(input.revisedContent, "revised proposal content", 7000);
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Round Table requires an existing finance mission.");
+    const proposalEvidenceIds = Array.isArray(input.evidenceFactIds)
+      ? [...new Set(input.evidenceFactIds.filter((item): item is string => typeof item === "string"))].slice(0, 20)
+      : [];
+    const proposalCalculationIds = Array.isArray(input.calculationIds)
+      ? [...new Set(input.calculationIds.filter((item): item is string => typeof item === "string"))].slice(0, 20)
+      : [];
+    if (!proposalEvidenceIds.length && !proposalCalculationIds.length) {
+      throw new Error("Round Table requires at least one linked source fact or deterministic calculation.");
+    }
+    const [facts, calculations, priorVetoes] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    const missionFacts = new Map(facts.filter((item) => item.missionId === missionId).map((item) => [String(item.factId), item]));
+    const missionCalculations = new Map(calculations.filter((item) => item.missionId === missionId).map((item) => [String(item.calcId), item]));
+    const evidenceExists = proposalEvidenceIds.every((id) => missionFacts.has(id));
+    const evidenceFresh = proposalEvidenceIds.every((id) => {
+      const item = missionFacts.get(id);
+      const expiry = item?.freshness && typeof item.freshness === "object"
+        ? Date.parse(String((item.freshness as Record<string, unknown>).expiresAt ?? ""))
+        : NaN;
+      return Boolean(item && Number.isFinite(expiry) && expiry >= Date.now());
+    });
+    const calculationExists = proposalCalculationIds.every((id) => missionCalculations.has(id));
+    let calculationHashesMatch = calculationExists;
+    let independentCalculationsPass = calculationExists;
+    const calculationChecks: Array<Record<string, unknown>> = [];
+    for (const id of proposalCalculationIds) {
+      const calc = missionCalculations.get(id);
+      if (!calc) {
+        calculationHashesMatch = false;
+        independentCalculationsPass = false;
+        calculationChecks.push({ calcId: id, passed: false, reason: "missing" });
+        continue;
+      }
+      const inputHash = await sha256Json(calc.inputs);
+      const resultHash = await sha256Json(calc.result);
+      const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+      const hashes = inputHash === calc.inputHash && resultHash === calc.resultHash;
+      const recomputed = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) => {
+        const actual = (calc.result as Record<string, unknown>)?.[key];
+        return typeof value === "number" ? nearNumber(actual, value) : JSON.stringify(actual) === JSON.stringify(value);
+      });
+      calculationHashesMatch = calculationHashesMatch && hashes;
+      independentCalculationsPass = independentCalculationsPass && recomputed;
+      calculationChecks.push({ calcId: id, hashesMatch: hashes, independentlyRecomputed: recomputed });
+    }
+    const validateReviews = (value: unknown, round: number): Array<Record<string, unknown>> => {
+      if (!Array.isArray(value) || value.length !== 4) throw new Error("Round " + round + " must contain exactly four specialist reviews.");
+      const expectedAgents = ["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"];
+      const seen = new Set<string>();
+      return value.map((raw) => {
+        const review = jsonObject(raw, "Round " + round + " specialist review", 12_000);
+        const agentId = cleanText(review.agentId, "review agentId", 40);
+        if (!expectedAgents.includes(agentId) || seen.has(agentId)) throw new Error("Each Round Table specialist must review exactly once per round.");
+        seen.add(agentId);
+        const summary = cleanText(review.summary, "review summary", 900);
+        if (FORBIDDEN_TEXT.test(summary)) throw new Error("A Round Table review contains a prohibited action.");
+        const objectionsRaw = Array.isArray(review.objections) ? review.objections.slice(0, 8) : [];
+        const objections = objectionsRaw.map((item, objectionIndex) => {
+          const objection = jsonObject(item, "Round Table objection", 5_000);
+          const severity = String(objection.severity ?? "medium");
+          if (!["informational", "low", "medium", "high", "critical"].includes(severity)) throw new Error("Round Table objection severity is invalid.");
+          const statement = cleanText(objection.statement, "objection statement", 700);
+          if (FORBIDDEN_TEXT.test(statement)) throw new Error("An objection contains a prohibited action.");
+          const factIds = Array.isArray(objection.evidenceFactIds) ? [...new Set(objection.evidenceFactIds.filter((x): x is string => typeof x === "string"))].slice(0, 10) : [];
+          const calcIds = Array.isArray(objection.calculationIds) ? [...new Set(objection.calculationIds.filter((x): x is string => typeof x === "string"))].slice(0, 10) : [];
+          if (factIds.some((id) => !proposalEvidenceIds.includes(id)) || calcIds.some((id) => !proposalCalculationIds.includes(id))) {
+            throw new Error("A Round Table objection references an unselected or unknown record.");
+          }
+          const proposalQuote = typeof objection.proposalQuote === "string" ? objection.proposalQuote.slice(0, 500) : "";
+          if (agentId === "ux-intelligence") {
+            if (!proposalQuote || !originalContent.includes(proposalQuote) && !revisedContent.includes(proposalQuote)) {
+              throw new Error("UX objections must quote an exact excerpt from the proposal.");
+            }
+          } else if (!factIds.length && !calcIds.length) {
+            // Unsupported factual objections remain visible in the transcript but cannot block staging.
+          }
+          return {
+            objectionId: "r" + round + "-" + agentId + "-" + (objectionIndex + 1),
+            severity, statement, evidenceFactIds: factIds, calculationIds: calcIds,
+            proposalQuote, evidenceSupported: factIds.length > 0 || calcIds.length > 0 || agentId === "ux-intelligence",
+          };
+        });
+        const vetoRaw = Array.isArray(review.vetoFlags) ? review.vetoFlags.slice(0, 4) : [];
+        if (agentId !== "risk-auditor" && vetoRaw.length) {
+          throw new Error("Only Risk Auditor may create Round Table veto flags.");
+        }
+        const vetoFlags = vetoRaw.map((item) => {
+          const flag = jsonObject(item, "Risk Auditor veto flag", 3_000);
+          const severity = String(flag.severity ?? "");
+          if (severity !== "high" && severity !== "critical") throw new Error("Risk veto severity must be high or critical.");
+          const reason = cleanText(flag.reason, "Risk veto reason", 700);
+          if (FORBIDDEN_TEXT.test(reason)) throw new Error("A Risk Auditor veto contains a prohibited action.");
+          const factIds = Array.isArray(flag.evidenceFactIds) ? [...new Set(flag.evidenceFactIds.filter((x): x is string => typeof x === "string"))].slice(0, 10) : [];
+          const calcIds = Array.isArray(flag.calculationIds) ? [...new Set(flag.calculationIds.filter((x): x is string => typeof x === "string"))].slice(0, 10) : [];
+          const supported = factIds.some((id) => proposalEvidenceIds.includes(id)) || calcIds.some((id) => proposalCalculationIds.includes(id));
+          if (!supported) throw new Error("A Risk Auditor veto must cite a selected source fact or deterministic calculation.");
+          if (factIds.some((id) => !proposalEvidenceIds.includes(id)) || calcIds.some((id) => !proposalCalculationIds.includes(id))) {
+            throw new Error("A Risk Auditor veto references an unselected or unknown record.");
+          }
+          return { severity, reason, evidenceFactIds: factIds, calculationIds: calcIds, evidenceSupported: true };
+        });
+        return { agentId, summary, objections, vetoFlags };
+      });
+    };
+    const round1 = validateReviews(input.round1, 1);
+    const round2 = validateReviews(input.round2, 2);
+    const quantRevision = jsonObject(input.quantRevision, "Quant Strategist revision", 8_000);
+    const addressed = Array.isArray(quantRevision.addressedObjectionIds)
+      ? [...new Set(quantRevision.addressedObjectionIds.filter((x): x is string => typeof x === "string"))].slice(0, 40)
+      : [];
+    const unresolved = Array.isArray(quantRevision.unresolvedObjectionIds)
+      ? [...new Set(quantRevision.unresolvedObjectionIds.filter((x): x is string => typeof x === "string"))].slice(0, 40)
+      : [];
+    const r1Ids = round1.flatMap((item) => item.objections as Array<Record<string, unknown>>).map((item) => String(item.objectionId));
+    if (addressed.some((id) => !r1Ids.includes(id)) || unresolved.some((id) => !r1Ids.includes(id))) {
+      throw new Error("Quant revision references an objection outside Round 1.");
+    }
+    const highRound1 = round1.flatMap((item) => item.objections as Array<Record<string, unknown>>)
+      .filter((item) => (item.severity === "high" || item.severity === "critical") && item.evidenceSupported === true);
+    const highRound1Resolved = highRound1.every((item) => addressed.includes(String(item.objectionId)) && !unresolved.includes(String(item.objectionId)));
+    const round2High = round2.flatMap((item) => item.objections as Array<Record<string, unknown>>)
+      .some((item) => (item.severity === "high" || item.severity === "critical") && item.evidenceSupported === true);
+    const riskFlags = [...round1, ...round2].flatMap((item) => item.vetoFlags as Array<Record<string, unknown>>);
+    const existingCriticalVeto = priorVetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open");
+    const decision = jsonObject(input.decision, "Commander decision", 5_000);
+    const decisionStatus = String(decision.status ?? "");
+    if (!["approved_for_staging", "rejected", "needs_human_review"].includes(decisionStatus)) {
+      throw new Error("Commander decision must be approved_for_staging, rejected or needs_human_review.");
+    }
+    const justification = cleanText(decision.justification, "Commander justification", 900);
+    const referenced = Array.isArray(decision.referencedObjectionIds) ? decision.referencedObjectionIds.filter((x): x is string => typeof x === "string") : [];
+    const allIds = [...r1Ids, ...round2.flatMap((item) => item.objections as Array<Record<string, unknown>>).map((item) => String(item.objectionId))];
+    if (referenced.some((id) => !allIds.includes(id))) throw new Error("Commander referenced an objection not present in the transcript.");
+    const checks = {
+      evidenceExists,
+      evidenceFresh,
+      calculationExists,
+      calculationHashesMatch,
+      independentCalculationsPass,
+      quantAddressesMaterialRound1Objections: highRound1Resolved,
+      round2HasNoUnresolvedHighSeverityObjections: !round2High,
+      noHighOrCriticalRiskAuditorVeto: !riskFlags.some((item) => item.severity === "high" || item.severity === "critical"),
+      noExistingCriticalMissionVeto: !existingCriticalVeto,
+      twoRoundsComplete: round1.length === 4 && round2.length === 4,
+      sourceOrCalculationLinked: proposalEvidenceIds.length > 0 || proposalCalculationIds.length > 0,
+    };
+    const gatesPass = Object.values(checks).every(Boolean);
+    const finalStatus = decisionStatus === "rejected"
+      ? "rejected"
+      : decisionStatus === "approved_for_staging" && gatesPass
+        ? "approved_for_staging"
+        : "needs_human_review";
+    const createdAt = nowIso();
+    const debate = {
+      debateId: makeId("debate"), missionId, proposalTitle: title,
+      originalProposalContent: originalContent, revisedProposalContent: revisedContent,
+      evidenceFactIds: proposalEvidenceIds, calculationIds: proposalCalculationIds,
+      roundsUsed: 2, round1, quantRevision: {
+        summary: cleanText(quantRevision.summary, "Quant revision summary", 700),
+        addressedObjectionIds: addressed, unresolvedObjectionIds: unresolved,
+      }, round2,
+      decision: { status: finalStatus, requestedStatus: decisionStatus, justification, referencedObjectionIds: referenced, approvalScope: finalStatus === "approved_for_staging" ? "staging_only" : null },
+      checks, calculationChecks, status: finalStatus, createdAt,
+    };
+    const vetoes = riskFlags.filter((item) => item.severity === "critical").map((item) => ({
+      vetoId: makeId("veto"), missionId, taskId: null, issuedByAgentId: "risk-auditor",
+      reason: String(item.reason), critical: true, status: "open",
+      evidenceFactIds: item.evidenceFactIds, calculationIds: item.calculationIds,
+      debateId: debate.debateId, createdAt,
+    }));
+    const trace = makeTrace("round_table_completed", "Round Table completed two adversarial review rounds and a Commander staging decision: " + finalStatus, "commander", missionId, {
+      debateId: debate.debateId, roundsUsed: 2, finalStatus, checks,
+    });
+    await this.write(["debates", "riskVetoes", "trace"], (tx) => {
+      tx.objectStore("debates").add(debate);
+      for (const veto of vetoes) tx.objectStore("riskVetoes").add(veto);
+      tx.objectStore("trace").add(trace);
+    });
+    return debate;
+  }
+
+  async recordManualCycle(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const missionId = cleanText(input.missionId, "missionId", 100);
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Manual dispatch requires an existing finance mission.");
+    const requested = Number(input.maxTasksPerCycle ?? 1);
+    if (!Number.isInteger(requested) || requested < 1 || requested > 4) throw new Error("A manual cycle is limited to one through four specialist tasks.");
+    if (!Array.isArray(input.results) || input.results.length < 1 || input.results.length > requested) {
+      throw new Error("Manual cycle results must contain between one and the requested task budget.");
+    }
+    const seen = new Set<string>();
+    const results = input.results.map((raw) => {
+      const item = jsonObject(raw, "Manual dispatch result", 2_000);
+      const agentId = cleanText(item.agentId, "agentId", 40);
+      if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId) || seen.has(agentId)) {
+        throw new Error("A foreground cycle may attempt each specialist at most once.");
+      }
+      seen.add(agentId);
+      const status = String(item.status ?? "");
+      if (!["completed", "needs_review", "blocked", "idle", "busy", "failed"].includes(status)) throw new Error("Manual cycle result status is invalid.");
+      return {
+        agentId, status,
+        taskId: typeof item.taskId === "string" ? item.taskId.slice(0, 120) : null,
+        runId: typeof item.runId === "string" ? item.runId.slice(0, 120) : null,
+        summary: typeof item.summary === "string" ? item.summary.slice(0, 300) : null,
+        error: typeof item.error === "string" ? item.error.slice(0, 300) : null,
+      };
+    });
+    const tickId = makeId("tick");
+    const createdAt = nowIso();
+    const nextAgentIndex = Number.isInteger(Number(input.nextAgentIndex)) ? Math.max(0, Math.min(3, Number(input.nextAgentIndex))) : 0;
+    const completed = results.filter((item) => item.status === "completed").length;
+    const failed = results.filter((item) => item.status === "failed").length;
+    const record = {
+      tickId, missionId, executionMode: "browser-foreground-manual", automaticExecution: false,
+      maxTasksPerCycle: requested, nextAgentIndex, results,
+      completed, failed, attempts: results.length,
+      status: failed > 0 ? "completed_with_failures" : "completed",
+      summary: "Manual foreground cycle attempted " + results.length + " specialist(s); " + completed + " completed and " + failed + " failed.",
+      createdAt, completedAt: createdAt,
+    };
+    const trace = makeTrace("manual_dispatch_cycle_completed", record.summary, "commander", missionId, { tickId, attempts: results.length, completed, failed });
+    await this.write(["workerTicks", "trace"], (tx) => {
+      tx.objectStore("workerTicks").add(record);
+      tx.objectStore("trace").add(trace);
+    });
+    return record;
+  }
+
+  async recordModelBenchmark(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const modelName = cleanText(input.modelName, "modelName", 120);
+    const allowed = new Set(["SmolLM2-360M-Instruct-q4f16_1-MLC", "SmolLM2-360M-Instruct-q4f32_1-MLC"]);
+    if (!allowed.has(modelName)) throw new Error("Only the approved 360M browser model variants may be benchmarked.");
+    if (!Array.isArray(input.tests) || input.tests.length < 2 || input.tests.length > 8) throw new Error("A model commissioning benchmark must contain two through eight bounded checks.");
+    const tests = input.tests.map((raw) => {
+      const item = jsonObject(raw, "Model benchmark test", 2_000);
+      const testId = cleanText(item.testId, "testId", 80);
+      if (typeof item.passed !== "boolean") throw new Error("Benchmark pass state must be boolean.");
+      const outputHash = typeof item.outputHash === "string" && /^[a-f0-9]{64}$/i.test(item.outputHash) ? item.outputHash : null;
+      if (!outputHash) throw new Error("Each benchmark result must include a SHA-256 output hash.");
+      return { testId, passed: item.passed, outputHash, durationMs: Number.isFinite(Number(item.durationMs)) ? Math.max(0, Math.min(120_000, Number(item.durationMs))) : null };
+    });
+    if (new Set(tests.map((item) => item.testId)).size !== tests.length) throw new Error("Model benchmark test IDs must be unique.");
+    const passed = tests.filter((item) => item.passed).length;
+    const benchmark = {
+      benchmarkId: makeId("benchmark"), modelName, status: passed === tests.length ? "passed" : "needs_review",
+      tests, passed, failed: tests.length - passed, total: tests.length,
+      medianDurationMs: tests.map((item) => item.durationMs).filter((value): value is number => value !== null).sort((a, b) => a - b)[Math.floor(tests.length / 2)] ?? null,
+      claims: { localInferenceObserved: true, factualAccuracyProven: false, financialAccuracyProven: false, profitabilityProven: false },
+      createdAt: nowIso(),
+    };
+    await this.write(["benchmarks"], (tx) => tx.objectStore("benchmarks").add(benchmark));
+    return benchmark;
+  }
+
+  async recordCommissioningReport(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const report = jsonObject(input.report, "Commissioning report", 30_000);
+    const reportHash = await sha256Json(report);
+    if (typeof input.reportHash === "string" && input.reportHash !== reportHash) throw new Error("Commissioning report hash does not match its content.");
+    const status = String(input.status ?? "needs_review");
+    if (!["workflow_observed", "needs_setup", "needs_review", "blocked"].includes(status)) throw new Error("Commissioning report status is invalid.");
+    const saved = { reportId: makeId("commissioning"), status, reportHash, report, createdAt: nowIso() };
+    await this.write(["commissioningReports"], (tx) => tx.objectStore("commissioningReports").add(saved));
+    return saved;
+  }
+
+  async recordLearningReview(input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (input.createdByAgentId !== "commander") throw new Error("Only Commander may create a learning post-mortem.");
+    const missionId = cleanText(input.missionId, "missionId", 100);
+    const mission = await this.getOne<Record<string, unknown>>("missions", missionId);
+    if (!mission) throw new Error("Learning review requires an existing finance mission.");
+    const summary = cleanText(input.summary, "learning summary", 900);
+    if (!Array.isArray(input.candidates) || input.candidates.length > 3) throw new Error("A learning review may propose at most three doctrine candidates.");
+    const [facts, calculations, tasks, runs, traces] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("tasks"),
+      this.getAll<Record<string, unknown>>("runs"),
+      this.getAll<Record<string, unknown>>("trace"),
+    ]);
+    const reviewId = makeId("review");
+    const createdAt = nowIso();
+    const rules: Array<Record<string, unknown>> = [];
+    for (const raw of input.candidates) {
+      const candidate = jsonObject(raw, "Doctrine candidate", 8_000);
+      const title = cleanText(candidate.title, "Doctrine title", 160);
+      const ruleText = cleanText(candidate.ruleText, "Doctrine rule", 1_200);
+      if (FORBIDDEN_TEXT.test(title + "\n" + ruleText)) throw new Error("Doctrine text contains a prohibited action.");
+      const scope = String(candidate.scope ?? "");
+      if (scope !== "agent_private") throw new Error("Doctrine candidates must be scoped to one or more private agent memories.");
+      const agentIds = Array.isArray(candidate.agentIds) ? [...new Set(candidate.agentIds.filter((value): value is string => typeof value === "string"))] : [];
+      if (!agentIds.length || agentIds.length > 4 || agentIds.some((id) => !["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(id))) {
+        throw new Error("Doctrine must target one or more specialist agents, not Commander or a global scope.");
+      }
+      const sourceReferences = Array.isArray(candidate.sourceReferences) ? candidate.sourceReferences.slice(0, 8).map((value) => jsonObject(value, "Doctrine source reference", 300)) : [];
+      if (sourceReferences.length < 1 || sourceReferences.length > 8) throw new Error("Each doctrine candidate must reference one through eight existing records.");
+      const normalizedRefs: Array<{ type: string; id: string }> = [];
+      for (const ref of sourceReferences) {
+        const type = String(ref.type ?? "");
+        const id = cleanText(ref.id, "source reference ID", 160);
+        const exists = type === "evidence"
+          ? facts.some((item) => item.factId === id && item.missionId === missionId && item.freshness && (item.freshness as Record<string, unknown>).status === "fresh" && Date.parse(String((item.freshness as Record<string, unknown>).expiresAt ?? "")) >= Date.now())
+          : type === "calculation"
+            ? calculations.some((item) => item.calcId === id && item.missionId === missionId)
+            : type === "task"
+              ? tasks.some((item) => item.taskId === id && item.missionId === missionId && item.status === "completed")
+              : type === "run"
+                ? runs.some((item) => item.runId === id && item.missionId === missionId && item.status === "completed")
+                : type === "trace"
+                  ? traces.some((item) => item.traceId === id && item.missionId === missionId)
+                  : false;
+        if (!exists) throw new Error("Doctrine source reference is missing, stale, incomplete or outside this mission: " + type + "/" + id);
+        if (type === "calculation") {
+          const calc = calculations.find((item) => item.calcId === id)!;
+          const hashes = await sha256Json(calc.inputs) === calc.inputHash && await sha256Json(calc.result) === calc.resultHash;
+          const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+          const recomputed = Boolean(expected) && Object.entries(expected ?? {}).every(([key, value]) => {
+            const actual = (calc.result as Record<string, unknown>)?.[key];
+            return typeof value === "number" ? nearNumber(actual, value) : JSON.stringify(actual) === JSON.stringify(value);
+          });
+          if (!hashes || !recomputed) throw new Error("Doctrine cannot use a calculation with a hash or recalculation mismatch.");
+        }
+        normalizedRefs.push({ type, id });
+      }
+      const riskReview = jsonObject(candidate.riskReview, "Risk Auditor doctrine review", 2_000);
+      if (riskReview.reviewerAgentId !== "risk-auditor" || typeof riskReview.passed !== "boolean") {
+        throw new Error("Each doctrine candidate needs a separate Risk Auditor review.");
+      }
+      const riskStatus = riskReview.passed ? "passed" : "needs_review";
+      const ruleMaterial = { title, ruleText, scope, agentIds, sourceReferences: normalizedRefs };
+      const rule = {
+        ruleId: makeId("rule"), reviewId, missionId,
+        ...ruleMaterial, riskStatus, riskReview: {
+          reviewerAgentId: "risk-auditor", passed: riskReview.passed,
+          explanation: typeof riskReview.explanation === "string" ? riskReview.explanation.slice(0, 600) : "No explanation supplied.",
+          objections: Array.isArray(riskReview.objections) ? riskReview.objections.slice(0, 4).map((item) => String(item).slice(0, 300)) : [],
+        },
+        ruleHash: await sha256Json(ruleMaterial),
+        status: riskStatus === "passed" ? "candidate" : "needs_review",
+        createdAt,
+      };
+      rules.push(rule);
+    }
+    const review = {
+      reviewId, missionId, createdByAgentId: "commander",
+      status: rules.some((rule) => rule.status === "needs_review") ? "completed_with_review_needed" : "completed",
+      summary, candidateCount: rules.length, blockedReasons: Array.isArray(input.blockedReasons) ? input.blockedReasons.slice(0, 5).map((item) => String(item).slice(0, 300)) : [],
+      createdAt, completedAt: createdAt,
+    };
+    const trace = makeTrace("learning_review_completed", summary, "commander", missionId, { reviewId, candidateCount: rules.length, status: review.status });
+    await this.write(["learningReviews", "doctrine", "trace"], (tx) => {
+      tx.objectStore("learningReviews").add(review);
+      for (const rule of rules) tx.objectStore("doctrine").add(rule);
+      tx.objectStore("trace").add(trace);
+    });
+    return { review, rules };
+  }
+
+  async decideDoctrine(ruleIdInput: string, decision: "approve" | "reject", input: Record<string, unknown>): Promise<Record<string, unknown>> {
+    if (input.actorAgentId !== "commander") throw new Error("Only Commander may approve or reject a doctrine rule.");
+    const ruleId = cleanText(ruleIdInput, "ruleId", 120);
+    const rule = await this.getOne<Record<string, unknown>>("doctrine", ruleId);
+    if (!rule) throw new Error("Doctrine candidate was not found.");
+    if (rule.status !== "candidate" && rule.status !== "needs_review") throw new Error("Only a pending doctrine candidate can be decided.");
+    const timestamp = nowIso();
+    if (decision === "reject") {
+      const updated = { ...rule, status: "rejected", approvedByAgentId: "commander", decidedAt: timestamp, decisionReason: typeof input.reason === "string" ? input.reason.slice(0, 400) : "Rejected by Commander." };
+      await this.write(["doctrine", "trace"], (tx) => {
+        tx.objectStore("doctrine").put(updated);
+        tx.objectStore("trace").add(makeTrace("doctrine_candidate_rejected", "Commander rejected doctrine candidate " + ruleId + ".", "commander", String(rule.missionId), { ruleId }));
+      });
+      return updated;
+    }
+    if (rule.status !== "candidate" || rule.riskStatus !== "passed") throw new Error("Doctrine activation requires a Risk Auditor-passed candidate.");
+    const material = { title: rule.title, ruleText: rule.ruleText, scope: rule.scope, agentIds: rule.agentIds, sourceReferences: rule.sourceReferences };
+    if (await sha256Json(material) !== rule.ruleHash) throw new Error("Doctrine candidate hash changed after Risk Auditor review.");
+    const [facts, calculations, vetoes] = await Promise.all([
+      this.getAll<Record<string, unknown>>("evidence"),
+      this.getAll<Record<string, unknown>>("calculations"),
+      this.getAll<Record<string, unknown>>("riskVetoes"),
+    ]);
+    const missionId = String(rule.missionId);
+    if (vetoes.some((item) => item.missionId === missionId && item.critical === true && item.status === "open")) {
+      throw new Error("Open critical Risk Auditor vetoes block doctrine approval.");
+    }
+    const refs = Array.isArray(rule.sourceReferences) ? rule.sourceReferences as Array<{ type: string; id: string }> : [];
+    for (const ref of refs) {
+      if (ref.type === "evidence") {
+        const fact = facts.find((item) => item.factId === ref.id && item.missionId === missionId);
+        if (!fact || !fact.freshness || (fact.freshness as Record<string, unknown>).status !== "fresh" || Date.parse(String((fact.freshness as Record<string, unknown>).expiresAt ?? "")) < Date.now()) {
+          throw new Error("Doctrine source evidence became stale before Commander approval.");
+        }
+      } else if (ref.type === "calculation") {
+        const calc = calculations.find((item) => item.calcId === ref.id && item.missionId === missionId);
+        if (!calc || await sha256Json(calc.inputs) !== calc.inputHash || await sha256Json(calc.result) !== calc.resultHash) throw new Error("Doctrine calculation changed before Commander approval.");
+        const expected = recalculateStoredCalculation(String(calc.operation), calc.inputs as Record<string, unknown>);
+        if (!expected || !Object.entries(expected).every(([key, value]) => typeof value === "number" ? nearNumber((calc.result as Record<string, unknown>)?.[key], value) : JSON.stringify((calc.result as Record<string, unknown>)?.[key]) === JSON.stringify(value))) {
+          throw new Error("Doctrine calculation failed independent recomputation before approval.");
+        }
+      }
+    }
+    const agentIds = rule.agentIds as string[];
+    const evidenceIds = refs.filter((ref) => ref.type === "evidence").map((ref) => ref.id);
+    const memoryRecords = agentIds.map((agentId) => ({
+      memoryId: makeId("mem"), agentId, createdByAgentId: "commander",
+      memoryType: "validated_rule", title: String(rule.title), content: String(rule.ruleText),
+      evidenceIds, confidence: 0.6, importance: 0.7, source: "commander-approved-doctrine",
+      missionId, visibility: "private", createdAt: timestamp,
+    }));
+    const updated = { ...rule, status: "approved", approvedByAgentId: "commander", approvedAt: timestamp, decidedAt: timestamp };
+    await this.write(["doctrine", "memories", "trace"], (tx) => {
+      tx.objectStore("doctrine").put(updated);
+      for (const memory of memoryRecords) tx.objectStore("memories").add(memory);
+      tx.objectStore("trace").add(makeTrace("doctrine_rule_approved", "Commander approved an evidence-linked doctrine rule into selected private agent memories.", "commander", missionId, { ruleId, agentIds, evidenceCount: evidenceIds.length }));
+    });
+    return { ...updated, memoriesCreated: memoryRecords.length };
+  }
+
+  async request(path: string, method: "GET" | "POST" = "GET", body: Record<string, unknown> = {}): Promise<unknown> {
+    await this.initialize();
+    const url = new URL(path, "https://darkfinmo-browser-agent-os.invalid");
+    const route = url.pathname;
+    const limit = (fallback: number) => Math.max(1, Math.min(250, Number(url.searchParams.get("limit") ?? fallback) || fallback));
+    if (method === "GET" && route === "/health") return { service: "darkfinmo-agent-os-browser", mode: "browser_local", status: "ok", database: BROWSER_AGENT_OS_DB_NAME, schemaVersion: BROWSER_AGENT_OS_SCHEMA_VERSION };
+    if (method === "GET" && route === "/snapshot") return this.snapshot();
+    if (method === "GET" && route === "/agents") return { agents: await this.listAgents() };
+    if (method === "POST" && route === "/agents/status") return this.setAgentStatus(body);
+    if (method === "GET" && route === "/missions") return { missions: await this.listMissions(limit(80)) };
+    if (method === "POST" && route === "/missions") return this.createMission(body);
+    const taskMatch = route.match(/^\/missions\/([^/]+)\/tasks$/);
+    if (method === "POST" && taskMatch) return this.enqueueTask(decodeURIComponent(taskMatch[1]), body);
+    if (method === "GET" && route === "/runs") return { runs: await this.listRuns({ agentId: url.searchParams.get("agentId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/verifications") return { verifications: await this.listStored("verifications", { missionId: url.searchParams.get("missionId"), taskId: url.searchParams.get("taskId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/risk-vetoes") return { vetoes: await this.listStored("riskVetoes", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/tool-invocations") return { invocations: await this.listStored("toolInvocations", { taskId: url.searchParams.get("taskId"), agentId: url.searchParams.get("agentId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/trace") return { trace: await this.listTrace({ agentId: url.searchParams.get("agentId"), missionId: url.searchParams.get("missionId"), limit: limit(120) }) };
+    if (method === "GET" && route === "/messages") return { messages: await this.listMessages({ agentId: url.searchParams.get("agentId"), missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "POST" && route === "/messages") return this.sendMessage(body);
+    if (method === "POST" && route === "/messages/status") return this.updateMessageStatus(body);
+    if (method === "GET" && route === "/memory") {
+      const agentId = url.searchParams.get("agentId");
+      if (!agentId) throw new Error("Private memory requests must specify one agentId.");
+      return { agentId, memories: await this.listMemory(agentId, limit(60), url.searchParams.get("memoryType")) };
+    }
+    if (method === "GET" && route === "/memory/search") {
+      const agentId = url.searchParams.get("agentId");
+      if (!agentId) throw new Error("Private memory search must specify one agentId.");
+      return {
+        agentId,
+        query: url.searchParams.get("q") ?? "",
+        memories: await this.searchMemory(agentId, url.searchParams.get("q") ?? "", limit(30), url.searchParams.get("memoryType")),
+      };
+    }
+    if (method === "POST" && route === "/memory") return this.recordMemory(body);
+    if (method === "GET" && route === "/workspaces") return { workspaces: await this.listWorkspaces() };
+    const workspaceMatch = route.match(new RegExp("^/workspaces/([^/]+)$"));
+    if (method === "GET" && workspaceMatch) return this.getWorkspace(decodeURIComponent(workspaceMatch[1]), limit(40));
+    if (method === "POST" && route === "/workspaces/entries") return this.createWorkspaceEntry(body);
+    if (method === "GET" && route === "/skills") return { skills: await this.listSkills(url.searchParams.get("agentId")) };
+    if (method === "GET" && route === "/tools") return { tools: await this.listTools(url.searchParams.get("agentId")) };
+    if (method === "GET" && route === "/evidence") return { evidence: await this.listStored("evidence", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/calculations") return { calculations: await this.listStored("calculations", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/artifacts") return { artifacts: await this.listStored("artifacts", { missionId: url.searchParams.get("missionId"), limit: limit(100) }) };
+    if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
+    if (method === "GET" && route === "/round-table/status") return { status: "browser_local_ready", enabled: true, maximumRounds: 2, specialistReviewsPerRound: 4, quantRevisions: 1, commanderDecisions: 1, approvalScope: "staging_only" };
+    if (method === "POST" && route === "/round-table/debate") return this.recordRoundTableDebate(body);
+    if (method === "GET" && route === "/models") return { models: await this.listModels() };
+    if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Shared Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Live WebGPU status is read directly from the shared page kernel." };
+    if (method === "GET" && route === "/models/assignments") return { assignments: await this.listAssignments() };
+    if (method === "GET" && route === "/models/benchmarks") return { benchmarks: await this.listStored("benchmarks", { limit: limit(30) }) };
+    if (method === "POST" && route === "/models/register") return this.registerModel(body);
+    if (method === "POST" && route === "/models/benchmarks") return this.recordModelBenchmark(body);
+    if (method === "POST" && route === "/commissioning/reports") return this.recordCommissioningReport(body);
+    if (method === "POST" && route === "/models/assign") return this.assignModel(body);
+    if (method === "GET" && route === "/models/invocations") return { invocations: await this.getAll("invocations") };
+    if (method === "GET" && route === "/worker/status") {
+      const history = await this.listStored("workerTicks", { limit: limit(15) });
+      const latest = history[0];
+      return { enabled: false, intervalSeconds: 0, maxTasksPerTick: 4, nextAgentIndex: Number(latest?.nextAgentIndex ?? 0), lastTickAt: typeof latest?.createdAt === "string" ? latest.createdAt : null, lastTickStatus: String(latest?.status ?? "manual_only"), lastTickSummary: latest ?? {}, updatedAt: typeof latest?.createdAt === "string" ? latest.createdAt : null, executionMode: "browser-foreground-manual", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only", history };
+    }
+    if (method === "POST" && route === "/worker/manual-cycle-record") return this.recordManualCycle(body);
+    if (method === "GET" && route === "/learning/status") {
+      const [reviews, rules] = await Promise.all([this.getAll<Record<string, unknown>>("learningReviews"), this.getAll<Record<string, unknown>>("doctrine")]);
+      const latest = sortedNewest(reviews, 1)[0];
+      return { due: false, mode: "manual_browser_review", automaticReview: false, intervalSeconds: null, lastReviewAt: latest?.completedAt ?? null, nextReviewDueAt: null, latestReview: latest ?? null, pendingRules: rules.filter((item) => item.status === "candidate" || item.status === "needs_review").length, approvedRules: rules.filter((item) => item.status === "approved").length };
+    }
+    if (method === "GET" && route === "/learning/reviews") return { reviews: await this.listStored("learningReviews", { limit: limit(30) }) };
+    if (method === "GET" && route === "/learning/rules") return { rules: await this.listStored("doctrine", { limit: limit(60) }) };
+    if (method === "GET" && route === "/commissioning/reports") return { reports: await this.listStored("commissioningReports", { limit: limit(20) }) };
+    if (method === "GET" && route === "/runtime/status") return { ready: true, mode: "browser-local", executionMode: "manual-user-triggered", automaticExecution: false, maxTasksPerClick: 1, maxToolStepsPerTask: 4, reason: "The page owns model inference; this worker persists task claims, checkpoints, tools and artifacts." };
+    if (method === "POST" && route === "/runtime/claim-next") return this.claimNextTask(cleanText(body.agentId, "agentId", 40), typeof body.missionId === "string" ? body.missionId : null);
+    if (method === "GET" && route === "/runtime/context") {
+      const agentId = url.searchParams.get("agentId");
+      const taskId = url.searchParams.get("taskId");
+      if (!agentId || !taskId) throw new Error("Runtime context requires agentId and taskId.");
+      return this.getTaskContext(agentId, taskId);
+    }
+    if (method === "POST" && route === "/runtime/checkpoint") return this.saveCheckpoint(body);
+    if (method === "POST" && route === "/runtime/invocations") return this.recordToolInvocation(body);
+    if (method === "POST" && route === "/runtime/evidence") return this.recordEvidence(body);
+    if (method === "POST" && route === "/runtime/calculations") return this.recordCalculation(body);
+    if (method === "POST" && route === "/runtime/complete") return this.completeTask(body);
+    if (method === "POST" && route === "/runtime/block-review") return this.blockTaskForReview(body);
+    if (method === "POST" && route === "/runtime/fail") return this.failTask(body);
+    if (method === "POST" && route === "/runtime/verify-task") return this.verifyTask(body);
+    if (method === "GET" && route === "/runtime/tools") return { tools: await this.listTools() };
+    if (method === "GET" && route === "/schedules") return { schedules: [] };
+    if (method === "GET" && route === "/checkpoints") return { checkpoints: await this.listStored("checkpoints", { limit: limit(100) }) };
+    if (method === "POST" && route === "/runtime/run-next") return { status: "blocked", reasonCode: "page_runtime_required", reason: "Run tasks through Mission Control's user-triggered page runtime so model inference, tool allowlists and the storage worker remain separated." };
+    if (method === "POST" && route === "/worker/tick") return { status: "paused", reason: "Browser Agent OS automatic execution is disabled until the model gateway and safety commissioning phases are complete." };
+    if (method === "POST" && route === "/worker/config") {
+      if (body.enabled === true) throw new Error("Automatic Agent OS execution is not available until browser model and safety commissioning are complete.");
+      return { enabled: false, intervalSeconds: 300, maxTasksPerTick: 1, nextAgentIndex: 0, lastTickAt: null, lastTickStatus: "not_commissioned", lastTickSummary: {}, updatedAt: nowIso(), executionMode: "browser-local", defaultEnabled: false, processRunning: false, automaticExecution: false, scope: "finance-only" };
+    }
+    if (method === "POST" && route === "/learning/run") return this.recordLearningReview(body);
+    const doctrineMatch = route.match(/^\/learning\/rules\/([^/]+)\/(approve|reject)$/);
+    if (method === "POST" && doctrineMatch) return this.decideDoctrine(decodeURIComponent(doctrineMatch[1]), doctrineMatch[2] as "approve" | "reject", body);
+    if (method === "POST" && route.startsWith("/models/")) throw new Error("This Browser Model Centre operation has not been commissioned.");
+    throw new Error("Browser Agent OS route is not available: " + method + " " + route);
+  }
+}

@@ -1,0 +1,688 @@
+export const ENTITY_SCHEMA_VERSION = 1 as const;
+export const ENTITY_MAX_GOALS = 60;
+export const ENTITY_MAX_MEMORIES = 160;
+export const ENTITY_RESEARCH_COOLDOWN_MS = 15 * 60 * 1000;
+
+export type EntityStatus = "paused" | "running";
+export type EntityGoalAction =
+  | "audit-platform"
+  | "check-local-model"
+  | "search-public-web"
+  | "reflect-memory";
+export type EntityGoalStatus = "queued" | "in-progress" | "completed" | "blocked";
+export type EntityMemoryKind = "observation" | "research" | "reflection";
+
+export interface EntityGoalProposal {
+  title: string;
+  rationale: string;
+  action: EntityGoalAction;
+  query?: string;
+  priority: 1 | 2 | 3;
+}
+export interface EntityGoal extends EntityGoalProposal {
+  id: string;
+  status: EntityGoalStatus;
+  origin: "local-model" | "fallback-policy";
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  outcome: string | null;
+}
+export interface EntityMemoryItem {
+  id: string;
+  kind: EntityMemoryKind;
+  title: string;
+  content: string;
+  source: string;
+  sourceUrl: string | null;
+  confidence: number;
+  verification: "system-observation" | "unverified-source" | "internal-reflection";
+  recordedAt: string;
+}
+export interface EntityObservation {
+  title: string;
+  content: string;
+  source: string;
+  sourceUrl?: string;
+}
+export type EntityHypothesisStatus = "needs-corroboration" | "contested";
+export interface EntityHypothesisProposal {
+  statement: string;
+  rationale: string;
+  supportingMemoryIds: string[];
+  contradictingMemoryIds: string[];
+  confidence: number;
+}
+export interface EntityHypothesis extends EntityHypothesisProposal {
+  id: string;
+  status: EntityHypothesisStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface EntityLearningRecord {
+  id: string;
+  goalId: string;
+  action: EntityGoalAction;
+  outcome: "useful-progress" | "limited-progress" | "blocked";
+  operationalYield: number;
+  evidenceCount: number;
+  newMemoryCount: number;
+  independentSourceCount: number;
+  acceptedHypothesisCount: number;
+  evidenceMemoryIds: string[];
+  note: string;
+  recordedAt: string;
+}
+export interface EntityActionLearningProfile {
+  action: EntityGoalAction;
+  sampleCount: number;
+  meanOperationalYield: number;
+  blockedRate: number;
+}
+export interface EntityModelUsage {
+  goalCalls: number;
+  hypothesisCalls: number;
+  successfulCalls: number;
+  failedCalls: number;
+  promptTokens: number;
+  generatedTokens: number;
+  inferenceTimeMs: number;
+  usageReports: number;
+  modelAssistedCycles: number;
+  deterministicFallbackCycles: number;
+  lastCallAt: string | null;
+  lastModelName: string | null;
+}
+export function createInitialEntityModelUsage(): EntityModelUsage {
+  return {
+    goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+    promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
+    modelAssistedCycles: 0, deterministicFallbackCycles: 0,
+    lastCallAt: null, lastModelName: null,
+  };
+}
+export interface EntityState {
+  schemaVersion: typeof ENTITY_SCHEMA_VERSION;
+  entityId: "darkfinmo-autonomous-entity";
+  status: EntityStatus;
+  cycleCount: number;
+  goals: EntityGoal[];
+  memories: EntityMemoryItem[];
+  hypotheses?: EntityHypothesis[];
+  learningRecords?: EntityLearningRecord[];
+  modelUsage?: EntityModelUsage;
+  lastCycleAt: string | null;
+  lastResearchAt: string | null;
+  lastAuditFingerprint: string | null;
+  lastModelCheckAt: string | null;
+  lastReflectionAt: string | null;
+  lastDecision: "not-started" | "paused" | "executed-goal" | "idle" | "error";
+  reasoningMode: "local-model" | "deterministic-fallback";
+  selectedModel: string | null;
+  lastError: string | null;
+}
+export interface EntityExecutionResult {
+  summary: string;
+  memories?: Array<Omit<EntityMemoryItem, "id" | "recordedAt">>;
+}
+export interface EntityCycleContext {
+  cycleCount: number;
+  now: string;
+  observations: EntityObservation[];
+  recentGoals: Array<Pick<EntityGoal, "title" | "action" | "status" | "outcome">>;
+  recentMemories: Array<Pick<EntityMemoryItem, "id" | "kind" | "title" | "content" | "source" | "sourceUrl" | "confidence" | "verification">>;
+  evidenceMemories?: Array<Pick<EntityMemoryItem, "id" | "kind" | "title" | "content" | "source" | "sourceUrl" | "confidence" | "verification">>;
+  recentLearning?: Array<Pick<EntityLearningRecord, "action" | "outcome" | "operationalYield" | "evidenceCount" | "independentSourceCount" | "note" | "recordedAt">>;
+  actionProfiles?: EntityActionLearningProfile[];
+  recentHypotheses?: Array<Pick<EntityHypothesis, "id" | "statement" | "status" | "supportingMemoryIds" | "contradictingMemoryIds">>;
+  lastResearchAt: string | null;
+}
+export interface EntityCyclePorts {
+  observe: () => Promise<EntityObservation[]>;
+  proposeGoals?: (context: EntityCycleContext) => Promise<EntityGoalProposal[]>;
+  proposeHypotheses?: (context: EntityCycleContext) => Promise<unknown>;
+  execute: (goal: EntityGoal) => Promise<EntityExecutionResult>;
+  now?: () => Date;
+  makeId?: (prefix: string) => string;
+}
+export interface EntityCycleResult {
+  state: EntityState;
+  outcome: "paused" | "executed" | "idle";
+  goal: EntityGoal | null;
+  modelProposalError: string | null;
+}
+
+const ALLOWED_ACTIONS = new Set<EntityGoalAction>([
+  "audit-platform", "check-local-model", "search-public-web", "reflect-memory",
+]);
+const AI_RESEARCH_TERMS = /\b(ai|artificial intelligence|agent|autonom|memory|reasoning|learning|planning|cognition|world model|knowledge|evaluation|safety|alignment|neural|language model|llm|continual learning|self-directed)\b/i;
+const DISALLOWED_QUERY_TERMS = /\b(password|secret|api key|credential|account number|personal data|private data|user data|trade|trades|trading|buy|sell|stock|stocks|crypto|investment|portfolio)\b/i;
+
+function defaultId(prefix: string): string {
+  const random = typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : Math.random().toString(36).slice(2) + Date.now().toString(36);
+  return prefix + "-" + random;
+}
+function cleanText(value: unknown, max = 360): string {
+  return typeof value === "string"
+    ? value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ").trim().slice(0, max)
+    : "";
+}
+function safeSourceUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString().slice(0, 500) : null;
+  } catch {
+    return null;
+  }
+}
+function addUniqueMemories(
+  current: EntityMemoryItem[],
+  incoming: Array<Omit<EntityMemoryItem, "id" | "recordedAt">>,
+  now: string,
+  makeId: (prefix: string) => string,
+): EntityMemoryItem[] {
+  const result = [...current];
+  for (const item of incoming.slice(0, 12)) {
+    const title = cleanText(item.title, 120);
+    const content = cleanText(item.content, 1800);
+    const source = cleanText(item.source, 120);
+    if (!title || !content || !source) continue;
+    const fingerprint = [item.kind, title.toLowerCase(), content.toLowerCase().slice(0, 160), source].join("|");
+    const exists = result.some((saved) =>
+      [saved.kind, saved.title.toLowerCase(), saved.content.toLowerCase().slice(0, 160), saved.source].join("|") === fingerprint,
+    );
+    if (exists) continue;
+    result.push({
+      id: makeId("memory"), kind: item.kind, title, content, source,
+      sourceUrl: safeSourceUrl(item.sourceUrl),
+      confidence: Math.max(0, Math.min(1, Number.isFinite(item.confidence) ? item.confidence : 0.25)),
+      verification: item.verification, recordedAt: now,
+    });
+  }
+  return result.slice(-ENTITY_MAX_MEMORIES);
+}
+function proposalFingerprint(proposal: EntityGoalProposal): string {
+  return [proposal.action, cleanText(proposal.title, 120).toLowerCase(), cleanText(proposal.query, 180).toLowerCase()].join("|");
+}
+
+export function isAllowedEntityResearchQuery(value: unknown): value is string {
+  const query = cleanText(value, 180);
+  return query.length >= 12 && AI_RESEARCH_TERMS.test(query) && !DISALLOWED_QUERY_TERMS.test(query);
+}
+
+export function validateEntityGoalProposals(
+  values: unknown,
+  existingGoals: readonly EntityGoal[] = [],
+  now = new Date(),
+): EntityGoalProposal[] {
+  if (!Array.isArray(values)) return [];
+  const nowMs = now.getTime();
+  const activeHistory = existingGoals.filter((goal) => {
+    if (goal.action !== "search-public-web" || (goal.status !== "completed" && goal.status !== "blocked")) return true;
+    const terminalAt = Date.parse(goal.completedAt ?? goal.updatedAt);
+    return !Number.isFinite(terminalAt) || nowMs - terminalAt < ENTITY_RESEARCH_COOLDOWN_MS;
+  });
+  const seen = new Set(activeHistory.map((goal) => proposalFingerprint(goal)));
+  const result: EntityGoalProposal[] = [];
+  for (const raw of values.slice(0, ENTITY_MAX_GOALS)) {
+    if (!raw || typeof raw !== "object") continue;
+    const candidate = raw as Record<string, unknown>;
+    const title = cleanText(candidate.title, 100);
+    const rationale = cleanText(candidate.rationale, 240);
+    const action = candidate.action;
+    if (!title || title.length < 8 || !rationale || !ALLOWED_ACTIONS.has(action as EntityGoalAction)) continue;
+    const proposal: EntityGoalProposal = {
+      title, rationale, action: action as EntityGoalAction,
+      priority: candidate.priority === 3 ? 3 : candidate.priority === 2 ? 2 : 1,
+    };
+    if (proposal.action === "search-public-web") {
+      if (!isAllowedEntityResearchQuery(candidate.query)) continue;
+      proposal.query = cleanText(candidate.query, 180);
+    } else if (typeof candidate.query === "string" && candidate.query.trim()) {
+      continue;
+    }
+    const fingerprint = proposalFingerprint(proposal);
+    if (seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+    result.push(proposal);
+    if (result.length >= 3) break;
+  }
+  return result;
+}
+
+function isEligibleHypothesisEvidence(memory: Pick<EntityMemoryItem, "kind" | "verification">): boolean {
+  return memory.kind !== "reflection" && memory.verification !== "internal-reflection";
+}
+
+export function validateEntityHypothesisProposals(
+  values: unknown,
+  evidenceMemories: readonly EntityMemoryItem[],
+): EntityHypothesisProposal[] {
+  if (!Array.isArray(values)) return [];
+  const evidenceIds = new Set(evidenceMemories.filter(isEligibleHypothesisEvidence).map((memory) => memory.id));
+  const result: EntityHypothesisProposal[] = [];
+  const seen = new Set<string>();
+  for (const raw of values.slice(0, 8)) {
+    if (!raw || typeof raw !== "object") continue;
+    const candidate = raw as Record<string, unknown>;
+    const statement = cleanText(candidate.statement, 420);
+    const rationale = cleanText(candidate.rationale, 260);
+    if (statement.length < 24 || !rationale || !AI_RESEARCH_TERMS.test(statement) || DISALLOWED_QUERY_TERMS.test(statement)) continue;
+    const supportRaw = Array.isArray(candidate.supportingMemoryIds) ? candidate.supportingMemoryIds.slice(0, 6) : [];
+    const contradictRaw = Array.isArray(candidate.contradictingMemoryIds) ? candidate.contradictingMemoryIds.slice(0, 6) : [];
+    const supportingMemoryIds = [...new Set(supportRaw.filter((id): id is string => typeof id === "string" && evidenceIds.has(id)))];
+    const contradictingMemoryIds = [...new Set(contradictRaw.filter((id): id is string => typeof id === "string" && evidenceIds.has(id)))];
+    const allIds = [...supportingMemoryIds, ...contradictingMemoryIds];
+    if (!allIds.length) continue;
+    // One saved memory cannot support and contradict the same claim at once.
+    if (supportingMemoryIds.some((id) => contradictingMemoryIds.includes(id))) continue;
+    // Reject unsupported IDs instead of silently treating an invented citation as evidence.
+    if (supportRaw.some((id) => typeof id !== "string" || !evidenceIds.has(id))
+      || contradictRaw.some((id) => typeof id !== "string" || !evidenceIds.has(id))) continue;
+    const fingerprint = statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+    const proposedConfidence = typeof candidate.confidence === "number" && Number.isFinite(candidate.confidence)
+      ? candidate.confidence : 0.25;
+    result.push({
+      statement,
+      rationale,
+      supportingMemoryIds,
+      contradictingMemoryIds,
+      // A model's self-reported confidence is not a truth score.
+      confidence: Math.min(0.65, Math.max(0, proposedConfidence)),
+    });
+    if (result.length >= 5) break;
+  }
+  return result;
+}
+
+export function mergeEntityHypotheses(
+  existing: readonly EntityHypothesis[],
+  proposals: readonly EntityHypothesisProposal[],
+  now: string,
+  makeId: (prefix: string) => string = defaultId,
+): EntityHypothesis[] {
+  const result = [...existing];
+  for (const proposal of proposals) {
+    const proposedSupportingMemoryIds = [...new Set(proposal.supportingMemoryIds)].slice(0, 12);
+    const proposedContradictingMemoryIds = [...new Set(proposal.contradictingMemoryIds)].slice(0, 12);
+    // Defend this boundary even when callers bypass validateEntityHypothesisProposals().
+    if (proposedSupportingMemoryIds.some((id) => proposedContradictingMemoryIds.includes(id))) continue;
+    const fingerprint = proposal.statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const index = result.findIndex((item) =>
+      item.statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === fingerprint);
+    if (index < 0) {
+      result.push({
+        ...proposal,
+        supportingMemoryIds: proposedSupportingMemoryIds,
+        contradictingMemoryIds: proposedContradictingMemoryIds,
+        id: makeId("hypothesis"),
+        status: proposedContradictingMemoryIds.length ? "contested" : "needs-corroboration",
+        createdAt: now,
+        updatedAt: now,
+      });
+      continue;
+    }
+    const prior = result[index];
+    const priorSupportingIds = new Set(prior.supportingMemoryIds);
+    const priorContradictingIds = new Set(prior.contradictingMemoryIds);
+    // Keep an evidence ID's original role. A model disagreement must not silently relabel it.
+    if (proposedSupportingMemoryIds.some((id) => priorContradictingIds.has(id))
+      || proposedContradictingMemoryIds.some((id) => priorSupportingIds.has(id))) continue;
+    const supportingMemoryIds = [...new Set([...prior.supportingMemoryIds, ...proposedSupportingMemoryIds])].slice(0, 12);
+    const contradictingMemoryIds = [...new Set([...prior.contradictingMemoryIds, ...proposedContradictingMemoryIds])].slice(0, 12);
+    result[index] = {
+      ...prior,
+      rationale: proposal.rationale,
+      supportingMemoryIds,
+      contradictingMemoryIds,
+      confidence: Math.min(0.65, Math.max(0, (prior.confidence + proposal.confidence) / 2)),
+      status: contradictingMemoryIds.length ? "contested" : "needs-corroboration",
+      updatedAt: now,
+    };
+  }
+  return result.slice(-80);
+}
+
+function countAcceptedHypothesisUpdates(
+  existing: readonly EntityHypothesis[],
+  merged: readonly EntityHypothesis[],
+): number {
+  const fingerprint = (statement: string) => statement.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const previousByStatement = new Map(existing.map((item) => [fingerprint(item.statement), item]));
+  return merged.filter((item) => {
+    const prior = previousByStatement.get(fingerprint(item.statement));
+    if (!prior) return true;
+    const priorSupporting = new Set(prior.supportingMemoryIds);
+    const priorContradicting = new Set(prior.contradictingMemoryIds);
+    return item.supportingMemoryIds.some((id) => !priorSupporting.has(id))
+      || item.contradictingMemoryIds.some((id) => !priorContradicting.has(id));
+  }).length;
+}
+
+export function createInitialEntityState(): EntityState {
+  return {
+    schemaVersion: ENTITY_SCHEMA_VERSION,
+    entityId: "darkfinmo-autonomous-entity",
+    status: "paused",
+    cycleCount: 0,
+    goals: [],
+    memories: [],
+    hypotheses: [],
+    learningRecords: [],
+    modelUsage: createInitialEntityModelUsage(),
+    lastCycleAt: null,
+    lastResearchAt: null,
+    lastAuditFingerprint: null,
+    lastModelCheckAt: null,
+    lastReflectionAt: null,
+    lastDecision: "not-started",
+    reasoningMode: "deterministic-fallback",
+    selectedModel: null,
+    lastError: null,
+  };
+}
+export function setEntityStatus(state: EntityState, status: EntityStatus): EntityState {
+  return { ...state, status, lastDecision: status === "paused" ? "paused" : state.lastDecision, lastError: null };
+}
+function observationFingerprint(observations: EntityObservation[]): string {
+  return JSON.stringify(observations
+    .map((item) => [cleanText(item.source, 120), cleanText(item.title, 120), cleanText(item.content, 500)])
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+}
+function fallbackProposals(state: EntityState, observations: EntityObservation[], now: Date): EntityGoalProposal[] {
+  const results: EntityGoalProposal[] = [];
+  const fingerprint = observationFingerprint(observations);
+  if (fingerprint !== state.lastAuditFingerprint) {
+    results.push({
+      title: "Refresh platform audit after environment change " + state.cycleCount,
+      rationale: "A fresh system observation is available; refresh the entity's internal picture of its environment.",
+      action: "audit-platform", priority: 3,
+    });
+  }
+  const modelDue = !state.lastModelCheckAt || now.getTime() - Date.parse(state.lastModelCheckAt) >= 24 * 60 * 60 * 1000;
+  if (modelDue) {
+    results.push({
+      title: "Check local reasoning runtime on day " + Math.floor(now.getTime() / 86400000),
+      rationale: "Confirm whether a private on-device reasoning model is available without contacting a paid service.",
+      action: "check-local-model", priority: 2,
+    });
+  }
+  const researchPending = state.goals.some((goal) =>
+    goal.action === "search-public-web" && (goal.status === "queued" || goal.status === "in-progress"));
+  const researchDue = !researchPending && (!state.lastResearchAt
+    || now.getTime() - Date.parse(state.lastResearchAt) >= ENTITY_RESEARCH_COOLDOWN_MS);
+  if (researchDue) {
+    const queries = [
+      "autonomous AI agents persistent memory self-generated goals world models evaluation",
+      "continual learning and reflection methods for self-directed artificial intelligence agents",
+      "safe autonomy planning and evidence-grounded reasoning for AI agents",
+      "AI world models for long-horizon planning and prediction",
+      "agent memory retrieval and provenance for grounded language models",
+      "calibration and uncertainty estimation in autonomous AI systems",
+      "benchmarking long-running AI agents for reliability and useful progress",
+      "continual learning without catastrophic forgetting in AI agents",
+      "human oversight and corrigibility for increasingly autonomous AI systems",
+      "multi-step reasoning and planning benchmarks for language-model agents",
+      "causal world models and counterfactual reasoning in artificial intelligence",
+    ];
+    const researchCount = state.goals.filter((goal) => goal.action === "search-public-web").length;
+    results.push({
+      title: "Research a new question about autonomous intelligence",
+      rationale: "Expand the entity's evidence base using free public research results and keep source provenance.",
+      action: "search-public-web", query: queries[researchCount % queries.length], priority: 2,
+    });
+  }
+  const newMemories = state.memories.filter((memory) =>
+    !state.lastReflectionAt || Date.parse(memory.recordedAt) > Date.parse(state.lastReflectionAt));
+  const reflectionPending = state.goals.some((goal) =>
+    goal.action === "reflect-memory" && (goal.status === "queued" || goal.status === "in-progress"));
+  if (newMemories.length >= 3 && !reflectionPending) {
+    results.push({
+      title: "Reflect on new evidence batch " + (newMemories[0]?.recordedAt ?? state.cycleCount),
+      rationale: "Review recent observations and sources for gaps, contradictions and the next useful question.",
+      action: "reflect-memory", priority: 1,
+    });
+  }
+  return results.slice(0, 3);
+}
+export function summarizeEntityLearning(records: readonly EntityLearningRecord[]): EntityActionLearningProfile[] {
+  const actions: EntityGoalAction[] = ["audit-platform", "check-local-model", "search-public-web", "reflect-memory"];
+  return actions.map((action) => {
+    const recent = records.filter((record) => record.action === action).slice(-12);
+    const meanOperationalYield = recent.length
+      ? recent.reduce((sum, record) => sum + Math.max(0, Math.min(1, record.operationalYield)), 0) / recent.length
+      : 0;
+    const blockedRate = recent.length
+      ? recent.filter((record) => record.outcome === "blocked").length / recent.length
+      : 0;
+    return { action, sampleCount: recent.length, meanOperationalYield, blockedRate };
+  });
+}
+
+function createLearningRecord(
+  goal: EntityGoal,
+  candidates: Array<Omit<EntityMemoryItem, "id" | "recordedAt">>,
+  newMemories: readonly EntityMemoryItem[],
+  acceptedHypothesisCount: number,
+  blockedReason: string | null,
+  now: string,
+  makeId: (prefix: string) => string,
+): EntityLearningRecord {
+  const research = candidates.filter((item) => item.kind === "research" && safeSourceUrl(item.sourceUrl));
+  const sourceHosts = new Set(research.flatMap((item) => {
+    const safe = safeSourceUrl(item.sourceUrl);
+    if (!safe) return [];
+    try { return [new URL(safe).hostname.toLowerCase()]; } catch { return []; }
+  }));
+  const observations = candidates.filter((item) => item.kind === "observation");
+  const reachableObservations = observations.filter((item) => !/^(unavailable|error):/i.test(item.content.trim()));
+  let operationalYield = 0;
+  let note = "";
+  if (blockedReason) {
+    note = "The permitted operation was blocked; no positive result is inferred.";
+  } else if (goal.action === "audit-platform") {
+    operationalYield = observations.length ? reachableObservations.length / observations.length : 0;
+    note = reachableObservations.length + " of " + observations.length + " read-only capability checks returned a response.";
+  } else if (goal.action === "check-local-model") {
+    const detail = candidates.find((item) => item.title === "Local reasoning runtime check")?.content ?? "";
+    operationalYield = /available; installed models:/i.test(detail) ? 1 : /probe failed|unavailable/i.test(detail) ? 0.35 : 0.55;
+    note = "Runtime availability was checked; this measures diagnostic completion, not model intelligence.";
+  } else if (goal.action === "search-public-web") {
+    operationalYield = research.length
+      ? Math.min(1, (Math.min(research.length, 5) / 5) * 0.8 + (Math.min(sourceHosts.size, 4) / 4) * 0.2)
+      : 0;
+    note = research.length + " source lead(s) from " + sourceHosts.size + " distinct host(s) were collected; source truth was not evaluated.";
+  } else if (goal.action === "reflect-memory") {
+    const reflectionCount = candidates.filter((item) => item.kind === "reflection").length;
+    operationalYield = Math.min(1, (reflectionCount ? 0.35 : 0) + Math.min(0.65, acceptedHypothesisCount * 0.13));
+    note = reflectionCount + " reflection note(s) and " + acceptedHypothesisCount + " accepted provisional hypothesis proposal(s); no claim was verified.";
+  }
+  operationalYield = Math.max(0, Math.min(1, operationalYield));
+  const outcome = blockedReason ? "blocked" : operationalYield >= 0.5 ? "useful-progress" : "limited-progress";
+  return {
+    id: makeId("learning"),
+    goalId: goal.id,
+    action: goal.action,
+    outcome,
+    operationalYield,
+    evidenceCount: candidates.length,
+    newMemoryCount: newMemories.length,
+    independentSourceCount: sourceHosts.size,
+    acceptedHypothesisCount,
+    evidenceMemoryIds: newMemories.map((memory) => memory.id).slice(0, 12),
+    note: cleanText(note, 260),
+    recordedAt: now,
+  };
+}
+
+export function scoreEntityGoalForLearning(
+  goal: EntityGoal,
+  records: readonly EntityLearningRecord[],
+): number {
+  const profile = summarizeEntityLearning(records).find((item) => item.action === goal.action);
+  if (!profile || profile.sampleCount === 0) return goal.priority * 10 + 0.5;
+  const explorationBonus = profile.sampleCount < 3 ? 0.5 : 0;
+  const yieldBonus = (profile.meanOperationalYield - 0.5) * 2;
+  const blockedPenalty = profile.blockedRate * 3;
+  return goal.priority * 10 + explorationBonus + yieldBonus - blockedPenalty;
+}
+
+function buildContext(state: EntityState, observations: EntityObservation[], now: string): EntityCycleContext {
+  return {
+    cycleCount: state.cycleCount, now,
+    observations: observations.slice(0, 12).map((item) => ({
+      title: cleanText(item.title, 120), content: cleanText(item.content, 500), source: cleanText(item.source, 120),
+      ...(safeSourceUrl(item.sourceUrl) ? { sourceUrl: safeSourceUrl(item.sourceUrl)! } : {}),
+    })),
+    recentGoals: state.goals.slice(-12).map(({ title, action, status, outcome }) => ({ title, action, status, outcome })),
+    recentMemories: state.memories.slice(-12).map(({ id, kind, title, content, source, sourceUrl, confidence, verification }) => ({
+      id, kind, title, content: content.slice(0, 650), source, sourceUrl, confidence, verification,
+    })),
+    evidenceMemories: state.memories.filter(isEligibleHypothesisEvidence).slice(-12).map(({ id, kind, title, content, source, sourceUrl, confidence, verification }) => ({
+      id, kind, title, content: content.slice(0, 650), source, sourceUrl, confidence, verification,
+    })),
+    recentLearning: (state.learningRecords ?? []).slice(-12).map(({ action, outcome, operationalYield, evidenceCount, independentSourceCount, note, recordedAt }) => ({
+      action, outcome, operationalYield, evidenceCount, independentSourceCount, note, recordedAt,
+    })),
+    actionProfiles: summarizeEntityLearning(state.learningRecords ?? []),
+    recentHypotheses: (state.hypotheses ?? []).slice(-8).map(({ id, statement, status, supportingMemoryIds, contradictingMemoryIds }) => ({
+      id, statement, status, supportingMemoryIds, contradictingMemoryIds,
+    })),
+    lastResearchAt: state.lastResearchAt,
+  };
+}
+
+export async function runAutonomousEntityCycle(
+  originalState: EntityState,
+  ports: EntityCyclePorts,
+): Promise<EntityCycleResult> {
+  if (originalState.status !== "running") {
+    return { state: originalState, outcome: "paused", goal: null, modelProposalError: null };
+  }
+  const nowDate = (ports.now ?? (() => new Date()))();
+  const now = nowDate.toISOString();
+  const makeId = ports.makeId ?? defaultId;
+  let observations: EntityObservation[] = [];
+  let state: EntityState = { ...originalState, lastError: null };
+  try {
+    observations = (await ports.observe()).slice(0, 12).map((item) => ({
+      title: cleanText(item.title, 120), content: cleanText(item.content, 500), source: cleanText(item.source, 120),
+      ...(safeSourceUrl(item.sourceUrl) ? { sourceUrl: safeSourceUrl(item.sourceUrl)! } : {}),
+    })).filter((item) => item.title && item.content && item.source);
+  } catch (error) {
+    state = { ...state, lastError: cleanText(error instanceof Error ? error.message : "Observation failed.", 220) };
+  }
+  state = {
+    ...state,
+    memories: addUniqueMemories(state.memories, observations.map((item) => ({
+      kind: "observation" as const, title: item.title, content: item.content, source: item.source,
+      sourceUrl: item.sourceUrl ?? null, confidence: 0.8, verification: "system-observation" as const,
+    })), now, makeId),
+  };
+
+  const context = buildContext(state, observations, now);
+  let proposals: EntityGoalProposal[] = [];
+  let modelProposalError: string | null = null;
+  // Reuse queued work before spending another expensive on-device inference call.
+  const hasQueuedGoals = state.goals.some((goal) => goal.status === "queued");
+  if (!hasQueuedGoals && ports.proposeGoals) {
+    try {
+      proposals = validateEntityGoalProposals(await ports.proposeGoals(context), state.goals, nowDate);
+      if (proposals.length) state = { ...state, reasoningMode: "local-model" };
+    } catch (error) {
+      modelProposalError = cleanText(error instanceof Error ? error.message : "Local model goal generation failed.", 220);
+    }
+  }
+  const hasPendingResearch = state.goals.some((goal) =>
+    goal.action === "search-public-web" && (goal.status === "queued" || goal.status === "in-progress"));
+  if (hasPendingResearch) proposals = proposals.filter((proposal) => proposal.action !== "search-public-web");
+  if (!hasQueuedGoals && !proposals.length) {
+    proposals = validateEntityGoalProposals(fallbackProposals(state, observations, nowDate), state.goals, nowDate);
+    state = { ...state, reasoningMode: "deterministic-fallback" };
+  }
+  const existing = new Set(state.goals.filter((goal) => {
+    if (goal.action !== "search-public-web" || (goal.status !== "completed" && goal.status !== "blocked")) return true;
+    const terminalAt = Date.parse(goal.completedAt ?? goal.updatedAt);
+    return !Number.isFinite(terminalAt) || nowDate.getTime() - terminalAt < ENTITY_RESEARCH_COOLDOWN_MS;
+  }).map((goal) => proposalFingerprint(goal)));
+  const additions = proposals.filter((proposal) => !existing.has(proposalFingerprint(proposal))).slice(0, 3);
+  const newGoals: EntityGoal[] = additions.map((proposal) => ({
+    ...proposal, id: makeId("goal"), status: "queued",
+    origin: state.reasoningMode === "local-model" ? "local-model" : "fallback-policy",
+    createdAt: now, updatedAt: now, completedAt: null, outcome: null,
+  }));
+  state = { ...state, goals: [...state.goals, ...newGoals].slice(-ENTITY_MAX_GOALS) };
+
+  const eligible = state.goals
+    .filter((goal) => goal.status === "queued")
+    .filter((goal) => goal.action !== "search-public-web" || !state.lastResearchAt
+      || nowDate.getTime() - Date.parse(state.lastResearchAt) >= ENTITY_RESEARCH_COOLDOWN_MS)
+    .sort((a, b) => scoreEntityGoalForLearning(b, state.learningRecords ?? [])
+      - scoreEntityGoalForLearning(a, state.learningRecords ?? [])
+      || Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  const selected = eligible[0] ?? null;
+  if (!selected) {
+    state = { ...state, cycleCount: state.cycleCount + 1, lastCycleAt: now, lastDecision: "idle" };
+    return { state, outcome: "idle", goal: null, modelProposalError };
+  }
+
+  const inProgress: EntityGoal = { ...selected, status: "in-progress", updatedAt: now };
+  state = { ...state, goals: state.goals.map((goal) => goal.id === inProgress.id ? inProgress : goal) };
+  let completedGoal: EntityGoal;
+  let learningRecord: EntityLearningRecord;
+  try {
+    const execution = await ports.execute(inProgress);
+    const memories = (execution.memories ?? []).map((memory) => ({
+      ...memory, confidence: Math.max(0, Math.min(1, memory.confidence)),
+    }));
+    const priorMemoryIds = new Set(state.memories.map((memory) => memory.id));
+    state = { ...state, memories: addUniqueMemories(state.memories, memories, now, makeId) };
+    const newMemories = state.memories.filter((memory) => !priorMemoryIds.has(memory.id));
+    let executionSummary = cleanText(execution.summary, 280);
+    let acceptedHypotheses = 0;
+    if (inProgress.action === "reflect-memory" && ports.proposeHypotheses) {
+      try {
+        const rawHypotheses = await ports.proposeHypotheses(buildContext(state, observations, now));
+        const validHypotheses = validateEntityHypothesisProposals(rawHypotheses, state.memories);
+        const previousHypotheses = state.hypotheses ?? [];
+        const merged = mergeEntityHypotheses(previousHypotheses, validHypotheses, now, makeId);
+        acceptedHypotheses = countAcceptedHypothesisUpdates(previousHypotheses, merged);
+        state = { ...state, hypotheses: merged };
+        if (acceptedHypotheses) {
+          executionSummary += " The local model added " + acceptedHypotheses + " provisional hypothesis change(s) with new evidence. All remain unverified.";
+        }
+      } catch (error) {
+        modelProposalError = cleanText(error instanceof Error ? error.message : "World-model reflection failed.", 220);
+      }
+    }
+    completedGoal = {
+      ...inProgress, status: "completed", updatedAt: now, completedAt: now,
+      outcome: cleanText(executionSummary, 360),
+    };
+    if (completedGoal.action === "search-public-web") state.lastResearchAt = now;
+    if (completedGoal.action === "audit-platform") state.lastAuditFingerprint = observationFingerprint(observations);
+    if (completedGoal.action === "check-local-model") state.lastModelCheckAt = now;
+    if (completedGoal.action === "reflect-memory") state.lastReflectionAt = now;
+    learningRecord = createLearningRecord(inProgress, memories, newMemories, acceptedHypotheses, null, now, makeId);
+  } catch (error) {
+    const blockedReason = cleanText(error instanceof Error ? error.message : "The action could not be completed.", 360);
+    completedGoal = {
+      ...inProgress, status: "blocked", updatedAt: now, completedAt: null,
+      outcome: blockedReason,
+    };
+    learningRecord = createLearningRecord(inProgress, [], [], 0, blockedReason, now, makeId);
+  }
+  state = {
+    ...state,
+    learningRecords: [...(state.learningRecords ?? []), learningRecord].slice(-80),
+    goals: state.goals.map((goal) => goal.id === completedGoal.id ? completedGoal : goal),
+    cycleCount: state.cycleCount + 1, lastCycleAt: now, lastDecision: "executed-goal",
+    lastError: completedGoal.status === "blocked" ? completedGoal.outcome : null,
+  };
+  return { state, outcome: "executed", goal: completedGoal, modelProposalError };
+}

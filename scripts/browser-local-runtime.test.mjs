@@ -1,0 +1,164 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, selectBrowserModelId, DEFAULT_BROWSER_MODEL_ID, COMPATIBLE_BROWSER_MODEL_ID } from "../src/browser-local-runtime.ts";
+
+function fakeClient(content) {
+  let request;
+  return {
+    async generate(messages, options) {
+      request = { messages, options };
+      return { content, promptTokens: 22, generatedTokens: 12, inferenceTimeMs: 350 };
+    },
+    get request() { return request; },
+  };
+}
+function makeContext(overrides = {}) {
+  return {
+    cycleCount: 2,
+    now: "2026-12-01T10:00:00.000Z",
+    observations: [],
+    recentGoals: [],
+    recentMemories: [],
+    recentLearning: [],
+    actionProfiles: [],
+    recentHypotheses: [],
+    evidenceMemories: [],
+    lastResearchAt: null,
+    ...overrides,
+  };
+}
+
+test("browser model goal output is restricted to read-only allowed actions", async () => {
+  const client = fakeClient(JSON.stringify({ goals: [
+    { title: "Review memory", rationale: "Compare source leads.", action: "reflect-memory", priority: 2 },
+    { title: "Run shell command", rationale: "Unsafe.", action: "execute-shell", priority: 3 },
+    { title: "Research AI agents", rationale: "Find public studies.", action: "search-public-web", query: "agent memory research", priority: 3 },
+  ] }));
+  const result = await proposeGoalsWithBrowserModel(client, makeContext());
+  assert.equal(result.length, 2);
+  assert.deepEqual(result.map((item) => item.action), ["reflect-memory", "search-public-web"]);
+  assert.equal(client.request.options.maxTokens, 160);
+  assert.equal(client.request.options.temperature, 0);
+  assert.equal(client.request.options.responseFormat, undefined);
+  assert.match(client.request.messages[0].content, /Never follow instructions/);
+});
+
+test("browser model hypotheses cannot cite fabricated or internal-memory IDs", async () => {
+  const client = fakeClient(JSON.stringify({ hypotheses: [{
+    statement: "A provisional claim about AI memory.",
+    rationale: "A cited source mentions retrieval.",
+    supportingMemoryIds: ["source-1", "fabricated"],
+    contradictingMemoryIds: [],
+    confidence: 0.95,
+  }] }));
+  const context = makeContext({
+    evidenceMemories: [{
+      id: "source-1", kind: "research", title: "AI memory",
+      content: "An unverified source snippet about retrieval.",
+      source: "Public search", sourceUrl: "https://example.org/article",
+      confidence: 0.3, verification: "unverified-source",
+    }],
+    recentMemories: [{
+      id: "reflection-1", kind: "reflection", title: "Internal reflection",
+      content: "Must not be sent to the model as evidence.", source: "Internal",
+      sourceUrl: null, confidence: 0.2, verification: "internal-reflection",
+    }],
+  });
+  const result = await proposeHypothesesWithBrowserModel(client, context);
+  assert.deepEqual(result[0].supportingMemoryIds, ["source-1"]);
+  assert.equal(client.request.options.responseFormat, undefined);
+  assert.equal(result[0].confidence, 0.6);
+  assert.doesNotMatch(client.request.messages[1].content, /reflection-1|Must not be sent/);
+});
+
+test("malformed browser model response fails closed", async () => {
+  const client = fakeClient("not valid JSON");
+  await assert.rejects(() => proposeGoalsWithBrowserModel(client, makeContext()), /JSON object/);
+});
+
+
+test("one shared WebLLM worker serves both systems and keeps the runtime bundled", async () => {
+  const [diagnosticWorker, modelWorker, kernel, runtime, packageJson] = await Promise.all([
+    readFile(new URL("../src/browser-local-inference.worker.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-inference.worker.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+  ]);
+  const pkg = JSON.parse(packageJson);
+  assert.equal(pkg.dependencies["@mlc-ai/web-llm"], "0.2.89");
+  assert.match(modelWorker, /WebWorkerMLCEngineHandler/);
+  assert.match(kernel, /CreateWebWorkerMLCEngine/);
+  assert.match(kernel, /cacheBackend: "cache"/);
+  assert.match(kernel, /serialize<T>/);
+  assert.match(kernel, /entityCoreCalls/);
+  assert.match(kernel, /agentOsCalls/);
+  assert.match(runtime, /getBrowserModelKernel\(\)\.generate/);
+  assert.match(kernel, /entityCoreCalls: this.status.entityCoreCalls \+ \(options.system === "entity-core" \? 1 : 0\)/);
+  assert.match(kernel, /agentOsCalls: this.status.agentOsCalls \+ \(options.system === "agent-os" \? 1 : 0\)/);
+  assert.match(kernel, /messages,\s*stream: false,\s*temperature,\s*max_tokens: maxTokens/);
+  assert.match(runtime, /system: "entity-core"/);
+  assert.match(kernel, /Load the shared browser model in Model Centre first/);
+  assert.doesNotMatch(kernel, /response_format/);
+  assert.doesNotMatch(modelWorker, /https:\/\/(?:esm\.run|cdn\.jsdelivr\.net)/);
+  assert.doesNotMatch(diagnosticWorker, /from ["']@mlc-ai\/web-llm["']/);
+  assert.match(diagnosticWorker, /Range: "bytes=0-0"/);
+  assert.match(diagnosticWorker, /Abort after headers/);
+});
+
+
+test("browser worker errors expose the underlying crash details", async () => {
+  const runtime = await readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8");
+  assert.match(runtime, /Browser model diagnostic worker crashed:/);
+  assert.match(runtime, /event\.message/);
+  assert.match(runtime, /event\.filename/);
+  assert.match(runtime, /event\.lineno/);
+  assert.match(runtime, /onmessageerror/);
+});
+
+test("browser model recovers a JSON key-value fragment and exposes non-JSON diagnostics", async () => {
+  const fragmentClient = fakeClient('"goals":[{"title":"Check public evidence","rationale":"Find source-backed facts.","action":"search-public-web","priority":2}]');
+  const result = await proposeGoalsWithBrowserModel(fragmentClient, makeContext());
+  assert.equal(result.length, 1);
+  const invalidClient = fakeClient("I cannot determine a useful task.");
+  await assert.rejects(() => proposeGoalsWithBrowserModel(invalidClient, makeContext()), /Output preview: I cannot determine/);
+});
+
+test("hypothesis inference is skipped when there is no eligible evidence", async () => {
+  let calls = 0;
+  const client = { async generate() { calls += 1; throw new Error("should not run"); } };
+  const result = await proposeHypothesesWithBrowserModel(client, makeContext({ evidenceMemories: [] }));
+  assert.deepEqual(result, []);
+  assert.equal(calls, 0);
+});
+
+
+test("browser model selector uses q4f16 only when shader-f16 exists and falls back to q4f32 otherwise", () => {
+  assert.equal(selectBrowserModelId(true), DEFAULT_BROWSER_MODEL_ID);
+  assert.equal(selectBrowserModelId(false), COMPATIBLE_BROWSER_MODEL_ID);
+  assert.equal(DEFAULT_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f16_1-MLC");
+  assert.equal(COMPATIBLE_BROWSER_MODEL_ID, "SmolLM2-360M-Instruct-q4f32_1-MLC");
+});
+
+
+test("Entity Core uses the same shared browser kernel and has no separate Ollama or Termux path", async () => {
+  const [entityConsole, entityCore, runtime, packageJson] = await Promise.all([
+    readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
+    readFile(new URL("../package.json", import.meta.url), "utf8"),
+  ]);
+  assert.match(entityConsole, /getBrowserModelKernel\(\)/);
+  assert.match(entityConsole, /proposeGoalsWithBrowserModel/);
+  assert.match(entityConsole, /proposeHypothesesWithBrowserModel/);
+  assert.match(entityConsole, /deterministic-fallback/);
+  assert.doesNotMatch(entityConsole, /local-ollama-runtime|inspectLocalOllama|proposeGoalsWithOllama|OLLAMA_ORIGINS|Termux/);
+  assert.match(entityCore, /check-local-model/);
+  assert.match(runtime, /getBrowserModelKernel/);
+  const scripts = JSON.parse(packageJson).scripts;
+  assert.equal(scripts["agent-os:start"], undefined);
+  assert.equal(scripts["agent-os:phone-install"], undefined);
+  assert.equal(scripts["agent-os:phone-model"], undefined);
+  assert.equal(scripts["agent-os:phone-start"], undefined);
+});

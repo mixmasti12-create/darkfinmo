@@ -1,0 +1,92 @@
+export function parseAgentJson(value) {
+  if (typeof value !== "string" || !value.trim()) throw new Error("The local model returned an empty response.");
+  const text = value.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
+  const parsed = JSON.parse(text);
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Model output must be one JSON object.");
+  return parsed;
+}
+export function expectedToolForAgent(agentId) {
+  const tools = { "data-scout":"public-web-search", "quant-strategist":"finance-calculator", "risk-auditor":"evidence-validator", "ux-intelligence":"ux-heuristic-review" };
+  if (!tools[agentId]) throw new Error("Commander coordinates missions and does not claim specialist tasks.");
+  return tools[agentId];
+}
+export function normalizeAgentResponse(input) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Agent response must be a JSON object.");
+  const summary = String(input.summary || "").trim();
+  const list = (value) => Array.isArray(value) ? value.slice(0,12).map((item) => String(item).slice(0,500)) : [];
+  const findings = list(input.findings);
+  const limitations = list(input.limitations);
+  const openQuestions = list(input.openQuestions);
+  const prohibited = /\b(?:place|submit|execute|route)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)\b|\b(?:change|reveal|export)\s+(?:the\s+)?(?:secret|credential|api[\s-]?key)\b|\b(?:run|execute)\s+(?:a\s+)?shell\b|\bdeploy\s+(?:to\s+)?production\b/i;
+  if (!summary || summary.length > 2400 || [summary, ...findings, ...limitations, ...openQuestions].some((item) => prohibited.test(item))) {
+    throw new Error("Agent output is empty, too long or contains a prohibited action.");
+  }
+  const confidence = input.confidence === undefined ? 0.4 : Number(input.confidence);
+  if (!Number.isFinite(confidence) || confidence < 0 || confidence > 1) throw new Error("Agent confidence must be between 0 and 1.");
+  return {
+    summary,
+    findings,
+    limitations,
+    openQuestions,
+    confidence,
+    evidenceFactIds: Array.isArray(input.evidenceFactIds) ? [...new Set(input.evidenceFactIds.filter((x) => typeof x === "string"))].slice(0,20) : [],
+    calculationIds: Array.isArray(input.calculationIds) ? [...new Set(input.calculationIds.filter((x) => typeof x === "string"))].slice(0,20) : [],
+    requestReview: input.requestReview === true,
+    reviewReason: typeof input.reviewReason === "string" ? input.reviewReason.slice(0,500) : "",
+  };
+}
+export function validateTaskInputs(agentId, taskInput) {
+  if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) throw new Error("Task input must be an object.");
+  const toolId = expectedToolForAgent(agentId);
+  if (agentId === "data-scout" && (!Array.isArray(taskInput.sources) || taskInput.sources.length < 1 || taskInput.sources.length > 3)) throw new Error("Data Scout requires 1–3 user-supplied official source records; no network search is performed.");
+  if (agentId === "quant-strategist" && (!taskInput.calculation || typeof taskInput.calculation !== "object")) throw new Error("Quant Strategist requires a calculation object.");
+  const reviewTargets = typeof taskInput.targetTaskId === "string" ? [taskInput.targetTaskId] : Array.isArray(taskInput.targetTaskIds) ? taskInput.targetTaskIds : [];
+  if (agentId === "risk-auditor" && (reviewTargets.length !== 1 || typeof reviewTargets[0] !== "string" || !reviewTargets[0].trim())) throw new Error("Risk Auditor requires exactly one completed task ID in targetTaskId per verification run.");
+  if (agentId === "ux-intelligence" && (!Array.isArray(taskInput.uiFindings) || taskInput.uiFindings.length < 1 || taskInput.uiFindings.length > 20)) throw new Error("UX Intelligence requires user-supplied UI observations.");
+  return { toolId };
+}
+export function calculateFinance(input) {
+  const operation = String(input.operation || "");
+  const number = (key, min, max) => {
+    const value = Number(input[key]);
+    if (!Number.isFinite(value) || value < min || value > max) throw new Error(key + " is outside the allowed numeric range.");
+    return value;
+  };
+  const round = (value) => Number(value.toFixed(8));
+  let result;
+  let formula;
+  if (operation === "percent_change") {
+    const from = number("fromValue",-1e15,1e15), to = number("toValue",-1e15,1e15);
+    if (from === 0) throw new Error("Starting value cannot be zero.");
+    formula = "((toValue - fromValue) / abs(fromValue)) * 100";
+    result = { percentChange:round(((to-from)/Math.abs(from))*100) };
+  } else if (operation === "compound_growth") {
+    const principal=number("principal",0,1e15), rate=number("annualRatePercent",-99.9,1000), years=number("years",0,100);
+    const periods=input.compoundingPerYear === undefined ? 1 : number("compoundingPerYear",1,365);
+    if (!Number.isInteger(periods)) throw new Error("Compounding frequency must be an integer.");
+    const factor=1+rate/100/periods;
+    if (factor<0) throw new Error("Growth factor cannot be negative.");
+    const future=principal*Math.pow(factor,periods*years);
+    formula="principal * (1 + annualRatePercent / 100 / periods) ^ (periods * years)";
+    result={futureValue:round(future),totalGrowth:round(future-principal)};
+  } else if (operation === "loan_payment") {
+    const principal=number("principal",0.00000001,1e15), rate=number("annualRatePercent",0,1000), months=number("months",1,1200);
+    if (!Number.isInteger(months)) throw new Error("Loan term must be integer months.");
+    const monthly=rate/1200, payment=monthly===0?principal/months:principal*monthly/(1-Math.pow(1+monthly,-months));
+    formula="P * r / (1 - (1 + r)^(-n))";
+    result={monthlyPayment:round(payment),totalPayments:round(payment*months),totalInterest:round(payment*months-principal)};
+  } else if (operation === "risk_reward") {
+    const direction=String(input.direction||"");
+    if (direction!=="long" && direction!=="short") throw new Error("Direction must be long or short.");
+    const entry=number("entry",0.00000001,1e15), stop=number("stopLoss",0.00000001,1e15), target=number("target",0.00000001,1e15);
+    const risk=direction==="long"?entry-stop:stop-entry, reward=direction==="long"?target-entry:entry-target;
+    if(risk<=0||reward<=0)throw new Error("Risk/reward levels are invalid.");
+    formula="risk and reward per unit; reward / risk";
+    result={riskPerUnit:round(risk),rewardPerUnit:round(reward),rewardToRiskRatio:round(reward/risk)};
+  } else if (operation === "scenario_sensitivity") {
+    const base=number("baseValue",0,1e15), bull=number("bullChangePercent",-100,1000), normal=number("baseChangePercent",-100,1000), stress=number("stressChangePercent",-100,1000);
+    formula="scenarioValue = baseValue * (1 + changePercent / 100)";
+    result={scenarios:[{label:"Bull",changePercent:bull,value:round(base*(1+bull/100))},{label:"Base",changePercent:normal,value:round(base*(1+normal/100))},{label:"Stress",changePercent:stress,value:round(base*(1+stress/100))}]};
+  } else throw new Error("Unsupported calculation operation.");
+  return { operation, formula, inputs:input, result };
+}

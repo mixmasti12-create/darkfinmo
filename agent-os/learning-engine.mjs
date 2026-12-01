@@ -1,0 +1,351 @@
+export const LEARNING_REVIEW_INTERVAL_SECONDS = 86_400;
+export const LEARNING_RETRY_INTERVAL_SECONDS = 3_600;
+export const MAX_DOCTRINE_CANDIDATES = 3;
+
+const LEARNING_SCHEMA = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    rules: {
+      type: "array",
+      maxItems: 3,
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          ruleText: { type: "string" },
+          scope: { type: "string", enum: ["data_scout","quant_strategist","risk_auditor","ux_intelligence","all_finance_agents"] },
+          agentIds: { type: "array", minItems: 1, maxItems: 4, items: { type: "string", enum: ["data-scout","quant-strategist","risk-auditor","ux-intelligence"] } },
+          reason: { type: "string" },
+          sourceReferences: {
+            type: "array", minItems: 1, maxItems: 8,
+            items: {
+              type: "object",
+              properties: {
+                type: { type: "string", enum: ["fact","calc","task","run","trace"] },
+                id: { type: "string" },
+              },
+              required: ["type","id"],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ["title","ruleText","scope","agentIds","reason","sourceReferences"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["summary","rules"],
+  additionalProperties: false,
+};
+const RISK_SCHEMA = {
+  type: "object",
+  properties: {
+    decision: { type: "string", enum: ["passed","needs_review","rejected"] },
+    explanation: { type: "string" },
+    sourceConcerns: { type: "array", maxItems: 6, items: { type: "string" } },
+    safetyConcerns: { type: "array", maxItems: 6, items: { type: "string" } },
+  },
+  required: ["decision","explanation","sourceConcerns","safetyConcerns"],
+  additionalProperties: false,
+};
+
+function fail(code, message, statusCode = 400) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = statusCode;
+  return error;
+}
+function object(value, field, maxBytes = 12_000) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw fail("invalid_" + field, field + " must be a JSON object.");
+  let raw;
+  try { raw = JSON.stringify(value); } catch { throw fail("invalid_" + field, field + " must be serialisable JSON."); }
+  if (Buffer.byteLength(raw, "utf8") > maxBytes) throw fail(field + "_too_large", field + " exceeds its size limit.", 413);
+  return value;
+}
+function clean(value, field, max = 1200) {
+  if (typeof value !== "string") throw fail("invalid_" + field, field + " must be text.");
+  const result = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!result || result.length > max) throw fail("invalid_" + field, field + " must contain 1 to " + max + " characters.");
+  return result;
+}
+function bounded(value, max, field) {
+  if (!Array.isArray(value) || value.length > max) throw fail("invalid_" + field, field + " must be an array of at most " + max + " items.");
+  return value;
+}
+function sourceKey(type, id) { return type + ":" + id; }
+
+export function createLearningEngine(options = {}) {
+  const core = options.core;
+  const modelCentre = options.modelCentre;
+  const now = options.now ?? (() => new Date());
+  if (!core || typeof core.recordLearningReview !== "function") throw new Error("Learning engine requires the persistent Agent OS learning ledger.");
+  if (!modelCentre || typeof modelCentre.generate !== "function" || typeof modelCentre.listAssignments !== "function") {
+    throw new Error("Learning engine requires the local Model Centre.");
+  }
+
+  function collectWindow() {
+    const end = now();
+    const start = new Date(end.getTime() - LEARNING_REVIEW_INTERVAL_SECONDS * 1000);
+    const missions = core.listMissions(35);
+    const tasks = missions.flatMap(mission => (mission.tasks ?? []).map(task => ({
+      taskId: task.taskId, missionId: task.missionId, agentId: task.agentId,
+      taskType: task.taskType, objective: task.objective.slice(0, 180),
+      status: task.status, verificationStatus: task.verificationStatus,
+      attempts: task.attempts, completedAt: task.completedAt ?? null,
+      outputHash: task.outputHash ?? null,
+    }))).filter(task => !task.completedAt || Date.parse(task.completedAt) >= start.getTime()).slice(0, 40);
+    const runs = core.listRuns({ limit: 40 }).map(run => ({
+      runId: run.runId, taskId: run.taskId, agentId: run.agentId,
+      status: run.status, startedAt: run.startedAt, finishedAt: run.finishedAt ?? null,
+      summary: (run.summary ?? "").slice(0, 180),
+    })).filter(run => !run.finishedAt || Date.parse(run.finishedAt) >= start.getTime()).slice(0, 30);
+    const trace = core.listTrace({ limit: 60 }).filter(event => Date.parse(event.createdAt) >= start.getTime()).slice(0, 40).map(event => ({
+      traceId: event.traceId, missionId: event.missionId, taskId: event.taskId,
+      agentId: event.agentId, eventType: event.eventType,
+      summary: event.summary.slice(0, 180), createdAt: event.createdAt,
+    }));
+    const evidence = core.listEvidence(null, 100).filter(item => Date.parse(item.createdAt) >= start.getTime() || item.freshness.status === "stale").slice(0, 20).map(item => ({
+      factId: item.factId, domain: item.domain, claim: item.claim.slice(0, 180),
+      sourceLocation: item.sourceLocation.slice(0, 220), retrievedAtUtc: item.retrievedAtUtc,
+      freshness: item.freshness.status, ttlSeconds: item.ttlSeconds,
+      evidenceStatus: (() => { try { return JSON.parse(item.content).evidenceStatus ?? "recorded"; } catch { return "recorded"; } })(),
+    }));
+    const calculations = core.listQuantCalculations(undefined, 100).filter(item => Date.parse(item.createdAt) >= start.getTime()).slice(0, 20).map(item => ({
+      calcId: item.calcId, operation: item.operation,
+      formula: item.formula.slice(0, 160), resultHash: item.resultHash,
+      resultExcerpt: JSON.stringify(item.result).slice(0, 220),
+    }));
+    const benchmarkRecords = typeof modelCentre.listBenchmarks === "function" ? modelCentre.listBenchmarks({ limit: 15 }) : [];
+    const benchmarks = benchmarkRecords.filter(item => Date.parse(item.createdAt) >= start.getTime()).map(item => ({
+      benchmarkId: item.benchmarkId, modelName: item.modelName,
+      status: item.status, checksPassed: item.checksPassed, checksTotal: item.checksTotal,
+      createdAt: item.createdAt,
+    }));
+    const approvedRules = core.listDoctrineRules({ status: "approved", limit: 12 }).map(rule => ({
+      ruleId: rule.ruleId, title: rule.title, ruleText: rule.ruleText.slice(0, 240),
+      agentIds: rule.agentIds, ruleHash: rule.ruleHash,
+    }));
+    const pendingRules = core.listDoctrineRules({ status: "candidate", limit: 12 }).map(rule => ({
+      ruleId: rule.ruleId, title: rule.title, riskStatus: rule.riskStatus,
+      status: rule.status,
+    }));
+    return {
+      windowStart: start.toISOString(), windowEnd: end.toISOString(),
+      missions: missions.slice(0, 20).map(mission => ({
+        missionId: mission.missionId, objective: mission.objective.slice(0, 180), status: mission.status,
+        taskCount: mission.tasks?.length ?? 0,
+      })),
+      tasks, runs, trace, evidence, calculations, benchmarks,
+      approvedRules, pendingRules,
+      counts: {
+        missions: missions.length, tasks: tasks.length, runs: runs.length,
+        trace: trace.length, evidence: evidence.length, calculations: calculations.length,
+        benchmarks: benchmarks.length,
+      },
+    };
+  }
+  function buildSourceIndex(context) {
+    const index = new Map();
+    for (const fact of context.evidence) index.set(sourceKey("fact", fact.factId), {
+      type: "fact", id: fact.factId, claim: fact.claim, freshness: fact.freshness, evidenceStatus: fact.evidenceStatus,
+    });
+    for (const calc of context.calculations) index.set(sourceKey("calc", calc.calcId), {
+      type: "calc", id: calc.calcId, operation: calc.operation, formula: calc.formula, resultHash: calc.resultHash,
+    });
+    for (const task of context.tasks) index.set(sourceKey("task", task.taskId), {
+      type: "task", id: task.taskId, status: task.status, verificationStatus: task.verificationStatus,
+    });
+    for (const run of context.runs) index.set(sourceKey("run", run.runId), {
+      type: "run", id: run.runId, status: run.status, summary: run.summary,
+    });
+    for (const event of context.trace) index.set(sourceKey("trace", event.traceId), {
+      type: "trace", id: event.traceId, eventType: event.eventType, summary: event.summary,
+    });
+    return index;
+  }
+  function assignmentsReady() {
+    const assignments = modelCentre.listAssignments();
+    return ["commander", "risk-auditor"].every(agentId => {
+      const item = assignments.find(assignment => assignment.agentId === agentId);
+      return Boolean(item?.modelName && item.modelAvailable);
+    });
+  }
+  async function callModel(agentId, system, payload, schema, temperature = 0.05) {
+    const response = await modelCentre.generate({
+      agentId,
+      messages: [
+        { role: "system", content: system + " Use only the supplied source IDs. Do not reveal hidden chain-of-thought. Return only JSON." },
+        { role: "user", content: JSON.stringify(payload) },
+      ],
+      format: schema,
+      temperature,
+      numPredict: 900,
+    });
+    return object(response.output, "learning_model_output", 10_000);
+  }
+
+  async function runReview(input = {}) {
+    const force = input.force === true;
+    const status = core.getLearningStatus();
+    if (!force && !status.due) return { status: "not_due", learningStatus: status, candidates: [] };
+    const context = collectWindow();
+    if (!assignmentsReady()) {
+      const blocked = core.recordLearningReview({
+        status: "blocked",
+        summary: "Nightly review is blocked because Commander and Risk Auditor do not both have installed local model assignments.",
+        summaryDetails: { reasonCode: "learning_models_missing", missingRoles: ["commander", "risk-auditor"], counts: context.counts },
+        sourceWindowStart: context.windowStart,
+        createdAt: now().toISOString(),
+        completedAt: now().toISOString(),
+      });
+      return { status: "blocked", review: blocked, candidates: [] };
+    }
+    const promptPayload = {
+      window: { start: context.windowStart, end: context.windowEnd },
+      observations: {
+        counts: context.counts,
+        failedTasks: context.tasks.filter(task => ["failed","blocked"].includes(task.status)).slice(0, 6),
+        recoveredRuns: context.runs.filter(run => run.status === "recovered").slice(0, 5),
+        completedButUnverified: context.tasks.filter(task => task.status === "completed" && task.verificationStatus !== "passed").slice(0, 5),
+        trace: context.trace.slice(0, 10).map(event => ({ ...event, summary: event.summary.slice(0, 100) })),
+        evidence: context.evidence.slice(0, 6).map(item => ({ ...item, claim: item.claim.slice(0, 120), sourceLocation: item.sourceLocation.slice(0, 180) })),
+        calculations: context.calculations.slice(0, 6),
+        modelBenchmarks: context.benchmarks.slice(0, 5),
+        alreadyApprovedDoctrine: context.approvedRules.slice(0, 6),
+        pendingDoctrine: context.pendingRules.slice(0, 6),
+      },
+      rules: [
+        "Propose at most three durable operational lessons, not generic advice.",
+        "Every proposal must cite existing sourceReferences using exact fact, calc, task, run or trace IDs from this payload.",
+        "Do not turn unverified public search leads into verified facts.",
+        "Do not infer customer frustration, LCP, INP, drop-offs or support counts when telemetry is absent.",
+        "Do not propose changes to permissions, secrets, trading, production releases or model weights.",
+        "Do not duplicate an already approved doctrine rule.",
+        "Candidate rules are inactive until separately approved by Commander.",
+      ],
+    };
+    const commanderOutput = await callModel(
+      "commander",
+      "You are Commander performing a bounded post-mortem of DarkFinMo finance-only agent operations. Look for repeatable lessons from failed/recovered tasks, stale sources, calculation verification and model benchmark outcomes. Never invent telemetry. Propose only concise rules that can improve agent work without expanding permissions.",
+      promptPayload,
+      LEARNING_SCHEMA,
+    );
+    const proposed = bounded(commanderOutput.rules ?? [], MAX_DOCTRINE_CANDIDATES, "doctrine_candidates");
+    const sourceIndex = buildSourceIndex(context);
+    const reviewedCandidates = [];
+    const rejectedByValidation = [];
+    for (const candidate of proposed) {
+      const rawRefs = bounded(candidate.sourceReferences, 8, "candidate_sources");
+      const refs = [];
+      let refsValid = rawRefs.length > 0;
+      for (const ref of rawRefs) {
+        const type = clean(ref.type, 16, "source_type");
+        const id = clean(ref.id, 100, "source_id");
+        if (!sourceIndex.has(sourceKey(type, id))) {
+          refsValid = false;
+        } else {
+          refs.push(sourceIndex.get(sourceKey(type, id)));
+        }
+      }
+      if (!refsValid) {
+        rejectedByValidation.push({
+          title: typeof candidate.title === "string" ? candidate.title.slice(0, 160) : "Invalid candidate",
+          reason: "One or more source references were missing or were not present in the review window.",
+        });
+        continue;
+      }
+      const riskOutput = await callModel(
+        "risk-auditor",
+        "You are the independent Risk Auditor reviewing a proposed operational doctrine rule. Reject unsupported, unsafe, overly broad, stale, or permission-expanding rules. Candidate sourceReferences must be present in the supplied sourceIndex. Approve only a narrow rule directly supported by the cited outcomes. Do not rewrite production or model weights.",
+        {
+          candidate: {
+            title: candidate.title, ruleText: candidate.ruleText, scope: candidate.scope,
+            agentIds: candidate.agentIds, reason: candidate.reason, sourceReferences: rawRefs,
+          },
+          sourceRecords: refs,
+          approvalPolicy: [
+            "Require evidence that the described failure or lesson actually occurred.",
+            "Reject claims that depend on unverified search snippets, unsupported customer telemetry or untested forecasts.",
+            "Reject instructions that change permissions, secrets, trading or production release authority.",
+            "Return needs_review when sources are stale or evidence is ambiguous.",
+          ],
+        },
+        RISK_SCHEMA,
+      );
+      const explanation = clean(riskOutput.explanation, "risk_explanation", 900);
+      const sourceConcerns = bounded(riskOutput.sourceConcerns ?? [], 6, "source_concerns").map(value => clean(value, "source_concern", 240));
+      const safetyConcerns = bounded(riskOutput.safetyConcerns ?? [], 6, "safety_concerns").map(value => clean(value, "safety_concern", 240));
+      const allSourcesFresh = refs.every(ref => ref.type !== "fact" || ref.freshness === "fresh");
+      const riskStatus = riskOutput.decision === "passed" && allSourcesFresh && !sourceConcerns.length && !safetyConcerns.length
+        ? "passed"
+        : riskOutput.decision === "rejected" ? "rejected" : "needs_review";
+      reviewedCandidates.push({
+        title: candidate.title,
+        ruleText: candidate.ruleText,
+        scope: candidate.scope,
+        agentIds: candidate.agentIds,
+        sourceReferences: rawRefs,
+        riskStatus,
+        riskReview: { decision: riskOutput.decision, explanation, sourceConcerns, safetyConcerns, reviewedBy: "risk-auditor" },
+      });
+    }
+    const review = core.recordLearningReview({
+      status: "completed",
+      summary: clean(commanderOutput.summary, "learning_summary", 1200),
+      summaryDetails: {
+        counts: context.counts,
+        proposedCandidates: proposed.length,
+        storedCandidates: reviewedCandidates.length,
+        rejectedByValidation,
+        noModelWeightChanges: true,
+        activationRequiresCommanderApproval: true,
+      },
+      sourceWindowStart: context.windowStart,
+      createdAt: context.windowEnd,
+      completedAt: now().toISOString(),
+      candidates: reviewedCandidates,
+    });
+    return {
+      status: review.status,
+      reviewId: review.reviewId,
+      summary: review.summary,
+      candidateCount: review.candidateCount,
+      candidates: review.candidates,
+      rejectedByValidation,
+      activationRequiresCommanderApproval: true,
+    };
+  }
+
+  async function runIfDue() {
+    const status = core.getLearningStatus();
+    if (!status.due) return { status: "not_due", learningStatus: status };
+    try {
+      return await runReview({ force: false });
+    } catch (error) {
+      const review = core.recordLearningReview({
+        status: "failed",
+        summary: "Nightly doctrine review failed before candidates could be safely recorded.",
+        summaryDetails: {
+          errorCode: error?.code ?? "learning_review_failed",
+          error: String(error?.message ?? error).slice(0, 500),
+          noDoctrineActivated: true,
+        },
+        createdAt: now().toISOString(),
+        completedAt: now().toISOString(),
+      });
+      return { status: "failed", review, candidates: [] };
+    }
+  }
+
+  return {
+    intervalSeconds: LEARNING_REVIEW_INTERVAL_SECONDS,
+    runReview,
+    runIfDue,
+    status: () => core.getLearningStatus(),
+    listReviews: limit => core.listLearningReviews(limit),
+    listRules: input => core.listDoctrineRules(input),
+    approveRule: ruleId => core.approveDoctrineRule({ ruleId, approvedByAgentId: "commander" }),
+    rejectRule: ruleId => core.rejectDoctrineRule({ ruleId, rejectedByAgentId: "commander" }),
+  };
+}

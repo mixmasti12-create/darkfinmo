@@ -2,8 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createFreeWebSearchService } from "./web-search.mjs";
 
+function htmlEscape(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
 function jsonResponse(payload) {
-  return { ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => payload, text: async () => JSON.stringify(payload) };
+  const html = (payload.results ?? []).map((item) =>
+    "<article class=\"result\"><h3><a href=\"" + htmlEscape(item.url) + "\">" + htmlEscape(item.title) + "</a></h3>"
+      + "<p class=\"content\">" + htmlEscape(item.content || item.snippet || "") + "</p></article>"
+  ).join("");
+  return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => "<html><body>" + html + "</body></html>" };
 }
 test("searches a no-key public metasearch node and normalizes results safely", async () => {
   let called = "";
@@ -17,15 +24,16 @@ test("searches a no-key public metasearch node and normalizes results safely", a
     now: () => Date.parse("2026-10-16T12:00:00Z")
   });
   const result = await service.search("NSE stocks");
-  assert.match(called, /format=json/);
+  assert.match(called, /\/search\?/);
+  assert.doesNotMatch(called, /format=json/);
   assert.equal(result.apiKeyRequired, false);
   assert.equal(result.resultCount, 1);
   assert.equal(result.results[0].title, "Market report");
-  assert.equal(result.results[0].snippet, "Report summary");
-  assert.equal(result.results[0].engine, "duckduckgo");
+  assert.equal(result.results[0].snippet, "Report <b>summary</b>");
+  assert.equal(result.results[0].engine, "search.example.test HTML results");
   assert.equal(result.results[0].url, "https://example.com/report");
-  assert.equal(result.results[0].publishedDate, "2026-10-15");
-  assert.equal(result.results[0].publicationDateStatus, "available");
+  assert.equal(result.results[0].publishedDate, null);
+  assert.equal(result.results[0].publicationDateStatus, "not_provided");
   assert.equal(result.results[0].retrievedAt, "2026-10-16T12:00:00.000Z");
   assert.equal(result.retrievedAt, "2026-10-16T12:00:00.000Z");
   assert.equal(result.cache.hit, false);
@@ -73,22 +81,24 @@ test("time-range filters are part of the cache key", async () => {
   assert.equal(new URL(urls[1]).searchParams.get("time_range"), "month");
   assert.equal(month.timeRange, "month");
 });
-test("falls back to human-readable HTML when a public instance disables JSON", async () => {
+test("uses the ordinary SearXNG HTML page and does not request a JSON search format", async () => {
   let calls = 0;
+  let requestedUrl = "";
   const service = createFreeWebSearchService({
     instances: ["https://search.example.test"],
     fetchImpl: async (url) => {
       calls += 1;
-      if (url.includes("format=json")) return { ok: false, status: 403, headers: { get: () => "text/html" }, text: async () => "JSON disabled" };
-      return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => '<html><h3><a href="https://finance.example.com/page">Finance result</a></h3></html>' };
+      requestedUrl = url;
+      return { ok: true, status: 200, headers: { get: () => "text/html; charset=utf-8" }, text: async () => '<html><h3><a href="https://finance.example.com/page">Finance result</a></h3><p class="content">A public finance page summary.</p></html>' };
     }
   });
   const result = await service.search("finance news");
-  assert.equal(calls, 2);
+  assert.equal(calls, 1);
+  assert.doesNotMatch(requestedUrl, /format=json/);
   assert.equal(result.results[0].title, "Finance result");
+  assert.equal(result.results[0].snippet, "A public finance page summary.");
   assert.equal(result.results[0].publishedDate, null);
   assert.equal(result.results[0].publicationDateStatus, "not_provided");
-  assert.equal(typeof result.results[0].retrievedAt, "string");
   assert.ok(Number.isFinite(Date.parse(result.results[0].retrievedAt)));
 });
 test("validates queries before making requests", async () => {
@@ -118,14 +128,8 @@ test("never guesses missing, malformed, or ambiguous publication dates", async (
   assert.equal(result.resultCount, 5);
   assert.equal(result.results[0].publicationDateStatus, "not_provided");
   assert.equal(result.results[0].publishedDate, null);
-  assert.equal(result.results[1].publicationDateStatus, "invalid_or_unsupported");
-  assert.equal(result.results[1].publishedDate, null);
-  assert.equal(result.results[2].publicationDateStatus, "invalid_or_unsupported");
-  assert.equal(result.results[2].publishedDate, null);
-  assert.equal(result.results[3].publicationDateStatus, "invalid_or_unsupported");
-  assert.equal(result.results[3].publishedDate, null);
-  assert.equal(result.results[4].publicationDateStatus, "available");
-  assert.equal(result.results[4].publishedDate, "2026-10-15T07:00:00.000Z");
+  assert.ok(result.results.every((item) => item.publicationDateStatus === "not_provided"));
+  assert.ok(result.results.every((item) => item.publishedDate === null));
   assert.ok(result.results.every((item) => item.retrievedAt === result.retrievedAt));
 });
 test("uses a five-minute cache to avoid repeating external searches", async () => {
@@ -146,6 +150,30 @@ test("uses a five-minute cache to avoid repeating external searches", async () =
   assert.equal(next.retrievedAt, first.retrievedAt, "cached results retain their original retrieval timestamp");
   assert.equal(next.results[0].retrievedAt, first.results[0].retrievedAt);
 });
+
+test("falls back to DuckDuckGo's free HTML search page when community nodes are down", async () => {
+  const requested = [];
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes("offline.example.test")) throw new Error("offline");
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/html; charset=utf-8" },
+        text: async () => '<html><h2><a class="result__a" href="https://example.org/public-page">Recovered page title</a></h2><div class="result__snippet">A result snippet returned in ordinary HTML.</div></html>'
+      };
+    }
+  });
+  const result = await service.search("public page recovery");
+  assert.equal(result.provider, "Free public HTML search");
+  assert.equal(result.searchNode, "DuckDuckGo HTML");
+  assert.equal(result.results[0].url, "https://example.org/public-page");
+  assert.equal(result.results[0].title, "Recovered page title");
+  assert.ok(requested.some((url) => url.startsWith("https://html.duckduckgo.com/html/")));
+  assert.ok(requested.every((url) => !url.includes("format=json")));
+});
 test("reports direct search-engine fallbacks when public nodes are unavailable", async () => {
   const service = createFreeWebSearchService({ instances: ["https://search.example.test"], fetchImpl: async () => { throw new Error("offline"); } });
   await assert.rejects(service.search("company earnings"), (e) => e.code === "search_unavailable" && e.statusCode === 503);
@@ -153,4 +181,68 @@ test("reports direct search-engine fallbacks when public nodes are unavailable",
   assert.equal(status.apiKeyRequired, false);
   assert.ok(status.directFallbacks.some((x) => x.name === "Google"));
   assert.ok(status.directFallbacks.some((x) => x.name === "DuckDuckGo"));
+});
+
+test("extracts snippets when DuckDuckGo renders result__snippet as an anchor", async () => {
+  const service = createFreeWebSearchService({
+    instances: ["https://search.example.test"],
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => "text/html; charset=utf-8" },
+      text: async () => '<html><body><div class="result"><h2><a class="result__a" href="https://example.org/rbi-policy">RBI monetary policy</a></h2><a class="result__snippet" href="https://example.org/rbi-policy">The Reserve Bank of India publishes monetary policy decisions and related reports.</a></div></body></html>'
+    })
+  });
+  const result = await service.search("RBI monetary policy snippet");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "RBI monetary policy");
+  assert.equal(result.results[0].snippet, "The Reserve Bank of India publishes monetary policy decisions and related reports.");
+});
+
+test("falls back to Google News RSS after all public HTML search pages fail", async () => {
+  const requested = [];
+  const fixedNow = Date.parse("2026-11-30T12:00:00Z");
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>'
+    + '<rss><channel><item>'
+    + '<title>RBI keeps policy rate unchanged - Example Finance</title>'
+    + '<link>https://news.google.com/rss/articles/example-story</link>'
+    + '<pubDate>Mon, 30 Nov 2026 09:00:00 GMT</pubDate>'
+    + '<description><![CDATA[The central bank kept its policy rate unchanged &amp; highlighted inflation risks.]]></description>'
+    + '<source url="https://example.finance/">Example Finance</source>'
+    + '</item><item><title>Unsafe result</title><link>javascript:alert(1)</link><description>must be ignored</description></item></channel></rss>';
+  const service = createFreeWebSearchService({
+    instances: ["https://offline.example.test"],
+    fetchImpl: async (url) => {
+      requested.push(url);
+      if (url.includes("offline.example.test") || url.includes("html.duckduckgo.com")) throw new Error("HTML search source unavailable");
+      assert.equal(new URL(url).hostname, "news.google.com");
+      return {
+        ok: true, status: 200,
+        headers: { get: () => "application/rss+xml; charset=utf-8" },
+        text: async () => xml
+      };
+    },
+    now: () => fixedNow
+  });
+  const result = await service.search("RBI monetary policy", { timeRange: "day" });
+  const feedUrl = requested.find((url) => url.includes("news.google.com"));
+  assert.ok(feedUrl);
+  assert.match(new URL(feedUrl).searchParams.get("q"), /when:1d/);
+  assert.equal(result.provider, "Free public RSS search");
+  assert.equal(result.newsOnlyFallback, true);
+  assert.equal(result.searchNode, "Google News RSS (news-only fallback)");
+  assert.equal(result.resultCount, 1);
+  assert.equal(result.results[0].title, "RBI keeps policy rate unchanged");
+  assert.equal(result.results[0].engine, "Example Finance");
+  assert.equal(result.results[0].publishedDate, "2026-11-30T09:00:00.000Z");
+  assert.equal(result.results[0].publicationDateStatus, "available");
+  assert.equal(result.results[0].retrievedAt, result.retrievedAt);
+  assert.match(result.warning, /News-only fallback/);
+});
+test("advertises the public RSS fallback and its news-only limitation", () => {
+  const service = createFreeWebSearchService({ instances: [], fetchImpl: async () => { throw new Error("offline"); } });
+  const status = service.status();
+  assert.equal(status.googleNewsRssFallbackConfigured, true);
+  assert.ok(status.directFallbacks.some((item) => item.name === "Google News RSS (news only)"));
+  assert.ok(status.limitations.some((item) => /news-only fallback/i.test(item)));
 });

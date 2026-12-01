@@ -206,7 +206,7 @@
 }
 .ti-tabs button.active {
   color: var(--text);
-  border-color: var(--mint, #5ec8aa);
+  border-color: var(--mint, #6ca8ff);
   background: var(--panel2);
 }
 .ti-panel {
@@ -246,7 +246,7 @@
   white-space: nowrap;
 }
 .ti-tag-good {
-  color: var(--mint, #5ec8aa);
+  color: var(--mint, #6ca8ff);
 }
 .ti-tag-warn {
   color: var(--warning, #c99c43);
@@ -320,7 +320,7 @@
 .ti-text-button {
   padding: 0;
   border: 0;
-  color: var(--mint, #5ec8aa);
+  color: var(--mint, #6ca8ff);
   background: none;
   font: inherit;
   font-weight: 750;
@@ -604,7 +604,7 @@
   text-align: right;
 }
 .trading-intelligence .positive {
-  color: var(--mint, #5ec8aa);
+  color: var(--mint, #6ca8ff);
 }
 .trading-intelligence .negative {
   color: var(--danger, #e56b6f);

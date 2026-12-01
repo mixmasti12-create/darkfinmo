@@ -140,8 +140,9 @@ try {
   await page.goto(baseURL, { waitUntil: "networkidle" });
   const navigationLabels = await page.locator("#sidebar .nav button").evaluateAll((buttons) => buttons.map((button) => button.textContent?.replace(button.querySelector(".ico")?.textContent ?? "", "").trim() ?? ""));
   assert.deepEqual(navigationLabels, [
-    "Overview", "Data Studio", "ML Workbench", "Scientist Lab", "Research Desk",
-    "Stock Intelligence", "Forecast Intelligence", "Account Watchlist", "Risk Calculator", "Settings"
+    "Overview", "Mission Control", "Stock Intelligence", "Forecast Intelligence", "Research Desk",
+    "Data Studio", "ML Workbench", "Entity Core", "Data Recovery",
+    "Account Watchlist", "Risk Calculator", "Settings"
   ], "the sidebar should contain only implemented workspaces and tools");
   assert.equal(await page.locator("#page-overview").getAttribute("class"), "page active", "the evidence-first Overview must be the actual first screen");
   assert.equal(await page.locator("#page-data-studio").getAttribute("class"), "page", "Data Studio remains a separate workspace");
@@ -303,7 +304,7 @@ try {
   ]);
   assert.match(experimentDownload.suggestedFilename(), /sample-experiment\.json$/);
 
-  await page.getByRole("button", { name: "Scientist Lab" }).click();
+  await page.getByRole("button", { name: "Entity Core" }).click();
   await page.locator("#page-scientist-lab").waitFor({ state: "visible" });
   await page.getByLabel("Research question (optional)").fill("Does visitor count help explain revenue?");
   await page.getByRole("button", { name: "Generate research report" }).click();
@@ -333,6 +334,16 @@ try {
   await page.getByRole("heading", { name: "Reproducibility Auditor" }).waitFor();
   await page.getByRole("heading", { name: "Skeptical Evidence Reviewer" }).waitFor();
   await page.getByText("deterministic-local", { exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Independent Entity Core" }).waitFor();
+  await page.getByRole("heading", { name: "Operational learning loop" }).waitFor();
+  await page.getByRole("heading", { name: "Provisional world model" }).waitFor();
+  assert.equal((await page.getByText("Paused", { exact: true }).textContent())?.trim(), "Paused");
+  await page.getByRole("button", { name: "Start independent operation" }).click();
+  await page.getByText(/Completed: Refresh platform audit after environment change/).waitFor({ timeout: 15000 });
+  assert.equal((await page.locator(".entity-metrics > div").nth(0).locator("strong").textContent())?.trim(), "1");
+  assert.equal((await page.locator(".entity-metrics > div").nth(1).locator("strong").textContent())?.trim(), "1");
+  await page.getByRole("button", { name: "Pause autonomy" }).click();
+  await page.getByText("Autonomy paused. Existing memory is retained.", { exact: true }).waitFor();
   await page.getByRole("heading", { name: "Local AI runtime readiness" }).waitFor();
   await page.getByRole("button", { name: "Check device readiness" }).click();
   await page.getByText("Device capability check completed. No model was downloaded or started.", { exact: true }).waitFor({ timeout: 15000 });
@@ -435,6 +446,11 @@ try {
 
   await page.getByRole("button", { name: "Research Desk" }).click();
   await page.locator("#page-research").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Search → Bring back → Analyze" }).waitFor();
+  await page.getByLabel("Search the public web").waitFor({ state: "visible" });
+  await page.getByLabel("Paste a public page URL from Google or another search engine").waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Import pasted URL" }).waitFor();
+  await page.getByText(/No paid search provider is used/).waitFor();
   await page.getByLabel("Scholarly topic, method, author or DOI").fill("time-series forecasting under concept drift");
   await page.getByRole("button", { name: "Search scholarly works" }).click();
   await page.getByRole("heading", { name: "A benchmark for concept drift in time series" }).waitFor();
@@ -516,8 +532,35 @@ try {
   );
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const pageOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(pageOverflow <= 2, "Scientist Lab should not cause horizontal page overflow on a mobile viewport");
+  const mobileOverflow = await page.evaluate(() => {
+    const viewportWidth = document.documentElement.clientWidth;
+    const elements = [...document.querySelectorAll("body *")];
+    const offenders = elements
+      .map((element) => {
+        const rect = element.getBoundingClientRect();
+        return {
+          tag: element.tagName.toLowerCase(),
+          id: element.id || null,
+          className: typeof element.className === "string" ? element.className.slice(0, 160) : null,
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          width: Math.round(rect.width),
+          clientWidth: element.clientWidth,
+          scrollWidth: element.scrollWidth,
+          text: (element.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 90),
+        };
+      })
+      .filter((element) => element.right > viewportWidth + 2 || element.left < -2 || element.scrollWidth > element.clientWidth + 2)
+      .slice(0, 30);
+    return {
+      viewportWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      bodyWidth: document.body.scrollWidth,
+      offenders,
+    };
+  });
+  const pageOverflow = mobileOverflow.documentWidth - mobileOverflow.viewportWidth;
+  assert.ok(pageOverflow <= 2, "Stock Intelligence mobile viewport overflow diagnostic: " + JSON.stringify(mobileOverflow));
 
   assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
   assert.equal(modelHostRequests.length, 0, "the model registry must not download or contact the model host automatically");

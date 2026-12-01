@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 
 type PageId =
   | "overview"
+  | "mission-control"
   | "data-studio"
   | "ml-workbench"
   | "scientist-lab"
   | "markets"
   | "trading"
+  | "data-recovery"
   | "portfolio"
   | "research"
   | "risk"
@@ -16,16 +18,21 @@ type NavigationItem = { page: PageId; icon: string; label: string };
 
 const workspaceItems: NavigationItem[] = [
   { page: "overview", icon: "⌂", label: "Overview" },
-  { page: "data-studio", icon: "▥", label: "Data Studio" },
+  { page: "mission-control", icon: "◉", label: "Mission Control" },
+  { page: "markets", icon: "⌕", label: "Stock Intelligence" },
+  { page: "trading", icon: "◷", label: "Forecast Intelligence" },
+  { page: "research", icon: "≡", label: "Research Desk" },
+];
+
+const toolItems: NavigationItem[] = [
+  { page: "data-studio", icon: "▦", label: "Data Studio" },
   { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
-  { page: "scientist-lab", icon: "✧", label: "Scientist Lab" },
-  { page: "research", icon: "⌘", label: "Research Desk" },
-  { page: "markets", icon: "↗", label: "Stock Intelligence" },
-  { page: "trading", icon: "◈", label: "Forecast Intelligence" },
+  { page: "scientist-lab", icon: "✧", label: "Entity Core" },
+  { page: "data-recovery", icon: "●", label: "Data Recovery" },
 ];
 
 const manageItems: NavigationItem[] = [
-  { page: "portfolio", icon: "▦", label: "Account Watchlist" },
+  { page: "portfolio", icon: "▤", label: "Account Watchlist" },
   { page: "risk", icon: "◈", label: "Risk Calculator" },
   { page: "settings", icon: "⚙", label: "Settings" },
 ];
@@ -36,9 +43,9 @@ function NavigationGroup({ title, items, activePage }: {
   activePage: PageId;
 }) {
   return (
-    <div>
+    <div className="navgroup">
       <div className="navlabel">{title}</div>
-      <nav className="nav" aria-label={title === "Workspace" ? "Main navigation" : "Manage navigation"}>
+      <nav className="nav" aria-label={title === "Workspace" ? "Main navigation" : title + " navigation"}>
         {items.map((item) => (
           <button
             key={item.page}
@@ -48,7 +55,8 @@ function NavigationGroup({ title, items, activePage }: {
             aria-current={activePage === item.page ? "page" : undefined}
             onClick={() => document.dispatchEvent(new CustomEvent<string>("darkfinmo:navigate", { detail: item.page }))}
           >
-            <span className="ico" aria-hidden="true">{item.icon}</span>{item.label}
+            <span className="ico" aria-hidden="true">{item.icon}</span>
+            <span className="navtext">{item.label}</span>
           </button>
         ))}
       </nav>
@@ -62,7 +70,7 @@ export function Navigation() {
   useEffect(() => {
     const onPageChanged = (event: Event) => {
       const page = (event as CustomEvent<unknown>).detail;
-      if (typeof page === "string" && [...workspaceItems, ...manageItems].some((item) => item.page === page)) {
+      if (typeof page === "string" && [...workspaceItems, ...toolItems, ...manageItems].some((item) => item.page === page)) {
         setActivePage(page as PageId);
       }
     };
@@ -73,19 +81,23 @@ export function Navigation() {
   return (
     <>
       <div className="brand">
-        <div className="brandmark">D</div>
-        <div><div className="brandname">DarkFinMo</div><div className="brandtag">Research workspace</div></div>
+        <div className="brandmark" aria-hidden="true">D</div>
+        <div className="brandcopy">
+          <div className="brandname">DarkFinMo</div>
+          <div className="brandtag">Research terminal</div>
+        </div>
       </div>
       <NavigationGroup title="Workspace" items={workspaceItems} activePage={activePage} />
+      <NavigationGroup title="Research tools" items={toolItems} activePage={activePage} />
       <NavigationGroup title="Manage" items={manageItems} activePage={activePage} />
       <div className="sidefoot">
         <div className="health">
-          <div className="healthtop"><span className="dot" />Data &amp; research status</div>
-          <small id="apiHealthStatus">API status: checking…</small>
-          <small id="marketApiStatus">Market source: checking…</small>
-          <small>User-imported data and source-linked research; live quotes remain disabled.</small>
+          <div className="healthtop"><span className="dot" />Platform status</div>
+          <small id="apiHealthStatus" role="status" aria-live="polite" aria-atomic="true">API status: checking…</small>
+          <small id="marketApiStatus" role="status" aria-live="polite" aria-atomic="true">Market source: checking…</small>
+          <small>Research tools available · live quotes and execution gated</small>
         </div>
-        <div className="tiny muted" style={{ padding: "0 9px" }}>DarkFinMo · Local-first research tools</div>
+        <div className="side-version">DARKFINMO <span>·</span> LOCAL-FIRST</div>
       </div>
     </>
   );

@@ -1,5 +1,7 @@
 # Phase 10 — Multi-horizon Rolling-Origin Forecast Backtesting
 
+Status: implemented and preview-verified. Full CI and browser workflow passed; the browser acceptance exercises forecast horizons and exports.
+
 Date: 2026-11-11  
 Branch: feat/phase10-multi-horizon-backtesting  
 Base: feat/phase9-reproducibility-bundles @ 36a219ed
@@ -47,6 +49,6 @@ ML Workbench forecasts only one step ahead. It advances the origin by one observ
 - Timestamp order checks and baseline comparisons continue to pass.
 - Browser smoke verifies horizon selection, horizon-specific metrics, prediction-origin labels, export and mobile accessibility.
 
-## Release boundary
+## Current branch status
 
-Draft only; no merge to main, Render deploy, model download, secret change or external API call is introduced.
+Implemented in the feature branch source and integrated into ML Workbench. The UI exposes 1-, 3-, 5- and 10-step horizons, horizon-specific error metrics and fixed non-overlapping rolling-origin windows. Automated tests cover fixed-history windows, short final windows, invalid horizons and baseline comparisons. GitHub CI and browser acceptance passed on the current source snapshot; the feature is included in the isolated preview. No main merge or production deploy is performed.

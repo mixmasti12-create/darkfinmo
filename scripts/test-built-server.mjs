@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readdir } from "node:fs/promises";
 import { createDarkFinmoServer } from "../server.mjs";
 
 const server = createDarkFinmoServer();
@@ -23,6 +24,30 @@ try {
     assert.match(response.headers.get("content-type") || "", /javascript/, "JavaScript has a script-compatible MIME type");
     assert.ok((await response.text()).length > 0, "Compiled JavaScript is not empty");
   }
+  const assetNames = await readdir(new URL("../dist/assets/", import.meta.url));
+  const inferenceWorker = assetNames.find((name) => name.startsWith("browser-local-inference.worker-") && name.endsWith(".js"));
+  assert.ok(inferenceWorker, "Bundled browser inference worker exists");
+  const workerResponse = await fetch(origin + "/assets/" + inferenceWorker);
+  assert.equal(workerResponse.status, 200, "Browser inference worker is served");
+  const workerCsp = workerResponse.headers.get("content-security-policy") || "";
+  assert.ok(workerCsp.includes("connect-src 'self' https://huggingface.co"), "Worker CSP allows Hugging Face model retrieval");
+  assert.ok(workerCsp.includes("https://cas-server.xethub.hf.co"), "Worker CSP permits current Xet CAS redirect");
+  assert.ok(workerCsp.includes("https://transfer.xethub.hf.co"), "Worker CSP permits current Xet transfer host");
+  assert.ok(workerCsp.includes("https://us.aws.cdn.hf.co"), "Worker CSP permits current Hugging Face CDN");
+  assert.match(workerCsp, /wasm-unsafe-eval/, "Worker CSP permits WebAssembly compilation");
+  assert.doesNotMatch(workerCsp, /unsafe-inline/, "Worker CSP does not enable inline scripts");
+
+  const sharedModelWorker = assetNames.find((name) => name.startsWith("browser-model-inference.worker-") && name.endsWith(".js"));
+  assert.ok(sharedModelWorker, "Shared WebLLM model worker is bundled");
+  const sharedWorkerResponse = await fetch(origin + "/assets/" + sharedModelWorker);
+  assert.equal(sharedWorkerResponse.status, 200, "Shared WebLLM model worker is served");
+  const sharedWorkerCsp = sharedWorkerResponse.headers.get("content-security-policy") || "";
+  assert.ok(sharedWorkerCsp.includes("connect-src 'self' https://huggingface.co"), "Shared model worker CSP permits model configuration and downloads");
+  assert.ok(sharedWorkerCsp.includes("https://cas-server.xethub.hf.co"), "Shared model worker CSP permits Xet CAS redirects");
+  assert.ok(sharedWorkerCsp.includes("https://transfer.xethub.hf.co"), "Shared model worker CSP permits Xet transfer downloads");
+  assert.match(sharedWorkerCsp, /wasm-unsafe-eval/, "Shared model worker CSP permits WebAssembly compilation");
+  assert.doesNotMatch(sharedWorkerCsp, /unsafe-inline/, "Shared model worker CSP keeps inline scripts disabled");
+
   const stylesheetPaths = [...html.matchAll(/<link\b[^>]*\bhref="(\/assets\/[^" ]+\.css)"[^>]*>/g)].map((match) => match[1]);
   for (const path of stylesheetPaths) {
     const response = await fetch(origin + path);

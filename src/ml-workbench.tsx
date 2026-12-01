@@ -487,7 +487,7 @@ export function MLWorkbench() {
                   </>
                 ) : (
                   <>
-                    <div className="ml-result-heading"><div><strong>One-step rolling-origin forecast</strong><span>Best by holdout MAE: {result.bestByMae}</span></div></div>
+                    <div className="ml-result-heading"><div><strong>Fixed-horizon rolling-origin forecast · {result.forecastHorizon}-step</strong><span>Best by holdout MAE: {result.bestByMae}</span></div></div>
                     <div className="ml-table-wrap" tabIndex={0} role="region" aria-label="Forecast method comparison table">
                       <table className="ml-table"><caption>Forecast method comparison — all evaluated on the same rolling-origin holdout</caption>
                         <thead><tr><th scope="col">Method</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">MASE</th></tr></thead>

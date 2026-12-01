@@ -1,0 +1,593 @@
+import { createHash } from "node:crypto";
+import { createFreeWebSearchService } from "../web-search.mjs";
+
+const OFFICIAL_FINANCE_HOSTS = Object.freeze([
+  "rbi.org.in",
+  "sebi.gov.in",
+  "nseindia.com",
+  "bseindia.com",
+  "sec.gov",
+  "federalreserve.gov",
+  "ecb.europa.eu",
+  "bankofengland.co.uk",
+  "bis.org",
+  "imf.org",
+  "worldbank.org",
+  "treasury.gov",
+  "fca.org.uk",
+  "esma.europa.eu",
+  "iosco.org",
+]);
+const FINANCE_TERMS = /\b(financ\w*|market|stock|equity|share|bank|monetary|policy|interest|rate|bond|yield|inflation|currency|exchange|crypto|bitcoin|ethereum|derivative|option|future|futures|nse|bse|sec|sebi|rbi|central bank|etf|commodit\w*|loan|credit|debt|earnings|revenue|profit|cash flow|capital|treasury)\b/i;
+const MAX_SOURCE_BYTES = 1_000_000;
+const MAX_SOURCE_TEXT = 16_000;
+
+function fail(code, message, statusCode = 400) {
+  const error = new Error(message);
+  error.code = code;
+  error.statusCode = statusCode;
+  return error;
+}
+function record(input, field, max = 1000) {
+  if (typeof input !== "string") throw fail("invalid_" + field, field + " must be text.");
+  const value = input.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!value || value.length > max) throw fail("invalid_" + field, field + " must contain 1 to " + max + " characters.");
+  return value;
+}
+function finite(input, field, options = {}) {
+  const value = Number(input);
+  if (!Number.isFinite(value)) throw fail("invalid_" + field, field + " must be a finite number.");
+  if (options.min !== undefined && value < options.min) throw fail("invalid_" + field, field + " must be at least " + options.min + ".");
+  if (options.max !== undefined && value > options.max) throw fail("invalid_" + field, field + " must be at most " + options.max + ".");
+  return value;
+}
+function objectPayload(value, field, maxBytes = 12_000) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw fail("invalid_" + field, field + " must be a JSON object.");
+  let encoded;
+  try { encoded = JSON.stringify(value); }
+  catch { throw fail("invalid_" + field, field + " must be serialisable JSON."); }
+  if (Buffer.byteLength(encoded, "utf8") > maxBytes) throw fail(field + "_too_large", field + " exceeds the tool output size limit.", 413);
+  return value;
+}
+function rounded(value, digits = 8) {
+  if (!Number.isFinite(value)) throw fail("calculation_overflow", "The calculation produced a non-finite result.", 422);
+  return Number(value.toFixed(digits));
+}
+function validMissionContext(context) {
+  if (!context?.missionId || !context?.agentId) throw fail("missing_tool_context", "A mission-bound agent identity is required.");
+}
+function financeScope(context, query) {
+  const scope = String(context.missionObjective ?? "") + " " + String(query ?? "");
+  if (!FINANCE_TERMS.test(scope)) throw fail("finance_scope_required", "This operating system only searches finance-related missions.");
+}
+function isAllowedOfficialUrl(raw) {
+  try { allowedOfficialUrl(raw); return true; }
+  catch { return false; }
+}
+function allowedOfficialUrl(raw) {
+  if (typeof raw !== "string" || raw.length > 2048) throw fail("invalid_source_url", "Provide a valid official-source URL.");
+  let url;
+  try { url = new URL(raw); } catch { throw fail("invalid_source_url", "The source URL is invalid."); }
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  const allowlisted = OFFICIAL_FINANCE_HOSTS.some(domain => hostname === domain || hostname.endsWith("." + domain));
+  if (url.protocol !== "https:" || url.username || url.password || !allowlisted || (url.port && url.port !== "443")) {
+    throw fail("source_domain_not_allowlisted", "Only HTTPS pages on the configured official finance-source domains can be fetched.");
+  }
+  return url;
+}
+function decodeEntities(text) {
+  return text
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const point = Number.parseInt(hex, 16);
+      try { return point >= 0 && point <= 0x10ffff ? String.fromCodePoint(point) : " "; } catch { return " "; }
+    })
+    .replace(/&#(\d+);/g, (_, digits) => {
+      const point = Number.parseInt(digits, 10);
+      try { return point >= 0 && point <= 0x10ffff ? String.fromCodePoint(point) : " "; } catch { return " "; }
+    });
+}
+function htmlToText(input) {
+  const titleMatch = input.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? decodeEntities(titleMatch[1].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 240) : "";
+  const content = input
+    .replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<!--([\s\S]*?)-->/g, " ")
+    .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article)\b[^>]*>/gi, "\n")
+    .replace(/<[^>]*>/g, " ");
+  return { title, text: decodeEntities(content).replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT) };
+}
+async function readBodyLimited(response) {
+  const contentLength = Number(response.headers?.get?.("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_SOURCE_BYTES) {
+    throw fail("source_too_large", "Official source response exceeded the 1 MB retrieval limit.", 413);
+  }
+  if (response.body?.getReader) {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_SOURCE_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw fail("source_too_large", "Official source response exceeded the 1 MB retrieval limit.", 413);
+      }
+      chunks.push(Buffer.from(value));
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  }
+  const text = await response.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_SOURCE_BYTES) throw fail("source_too_large", "Official source response exceeded the 1 MB retrieval limit.", 413);
+  return text;
+}
+async function fetchOfficialSource(fetchImpl, initialUrl) {
+  let url = allowedOfficialUrl(initialUrl);
+  for (let redirect = 0; redirect <= 2; redirect += 1) {
+    const response = await fetchImpl(url.toString(), {
+      method: "GET",
+      redirect: "manual",
+      headers: {
+        accept: "text/html,text/plain,application/json,application/xml;q=0.9",
+        "user-agent": "DarkFinMoOfficialSourceReader/1.0",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      if (redirect === 2) throw fail("source_redirect_limit", "Official source exceeded the two-redirect limit.", 502);
+      const location = response.headers?.get?.("location");
+      if (!location) throw fail("source_redirect_invalid", "Official source returned a redirect without a location.", 502);
+      const next = allowedOfficialUrl(new URL(location, url).toString());
+      if (next.hostname !== url.hostname) throw fail("source_cross_host_redirect", "Official-source redirects must remain on the same host.", 403);
+      url = next;
+      continue;
+    }
+    if (!response.ok) throw fail("source_http_error", "Official source returned HTTP " + response.status + ".", 502);
+    const contentType = (response.headers?.get?.("content-type") || "").toLowerCase();
+    if (!/(text\/html|text\/plain|application\/json|application\/xml|text\/xml)/.test(contentType)) {
+      throw fail("unsupported_source_format", "Only readable HTML, plain text, JSON and XML official pages are supported.");
+    }
+    const body = await readBodyLimited(response);
+    const extracted = contentType.includes("html") ? htmlToText(body) : { title: "", text: body.replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT) };
+    if (extracted.text.length < 80) throw fail("source_text_too_short", "The official source did not yield enough readable text to review.", 422);
+    return {
+      url: url.toString(),
+      contentType,
+      title: extracted.title || url.hostname + " official source",
+      text: extracted.text,
+      retrievedAt: new Date().toISOString(),
+    };
+  }
+  throw fail("source_fetch_failed", "Official source could not be fetched.");
+}
+function storeEvidence(core, context, input) {
+  const created = core.recordEvidence({
+    agentId: context.agentId,
+    missionId: context.missionId,
+    domain: "financial_research",
+    claim: input.claim,
+    sourceLocation: input.sourceLocation,
+    retrievedAtUtc: input.retrievedAtUtc,
+    ttlSeconds: input.ttlSeconds,
+    content: input.content,
+  });
+  return created;
+}
+
+function calculate(input) {
+  const operation = record(input.operation, "operation", 40);
+  if (operation === "percent_change") {
+    const from = finite(input.fromValue, "from_value");
+    const to = finite(input.toValue, "to_value");
+    if (from === 0) throw fail("division_by_zero", "Percent change cannot use a zero starting value.");
+    return {
+      operation, formula: "((toValue - fromValue) / abs(fromValue)) * 100",
+      fromValue: from, toValue: to, percentChange: rounded(((to - from) / Math.abs(from)) * 100),
+    };
+  }
+  if (operation === "compound_growth") {
+    const principal = finite(input.principal, "principal", { min: 0 });
+    const annualRatePercent = finite(input.annualRatePercent, "annual_rate_percent", { min: -99.9, max: 1000 });
+    const years = finite(input.years, "years", { min: 0, max: 100 });
+    const periods = finite(input.compoundingPerYear ?? 1, "compounding_per_year", { min: 1, max: 365 });
+    if (!Number.isInteger(periods)) throw fail("invalid_compounding_period", "Compounding periods must be a whole number.");
+    const factor = 1 + annualRatePercent / 100 / periods;
+    if (factor < 0) throw fail("invalid_growth_factor", "The selected rate and compounding frequency produce a negative growth factor.");
+    return {
+      operation, formula: "principal * (1 + annualRate / compoundingPerYear) ^ (compoundingPerYear * years)",
+      principal, annualRatePercent, years, compoundingPerYear: periods,
+      futureValue: rounded(principal * Math.pow(factor, periods * years)),
+    };
+  }
+  if (operation === "loan_payment") {
+    const principal = finite(input.principal, "principal", { min: 0 });
+    const annualRatePercent = finite(input.annualRatePercent, "annual_rate_percent", { min: 0, max: 1000 });
+    const months = finite(input.months, "months", { min: 1, max: 1200 });
+    if (!Number.isInteger(months)) throw fail("invalid_loan_term", "Loan months must be a whole number.");
+    const monthlyRate = annualRatePercent / 1200;
+    const payment = monthlyRate === 0
+      ? principal / months
+      : principal * monthlyRate / (1 - Math.pow(1 + monthlyRate, -months));
+    return {
+      operation, formula: "P * r / (1 - (1 + r)^(-n))",
+      principal, annualRatePercent, months, monthlyPayment: rounded(payment),
+      totalPayments: rounded(payment * months), totalInterest: rounded(payment * months - principal),
+    };
+  }
+  if (operation === "risk_reward") {
+    const direction = record(input.direction, "direction", 10);
+    if (!["long", "short"].includes(direction)) throw fail("invalid_direction", "Direction must be long or short.");
+    const entry = finite(input.entry, "entry", { min: Number.MIN_VALUE });
+    const stop = finite(input.stopLoss, "stop_loss", { min: Number.MIN_VALUE });
+    const target = finite(input.target, "target", { min: Number.MIN_VALUE });
+    const risk = direction === "long" ? entry - stop : stop - entry;
+    const reward = direction === "long" ? target - entry : entry - target;
+    if (risk <= 0 || reward <= 0) throw fail("invalid_risk_reward_levels", "Entry, stop-loss and target do not form a valid risk/reward setup for the selected direction.");
+    return {
+      operation, direction, entry, stopLoss: stop, target,
+      formula: direction === "long" ? "risk = entry - stopLoss; reward = target - entry; ratio = reward / risk" : "risk = stopLoss - entry; reward = entry - target; ratio = reward / risk",
+      riskPerUnit: rounded(risk), rewardPerUnit: rounded(reward),
+      rewardToRiskRatio: rounded(reward / risk),
+      note: "Arithmetic only. This is not a trade recommendation, probability estimate or price forecast.",
+    };
+  }
+  throw fail("unsupported_calculation", "Supported deterministic calculations: percent_change, compound_growth, loan_payment and risk_reward.");
+}
+
+function createScenario(input) {
+  const baseValue = finite(input.baseValue, "base_value", { min: 0 });
+  const assumptions = {
+    bullChangePercent: finite(input.bullChangePercent, "bull_change_percent", { min: -100, max: 1000 }),
+    baseChangePercent: finite(input.baseChangePercent, "base_change_percent", { min: -100, max: 1000 }),
+    stressChangePercent: finite(input.stressChangePercent, "stress_change_percent", { min: -100, max: 1000 }),
+  };
+  const scenario = (label, changePercent) => ({
+    label, changePercent, value: rounded(baseValue * (1 + changePercent / 100)),
+  });
+  return {
+    baseValue,
+    assumptions,
+    scenarios: [
+      scenario("Bull", assumptions.bullChangePercent),
+      scenario("Base", assumptions.baseChangePercent),
+      scenario("Stress", assumptions.stressChangePercent),
+    ],
+    note: "Hypothetical sensitivity cases using only the supplied assumptions. These are not predictions, probabilities or investment recommendations.",
+  };
+}
+
+function near(actual, expected, tolerance = 1e-7) {
+  return typeof actual === "number" && Number.isFinite(actual) && Math.abs(actual - expected) <= tolerance * Math.max(1, Math.abs(expected));
+}
+function independentCalculationCheck(calculation) {
+  const input = calculation.inputs ?? {};
+  const result = calculation.result ?? {};
+  const checks = {};
+  try {
+    if (calculation.operation === "percent_change") {
+      const from = Number(input.fromValue), to = Number(input.toValue);
+      const expected = Math.round((((to - from) / Math.abs(from)) * 100) * 1e8) / 1e8;
+      checks.resultMatchesFormula = Number.isFinite(expected) && near(result.percentChange, expected);
+    } else if (calculation.operation === "compound_growth") {
+      const principal = Number(input.principal), rate = Number(input.annualRatePercent), years = Number(input.years);
+      const periods = Number(input.compoundingPerYear ?? 1);
+      const expected = Math.round((principal * Math.pow(1 + rate / 100 / periods, periods * years)) * 1e8) / 1e8;
+      checks.futureValueMatchesFormula = Number.isFinite(expected) && near(result.futureValue, expected);
+    } else if (calculation.operation === "loan_payment") {
+      const principal = Number(input.principal), rate = Number(input.annualRatePercent) / 1200, months = Number(input.months);
+      const payment = rate === 0 ? principal / months : principal * rate / (1 - Math.pow(1 + rate, -months));
+      const expectedPayment = Math.round(payment * 1e8) / 1e8;
+      const expectedTotal = Math.round(payment * months * 1e8) / 1e8;
+      const expectedInterest = Math.round((payment * months - principal) * 1e8) / 1e8;
+      checks.monthlyPaymentMatchesFormula = near(result.monthlyPayment, expectedPayment);
+      checks.totalPaymentsMatchFormula = near(result.totalPayments, expectedTotal);
+      checks.totalInterestMatchesFormula = near(result.totalInterest, expectedInterest);
+    } else if (calculation.operation === "risk_reward") {
+      const entry = Number(input.entry), stop = Number(input.stopLoss), target = Number(input.target);
+      const direction = input.direction;
+      const risk = direction === "long" ? entry - stop : stop - entry;
+      const reward = direction === "long" ? target - entry : entry - target;
+      checks.riskMatchesFormula = near(result.riskPerUnit, Math.round(risk * 1e8) / 1e8);
+      checks.rewardMatchesFormula = near(result.rewardPerUnit, Math.round(reward * 1e8) / 1e8);
+      checks.ratioMatchesFormula = risk > 0 && near(result.rewardToRiskRatio, Math.round((reward / risk) * 1e8) / 1e8);
+    } else if (calculation.operation === "scenario_sensitivity") {
+      const base = Number(input.baseValue);
+      const expected = [
+        { label: "Bull", value: Math.round(base * (1 + Number(input.bullChangePercent) / 100) * 1e8) / 1e8 },
+        { label: "Base", value: Math.round(base * (1 + Number(input.baseChangePercent) / 100) * 1e8) / 1e8 },
+        { label: "Stress", value: Math.round(base * (1 + Number(input.stressChangePercent) / 100) * 1e8) / 1e8 },
+      ];
+      checks.scenarioValuesMatchInputs = Array.isArray(result.scenarios) && expected.every((item, index) =>
+        result.scenarios[index]?.label === item.label && near(result.scenarios[index]?.value, item.value));
+    } else {
+      checks.operationSupportedForIndependentReview = false;
+    }
+  } catch {
+    checks.recalculationCompleted = false;
+  }
+  return { passed: Object.keys(checks).length > 0 && Object.values(checks).every(Boolean), checks };
+}
+function verifyStoredHash(value, expected) {
+  return typeof expected === "string" && /^sha256:[a-f0-9]{64}$/.test(expected) &&
+    "sha256:" + createHash("sha256").update(JSON.stringify(value)).digest("hex") === expected;
+}
+
+export function createTrustedToolExecutors(options = {}) {
+  const core = options.core;
+  if (!core || typeof core.recordEvidence !== "function") throw new Error("Trusted finance tools require the persistent Agent OS core.");
+  const now = options.now ?? (() => new Date());
+  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const webSearch = options.webSearch ?? createFreeWebSearchService({
+    fetchImpl,
+    now: () => now().getTime(),
+  });
+  const readTelemetry = options.readTelemetry;
+  const aggregateFeedback = options.aggregateFeedback;
+
+  const executors = {
+    "commander.mission.inspect": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "commander") throw fail("commander_only", "Only Commander can inspect organisation-level mission state.", 403);
+      const missionId = typeof input.missionId === "string" && input.missionId.trim() ? record(input.missionId, "mission_id", 100) : context.missionId;
+      const mission = core.getMission(missionId);
+      const evidence = core.listEvidence(missionId, 100);
+      const artifacts = core.listArtifacts(missionId);
+      const trace = core.listTrace({ missionId, limit: 20 });
+      return {
+        summary: "Inspected the selected finance-only mission and its recorded work. Task completion is not the same as independent verification.",
+        result: {
+          missionId: mission.missionId, objective: mission.objective, status: mission.status,
+          tasks: mission.tasks.map(task => ({
+            taskId: task.taskId, agentId: task.agentId, taskType: task.taskType,
+            objective: task.objective, status: task.status, verificationStatus: task.verificationStatus,
+            outputHash: task.outputHash,
+          })),
+          evidenceCount: evidence.length,
+          freshEvidenceCount: evidence.filter(item => item.freshness.status === "fresh").length,
+          staleEvidenceCount: evidence.filter(item => item.freshness.status === "stale").length,
+          artifactCount: artifacts.length,
+          criticalVetoOpen: core.hasCriticalVeto(missionId),
+          recentTrace: trace.slice(0, 12),
+        },
+        evidenceFactIds: [],
+      };
+    },
+    "commander.mission.create": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "commander") throw fail("commander_only", "Only Commander can create missions.", 403);
+      const objective = record(input.objective, "mission_objective", 500);
+      const priority = Number.isInteger(input.priority) ? input.priority : 3;
+      const mission = core.createMission({ createdByAgentId: "commander", objective, priority, scope: "finance_only" });
+      return {
+        summary: "Created a new finance-only mission in the persistent Agent OS ledger.",
+        result: { missionId: mission.missionId, objective: mission.objective, priority: mission.priority, status: mission.status, scope: mission.scope },
+        evidenceFactIds: [],
+      };
+    },
+    "commander.assign.specialist": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "commander") throw fail("commander_only", "Only Commander can assign specialist work.", 403);
+      const agentId = record(input.agentId, "agent_id", 80);
+      if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId)) {
+        throw fail("specialist_target_invalid", "Commander can assign work only to one of the four specialist agents.");
+      }
+      const missionId = typeof input.missionId === "string" && input.missionId.trim() ? record(input.missionId, "mission_id", 100) : context.missionId;
+      const task = core.enqueueTask({
+        missionId, agentId, requestedByAgentId: "commander",
+        taskType: record(input.taskType ?? "analysis", "task_type", 64),
+        objective: record(input.objective, "task_objective", 500),
+        priority: Number.isInteger(input.priority) ? input.priority : undefined,
+        input: input.taskInput && typeof input.taskInput === "object" && !Array.isArray(input.taskInput) ? input.taskInput : {},
+      });
+      return {
+        summary: "Assigned a bounded task to the selected specialist. The specialist must be run independently and its output remains unverified until reviewed.",
+        result: { taskId: task.taskId, missionId: task.missionId, agentId: task.agentId, objective: task.objective, status: task.status },
+        evidenceFactIds: [],
+      };
+    },
+    "ux.telemetry.read": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "ux-intelligence") throw fail("ux_agent_only", "Only UX Intelligence can read first-party site telemetry.", 403);
+      const route = typeof input.route === "string" && input.route.trim() ? record(input.route, "route", 180) : null;
+      if (typeof readTelemetry !== "function") {
+        return {
+          summary: "First-party telemetry is not configured in this local runtime. No LCP, INP, latency or error-rate value was invented.",
+          result: { available: false, status: "not_configured", route, requiredIntegration: "A privacy-safe first-party telemetry reader must be injected before this tool can return metrics." },
+          evidenceFactIds: [],
+        };
+      }
+      const payload = objectPayload(await readTelemetry({ route, missionId: context.missionId }), "telemetry_result", 8000);
+      return { summary: "Retrieved privacy-safe first-party route telemetry.", result: payload, evidenceFactIds: [] };
+    },
+    "ux.feedback.aggregate": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "ux-intelligence") throw fail("ux_agent_only", "Only UX Intelligence can aggregate first-party website feedback.", 403);
+      const route = typeof input.route === "string" && input.route.trim() ? record(input.route, "route", 180) : null;
+      if (typeof aggregateFeedback !== "function") {
+        return {
+          summary: "First-party feedback aggregation is not configured in this local runtime. No customer counts or issue clusters were invented.",
+          result: { available: false, status: "not_configured", route, requiredIntegration: "A privacy-safe aggregate feedback reader must be injected before this tool can return issue clusters." },
+          evidenceFactIds: [],
+        };
+      }
+      const payload = objectPayload(await aggregateFeedback({ route, missionId: context.missionId }), "feedback_result", 8000);
+      return { summary: "Retrieved privacy-safe aggregate customer feedback.", result: payload, evidenceFactIds: [] };
+    },
+    "finance.public_search": async (input, context) => {
+      validMissionContext(context);
+      const query = record(input.query, "query", 220);
+      financeScope(context, query);
+      const limit = Math.min(5, Math.max(1, Math.floor(finite(input.limit ?? 5, "result_limit", { min: 1, max: 5 }))));
+      const result = await webSearch.search(query, { timeRange: input.timeRange });
+      const eligibleResults = result.results.filter(item => isAllowedOfficialUrl(item.url));
+      const excludedNonOfficialResults = result.results.length - eligibleResults.length;
+      const items = [];
+      for (const item of eligibleResults.slice(0, limit)) {
+        const retrievedAt = item.retrievedAt ?? result.retrievedAt ?? now().toISOString();
+        const fact = storeEvidence(core, context, {
+          claim: "Unverified public search lead: " + record(item.title, "source_title", 240),
+          sourceLocation: item.url,
+          retrievedAtUtc: retrievedAt,
+          ttlSeconds: 3600,
+          content: JSON.stringify({
+            title: item.title, snippet: item.snippet, searchEngine: item.engine,
+            publishedDate: item.publishedDate ?? null,
+            publicationDateStatus: item.publicationDateStatus ?? "not_provided",
+            evidenceStatus: "unverified_search_lead",
+            provider: result.provider, searchNode: result.searchNode, retrievedAt,
+          }),
+        });
+        items.push({
+          title: item.title, url: item.url, snippet: item.snippet,
+          publishedDate: item.publishedDate ?? null,
+          publicationDateStatus: item.publicationDateStatus ?? "not_provided",
+          retrievedAtUtc: retrievedAt, evidenceFactId: fact.factId,
+          evidenceStatus: "unverified_search_lead",
+        });
+      }
+      return {
+        summary: "Public search returned " + items.length + " unverified leads from the configured official finance-source allowlist; " + excludedNonOfficialResults + " non-allowlisted results were discarded. Original pages must be reviewed before relying on claims.",
+        result: { query, provider: result.provider, searchNode: result.searchNode, retrievedAt: result.retrievedAt, newsOnlyFallback: result.newsOnlyFallback, excludedNonOfficialResults, results: items },
+        evidenceFactIds: items.map(item => item.evidenceFactId),
+      };
+    },
+
+    "finance.source_fetch": async (input, context) => {
+      validMissionContext(context);
+      financeScope(context, input.url);
+      const source = await fetchOfficialSource(fetchImpl, input.url);
+      const fact = storeEvidence(core, context, {
+        claim: "Official-source page retrieved: " + source.title,
+        sourceLocation: source.url,
+        retrievedAtUtc: source.retrievedAt,
+        ttlSeconds: 86400,
+        content: JSON.stringify({
+          title: source.title, contentType: source.contentType,
+          excerpt: source.text, extraction: "bounded_plain_text",
+          publicationDate: null, publicationDateStatus: "not_extracted",
+          evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
+        }),
+      });
+      return {
+        summary: "Retrieved a readable page from an allowlisted official finance domain. Publication dates and individual claims were not independently verified.",
+        result: { title: source.title, sourceUrl: source.url, retrievedAtUtc: source.retrievedAt, excerpt: source.text, publicationDate: null, publicationDateStatus: "not_extracted", evidenceFactId: fact.factId },
+        evidenceFactIds: [fact.factId],
+      };
+    },
+
+    "finance.evidence.record": async (input, context) => {
+      validMissionContext(context);
+      const factId = record(input.factId, "fact_id", 100);
+      const note = record(input.note, "evidence_note", 1200);
+      const fact = core.listEvidence(context.missionId).find(item => item.factId === factId);
+      if (!fact) throw fail("evidence_not_found", "Evidence annotation must reference an existing fact in this mission.", 404);
+      const memory = core.recordMemory({
+        agentId: context.agentId, memoryType: "working_note",
+        title: "Evidence annotation: " + factId,
+        content: note + "\nReferenced evidence: " + factId + "\nSource: " + fact.sourceLocation,
+        evidenceIds: [factId],
+      });
+      return {
+        summary: "Saved an internal agent note linked to an existing evidence fact; the note is not itself verified evidence.",
+        result: { memoryId: memory.memoryId, factId, noteClassification: "internal_unverified_note" },
+        evidenceFactIds: [factId],
+      };
+    },
+
+    "quant.decimal.calculate": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can use the deterministic calculator.", 403);
+      const result = calculate(input);
+      const calculation = core.recordQuantCalculation({
+        agentId: context.agentId, missionId: context.missionId, taskId: context.taskId,
+        operation: result.operation, formula: result.formula, inputs: input, result,
+      });
+      return {
+        summary: "Completed a deterministic financial calculation and stored its reproducible calc_id, inputs, formula and output hash.",
+        result: { ...result, calcId: calculation.calcId, inputHash: calculation.inputHash, resultHash: calculation.resultHash },
+        calcId: calculation.calcId, calcIds: [calculation.calcId], evidenceFactIds: [],
+      };
+    },
+
+    "quant.scenario.create": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can create scenario calculations.", 403);
+      const result = createScenario(input);
+      const calculation = core.recordQuantCalculation({
+        agentId: context.agentId, missionId: context.missionId, taskId: context.taskId,
+        operation: "scenario_sensitivity", formula: "baseValue * (1 + changePercent / 100) for each supplied case",
+        inputs: input, result,
+      });
+      return {
+        summary: "Created hypothetical sensitivity cases and stored the assumptions, scenario outputs and hashes under a calc_id.",
+        result: { ...result, calcId: calculation.calcId, inputHash: calculation.inputHash, resultHash: calculation.resultHash },
+        calcId: calculation.calcId, calcIds: [calculation.calcId], evidenceFactIds: [],
+      };
+    },
+
+    "risk.artifact.verify": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "risk-auditor") throw fail("risk_auditor_only", "Only the Risk Auditor can use this independent artifact verifier.", 403);
+      const targetTaskId = record(input.targetTaskId, "target_task_id", 100);
+      const mission = core.getMission(context.missionId);
+      const task = mission.tasks.find(item => item.taskId === targetTaskId);
+      if (!task) throw fail("artifact_task_not_found", "The target task must belong to this mission.", 404);
+      const artifacts = core.listArtifacts(context.missionId).filter(item => item.taskId === targetTaskId);
+      const artifact = artifacts[0] ?? null;
+      const factIds = artifact && Array.isArray(artifact.content?.evidenceFactIds) ? artifact.content.evidenceFactIds : [];
+      const calcIds = artifact && Array.isArray(artifact.content?.calculationIds) ? artifact.content.calculationIds : [];
+      const knownIds = new Set(core.listEvidence(context.missionId).map(item => item.factId));
+      const evidenceLinksExist = factIds.every(id => knownIds.has(id));
+      const calculations = core.listQuantCalculations(context.missionId);
+      const calculationsById = new Map(calculations.map(item => [item.calcId, item]));
+      const linkedCalculations = calcIds.map(id => calculationsById.get(id)).filter(Boolean);
+      const calculationLinksExist = linkedCalculations.length === calcIds.length;
+      const calculationHashesMatch = linkedCalculations.every(item =>
+        verifyStoredHash(item.inputs, item.inputHash) && verifyStoredHash(item.result, item.resultHash));
+      const calculationReviews = linkedCalculations.map(independentCalculationCheck);
+      const independentRecalculationsPass = calculationLinksExist && calculationReviews.every(item => item.passed);
+      const checks = {
+        taskCompleted: task.status === "completed",
+        artifactExists: Boolean(artifact),
+        artifactHashMatchesTask: Boolean(artifact && artifact.contentHash && artifact.contentHash === task.outputHash),
+        evidenceLinksExist,
+        calculationLinksExist,
+        calculationHashesMatch,
+        independentRecalculationsPass,
+      };
+      const passed = Object.values(checks).every(Boolean);
+      let verification = null;
+      if (task.status === "completed" && task.verificationStatus === "pending") {
+        verification = core.verifyTask({
+          reviewerAgentId: "risk-auditor", taskId: targetTaskId, passed,
+          critical: !passed,
+          reason: passed
+            ? "Integrity checks passed: stored artifact hash and all evidence IDs match this mission ledger. Factual truth and forecast quality are not established."
+            : "Integrity checks failed: " + Object.entries(checks).filter(([, value]) => !value).map(([key]) => key).join(", "),
+        });
+      }
+      return {
+        summary: passed
+          ? "Artifact integrity and evidence references passed. This does not independently prove the underlying claims are true."
+          : "Artifact integrity review failed; a critical risk veto was issued where eligible.",
+        result: {
+          targetTaskId, checks, calculationReviews,
+          verificationStatus: verification?.task.verificationStatus ?? task.verificationStatus,
+          vetoId: verification?.vetoId ?? null,
+        },
+        evidenceFactIds: factIds.filter(id => knownIds.has(id)),
+        calcIds: calcIds.filter(id => calculationsById.has(id)),
+      };
+    },
+  };
+
+  return Object.freeze(executors);
+}
+
+export const OFFICIAL_FINANCE_HOST_ALLOWLIST = OFFICIAL_FINANCE_HOSTS;

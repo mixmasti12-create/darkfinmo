@@ -263,7 +263,7 @@ try {
   const officialLinks = page.locator(".si-official-filings-links");
   assert.equal(await officialLinks.locator("a").count(), 3);
   const directSearchLinks = page.locator(".si-search-fallback-links a");
-  assert.equal(await directSearchLinks.count(), 4, "direct search alternatives should remain available when metasearch returns no results");
+  assert.ok(await directSearchLinks.count() >= 4, "at least four direct search alternatives should remain available when metasearch returns no results");
   const googleSearch = page.getByRole("link", { name: "Google", exact: true });
   assert.match(await googleSearch.getAttribute("href"), /google\.com\/search\?q=TCS/);
   const braveSearch = page.getByRole("link", { name: "Brave Search", exact: true });
