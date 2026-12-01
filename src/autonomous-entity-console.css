@@ -75,7 +75,7 @@
 
 .entity-browser-model-panel{display:grid;gap:12px;margin:14px 0;padding:16px;border:1px solid var(--line);border-radius:13px;background:var(--panel2)}
 .entity-browser-model-panel .entity-model-head{margin-bottom:0}
-.entity-browser-progress{width:100%;height:10px;accent-color:var(--accent)}
+.entity-browser-progress{width:100%;height:10px;accent-color:var(--mint)}
 .entity-browser-model-panel .entity-actions{display:flex;flex-wrap:wrap;gap:8px}
 .entity-browser-model-panel .entity-learning-grid{margin-top:0}
 @media(max-width:600px){.entity-browser-model-panel{padding:12px}.entity-browser-model-panel .entity-actions button{width:100%}}
