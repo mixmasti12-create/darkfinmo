@@ -34,6 +34,8 @@ test("only tasks explicitly marked for automatic dispatch are eligible for the p
   assert.match(runtime, /OFFICIAL_FINANCE_HOSTS/);
   assert.match(runtime, /isOfficialFinanceUrl/);
   assert.match(runtime, /Unverified search lead:/);
+  assert.match(runtime, /Date.parse\(retrievedAtRaw\)/);
+  assert.doesNotMatch(runtime, /const retrievedAtUtc = new Date\(\)\.toISOString\(\)/, "Do not replace source retrieval provenance with browser time.");
   assert.match(runtime, /network is offline/i);
   assert.match(runtime, /this\.stopped = true/);
 });
