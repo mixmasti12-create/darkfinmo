@@ -1336,7 +1336,7 @@ export function MissionControl() {
                       </label>)}
                   </div>
                   <div className="mc-actions">
-                    <button className="btn" type="button" disabled>Round Table reasoning unlocks in Phase 4</button>
+                    <button className="btn" type="button" disabled>Round Table reasoning unlocks in Phase 5</button>
                     <span className="tiny muted">The evidence selection and debate ledger are preserved; model-backed adversarial review is not yet enabled.</span>
                   </div>
                 </form>
