@@ -383,7 +383,7 @@ export function AutonomousEntityConsole() {
     } catch (error) {
       const failed: EntityState = {
         ...current,
-        modelUsage: mergeModelUsage(current.modelUsage, cycleUsage, true, browserReady ? browserModelId ?? DEFAULT_BROWSER_MODEL_ID : selectedModel),
+        modelUsage: mergeModelUsage(current.modelUsage, cycleUsage, true, browserReady ? browserModelId ?? DEFAULT_BROWSER_MODEL_ID : "deterministic-fallback"),
         cycleCount: current.cycleCount + 1,
         lastCycleAt: new Date().toISOString(),
         lastDecision: "error",
