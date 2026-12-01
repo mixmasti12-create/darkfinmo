@@ -270,6 +270,55 @@ test("task checkpoints are bound to the active run and restored after lease reco
   assert.equal(core.listCheckpoints({ taskId: task.taskId }).length, 1);
 });
 
+test("Quant calculation records persist calc IDs, formula and input/result hashes", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Calculate a deterministic loan-rate sensitivity." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId, agentId: "quant-strategist",
+    objective: "Calculate a percentage change using supplied values.",
+  });
+  const calculation = core.recordQuantCalculation({
+    agentId: "quant-strategist", missionId: mission.missionId, taskId: task.taskId,
+    operation: "percent_change", formula: "((toValue - fromValue) / abs(fromValue)) * 100",
+    inputs: { fromValue: 100, toValue: 125 },
+    result: { percentChange: 25 },
+  });
+  assert.match(calculation.calcId, /^calc_/);
+  assert.match(calculation.inputHash, /^sha256:[a-f0-9]{64}$/);
+  assert.match(calculation.resultHash, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(core.listQuantCalculations(mission.missionId)[0].calcId, calculation.calcId);
+  assert.throws(() => core.recordQuantCalculation({
+    agentId: "data-scout", missionId: mission.missionId,
+    operation: "percent_change", formula: "unsupported", inputs: {}, result: {},
+  }), error => error.code === "permission_denied");
+});
+
+test("Round Table records are Commander-only, persist transcripts and enforce the two-round maximum", (t) => {
+  const { core } = fixture(t);
+  const mission = core.createMission({ objective: "Review a hypothetical loan calculator improvement." });
+  const stored = core.recordRoundTableDebate({
+    recordedByAgentId: "commander", missionId: mission.missionId,
+    proposalTitle: "Loan calculator clarity update",
+    proposal: { title: "Loan calculator clarity update", summary: "Clarify assumptions." },
+    status: "approved_for_staging", roundsUsed: 2,
+    transcript: { rounds: [{ round: 1, reviews: [] }, { round: 2, reviews: [] }] },
+    decision: { decision: "approve_for_staging", unresolvedObjectionIds: [] },
+  });
+  assert.match(stored.debateId, /^debate_/);
+  assert.equal(stored.status, "approved_for_staging");
+  assert.equal(core.listRoundTableDebates(mission.missionId)[0].debateId, stored.debateId);
+  assert.throws(() => core.recordRoundTableDebate({
+    recordedByAgentId: "risk-auditor", missionId: mission.missionId,
+    proposalTitle: "Invalid approval", proposal: {}, status: "approved_for_staging",
+    roundsUsed: 1, transcript: {}, decision: {},
+  }), error => error.code === "permission_denied");
+  assert.throws(() => core.recordRoundTableDebate({
+    missionId: mission.missionId, proposalTitle: "Too many rounds", proposal: {},
+    status: "needs_human_review", roundsUsed: 3, transcript: {}, decision: {},
+  }), error => error.code === "invalid_round_count");
+  assert.equal(core.getSnapshot().metrics.roundTableDebates, 1);
+});
+
 test("execution trace records mission, task, evidence and message events", (t) => {
   const { core } = fixture(t);
   const { mission, task } = createQueuedTask(core);
