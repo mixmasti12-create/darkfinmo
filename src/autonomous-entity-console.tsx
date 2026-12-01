@@ -277,7 +277,10 @@ export function AutonomousEntityConsole() {
         : persistence === false
         ? "Persistent storage was not granted. Loading may still work, but cached data can be evicted."
         : "Persistent storage request is unavailable. Loading may still work.");
-      const modelId = browserStatus.recommendedModelId || DEFAULT_BROWSER_MODEL_ID;
+      const sharedStatus = getBrowserModelKernelStatus();
+      const modelId = sharedStatus.loaded && sharedStatus.modelId
+        ? sharedStatus.modelId
+        : browserStatus.recommendedModelId || DEFAULT_BROWSER_MODEL_ID;
       const client = browserClientRef.current ?? getBrowserInferenceClient((progress, text) => {
         setBrowserProgress(progress);
         setBrowserMessage(text);
