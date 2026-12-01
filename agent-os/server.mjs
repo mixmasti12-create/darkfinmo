@@ -7,6 +7,7 @@ import { createModelCentre } from "./model-centre.mjs";
 import { createAgentRuntime } from "./runtime.mjs";
 import { createTrustedToolExecutors } from "./tool-adapters.mjs";
 import { createRoundTableEngine } from "./round-table.mjs";
+import { createLearningEngine } from "./learning-engine.mjs";
 
 function send(res, status, body) {
   res.writeHead(status, {
@@ -119,6 +120,9 @@ export function createLocalAgentOsServer(options = {}) {
   const roundTableEngine = options.roundTableEngine ?? createRoundTableEngine({
     core, modelCentre, now: options.now,
   });
+  const learningEngine = options.learningEngine ?? createLearningEngine({
+    core, modelCentre, now: options.now,
+  });
   const allowedOrigins = resolveAllowedOrigins(options);
   const tickMs = options.schedulerIntervalMs ?? 15_000;
   let scheduler = null;
@@ -134,6 +138,13 @@ export function createLocalAgentOsServer(options = {}) {
     }
     workerTickInProgress = true;
     try {
+      let learningReview = null;
+      if (!force) {
+        try { learningReview = await learningEngine.runIfDue(); }
+        catch (error) {
+          learningReview = { status: "failed", error: String(error?.message ?? error).slice(0, 500) };
+        }
+      }
       const agents = core.listAgents();
       const taskResults = [];
       const blockedAgents = [];
@@ -161,12 +172,13 @@ export function createLocalAgentOsServer(options = {}) {
         : blockedAgents.length ? "partial" : "idle";
       core.recordWorkerTick({
         status, nextAgentIndex,
-        summary: { attemptedAgents: attempts, completedOrAttemptedTasks: taskResults, blockedAgents, maximumTasks: control.maxTasksPerTick, intervalSeconds: control.intervalSeconds },
+        summary: { attemptedAgents: attempts, completedOrAttemptedTasks: taskResults, blockedAgents, maximumTasks: control.maxTasksPerTick, intervalSeconds: control.intervalSeconds, learningReview: learningReview ? { status: learningReview.status, reviewId: learningReview.reviewId ?? learningReview.review?.reviewId ?? null, candidateCount: learningReview.candidateCount ?? learningReview.review?.candidateCount ?? 0 } : null },
       });
       return {
         status, enabled: control.enabled, manual: force,
         attemptedAgents: attempts, tasks: taskResults, blockedAgents,
         maxTasksPerTick: control.maxTasksPerTick, intervalSeconds: control.intervalSeconds,
+        learningReview,
         recordedAt: (options.now ? options.now() : new Date()).toISOString(),
       };
     } finally {
@@ -289,6 +301,38 @@ export function createLocalAgentOsServer(options = {}) {
       if (req.method === "POST" && path === "/worker/tick") {
         const result = await runWorkerTick(true);
         send(res, 200, result);
+        return;
+      }
+      if (req.method === "GET" && path === "/learning/status") {
+        send(res, 200, learningEngine.status());
+        return;
+      }
+      if (req.method === "GET" && path === "/learning/reviews") {
+        send(res, 200, { reviews: learningEngine.listReviews(Number(url.searchParams.get("limit") ?? 30)) });
+        return;
+      }
+      if (req.method === "GET" && path === "/learning/rules") {
+        send(res, 200, { rules: learningEngine.listRules({
+          status: url.searchParams.get("status") ?? undefined,
+          limit: Number(url.searchParams.get("limit") ?? 50),
+        }) });
+        return;
+      }
+      if (req.method === "POST" && path === "/learning/run") {
+        const body = await readBody(req);
+        send(res, 200, await learningEngine.runReview({
+          force: true, requestedByAgentId: body.requestedByAgentId ?? "commander",
+        }));
+        return;
+      }
+      const doctrineAction = path.match(/^\\/learning\\/rules\\/([A-Za-z0-9_-]+)\\/(approve|reject)$/);
+      if (req.method === "POST" && doctrineAction) {
+        const ruleId = doctrineAction[1];
+        const action = doctrineAction[2];
+        await readBody(req);
+        send(res, 200, action === "approve"
+          ? core.approveDoctrineRule({ ruleId, approvedByAgentId: "commander" })
+          : core.rejectDoctrineRule({ ruleId, rejectedByAgentId: "commander" }));
         return;
       }
       if (req.method === "GET" && path === "/runtime/status") {
@@ -416,7 +460,7 @@ export function createLocalAgentOsServer(options = {}) {
     if (server.listening) await new Promise(resolveClose => server.close(resolveClose));
     if (!options.core) core.close();
   }
-  return { server, core, modelCentre, agentRuntime, roundTableEngine, trustedToolExecutors, runWorkerTick, token, start, close };
+  return { server, core, modelCentre, agentRuntime, roundTableEngine, learningEngine, trustedToolExecutors, runWorkerTick, token, start, close };
 }
 
 const invokedPath = process.argv[1] ? new URL(import.meta.url).pathname === process.argv[1] : false;
