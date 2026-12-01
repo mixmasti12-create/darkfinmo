@@ -116,7 +116,8 @@ export function createLearningEngine(options = {}) {
       formula: item.formula.slice(0, 160), resultHash: item.resultHash,
       resultExcerpt: JSON.stringify(item.result).slice(0, 220),
     }));
-    const benchmarks = modelCentre.listBenchmarks({ limit: 15 }).filter(item => Date.parse(item.createdAt) >= start.getTime()).map(item => ({
+    const benchmarkRecords = typeof modelCentre.listBenchmarks === "function" ? modelCentre.listBenchmarks({ limit: 15 }) : [];
+    const benchmarks = benchmarkRecords.filter(item => Date.parse(item.createdAt) >= start.getTime()).map(item => ({
       benchmarkId: item.benchmarkId, modelName: item.modelName,
       status: item.status, checksPassed: item.checksPassed, checksTotal: item.checksTotal,
       createdAt: item.createdAt,
