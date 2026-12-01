@@ -473,6 +473,35 @@ export function MissionControl() {
     finally { setLearningBusy(false); }
   }, [api, refresh]);
 
+  const sendAgentMessage = useCallback(async (event: FormEvent) => {
+    event.preventDefault();
+    const text = messageText.trim();
+    if (!text) return;
+    setError("");
+    try {
+      await api<AgentMessage>("/messages", "POST", {
+        senderAgentId: "commander",
+        recipientAgentId: messageRecipient,
+        missionId: selectedMissionId || null,
+        messageType: "status",
+        payload: { text },
+      });
+      setMessageText("");
+      const result = await api<{ messages: AgentMessage[] }>("/messages?limit=100");
+      setMessages(asArray<AgentMessage>(result.messages));
+      setNotice("Commander message saved to the browser-local agent communication bus.");
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api, messageRecipient, messageText, selectedMissionId]);
+
+  const markAgentMessageRead = useCallback(async (messageId: string) => {
+    setError("");
+    try {
+      await api("/messages/status", "POST", { messageId, status: "read" });
+      const result = await api<{ messages: AgentMessage[] }>("/messages?limit=100");
+      setMessages(asArray<AgentMessage>(result.messages));
+    } catch (caught) { setError(errorMessage(caught)); }
+  }, [api]);
+
   const runAgent = useCallback(async (agentId: AgentId) => {
     setBusyAgent(agentId);
     setError("");
