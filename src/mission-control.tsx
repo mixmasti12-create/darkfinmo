@@ -257,6 +257,8 @@ export function MissionControl() {
   const [sharedModelStatus, setSharedModelStatus] = useState<BrowserModelKernelStatus>(() => modelKernel.getStatus());
   const [browserModelSupported, setBrowserModelSupported] = useState<boolean | null>(null);
   const [modelLoadBusy, setModelLoadBusy] = useState(false);
+  const [modelTestBusy, setModelTestBusy] = useState(false);
+  const [modelTestResult, setModelTestResult] = useState("");
   const [assignments, setAssignments] = useState<ModelAssignment[]>([]);
   const [runs, setRuns] = useState<AgentRun[]>([]);
   const [trace, setTrace] = useState<TraceEvent[]>([]);
@@ -409,6 +411,40 @@ export function MissionControl() {
       setError(errorMessage(caught));
     } finally { setModelLoadBusy(false); }
   }, [api, modelKernel, modelLoadBusy, refresh, sharedModelStatus.loading]);
+
+  const testSharedBrowserModel = useCallback(async () => {
+    if (!sharedModelStatus.loaded || modelTestBusy) return;
+    setModelTestBusy(true);
+    setModelTestResult("");
+    setError("");
+    try {
+      const result = await modelKernel.generate([
+        { role: "system", content: "You are the DarkFinMo Agent OS model gateway self-test. Return exactly one compact JSON object with keys status, system and local. Set status to ready, system to agent-os, and local to true. Do not describe financial advice or take actions." },
+        { role: "user", content: "Run the Agent OS model gateway self-test. Output the required JSON only." },
+      ], { temperature: 0, maxTokens: 64, system: "agent-os" });
+      setModelTestResult(result.content.slice(0, 600));
+      setNotice("Agent OS model gateway self-test completed locally · " + (result.inferenceTimeMs === null ? "timing unavailable" : Math.round(result.inferenceTimeMs) + " ms"));
+    } catch (caught) {
+      setModelTestResult(errorMessage(caught));
+      setError(errorMessage(caught));
+    } finally { setModelTestBusy(false); }
+  }, [modelKernel, modelTestBusy, sharedModelStatus.loaded]);
+
+  const assignSharedModelToAllAgents = useCallback(async () => {
+    if (!sharedModelStatus.loaded || modelLoadBusy) return;
+    setModelLoadBusy(true);
+    setError("");
+    try {
+      const modelName = sharedModelStatus.modelId ?? DEFAULT_SHARED_BROWSER_MODEL_ID;
+      const profiles = snapshot?.agents ?? [];
+      const paused = profiles.filter((agent) => agent.status === "paused").map((agent) => String(agent.displayName ?? agent.agentId));
+      if (paused.length) throw new Error("Resume paused agents before assigning a model: " + paused.join(", "));
+      await Promise.all(AGENTS.map((agent) => api("/models/assign", "POST", { agentId: agent.id, modelName })));
+      await refresh();
+      setNotice("Shared local model assigned to all five agent identities. This does not enable task execution.");
+    } catch (caught) { setError(errorMessage(caught)); }
+    finally { setModelLoadBusy(false); }
+  }, [api, modelLoadBusy, refresh, sharedModelStatus.loaded, sharedModelStatus.modelId, snapshot?.agents]);
 
   const unloadSharedBrowserModel = useCallback(async () => {
     if (modelLoadBusy) return;
@@ -713,6 +749,11 @@ export function MissionControl() {
                   <button className="btn" type="button" disabled={modelLoadBusy || !sharedModelStatus.loaded} onClick={() => void unloadSharedBrowserModel()}>Unload shared model</button>
                   <span className="tiny muted">{browserModelSupported === null ? "Checking browser GPU support…" : browserModelSupported ? "WebGPU available · model cached in this browser profile" : "WebGPU is not supported by this browser/device"}</span>
                 </div>
+                <div className="mc-actions">
+                  <button className="btn primary" type="button" disabled={!sharedModelStatus.loaded || modelTestBusy} onClick={() => void testSharedBrowserModel()}>{modelTestBusy ? "Testing…" : "Test Agent OS inference"}</button>
+                  <button className="btn" type="button" disabled={!sharedModelStatus.loaded || modelLoadBusy} onClick={() => void assignSharedModelToAllAgents()}>Assign model to all five agents</button>
+                </div>
+                {modelTestResult && <pre className="mc-model-test-result">{modelTestResult}</pre>}
               </section>
               <section className="card">
                 <div className="cardhead"><div><h2>Model library</h2><p className="tiny muted">Registered models are stored in the Agent OS IndexedDB database. Assign the shared model independently to each role.</p></div><span className="badge">{models.filter(model => model.installed).length} registered</span></div>
