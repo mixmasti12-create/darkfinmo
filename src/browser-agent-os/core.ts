@@ -128,6 +128,16 @@ const STORES = Object.freeze({
   commissioningReports: { keyPath: "reportId", indexes: [["createdAt", "createdAt"]] },
 });
 
+
+const CLOUD_SNAPSHOT_STORE_NAMES = [
+  "missions", "tasks", "messages", "memories", "evidence", "calculations",
+  "artifacts", "runs", "checkpoints", "trace", "workspaceEntries", "doctrine",
+  "debates", "learningReviews", "schedules", "models", "assignments",
+  "benchmarks", "invocations", "toolInvocations", "verifications", "riskVetoes",
+  "workerTicks", "commissioningReports",
+] as const satisfies readonly (keyof typeof STORES)[];
+const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
+
 const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "ux_audit", "analysis"]);
 const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
 const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
@@ -1282,6 +1292,136 @@ export class BrowserAgentOSCore {
     return assignment;
   }
 
+  async exportCloudSnapshot(): Promise<Record<string, unknown>> {
+    const storeNames = [...CLOUD_SNAPSHOT_STORE_NAMES];
+    const transaction = this.db().transaction(storeNames, "readonly");
+    const done = transactionDone(transaction);
+    const values = await Promise.all(storeNames.map(async (name) => ({
+      name,
+      records: await requestValue(transaction.objectStore(name).getAll()) as Array<Record<string, unknown>>,
+    })));
+    await done;
+    const snapshot = {
+      format: "darkfinmo-agent-os-cloud-snapshot",
+      formatVersion: 1,
+      schemaVersion: BROWSER_AGENT_OS_SCHEMA_VERSION,
+      exportedAt: nowIso(),
+      stores: Object.fromEntries(values.map((item) => [item.name, item.records])),
+    };
+    const byteLength = new TextEncoder().encode(JSON.stringify(snapshot)).byteLength;
+    if (byteLength > CLOUD_SNAPSHOT_MAX_BYTES) {
+      throw new Error("Agent OS cloud snapshot exceeds the 800 KB account limit. No partial snapshot was exported.");
+    }
+    return snapshot;
+  }
+
+  async restoreCloudSnapshot(input: unknown): Promise<Record<string, unknown>> {
+    const snapshot = jsonObject(input, "Agent OS cloud snapshot", CLOUD_SNAPSHOT_MAX_BYTES);
+    if (snapshot.format !== "darkfinmo-agent-os-cloud-snapshot" ||
+        snapshot.formatVersion !== 1 ||
+        snapshot.schemaVersion !== BROWSER_AGENT_OS_SCHEMA_VERSION) {
+      throw new Error("Agent OS cloud snapshot format or schema version is not supported by this browser runtime.");
+    }
+    const rawStores = jsonObject(snapshot.stores, "Agent OS snapshot stores", CLOUD_SNAPSHOT_MAX_BYTES);
+    const permittedNames = new Set<string>(CLOUD_SNAPSHOT_STORE_NAMES);
+    if (Object.keys(rawStores).some((name) => !permittedNames.has(name))) {
+      throw new Error("Agent OS snapshot contains an unknown store. Restore was rejected.");
+    }
+
+    const restored = new Map<keyof typeof STORES, Array<Record<string, unknown>>>();
+    const timestamp = nowIso();
+    let totalRecords = 0;
+    for (const name of CLOUD_SNAPSHOT_STORE_NAMES) {
+      const rawRecords = rawStores[name];
+      if (!Array.isArray(rawRecords)) throw new Error("Agent OS snapshot is missing store " + name + ".");
+      if (rawRecords.length > 5000) throw new Error("Agent OS snapshot store " + name + " exceeds the record limit.");
+      const keyPath = STORES[name].keyPath;
+      const seenKeys = new Set<string>();
+      const records = rawRecords.map((raw, index) => {
+        const record = jsonObject(raw, name + " record " + index, CLOUD_SNAPSHOT_MAX_BYTES);
+        const key = record[keyPath];
+        if ((typeof key !== "string" && typeof key !== "number") || !String(key)) {
+          throw new Error("Agent OS snapshot contains an invalid key in " + name + ".");
+        }
+        const normalizedKey = String(key);
+        if (seenKeys.has(normalizedKey)) throw new Error("Agent OS snapshot contains duplicate keys in " + name + ".");
+        seenKeys.add(normalizedKey);
+        let next = { ...record };
+        if (name === "tasks") {
+          const taskInput = isObject(next.input) ? { ...next.input, autoDispatch: false } : next.input;
+          next = {
+            ...next,
+            input: taskInput,
+            status: next.status === "running" ? "queued" : next.status,
+            leaseUntil: null,
+            ...(next.status === "running" ? { updatedAt: timestamp } : {}),
+          };
+        } else if (name === "runs" && next.status === "running") {
+          next = { ...next, status: "recovered", finishedAt: timestamp, leaseUntil: null, summary: "Restored from a cloud snapshot; the interrupted run must be reviewed before retry." };
+        } else if (name === "models") {
+          next = { ...next, installed: false, availabilityLabel: "not downloaded on this browser", lastVerifiedAt: null };
+        } else if (name === "schedules") {
+          next = { ...next, enabled: false };
+        }
+        return next;
+      });
+      totalRecords += records.length;
+      restored.set(name, records);
+    }
+
+    // Restore only into a clean Agent OS profile. A single IndexedDB write
+    // transaction makes the import atomic and prevents cross-account merges.
+    const storeNames = [...CLOUD_SNAPSHOT_STORE_NAMES];
+    return new Promise((resolve, reject) => {
+      let failure: Error | null = null;
+      let remaining = storeNames.length;
+      let settled = false;
+      const transaction = this.db().transaction(storeNames, "readwrite");
+      transaction.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve({ restored: true, restoredStores: storeNames.length, restoredRecords: totalRecords, automaticExecution: false });
+      };
+      transaction.onerror = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure ?? transaction.error ?? new Error("Agent OS cloud snapshot restore failed."));
+      };
+      transaction.onabort = () => {
+        if (settled) return;
+        settled = true;
+        reject(failure ?? transaction.error ?? new Error("Agent OS cloud snapshot restore was aborted."));
+      };
+      for (const name of storeNames) {
+        const request = transaction.objectStore(name).count();
+        request.onsuccess = () => {
+          if (settled || failure) return;
+          if (request.result !== 0) {
+            failure = new Error("Restore is allowed only in a clean browser Agent OS profile. Existing " + name + " records were not changed.");
+            try { transaction.abort(); } catch { /* transaction may already be aborting */ }
+            return;
+          }
+          remaining -= 1;
+          if (remaining !== 0) return;
+          try {
+            for (const storeName of storeNames) {
+              for (const record of restored.get(storeName) ?? []) {
+                transaction.objectStore(storeName).put(record);
+              }
+            }
+          } catch (error) {
+            failure = error instanceof Error ? error : new Error("Agent OS snapshot records could not be written.");
+            try { transaction.abort(); } catch { /* transaction may already be aborting */ }
+          }
+        };
+        request.onerror = () => {
+          failure = request.error ?? new Error("Could not inspect local Agent OS records before restore.");
+          try { transaction.abort(); } catch { /* transaction may already be aborting */ }
+        };
+      }
+    });
+  }
+
   async snapshot(): Promise<Record<string, unknown>> {
     const [agents, missions, tasks, runs, messages, traces, evidence, doctrines, riskVetoes, invocations] = await Promise.all([
       this.getAll<Record<string, unknown>>("agents"), this.getAll<Record<string, unknown>>("missions"),
@@ -1742,6 +1882,8 @@ export class BrowserAgentOSCore {
     const limit = (fallback: number) => Math.max(1, Math.min(250, Number(url.searchParams.get("limit") ?? fallback) || fallback));
     if (method === "GET" && route === "/health") return { service: "darkfinmo-agent-os-browser", mode: "browser_local", status: "ok", database: BROWSER_AGENT_OS_DB_NAME, schemaVersion: BROWSER_AGENT_OS_SCHEMA_VERSION };
     if (method === "GET" && route === "/snapshot") return this.snapshot();
+    if (method === "GET" && route === "/cloud-snapshot/export") return this.exportCloudSnapshot();
+    if (method === "POST" && route === "/cloud-snapshot/restore") return this.restoreCloudSnapshot(body.snapshot);
     if (method === "GET" && route === "/agents") return { agents: await this.listAgents() };
     if (method === "POST" && route === "/agents/status") return this.setAgentStatus(body);
     if (method === "GET" && route === "/missions") return { missions: await this.listMissions(limit(80)) };
