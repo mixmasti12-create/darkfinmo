@@ -1,10 +1,7 @@
 export interface AccountSessionGuardClient {
   auth: {
     getSession(): Promise<{
-      data?: {
-        session?: { user?: { id?: string } | null } | null;
-        user?: { id?: string } | null;
-      } | null;
+      data?: { user?: { id?: string } | null } | null;
       error?: unknown;
     }>;
   };
