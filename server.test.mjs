@@ -653,6 +653,9 @@ test('CSP allows only configured HTTPS Neon origins and defaults to same-origin'
   assert.match(lockedDown, /connect-src 'self' http:\/\/127\.0\.0\.1:11434 http:\/\/localhost:11434/);
   assert.match(lockedDown, /wss:\/\/ws\.kraken\.com/, "the documented user-started public research WebSocket must be allowed by CSP");
   assert.doesNotMatch(lockedDown, /neonauth|apirest|attacker/);
+  assert.match(lockedDown, /script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https:\/\/esm\.run/);
+  assert.match(lockedDown, /worker-src 'self' blob:/);
+  assert.match(lockedDown, /https:\/\/huggingface\.co/);
 
   const configured = buildContentSecurityPolicy({
     VITE_NEON_AUTH_URL: 'https://auth-validation.example.test/neondb/auth',
