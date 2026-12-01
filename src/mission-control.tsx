@@ -530,7 +530,7 @@ export function MissionControl() {
   const inspectModels = useCallback(async () => {
     setModelBusy(true); setError("");
     try {
-      const result = await api<{ connected: boolean; modelCount: number; error?: string | null }>("/models/inspect", "POST", {});
+      const result = await api<{ connected: boolean; provider?: string; runtimeName?: string; modelCount: number; error?: string | null }>("/models/inspect", "POST", {});
       await refresh();
       const runtimeName = result.runtimeName ?? "Local model runtime";
       setNotice(result.connected
