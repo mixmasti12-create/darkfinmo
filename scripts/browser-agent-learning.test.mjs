@@ -16,6 +16,9 @@ test("Evolution Agent proposes bounded evidence-linked improvements, Risk Audito
   assert.match(runtime, /infer\(kernel, "risk-auditor"/);
   assert.match(runtime, /Evolution Agent · propose at most three evidence-linked process improvements/);
   assert.match(runtime, /agentId: "evolution-agent", memoryType: "lesson"/);
+  assert.match(runtime, /\/memory\?agentId=evolution-agent&limit=60/);
+  assert.match(runtime, /priorEvolutionMemory/);
+  assert.match(runtime, /at least one different prior mission contain corroborating records/);
   assert.match(runtime, /evolutionMemorySaved/);
   assert.match(runtime, /sourceReferences/);
   assert.match(runtime, /automaticReview: false/);
