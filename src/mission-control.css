@@ -185,3 +185,10 @@
 .mc-catalog-item p{margin:0;font-size:11px;line-height:1.5;color:var(--text)}
 .mc-agent-card-actions{display:flex;flex-wrap:wrap;gap:7px}
 .mc-workspace-name{color:var(--muted);font-size:10px}
+
+.mc-cloud-backup{display:grid;gap:10px}
+.mc-cloud-backup-facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.mc-cloud-backup-facts>div{display:grid;gap:5px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.mc-cloud-backup-facts span{color:var(--muted);font-size:10px}
+.mc-cloud-backup-facts strong{color:var(--text);font-size:11px;overflow-wrap:anywhere}
+@media(max-width:600px){.mc-cloud-backup-facts{grid-template-columns:minmax(0,1fr)}.mc-cloud-backup .mc-actions .btn{width:100%}}
