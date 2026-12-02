@@ -85,7 +85,7 @@ test("cloud queue database migration is owner-scoped, append-only for events and
 test("cloud queue retries reuse the same idempotency key and clear the panel on account changes", async () => {
   const store = await read("src/workspace-store.ts");
   const panel = await read("src/browser-agent-os/cloud-queue-panel.tsx");
-  assert.ok(store.includes("idempotencyKey = crypto.randomUUID()"));
+  assert.ok(store.includes("idempotencyKey: string = crypto.randomUUID()"));
   assert.ok(store.includes('.eq("idempotency_key", idempotencyKey)'));
   assert.ok(store.includes('errorCode === "23505"'));
   assert.ok(panel.includes("idempotencyKey.current ??= crypto.randomUUID()"));
@@ -101,7 +101,7 @@ test("cloud queue client pins every write/read to the verified signed-in account
   assert.ok(store.includes('.from("agent_os_job_queue")'));
   assert.ok(store.includes('.from("agent_os_job_events")'));
   assert.ok(store.includes('.rpc("cancel_agent_os_job"'));
-  assert.ok(store.includes("user_id: userId"));
+  assert.ok(!store.includes("user_id:"), "the owner id is derived from the verified Neon Auth JWT");
   assert.ok(store.includes("execution_policy: normalized.executionPolicy"));
   assert.ok(store.includes("assertAuthenticatedUserId(client, userId)"));
   assert.ok(store.includes('"agent_os_job_queue"'));
