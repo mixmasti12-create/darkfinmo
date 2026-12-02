@@ -169,8 +169,27 @@ try {
   assert.match(entityText, /Evidence-linked synthesis/);
   assert.match(entityText, /Task and trace review/);
   assert.match(entityText, /Finance & News handoff/);
+  assert.match(entityText, /First-party experience review/);
   assert.match(entityText, /commander human review/);
   assert.match(entityText, /original upload/i);
+
+  // The former UX Intelligence checklist is available as a user-supplied Entity Core skill.
+  await page.locator("#entityExperienceObservation").fill(
+    "The primary action button label is unclear. Keyboard focus and screen reader text are missing. " +
+    "On mobile the responsive layout overflows. The loading state has no retry after an error. " +
+    "Privacy consent and data retention are not explained. The source timestamp is stale and risk disclosure is missing."
+  );
+  await page.getByRole("button", { name: "Review experience ↗", exact: true }).click();
+  await page.getByText("Experience coverage index completed.", { exact: false }).waitFor({ state: "visible" });
+  const uxText = await page.locator("#entityCoreMount").innerText();
+  assert.match(uxText, /UX coverage index/);
+  assert.match(uxText, /Task clarity and next action/);
+  assert.match(uxText, /Accessibility and input support/);
+  assert.match(uxText, /Evidence, uncertainty and risk disclosure/);
+  assert.match(uxText, /Mentioned/);
+  assert.match(uxText, /raw input not stored/);
+  assert.equal(await page.locator("#entityExperienceObservation").inputValue(), "",
+    "Raw UX observations should clear after the coverage review is generated.");
 
   // Entity Core reads a selected Markdown file locally without model loading or upload.
   await page.locator("#entityLocalDocument").setInputFiles({
