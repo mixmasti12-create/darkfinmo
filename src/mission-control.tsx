@@ -14,7 +14,7 @@ import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./brows
 import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
-type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
+type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
 type TabId = "control" | "agents" | "workspaces" | "communication" | "models" | "round-table" | "learning" | "trace" | "commissioning";
 
 interface AgentProfile {
@@ -32,7 +32,7 @@ interface AgentProfile {
 }
 interface CommanderMissionPlan {
   missionId: string;
-  tasks: Array<{ agentId: Exclude<AgentId, "commander" | "risk-auditor">; taskType: string; objective: string; requiredInput: string }>;
+  tasks: Array<{ agentId: Exclude<AgentId, "commander" | "risk-auditor" | "evolution-agent">; taskType: string; objective: string; requiredInput: string }>;
   note: string;
 }
 interface AgentWorkspaceEntry {
@@ -264,6 +264,10 @@ const AGENTS: Array<{ id: AgentId; name: string; purpose: string }> = [
   { id: "risk-auditor", name: "Risk Auditor", purpose: "Independent verification and critical vetoes" },
   { id: "ux-intelligence", name: "UX Intelligence", purpose: "Website clarity and first-party experience data" },
 ];
+const ADVISORY_AGENT = { id: "evolution-agent" as const, name: "Evolution Agent" };
+function agentDisplayName(agentId: AgentId): string {
+  return agentId === ADVISORY_AGENT.id ? ADVISORY_AGENT.name : AGENTS.find(agent => agent.id === agentId)?.name ?? agentId;
+}
 const TABS: Array<{ id: TabId; label: string }> = [
   { id: "control", label: "Mission Control" },
   { id: "agents", label: "Agents" },
@@ -527,7 +531,7 @@ export function MissionControl() {
       if (missingFeatures.length) throw new Error("The selected model requires " + missingFeatures.join(", ") + ". Choose a compatible model for this device.");
       await modelKernel.load(selectedModel.modelId);
       await refresh();
-      setNotice("The shared " + selectedModel.label + " model is loaded locally. Entity Core and all five Agent OS roles use this inference engine with separate prompts and private memories.");
+      setNotice("The shared " + selectedModel.label + " model is loaded locally. Entity Core and five task-execution roles use this inference engine; Evolution Agent uses it only during governed learning reviews.");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally { setModelLoadBusy(false); }
@@ -674,7 +678,7 @@ export function MissionControl() {
       setMemoryTitle("");
       setMemoryContent("");
       await loadAgentWorkspace(workspaceAgentId, memoryQuery, memoryTypeFilter);
-      setNotice("Private memory saved in " + AGENTS.find(agent => agent.id === workspaceAgentId)?.name + "'s workspace.");
+      setNotice("Private memory saved in " + agentDisplayName(workspaceAgentId) + "'s workspace.");
     } catch (caught) { setError(errorMessage(caught)); }
   }, [api, loadAgentWorkspace, memoryContent, memoryQuery, memoryTitle, memoryType, memoryTypeFilter, selectedMissionId, workspaceAgentId]);
 
@@ -695,7 +699,7 @@ export function MissionControl() {
       setWorkspaceEntryTitle("");
       setWorkspaceEntryContent("");
       await loadAgentWorkspace(workspaceAgentId, memoryQuery, memoryTypeFilter);
-      setNotice("Private workspace entry saved for " + AGENTS.find(agent => agent.id === workspaceAgentId)?.name + ".");
+      setNotice("Private workspace entry saved for " + agentDisplayName(workspaceAgentId) + ".");
     } catch (caught) { setError(errorMessage(caught)); }
   }, [api, loadAgentWorkspace, memoryQuery, memoryTypeFilter, selectedMissionId, workspaceAgentId, workspaceEntryContent, workspaceEntryTitle, workspaceEntryType]);
 
@@ -999,7 +1003,7 @@ export function MissionControl() {
         <div className="cardhead">
           <div>
             <h2>Browser-local Agent OS</h2>
-            <p className="tiny muted">The five-agent operating system runs in a browser worker on this device. Missions, private memories, messages and traces are stored in IndexedDB for this website.</p>
+            <p className="tiny muted">Six Agent OS identities run in this browser worker: five task-execution roles plus the advisory-only Evolution Agent. Missions, private memories, messages and traces are stored in IndexedDB for this website.</p>
           </div>
           <span className={"badge " + (connected ? "success" : "amber")}>{connected ? "Browser runtime ready" : connecting ? "Starting…" : "Unavailable"}</span>
         </div>
@@ -1215,8 +1219,24 @@ export function MissionControl() {
                     </div>
                   </section>;
                 })}
+                {snapshot?.agents?.filter(agent => agent.agentId === ADVISORY_AGENT.id).map(profile => (
+                  <section className="card mc-agent-card" key={ADVISORY_AGENT.id}>
+                    <div className="mc-agent-head">
+                      <div><span className="eyebrow">{ADVISORY_AGENT.id}</span><h2>{ADVISORY_AGENT.name}</h2></div>
+                      <span className={"mc-pill " + statusClass(profile.status)}>{profile.status}</span>
+                    </div>
+                    <span className="mc-pill is-neutral">Advisory · governed review only</span>
+                    <p className="tiny muted">{profile.objective ?? "Reviews completed missions and proposes evidence-linked process improvements."}</p>
+                    {profile.workspaceName && <small className="mc-workspace-name">Workspace: {profile.workspaceName}</small>}
+                    <div className="mc-agent-model"><span>Execution access</span><strong>Disabled</strong><small>No task queue, direct task claim, executable tool or independent model assignment.</small></div>
+                    <div className="mc-agent-stats"><span>{evolutionMemories.length} private learning memories</span><span>No task execution</span><span>No tool access</span></div>
+                    <div className="mc-agent-card-actions">
+                      <button className="btn" type="button" onClick={() => { setWorkspaceAgentId(ADVISORY_AGENT.id); setTab("workspaces"); }}>Open workspace</button>
+                    </div>
+                  </section>
+                ))}
               </div>
-              <section className="card"><p className="tiny muted">Each specialist now runs one user-triggered task through the shared browser model and its own deterministic tool adapter. The same model engine is shared with Entity Core and inference requests are serialized to protect mobile GPU memory. No automatic worker is enabled.</p></section>
+              <section className="card"><p className="tiny muted">The five task-execution roles run user-triggered tasks through the shared browser model and role-bound deterministic tools. Evolution Agent is a separate advisory identity that participates only in governed learning reviews. The model engine is shared with Entity Core and inference requests are serialized to protect mobile GPU memory. No hosted worker is enabled.</p></section>
             </div>
           )}
 
@@ -1233,6 +1253,7 @@ export function MissionControl() {
                 <label className="mc-field">Select agent workspace
                   <select value={workspaceAgentId} onChange={event => setWorkspaceAgentId(event.target.value as AgentId)}>
                     {AGENTS.map(agent => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
+                    <option value={ADVISORY_AGENT.id}>{ADVISORY_AGENT.name} · governed review only</option>
                   </select>
                 </label>
                 {workspaceLoading && <p className="tiny muted">Loading the selected agent workspace…</p>}
@@ -1462,7 +1483,7 @@ export function MissionControl() {
                   </div>)}</div>}
               </section>
               <section className="card">
-                <div className="cardhead"><div><h2>Per-agent model assignments</h2><p className="tiny muted">All agents will use the shared inference engine while retaining separate prompts, memory and runs.</p></div><span className={"mc-pill " + (allModelAssignmentsReady ? "is-good" : "is-warn")}>{allModelAssignmentsReady ? "All five assigned" : "Assignments incomplete"}</span></div>
+                <div className="cardhead"><div><h2>Task-agent model assignments</h2><p className="tiny muted">Five task-execution roles receive persisted assignments. Evolution Agent uses the already-loaded shared model only during governed reviews and has no task assignment.</p></div><span className={"mc-pill " + (allModelAssignmentsReady ? "is-good" : "is-warn")}>{allModelAssignmentsReady ? "Five roles assigned" : "Assignments incomplete"}</span></div>
                 <div className="mc-assignment-list">
                   {AGENTS.map(agent => <ModelAssignmentRow key={agent.id} agent={agent} assignment={assignmentsByAgent.get(agent.id)} models={models} onAssign={assignModel}/>)}
                 </div>
