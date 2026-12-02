@@ -19,9 +19,10 @@ export interface EntityResearchMemoryDraft {
   sourceUrl?: string | null;
 }
 export type EntityTaskStatus =
-  | "created" | "running" | "waiting-for-approval"
+  | "created" | "running" | "waiting-for-input" | "waiting-for-approval"
   | "completed" | "failed" | "interrupted";
 export type EntityTaskCapabilityId =
+  | "general.conversation-assistance"
   | "general.public-web-research"
   | "general.local-document-analysis"
   | "general.first-party-experience-review"
@@ -479,7 +480,8 @@ export function createEntityTaskRecord(
   const domain = classifyEntityTaskDomain(query);
   const capabilityMatches = domain === "finance-news"
     ? draft.capabilityId === "finance-news.commander-handoff"
-    : draft.capabilityId === "general.public-web-research"
+    : draft.capabilityId === "general.conversation-assistance"
+      || draft.capabilityId === "general.public-web-research"
       || draft.capabilityId === "general.local-document-analysis"
       || draft.capabilityId === "general.first-party-experience-review";
   if (draft.domain !== domain || !capabilityMatches) {
@@ -525,8 +527,9 @@ export function createEntityTaskRecord(
 }
 
 const ENTITY_TASK_TRANSITIONS: Readonly<Record<EntityTaskStatus, readonly EntityTaskStatus[]>> = Object.freeze({
-  created: ["running", "failed", "interrupted"],
-  running: ["waiting-for-approval", "completed", "failed", "interrupted"],
+  created: ["running", "waiting-for-input", "failed", "interrupted"],
+  running: ["waiting-for-input", "waiting-for-approval", "completed", "failed", "interrupted"],
+  "waiting-for-input": ["running", "failed", "interrupted"],
   "waiting-for-approval": ["running", "completed", "failed", "interrupted"],
   completed: [],
   failed: [],
