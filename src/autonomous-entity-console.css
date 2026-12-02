@@ -79,3 +79,24 @@
 .entity-browser-model-panel .entity-actions{display:flex;flex-wrap:wrap;gap:8px}
 .entity-browser-model-panel .entity-learning-grid{margin-top:0}
 @media(max-width:600px){.entity-browser-model-panel{padding:12px}.entity-browser-model-panel .entity-actions button{width:100%}}
+
+
+.entity-task-panel{display:grid;gap:12px;margin:14px 0;padding:16px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
+.entity-task-heading,.entity-task-submit,.entity-task-result-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.entity-task-heading h3{margin:0 0 4px;color:var(--text);font-size:15px}
+.entity-task-form{display:grid;gap:9px}
+.entity-task-form label{color:var(--text);font-size:12px;font-weight:700}
+.entity-task-form textarea{width:100%;min-width:0;resize:vertical;padding:11px 12px;border:1px solid var(--line);border-radius:9px;color:var(--text);background:var(--panel2);font:inherit;font-size:13px;line-height:1.5}
+.entity-task-form textarea::placeholder{color:var(--muted);opacity:.9}
+.entity-task-submit{align-items:center}
+.entity-task-submit .btn{flex:0 0 auto}
+.entity-task-results{display:grid;gap:10px;padding-top:10px;border-top:1px solid var(--line)}
+.entity-task-result-meta{color:var(--muted);font-size:10px}
+.entity-task-results ul{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.entity-task-results li{display:grid;gap:5px;padding:11px;border:1px solid var(--line);border-radius:9px;background:var(--panel2);min-width:0}
+.entity-task-results li>a{color:var(--text);font-size:13px;font-weight:700;line-height:1.4;overflow-wrap:anywhere}
+.entity-task-results li p{margin:0;color:var(--muted);font-size:12px;line-height:1.55;overflow-wrap:anywhere}
+.entity-task-results li small{color:var(--muted);font-size:10px;line-height:1.4;overflow-wrap:anywhere}
+.entity-search-fallback{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.entity-search-fallback a{font-size:12px;font-weight:700}
+@media(max-width:600px){.entity-task-panel{padding:12px}.entity-task-submit{align-items:stretch}.entity-task-submit .btn{width:100%}.entity-task-result-meta{align-items:flex-start;flex-direction:column}}
