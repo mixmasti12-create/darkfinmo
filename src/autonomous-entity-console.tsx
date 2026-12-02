@@ -896,6 +896,8 @@ export function AutonomousEntityConsole() {
     buildLocalResearchBrief: true,
     renderTaskLedger: true,
     reviewFirstPartyUX: true,
+    readGithubRepository: false,
+    inspectRenderService: false,
   });
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
   const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
