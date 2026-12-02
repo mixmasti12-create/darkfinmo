@@ -156,6 +156,7 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
     analyzeLocalDocument: true,
     buildLocalResearchBrief: true,
     renderTaskLedger: true,
+    reviewFirstPartyUX: true,
   };
   const skills = getEntityCoreSkills(capabilities, handlers);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
