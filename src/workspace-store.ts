@@ -82,7 +82,6 @@ export async function enqueueAgentOSCloudJob(input: {
   const userId = await readAuthenticatedUserId(client);
   await assertAuthenticatedUserId(client, userId);
   const response = await client.from("agent_os_job_queue").insert({
-    user_id: userId,
     idempotency_key: idempotencyKey,
     task_type: normalized.taskType,
     requested_agent_id: normalized.requestedAgentId,
