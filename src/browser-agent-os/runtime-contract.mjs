@@ -6,7 +6,7 @@ export function parseAgentJson(value) {
   return parsed;
 }
 export function expectedToolForAgent(agentId) {
-  const tools = { "data-scout":"public-web-search", "quant-strategist":"finance-calculator", "risk-auditor":"evidence-validator", "ux-intelligence":"ux-heuristic-review" };
+  const tools = { "data-scout":"public-web-search", "quant-strategist":"finance-calculator", "risk-auditor":"evidence-validator", "ux-intelligence":"news-source-triage" };
   if (!tools[agentId]) throw new Error("Commander coordinates missions and does not claim specialist tasks.");
   return tools[agentId];
 }
@@ -42,7 +42,21 @@ export function validateTaskInputs(agentId, taskInput) {
   if (agentId === "quant-strategist" && (!taskInput.calculation || typeof taskInput.calculation !== "object")) throw new Error("Quant Strategist requires a calculation object.");
   const reviewTargets = typeof taskInput.targetTaskId === "string" ? [taskInput.targetTaskId] : Array.isArray(taskInput.targetTaskIds) ? taskInput.targetTaskIds : [];
   if (agentId === "risk-auditor" && (reviewTargets.length !== 1 || typeof reviewTargets[0] !== "string" || !reviewTargets[0].trim())) throw new Error("Risk Auditor requires exactly one completed task ID in targetTaskId per verification run.");
-  if (agentId === "ux-intelligence" && (!Array.isArray(taskInput.uiFindings) || taskInput.uiFindings.length < 1 || taskInput.uiFindings.length > 20)) throw new Error("UX Intelligence requires user-supplied UI observations.");
+  if (agentId === "ux-intelligence") {
+    const articles = taskInput.newsArticles;
+    const isNewsInput = Array.isArray(articles) && articles.length >= 1 && articles.length <= 3
+      && articles.every((article) => article && typeof article === "object" && !Array.isArray(article)
+        && typeof article.publisher === "string" && article.publisher.trim().length > 0
+        && typeof article.title === "string" && article.title.trim().length > 0
+        && typeof article.claim === "string" && article.claim.trim().length > 0
+        && typeof article.sourceLocation === "string" && article.sourceLocation.trim().length > 0
+        && typeof article.excerpt === "string" && article.excerpt.trim().length > 0);
+    // Old queued UX tasks can still be drained through the compatibility handler.
+    const isLegacyUxInput = Array.isArray(taskInput.uiFindings) && taskInput.uiFindings.length >= 1 && taskInput.uiFindings.length <= 20;
+    if (!isNewsInput && !isLegacyUxInput) {
+      throw new Error("News Intelligence requires 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
+    }
+  }
   return { toolId };
 }
 export function calculateFinance(input) {
