@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
-const MAX_CANDIDATES_PER_SOURCE = 6;
-const MAX_CLAIM_CHARS = 320;
+const MAX_CANDIDATES_PER_SOURCE = 4;
+const MAX_CLAIM_CHARS = 240;
 const MAX_TEXT_CHARS = 100_000;
 
 const DATE_META_KEYS = new Set([
