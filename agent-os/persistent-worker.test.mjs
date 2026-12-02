@@ -240,9 +240,9 @@ test("unsupported research task fails closed instead of fabricating a result", a
   const body = await payload(response);
   assert.equal(response.status, 200);
   assert.equal(body.status, "failed");
-  assert.equal(body.failureCode, "provider_unavailable");
+  assert.equal(body.failureCode, "source_rejected");
   const failure = h.calls.find(call => call.sql.includes("public.fail_agent_os_job"));
-  assert.equal(failure.values[3], "provider_unavailable");
+  assert.equal(failure.values[3], "source_rejected");
 });
 
 test("cooperatively acknowledges cancellation and clears the execution slot", async () => {
