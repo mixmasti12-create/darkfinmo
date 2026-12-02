@@ -260,6 +260,10 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(entityConsole, /Recent task activity/);
   assert.match(entityConsole, /Trace events/);
   assert.match(entityConsole, /interruptUnfinishedEntityTasks\(loaded\)/);
+  assert.match(entityConsole, /getEntityCoreSkills/);
+  assert.match(entityConsole, /Registered Entity Core skills/);
+  assert.match(entityConsole, /Handler: /);
+  assert.match(entityConsole, /Approval: /);
   assert.match(entityConsole, /id="entityLocalDocument"/);
   assert.match(entityConsole, /Analyse selected file/);
   assert.match(entityConsole, /analyzeEntityDocument/);
