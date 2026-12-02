@@ -15,13 +15,15 @@ export type EntityCoreSkillHandlerId =
   | "submitEntityTask"
   | "analyzeLocalDocument"
   | "buildLocalResearchBrief"
-  | "renderTaskLedger";
+  | "renderTaskLedger"
+  | "reviewFirstPartyUX";
 
 export interface EntityCoreSkillHandlers {
   submitEntityTask: boolean;
   analyzeLocalDocument: boolean;
   buildLocalResearchBrief: boolean;
   renderTaskLedger: boolean;
+  reviewFirstPartyUX: boolean;
 }
 
 export interface EntityCoreSkill {
@@ -91,6 +93,16 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     handlerId: "renderTaskLedger",
     approvalGate: "user-action",
     dataBoundary: "Current browser profile only; no automatic cross-device sync.",
+  },
+  {
+    skillId: "general.first-party-experience-review",
+    name: "First-party experience review",
+    domain: "general",
+    description: "Index user-supplied product-flow observations against task clarity, accessibility, mobile layout, error states, privacy and evidence disclosure.",
+    capabilityId: "general.first-party-experience-review",
+    handlerId: "reviewFirstPartyUX",
+    approvalGate: "user-action",
+    dataBoundary: "User-entered text only, 20–5,000 characters; no live-site inspection, telemetry, screenshots or private account data.",
   },
   {
     skillId: "finance-news.commander-handoff",
