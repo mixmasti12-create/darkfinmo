@@ -12,6 +12,7 @@ import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./au
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
 import { analyzeEntityDocument } from "./entity-core-documents";
+import { reviewFirstPartyExperience, type EntityExperienceReview } from "./entity-core-experience-review";
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import "./autonomous-entity-console.css";
@@ -221,6 +222,11 @@ export function AutonomousEntityConsole() {
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [documentBusy, setDocumentBusy] = useState(false);
   const documentInputRef = useRef<HTMLInputElement | null>(null);
+  const [experienceText, setExperienceText] = useState("");
+  const [experienceBusy, setExperienceBusy] = useState(false);
+  const [experienceError, setExperienceError] = useState("");
+  const [experienceReview, setExperienceReview] = useState<EntityExperienceReview | null>(null);
+  const [experienceTaskId, setExperienceTaskId] = useState<string | null>(null);
   const stateRef = useRef<EntityState | null>(null);
   const runningRef = useRef(false);
   const browserClientRef = useRef<BrowserInferenceClient | null>(null);
@@ -458,6 +464,61 @@ export function AutonomousEntityConsole() {
       if (documentInputRef.current) documentInputRef.current.value = "";
     }
   }, [documentBusy, documentFile, persist, taskBusy]);
+
+  const reviewFirstPartyUX = useCallback(async () => {
+    const observation = experienceText.trim();
+    if (experienceBusy || documentBusy || taskBusy) return;
+    const current = stateRef.current;
+    if (!current) {
+      setExperienceError("Entity Core memory is still loading. Retry when the workspace is ready.");
+      return;
+    }
+    setExperienceBusy(true);
+    setExperienceError("");
+    setExperienceReview(null);
+    setExperienceTaskId(null);
+    setTaskResponse(null);
+    setBriefError("");
+    let activeTaskId: string | null = null;
+    try {
+      const created = createEntityTaskRecord(current, {
+        query: "Review first-party product experience observations",
+        domain: "general",
+        capabilityId: "general.first-party-experience-review",
+      });
+      activeTaskId = created.task.taskId;
+      await persist(created.state);
+      const running = transitionEntityTaskRecord(created.state, activeTaskId, "running");
+      await persist(running);
+      const review = reviewFirstPartyExperience(observation);
+      const mentioned = review.dimensions.filter((item) => item.coverage === "mentioned").length;
+      const latest = stateRef.current ?? running;
+      await persist(transitionEntityTaskRecord(latest, activeTaskId, "completed", {
+        summary: "Indexed " + mentioned + " of " + review.dimensions.length +
+          " UX dimensions from user-supplied observations. Raw observation text was not saved to Entity Core memory.",
+      }));
+      setExperienceReview(review);
+      setExperienceTaskId(activeTaskId);
+      setExperienceText("");
+      setTaskNotice("Experience coverage index completed. Only the task summary and trace were stored; the submitted observation text was not saved.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Entity Core could not review these observations.";
+      if (activeTaskId && stateRef.current) {
+        const latest = stateRef.current;
+        const record = (latest.tasks ?? []).find((task) => task.taskId === activeTaskId);
+        if (record && (record.status === "created" || record.status === "running")) {
+          try {
+            await persist(transitionEntityTaskRecord(latest, activeTaskId, "failed", { summary: message }));
+          } catch {
+            setTaskNotice("Experience review failed and its final task status could not be saved.");
+          }
+        }
+      }
+      setExperienceError(message);
+    } finally {
+      setExperienceBusy(false);
+    }
+  }, [documentBusy, experienceBusy, experienceText, persist, taskBusy]);
 
   const buildLocalResearchBrief = useCallback(async () => {
     const response = taskResponse;
@@ -834,6 +895,7 @@ export function AutonomousEntityConsole() {
     analyzeLocalDocument: true,
     buildLocalResearchBrief: true,
     renderTaskLedger: true,
+    reviewFirstPartyUX: true,
   });
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
   const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
@@ -869,7 +931,7 @@ export function AutonomousEntityConsole() {
           placeholder="Ask a general question, explain a concept, compare approaches, or request a research brief…" />
         <div className="entity-task-submit">
           <span className="entity-muted">Finance and news requests go to the specialist Commander inbox.</span>
-          <button type="submit" className="btn primary" disabled={taskBusy || taskQuery.trim().length < 2}>
+          <button type="submit" className="btn primary" disabled={taskBusy || documentBusy || experienceBusy || taskQuery.trim().length < 2}>
             {taskBusy ? "Working…" : "Research task ↗"}
           </button>
         </div>
@@ -889,11 +951,54 @@ export function AutonomousEntityConsole() {
         {documentFile ? <p className="entity-muted">Selected: {documentFile.name} · {formatStorageSize(documentFile.size)}</p> : null}
         <div className="entity-file-actions">
           <button type="button" className="btn" onClick={() => void analyzeLocalDocument()}
-            disabled={!documentFile || documentBusy || taskBusy || documentFile.size > 256 * 1024}>
+            disabled={!documentFile || documentBusy || taskBusy || experienceBusy || documentFile.size > 256 * 1024}>
             {documentBusy ? "Reading locally…" : "Analyse selected file ↗"}
           </button>
           <span className="entity-muted">Maximum 256 KiB · one file per task · no PDF/DOCX or archives</span>
         </div>
+      </div>
+      <div className="entity-experience-panel">
+        <div><h4>Review a product experience</h4>
+          <p className="entity-muted">Reuse the former UX Intelligence review discipline inside Entity Core. Enter first-party observations about a product flow; no live site, screenshots, telemetry or account data are accessed.</p></div>
+        <label htmlFor="entityExperienceObservation">User-supplied observations</label>
+        <textarea id="entityExperienceObservation" value={experienceText}
+          onChange={(event) => {
+            setExperienceText(event.target.value);
+            setExperienceReview(null);
+            setExperienceError("");
+            setExperienceTaskId(null);
+          }}
+          rows={4} maxLength={5000}
+          placeholder="Describe what you observed in a product flow: labels, primary actions, mobile layout, keyboard focus, error states, privacy notices or risk disclosures…" />
+        <div className="entity-file-actions">
+          <button type="button" className="btn" onClick={() => void reviewFirstPartyUX()}
+            disabled={experienceBusy || taskBusy || documentBusy || experienceText.trim().length < 20 || experienceText.length > 5000}>
+            {experienceBusy ? "Reviewing observations…" : "Review experience ↗"}
+          </button>
+          <span className="entity-muted">20–5,000 characters · remove names, contact details and credentials</span>
+        </div>
+        {experienceError ? <p className="entity-error" role="alert">{experienceError}</p> : null}
+        {experienceReview ? <div className="entity-experience-result">
+          <div className="entity-brief-heading">
+            <h4>UX coverage index</h4>
+            <span className="entity-memory-kind">{experienceReview.dimensions.filter((item) => item.coverage === "mentioned").length}/{experienceReview.dimensions.length} topics mentioned</span>
+          </div>
+          <div className="entity-experience-dimensions">
+            {experienceReview.dimensions.map((dimension) => (
+              <article key={dimension.id}>
+                <div><strong>{dimension.label}</strong>
+                  <span className={"entity-capability-status " + (dimension.coverage === "mentioned" ? "capability-available" : "capability-not-enabled")}>
+                    {dimension.coverage === "mentioned" ? "Mentioned" : "Not mentioned"}
+                  </span>
+                </div>
+                {dimension.evidenceQuote ? <blockquote>{dimension.evidenceQuote}</blockquote> : null}
+                <p>{dimension.reviewPrompt}</p>
+              </article>
+            ))}
+          </div>
+          <ul>{experienceReview.caveats.map((caveat, index) => <li key={index}>{caveat}</li>)}</ul>
+          <small>Task {experienceTaskId?.slice(0, 18)} · Generated {formatDate(experienceReview.generatedAt)} · raw input not stored</small>
+        </div> : null}
       </div>
       <div className="entity-capability-grid" aria-label="Entity Core capability registry">
         {capabilityRows.map((capability) => (
