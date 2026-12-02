@@ -30,6 +30,8 @@ test('entity begins paused with an empty versioned memory state', () => {
   assert.equal(state.cycleCount, 0);
   assert.deepEqual(state.goals, []);
   assert.deepEqual(state.memories, []);
+  assert.deepEqual(state.tasks, []);
+  assert.deepEqual(state.taskTrace, []);
   assert.deepEqual(state.modelUsage, {
     goalCalls: 0, hypothesisCalls: 0, briefCalls: 0, successfulCalls: 0, failedCalls: 0,
     promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
@@ -130,6 +132,8 @@ test('Entity Core saves local model briefs only with citations inside the task e
   assert.equal(saved.tasks[0].modelBrief.summary, 'A local model-generated summary.');
   assert.deepEqual(saved.tasks[0].modelBrief.keyPoints.map((item) => item.sourceMemoryIds), [['memory-valid']]);
   assert.equal(saved.tasks[0].modelBrief.modelId, 'local-test-model');
+  assert.equal(saved.taskTrace.at(-1).eventType, 'brief_saved');
+  assert.deepEqual(saved.taskTrace.at(-1).evidenceMemoryIds, ['memory-valid']);
   assert.throws(() => saveEntityTaskBrief(initial, created.task.taskId, {
     summary: 'Should not be saved.',
     keyPoints: [{ text: 'Unsupported.', sourceMemoryIds: ['memory-valid'] }],
@@ -175,6 +179,9 @@ test('Entity Core creates traceable tasks and enforces the lifecycle', () => {
   assert.equal(created.task.taskId, 'task-one');
   assert.equal(created.task.traceId, 'trace-one');
   assert.equal(created.state.tasks.length, 1);
+  assert.equal(created.state.taskTrace.length, 1);
+  assert.equal(created.state.taskTrace[0].eventType, 'task_created');
+  assert.equal(created.state.taskTrace[0].traceId, 'trace-one');
 
   const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running',
     {}, new Date('2026-12-02T09:00:01.000Z'));
@@ -185,6 +192,9 @@ test('Entity Core creates traceable tasks and enforces the lifecycle', () => {
   assert.equal(completed.tasks[0].status, 'completed');
   assert.equal(completed.tasks[0].completedAt, '2026-12-02T09:00:05.000Z');
   assert.deepEqual(completed.tasks[0].evidenceMemoryIds, ['memory-one', 'memory-two']);
+  assert.deepEqual(completed.taskTrace.map((event) => event.status), ['created', 'running', 'completed']);
+  assert.deepEqual(completed.taskTrace.map((event) => event.eventType), ['task_created', 'status_changed', 'status_changed']);
+  assert.equal(completed.taskTrace[2].evidenceMemoryIds.length, 2);
   assert.throws(() => transitionEntityTaskRecord(completed, created.task.taskId, 'running'), /Invalid Entity Core task transition/);
 });
 
@@ -205,6 +215,7 @@ test('Finance & News tasks wait for approval and cannot be mislabelled as genera
   });
   assert.equal(waiting.tasks[0].status, 'waiting-for-approval');
   assert.equal(waiting.tasks[0].completedAt, null);
+  assert.deepEqual(waiting.taskTrace.map((event) => event.status), ['created', 'waiting-for-approval']);
   assert.throws(() => transitionEntityTaskRecord(waiting, created.task.taskId, 'completed'), /Invalid Entity Core task transition/);
 });
 
@@ -219,6 +230,21 @@ test('Entity Core task ledger retains only the newest bounded records', () => {
   }
   assert.equal(state.tasks.length, 80);
   assert.equal(state.tasks[0].taskId, 'task-5');
+  assert.equal(state.taskTrace.length, 85);
+});
+
+test('Entity Core task trace history retains only the newest 400 events', () => {
+  let state = createInitialEntityState();
+  for (let i = 0; i < 405; i++) {
+    state = createEntityTaskRecord(state, {
+      query: 'Explain a general scientific concept',
+      domain: 'general',
+      capabilityId: 'general.public-web-research',
+    }, new Date(1800000000000 + i), (prefix) => prefix + '-' + i).state;
+  }
+  assert.equal(state.tasks.length, 80);
+  assert.equal(state.taskTrace.length, 400);
+  assert.equal(state.taskTrace[0].taskId, 'task-5');
 });
 
 test('completed goals are not recreated on later cycles', async () => {
