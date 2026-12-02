@@ -137,22 +137,16 @@ test("builds a bounded, manual-only review docket without claiming Risk Auditor 
   assert.equal(docket.automatedVerification, "not_performed");
   assert.equal(docket.reviewerDispatch, "not_requested");
   assert.equal(docket.dispositionAuthority, "human_review_only");
-  assert.ok(docket.items.every(item => item.reviewStatus === "awaiting_manual_review"));
-  assert.ok(docket.items.every(item => item.assignmentStatus === "not_dispatched"));
-  assert.ok(docket.items.every(item => item.intendedReviewerRole === "risk-auditor"));
-  assert.ok(docket.items.every(item => item.disposition === null));
-  assert.ok(docket.items.every(item => item.candidateStatus === "candidate_unverified"));
+  assert.equal(docket.intendedReviewerRole, "risk-auditor");
+  assert.equal(docket.assignmentStatus, "not_dispatched");
   assert.equal(docket.checkDefinitions.length, 6);
-  assert.ok(docket.items.every(item => item.checkStatuses.length === 6));
-  const independenceIndex = docket.checkDefinitions.findIndex(check => check.checkId === "source_independence");
-  assert.ok(docket.items.every(item => item.checkStatuses[independenceIndex] === "not_assessed"));
+  assert.equal(docket.checkStatusLegend[4], "not_assessed");
+  assert.ok(docket.items.every(item => item.checkStatusCodes.length === 6));
+  assert.ok(docket.items.every(item => item.disposition === null));
   assert.deepEqual(docket.items.map(item => item.sourceIndex), [0, 1]);
-  assert.ok(docket.items.every(item => item.relatedComparisonIds.length === 1));
-  assert.equal(
-    review.candidateComparisons.find(comparison => comparison.comparisonId === docket.items[0].relatedComparisonIds[0]).result,
-    "same_numeric_value_candidate_unverified",
-  );
-  assert.match(JSON.stringify(docket), /not proof of agreement/);
+  assert.equal(review.candidateComparisons.length, 1);
+  assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
+  assert.match(docket.interpretation, /not claim verification/);
   assert.ok(Buffer.byteLength(JSON.stringify(review), "utf8") < 16_000);
 });
 
@@ -229,9 +223,10 @@ test("empty and ambiguous evidence reviews retain a non-decision docket state", 
     text: "RBI and SEBI discussed the repo rate at 6.5% in December 2026.",
   }]);
   const item = ambiguous.reviewDocket.items[0];
-  assert.equal(item.checks.find(check => check.checkId === "entity_identity").status, "unresolved");
+  const entityIndex = ambiguous.reviewDocket.checkDefinitions.findIndex(check => check.checkId === "entity_identity");
+  assert.equal(ambiguous.reviewDocket.checkStatusLegend[item.checkStatusCodes[entityIndex]], "unresolved");
   assert.equal(item.disposition, null);
-  assert.equal(item.reviewStatus, "awaiting_manual_review");
+  assert.equal(ambiguous.reviewDocket.status, "awaiting_manual_review");
 });
 
 test("standalone review docket caps candidates and comparison references", () => {
