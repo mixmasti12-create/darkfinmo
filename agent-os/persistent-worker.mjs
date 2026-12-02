@@ -1,0 +1,480 @@
+import { calculateDeterministicFinance } from "./tool-adapters.mjs";
+
+const WORKER_BUILD = "darkfinmo-agent-os-worker/0.1.0";
+const MAX_RESULT_BYTES = 32 * 1024;
+const IDENTITY_SQL = `
+/*agent_os_worker_identity*/
+SELECT
+  current_user AS effective_role,
+  session_user AS login_role,
+  r.rolcanlogin AS login_can_login,
+  r.rolsuper AS login_is_superuser,
+  r.rolbypassrls AS login_bypasses_rls,
+  r.rolcreatedb AS login_can_create_db,
+  r.rolcreaterole AS login_can_create_role,
+  effective_role.rolcanlogin AS effective_can_login,
+  effective_role.rolsuper AS effective_is_superuser,
+  effective_role.rolbypassrls AS effective_bypasses_rls,
+  effective_role.rolcreatedb AS effective_can_create_db,
+  effective_role.rolcreaterole AS effective_can_create_role,
+  pg_has_role(session_user, 'agent_os_worker', 'MEMBER') AS worker_member,
+  pg_has_role(session_user, 'agent_os_execution_owner', 'MEMBER') AS owner_member,
+  pg_has_role(session_user, 'neondb_owner', 'MEMBER') AS database_owner_member,
+  has_schema_privilege(session_user, 'public', 'CREATE') AS public_schema_create,
+  has_table_privilege(session_user, 'public.agent_os_job_queue', 'SELECT') AS queue_select,
+  has_table_privilege(session_user, 'public.agent_os_job_queue', 'UPDATE') AS queue_update,
+  has_table_privilege(session_user, 'public.agent_os_job_queue', 'DELETE') AS queue_delete,
+  has_table_privilege(session_user, 'public.agent_os_job_queue', 'INSERT') AS queue_insert,
+  has_table_privilege(session_user, 'public.agent_os_job_queue', 'TRUNCATE') AS queue_truncate,
+  has_table_privilege(session_user, 'public.agent_os_job_queue', 'REFERENCES') AS queue_references,
+  has_table_privilege(session_user, 'public.agent_os_job_queue', 'TRIGGER') AS queue_trigger,
+  has_table_privilege(session_user, 'public.agent_os_job_events', 'SELECT') AS events_select,
+  has_table_privilege(session_user, 'public.agent_os_job_events', 'INSERT') AS events_insert,
+  has_table_privilege(session_user, 'public.agent_os_job_events', 'UPDATE') AS events_update,
+  has_table_privilege(session_user, 'public.agent_os_job_events', 'DELETE') AS events_delete,
+  has_table_privilege(session_user, 'public.agent_os_job_events', 'TRUNCATE') AS events_truncate,
+  has_table_privilege(session_user, 'public.agent_os_job_execution_consent_events', 'SELECT') AS consent_select,
+  has_table_privilege(session_user, 'public.agent_os_job_execution_consent_events', 'INSERT') AS consent_insert,
+  has_table_privilege(session_user, 'public.agent_os_job_execution_consent_events', 'UPDATE') AS consent_update,
+  has_table_privilege(session_user, 'public.agent_os_job_execution_consent_events', 'DELETE') AS consent_delete,
+  has_table_privilege(session_user, 'public.agent_os_worker_slots', 'SELECT') AS slots_select,
+  has_table_privilege(session_user, 'public.agent_os_worker_slots', 'UPDATE') AS slots_update,
+  has_table_privilege(session_user, 'public.agent_os_cloud_snapshots', 'SELECT') AS snapshots_select,
+  has_table_privilege(session_user, 'public.auth_user_context', 'SELECT') AS auth_context_select,
+  has_table_privilege(session_user, 'public.user_profiles', 'SELECT') AS profiles_select,
+  has_table_privilege(session_user, 'public.user_watchlist_items', 'SELECT') AS watchlist_select,
+  has_table_privilege(session_user, 'public.workspace_records', 'SELECT') AS workspace_records_select,
+  has_table_privilege(session_user, 'public.research_evidence', 'SELECT') AS research_evidence_select,
+  has_table_privilege(session_user, 'public.forecast_snapshots', 'SELECT') AS forecast_snapshots_select,
+  has_table_privilege(session_user, 'public.forecast_outcomes', 'SELECT') AS forecast_outcomes_select,
+  has_table_privilege(session_user, 'public.paper_accounts', 'SELECT') AS paper_accounts_select,
+  has_table_privilege(session_user, 'public.paper_orders', 'SELECT') AS paper_orders_select,
+  has_table_privilege(session_user, 'public.trading_alerts', 'SELECT') AS trading_alerts_select,
+  has_table_privilege(session_user, 'public.trading_paper_accounts', 'SELECT') AS trading_paper_accounts_select,
+  has_table_privilege(session_user, 'public.trading_paper_orders', 'SELECT') AS trading_paper_orders_select,
+  has_table_privilege(session_user, 'public.trading_research_evidence', 'SELECT') AS trading_research_evidence_select,
+  has_table_privilege(session_user, 'public.trading_strategy_runs', 'SELECT') AS trading_strategy_runs_select
+FROM pg_roles r
+JOIN pg_roles effective_role ON effective_role.rolname = current_user
+WHERE r.rolname = session_user
+`;
+
+const FORBIDDEN_SESSION_PRIVILEGES = [
+  "login_is_superuser",
+  "login_bypasses_rls",
+  "login_can_create_db",
+  "login_can_create_role",
+  "effective_can_login",
+  "effective_is_superuser",
+  "effective_bypasses_rls",
+  "effective_can_create_db",
+  "effective_can_create_role",
+  "owner_member",
+  "database_owner_member",
+  "public_schema_create",
+  "queue_select",
+  "queue_update",
+  "queue_delete",
+  "queue_insert",
+  "queue_truncate",
+  "queue_references",
+  "queue_trigger",
+  "events_select",
+  "events_insert",
+  "events_update",
+  "events_delete",
+  "events_truncate",
+  "consent_select",
+  "consent_insert",
+  "consent_update",
+  "consent_delete",
+  "slots_select",
+  "slots_update",
+  "snapshots_select",
+  "auth_context_select",
+  "profiles_select",
+  "watchlist_select",
+  "workspace_records_select",
+  "research_evidence_select",
+  "forecast_snapshots_select",
+  "forecast_outcomes_select",
+  "paper_accounts_select",
+  "paper_orders_select",
+  "trading_alerts_select",
+  "trading_paper_accounts_select",
+  "trading_paper_orders_select",
+  "trading_research_evidence_select",
+  "trading_strategy_runs_select",
+];
+
+function jsonResponse(status, payload) {
+  return Response.json(payload, {
+    status,
+    headers: { "cache-control": "no-store" },
+  });
+}
+
+function makeError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
+function readWorkerConfig(env) {
+  if (env.AGENT_OS_WORKER_ENABLED !== "true") {
+    return { ok: false, status: 503, code: "worker_disabled" };
+  }
+
+  const branchId = String(env.NEON_BRANCH_ID ?? "").trim();
+  const expectedBranchId = String(env.AGENT_OS_EXPECTED_BRANCH_ID ?? "").trim();
+  if (!branchId || !expectedBranchId || branchId !== expectedBranchId) {
+    return { ok: false, status: 503, code: "worker_branch_mismatch" };
+  }
+
+  const connectionString = String(env.AGENT_OS_WORKER_DATABASE_URL ?? "").trim();
+  if (!connectionString || connectionString === env.DATABASE_URL) {
+    return { ok: false, status: 503, code: "worker_database_credential_missing" };
+  }
+  const expectedDatabaseHost = String(env.AGENT_OS_EXPECTED_DATABASE_HOST ?? "").trim().toLowerCase();
+  if (!expectedDatabaseHost) {
+    return { ok: false, status: 503, code: "worker_database_host_not_pinned" };
+  }
+
+  let url;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    return { ok: false, status: 503, code: "worker_database_credential_invalid" };
+  }
+
+  let username;
+  try {
+    username = decodeURIComponent(url.username || "").toLowerCase();
+  } catch {
+    return { ok: false, status: 503, code: "worker_database_credential_invalid" };
+  }
+  const sslMode = String(url.searchParams.get("sslmode") ?? "").toLowerCase();
+  if (
+    !["postgres:", "postgresql:"].includes(url.protocol)
+    || !url.hostname.toLowerCase().endsWith(".neon.tech")
+    || !username
+    || !url.password
+    || url.hostname.toLowerCase() !== expectedDatabaseHost
+    || ["neondb_owner", "agent_os_worker", "agent_os_execution_owner"].includes(username)
+    || !["require", "verify-full"].includes(sslMode)
+  ) {
+    return { ok: false, status: 503, code: "worker_database_credential_invalid" };
+  }
+
+  const workerId = String(env.AGENT_OS_WORKER_ID ?? `neon-function:${branchId}`).trim();
+  if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(workerId)) {
+    return { ok: false, status: 503, code: "worker_identity_invalid" };
+  }
+
+  const expectedTriggerName = String(env.AGENT_OS_EXPECTED_TRIGGER_NAME ?? "agent-os-worker").trim();
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(expectedTriggerName)) {
+    return { ok: false, status: 503, code: "worker_trigger_name_invalid" };
+  }
+
+  const rawLeaseSeconds = env.AGENT_OS_WORKER_LEASE_SECONDS ?? "120";
+  const leaseSeconds = Number(rawLeaseSeconds);
+  if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 300) {
+    return { ok: false, status: 503, code: "worker_lease_config_invalid" };
+  }
+
+  return {
+    ok: true,
+    branchId,
+    workerId,
+    expectedTriggerName,
+    leaseSeconds,
+    connectionString,
+    workerBuild: WORKER_BUILD,
+  };
+}
+
+function assertWorkerIdentity(row) {
+  if (
+    !row
+    || row.effective_role !== "agent_os_worker"
+    || !row.login_role
+    || row.login_role === "neondb_owner"
+    || row.login_role === "agent_os_execution_owner"
+    || row.login_role === "agent_os_worker"
+    || row.login_can_login !== true
+    || row.worker_member !== true
+    || FORBIDDEN_SESSION_PRIVILEGES.some(field => row[field] !== false)
+  ) {
+    throw makeError("worker_database_role_invalid", "The database connection is not a restricted Agent OS worker identity.");
+  }
+}
+
+function taskFailureCode(error) {
+  if (error?.code === "provider_unavailable") return "provider_unavailable";
+  if (error?.code === "source_timeout") return "source_timeout";
+  if (error?.code === "source_rejected") return "source_rejected";
+  return "output_invalid";
+}
+
+function executeDeterministicCalculation(job, now) {
+  if (job.task_type !== "finance_calculation") {
+    throw makeError("source_rejected", "No reviewed background adapter exists for this task type.");
+  }
+  if (job.requested_agent_id !== "quant-strategist" || job.provider_class !== "deterministic_only") {
+    throw makeError("source_rejected", "This task does not match the deterministic Quant Strategist permission.");
+  }
+  if (!job.input_json || typeof job.input_json !== "object" || Array.isArray(job.input_json)) {
+    throw makeError("output_invalid", "The calculation input must be a JSON object.");
+  }
+
+  const calculation = calculateDeterministicFinance(job.input_json);
+  return {
+    schemaVersion: 1,
+    taskType: job.task_type,
+    requestedAgentId: job.requested_agent_id,
+    executionMode: "deterministic_only",
+    providerClass: job.provider_class,
+    calculatedAt: now().toISOString(),
+    provenance: {
+      kind: "user_supplied_parameters",
+      externalSources: [],
+      note: "Arithmetic derived only from the values supplied with this task.",
+    },
+    calculation,
+  };
+}
+
+async function queryBoolean(client, sql, values) {
+  const result = await client.query(sql, values);
+  return result.rows?.[0] ?? {};
+}
+
+async function acknowledgeStop(client, job, workerId) {
+  const result = await queryBoolean(
+    client,
+    "SELECT public.acknowledge_agent_os_job_cancel($1, $2, $3) AS acknowledged",
+    [job.job_id, workerId, job.lease_token],
+  );
+  return result.acknowledged === true;
+}
+
+export function createPersistentAgentOSWorker({
+  parseTriggerDelivery,
+  createPool,
+  now = () => new Date(),
+  executeTask = executeDeterministicCalculation,
+} = {}) {
+  if (typeof parseTriggerDelivery !== "function") throw new TypeError("parseTriggerDelivery is required.");
+  if (typeof createPool !== "function") throw new TypeError("createPool is required.");
+
+  let pool;
+  let poolConnectionString;
+
+  async function getPool(connectionString) {
+    if (pool && poolConnectionString !== connectionString) {
+      throw makeError("worker_connection_changed", "The worker database URL changed within an active isolate.");
+    }
+    if (!pool) {
+      pool = await createPool(connectionString);
+      poolConnectionString = connectionString;
+    }
+    return pool;
+  }
+
+  return async function handle(request, env = process.env) {
+    if (request.method !== "POST") return jsonResponse(405, { status: "method_not_allowed" });
+    let path;
+    try {
+      path = new URL(request.url).pathname;
+    } catch {
+      return jsonResponse(400, { status: "invalid_request_url" });
+    }
+    if (path !== "/run") return jsonResponse(404, { status: "not_found" });
+
+    let parsed;
+    try {
+      parsed = await parseTriggerDelivery(request);
+    } catch {
+      return jsonResponse(401, { status: "invalid_trigger_delivery" });
+    }
+    if (!parsed?.ok) {
+      const status = parsed?.error === "invalid_body" ? 400 : 401;
+      return jsonResponse(status, { status: "invalid_trigger_delivery", code: parsed?.error ?? "invalid_delivery" });
+    }
+    const invocation = parsed.invocation;
+    if (invocation?.type !== "schedule") {
+      return jsonResponse(400, { status: "unsupported_trigger_type" });
+    }
+
+    const config = readWorkerConfig(env);
+    if (!config.ok) return jsonResponse(config.status, { status: "blocked", code: config.code });
+    if (invocation.trigger?.name !== config.expectedTriggerName) {
+      return jsonResponse(403, { status: "unexpected_trigger" });
+    }
+
+    let client;
+    let roleAssumed = false;
+    let claimedJob;
+    let started = false;
+    try {
+      const dbPool = await getPool(config.connectionString);
+      client = await dbPool.connect();
+      await client.query("SET ROLE agent_os_worker");
+      roleAssumed = true;
+
+      const identity = await client.query(IDENTITY_SQL);
+      assertWorkerIdentity(identity.rows?.[0]);
+
+      const claimed = await client.query(
+        "SELECT * FROM public.claim_agent_os_job($1, $2)",
+        [config.workerId, config.leaseSeconds],
+      );
+      claimedJob = claimed.rows?.[0];
+      if (!claimedJob) {
+        return jsonResponse(200, {
+          status: "idle",
+          invocationId: invocation.invocationId,
+          branchId: config.branchId,
+        });
+      }
+
+      const startedResult = await queryBoolean(
+        client,
+        "SELECT public.start_agent_os_job($1, $2, $3, $4) AS started",
+        [claimedJob.job_id, config.workerId, claimedJob.lease_token, config.workerBuild],
+      );
+      if (startedResult.started !== true) {
+        return jsonResponse(409, { status: "lease_not_started", jobId: claimedJob.job_id });
+      }
+      started = true;
+
+      let stop = await queryBoolean(
+        client,
+        "SELECT public.agent_os_job_should_stop($1, $2, $3) AS should_stop",
+        [claimedJob.job_id, config.workerId, claimedJob.lease_token],
+      );
+      if (stop.should_stop === true) {
+        const acknowledged = await acknowledgeStop(client, claimedJob, config.workerId);
+        return jsonResponse(200, {
+          status: acknowledged ? "cancelled" : "stopped",
+          jobId: claimedJob.job_id,
+        });
+      }
+
+      const renewed = await queryBoolean(
+        client,
+        "SELECT public.renew_agent_os_job_lease($1, $2, $3, $4) AS renewed",
+        [claimedJob.job_id, config.workerId, claimedJob.lease_token, config.leaseSeconds],
+      );
+      if (renewed.renewed !== true) {
+        stop = await queryBoolean(
+          client,
+          "SELECT public.agent_os_job_should_stop($1, $2, $3) AS should_stop",
+          [claimedJob.job_id, config.workerId, claimedJob.lease_token],
+        );
+        if (stop.should_stop === true) {
+          const acknowledged = await acknowledgeStop(client, claimedJob, config.workerId);
+          return jsonResponse(200, { status: acknowledged ? "cancelled" : "stopped", jobId: claimedJob.job_id });
+        }
+        return jsonResponse(409, { status: "lease_not_renewed", jobId: claimedJob.job_id });
+      }
+
+      let resultArtifact;
+      try {
+        resultArtifact = await executeTask(claimedJob, now);
+      } catch (error) {
+        const stopAfterError = await queryBoolean(
+          client,
+          "SELECT public.agent_os_job_should_stop($1, $2, $3) AS should_stop",
+          [claimedJob.job_id, config.workerId, claimedJob.lease_token],
+        );
+        if (stopAfterError.should_stop === true) {
+          const acknowledged = await acknowledgeStop(client, claimedJob, config.workerId);
+          return jsonResponse(200, { status: acknowledged ? "cancelled" : "stopped", jobId: claimedJob.job_id });
+        }
+        const failureCode = taskFailureCode(error);
+        await queryBoolean(
+          client,
+          "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
+          [claimedJob.job_id, config.workerId, claimedJob.lease_token, failureCode],
+        );
+        return jsonResponse(200, { status: "failed", jobId: claimedJob.job_id, failureCode });
+      }
+
+      const stopBeforeCompletion = await queryBoolean(
+        client,
+        "SELECT public.agent_os_job_should_stop($1, $2, $3) AS should_stop",
+        [claimedJob.job_id, config.workerId, claimedJob.lease_token],
+      );
+      if (stopBeforeCompletion.should_stop === true) {
+        const acknowledged = await acknowledgeStop(client, claimedJob, config.workerId);
+        return jsonResponse(200, { status: acknowledged ? "cancelled" : "stopped", jobId: claimedJob.job_id });
+      }
+
+      const resultJson = JSON.stringify(resultArtifact);
+      if (Buffer.byteLength(resultJson, "utf8") > MAX_RESULT_BYTES) {
+        await queryBoolean(
+          client,
+          "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
+          [claimedJob.job_id, config.workerId, claimedJob.lease_token, "output_invalid"],
+        );
+        return jsonResponse(200, { status: "failed", jobId: claimedJob.job_id, failureCode: "output_invalid" });
+      }
+      const digestResult = await client.query(
+        "SELECT encode(sha256(convert_to($1::jsonb::text, 'UTF8')), 'hex') AS digest",
+        [resultJson],
+      );
+      const digest = digestResult.rows?.[0]?.digest;
+      if (typeof digest !== "string" || !/^[0-9a-f]{64}$/.test(digest)) {
+        throw makeError("result_digest_unavailable", "Postgres could not create a result digest.");
+      }
+
+      const completed = await queryBoolean(
+        client,
+        "SELECT public.complete_agent_os_job($1, $2, $3, $4::jsonb, $5) AS completed",
+        [claimedJob.job_id, config.workerId, claimedJob.lease_token, resultJson, digest],
+      );
+      if (completed.completed !== true) {
+        return jsonResponse(409, { status: "lease_not_completed", jobId: claimedJob.job_id });
+      }
+
+      return jsonResponse(200, {
+        status: "completed",
+        jobId: claimedJob.job_id,
+        attemptCount: claimedJob.attempt_count,
+        resultSha256: digest,
+      });
+    } catch (error) {
+      if (claimedJob && started && client) {
+        try {
+          const failureCode = error?.code === "provider_unavailable" ? "provider_unavailable" : "unknown";
+          await queryBoolean(
+            client,
+            "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
+            [claimedJob.job_id, config.workerId, claimedJob.lease_token, failureCode],
+          );
+        } catch {
+          // The lease expiry sweeper owns recovery when Postgres is unreachable.
+        }
+      }
+      return jsonResponse(503, {
+        status: "worker_unavailable",
+        code: ["worker_database_role_invalid", "worker_connection_changed"].includes(error?.code)
+          ? error.code
+          : "database_or_worker_error",
+      });
+    } finally {
+      if (client) {
+        try {
+          if (roleAssumed) await client.query("RESET ROLE");
+          client.release();
+        } catch {
+          client.release(true);
+        }
+      }
+    }
+  };
+}
+
+export const AGENT_OS_WORKER_BUILD = WORKER_BUILD;
+export const AGENT_OS_WORKER_IDENTITY_SQL = IDENTITY_SQL;

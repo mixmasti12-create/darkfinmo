@@ -1,0 +1,314 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createPersistentAgentOSWorker } from "./persistent-worker.mjs";
+import { parseTriggerDelivery } from "@neon/functions/triggers";
+
+const VALID_IDENTITY = Object.freeze({
+  effective_role: "agent_os_worker",
+  login_role: "darkfinmo_worker_login",
+  login_can_login: true,
+  login_is_superuser: false,
+  login_bypasses_rls: false,
+  login_can_create_db: false,
+  login_can_create_role: false,
+  effective_can_login: false,
+  effective_is_superuser: false,
+  effective_bypasses_rls: false,
+  effective_can_create_db: false,
+  effective_can_create_role: false,
+  worker_member: true,
+  owner_member: false,
+  database_owner_member: false,
+  public_schema_create: false,
+  queue_select: false,
+  queue_update: false,
+  queue_delete: false,
+  queue_insert: false,
+  queue_truncate: false,
+  queue_references: false,
+  queue_trigger: false,
+  events_select: false,
+  events_insert: false,
+  events_update: false,
+  events_delete: false,
+  events_truncate: false,
+  consent_select: false,
+  consent_insert: false,
+  consent_update: false,
+  consent_delete: false,
+  slots_select: false,
+  slots_update: false,
+  snapshots_select: false,
+  auth_context_select: false,
+  profiles_select: false,
+  watchlist_select: false,
+  workspace_records_select: false,
+  research_evidence_select: false,
+  forecast_snapshots_select: false,
+  forecast_outcomes_select: false,
+  paper_accounts_select: false,
+  paper_orders_select: false,
+  trading_alerts_select: false,
+  trading_paper_accounts_select: false,
+  trading_paper_orders_select: false,
+  trading_research_evidence_select: false,
+  trading_strategy_runs_select: false,
+});
+
+const ENV = Object.freeze({
+  AGENT_OS_WORKER_ENABLED: "true",
+  AGENT_OS_EXPECTED_BRANCH_ID: "br-darkfinmo-test",
+  NEON_BRANCH_ID: "br-darkfinmo-test",
+  AGENT_OS_WORKER_ID: "test-worker",
+  AGENT_OS_WORKER_LEASE_SECONDS: "120",
+  AGENT_OS_WORKER_DATABASE_URL: "postgresql://agent_os_function_login:synthetic-password@ep-darkfinmo.aws-ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
+  AGENT_OS_EXPECTED_DATABASE_HOST: "ep-darkfinmo.aws-ap-southeast-1.aws.neon.tech",
+  DATABASE_URL: "postgresql://neondb_owner:owner-password@ep-darkfinmo.aws-ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
+});
+
+function scheduleRequest({ method = "POST", path = "/run", headerId = "trigger-invocation-1", body } = {}) {
+  const payload = body ?? {
+    version: 1,
+    invocation_id: headerId,
+    trigger: { type: "schedule", id: "trigger-test", name: "agent-os-worker" },
+    data: { scheduled_at: "2026-12-02T00:00:00.000Z" },
+  };
+  const headers = new Headers({ "content-type": "application/json" });
+  if (headerId !== null) headers.set("x-neon-trigger-invocation-id", headerId);
+  return new Request(`https://worker.test${path}`, {
+    method,
+    headers,
+    body: method === "GET" || method === "HEAD" ? undefined : JSON.stringify(payload),
+  });
+}
+
+function calculationJob(overrides = {}) {
+  return {
+    job_id: "40f7e364-f8be-4b94-b1d0-f07d4ae53582",
+    user_id: "2d94f0b5-1b8f-4452-a99c-38d16af0a4c7",
+    task_type: "finance_calculation",
+    requested_agent_id: "quant-strategist",
+    objective: "Calculate a supplied long risk/reward setup.",
+    input_json: { operation: "risk_reward", direction: "long", entry: 100, stopLoss: 95, target: 115 },
+    attempt_count: 1,
+    max_attempts: 2,
+    lease_token: "a213e3db-9c3b-4a2f-91f2-1bc03ba8aaca",
+    lease_expires_at: "2026-12-02T00:02:00.000Z",
+    consent_policy_version: "agent-os-background-v1",
+    provider_class: "deterministic_only",
+    ...overrides,
+  };
+}
+
+function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true } = {}) {
+  const calls = [];
+  const released = [];
+  let stopIndex = 0;
+  const client = {
+    async query(sql, values = []) {
+      calls.push({ sql, values });
+      if (sql.startsWith("SET ROLE ") || sql === "RESET ROLE") return { rows: [], rowCount: 0 };
+      if (sql.includes("agent_os_worker_identity")) return { rows: [identity], rowCount: 1 };
+      if (sql.includes("public.claim_agent_os_job")) return { rows: job ? [job] : [], rowCount: job ? 1 : 0 };
+      if (sql.includes("public.start_agent_os_job")) return { rows: [{ started: start }], rowCount: 1 };
+      if (sql.includes("public.agent_os_job_should_stop")) {
+        const shouldStop = stops[Math.min(stopIndex, Math.max(0, stops.length - 1))] ?? false;
+        stopIndex += 1;
+        return { rows: [{ should_stop: shouldStop }], rowCount: 1 };
+      }
+      if (sql.includes("public.renew_agent_os_job_lease")) return { rows: [{ renewed }], rowCount: 1 };
+      if (sql.includes("public.acknowledge_agent_os_job_cancel")) return { rows: [{ acknowledged }], rowCount: 1 };
+      if (sql.includes("public.fail_agent_os_job")) return { rows: [{ failed: true }], rowCount: 1 };
+      if (sql.includes("sha256(convert_to($1::jsonb::text")) return { rows: [{ digest: "a".repeat(64) }], rowCount: 1 };
+      if (sql.includes("public.complete_agent_os_job")) return { rows: [{ completed }], rowCount: 1 };
+      throw new Error("Unexpected worker SQL: " + sql);
+    },
+    release(destroy = false) {
+      released.push(destroy);
+    },
+  };
+  const createdPools = [];
+  const worker = createPersistentAgentOSWorker({
+    parseTriggerDelivery,
+    createPool: async connectionString => {
+      createdPools.push(connectionString);
+      return { connect: async () => client };
+    },
+    now: () => new Date("2026-12-02T12:00:00.000Z"),
+  });
+  return { worker, calls, released, createdPools };
+}
+
+async function payload(response) {
+  return response.json();
+}
+
+test("rejects methods and paths before parsing a trigger or opening a database connection", async () => {
+  const h = harness();
+  const method = await h.worker(scheduleRequest({ method: "GET" }), ENV);
+  const path = await h.worker(scheduleRequest({ path: "/" }), ENV);
+  assert.equal(method.status, 405);
+  assert.equal((await payload(method)).status, "method_not_allowed");
+  assert.equal(path.status, 404);
+  assert.equal((await payload(path)).status, "not_found");
+  assert.equal(h.createdPools.length, 0);
+});
+
+test("requires a genuine Neon trigger delivery header and matching invocation id", async () => {
+  const h = harness();
+  const missing = await h.worker(scheduleRequest({ headerId: null }), ENV);
+  const mismatched = await h.worker(scheduleRequest({ headerId: "header-id", body: {
+    version: 1,
+    invocation_id: "different-body-id",
+    trigger: { type: "schedule", id: "trigger-test", name: "agent-os-worker" },
+    data: { scheduled_at: "2026-12-02T00:00:00.000Z" },
+  } }), ENV);
+  assert.equal(missing.status, 401);
+  assert.equal(mismatched.status, 401);
+  assert.equal(h.createdPools.length, 0);
+});
+
+test("rejects storage triggers and leaves worker disabled unless explicitly enabled", async () => {
+  const h = harness();
+  const storage = await h.worker(scheduleRequest({ body: {
+    version: 1,
+    invocation_id: "trigger-invocation-1",
+    trigger: { type: "storage_object_created", id: "trigger-test", name: "agent-os-worker" },
+    data: { bucket_name: "test", object_key: "file.txt" },
+  } }), ENV);
+  const wrongName = await h.worker(scheduleRequest({ body: {
+    version: 1,
+    invocation_id: "trigger-invocation-1",
+    trigger: { type: "schedule", id: "trigger-test", name: "unapproved-schedule" },
+    data: { scheduled_at: "2026-12-02T00:00:00.000Z" },
+  } }), ENV);
+  const disabled = await h.worker(scheduleRequest(), { ...ENV, AGENT_OS_WORKER_ENABLED: "false" });
+  assert.equal(storage.status, 400);
+  assert.equal((await payload(storage)).status, "unsupported_trigger_type");
+  assert.equal(wrongName.status, 403);
+  assert.equal((await payload(wrongName)).status, "unexpected_trigger");
+  assert.equal(disabled.status, 503);
+  assert.equal((await payload(disabled)).code, "worker_disabled");
+  assert.equal(h.createdPools.length, 0);
+});
+
+test("fails closed on branch mismatch, missing dedicated DB credentials, and owner URL reuse", async () => {
+  for (const override of [
+    { NEON_BRANCH_ID: "br-production", AGENT_OS_EXPECTED_BRANCH_ID: "br-test" },
+    { AGENT_OS_WORKER_DATABASE_URL: "" },
+    { AGENT_OS_EXPECTED_DATABASE_HOST: "" },
+    { AGENT_OS_EXPECTED_DATABASE_HOST: "ep-unrelated-branch.aws-ap-southeast-1.aws.neon.tech" },
+    { AGENT_OS_WORKER_DATABASE_URL: ENV.DATABASE_URL },
+    { AGENT_OS_WORKER_DATABASE_URL: "postgresql://neondb_owner:password@ep-test.aws-ap-southeast-1.aws.neon.tech/neondb?sslmode=require" },
+    { AGENT_OS_WORKER_DATABASE_URL: "postgresql://agent_os_function_login:password@ep-test.aws-ap-southeast-1.aws.neon.tech/neondb?sslmode=disable" },
+  ]) {
+    const h = harness();
+    const response = await h.worker(scheduleRequest(), { ...ENV, ...override });
+    assert.equal(response.status, 503);
+    assert.equal((await payload(response)).status, "blocked");
+    assert.equal(h.createdPools.length, 0);
+  }
+});
+
+test("rejects a login with elevated roles or direct access to user data before claiming work", async () => {
+  for (const identity of [
+    { ...VALID_IDENTITY, database_owner_member: true },
+    { ...VALID_IDENTITY, owner_member: true },
+    { ...VALID_IDENTITY, queue_select: true },
+    { ...VALID_IDENTITY, profiles_select: true },
+    { ...VALID_IDENTITY, login_bypasses_rls: true },
+  ]) {
+    const h = harness({ identity });
+    const response = await h.worker(scheduleRequest(), ENV);
+    assert.equal(response.status, 503);
+    assert.equal((await payload(response)).code, "worker_database_role_invalid");
+    assert.equal(h.calls.some(call => call.sql.includes("public.claim_agent_os_job")), false);
+    assert.deepEqual(h.released, [false]);
+  }
+});
+
+test("valid restricted worker with an empty queue returns idle", async () => {
+  const h = harness({ job: null });
+  const response = await h.worker(scheduleRequest(), ENV);
+  const body = await payload(response);
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "idle");
+  assert.equal(body.branchId, ENV.NEON_BRANCH_ID);
+  assert.equal(h.calls.some(call => call.sql.includes("public.claim_agent_os_job")), true);
+  assert.deepEqual(h.released, [false]);
+});
+
+test("completes a deterministic finance calculation and persists a digest-checked artifact", async () => {
+  const h = harness();
+  const response = await h.worker(scheduleRequest(), ENV);
+  const body = await payload(response);
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "completed");
+  assert.equal(body.jobId, calculationJob().job_id);
+  assert.match(body.resultSha256, /^[0-9a-f]{64}$/);
+
+  const completion = h.calls.find(call => call.sql.includes("public.complete_agent_os_job"));
+  assert.ok(completion);
+  const storedResult = JSON.parse(completion.values[3]);
+  assert.equal(storedResult.executionMode, "deterministic_only");
+  assert.equal(storedResult.provenance.kind, "user_supplied_parameters");
+  assert.equal(storedResult.calculation.rewardToRiskRatio, 3);
+  assert.equal(completion.values[4], "a".repeat(64));
+  assert.deepEqual(h.released, [false]);
+});
+
+test("unsupported research task fails closed instead of fabricating a result", async () => {
+  const h = harness({
+    job: calculationJob({
+      task_type: "finance_research",
+      requested_agent_id: "data-scout",
+      provider_class: "public_sources_only",
+    }),
+  });
+  const response = await h.worker(scheduleRequest(), ENV);
+  const body = await payload(response);
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "failed");
+  assert.equal(body.failureCode, "source_rejected");
+  const failure = h.calls.find(call => call.sql.includes("public.fail_agent_os_job"));
+  assert.equal(failure.values[3], "source_rejected");
+});
+
+test("cooperatively acknowledges cancellation and clears the execution slot", async () => {
+  const h = harness({ stops: [true], acknowledged: true });
+  const response = await h.worker(scheduleRequest(), ENV);
+  const body = await payload(response);
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "cancelled");
+  assert.equal(h.calls.some(call => call.sql.includes("public.acknowledge_agent_os_job_cancel")), true);
+  assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+});
+
+test("stops without completing when lease renewal fails and consent has been revoked", async () => {
+  const h = harness({ renewed: false, stops: [false, true], acknowledged: false });
+  const response = await h.worker(scheduleRequest(), ENV);
+  const body = await payload(response);
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "stopped");
+  assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+});
+
+test("does not execute or complete when the database start RPC rejects the lease", async () => {
+  const h = harness({ start: false });
+  const response = await h.worker(scheduleRequest(), ENV);
+  assert.equal(response.status, 409);
+  assert.equal((await payload(response)).status, "lease_not_started");
+  assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+});
+
+test("handles an incompatible trigger payload without touching Postgres", async () => {
+  const h = harness();
+  const response = await h.worker(scheduleRequest({ body: {
+    version: 1,
+    invocation_id: "trigger-invocation-1",
+    trigger: { type: "unexpected", id: "trigger-test", name: "agent-os-worker" },
+    data: {},
+  } }), ENV);
+  assert.equal(response.status, 400);
+  assert.equal(h.createdPools.length, 0);
+});

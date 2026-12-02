@@ -24,17 +24,18 @@ Move task requests into durable authenticated account storage without misreprese
 
 ## Candidate persistent execution phase — 2 December 2026
 
-This section describes a **feature-branch candidate only**. Production still runs migration `0009` and remains `manual_only`; none of the following schema or worker semantics have been applied to production.
+The database schema contract is now merged to GitHub `main`, but it remains **unapplied to production**. The Function implementation and its tests are on a separate feature branch.
 
-- Candidate migration: `db/migrations/0010_agent_os_persistent_execution.sql` on `feat/persistent-agent-core-worker-schema`.
-- Isolated Neon acceptance branch: `agent-core-migration-fresh-acceptance-2026-12-02` (`br-noisy-rain-bixa945l`), forked from the production main branch.
-- Candidate adds per-job consent with exact objective/input hashing and expiry; bounded lease/attempt/result fields; claim/start/renew/stop/cancel/complete/fail RPCs; a NOLOGIN worker role; a NOLOGIN SECURITY DEFINER owner role; and a locked singleton slot that serializes claims globally.
-- Isolated synthetic checks covered a completed task and result digest, owner-scoped reads/cancellation, forged client update denial, objective/consent expiry, lease expiry, transient retry and terminal failure, stale token rejection, cooperative cancellation, and two concurrent claims (only one acquired the slot).
-- The test harness temporarily granted the NOLOGIN worker role to the database owner on the isolated branch only, to exercise the RPCs. That membership was revoked after the tests. This is not a production worker login design.
-- The candidate has no Neon Function, schedule trigger, model provider credential, Render worker or running executor. No production schema, secret, environment variable or database role was changed.
-- CI for the feature branch is pending. Account-level quotas and the production Function login/secret path remain unfinished.
+- Migration: `db/migrations/0010_agent_os_persistent_execution.sql` in GitHub `main`; production Neon still runs `0009`.
+- Isolated Neon schema acceptance branch: `agent-core-migration-fresh-acceptance-2026-12-02` (`br-noisy-rain-bixa945l`), forked from production `main`.
+- The schema adds per-job consent with exact objective/input hashing and expiry; bounded lease/attempt/result fields; claim/start/renew/stop/cancel/complete/fail RPCs; a NOLOGIN worker role; a NOLOGIN SECURITY DEFINER owner role; and a locked singleton slot that serializes claims globally.
+- Isolated synthetic database checks covered successful completion and result digest validation, stale-token rejection, per-account row isolation, objective/consent expiry, lease expiry, retry/failure, cooperative cancellation and two concurrent claims (one global slot only). The temporary grant used to test the NOLOGIN worker RPC was revoked.
+- Function prototype branch: `feat/neon-agent-os-function-worker`. It authenticates schedule deliveries with `parseTriggerDelivery`, pins the Neon branch, exact database hostname and expected trigger name, requires a separate restricted database login, verifies role/table privileges at runtime, and supports only deterministic finance calculations using user-supplied inputs. Unsupported research fails closed as `source_rejected`.
+- Function unit tests and the complete repository CI passed on the branch head at the time of this update. The isolated Neon SQL identity probe was run with a temporary owner membership and correctly identified the connection as `neondb_owner`; the membership was revoked. A real restricted login was not provisioned or tested.
+- No `neon.ts` Function configuration, Neon Function deployment, schedule trigger, worker credential, provider key or hosted executor exists. Production schema, secrets, environment variables and database roles were not changed.
+- Remaining blockers: provision and test a separate login on a disposable branch, account-level quotas, provider-backed research adapters, isolated Function deployment without a trigger, delivery/restart/recovery drills, observability and explicit activation review.
 
-The exact current production boundary therefore remains the one described above: the durable inbox is not an agent executor.
+The exact current production boundary remains unchanged: the durable inbox is not an active agent executor.
 
 ## Production release verification
 
