@@ -142,7 +142,238 @@ function periodMentions(sentence) {
       if (found.length >= 3) return found;
     }
   }
-  return found;
+  // Avoid double-counting a fiscal year embedded in a quarter label.
+  return found.filter(value => !found.some(other =>
+    other !== value && other.length > value.length &&
+    other.toLowerCase().includes(value.toLowerCase())));
+}
+
+const ENTITY_ALIASES = Object.freeze([
+  ["reserve_bank_of_india", /\b(?:reserve bank of india|RBI)\b/i],
+  ["federal_reserve", /\b(?:federal reserve(?: system)?|the fed)\b/i],
+  ["european_central_bank", /\b(?:european central bank|ECB)\b/i],
+  ["bank_of_england", /\b(?:bank of england|BoE)\b/i],
+  ["securities_and_exchange_board_of_india", /\b(?:securities and exchange board of india|SEBI)\b/i],
+  ["us_securities_and_exchange_commission", /\b(?:(?:U\.S\.\s+)?securities and exchange commission|SEC)\b/i],
+  ["national_stock_exchange_of_india", /\b(?:national stock exchange of india|NSE)\b/i],
+  ["bombay_stock_exchange", /\b(?:bombay stock exchange|BSE)\b/i],
+  ["bank_for_international_settlements", /\b(?:bank for international settlements|BIS)\b/i],
+  ["international_monetary_fund", /\b(?:international monetary fund|IMF)\b/i],
+  ["world_bank", /\bWorld Bank\b/i],
+  ["financial_conduct_authority", /\b(?:financial conduct authority|FCA)\b/i],
+  ["european_securities_and_markets_authority", /\b(?:european securities and markets authority|ESMA)\b/i],
+  ["international_organization_of_securities_commissions", /\b(?:international organization of securities commissions|IOSCO)\b/i],
+]);
+const CORPORATE_ENTITY_PATTERN = /\b([A-Z][A-Za-z0-9&.'’()-]*(?:\s+[A-Z][A-Za-z0-9&.'’()-]*){0,5}\s+(?:Inc\.?|Incorporated|Corp\.?|Corporation|Ltd\.?|Limited|LLC|PLC))\b/g;
+const MONTH_NUMBERS = new Map([
+  ["january", "01"], ["february", "02"], ["march", "03"], ["april", "04"],
+  ["may", "05"], ["june", "06"], ["july", "07"], ["august", "08"],
+  ["september", "09"], ["october", "10"], ["november", "11"], ["december", "12"],
+]);
+const SCALE_FACTORS = Object.freeze({
+  lakh: 100_000,
+  million: 1_000_000,
+  crore: 10_000_000,
+  billion: 1_000_000_000,
+  trillion: 1_000_000_000_000,
+});
+const MAX_CROSS_SOURCE_COMPARISONS = 12;
+
+function canonicalLegalEntity(name) {
+  return name.toLowerCase()
+    .replace(/\bincorporated\b/g, "inc")
+    .replace(/\bcorporation\b/g, "corp")
+    .replace(/\blimited\b/g, "ltd")
+    .replace(/[.,]/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function entityContext(sentence) {
+  const entities = new Map();
+  for (const [key, pattern] of ENTITY_ALIASES) {
+    if (pattern.test(sentence)) entities.set(key, key.replace(/_/g, " "));
+  }
+  for (const match of sentence.matchAll(CORPORATE_ENTITY_PATTERN)) {
+    const label = match[1].replace(/[.,]+$/, "").trim();
+    const canonical = canonicalLegalEntity(label);
+    if (canonical) entities.set("corporate:" + canonical.replace(/\s+/g, "_"), label);
+  }
+  if (entities.size === 1) {
+    const [key, label] = entities.entries().next().value;
+    return { key, label, status: "explicit_entity_candidate_unverified" };
+  }
+  return {
+    key: null,
+    label: null,
+    status: entities.size > 1 ? "multiple_entities_ambiguous" : "entity_not_identified",
+  };
+}
+
+function normalizeReportingPeriod(value) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  const fiscal = cleaned.match(/^FY\s?(\d{4})(?:[-/ ](\d{2,4}))?$/i);
+  if (fiscal) {
+    const startYear = Number(fiscal[1]);
+    if (!fiscal[2]) return "FY_SINGLE:" + fiscal[1];
+    let endYear = Number(fiscal[2]);
+    if (fiscal[2].length === 2) {
+      endYear += Math.floor(startYear / 100) * 100;
+      if (endYear < startYear) endYear += 100;
+    }
+    if (endYear < startYear || endYear > startYear + 2) return null;
+    return "FY_RANGE:" + fiscal[1] + "-" + String(endYear);
+  }
+  const quarter = cleaned.match(/^Q([1-4])(?:\s+(FY))?\s?(\d{4})$/i);
+  if (quarter) {
+    return (quarter[2] ? "FISCAL_QUARTER:" : "CALENDAR_QUARTER:") +
+      quarter[3] + ":Q" + quarter[1];
+  }
+  const month = cleaned.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  if (month && MONTH_NUMBERS.has(month[1].toLowerCase())) {
+    return "MONTH:" + month[2] + "-" + MONTH_NUMBERS.get(month[1].toLowerCase());
+  }
+  return null;
+}
+
+function normalizeCurrency(value) {
+  if (value === "₹") return "INR";
+  if (value === "€") return "EUR";
+  if (value === "£") return "GBP";
+  if (value === "$") return "SYMBOL:$";
+  const code = typeof value === "string" ? value.toUpperCase() : "";
+  return ["INR", "USD", "EUR", "GBP"].includes(code) ? code : null;
+}
+
+function normalizeNumericMention(mention) {
+  if (!mention || !Number.isFinite(mention.numericValue)) {
+    return { status: "numeric_value_unavailable", unitKey: null, normalizedValue: null };
+  }
+  const unit = typeof mention.unit === "string" ? mention.unit.toLowerCase() : null;
+  const currency = normalizeCurrency(mention.currency);
+  let normalizedValue = mention.numericValue;
+  let unitKey = null;
+  let method = null;
+
+  if (currency === null && (unit === "%" || unit === "percent")) {
+    unitKey = "percent";
+    method = "percent_value";
+  } else if (currency === null && (unit === "bps" || unit === "basis points")) {
+    unitKey = "percent";
+    normalizedValue = normalizedValue / 100;
+    method = "basis_points_to_percent";
+  } else if (currency && currency !== "SYMBOL:$" && SCALE_FACTORS[unit]) {
+    unitKey = "currency:" + currency;
+    normalizedValue *= SCALE_FACTORS[unit];
+    method = "currency_scale_to_base";
+  } else if (currency && currency !== "SYMBOL:$" && unit === null) {
+    unitKey = "currency:" + currency;
+    method = "currency_without_scale";
+  }
+
+  if (!unitKey || !Number.isFinite(normalizedValue)) {
+    return {
+      status: "unit_or_currency_not_comparable",
+      unitKey: null,
+      normalizedValue: null,
+    };
+  }
+  return {
+    status: "comparable_candidate_value_unverified",
+    unitKey,
+    normalizedValue: Number(normalizedValue.toFixed(8)),
+    method,
+  };
+}
+
+function normalizeCandidateContext(sentence, topics, periods, numbers) {
+  const entity = entityContext(sentence);
+  const periodKey = periods.length === 1 ? normalizeReportingPeriod(periods[0]) : null;
+  const numeric = numbers.length === 1
+    ? normalizeNumericMention(numbers[0])
+    : { status: numbers.length > 1 ? "multiple_numeric_mentions" : "no_numeric_mention", unitKey: null, normalizedValue: null };
+  return {
+    version: "candidate_context_v1",
+    metric: {
+      key: topics.length === 1 ? topics[0] : null,
+      status: topics.length === 1 ? "single_topic_candidate" : "multiple_or_missing_topics",
+    },
+    entity,
+    reportingPeriod: {
+      label: periods.length === 1 ? periods[0] : null,
+      key: periodKey,
+      status: periodKey ? "explicit_period_candidate_unverified" :
+        (periods.length > 1 ? "multiple_periods_ambiguous" : "period_not_identified_or_not_normalizable"),
+    },
+    numericValue: numeric,
+  };
+}
+
+function sourceHost(sourceUrl) {
+  try {
+    const url = new URL(sourceUrl);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    return url.hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+function compareCandidateContexts(candidates) {
+  const comparisons = [];
+  for (let leftIndex = 0; leftIndex < candidates.length; leftIndex += 1) {
+    const left = candidates[leftIndex];
+    const leftContext = left.contextNormalization;
+    const leftHost = sourceHost(left.sourceUrl);
+    if (!leftHost || !leftContext) continue;
+    for (let rightIndex = leftIndex + 1; rightIndex < candidates.length; rightIndex += 1) {
+      const right = candidates[rightIndex];
+      const rightContext = right.contextNormalization;
+      const rightHost = sourceHost(right.sourceUrl);
+      if (!rightHost || rightHost === leftHost || !rightContext) continue;
+      const leftValue = leftContext.numericValue;
+      const rightValue = rightContext.numericValue;
+      if (
+        !leftContext.metric.key ||
+        leftContext.metric.key !== rightContext.metric.key ||
+        !leftContext.entity.key ||
+        leftContext.entity.key !== rightContext.entity.key ||
+        !leftContext.reportingPeriod.key ||
+        leftContext.reportingPeriod.key !== rightContext.reportingPeriod.key ||
+        leftValue.status !== "comparable_candidate_value_unverified" ||
+        rightValue.status !== "comparable_candidate_value_unverified" ||
+        !leftValue.unitKey ||
+        leftValue.unitKey !== rightValue.unitKey ||
+        !Number.isFinite(leftValue.normalizedValue) ||
+        !Number.isFinite(rightValue.normalizedValue)
+      ) continue;
+
+      const candidateIds = [left.candidateId, right.candidateId].sort();
+      const sameValue = leftValue.normalizedValue === rightValue.normalizedValue;
+      const comparisonHash = createHash("sha256")
+        .update(candidateIds.join("\n"), "utf8")
+        .digest("hex");
+      comparisons.push({
+        comparisonId: "cmp_" + comparisonHash.slice(0, 20),
+        candidateIds,
+        sourceHosts: [leftHost, rightHost].sort(),
+        metricTopic: leftContext.metric.key,
+        entityKey: leftContext.entity.key,
+        reportingPeriodKey: leftContext.reportingPeriod.key,
+        valueUnitKey: leftValue.unitKey,
+        normalizedValues: [leftValue.normalizedValue, rightValue.normalizedValue],
+        result: sameValue
+          ? "same_numeric_value_candidate_unverified"
+          : "different_numeric_values_candidate_unverified",
+        status: "unverified_context_matched_comparison",
+        interpretation: "This is an exact extracted-value comparison only; it does not verify either claim, establish source independence, or determine a contradiction.",
+      });
+      if (comparisons.length >= MAX_CROSS_SOURCE_COMPARISONS) return comparisons;
+    }
+  }
+  return comparisons;
 }
 
 /**
@@ -179,6 +410,7 @@ export function extractCandidateFinancialClaims(text, source = {}) {
       sourceTitle,
       sourceRetrievedAt: retrievedAt,
       sourcePublicationDate: publicationDate,
+      contextNormalization: normalizeCandidateContext(sentence, topics, periodMentions(sentence), numbers),
       status: "candidate_unverified",
     });
     if (candidates.length >= MAX_CANDIDATES_PER_SOURCE) break;
@@ -196,14 +428,23 @@ export function buildEvidenceReview(sources) {
     sourceCount: boundedSources.length,
     candidateCount: candidates.length,
     candidates,
-    crossSourceAgreement: "not_assessed",
+    candidateComparisons: compareCandidateContexts(candidates),
+    crossSourceAgreement: (() => {
+      const comparisons = compareCandidateContexts(candidates);
+      if (comparisons.length === 0) return "not_assessed";
+      return comparisons.some(item => item.result === "different_numeric_values_candidate_unverified")
+        ? "candidate_value_differences_require_human_review"
+        : "candidate_values_match_unverified";
+    })(),
     crossSourceConflicts: "not_assessed",
     humanReviewRequired: candidates.length > 0,
     limitations: [
       "Candidates are selected by financial-topic keywords and numeric mentions; extraction can omit relevant claims or include irrelevant sentences.",
-      "A candidate is a text fragment, not a verified fact. Its numeric mentions are not interpreted or independently recalculated.",
+      "Entity labels, metric topics and reporting periods are conservative text candidates, not independently verified identities or accounting interpretations.",
+      "Numeric comparison is available only when one explicit entity, one topic, one period and one comparable value align across different HTTPS hosts.",
+      "Matching extracted values do not prove truth or source independence; differing values are not labelled contradictions and require human review.",
       "Source publication dates are page metadata only, not independently verified.",
-      "No semantic source comparison, agreement check, contradiction detection, AI summary, forecast or investment recommendation is performed.",
+      "No claim is verified, and no AI summary, forecast or investment recommendation is produced.",
     ],
   };
 }
