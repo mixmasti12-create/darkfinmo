@@ -100,18 +100,25 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
 }
 function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): { state: EntityState; memoryIds: string[] } {
   if (!sources.length) return { state, memoryIds: [] };
-  const previous = new Set(state.memories.map((item) => item.id));
-  const next = appendEntityResearchMemories(state, sources.map((source) => ({
+  const drafts = sources.map((source) => ({
     title: source.title.slice(0, 120),
     content: [
       source.snippet || "No excerpt was returned by the search adapter.",
       "Publication: " + (source.publishedAt ?? "not reported"),
       "Retrieved: " + source.retrievedAt,
-    ].join("\\n"),
+    ].join("\n"),
     source: new URL(source.url).hostname,
     sourceUrl: source.url,
-  })), new Date().toISOString());
-  const memoryIds = next.memories.filter((item) => !previous.has(item.id)).map((item) => item.id);
+  }));
+  const next = appendEntityResearchMemories(state, drafts, new Date().toISOString());
+  // Reused/deduplicated evidence memories must still be linked to this task.
+  const memoryIds = [...new Set(drafts.flatMap((draft) => {
+    const match = next.memories.find((item) =>
+      item.kind === "research" && item.title === draft.title
+      && item.content === draft.content && item.source === draft.source,
+    );
+    return match ? [match.id] : [];
+  }))].slice(0, 8);
   return { state: next, memoryIds };
 }
 function researchPrompt(sources: EntityChatSource[]): string {
