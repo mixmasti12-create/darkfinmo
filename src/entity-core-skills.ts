@@ -5,6 +5,7 @@ import type {
 } from "./entity-core-capabilities";
 
 export type EntityCoreSkillId =
+  | "general.conversation-assistance"
   | "general.public-web-research"
   | "general.local-document-analysis"
   | "general.source-code-review"
@@ -15,6 +16,7 @@ export type EntityCoreSkillId =
   | "finance-news.commander-handoff";
 
 export type EntityCoreSkillHandlerId =
+  | "chatWithLocalModel"
   | "submitEntityTask"
   | "analyzeLocalDocument"
   | "buildLocalResearchBrief"
@@ -24,6 +26,7 @@ export type EntityCoreSkillHandlerId =
   | "inspectRenderService";
 
 export interface EntityCoreSkillHandlers {
+  chatWithLocalModel: boolean;
   submitEntityTask: boolean;
   analyzeLocalDocument: boolean;
   buildLocalResearchBrief: boolean;
@@ -61,6 +64,16 @@ interface SkillDefinition {
 }
 
 const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
+  {
+    skillId: "general.conversation-assistance",
+    name: "Conversation assistance",
+    domain: "general",
+    description: "Answer questions and ask for the next required input through the shared browser-local model.",
+    capabilityId: "general.conversation-assistance",
+    handlerId: "chatWithLocalModel",
+    approvalGate: "model-opt-in",
+    dataBoundary: "Shared local model only; user loads it explicitly; no external account access or actions.",
+  },
   {
     skillId: "general.public-web-research",
     name: "Public research intake",
