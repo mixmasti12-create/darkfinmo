@@ -185,6 +185,8 @@ try {
   assert.match(documentText, /Browser-local note/);
   assert.match(documentText, /Original file not uploaded/);
   assert.match(documentText, /Trace events/);
+  assert.equal(await page.locator("#entityLocalDocument").evaluate(input => input.value), "",
+    "The selected File reference must be released after local document processing.");
   assert.equal(await page.getByRole("button", { name: "Download and load starter model", exact: true }).count(), 1,
     "Local document parsing must not download the browser model.");
 
