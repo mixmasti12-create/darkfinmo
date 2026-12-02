@@ -1,12 +1,12 @@
 # Persistent Agent Core — server execution architecture
 
 **Research and design checkpoint:** 2 December 2026  
-**Status:** Architecture reviewed; candidate migration `0010_agent_os_persistent_execution.sql` implemented on a feature branch and validated against an isolated Neon child branch. It is not merged into `main` and has not been applied to production.  
+**Status:** Candidate migration `0010_agent_os_persistent_execution.sql` is merged into GitHub `main` but remains unapplied to production. A Neon Function worker prototype and unit tests are on feature branch `feat/neon-agent-os-function-worker`; GitHub CI passes. The Function is not configured, deployed or scheduled.  
 **Production boundary:** Production remains on migration `0009` with queue execution `manual_only`. No Neon Function, schedule trigger, worker login credential, model provider, secret or production database permission is enabled.
 
 ## 1. Executive decision
 
-The lowest-cost technically plausible route to background execution remains a branch-scoped Neon Function invoked by a Neon schedule trigger. The candidate database contract now exists on a feature branch; this does not yet deploy or activate that runtime. The current DarkFinMo Neon project is in `aws-ap-southeast-1` (Singapore), which is among the published Neon Functions regions. The current Render Free service must not be repurposed as a worker: Render documents that only web services, Postgres and Key Value are eligible for Free instances; its pricing page lists the smallest worker compute at USD 7/month.
+The lowest-cost technically plausible route to background execution remains a branch-scoped Neon Function invoked by a Neon schedule trigger. The database contract is in GitHub `main`, and a deterministic-only Function prototype is on a separate feature branch. Neither action deploys or activates the runtime. The current DarkFinMo Neon project is in `aws-ap-southeast-1` (Singapore), which is among the published Neon Functions regions. The current Render Free service must not be repurposed as a worker: Render documents that only web services, Postgres and Key Value are eligible for Free instances; its pricing page lists the smallest worker compute at USD 7/month.
 
 Neon Functions are event-driven, not a permanent daemon. They can run when invoked and scale to zero between requests. The published Free allowance is 10 active Capacity-Hours, 400 waiting Capacity-Hours and 1 million invocations per month. These allowances are subject to account-wide and per-project limits. The schedule frequency and maximum work per invocation must be selected from measured CPU and waiting usage, not assumed from the allowance.
 
@@ -26,7 +26,7 @@ The following state was read from GitHub, Render and the live Neon production br
 - Neon production project: `summer-thunder-19070390`; primary branch `br-withered-dust-big1cizz` (`main`); region `aws-ap-southeast-1`.
 - Production queue tables `agent_os_job_queue` and `agent_os_job_events`, plus `agent_os_cloud_snapshots`, existed with the expected columns and constraints. Their row counts were all zero at review time.
 - Live queue policies were owner-scoped. `authenticated` had queue SELECT/INSERT and event SELECT only; it had no direct queue UPDATE/DELETE or event INSERT/UPDATE/DELETE grant. The cancel RPC was executable by `authenticated`, not `anonymous`. The audit trigger function was not directly executable by either API role.
-- Production still runs migration `0009_agent_os_job_queue.sql`, fixes `execution_policy='manual_only'`, and has no claim or execute function. Candidate migration `0010_agent_os_persistent_execution.sql` exists only on feature branch `feat/persistent-agent-core-worker-schema`.
+- Production still runs migration `0009_agent_os_job_queue.sql`, fixes `execution_policy='manual_only'`, and has no claim or execute function. Migration `0010_agent_os_persistent_execution.sql` is present in GitHub `main` but has not been applied to production. The Function source prototype remains on `feat/neon-agent-os-function-worker`.
 - The current `server.mjs` has no server-side queue polling/claim route. Existing browser Agent OS execution and its Worker remain browser-local.
 
 This design does not change the above baseline.
@@ -160,7 +160,7 @@ No gate is passed by a successful build alone. No always-on claim is permitted u
 
 ## 10. Decision for this release
 
-The candidate migration and regression tests are being prepared for review. Production Neon remains unchanged on `0009`; current browser Agent OS behaviour remains as before. A code merge or website deploy must not apply the migration, create a worker login, deploy a Function, add a schedule or enable background execution. Those are separate activation gates requiring explicit authorization. The current migration does not yet enforce account-level usage quotas or implement an inference provider; these remain blockers before any production pilot.
+The candidate migration and static regression tests have been merged, and the Function source prototype is on a separate branch with passing GitHub CI. The implementation supports only `finance_calculation` using the existing deterministic calculator; unsupported research tasks fail terminally as `source_rejected`. Trigger parsing, branch ID, exact database hostname, schedule name and a separate restricted login are required. The production Function config, login credential, Neon deployment and schedule trigger do not exist. Production Neon remains unchanged on `0009`; current browser Agent OS behaviour remains as before. A code merge or website deploy must not apply the migration, create a worker login, deploy a Function, add a schedule or enable background execution. Account-level usage quotas, provider-backed research adapters and an approved credential path remain blockers before any pilot.
 
 ## 11. Research references checked on 2 December 2026
 
