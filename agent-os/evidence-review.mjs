@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 const MAX_CANDIDATES_PER_SOURCE = 4;
+const MAX_REVIEW_CANDIDATES_PER_SOURCE = 2;
 const MAX_CLAIM_CHARS = 240;
 const MAX_CANDIDATE_SOURCE_URL_CHARS = 512;
 const MAX_CANDIDATE_SOURCE_TITLE_CHARS = 120;
@@ -434,14 +435,33 @@ export function extractCandidateFinancialClaims(text, source = {}) {
 
 export function buildEvidenceReview(sources) {
   const boundedSources = Array.isArray(sources) ? sources.slice(0, 3) : [];
-  const candidates = boundedSources.flatMap((source, sourceIndex) =>
+  const extractedBySource = boundedSources.map((source, sourceIndex) =>
     extractCandidateFinancialClaims(source?.text, { ...source, sourceIndex }));
-  const candidateComparisons = compareCandidateContexts(candidates);
+  const candidateExtractionTruncated = extractedBySource.some(items =>
+    items.length > MAX_REVIEW_CANDIDATES_PER_SOURCE);
+  const extractedCandidates = extractedBySource.flatMap(items =>
+    items.slice(0, MAX_REVIEW_CANDIDATES_PER_SOURCE));
+  const candidateComparisons = compareCandidateContexts(extractedCandidates);
+  // The complete URL/title/date metadata lives once in the source record. Keep
+  // only a source index here so candidate output stays within the worker budget.
+  const candidates = extractedCandidates.map(candidate => {
+    const {
+      sourceUrl,
+      sourceTitle,
+      sourceRetrievedAt,
+      sourcePublicationDate,
+      sourceUrlTruncated,
+      sourceTitleTruncated,
+      ...compactCandidate
+    } = candidate;
+    return compactCandidate;
+  });
   return {
     method: "deterministic_numeric_financial_sentence_candidates_v1",
     status: candidates.length > 0 ? "candidate_claims_extracted_unverified" : "no_candidate_numeric_financial_statements_detected",
     sourceCount: boundedSources.length,
     candidateCount: candidates.length,
+    candidateExtractionTruncated,
     candidates,
     candidateComparisons,
     crossSourceAgreement: candidateComparisons.length === 0
@@ -454,7 +474,8 @@ export function buildEvidenceReview(sources) {
     limitations: [
       "Candidates are selected by financial-topic keywords and numeric mentions; extraction can omit relevant claims or include irrelevant sentences.",
       "Entity labels, metric topics and reporting periods are conservative text candidates, not independently verified identities or accounting interpretations.",
-      "Numeric comparison is available only when one explicit entity, one topic, one period and one comparable value align across different HTTPS hosts.",
+      "The saved review retains at most two candidates per source; candidate sourceIndex points to the complete source record for URL, title and date provenance.",
+      "Numeric comparison is available only when one explicit entity, one exact metric phrase, one period and one comparable value align across different HTTPS hosts.",
       "Matching extracted values do not prove truth or source independence; differing values are not labelled contradictions and require human review.",
       "Source publication dates are page metadata only, not independently verified.",
       "No claim is verified, and no AI summary, forecast or investment recommendation is produced.",
