@@ -157,6 +157,15 @@ function cleanText(value: unknown, field: string, max = 1000): string {
   if (!text || text.length > max) throw new Error(field + " must contain 1 to " + max + " characters.");
   return text;
 }
+const CANONICAL_AGENT_ID_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  "news-intelligence": "ux-intelligence",
+});
+
+function normalizeAgentId(value: unknown, field = "agentId"): string {
+  const requestedId = cleanText(value, field, 40);
+  return CANONICAL_AGENT_ID_ALIASES[requestedId] ?? requestedId;
+}
+
 function jsonObject(value: unknown, field: string, maxBytes = 48_000): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(field + " must be a JSON object.");
   const encoded = JSON.stringify(value);
@@ -423,7 +432,7 @@ export class BrowserAgentOSCore {
   }
 
   async setAgentStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const status = input.status;
     if (status !== "registered" && status !== "active" && status !== "paused") throw new Error("Agent status must be registered, active or paused.");
@@ -475,7 +484,7 @@ export class BrowserAgentOSCore {
 
   async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const missionId = cleanText(missionIdInput, "missionId", 100);
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Tasks must be assigned to a registered agent.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent is advisory-only and can participate only in the governed learning review.");
     if (agentId === "commander" && input.taskType !== "analysis") throw new Error("Commander may receive only bounded mission-analysis tasks.");
@@ -489,7 +498,7 @@ export class BrowserAgentOSCore {
     if (FORBIDDEN_TEXT.test(objective)) throw new Error("This task requests a prohibited action.");
     const taskInput = jsonObject(input.input ?? {}, "task input", 16_000);
     if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Task input contains a prohibited execution or privileged-access request.");
-    const requestedByAgentId = cleanText(input.requestedByAgentId ?? "commander", "requestedByAgentId", 40);
+    const requestedByAgentId = normalizeAgentId(input.requestedByAgentId ?? "commander", "requestedByAgentId");
     if (!SAFE_AGENT_IDS.has(requestedByAgentId)) throw new Error("Unknown requesting agent.");
     const task = {
       taskId: makeId("tsk"), missionId, agentId, requestedByAgentId, taskType, objective,
@@ -507,8 +516,8 @@ export class BrowserAgentOSCore {
   }
 
   async sendMessage(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const senderAgentId = cleanText(input.senderAgentId, "senderAgentId", 40);
-    const recipientAgentId = cleanText(input.recipientAgentId, "recipientAgentId", 40);
+    const senderAgentId = normalizeAgentId(input.senderAgentId, "senderAgentId");
+    const recipientAgentId = normalizeAgentId(input.recipientAgentId, "recipientAgentId");
     if (!SAFE_AGENT_IDS.has(senderAgentId) || !SAFE_AGENT_IDS.has(recipientAgentId)) throw new Error("Message sender and recipient must be registered agents.");
     if (senderAgentId === recipientAgentId) throw new Error("Agents cannot send messages to themselves.");
     const messageType = cleanText(input.messageType ?? "status", "messageType", 40);
@@ -537,8 +546,9 @@ export class BrowserAgentOSCore {
 
   async listMessages(input: { agentId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const messages = await this.getAll<Record<string, unknown>>("messages");
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(messages.filter((message) =>
-      (!input.agentId || message.recipientAgentId === input.agentId || message.senderAgentId === input.agentId) &&
+      (!agentId || message.recipientAgentId === agentId || message.senderAgentId === agentId) &&
       (!input.missionId || message.missionId === input.missionId)
     ), input.limit ?? 100);
   }
@@ -555,7 +565,7 @@ export class BrowserAgentOSCore {
   }
 
   async recordMemory(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const memoryType = cleanText(input.memoryType ?? "working", "memoryType", 50);
     const allowedTypes = new Set(["working", "episodic", "semantic", "procedural", "preference", "lesson", "decision", "research_note"]);
@@ -598,7 +608,7 @@ export class BrowserAgentOSCore {
   }
 
   async listMemory(agentIdInput?: string | null, limit = 50, memoryTypeInput?: string | null): Promise<Array<Record<string, unknown>>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Private memory access requires one registered agent identity.");
     const all = await this.getAll<Record<string, unknown>>("memories");
     return sortedNewest(all.filter((item) =>
@@ -607,7 +617,7 @@ export class BrowserAgentOSCore {
   }
 
   async searchMemory(agentIdInput: string, queryInput: string, limit = 30, memoryTypeInput?: string | null): Promise<Array<Record<string, unknown>>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Private memory search requires one registered agent identity.");
     const query = typeof queryInput === "string" ? queryInput.toLowerCase().slice(0, 300).trim() : "";
     const terms = [...new Set(query.split(/[^a-z0-9₹$%.-]+/i).filter((term) => term.length > 1))].slice(0, 10);
@@ -626,15 +636,17 @@ export class BrowserAgentOSCore {
   }
 
   async listSkills(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
-    if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
+    const agentId = agentIdInput ? normalizeAgentId(agentIdInput) : null;
+    if (agentId && !SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const skills = await this.getAll<Record<string, unknown>>("skills");
-    return skills.filter((skill) => !agentIdInput || skill.agentId === agentIdInput)
+    return skills.filter((skill) => !agentId || skill.agentId === agentId)
       .sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)) || String(a.name).localeCompare(String(b.name)));
   }
 
   async listTools(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
-    if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
-    return BROWSER_AGENT_TOOL_REGISTRY.filter((tool) => !agentIdInput || tool.agentIds.includes(agentIdInput)).map((tool) => ({
+    const agentId = agentIdInput ? normalizeAgentId(agentIdInput) : null;
+    if (agentId && !SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    return BROWSER_AGENT_TOOL_REGISTRY.filter((tool) => !agentId || tool.agentIds.includes(agentId)).map((tool) => ({
       ...tool,
       executable: tool.executable === true && tool.status === "enabled",
       runtimeStatus: tool.executable === true && tool.status === "enabled" ? "manual_user_triggered" : "not_commissioned",
@@ -662,7 +674,7 @@ export class BrowserAgentOSCore {
   }
 
   async getWorkspace(agentIdInput: string, limit = 40): Promise<Record<string, unknown>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent workspace.");
     const [workspace, agent, entries, memories, skills, tools, assignment] = await Promise.all([
       this.getOne<Record<string, unknown>>("workspaces", agentId),
@@ -684,12 +696,12 @@ export class BrowserAgentOSCore {
   }
 
   async createWorkspaceEntry(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent workspace.");
     const workspace = await this.getOne<Record<string, unknown>>("workspaces", agentId);
     if (!workspace) throw new Error("Agent workspace has not been initialized.");
     const entryType = cleanText(input.entryType ?? "note", "entryType", 40);
-    const allowedTypes = new Set(["note", "plan", "decision", "research_brief", "calculation_plan", "audit_checklist", "ux_review"]);
+    const allowedTypes = new Set(["note", "plan", "decision", "research_brief", "calculation_plan", "audit_checklist"]);
     if (!allowedTypes.has(entryType)) throw new Error("Unsupported workspace entry type.");
     const title = cleanText(input.title, "workspace entry title", 180);
     const content = cleanText(input.content, "workspace entry content", 6000);
@@ -711,27 +723,30 @@ export class BrowserAgentOSCore {
 
   async listRuns(input: { agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>("runs");
-    return sortedNewest(all.filter((item) => !input.agentId || item.agentId === input.agentId), input.limit ?? 100);
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
+    return sortedNewest(all.filter((item) => !agentId || item.agentId === agentId), input.limit ?? 100);
   }
 
   async listTrace(input: { agentId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>("trace");
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(all.filter((item) =>
-      (!input.agentId || item.agentId === input.agentId) && (!input.missionId || item.missionId === input.missionId)
+      (!agentId || item.agentId === agentId) && (!input.missionId || item.missionId === input.missionId)
     ), input.limit ?? 120);
   }
 
   async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>(storeName);
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(all.filter((item) =>
       (!input.missionId || item.missionId === input.missionId) &&
       (!input.taskId || item.taskId === input.taskId) &&
-      (!input.agentId || item.agentId === input.agentId)
+      (!agentId || item.agentId === agentId)
     ), input.limit ?? 100);
   }
 
   async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent cannot claim execution tasks.");
@@ -829,7 +844,7 @@ export class BrowserAgentOSCore {
   }
 
   async getTaskContext(agentIdInput: string, taskIdInput: string): Promise<Record<string, unknown>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     const taskId = cleanText(taskIdInput, "taskId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent does not receive task execution context.");
@@ -884,7 +899,7 @@ export class BrowserAgentOSCore {
   }
 
   async saveCheckpoint(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const checkpointName = cleanText(input.checkpointName, "checkpointName", 120);
@@ -910,7 +925,7 @@ export class BrowserAgentOSCore {
   }
 
   async recordToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const toolId = cleanText(input.toolId, "toolId", 80);
@@ -953,7 +968,7 @@ export class BrowserAgentOSCore {
   }
 
   async recordEvidence(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or News Intelligence may record user-supplied public research leads.");
     const taskId = cleanText(input.taskId, "taskId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
@@ -999,7 +1014,7 @@ export class BrowserAgentOSCore {
   }
 
   async recordCalculation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (agentId !== "quant-strategist") throw new Error("Only Quant Strategist may create deterministic calculations.");
     const taskId = cleanText(input.taskId, "taskId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
@@ -1040,7 +1055,7 @@ export class BrowserAgentOSCore {
   }
 
   async completeTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
@@ -1082,7 +1097,7 @@ export class BrowserAgentOSCore {
   }
 
   async blockTaskForReview(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const reason = cleanText(input.reason, "review reason", 700);
@@ -1111,7 +1126,7 @@ export class BrowserAgentOSCore {
   }
 
   async failTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const reason = cleanText(input.reason, "failure reason", 700);
@@ -1317,7 +1332,7 @@ export class BrowserAgentOSCore {
   }
 
   async assignModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const modelName = cleanText(input.modelName, "modelName", 160);
     const model = await this.getOne<Record<string, unknown>>("models", modelName);
@@ -1640,7 +1655,7 @@ export class BrowserAgentOSCore {
       const seen = new Set<string>();
       return value.map((raw) => {
         const review = jsonObject(raw, "Round " + round + " specialist review", 12_000);
-        const agentId = cleanText(review.agentId, "review agentId", 40);
+        const agentId = normalizeAgentId(review.agentId, "review agentId");
         if (!expectedAgents.includes(agentId) || seen.has(agentId)) throw new Error("Each Round Table specialist must review exactly once per round.");
         seen.add(agentId);
         const summary = cleanText(review.summary, "review summary", 900);
@@ -1778,7 +1793,7 @@ export class BrowserAgentOSCore {
     const seen = new Set<string>();
     const results = input.results.map((raw) => {
       const item = jsonObject(raw, "Manual dispatch result", 2_000);
-      const agentId = cleanText(item.agentId, "agentId", 40);
+      const agentId = normalizeAgentId(item.agentId);
       if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId) || seen.has(agentId)) {
         throw new Error("A foreground cycle may attempt each specialist at most once.");
       }
