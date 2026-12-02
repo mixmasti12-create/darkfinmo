@@ -98,7 +98,7 @@ jobs:
 
   build-agent-os-worker-bundle:
     name: Bundle and publish isolated Agent OS Function package
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.base_ref == 'main')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
