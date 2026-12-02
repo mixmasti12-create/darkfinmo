@@ -201,24 +201,90 @@ async function executeLocalTool(
   }
 
   if (agentId === "ux-intelligence") {
-    const findings = input.uiFindings as unknown[];
-    const normalized = findings.slice(0, 20).map((value, index) => {
-      if (typeof value === "string") return { observationId: "ui-" + (index + 1), observation: safeSummary(value, "UI observation", 600), severity: "unspecified", viewport: "not supplied" };
-      const finding = asObject(value, "UI finding " + (index + 1));
+    // Preserve old queued UX audit tasks as a compatibility-only path. New UX
+    // reviews are served by Entity Core, not by the renamed News specialist.
+    if (Array.isArray(input.uiFindings) && !Array.isArray(input.newsArticles)) {
+      const findings = input.uiFindings as unknown[];
+      const normalized = findings.slice(0, 20).map((value, index) => {
+        if (typeof value === "string") return { observationId: "ui-" + (index + 1), observation: safeSummary(value, "Legacy UI observation", 600), severity: "unspecified", viewport: "not supplied" };
+        const finding = asObject(value, "Legacy UI finding " + (index + 1));
+        return {
+          observationId: typeof finding.observationId === "string" ? finding.observationId.slice(0, 80) : "ui-" + (index + 1),
+          area: typeof finding.area === "string" ? finding.area.slice(0, 120) : "unspecified",
+          observation: safeSummary(finding.observation, "Legacy UI observation", 600),
+          severity: typeof finding.severity === "string" ? finding.severity.slice(0, 30) : "unspecified",
+          viewport: typeof finding.viewport === "string" ? finding.viewport.slice(0, 80) : "not supplied",
+          reproduction: typeof finding.reproduction === "string" ? finding.reproduction.slice(0, 400) : "",
+        };
+      });
       return {
-        observationId: typeof finding.observationId === "string" ? finding.observationId.slice(0, 80) : "ui-" + (index + 1),
-        area: typeof finding.area === "string" ? finding.area.slice(0, 120) : "unspecified",
-        observation: safeSummary(finding.observation, "UI observation", 600),
-        severity: typeof finding.severity === "string" ? finding.severity.slice(0, 30) : "unspecified",
-        viewport: typeof finding.viewport === "string" ? finding.viewport.slice(0, 80) : "not supplied",
-        reproduction: typeof finding.reproduction === "string" ? finding.reproduction.slice(0, 400) : "",
+        toolId,
+        arguments: { legacyUxObservationCount: normalized.length },
+        result: {
+          reviewedObservations: normalized,
+          sourceBoundary: "legacy_user_supplied_first_party_ui_notes_only",
+          migrationNotice: "Legacy UX task retained for compatibility. New UX reviews belong in Entity Core.",
+          browserDomInspected: false,
+        },
+        evidenceFactIds: [],
+        calculationIds: [],
       };
-    });
+    }
+
+    const articles = input.newsArticles as unknown[];
+    const evidence: JsonObject[] = [];
+    for (const [index, value] of articles.entries()) {
+      const article = asObject(value, "News article " + (index + 1));
+      const publisher = safeSummary(article.publisher, "Publisher", 160);
+      const title = safeSummary(article.title, "Article title", 220);
+      const claim = safeSummary(article.claim, "Reported claim", 500);
+      const sourceLocation = safeSummary(article.sourceLocation, "News source URL", 2048);
+      const excerpt = safeSummary(article.excerpt, "Article excerpt", 3500);
+      const retrievedAtUtc = requireUtc(article.retrievedAtUtc, "News retrieval timestamp");
+      const record = await api<JsonObject>("/runtime/evidence", "POST", {
+        agentId,
+        taskId: task.taskId,
+        idempotencyKey: task.taskId + ":news:" + index,
+        sourceName: publisher,
+        publicationDate: typeof article.publicationDate === "string" ? article.publicationDate.slice(0, 80) : null,
+        eventDate: typeof article.eventDate === "string" ? article.eventDate.slice(0, 80) : null,
+        claim,
+        sourceLocation,
+        content: "Article title: " + title + "\\nPublisher excerpt: " + excerpt,
+        retrievedAtUtc,
+        ttlSeconds: article.ttlSeconds ?? 3600,
+      });
+      evidence.push({
+        factId: record.factId,
+        publisher: record.sourceName,
+        title,
+        publicationDate: record.publicationDate,
+        eventDate: record.eventDate,
+        claim: record.claim,
+        sourceLocation: record.sourceLocation,
+        retrievedAtUtc: record.retrievedAtUtc,
+        freshness: record.freshness,
+        excerpt: String(record.content ?? "").slice(0, 650),
+        verificationStatus: record.verificationStatus ?? "unverified_news_lead",
+      });
+    }
     return {
       toolId,
-      arguments: { findingCount: normalized.length, findingAreas: normalized.map((item) => item.area ?? "unspecified") },
-      result: { reviewedObservations: normalized, sourceBoundary: "user_supplied_first_party_ui_notes_only", browserDomInspected: false },
-      evidenceFactIds: [],
+      arguments: {
+        articleCount: evidence.length,
+        publishers: evidence.map((item) => item.publisher),
+        publicationDates: evidence.map((item) => item.publicationDate),
+        eventDates: evidence.map((item) => item.eventDate),
+      },
+      result: {
+        articleCount: evidence.length,
+        evidence,
+        retrievalMode: "user_supplied_news_import",
+        networkRequests: 0,
+        dateFieldsAreDistinct: true,
+        independentCorroborationPerformed: false,
+      },
+      evidenceFactIds: evidence.map((item) => String(item.factId)),
       calculationIds: [],
     };
   }
@@ -364,9 +430,10 @@ export async function runBrowserAgentTask(
       "data-scout": "finance_research",
       "quant-strategist": "finance_calculation",
       "risk-auditor": "risk_review",
-      "ux-intelligence": "ux_audit",
+      "ux-intelligence": "news_research",
     };
-    if (task.taskType !== expectedTaskType[agentId]) {
+    const legacyUxTask = agentId === "ux-intelligence" && task.taskType === "ux_audit";
+    if (task.taskType !== expectedTaskType[agentId] && !legacyUxTask) {
       throw new Error(AGENT_NAMES[agentId] + " requires task type " + expectedTaskType[agentId] + ".");
     }
     selectedToolId = getToolId(agentId);
