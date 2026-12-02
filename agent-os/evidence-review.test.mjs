@@ -130,6 +130,8 @@ test("normalizes RBI aliases and basis points before a cross-source numeric cand
   assert.equal(review.candidates[0].contextNormalization.metric.phrase, "repo rate");
   assert.equal(review.candidates[0].contextNormalization.entity.key, "reserve_bank_of_india");
   assert.equal(review.candidates[1].contextNormalization.numericValue.unitKey, "percent");
+  assert.equal(review.candidates[0].sourceIndex, 0);
+  assert.equal(review.candidates[1].sourceIndex, 1);
   assert.equal(review.crossSourceAgreement, "candidate_values_match_unverified");
   assert.equal(review.crossSourceConflicts, "not_assessed");
   assert.ok(review.candidates.every(item => item.status === "candidate_unverified"));
@@ -218,6 +220,19 @@ test("quarter labels do not double-count their embedded fiscal year", () => {
   assert.equal(candidates.length, 1);
   assert.deepEqual(candidates[0].periodMentions, ["Q1 FY2026"]);
   assert.equal(candidates[0].contextNormalization.reportingPeriod.key, "FISCAL_QUARTER:2026:Q1");
+});
+
+test("candidate source references stay compact while retaining source-index traceability", () => {
+  const longUrl = "https://rbi.org.in/press/" + "x".repeat(700);
+  const candidates = extractCandidateFinancialClaims(
+    "The RBI repo rate was maintained at 6.5% in December 2026.",
+    { url: longUrl, title: "RBI " + "policy ".repeat(30) },
+  );
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].sourceUrl.length, 512);
+  assert.equal(candidates[0].sourceUrlTruncated, true);
+  assert.equal(candidates[0].sourceTitle.length, 120);
+  assert.equal(candidates[0].sourceTitleTruncated, true);
 });
 
 test("empty evidence review is explicit and never invents claims", () => {
