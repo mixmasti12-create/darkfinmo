@@ -8,6 +8,8 @@ export type EntityCoreSkillId =
   | "general.public-web-research"
   | "general.local-document-analysis"
   | "general.source-code-review"
+  | "general.github-repository-review"
+  | "general.render-service-diagnostics"
   | "general.source-linked-synthesis"
   | "general.task-trace-review"
   | "finance-news.commander-handoff";
@@ -17,7 +19,9 @@ export type EntityCoreSkillHandlerId =
   | "analyzeLocalDocument"
   | "buildLocalResearchBrief"
   | "renderTaskLedger"
-  | "reviewFirstPartyUX";
+  | "reviewFirstPartyUX"
+  | "readGithubRepository"
+  | "inspectRenderService";
 
 export interface EntityCoreSkillHandlers {
   submitEntityTask: boolean;
@@ -25,6 +29,8 @@ export interface EntityCoreSkillHandlers {
   buildLocalResearchBrief: boolean;
   renderTaskLedger: boolean;
   reviewFirstPartyUX: boolean;
+  readGithubRepository: boolean;
+  inspectRenderService: boolean;
 }
 
 export interface EntityCoreSkill {
@@ -84,6 +90,26 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     handlerId: "analyzeLocalDocument",
     approvalGate: "user-action",
     dataBoundary: "User-selected UTF-8 source/config text only, 256 KiB per file; no shell, code execution, repository write or deployment.",
+  },
+  {
+    skillId: "general.github-repository-review",
+    name: "GitHub repository review",
+    domain: "general",
+    description: "Inspect an explicitly selected GitHub repository, source files, pull requests and Actions checks through a least-privilege GitHub App connection.",
+    capabilityId: "general.github-readonly",
+    handlerId: "readGithubRepository",
+    approvalGate: "user-action",
+    dataBoundary: "Selected repositories only; read-only contents, PR and check access; no repository secrets, workflow writes, default-branch writes or merge.",
+  },
+  {
+    skillId: "general.render-service-diagnostics",
+    name: "Render service diagnostics",
+    domain: "general",
+    description: "Inspect services, deploy history, logs and health for a user-selected Render workspace using a scoped read-only API key.",
+    capabilityId: "general.render-readonly",
+    handlerId: "inspectRenderService",
+    approvalGate: "user-action",
+    dataBoundary: "Selected workspace resources, read-only API key; no environment-secret reads, deploys, restarts, rollbacks or service configuration writes.",
   },
   {
     skillId: "general.source-linked-synthesis",
