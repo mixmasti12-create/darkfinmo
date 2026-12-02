@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { calculateDeterministicFinance, retrieveOfficialFinanceSource } from "./tool-adapters.mjs";
 
 const WORKER_BUILD = "darkfinmo-agent-os-worker/0.1.0";
@@ -172,6 +173,86 @@ function makeError(code, message) {
   return error;
 }
 
+const WORKER_LOG_FIELDS = new Set([
+  "invocationHash", "jobHash", "branchId", "workerBuild", "taskType",
+  "attemptCount", "durationMs", "httpStatus", "outcome", "failureCode", "errorCode",
+]);
+const WORKER_LOG_FAILURE_CODES = new Set([
+  "provider_unavailable", "provider_rate_limited", "source_timeout", "source_rejected",
+  "output_invalid", "risk_veto", "budget_exhausted", "consent_expired", "lease_expired", "unknown",
+]);
+const WORKER_LOG_ERROR_CODES = new Set([
+  "worker_disabled", "worker_branch_mismatch", "worker_database_credential_missing",
+  "worker_database_host_not_pinned", "worker_database_credential_invalid",
+  "worker_identity_invalid", "worker_trigger_name_invalid", "worker_lease_config_invalid",
+  "unexpected_trigger", "worker_database_role_invalid", "worker_connection_changed",
+  "result_digest_unavailable", "unclassified",
+]);
+const WORKER_LOG_OUTCOMES = new Set([
+  "accepted", "blocked", "rejected", "idle", "claimed", "started", "completed",
+  "failed", "cancelled", "stopped", "lease_lost", "unavailable",
+]);
+
+function hashForWorkerLog(value) {
+  if (typeof value !== "string" || value.length === 0 || value.length > 256) return undefined;
+  return createHash("sha256").update(value).digest("hex").slice(0, 16);
+}
+
+function emitWorkerLog(logger, event, fields = {}) {
+  if (!logger) return;
+  const safeFields = {};
+  for (const [key, value] of Object.entries(fields)) {
+    if (!WORKER_LOG_FIELDS.has(key) || value === undefined || value === null) continue;
+    if (["durationMs", "attemptCount", "httpStatus"].includes(key)) {
+      if (Number.isSafeInteger(value) && value >= 0) safeFields[key] = value;
+      continue;
+    }
+    if (key === "invocationHash" || key === "jobHash") {
+      if (typeof value === "string" && /^[0-9a-f]{16}$/.test(value)) safeFields[key] = value;
+      continue;
+    }
+    if (key === "branchId") {
+      if (typeof value === "string" && /^br-[a-z0-9-]{1,60}$/.test(value)) safeFields[key] = value;
+      continue;
+    }
+    if (key === "workerBuild") {
+      if (value === WORKER_BUILD) safeFields[key] = value;
+      continue;
+    }
+    if (key === "taskType") {
+      if (value === "finance_calculation" || value === "finance_research") safeFields[key] = value;
+      continue;
+    }
+    if (key === "outcome") {
+      if (WORKER_LOG_OUTCOMES.has(value)) safeFields[key] = value;
+      continue;
+    }
+    if (key === "failureCode") {
+      if (WORKER_LOG_FAILURE_CODES.has(value)) safeFields[key] = value;
+      continue;
+    }
+    if (key === "errorCode" && WORKER_LOG_ERROR_CODES.has(value)) safeFields[key] = value;
+  }
+
+  try {
+    const line = JSON.stringify({
+      schemaVersion: 1,
+      component: "darkfinmo.agent-os.worker",
+      event,
+      timestamp: new Date().toISOString(),
+      ...safeFields,
+    });
+    const sink = typeof logger === "function" ? logger : logger.info;
+    if (typeof sink === "function") sink.call(logger, line);
+  } catch {
+    // Observability must never change queue, lease or task decisions.
+  }
+}
+
+function safeWorkerErrorCode(error) {
+  return WORKER_LOG_ERROR_CODES.has(error?.code) ? error.code : "unclassified";
+}
+
 function readWorkerConfig(env) {
   if (env.AGENT_OS_WORKER_ENABLED !== "true") {
     return { ok: false, status: 503, code: "worker_disabled" };
@@ -316,6 +397,7 @@ export function createPersistentAgentOSWorker({
   now = () => new Date(),
   executeTask,
   fetchImpl = globalThis.fetch,
+  logger = null,
 } = {}) {
   if (typeof parseTriggerDelivery !== "function") throw new TypeError("parseTriggerDelivery is required.");
   if (typeof createPool !== "function") throw new TypeError("createPool is required.");
@@ -335,6 +417,18 @@ export function createPersistentAgentOSWorker({
   }
 
   return async function handle(request, env = process.env) {
+    const requestStartedAt = Date.now();
+    let invocationHash;
+    let jobHash;
+    let taskType;
+    const log = (event, fields = {}) => emitWorkerLog(logger, event, {
+      invocationHash,
+      jobHash,
+      taskType,
+      durationMs: Math.max(0, Date.now() - requestStartedAt),
+      ...fields,
+    });
+
     if (request.method !== "POST") return jsonResponse(405, { status: "method_not_allowed" });
     let path;
     try {
@@ -358,10 +452,16 @@ export function createPersistentAgentOSWorker({
     if (invocation?.type !== "schedule") {
       return jsonResponse(400, { status: "unsupported_trigger_type" });
     }
+    invocationHash = hashForWorkerLog(invocation.invocationId);
+    log("invocation_accepted", { outcome: "accepted", branchId: String(env.NEON_BRANCH_ID ?? "") });
 
     const config = readWorkerConfig(env);
-    if (!config.ok) return jsonResponse(config.status, { status: "blocked", code: config.code });
+    if (!config.ok) {
+      log("invocation_blocked", { outcome: "blocked", errorCode: config.code, httpStatus: config.status });
+      return jsonResponse(config.status, { status: "blocked", code: config.code });
+    }
     if (invocation.trigger?.name !== config.expectedTriggerName) {
+      log("trigger_rejected", { outcome: "rejected", errorCode: "unexpected_trigger", httpStatus: 403 });
       return jsonResponse(403, { status: "unexpected_trigger" });
     }
 
@@ -377,6 +477,7 @@ export function createPersistentAgentOSWorker({
 
       const identity = await client.query(IDENTITY_SQL);
       assertWorkerIdentity(identity.rows?.[0]);
+      log("worker_identity_verified", { branchId: config.branchId, workerBuild: config.workerBuild });
 
       const claimed = await client.query(
         "SELECT * FROM public.claim_agent_os_job($1, $2)",
@@ -384,12 +485,15 @@ export function createPersistentAgentOSWorker({
       );
       claimedJob = claimed.rows?.[0];
       if (!claimedJob) {
+        log("queue_idle", { outcome: "idle", branchId: config.branchId, workerBuild: config.workerBuild, httpStatus: 200 });
         return jsonResponse(200, {
           status: "idle",
           invocationId: invocation.invocationId,
           branchId: config.branchId,
         });
       }
+      jobHash = hashForWorkerLog(String(claimedJob.job_id ?? ""));
+      taskType = claimedJob.task_type;
 
       const startedResult = await queryBoolean(
         client,
@@ -397,9 +501,11 @@ export function createPersistentAgentOSWorker({
         [claimedJob.job_id, config.workerId, claimedJob.lease_token, config.workerBuild],
       );
       if (startedResult.started !== true) {
+        log("job_start_rejected", { outcome: "lease_lost", branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 409 });
         return jsonResponse(409, { status: "lease_not_started", jobId: claimedJob.job_id });
       }
       started = true;
+      log("job_started", { outcome: "started", branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count });
 
       let stop = await queryBoolean(
         client,
@@ -451,6 +557,7 @@ export function createPersistentAgentOSWorker({
           "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
           [claimedJob.job_id, config.workerId, claimedJob.lease_token, failureCode],
         );
+        log("job_failed", { outcome: "failed", failureCode, branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 200 });
         return jsonResponse(200, { status: "failed", jobId: claimedJob.job_id, failureCode });
       }
 
@@ -471,6 +578,7 @@ export function createPersistentAgentOSWorker({
           "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
           [claimedJob.job_id, config.workerId, claimedJob.lease_token, "output_invalid"],
         );
+        log("job_failed", { outcome: "failed", failureCode: "output_invalid", branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 200 });
         return jsonResponse(200, { status: "failed", jobId: claimedJob.job_id, failureCode: "output_invalid" });
       }
       const digestResult = await client.query(
@@ -488,9 +596,11 @@ export function createPersistentAgentOSWorker({
         [claimedJob.job_id, config.workerId, claimedJob.lease_token, resultJson, digest],
       );
       if (completed.completed !== true) {
+        log("job_completion_rejected", { outcome: "lease_lost", branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 409 });
         return jsonResponse(409, { status: "lease_not_completed", jobId: claimedJob.job_id });
       }
 
+      log("job_completed", { outcome: "completed", branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 200 });
       return jsonResponse(200, {
         status: "completed",
         jobId: claimedJob.job_id,
@@ -510,6 +620,13 @@ export function createPersistentAgentOSWorker({
           // The lease expiry sweeper owns recovery when Postgres is unreachable.
         }
       }
+      log("worker_error", {
+        outcome: "unavailable",
+        branchId: String(env.NEON_BRANCH_ID ?? ""),
+        workerBuild: WORKER_BUILD,
+        errorCode: safeWorkerErrorCode(error),
+        httpStatus: 503,
+      });
       return jsonResponse(503, {
         status: "worker_unavailable",
         code: ["worker_database_role_invalid", "worker_connection_changed"].includes(error?.code)
@@ -522,6 +639,7 @@ export function createPersistentAgentOSWorker({
           if (roleAssumed) await client.query("RESET ROLE");
           client.release();
         } catch {
+          log("worker_role_reset_failed", { outcome: "unavailable", branchId: String(env.NEON_BRANCH_ID ?? ""), errorCode: "unclassified" });
           client.release(true);
         }
       }

@@ -5,6 +5,7 @@ import { createPersistentAgentOSWorker } from "../../agent-os/persistent-worker.
 
 const handler = createPersistentAgentOSWorker({
   parseTriggerDelivery,
+  logger: console,
   createPool(connectionString) {
     const pool = new Pool({
       connectionString,

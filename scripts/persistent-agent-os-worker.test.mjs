@@ -107,8 +107,11 @@ function makeHarness({
   complete = true,
   executeTask,
   createPoolError,
+  logger,
 } = {}) {
   const calls = [];
+  const events = [];
+  const eventLogger = logger ?? { info(line) { events.push(JSON.parse(line)); } };
   let poolCount = 0;
   let released = 0;
   let destroyed = 0;
@@ -158,6 +161,7 @@ function makeHarness({
     },
     now: () => new Date("2026-12-02T06:10:00.000Z"),
     executeTask,
+    logger: eventLogger,
   });
   const request = new Request("https://function.example/run", { method: "POST", body: "{}" });
   return {
@@ -165,6 +169,7 @@ function makeHarness({
     request,
     calls,
     pool,
+    events,
     stats: () => ({ poolCount, released, destroyed, parseCount }),
     env,
   };
@@ -358,4 +363,47 @@ test("worker fails closed on pool creation errors and releases a claimed client"
   assert.equal(result.status, "worker_unavailable");
   assert.equal(h.stats().poolCount, 1);
   assert.equal(h.stats().released, 0);
+});
+
+
+test("worker emits structured lifecycle logs without account, task-input or credential data", async () => {
+  const h = makeHarness();
+  const response = await h.handler(h.request, h.env);
+  const result = await responseJson(response);
+
+  assert.equal(result.status, "completed");
+  const names = h.events.map(event => event.event);
+  assert.ok(names.includes("invocation_accepted"));
+  assert.ok(names.includes("worker_identity_verified"));
+  assert.ok(names.includes("job_started"));
+  assert.ok(names.includes("job_completed"));
+
+  const startedEvent = h.events.find(event => event.event === "job_started");
+  assert.match(startedEvent.jobHash, /^[0-9a-f]{16}$/);
+  assert.equal(startedEvent.branchId, VALID_ENV.NEON_BRANCH_ID);
+  assert.equal(startedEvent.taskType, "finance_calculation");
+  assert.equal(startedEvent.attemptCount, 1);
+  assert.equal(startedEvent.component, "darkfinmo.agent-os.worker");
+  assert.equal(startedEvent.schemaVersion, 1);
+
+  const serialized = JSON.stringify(h.events);
+  for (const sensitive of [
+    DEFAULT_JOB.job_id,
+    DEFAULT_JOB.user_id,
+    DEFAULT_JOB.objective,
+    VALID_ENV.AGENT_OS_WORKER_DATABASE_URL,
+    VALID_ENV.DATABASE_URL,
+    "secret",
+  ]) {
+    assert.equal(serialized.includes(sensitive), false, `log output must not include ${sensitive}`);
+  }
+});
+
+test("worker execution remains successful when the observability sink throws", async () => {
+  const h = makeHarness({ logger: { info() { throw new Error("log sink unavailable"); } } });
+  const response = await h.handler(h.request, h.env);
+  const result = await responseJson(response);
+  assert.equal(response.status, 200);
+  assert.equal(result.status, "completed");
+  assert.equal(h.stats().released, 1);
 });
