@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createFreeWebSearchService } from "../web-search.mjs";
+import { extractPublicationDateMetadata } from "./evidence-review.mjs";
 
 const OFFICIAL_FINANCE_HOSTS = Object.freeze([
   "rbi.org.in",
@@ -101,11 +102,12 @@ function htmlToText(input) {
   const titleMatch = input.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? decodeEntities(titleMatch[1].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim().slice(0, 240) : "";
   const content = input
+    .replace(/<title\b[^>]*>[\s\S]*?<\/title>/gi, " ")
     .replace(/<(script|style|noscript|svg|template)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<!--([\s\S]*?)-->/g, " ")
     .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article)\b[^>]*>/gi, "\n")
     .replace(/<[^>]*>/g, " ");
-  return { title, text: decodeEntities(content).replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT) };
+  return { title, text: decodeEntities(content).replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT), ...extractPublicationDateMetadata(input) };
 }
 async function readBodyLimited(response) {
   const contentLength = Number(response.headers?.get?.("content-length"));
@@ -159,13 +161,16 @@ async function fetchOfficialSource(fetchImpl, initialUrl) {
       throw fail("unsupported_source_format", "Only readable HTML, plain text, JSON and XML official pages are supported.");
     }
     const body = await readBodyLimited(response);
-    const extracted = contentType.includes("html") ? htmlToText(body) : { title: "", text: body.replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT) };
+    const extracted = contentType.includes("html") ? htmlToText(body) : { title: "", text: body.replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT), publicationDate: null, publicationDateStatus: "not_extracted", publicationDateSource: null };
     if (extracted.text.length < 80) throw fail("source_text_too_short", "The official source did not yield enough readable text to review.", 422);
     return {
       url: url.toString(),
       contentType,
       title: extracted.title || url.hostname + " official source",
       text: extracted.text,
+      publicationDate: extracted.publicationDate ?? null,
+      publicationDateStatus: extracted.publicationDateStatus ?? "not_extracted",
+      publicationDateSource: extracted.publicationDateSource ?? null,
       retrievedAt: new Date().toISOString(),
     };
   }
@@ -490,13 +495,20 @@ export function createTrustedToolExecutors(options = {}) {
         content: JSON.stringify({
           title: source.title, contentType: source.contentType,
           excerpt: source.text, extraction: "bounded_plain_text",
-          publicationDate: null, publicationDateStatus: "not_extracted",
+          publicationDate: source.publicationDate ?? null,
+          publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
+          publicationDateSource: source.publicationDateSource ?? null,
           evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
         }),
       });
       return {
         summary: "Retrieved a readable page from an allowlisted official finance domain. Publication dates and individual claims were not independently verified.",
-        result: { title: source.title, sourceUrl: source.url, retrievedAtUtc: source.retrievedAt, excerpt: source.text, publicationDate: null, publicationDateStatus: "not_extracted", evidenceFactId: fact.factId },
+        result: {
+          title: source.title, sourceUrl: source.url, retrievedAtUtc: source.retrievedAt,
+          excerpt: source.text, publicationDate: source.publicationDate ?? null,
+          publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
+          publicationDateSource: source.publicationDateSource ?? null, evidenceFactId: fact.factId,
+        },
         evidenceFactIds: [fact.factId],
       };
     },
