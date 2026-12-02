@@ -494,13 +494,20 @@ export function createTrustedToolExecutors(options = {}) {
         content: JSON.stringify({
           title: source.title, contentType: source.contentType,
           excerpt: source.text, extraction: "bounded_plain_text",
-          publicationDate: null, publicationDateStatus: "not_extracted",
+          publicationDate: source.publicationDate ?? null,
+          publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
+          publicationDateSource: source.publicationDateSource ?? null,
           evidenceStatus: "official_domain_source_retrieved_but_claims_not_independently_verified",
         }),
       });
       return {
         summary: "Retrieved a readable page from an allowlisted official finance domain. Publication dates and individual claims were not independently verified.",
-        result: { title: source.title, sourceUrl: source.url, retrievedAtUtc: source.retrievedAt, excerpt: source.text, publicationDate: null, publicationDateStatus: "not_extracted", evidenceFactId: fact.factId },
+        result: {
+          title: source.title, sourceUrl: source.url, retrievedAtUtc: source.retrievedAt,
+          excerpt: source.text, publicationDate: source.publicationDate ?? null,
+          publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
+          publicationDateSource: source.publicationDateSource ?? null, evidenceFactId: fact.factId,
+        },
         evidenceFactIds: [fact.factId],
       };
     },
