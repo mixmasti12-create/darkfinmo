@@ -24,6 +24,19 @@ export type EntityTaskStatus =
 export type EntityTaskCapabilityId =
   | "general.public-web-research"
   | "finance-news.commander-handoff";
+export interface EntityTaskBrief {
+  summary: string;
+  keyPoints: Array<{ text: string; sourceMemoryIds: string[] }>;
+  uncertainties: string[];
+  modelId: string;
+  generatedAt: string;
+}
+export interface EntityTaskBriefDraft {
+  summary: string;
+  keyPoints: Array<{ text: string; sourceMemoryIds: readonly string[] }>;
+  uncertainties: readonly string[];
+  modelId: string;
+}
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
@@ -33,6 +46,7 @@ export interface EntityTaskRecord {
   status: EntityTaskStatus;
   summary: string | null;
   evidenceMemoryIds: string[];
+  modelBrief?: EntityTaskBrief | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -113,6 +127,7 @@ export interface EntityActionLearningProfile {
 export interface EntityModelUsage {
   goalCalls: number;
   hypothesisCalls: number;
+  briefCalls: number;
   successfulCalls: number;
   failedCalls: number;
   promptTokens: number;
@@ -126,7 +141,7 @@ export interface EntityModelUsage {
 }
 export function createInitialEntityModelUsage(): EntityModelUsage {
   return {
-    goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+    goalCalls: 0, hypothesisCalls: 0, briefCalls: 0, successfulCalls: 0, failedCalls: 0,
     promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
     modelAssistedCycles: 0, deterministicFallbackCycles: 0,
     lastCallAt: null, lastModelName: null,
@@ -461,6 +476,7 @@ export function createEntityTaskRecord(
     status: "created",
     summary: null,
     evidenceMemoryIds: [],
+    modelBrief: null,
     createdAt: timestamp,
     updatedAt: timestamp,
     completedAt: null,
@@ -509,6 +525,44 @@ export function transitionEntityTaskRecord(
     updatedAt: now.toISOString(),
     completedAt: terminal ? now.toISOString() : current.completedAt,
   };
+  return { ...state, tasks };
+}
+
+export function saveEntityTaskBrief(
+  state: EntityState,
+  taskId: string,
+  draft: EntityTaskBriefDraft,
+  now = new Date(),
+): EntityState {
+  const tasks = [...(state.tasks ?? [])];
+  const index = tasks.findIndex((task) => task.taskId === taskId);
+  if (index < 0) throw new Error("Entity Core task was not found.");
+  const current = tasks[index];
+  if (current.status !== "completed" || current.capabilityId !== "general.public-web-research") {
+    throw new Error("A local research brief can be attached only to a completed general research task.");
+  }
+  const allowedMemoryIds = new Set(current.evidenceMemoryIds);
+  const keyPoints = draft.keyPoints.slice(0, 6).flatMap((point) => {
+    const text = cleanText(point.text, 320);
+    const sourceMemoryIds = [...new Set(point.sourceMemoryIds
+      .filter((id): id is string => typeof id === "string" && allowedMemoryIds.has(id)))]
+      .slice(0, 5);
+    return text && sourceMemoryIds.length ? [{ text, sourceMemoryIds }] : [];
+  });
+  const summary = cleanText(draft.summary, 700);
+  if (!summary || keyPoints.length === 0) throw new Error("The local model brief needs a summary and at least one source-linked key point.");
+  const uncertainties = draft.uncertainties
+    .slice(0, 5)
+    .map((item) => cleanText(item, 240))
+    .filter(Boolean);
+  const brief: EntityTaskBrief = {
+    summary,
+    keyPoints,
+    uncertainties,
+    modelId: cleanText(draft.modelId, 120) || "unknown-local-model",
+    generatedAt: now.toISOString(),
+  };
+  tasks[index] = { ...current, modelBrief: brief, updatedAt: brief.generatedAt };
   return { ...state, tasks };
 }
 
