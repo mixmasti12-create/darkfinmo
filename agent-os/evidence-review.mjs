@@ -176,7 +176,7 @@ const SCALE_FACTORS = Object.freeze({
   billion: 1_000_000_000,
   trillion: 1_000_000_000_000,
 });
-const MAX_CROSS_SOURCE_COMPARISONS = 12;
+const MAX_CROSS_SOURCE_COMPARISONS = 6;
 
 function canonicalLegalEntity(name) {
   return name.toLowerCase()
@@ -201,7 +201,7 @@ function entityContext(sentence) {
   }
   if (entities.size === 1) {
     const [key, label] = entities.entries().next().value;
-    return { key, label, status: "explicit_entity_candidate_unverified" };
+    return { key, status: "explicit_entity_candidate_unverified" };
   }
   return {
     key: null,
@@ -254,22 +254,17 @@ function normalizeNumericMention(mention) {
   const currency = normalizeCurrency(mention.currency);
   let normalizedValue = mention.numericValue;
   let unitKey = null;
-  let method = null;
 
   if (currency === null && (unit === "%" || unit === "percent")) {
     unitKey = "percent";
-    method = "percent_value";
   } else if (currency === null && (unit === "bps" || unit === "basis points")) {
     unitKey = "percent";
     normalizedValue = normalizedValue / 100;
-    method = "basis_points_to_percent";
   } else if (currency && currency !== "SYMBOL:$" && SCALE_FACTORS[unit]) {
     unitKey = "currency:" + currency;
     normalizedValue *= SCALE_FACTORS[unit];
-    method = "currency_scale_to_base";
   } else if (currency && currency !== "SYMBOL:$" && unit === null) {
     unitKey = "currency:" + currency;
-    method = "currency_without_scale";
   }
 
   if (!unitKey || !Number.isFinite(normalizedValue)) {
@@ -370,18 +365,9 @@ function compareCandidateContexts(candidates) {
       comparisons.push({
         comparisonId: "cmp_" + comparisonHash.slice(0, 20),
         candidateIds,
-        sourceHosts: [leftHost, rightHost].sort(),
-        metricTopic: leftContext.metric.key,
-        metricPhrase: leftContext.metric.phrase,
-        entityKey: leftContext.entity.key,
-        reportingPeriodKey: leftContext.reportingPeriod.key,
-        valueUnitKey: leftValue.unitKey,
-        normalizedValues: [leftValue.normalizedValue, rightValue.normalizedValue],
         result: sameValue
           ? "same_numeric_value_candidate_unverified"
           : "different_numeric_values_candidate_unverified",
-        status: "unverified_context_matched_comparison",
-        interpretation: "This is an exact extracted-value comparison only; it does not verify either claim, establish source independence, or determine a contradiction.",
       });
       if (comparisons.length >= MAX_CROSS_SOURCE_COMPARISONS) return comparisons;
     }
