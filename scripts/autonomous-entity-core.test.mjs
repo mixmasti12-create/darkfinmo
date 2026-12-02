@@ -182,10 +182,12 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.source-code-review').handlerId, 'analyzeLocalDocument');
   assert.equal(byId.get('general.source-code-review').approvalGate, 'user-action');
   assert.match(byId.get('general.source-code-review').dataBoundary, /no shell, code execution, repository write or deployment/);
-  assert.equal(byId.get('general.github-repository-review').status, 'not-enabled');
+  assert.equal(byId.get('general.github-repository-review').status, 'unavailable');
   assert.equal(byId.get('general.github-repository-review').registered, false);
-  assert.equal(byId.get('general.render-service-diagnostics').status, 'not-enabled');
+  assert.equal(byId.get('general.render-service-diagnostics').status, 'unavailable');
   assert.equal(byId.get('general.render-service-diagnostics').registered, false);
+  assert.equal(byId.get('general.github-repository-review').statusLabel, 'Handler unavailable');
+  assert.equal(byId.get('general.render-service-diagnostics').statusLabel, 'Handler unavailable');
 
   const missingHandlers = getEntityCoreSkills(capabilities, {
     ...handlers,
