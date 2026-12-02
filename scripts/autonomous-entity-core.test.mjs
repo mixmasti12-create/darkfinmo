@@ -161,7 +161,7 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   };
   const skills = getEntityCoreSkills(capabilities, handlers);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 6);
+  assert.equal(skills.length, 7);
   assert.equal(byId.get('general.public-web-research').status, 'available');
   assert.equal(byId.get('general.local-document-analysis').status, 'available');
   assert.equal(byId.get('general.source-linked-synthesis').status, 'user-opt-in');
@@ -173,6 +173,10 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('finance-news.commander-handoff').approvalGate, 'commander-human-review');
   assert.equal(byId.get('finance-news.commander-handoff').handlerId, 'submitEntityTask');
   assert.equal(byId.get('general.local-document-analysis').handlerId, 'analyzeLocalDocument');
+  assert.equal(byId.get('general.source-code-review').status, 'available');
+  assert.equal(byId.get('general.source-code-review').handlerId, 'analyzeLocalDocument');
+  assert.equal(byId.get('general.source-code-review').approvalGate, 'user-action');
+  assert.match(byId.get('general.source-code-review').dataBoundary, /no shell, code execution, repository write or deployment/);
 
   const missingHandlers = getEntityCoreSkills(capabilities, {
     ...handlers,
@@ -181,6 +185,7 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
     reviewFirstPartyUX: false,
   });
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.local-document-analysis').status, 'unavailable');
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.source-code-review').status, 'unavailable');
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.task-trace-review').registered, false);
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.first-party-experience-review').status, 'unavailable');
   assert.ok(missingHandlers.every((skill) => skill.approvalGate !== 'none'));
