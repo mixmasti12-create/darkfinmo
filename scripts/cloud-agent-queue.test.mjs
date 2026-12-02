@@ -76,7 +76,7 @@ test("cloud queue database migration is owner-scoped, append-only for events and
     "SECURITY DEFINER",
     "AFTER INSERT OR UPDATE OF status",
   ]) assert.ok(migration.includes(fragment), "migration must include " + fragment);
-  assert.ok(!/GRANT\s+(?:ALL|[^;]*UPDATE|[^;]*DELETE)[^;]*agent_os_job_queue/i.test(migration));
+  assert.ok(!/GRANT\\s+(?:ALL|[^;]*UPDATE|[^;]*DELETE)[^;]*agent_os_job_queue/i.test(migration));
   assert.ok(!migration.includes("CREATE FUNCTION public.claim_agent_os_job"));
   assert.ok(!migration.includes("CREATE FUNCTION public.execute_agent_os_job"));
   assert.ok(!migration.includes("CREATE EXTENSION"));
@@ -106,4 +106,20 @@ test("cloud queue client pins every write/read to the verified signed-in account
   assert.ok(store.includes("assertAuthenticatedUserId(client, userId)"));
   assert.ok(store.includes('"agent_os_job_queue"'));
   assert.ok(store.includes('"agent_os_job_events"'));
+});
+
+test("persistent execution architecture records its safeguards without enabling a worker", async () => {
+  const design = await read("docs/agent-os-persistent-core-execution-architecture-2026-12-02.md");
+  const migration = await read("db/migrations/0009_agent_os_job_queue.sql");
+  const server = await read("server.mjs");
+
+  assert.match(design, /Status:\*\* Architecture reviewed; implementation and activation are not authorized/);
+  assert.match(design, /explicit user consent attached to that exact job/);
+  assert.match(design, /parseTriggerDelivery/);
+  assert.match(design, /least-privilege worker database role/);
+  assert.match(design, /no order generation, brokerage API, account credential use, real-money transaction/);
+  assert.match(migration, /execution_policy text NOT NULL DEFAULT 'manual_only' CHECK \(execution_policy = 'manual_only'\)/);
+  assert.ok(!migration.includes("claim_agent_os_job"));
+  assert.ok(!migration.includes("execute_agent_os_job"));
+  assert.ok(!server.includes("agent_os_job_queue"), "the current web server must not execute persistent queue jobs");
 });
