@@ -24,6 +24,8 @@ const cloudMigration = await readFile(new URL("../db/migrations/0008_agent_os_cl
 const agentCore = await readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8");
 const cloudBackupPanel = await readFile(new URL("../src/browser-agent-os/cloud-backup-panel.tsx", import.meta.url), "utf8");
 const missionControlSource = await readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8");
+const cloudQueueMigration = await readFile(new URL("../db/migrations/0009_agent_os_job_queue.sql", import.meta.url), "utf8");
+const cloudQueuePanel = await readFile(new URL("../src/browser-agent-os/cloud-queue-panel.tsx", import.meta.url), "utf8");
 
 const researchDesk = await readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8");
 
