@@ -5,7 +5,9 @@ export type EntityCoreCapabilityId =
   | "general.browser-local-inference"
   | "general.local-document-analysis"
   | "general.first-party-experience-review"
-  | "general.external-app-actions";
+  | "general.external-app-actions"
+  | "general.github-readonly"
+  | "general.render-readonly";
 
 export type EntityCoreCapabilityStatus =
   | "available"
@@ -100,6 +102,26 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       description: "Indexes only user-supplied product-flow observations against a fixed UX coverage checklist. No live-site inspection or telemetry access.",
       status: "available",
       statusLabel: "User-supplied observations only",
+    },
+    {
+      id: "general.github-readonly",
+      name: "GitHub repository access",
+      domain: "general",
+      permission: "github.repositories.readonly",
+      executionMode: "not-enabled",
+      description: "GitHub App installation and selected-repository read-only adapter are not configured. Secrets and write permissions remain inaccessible.",
+      status: "not-enabled",
+      statusLabel: "Not connected",
+    },
+    {
+      id: "general.render-readonly",
+      name: "Render service access",
+      domain: "general",
+      permission: "render.resources.readonly",
+      executionMode: "not-enabled",
+      description: "A workspace-scoped read-only Render API key and encrypted server-side credential vault are required before services, deploys or logs can be queried.",
+      status: "not-enabled",
+      statusLabel: "Not connected",
     },
     {
       id: "general.external-app-actions",
