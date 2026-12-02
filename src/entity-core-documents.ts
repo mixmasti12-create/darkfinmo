@@ -11,7 +11,7 @@ export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
   maxCsvCells: 20_000,
 });
 
-export type EntityDocumentKind = "text" | "markdown" | "csv";
+export type EntityDocumentKind = "text" | "markdown" | "csv" | "source-code";
 export interface EntityDocumentChunk {
   title: string;
   content: string;
@@ -57,7 +57,12 @@ function fileKind(fileName: string): EntityDocumentKind {
   if (extension === "txt") return "text";
   if (extension === "md") return "markdown";
   if (extension === "csv") return "csv";
-  throw new Error("Entity Core currently accepts only UTF-8 .txt, .md and .csv files.");
+  const sourceExtensions = new Set([
+    "js", "jsx", "ts", "tsx", "mjs", "cjs", "py", "json",
+    "yaml", "yml", "toml", "sql", "sh", "css", "html", "xml",
+  ]);
+  if (extension && sourceExtensions.has(extension)) return "source-code";
+  throw new Error("Entity Core accepts UTF-8 .txt, .md, .csv and supported source/config text files only.");
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
