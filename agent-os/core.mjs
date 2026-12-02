@@ -120,6 +120,16 @@ export function createAgentOS(options = {}) {
     const permissions = [...new Set([...agent.permissions, "skills.propose", ...(agent.agentId === "commander" ? ["skills.approve", "tools.manage", "models.manage"] : [])])];
     insertAgent.run(agent.agentId, agent.displayName, agent.role, "registered", JSON.stringify(permissions), now, now);
   }
+  const newsProfile = DEFAULT_AGENT_PROFILES.find(agent => agent.agentId === "ux-intelligence");
+  const existingNewsAgent = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='ux-intelligence'").get();
+  if (newsProfile && existingNewsAgent) {
+    const current = json(existingNewsAgent.permissions_json) ?? [];
+    const obsoletePermissions = new Set(["telemetry.read", "ux.propose"]);
+    const retained = current.filter(permission => !obsoletePermissions.has(permission));
+    const permissions = [...new Set([...retained, ...newsProfile.permissions])];
+    db.prepare("UPDATE agent_registry SET display_name=?,role=?,permissions_json=?,updated_at=? WHERE agent_id='ux-intelligence'")
+      .run(newsProfile.displayName, newsProfile.role, JSON.stringify(permissions), now);
+  }
   const commanderPermissions = db.prepare("SELECT permissions_json FROM agent_registry WHERE agent_id='commander'").get();
   if (commanderPermissions) {
     const current = json(commanderPermissions.permissions_json) ?? [];
