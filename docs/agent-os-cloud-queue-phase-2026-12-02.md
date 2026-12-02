@@ -24,16 +24,16 @@ Move task requests into durable authenticated account storage without misreprese
 
 ## Candidate persistent execution phase — 2 December 2026
 
-The database schema contract is now merged to GitHub `main`, but it remains **unapplied to production**. The Function implementation and its tests are on a separate feature branch.
+The database schema contract and source-only Function worker prototype are now merged to GitHub `main`, but migrations 0010 and 0011 remain **unapplied to production**. The worker code is present in the repository; the Neon Function itself is not configured, deployed or scheduled.
 
 - Migration: `db/migrations/0010_agent_os_persistent_execution.sql` in GitHub `main`; production Neon still runs `0009`.
 - Isolated Neon schema acceptance branch: `agent-core-migration-fresh-acceptance-2026-12-02` (`br-noisy-rain-bixa945l`), forked from production `main`.
 - The schema adds per-job consent with exact objective/input hashing and expiry; bounded lease/attempt/result fields; claim/start/renew/stop/cancel/complete/fail RPCs; a NOLOGIN worker role; a NOLOGIN SECURITY DEFINER owner role; and a locked singleton slot that serializes claims globally.
 - Isolated synthetic database checks covered successful completion and result digest validation, stale-token rejection, per-account row isolation, objective/consent expiry, lease expiry, retry/failure, cooperative cancellation and two concurrent claims (one global slot only). The temporary grant used to test the NOLOGIN worker RPC was revoked.
-- Function prototype branch: `feat/neon-agent-os-function-worker`. It authenticates schedule deliveries with `parseTriggerDelivery`, pins the Neon branch, exact database hostname and expected trigger name, requires a separate restricted database login, verifies role/table privileges at runtime, and supports only deterministic finance calculations using user-supplied inputs. Unsupported research fails closed as `source_rejected`.
+- The source-only Function prototype, merged into GitHub `main`, authenticates schedule deliveries with `parseTriggerDelivery`, pins the Neon branch, exact database hostname and expected trigger name, requires a separate restricted database login, verifies role/table privileges at runtime, and supports only deterministic finance calculations using user-supplied inputs. Unsupported research fails closed as `source_rejected`.
 - Function unit tests and complete GitHub CI passed on worker prototype head `679d32068ed17844fe5400b2e4cf69da6829bf1d` (push run `46827553535`, pull-request run `46827597439`). The isolated SQL identity probe first rejected the owner login, then accepted a temporary restricted `agent_os_function_login` after `SET ROLE agent_os_worker`; the login completed a synthetic deterministic task through claim/start/renew/complete with verified digest and an empty final slot. Direct table access and owner-role escalation were denied. The test login was disabled and worker membership revoked. The Neon Function itself remains undeployed and unscheduled.
 - No `neon.ts` Function configuration, Neon Function deployment, schedule trigger, worker credential, provider key or hosted executor exists. Production schema, secrets, environment variables and database roles were not changed.
-- Remaining blockers: provision and test a separate login on a disposable branch, account-level quotas, provider-backed research adapters, isolated Function deployment without a trigger, delivery/restart/recovery drills, observability and explicit activation review.
+- Remaining blockers: production authorization and application of migrations 0010/0011; deploy and test the Function on an isolated branch without a schedule; provision a dedicated restricted login and secret for that isolated test; add provider-backed research adapters and provider/data-use controls; implement model/API budgets; complete delivery, restart and recovery drills; add observability; and conduct a separate production activation review.
 
 The exact current production boundary remains unchanged: the durable inbox is not an active agent executor.
 
@@ -50,7 +50,7 @@ The exact current production boundary remains unchanged: the durable inbox is no
 
 ## Account quota phase — 2 December 2026
 
-A candidate migration, `db/migrations/0011_agent_os_account_quotas.sql`, is on feature branch `feat/agent-os-account-quotas-review`. It follows migration `0010` and has been applied only to isolated Neon child branch `br-autumn-silence-bi9cfjdj`, which was created from production `main`.
+Migration `db/migrations/0011_agent_os_account_quotas.sql` is merged into GitHub `main` by PR #130 (commit `493e16b`). It follows migration `0010` and has been applied only to isolated Neon child branch `br-autumn-silence-bi9cfjdj`, which was created from production `main`.
 
 The admission policy is **12 newly inserted queue tasks per account per UTC calendar day** and **3 non-terminal tasks per account at a time**. A task that becomes succeeded, failed-terminal, cancelled or expired releases one active slot; it does not refund the daily creation count. A duplicate idempotency retry resolved by `ON CONFLICT DO NOTHING` does not spend another slot.
 
@@ -58,8 +58,8 @@ The implementation uses private per-account daily and active-usage ledgers, atom
 
 Isolated Neon acceptance covered historical backfill, duplicate retry, the 3-active cap, cancellation release, the 12/day cap, and concurrent inserts with one available daily slot and one available active slot. Each concurrent race admitted exactly one request and rejected the other without exceeding its cap.
 
-This is still a feature-branch candidate. It is not merged into GitHub `main` or applied to production Neon. These limits apply to queue admissions only; they do not cap future model tokens, paid inference or external API costs, and do not activate a worker.
+The quota migration is merged into GitHub `main` but is not applied to production Neon. These limits apply to queue admissions only; they do not cap future model tokens, paid inference or external API costs, and do not activate a worker.
 
 ## Remaining phases
 
-A separate architecture and authorization review is required before adding lease/claim semantics, a server-side model adapter, execution orchestration, timeouts, retries, budgets, monitoring or any hosted worker. The execution runtime must not assume browser-local Ollama/WebGPU is available to a cloud process. No always-on capability should be claimed until that later phase passes its own tests and explicit activation gate.
+Lease/claim semantics, consent, bounded retries and cancellation are now defined in migration 0010 and validated in isolated Neon testing; they are still absent from production. Per-account queue quotas are defined in merged migration 0011 and have passed isolated acceptance, also not yet applied to production. A separate architecture and authorization review is required before production migration, a server-side model adapter, execution orchestration, provider/API budgets, monitoring or any hosted worker. The execution runtime must not assume browser-local Ollama/WebGPU is available to a cloud process. No always-on capability should be claimed until each production activation gate passes.
