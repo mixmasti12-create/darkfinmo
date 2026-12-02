@@ -186,3 +186,6 @@
 .entity-experience-result>ul{padding-left:18px;display:grid;gap:5px}
 .entity-experience-result>small{color:var(--muted);font-size:9px}
 @media(max-width:600px){.entity-experience-dimensions{grid-template-columns:1fr}}
+
+.entity-capability-status.capability-user-opt-in{border-color:var(--line);color:var(--muted)}
+.entity-capability-status.capability-session-only{border-color:var(--line);color:var(--muted)}
