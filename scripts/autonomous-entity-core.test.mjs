@@ -210,7 +210,7 @@ test('Entity Core creates a local-document task without confusing it with Financ
     capabilityId: 'general.local-document-analysis',
   }), /does not match/);
   const completed = transitionEntityTaskRecord(
-    transitionEntityTaskRecord(task.state, task.task.taskId, 'running),
+    transitionEntityTaskRecord(task.state, task.task.taskId, 'running'),
     task.task.taskId,
     'completed',
     { summary: 'Stored local document excerpts.', evidenceMemoryIds: ['file-memory-1'] },
