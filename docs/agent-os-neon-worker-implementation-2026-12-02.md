@@ -28,6 +28,9 @@ The database singleton slot provides global concurrency of one job. Each invocat
 
 **Data Scout — `finance_research`:** supports bounded collection from a URL explicitly supplied in the task input. The URL must be HTTPS on the built-in official finance-source allowlist (RBI, SEBI, NSE, BSE, SEC, Federal Reserve, ECB, Bank of England, BIS, IMF, World Bank, Treasury, FCA, ESMA or IOSCO). Fetches are capped at 1 MB, text extraction at 16 KB, timeouts at 8 seconds and redirects at two; redirects must stay on the same hostname. The output stores the URL, title, content type, retrieval timestamp and SHA-256 content hash. Its status is `source_collected_not_ai_summarized`; it does **not** call an LLM, independently verify claims, resolve instruments, search multiple providers automatically, create forecasts or recommendations, or execute trades. This is a source-ingestion primitive, not a complete universal research engine.
 
+The Data Scout adapter also accepts a bounded `sourceUrls` bundle of two or three URLs on distinct official hosts. It validates the complete URL list before issuing requests, then retrieves the sources concurrently under the same per-source HTTPS allowlist, 1 MB response, 8-second timeout, and same-host redirect limits. Each stored text excerpt is capped at 6,000 characters; the SHA-256 digest is calculated over the full extracted text before excerpt truncation. The bundle is still marked `source_collected_not_ai_summarized`; it does not reconcile claims, establish agreement, or independently verify facts. The legacy single `sourceUrl` task shape remains supported.
+
+
 Other review/model tasks and all trading, broker, paper-order, credential, account, admin or production operations are unsupported. Unsupported tasks fail terminally as `source_rejected`; no generic AI output is fabricated.
 
 ## Tests and evidence
