@@ -148,6 +148,8 @@ test("normalizes legal suffixes, fiscal periods and currency scales conservative
       text: "Acme Industries Ltd reported revenue of INR 0.123 billion in FY2025-26.",
     },
   ]);
+  assert.equal(review.candidates[0].numericMentions.length, 1);
+  assert.equal(review.candidates[1].numericMentions.length, 1);
   assert.equal(review.candidateComparisons.length, 1);
   assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
   assert.deepEqual(review.candidateComparisons[0].normalizedValues, [123000000, 123000000]);
