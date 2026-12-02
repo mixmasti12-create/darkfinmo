@@ -4,6 +4,7 @@ export type EntityCoreCapabilityId =
   | "finance-news.commander-handoff"
   | "general.browser-local-inference"
   | "general.local-document-analysis"
+  | "general.first-party-experience-review"
   | "general.external-app-actions";
 
 export type EntityCoreCapabilityStatus =
@@ -89,6 +90,16 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       description: "Reads only user-selected UTF-8 TXT, Markdown and CSV files in this browser. Files are not uploaded or stored as originals.",
       status: runtime.fileApiSupported ? "available" : "unavailable",
       statusLabel: runtime.fileApiSupported ? "Browser-local files" : "File API unavailable",
+    },
+    {
+      id: "general.first-party-experience-review",
+      name: "First-party experience review",
+      domain: "general",
+      permission: "ux.observations.readonly",
+      executionMode: "read-only",
+      description: "Indexes only user-supplied product-flow observations against a fixed UX coverage checklist. No live-site inspection or telemetry access.",
+      status: "available",
+      statusLabel: "User-supplied observations only",
     },
     {
       id: "general.external-app-actions",
