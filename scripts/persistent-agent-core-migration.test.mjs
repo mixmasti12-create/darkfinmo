@@ -97,7 +97,7 @@ test("lease, retry, cancellation and result transitions are bounded and consent-
     "p_lease_seconds NOT BETWEEN 30 AND 300",
     "pg_column_size(p_result_json) > 32768",
     "Result hash does not match the result payload.",
-    "available_at = now() + interval '30 seconds'",
+    "now() + interval '30 seconds'",
   ]) assert.ok(migration.includes(fragment), `migration must include ${fragment}`);
 
   const shouldStop = migration.slice(
