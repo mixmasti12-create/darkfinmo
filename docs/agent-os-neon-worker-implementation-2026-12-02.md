@@ -2,7 +2,7 @@
 
 ## Status
 
-The source-only worker prototype is on `feat/neon-agent-os-function-worker`. GitHub CI passed typecheck, the complete test suite, the production client build and built-server smoke checks. The prototype is not merged to `main`, not configured in `neon.ts`, not deployed to Neon, and has no schedule trigger. No production database, credentials or environment variables were changed.
+The source-only worker prototype is merged into GitHub `main` (source commit `b68c056d235e98503490119da7539bdcfe8ecdde`). GitHub CI passed typecheck, the complete test suite, the production client build and built-server smoke checks. The prototype is not configured in `neon.ts`, is not deployed as a Neon Function, and has no schedule trigger. Its presence in the web repository/Render source is not a deployed or running background worker. No production database, credentials or environment variables were changed.
 
 ## Runtime contract
 
@@ -39,7 +39,7 @@ The only implemented task is `finance_calculation`, bound to `quant-strategist` 
 
 ## Not yet implemented or authorized
 
-No `neon.ts` Function declaration, Function deployment, trigger, worker login/password, production secret, provider key, inference gateway, persistent autonomous research loop or automatic recovery scheduler is configured. A queue-admission migration candidate (`0011_agent_os_account_quotas.sql`) is being validated on an isolated Neon child branch; it defines 12 new tasks per UTC day and 3 non-terminal tasks per account. It is not merged or applied to production, and does not cap future model/API usage. The code cannot run until a separate worker login and exact expected host are provisioned and the enable flag and trigger are explicitly set.
+No `neon.ts` Function declaration, Function deployment, trigger, worker login/password, production secret, provider key, inference gateway, persistent autonomous research loop or automatic recovery scheduler is configured. The queue-admission migration (`0011_agent_os_account_quotas.sql`) is merged into GitHub `main` by PR #130 and passed isolated Neon acceptance; it defines 12 new tasks per UTC day and 3 non-terminal tasks per account. It remains unapplied to production, and does not cap future model/API usage. The code cannot run until a separate worker login and exact expected host are provisioned and the enable flag and trigger are explicitly set.
 
 Before even an isolated Function deployment, create and test a dedicated LOGIN role on a disposable child branch, verify it can assume only `agent_os_worker`, and prove it cannot access account/user tables. Then deploy the Function without a trigger and test it against synthetic data. Trigger creation and production migration/credentials are separate activation gates.
 
