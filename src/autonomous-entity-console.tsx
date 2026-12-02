@@ -860,6 +860,27 @@ export function AutonomousEntityConsole() {
           </button>
         </div>
       </form>
+      <div className="entity-file-panel">
+        <div><h4>Analyse a local document</h4>
+          <p className="entity-muted">Choose one UTF-8 text, Markdown or CSV file. It is read in this browser; the original file is never uploaded or stored.</p></div>
+        <label htmlFor="entityLocalDocument">Local file (.txt, .md, .csv)</label>
+        <input id="entityLocalDocument" type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv"
+          onChange={(event) => {
+            setDocumentFile(event.currentTarget.files?.[0] ?? null);
+            setTaskResponse(null);
+            setBriefError("");
+            setTaskError("");
+            setTaskNotice("");
+          }} />
+        {documentFile ? <p className="entity-muted">Selected: {documentFile.name} · {formatStorageSize(documentFile.size)}</p> : null}
+        <div className="entity-file-actions">
+          <button type="button" className="btn" onClick={() => void analyzeLocalDocument()}
+            disabled={!documentFile || documentBusy || taskBusy || documentFile.size > 256 * 1024}>
+            {documentBusy ? "Reading locally…" : "Analyse selected file ↗"}
+          </button>
+          <span className="entity-muted">Maximum 256 KiB · one file per task · no PDF/DOCX or archives</span>
+        </div>
+      </div>
       <div className="entity-capability-grid" aria-label="Entity Core capability registry">
         {capabilityRows.map((capability) => (
           <div className="entity-capability" key={capability.id}>
@@ -881,33 +902,55 @@ export function AutonomousEntityConsole() {
       </div> : null}
       {taskResponse ? <div className="entity-task-results">
         <div className="entity-task-result-meta">
-          <span>{brief(taskResponse.provider)} · {brief(taskResponse.searchNode)}</span>
-          <span>Retrieved {formatDate(typeof taskResponse.retrievedAt === "string" ? taskResponse.retrievedAt : null)}</span>
+          <span>{taskResponse.kind === "local-document" ? "Browser-local document analysis" : brief(taskResponse.provider) + " · " + brief(taskResponse.searchNode)}</span>
+          <span>{taskResponse.kind === "local-document"
+            ? "Original file not uploaded"
+            : "Retrieved " + formatDate(typeof taskResponse.retrievedAt === "string" ? taskResponse.retrievedAt : null)}</span>
         </div>
-        {typeof taskResponse.warning === "string" ? <p className="entity-muted">{taskResponse.warning}</p> : null}
-        {taskResponse.newsOnlyFallback === true ? <p className="entity-error">News-only fallback: these are not general web pages. Verify each article's publication date and publisher.</p> : null}
-        {Array.isArray(taskResponse.results) && taskResponse.results.length ? <ul>
-          {taskResponse.results.map((raw, index) => {
-            if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-            const item = raw as JsonObject;
-            const href = safePublicHttpUrl(item.url);
-            const title = typeof item.title === "string" ? item.title : "Untitled source";
-            if (!href) return null;
-            return <li key={href + "-" + index}>
-              <a href={href} target="_blank" rel="noreferrer">{title}</a>
-              {typeof item.snippet === "string" && item.snippet ? <p>{item.snippet}</p> : null}
-              <small>{typeof item.engine === "string" ? item.engine : "Public web search"} · Published {typeof item.publishedAt === "string" ? item.publishedAt : "date not reported"}</small>
-            </li>;
-          })}
-        </ul> : <p className="entity-muted">No usable source results were returned.</p>}
-        {Array.isArray(taskResponse.results) && taskResponse.results.length ? <div className="entity-brief-action">
-          {browserReady
-            ? <button type="button" className="btn" onClick={() => void buildLocalResearchBrief()} disabled={briefBusy}>
-                {briefBusy ? "Preparing local brief…" : currentTaskBrief ? "Regenerate local brief" : "Generate local brief"}
-              </button>
-            : <span className="entity-muted">Load the optional browser-local model below to create a source-constrained brief.</span>}
-          {briefError ? <p className="entity-error" role="alert">{briefError}</p> : null}
-        </div> : null}
+        {taskResponse.kind === "local-document" ? <div className="entity-document-result">
+          <div className="entity-brief-heading">
+            <h4>{brief(taskResponse.fileName)}</h4>
+            <span className="entity-memory-kind">{brief(taskResponse.documentKind).toUpperCase()} · {brief(taskResponse.fileSize)} bytes</span>
+          </div>
+          <pre>{brief(taskResponse.preview)}</pre>
+          {taskResponse.truncated === true ? <p className="entity-muted">Only the bounded document context shown here was included; the rest was not read into model context.</p> : null}
+          {Array.isArray(taskResponse.warnings) && taskResponse.warnings.length
+            ? <ul>{taskResponse.warnings.map((warning, index) => <li key={index}>{brief(warning)}</li>)}</ul> : null}
+          <div className="entity-brief-action">
+            {browserReady
+              ? <button type="button" className="btn" onClick={() => void buildLocalResearchBrief()} disabled={briefBusy}>
+                  {briefBusy ? "Preparing local brief…" : currentTaskBrief ? "Regenerate local brief" : "Generate local brief"}
+                </button>
+              : <span className="entity-muted">Load the optional browser-local model below to create a source-linked document brief.</span>}
+            {briefError ? <p className="entity-error" role="alert">{briefError}</p> : null}
+          </div>
+          <p className="entity-muted">The original file is not retained. Only up to eight bounded excerpts were saved as unverified local evidence.</p>
+        </div> : <>
+          {typeof taskResponse.warning === "string" ? <p className="entity-muted">{taskResponse.warning}</p> : null}
+          {taskResponse.newsOnlyFallback === true ? <p className="entity-error">News-only fallback: these are not general web pages. Verify each article's publication date and publisher.</p> : null}
+          {Array.isArray(taskResponse.results) && taskResponse.results.length ? <ul>
+            {taskResponse.results.map((raw, index) => {
+              if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+              const item = raw as JsonObject;
+              const href = safePublicHttpUrl(item.url);
+              const title = typeof item.title === "string" ? item.title : "Untitled source";
+              if (!href) return null;
+              return <li key={href + "-" + index}>
+                <a href={href} target="_blank" rel="noreferrer">{title}</a>
+                {typeof item.snippet === "string" && item.snippet ? <p>{item.snippet}</p> : null}
+                <small>{typeof item.engine === "string" ? item.engine : "Public web search"} · Published {typeof item.publishedAt === "string" ? item.publishedAt : "date not reported"}</small>
+              </li>;
+            })}
+          </ul> : <p className="entity-muted">No usable source results were returned.</p>}
+          {Array.isArray(taskResponse.results) && taskResponse.results.length ? <div className="entity-brief-action">
+            {browserReady
+              ? <button type="button" className="btn" onClick={() => void buildLocalResearchBrief()} disabled={briefBusy}>
+                  {briefBusy ? "Preparing local brief…" : currentTaskBrief ? "Regenerate local brief" : "Generate local brief"}
+                </button>
+              : <span className="entity-muted">Load the optional browser-local model below to create a source-constrained brief.</span>}
+            {briefError ? <p className="entity-error" role="alert">{briefError}</p> : null}
+          </div> : null}
+        </>}
         {currentTaskBrief ? <div className="entity-local-brief">
           <div className="entity-brief-heading"><h4>Local model-assisted brief</h4><span className="entity-memory-kind">Unverified synthesis</span></div>
           <p>{currentTaskBrief.summary}</p>
@@ -922,7 +965,7 @@ export function AutonomousEntityConsole() {
             })}</small>
           </li>)}</ul> : null}
           {currentTaskBrief.uncertainties.length ? <div><strong>Uncertainties</strong><ul>{currentTaskBrief.uncertainties.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null}
-          <small>Model {currentTaskBrief.modelId} · Generated {formatDate(currentTaskBrief.generatedAt)}. This is a local model synthesis of unverified public search excerpts, not independent fact-checking.</small>
+          <small>Model {currentTaskBrief.modelId} · Generated {formatDate(currentTaskBrief.generatedAt)}. This is a local model synthesis of unverified source excerpts, not independent fact-checking.</small>
         </div> : null}
       </div> : null}
     </section>
