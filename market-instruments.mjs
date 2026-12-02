@@ -406,6 +406,35 @@ const CALENDAR_SOURCES = Object.freeze({
     specialSessions: [],
     notes: ["NYSE Arca is modelled as core-session-only; its separate late session is not modelled."]
   },
+  nasdaq2027: {
+    id: "nasdaq-us-holidays-2027",
+    name: "Nasdaq Trading Calendar 2027",
+    url: "https://www.nasdaq.com/docs/2027-trading-calendar",
+    checkedOn: "2026-12-02",
+    year: 2027,
+    exchangeIds: ["nasdaq-equity"],
+    holidays: [
+      ["2027-01-01", "New Year's Day"],
+      ["2027-01-18", "Martin Luther King Jr. Day"],
+      ["2027-02-15", "Presidents Day"],
+      ["2027-03-26", "Good Friday"],
+      ["2027-05-31", "Memorial Day"],
+      ["2027-06-18", "Juneteenth National Independence Day (Observed)"],
+      ["2027-07-05", "Independence Day (Observed)"],
+      ["2027-09-06", "Labor Day"],
+      ["2027-11-25", "Thanksgiving Day"],
+      ["2027-12-24", "Christmas Day (Observed)"]
+    ],
+    earlyCloses: [
+      ["2027-11-26", "Day after Thanksgiving", "13:00"]
+    ],
+    specialSessions: [],
+    notes: [
+      "Official Nasdaq 2027 Trading Calendar; regular Nasdaq Stock Market session only.",
+      "Only exchange closure and 13:00 ET early-close dates are modelled; options and index event markers are excluded.",
+      "Extended-hours trading is not modelled."
+    ]
+  },
   nyse2027: {
     id: "nyse-us-holidays-2027",
     name: "NYSE Holidays & Trading Hours 2027",
@@ -916,7 +945,7 @@ export function getRegularSessionContext(exchangeValue, timestamp) {
 export const MARKET_CALENDAR_LIMITATIONS = Object.freeze([
   "This phase models published regular/core session windows in the exchange timezone; it does not confirm that a venue is open on a specific date.",
   "Holiday schedules are available only for venue/year combinations published in the exchange calendar registry; early closes are applied only where explicitly sourced.",
-  "BSE holiday calendars and future NSE/Nasdaq calendars are not configured where an official year-specific schedule was not verified.",
+  "BSE holiday calendars and future NSE calendars remain uncovered where an official year-specific schedule was not verified.",
   "Special-session windows are evaluated only when an explicit segment-specific exchange notice supplies start/end times; their hours remain separate from regular weekday sessions.",
   "Ad-hoc closures, halts, auctions, suspensions and intraday interruptions are not represented by the annual calendar data.",
   "The US exchange model evaluates the regular/core session only. NYSE Arca extended and overnight sessions are not enabled here.",
