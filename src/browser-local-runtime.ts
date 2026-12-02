@@ -307,7 +307,7 @@ export async function summarizePublicResearchWithBrowserModel(
   inputSources: readonly PublicResearchSourceForBrief[],
   onUsage?: (sample: BrowserUsage) => void,
 ): Promise<PublicResearchBrief> {
-  const safeQuery = typeof query === "string" ? query.replace(/[\\u0000-\\u001f\\u007f]/g, " ").trim().slice(0, 220) : "";
+  const safeQuery = typeof query === "string" ? query.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, 220) : "";
   if (safeQuery.length < 2) throw new Error("A research question is required for the local brief.");
   const sources = inputSources.slice(0, 8).flatMap((source) => {
     const title = typeof source.title === "string" ? source.title.trim().slice(0, 180) : "";
