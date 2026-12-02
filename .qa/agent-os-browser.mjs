@@ -168,7 +168,7 @@ try {
   await page.locator("#entityLocalDocument").setInputFiles({
     name: "browser-local-note.md",
     mimeType: "text/markdown",
-    buffer: Buffer.from("# Browser-local note\\n\\nThis fixture must remain in the browser and be stored only as bounded local excerpts."),
+    buffer: Buffer.from("# Browser-local note\n\nThis fixture must remain in the browser and be stored only as bounded local excerpts."),
   });
   await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
   await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
@@ -184,7 +184,7 @@ try {
   await page.locator("#entityLocalDocument").setInputFiles({
     name: "browser-local-data.csv",
     mimeType: "text/csv",
-    buffer: Buffer.from("group,value\\nA,10\\nB,20"),
+    buffer: Buffer.from("group,value\nA,10\nB,20"),
   });
   await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
   await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
