@@ -139,3 +139,10 @@
 .entity-saved-brief{display:grid;gap:4px;padding:8px;border-radius:8px;background:var(--panel);border:1px solid var(--line)}
 .entity-saved-brief strong{color:var(--text);font-size:10px}
 .entity-saved-brief p{margin:0;color:var(--muted);font-size:10px;line-height:1.45}
+
+
+.entity-task-trace{display:grid;gap:5px;padding:8px;border:1px dashed var(--line);border-radius:8px;background:var(--panel)}
+.entity-task-trace>strong{color:var(--text);font-size:9px;text-transform:uppercase;letter-spacing:.06em}
+.entity-task-trace>div{display:grid;gap:2px}
+.entity-task-trace span{color:var(--text);font-size:9px;font-weight:700;text-transform:capitalize}
+.entity-task-trace small{color:var(--muted);font-size:9px;line-height:1.4}
