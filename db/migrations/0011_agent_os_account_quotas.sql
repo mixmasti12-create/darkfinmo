@@ -163,24 +163,17 @@ BEGIN
 END;
 $$;
 
--- Functions run with the restricted SECURITY DEFINER owner. This role has access
--- only to the queue RPC contract and these private quota tables, not auth context.
+-- Assign the functions to the restricted execution owner. It has access only
+-- to the queue RPC contract and private quota tables, not auth context.
 GRANT agent_os_execution_owner TO neondb_owner;
 GRANT CREATE ON SCHEMA public TO agent_os_execution_owner;
-SET LOCAL ROLE agent_os_execution_owner;
 ALTER FUNCTION public.enforce_agent_os_job_queue_admission_quota()
   OWNER TO agent_os_execution_owner;
 ALTER FUNCTION public.release_agent_os_job_active_quota()
   OWNER TO agent_os_execution_owner;
-RESET ROLE;
-REVOKE CREATE ON SCHEMA public FROM agent_os_execution_owner;
-REVOKE agent_os_execution_owner FROM neondb_owner;
 
-REVOKE ALL ON FUNCTION public.enforce_agent_os_job_queue_admission_quota()
-  FROM PUBLIC, anonymous, authenticated, agent_os_worker;
-REVOKE ALL ON FUNCTION public.release_agent_os_job_active_quota()
-  FROM PUBLIC, anonymous, authenticated, agent_os_worker;
-
+-- Create triggers while the migration owner still has EXECUTE through the
+-- default function ACL. Trigger creation requires table ownership/privilege.
 DROP TRIGGER IF EXISTS agent_os_job_queue_admission_quota_trigger
   ON public.agent_os_job_queue;
 CREATE TRIGGER agent_os_job_queue_admission_quota_trigger
@@ -199,5 +192,15 @@ CREATE TRIGGER agent_os_job_queue_release_active_quota_trigger
     AND NEW.status IN ('succeeded', 'failed_terminal', 'cancelled', 'expired')
   )
   EXECUTE FUNCTION public.release_agent_os_job_active_quota();
+
+SET LOCAL ROLE agent_os_execution_owner;
+REVOKE ALL ON FUNCTION public.enforce_agent_os_job_queue_admission_quota()
+  FROM PUBLIC, anonymous, authenticated, agent_os_worker;
+REVOKE ALL ON FUNCTION public.release_agent_os_job_active_quota()
+  FROM PUBLIC, anonymous, authenticated, agent_os_worker;
+RESET ROLE;
+
+REVOKE CREATE ON SCHEMA public FROM agent_os_execution_owner;
+REVOKE agent_os_execution_owner FROM neondb_owner;
 
 COMMIT;
