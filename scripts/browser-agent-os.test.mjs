@@ -129,6 +129,7 @@ test("Browser-native Round Table and manual dispatch are commissioned while auto
   assert.match(mission, /Test Agent OS inference/);
   assert.match(mission, /Assign model to all five agents/);
   assert.match(mission, /Six Agent OS identities run in this browser worker: five task-execution roles plus the advisory-only Evolution Agent/);
+  assert.match(mission, /Six Agent OS identities: five task-execution roles plus the governed Evolution Agent/);
   assert.match(mission, /Advisory · governed review only/);
   assert.match(mission, /No task queue, direct task claim, executable tool or independent model assignment/);
   assert.match(mission, /<option value=\{ADVISORY_AGENT\.id\}>\{ADVISORY_AGENT\.name\} · governed review only<\/option>/);
