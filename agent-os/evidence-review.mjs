@@ -114,8 +114,8 @@ function numericMentions(sentence) {
   const pattern = /(?:(?:₹|INR\b|USD\b|EUR\b|GBP\b|\$|€|£)\s*)?-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%|percent\b|bps\b|basis points\b|million\b|billion\b|trillion\b|crore\b|lakh\b)?/gi;
   // Reporting-period years and fiscal-year suffixes are metadata, not financial values.
   const valueText = sentence
-    .replace(/\bFY\s?\d{4}(?:[-/ ]\d{2,4})?\b/gi, " ")
-    .replace(/\bQ[1-4](?:\s+FY)?\s?\d{4}\b/gi, " ");
+    .replace(/\bQ[1-4](?:\s+FY)?\s?\d{4}\b/gi, " ")
+    .replace(/\bFY\s?\d{4}(?:[-/ ]\d{2,4})?\b/gi, " ");
   const mentions = [];
   for (const match of valueText.matchAll(pattern)) {
     const raw = match[0].trim();
