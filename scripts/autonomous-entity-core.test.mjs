@@ -153,15 +153,18 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
     fileApiSupported: true,
   });
   const handlers = {
+    chatWithLocalModel: true,
     submitEntityTask: true,
     analyzeLocalDocument: true,
     buildLocalResearchBrief: true,
     renderTaskLedger: true,
     reviewFirstPartyUX: true,
+    readGithubRepository: false,
+    inspectRenderService: false,
   };
   const skills = getEntityCoreSkills(capabilities, handlers);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 9);
+  assert.equal(skills.length, 10);
   assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
   assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
   assert.equal(byId.get('general.public-web-research').status, 'available');
