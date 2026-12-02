@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { getEntityCoreCapabilities } from '../src/entity-core-capabilities.ts';
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from '../src/entity-core-documents.ts';
+import { reviewFirstPartyExperience } from '../src/entity-core-experience-review.ts';
 import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
@@ -160,11 +161,14 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   };
   const skills = getEntityCoreSkills(capabilities, handlers);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 5);
+  assert.equal(skills.length, 6);
   assert.equal(byId.get('general.public-web-research').status, 'available');
   assert.equal(byId.get('general.local-document-analysis').status, 'available');
   assert.equal(byId.get('general.source-linked-synthesis').status, 'user-opt-in');
   assert.equal(byId.get('general.task-trace-review').status, 'session-only');
+  assert.equal(byId.get('general.first-party-experience-review').status, 'available');
+  assert.equal(byId.get('general.first-party-experience-review').handlerId, 'reviewFirstPartyUX');
+  assert.equal(byId.get('general.first-party-experience-review').approvalGate, 'user-action');
   assert.equal(byId.get('finance-news.commander-handoff').status, 'inbox-handoff');
   assert.equal(byId.get('finance-news.commander-handoff').approvalGate, 'commander-human-review');
   assert.equal(byId.get('finance-news.commander-handoff').handlerId, 'submitEntityTask');
@@ -174,10 +178,42 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
     ...handlers,
     analyzeLocalDocument: false,
     renderTaskLedger: false,
+    reviewFirstPartyUX: false,
   });
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.local-document-analysis').status, 'unavailable');
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.task-trace-review').registered, false);
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.first-party-experience-review').status, 'unavailable');
   assert.ok(missingHandlers.every((skill) => skill.approvalGate !== 'none'));
+});
+
+test('Entity Core indexes user-supplied UX observations without scoring or persisting raw input', () => {
+  const observations = [
+    "The primary action button label is unclear.",
+    "Keyboard focus and screen reader text are missing.",
+    "On mobile the responsive layout overflows.",
+    "The loading state has no retry after an error.",
+    "Privacy consent and data retention are not explained.",
+    "The source timestamp is stale and risk disclosure is missing.",
+  ].join(" ");
+  const review = reviewFirstPartyExperience(observations, new Date("2026-12-02T12:00:00.000Z"));
+  assert.equal(review.reviewType, 'user-supplied-first-party-observation-index');
+  assert.equal(review.dimensions.length, 6);
+  assert.ok(review.dimensions.every((dimension) => dimension.coverage === 'mentioned'));
+  assert.ok(review.dimensions.every((dimension) => dimension.evidenceQuote && observations.includes(dimension.evidenceQuote)));
+  assert.equal(review.generatedAt, '2026-12-02T12:00:00.000Z');
+  assert.ok(review.caveats.some((item) => /not a WCAG conformance result/.test(item)));
+  assert.ok(review.caveats.some((item) => /not saved to Entity Core memory/.test(item)));
+});
+
+test('Entity Core UX review marks missing topics as not-mentioned and rejects personal data or credentials', () => {
+  const review = reviewFirstPartyExperience("The navigation opens a page with a labelled overview and a primary action.");
+  assert.equal(review.dimensions.find((item) => item.id === 'task-clarity').coverage, 'mentioned');
+  assert.equal(review.dimensions.find((item) => item.id === 'accessibility').coverage, 'not-mentioned');
+  assert.equal(review.dimensions.find((item) => item.id === 'mobile-layout').coverage, 'not-mentioned');
+  assert.throws(() => reviewFirstPartyExperience("The flow has an email contact person user@example.com and no other detail."), /Remove credentials, contact details/);
+  assert.throws(() => reviewFirstPartyExperience("The flow exposes a password secret and should not be shown."), /Remove credentials/);
+  assert.throws(() => reviewFirstPartyExperience("Customer phone number 9876543210 is displayed in the user profile."), /Remove credentials/);
+  assert.throws(() => reviewFirstPartyExperience("Too short."), /20 to 5,000 characters/);
 });
 
 test('Entity Core safely analyses user-selected TXT and Markdown files locally', () => {
