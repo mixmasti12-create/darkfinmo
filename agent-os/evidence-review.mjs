@@ -202,7 +202,7 @@ export function buildEvidenceReview(sources) {
     limitations: [
       "Candidates are selected by financial-topic keywords and numeric mentions; extraction can omit relevant claims or include irrelevant sentences.",
       "A candidate is a text fragment, not a verified fact. Its numeric mentions are not interpreted or independently recalculated.",
-      "Source publication dates are page metadata only and have not been independently verified.",
+      "Source publication dates are page metadata only, not independently verified.",
       "No semantic source comparison, agreement check, contradiction detection, AI summary, forecast or investment recommendation is performed.",
     ],
   };
