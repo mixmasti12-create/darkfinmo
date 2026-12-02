@@ -192,6 +192,12 @@ const WORKER_LOG_OUTCOMES = new Set([
   "accepted", "blocked", "rejected", "idle", "claimed", "started", "completed",
   "failed", "cancelled", "stopped", "lease_lost", "unavailable",
 ]);
+const WORKER_LOG_EVENTS = new Set([
+  "invocation_accepted", "invocation_blocked", "trigger_rejected",
+  "worker_identity_verified", "queue_idle", "job_start_rejected", "job_started",
+  "job_stopped", "job_lease_lost", "job_failed", "job_completion_rejected",
+  "job_completed", "worker_error", "worker_role_reset_failed",
+]);
 
 function hashForWorkerLog(value) {
   if (typeof value !== "string" || value.length === 0 || value.length > 256) return undefined;
@@ -199,7 +205,7 @@ function hashForWorkerLog(value) {
 }
 
 function emitWorkerLog(logger, event, fields = {}) {
-  if (!logger) return;
+  if (!logger || !WORKER_LOG_EVENTS.has(event)) return;
   const safeFields = {};
   for (const [key, value] of Object.entries(fields)) {
     if (!WORKER_LOG_FIELDS.has(key) || value === undefined || value === null) continue;
@@ -514,6 +520,13 @@ export function createPersistentAgentOSWorker({
       );
       if (stop.should_stop === true) {
         const acknowledged = await acknowledgeStop(client, claimedJob, config.workerId);
+        log("job_stopped", {
+          outcome: acknowledged ? "cancelled" : "stopped",
+          branchId: config.branchId,
+          workerBuild: config.workerBuild,
+          attemptCount: claimedJob.attempt_count,
+          httpStatus: 200,
+        });
         return jsonResponse(200, {
           status: acknowledged ? "cancelled" : "stopped",
           jobId: claimedJob.job_id,
@@ -533,8 +546,22 @@ export function createPersistentAgentOSWorker({
         );
         if (stop.should_stop === true) {
           const acknowledged = await acknowledgeStop(client, claimedJob, config.workerId);
+          log("job_stopped", {
+            outcome: acknowledged ? "cancelled" : "stopped",
+            branchId: config.branchId,
+            workerBuild: config.workerBuild,
+            attemptCount: claimedJob.attempt_count,
+            httpStatus: 200,
+          });
           return jsonResponse(200, { status: acknowledged ? "cancelled" : "stopped", jobId: claimedJob.job_id });
         }
+        log("job_lease_lost", {
+          outcome: "lease_lost",
+          branchId: config.branchId,
+          workerBuild: config.workerBuild,
+          attemptCount: claimedJob.attempt_count,
+          httpStatus: 409,
+        });
         return jsonResponse(409, { status: "lease_not_renewed", jobId: claimedJob.job_id });
       }
 
@@ -549,6 +576,13 @@ export function createPersistentAgentOSWorker({
         );
         if (stopAfterError.should_stop === true) {
           const acknowledged = await acknowledgeStop(client, claimedJob, config.workerId);
+          log("job_stopped", {
+            outcome: acknowledged ? "cancelled" : "stopped",
+            branchId: config.branchId,
+            workerBuild: config.workerBuild,
+            attemptCount: claimedJob.attempt_count,
+            httpStatus: 200,
+          });
           return jsonResponse(200, { status: acknowledged ? "cancelled" : "stopped", jobId: claimedJob.job_id });
         }
         const failureCode = taskFailureCode(error);
@@ -568,6 +602,13 @@ export function createPersistentAgentOSWorker({
       );
       if (stopBeforeCompletion.should_stop === true) {
         const acknowledged = await acknowledgeStop(client, claimedJob, config.workerId);
+        log("job_stopped", {
+          outcome: acknowledged ? "cancelled" : "stopped",
+          branchId: config.branchId,
+          workerBuild: config.workerBuild,
+          attemptCount: claimedJob.attempt_count,
+          httpStatus: 200,
+        });
         return jsonResponse(200, { status: acknowledged ? "cancelled" : "stopped", jobId: claimedJob.job_id });
       }
 
