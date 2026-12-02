@@ -347,6 +347,9 @@ BEGIN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
   END IF;
 
+  -- Keep the same lock order as worker lifecycle functions.
+  PERFORM 1 FROM public.agent_os_worker_slots WHERE slot_id = true FOR UPDATE;
+
   SELECT * INTO v_job
     FROM public.agent_os_job_queue
    WHERE job_id = p_job_id
@@ -391,6 +394,11 @@ BEGIN
            worker_id = NULL,
            updated_at = now()
      WHERE job_id = v_job.job_id;
+
+    UPDATE public.agent_os_worker_slots
+       SET job_id = NULL, worker_id = NULL,
+           lease_token_hash = NULL, lease_expires_at = NULL
+     WHERE slot_id = true AND job_id = v_job.job_id;
   END IF;
 
   RETURN true;
@@ -424,6 +432,7 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_job record;
+  v_slot public.agent_os_worker_slots%ROWTYPE;
   v_token uuid;
   v_lease_expires timestamptz;
 BEGIN
@@ -433,6 +442,23 @@ BEGIN
   END IF;
   IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_slot
+    FROM public.agent_os_worker_slots
+   WHERE slot_id = true
+   FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'The global worker slot is not initialized.' USING ERRCODE = '55000';
+  END IF;
+  IF v_slot.job_id IS NOT NULL AND v_slot.lease_expires_at > now() THEN
+    RETURN;
+  END IF;
+  IF v_slot.job_id IS NOT NULL THEN
+    UPDATE public.agent_os_worker_slots
+       SET job_id = NULL, worker_id = NULL,
+           lease_token_hash = NULL, lease_expires_at = NULL
+     WHERE slot_id = true;
   END IF;
 
   WITH expired_leases AS (
@@ -558,6 +584,13 @@ BEGIN
          result_sha256 = NULL,
          updated_at = now()
    WHERE q.job_id = v_job.job_id;
+  UPDATE public.agent_os_worker_slots
+     SET job_id = v_job.job_id,
+         worker_id = p_worker_id,
+         lease_token_hash = encode(sha256(convert_to(v_token::text, 'UTF8')), 'hex'),
+         lease_expires_at = v_lease_expires
+   WHERE slot_id = true;
+
 
   RETURN QUERY SELECT v_job.job_id, v_job.user_id, v_job.task_type,
       v_job.requested_agent_id, v_job.objective, v_job.input_json,
@@ -595,6 +628,12 @@ BEGIN
      AND q.lease_token_hash = encode(sha256(convert_to(p_lease_token::text, 'UTF8')), 'hex')
      AND q.lease_expires_at > now()
      AND EXISTS (
+       SELECT 1 FROM public.agent_os_worker_slots s
+        WHERE s.slot_id = true AND s.job_id = q.job_id
+          AND s.worker_id = p_worker_id AND s.lease_token_hash = q.lease_token_hash
+          AND s.lease_expires_at > now()
+     )
+     AND EXISTS (
        SELECT 1
          FROM (
            SELECT c.event_type, c.expires_at, c.objective_hash
@@ -627,13 +666,28 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_updated integer;
+  v_slot public.agent_os_worker_slots%ROWTYPE;
+  v_new_expiration timestamptz;
 BEGIN
   IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
+  SELECT * INTO v_slot
+    FROM public.agent_os_worker_slots
+   WHERE slot_id = true
+   FOR UPDATE;
+  IF NOT FOUND
+     OR v_slot.job_id IS DISTINCT FROM p_job_id
+     OR v_slot.worker_id IS DISTINCT FROM p_worker_id
+     OR v_slot.lease_token_hash IS DISTINCT FROM encode(sha256(convert_to(p_lease_token::text, 'UTF8')), 'hex')
+     OR v_slot.lease_expires_at <= now() THEN
+    RETURN false;
+  END IF;
+  v_new_expiration := now() + make_interval(secs => p_lease_seconds);
+
   UPDATE public.agent_os_job_queue q
-     SET lease_expires_at = now() + make_interval(secs => p_lease_seconds),
+     SET lease_expires_at = v_new_expiration,
          updated_at = now()
    WHERE q.job_id = p_job_id
      AND q.worker_id = p_worker_id
@@ -657,7 +711,15 @@ BEGIN
      );
 
   GET DIAGNOSTICS v_updated = ROW_COUNT;
-  RETURN v_updated = 1;
+  IF v_updated <> 1 THEN
+    RETURN false;
+  END IF;
+  UPDATE public.agent_os_worker_slots
+     SET lease_expires_at = v_new_expiration
+   WHERE slot_id = true AND job_id = p_job_id
+     AND worker_id = p_worker_id
+     AND lease_token_hash = v_slot.lease_token_hash;
+  RETURN FOUND;
 END;
 $$;
 
@@ -692,6 +754,12 @@ AS $$
        AND latest.objective_hash = public.agent_os_job_objective_hash(
          q.task_type, q.requested_agent_id, q.objective, q.input_json
        )
+       AND EXISTS (
+         SELECT 1 FROM public.agent_os_worker_slots s
+          WHERE s.slot_id = true AND s.job_id = q.job_id
+            AND s.worker_id = p_worker_id AND s.lease_token_hash = q.lease_token_hash
+            AND s.lease_expires_at > now()
+       )
   );
 $$;
 
@@ -707,7 +775,16 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_updated integer;
+  v_slot public.agent_os_worker_slots%ROWTYPE;
 BEGIN
+  SELECT * INTO v_slot FROM public.agent_os_worker_slots
+   WHERE slot_id = true FOR UPDATE;
+  IF NOT FOUND OR v_slot.job_id IS DISTINCT FROM p_job_id
+     OR v_slot.worker_id IS DISTINCT FROM p_worker_id
+     OR v_slot.lease_token_hash IS DISTINCT FROM encode(sha256(convert_to(p_lease_token::text, 'UTF8')), 'hex') THEN
+    RETURN false;
+  END IF;
+
   UPDATE public.agent_os_job_queue q
      SET status = 'cancelled',
          cancelled_at = now(),
@@ -722,7 +799,10 @@ BEGIN
      AND q.lease_token_hash = encode(sha256(convert_to(p_lease_token::text, 'UTF8')), 'hex');
 
   GET DIAGNOSTICS v_updated = ROW_COUNT;
-  RETURN v_updated = 1;
+  IF v_updated <> 1 THEN RETURN false; END IF;
+  UPDATE public.agent_os_worker_slots SET job_id = NULL, worker_id = NULL,
+    lease_token_hash = NULL, lease_expires_at = NULL WHERE slot_id = true;
+  RETURN true;
 END;
 $$;
 
@@ -741,6 +821,7 @@ AS $$
 DECLARE
   v_hash text;
   v_updated integer;
+  v_slot public.agent_os_worker_slots%ROWTYPE;
 BEGIN
   IF jsonb_typeof(p_result_json) IS DISTINCT FROM 'object'
      OR pg_column_size(p_result_json) > 32768
@@ -752,6 +833,15 @@ BEGIN
   v_hash := encode(sha256(convert_to(p_result_json::text, 'UTF8')), 'hex');
   IF v_hash <> p_result_sha256 THEN
     RAISE EXCEPTION 'Result hash does not match the result payload.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_slot FROM public.agent_os_worker_slots
+   WHERE slot_id = true FOR UPDATE;
+  IF NOT FOUND OR v_slot.job_id IS DISTINCT FROM p_job_id
+     OR v_slot.worker_id IS DISTINCT FROM p_worker_id
+     OR v_slot.lease_token_hash IS DISTINCT FROM encode(sha256(convert_to(p_lease_token::text, 'UTF8')), 'hex')
+     OR v_slot.lease_expires_at <= now() THEN
+    RETURN false;
   END IF;
 
   UPDATE public.agent_os_job_queue q
@@ -785,7 +875,10 @@ BEGIN
      );
 
   GET DIAGNOSTICS v_updated = ROW_COUNT;
-  RETURN v_updated = 1;
+  IF v_updated <> 1 THEN RETURN false; END IF;
+  UPDATE public.agent_os_worker_slots SET job_id = NULL, worker_id = NULL,
+    lease_token_hash = NULL, lease_expires_at = NULL WHERE slot_id = true;
+  RETURN true;
 END;
 $$;
 
@@ -802,6 +895,7 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_updated integer;
+  v_slot public.agent_os_worker_slots%ROWTYPE;
 BEGIN
   IF p_failure_code IS NULL OR p_failure_code NOT IN (
     'provider_unavailable', 'provider_rate_limited', 'source_timeout',
@@ -809,6 +903,15 @@ BEGIN
     'budget_exhausted', 'consent_expired', 'unknown'
   ) THEN
     RAISE EXCEPTION 'Unsupported failure code.' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_slot FROM public.agent_os_worker_slots
+   WHERE slot_id = true FOR UPDATE;
+  IF NOT FOUND OR v_slot.job_id IS DISTINCT FROM p_job_id
+     OR v_slot.worker_id IS DISTINCT FROM p_worker_id
+     OR v_slot.lease_token_hash IS DISTINCT FROM encode(sha256(convert_to(p_lease_token::text, 'UTF8')), 'hex')
+     OR v_slot.lease_expires_at <= now() THEN
+    RETURN false;
   END IF;
 
   UPDATE public.agent_os_job_queue q
@@ -842,7 +945,10 @@ BEGIN
      AND q.lease_expires_at > now();
 
   GET DIAGNOSTICS v_updated = ROW_COUNT;
-  RETURN v_updated = 1;
+  IF v_updated <> 1 THEN RETURN false; END IF;
+  UPDATE public.agent_os_worker_slots SET job_id = NULL, worker_id = NULL,
+    lease_token_hash = NULL, lease_expires_at = NULL WHERE slot_id = true;
+  RETURN true;
 END;
 $$;
 
