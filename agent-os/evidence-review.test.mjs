@@ -221,6 +221,8 @@ test("quarter labels do not double-count their embedded fiscal year", () => {
   );
   assert.equal(candidates.length, 1);
   assert.deepEqual(candidates[0].periodMentions, ["Q1 FY2026"]);
+  assert.equal(candidates[0].numericMentions.length, 1);
+  assert.equal(candidates[0].numericMentions[0].raw, "6.5%");
   assert.equal(candidates[0].contextNormalization.reportingPeriod.key, "FISCAL_QUARTER:2026:Q1");
 });
 
