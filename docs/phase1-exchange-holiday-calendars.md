@@ -15,7 +15,8 @@ The calendar is versioned in source control. It is not a live calendar synchroni
 | Exchange | Calendar year | Full-day closures | Early closes | Special-session data |
 |---|---:|---:|---:|---|
 | NSE cash equity | 2026 | 15 weekday holidays from the NSE Capital Market Segment circular | None listed in that circular | Muhurat Trading announced for 2026-11-08; the circular does not contain its session hours |
-| Nasdaq Stock Market | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |\n| Nasdaq Stock Market | 2027 | 10 U.S. market holidays | 2027-11-26 at 13:00 ET | Not included |
+| Nasdaq Stock Market | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
+| Nasdaq Stock Market | 2027 | 10 U.S. market holidays | 2027-11-26 at 13:00 ET | Not included |
 | NYSE | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
 | NYSE | 2027 | 10 U.S. market holidays | 2027-11-26 at 13:00 ET | Not included |
 | NYSE | 2028 | 9 U.S. market holidays | 2028-07-03 and 2028-11-24 at 13:00 ET | Not included |
