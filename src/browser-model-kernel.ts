@@ -30,7 +30,9 @@ function extractPartialJsonString(raw: string, key: string): string | null {
   const marker = JSON.stringify(key);
   let index = raw.indexOf(marker);
   while (index >= 0) {
-    const previous = index > 0 ? raw[index - 1] : "{";
+    let previousIndex = index - 1;
+    while (previousIndex >= 0 && /\\s/.test(raw[previousIndex])) previousIndex -= 1;
+    const previous = previousIndex >= 0 ? raw[previousIndex] : "{";
     if (previous === "{" || previous === ",") break;
     index = raw.indexOf(marker, index + marker.length);
   }
@@ -272,11 +274,12 @@ export class BrowserModelKernel {
           max_tokens: maxTokens,
           response_format: { type: "json_object" },
         });
-        const content = (response as NonStreamingChatCompletion).choices?.[0]?.message?.content;
+        const completion = response as NonStreamingChatCompletion;
+        const content = completion.choices?.[0]?.message?.content;
         if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
         const usage: BrowserModelUsage = {
-          promptTokens: typeof response.usage?.prompt_tokens === "number" ? response.usage.prompt_tokens : null,
-          generatedTokens: typeof response.usage?.completion_tokens === "number" ? response.usage.completion_tokens : null,
+          promptTokens: typeof completion.usage?.prompt_tokens === "number" ? completion.usage.prompt_tokens : null,
+          generatedTokens: typeof completion.usage?.completion_tokens === "number" ? completion.usage.completion_tokens : null,
           inferenceTimeMs: performance.now() - started,
         };
         this.publish({
