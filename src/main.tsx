@@ -14,6 +14,9 @@ const DataStudio = lazy(() =>
 const MLWorkbench = lazy(() =>
   import("./ml-workbench").then((module) => ({ default: module.MLWorkbench })),
 );
+const EntityCoreHome = lazy(() =>
+  import("./entity-core-home").then((module) => ({ default: module.EntityCoreHome })),
+);
 const ScientistLab = lazy(() =>
   import("./scientist-lab").then((module) => ({ default: module.ScientistLab })),
 );
@@ -38,7 +41,7 @@ function LazyWorkspaceGate({ page, label, children }: {
   label: string;
   children: ReactNode;
 }) {
-  const [opened, setOpened] = useState(page === "data-studio" || page === "scientist-lab");
+  const [opened, setOpened] = useState(page === "entity-core" || page === "data-studio" || page === "scientist-lab");
 
   useEffect(() => {
     const onPageChanged = (event: Event) => {
@@ -87,6 +90,11 @@ const accountHost = document.querySelector<HTMLElement>("#accountMount");
 if (!accountHost) throw new Error("DarkFinmo account mount point #accountMount is missing.");
 const accountRoot = createRoot(accountHost);
 flushSync(() => accountRoot.render(<AccountPanel />));
+
+const entityCoreHost = document.querySelector<HTMLElement>("#entityCoreMount");
+if (!entityCoreHost) throw new Error("DarkFinmo Entity Core mount point #entityCoreMount is missing.");
+const entityCoreRoot = createRoot(entityCoreHost);
+flushSync(() => entityCoreRoot.render(<LazyWorkspaceGate page="entity-core" label="Entity Core"><EntityCoreHome /></LazyWorkspaceGate>));
 
 const dataStudioHost = document.querySelector<HTMLElement>("#dataStudioMount");
 if (!dataStudioHost) throw new Error("DarkFinmo Data Studio mount point #dataStudioMount is missing.");
