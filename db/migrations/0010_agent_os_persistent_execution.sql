@@ -125,6 +125,11 @@ ALTER TABLE public.agent_os_job_events
 ALTER TABLE public.agent_os_job_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.agent_os_job_execution_consent_events ENABLE ROW LEVEL SECURITY;
 
+-- Keep the client on the request fields only; queue-control fields remain server-managed.
+REVOKE INSERT ON TABLE public.agent_os_job_queue FROM authenticated;
+GRANT INSERT (idempotency_key, task_type, requested_agent_id, objective, input_json, execution_policy)
+  ON TABLE public.agent_os_job_queue TO authenticated;
+
 REVOKE ALL PRIVILEGES ON TABLE public.agent_os_job_execution_consent_events
   FROM PUBLIC, anonymous, authenticated;
 GRANT SELECT ON TABLE public.agent_os_job_execution_consent_events TO authenticated;
@@ -786,7 +791,6 @@ ALTER FUNCTION public.acknowledge_agent_os_job_cancel(uuid, text, uuid) OWNER TO
 ALTER FUNCTION public.complete_agent_os_job(uuid, text, uuid, jsonb, text) OWNER TO agent_os_execution_owner;
 ALTER FUNCTION public.fail_agent_os_job(uuid, text, uuid, text) OWNER TO agent_os_execution_owner;
 
-REVOKE agent_os_execution_owner FROM neondb_owner;
 REVOKE CREATE ON SCHEMA public FROM agent_os_execution_owner;
 
 REVOKE ALL ON FUNCTION public.claim_agent_os_job(text, integer)
@@ -812,5 +816,8 @@ GRANT EXECUTE ON FUNCTION public.claim_agent_os_job(text, integer),
   public.complete_agent_os_job(uuid, text, uuid, jsonb, text),
   public.fail_agent_os_job(uuid, text, uuid, text)
 TO agent_os_worker;
+
+-- Remove migration-owner membership only after all function ACLs have been changed.
+REVOKE agent_os_execution_owner FROM neondb_owner;
 
 COMMIT;
