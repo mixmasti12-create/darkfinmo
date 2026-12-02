@@ -393,6 +393,7 @@ export function extractCandidateFinancialClaims(text, source = {}) {
     if (topics.length === 0) continue;
     const numbers = numericMentions(sentence);
     if (numbers.length === 0) continue;
+    const periods = periodMentions(sentence);
     const normalized = sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     if (seen.has(normalized)) continue;
     seen.add(normalized);
@@ -405,12 +406,12 @@ export function extractCandidateFinancialClaims(text, source = {}) {
       text: sentence.slice(0, MAX_CLAIM_CHARS),
       topicTags: topics,
       numericMentions: numbers,
-      periodMentions: periodMentions(sentence),
+      periodMentions: periods,
       sourceUrl,
       sourceTitle,
       sourceRetrievedAt: retrievedAt,
       sourcePublicationDate: publicationDate,
-      contextNormalization: normalizeCandidateContext(sentence, topics, periodMentions(sentence), numbers),
+      contextNormalization: normalizeCandidateContext(sentence, topics, periods, numbers),
       status: "candidate_unverified",
     });
     if (candidates.length >= MAX_CANDIDATES_PER_SOURCE) break;
@@ -422,20 +423,19 @@ export function buildEvidenceReview(sources) {
   const boundedSources = Array.isArray(sources) ? sources.slice(0, 3) : [];
   const candidates = boundedSources.flatMap(source =>
     extractCandidateFinancialClaims(source?.text, source));
+  const candidateComparisons = compareCandidateContexts(candidates);
   return {
     method: "deterministic_numeric_financial_sentence_candidates_v1",
     status: candidates.length > 0 ? "candidate_claims_extracted_unverified" : "no_candidate_numeric_financial_statements_detected",
     sourceCount: boundedSources.length,
     candidateCount: candidates.length,
     candidates,
-    candidateComparisons: compareCandidateContexts(candidates),
-    crossSourceAgreement: (() => {
-      const comparisons = compareCandidateContexts(candidates);
-      if (comparisons.length === 0) return "not_assessed";
-      return comparisons.some(item => item.result === "different_numeric_values_candidate_unverified")
+    candidateComparisons,
+    crossSourceAgreement: candidateComparisons.length === 0
+      ? "not_assessed"
+      : (candidateComparisons.some(item => item.result === "different_numeric_values_candidate_unverified")
         ? "candidate_value_differences_require_human_review"
-        : "candidate_values_match_unverified";
-    })(),
+        : "candidate_values_match_unverified"),
     crossSourceConflicts: "not_assessed",
     humanReviewRequired: candidates.length > 0,
     limitations: [
