@@ -442,16 +442,6 @@ export function extractCandidateFinancialClaims(text, source = {}) {
  */
 export function buildEvidenceReviewDocket(candidates, comparisons = []) {
   const boundedCandidates = Array.isArray(candidates) ? candidates.slice(0, 6) : [];
-  const comparisonsByCandidate = new Map();
-  for (const comparison of Array.isArray(comparisons) ? comparisons.slice(0, MAX_CROSS_SOURCE_COMPARISONS) : []) {
-    if (!Array.isArray(comparison.candidateIds) || comparison.candidateIds.length !== 2) continue;
-    for (const candidateId of comparison.candidateIds) {
-      const related = comparisonsByCandidate.get(candidateId) ?? [];
-      related.push(comparison.comparisonId);
-      comparisonsByCandidate.set(candidateId, related);
-    }
-  }
-
   const items = boundedCandidates.map(candidate => {
     const context = candidate?.contextNormalization ?? {};
     const entity = context.entity ?? {};
@@ -459,20 +449,16 @@ export function buildEvidenceReviewDocket(candidates, comparisons = []) {
     const period = context.reportingPeriod ?? {};
     const numeric = context.numericValue ?? {};
     return {
-      docketItemId: "review_" + String(candidate?.candidateId ?? "").replace(/^claim_/, ""),
       candidateId: candidate?.candidateId ?? null,
       sourceIndex: Number.isInteger(candidate?.sourceIndex) ? candidate.sourceIndex : null,
-      reviewStatus: "awaiting_manual_review",
-      assignmentStatus: "not_dispatched",
-      checkStatuses: [
-        "pending_manual_confirmation",
-        entity.key ? "candidate_extracted_unverified" : "unresolved",
-        metric.phrase ? "candidate_extracted_unverified" : "unresolved",
-        period.key ? "candidate_extracted_unverified" : "unresolved",
-        numeric.status === "comparable_candidate_value_unverified" ? "candidate_normalized_unverified" : "unresolved",
-        "not_assessed",
+      checkStatusCodes: [
+        0,
+        entity.key ? 1 : 3,
+        metric.phrase ? 1 : 3,
+        period.key ? 1 : 3,
+        numeric.status === "comparable_candidate_value_unverified" ? 2 : 3,
+        4,
       ],
-      relatedComparisonIds: (comparisonsByCandidate.get(candidate?.candidateId) ?? []).slice(0, MAX_CROSS_SOURCE_COMPARISONS),
       disposition: null,
     };
   });
@@ -482,6 +468,7 @@ export function buildEvidenceReviewDocket(candidates, comparisons = []) {
     status: items.length ? "awaiting_manual_review" : "no_candidates",
     itemCount: items.length,
     intendedReviewerRole: "risk-auditor",
+    assignmentStatus: "not_dispatched",
     automatedVerification: "not_performed",
     reviewerDispatch: "not_requested",
     dispositionAuthority: "human_review_only",
@@ -493,14 +480,16 @@ export function buildEvidenceReviewDocket(candidates, comparisons = []) {
       { checkId: "numeric_value_and_units", instruction: "Re-read the source and independently confirm the number, sign, currency, scale and unit." },
       { checkId: "source_independence", instruction: "Determine whether the source reports independently or repeats, syndicates or derives from another publication." },
     ],
+    checkStatusLegend: [
+      "pending_manual_confirmation",
+      "candidate_extracted_unverified",
+      "candidate_normalized_unverified",
+      "unresolved",
+      "not_assessed",
+    ],
     dispositionOptions: ["supported_after_review", "rejected_after_review", "more_evidence_required"],
     items,
-    instructions: [
-      "Use sourceIndex to open the corresponding full source record in the parent research result.",
-      "Every candidate remains unverified until a separate, traceable review decision is recorded.",
-      "A numeric match or difference is only an extraction comparison; it is not proof of agreement, a contradiction or source independence.",
-      "checkStatuses follow checkDefinitions order; no automated check records a human decision.",
-    ],
+    interpretation: "Candidate extraction is not claim verification or source-independence assessment.",
   };
 }
 
