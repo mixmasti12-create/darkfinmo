@@ -15,20 +15,20 @@ const DATE_META_KEYS = new Set([
 ]);
 
 const FINANCIAL_TOPICS = Object.freeze([
-  ["policy_rate", /\b(repo rate|reverse repo rate|policy rate|bank rate|cash rate|federal funds rate)\b/i],
+  ["policy_rate", /\b(reverse repo rate|federal funds rate|repo rate|policy rate|bank rate|cash rate)\b/i],
   ["inflation", /\b(inflation|consumer price index|\bCPI\b|wholesale price index|\bWPI\b)\b/i],
   ["gdp", /\b(GDP|gross domestic product|economic growth)\b/i],
   ["revenue", /\b(revenue|turnover|net sales)\b/i],
   ["net_income", /\b(net income|net profit|profit after tax|\bPAT\b)\b/i],
   ["earnings", /\b(earnings|\bEPS\b|per share)\b/i],
-  ["yield", /\b(yield|bond yield|treasury yield)\b/i],
+  ["yield", /\b(treasury yield|bond yield|yield)\b/i],
   ["interest_rate", /\b(interest rate|lending rate|deposit rate|borrowing cost)\b/i],
-  ["debt", /\b(debt|liabilities|fiscal deficit|public debt)\b/i],
+  ["debt", /\b(fiscal deficit|public debt|liabilities|debt)\b/i],
   ["market_cap", /\b(market capitalization|market capitalisation|market cap)\b/i],
   ["share_price", /\b(share price|stock price|closing price|trading price)\b/i],
   ["volume", /\b(trading volume|average daily volume|turnover volume)\b/i],
   ["dividend", /\b(dividend|payout ratio)\b/i],
-  ["assets", /\b(total assets|asset growth|assets under management|\bAUM\b)\b/i],
+  ["assets", /\b(assets under management|total assets|asset growth|\bAUM\b)\b/i],
   ["capital_ratio", /\b(capital adequacy|\bCAR\b|\bCET1\b|capital ratio)\b/i],
   ["unemployment", /\b(unemployment|jobless rate|labour participation|labor participation)\b/i],
   ["exchange_rate", /\b(exchange rate|currency pair|foreign exchange|\bforex\b)\b/i],
@@ -294,13 +294,21 @@ function normalizeCandidateContext(sentence, topics, periods, numbers) {
     ? normalizeNumericMention(numbers[0])
     : { status: numbers.length > 1 ? "multiple_numeric_mentions" : "no_numeric_mention", unitKey: null, normalizedValue: null };
   const topicDefinition = topics.length === 1 ? FINANCIAL_TOPICS.find(([key]) => key === topics[0]) : null;
-  const metricMatch = topicDefinition ? sentence.match(topicDefinition[1]) : null;
+  const metricPattern = topicDefinition
+    ? new RegExp(topicDefinition[1].source, topicDefinition[1].flags + "g")
+    : null;
+  const metricPhrases = metricPattern
+    ? [...sentence.matchAll(metricPattern)].map(match => match[0].toLowerCase().replace(/\s+/g, " "))
+    : [];
+  const uniqueMetricPhrases = [...new Set(metricPhrases)];
+  const metricPhrase = uniqueMetricPhrases.length === 1 ? uniqueMetricPhrases[0] : null;
   return {
     version: "candidate_context_v1",
     metric: {
       key: topics.length === 1 ? topics[0] : null,
-      phrase: metricMatch ? metricMatch[0].toLowerCase().replace(/\s+/g, " ") : null,
-      status: topics.length === 1 && metricMatch ? "single_metric_phrase_candidate" : "multiple_or_missing_metric_phrase",
+      phrase: metricPhrase,
+      status: metricPhrase ? "single_metric_phrase_candidate" :
+        (uniqueMetricPhrases.length > 1 ? "multiple_metric_phrases_ambiguous" : "multiple_or_missing_metric_phrase"),
     },
     entity,
     reportingPeriod: {
