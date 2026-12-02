@@ -13,6 +13,7 @@ export type EntityCoreSkillId =
   | "general.render-service-diagnostics"
   | "general.source-linked-synthesis"
   | "general.task-trace-review"
+  | "general.first-party-experience-review"
   | "finance-news.commander-handoff";
 
 export type EntityCoreSkillHandlerId =
