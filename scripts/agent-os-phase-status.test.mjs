@@ -45,6 +45,25 @@ test("production status report identifies the live release and remaining gates",
   assert.ok(report.includes("custom SMTP provider is approved/configured"));
 });
 
+test("2 December Mission Control release note records the six identities, live release and remaining gates", async () => {
+  const [release, mission, readme, roadmap] = await Promise.all([
+    read("docs/agent-os-mission-control-evolution-agent-2026-12-02.md"),
+    read("src/mission-control.tsx"),
+    read("README.md"),
+    read("DARKFINMO_ROADMAP.md"),
+  ]);
+  assert.ok(release.includes("PR #140"));
+  assert.ok(release.includes("0eac6cfcbbd35c6083ba485c715200c876b05081"));
+  assert.ok(release.includes("dep-dc7u5cnlk1mc73fslvp0"));
+  assert.ok(release.includes("byte-for-byte"));
+  assert.ok(release.includes("separate, explicit approval"));
+  assert.ok(release.includes("manual_only"));
+  assert.ok(mission.includes("Six Agent OS identities: five task-execution roles plus the governed Evolution Agent"));
+  assert.ok(!mission.includes("Five independent agent identities"));
+  assert.ok(readme.includes("docs/agent-os-mission-control-evolution-agent-2026-12-02.md"));
+  assert.ok(roadmap.includes("docs/agent-os-mission-control-evolution-agent-2026-12-02.md"));
+});
+
 test("README and roadmap link to the current phase report", async () => {
   const [readme, roadmap] = await Promise.all([read("README.md"), read("DARKFINMO_ROADMAP.md")]);
   const reportLink = "docs/agent-os-and-trading-phase-status-2026-12-01.md";

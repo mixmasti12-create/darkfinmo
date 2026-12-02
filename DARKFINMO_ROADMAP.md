@@ -1,3 +1,15 @@
+## 2 December 2026 — Mission Control six-identity release
+
+The current production website is live at https://darkfinmo-production.onrender.com. GitHub PR #140 is merged into `main` as `0eac6cfcbbd35c6083ba485c715200c876b05081`. The six-identity Mission Control alignment is deployed from GitLab mirror commit `72bd0e7ede6c97b9743ad1887ab4bd964d09c07c` in Render deploy `dep-dc7u5cnlk1mc73fslvp0` (`live`). GitHub full CI and browser acceptance passed on the merge commit.
+
+Mission Control now shows five task-execution identities plus the advisory-only Evolution Agent. Evolution Agent has its own private workspace and governed learning memory, but cannot receive a task, claim a task, run executable tools or receive an independent model assignment. One shared browser-local WebLLM kernel is used; no separate neural network is created for each identity. Model loading remains user-initiated and foreground execution remains browser-session-bound.
+
+The isolated Neon Function remains disabled and uncommissioned without a dedicated restricted worker login, database URL or trigger. Production has no worker Function or trigger; queue rows remain consent-bound and `manual_only`. No secrets, credentials, schedules, trading permissions or production database settings were changed.
+
+See [the 2 December Mission Control release note](docs/agent-os-mission-control-evolution-agent-2026-12-02.md) for CI IDs, deployment evidence and remaining hosted lifecycle, device, provider and account-recovery gates.
+
+---
+
 # DarkFinmo product roadmap
 
 ## 1 December 2026 — Browser Agent OS phase completion and isolated preview
