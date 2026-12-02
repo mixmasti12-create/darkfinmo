@@ -11,6 +11,13 @@ export type EntityGoalAction =
   | "reflect-memory";
 export type EntityGoalStatus = "queued" | "in-progress" | "completed" | "blocked";
 export type EntityMemoryKind = "observation" | "research" | "reflection";
+export type EntityTaskDomain = "general" | "finance-news";
+export interface EntityResearchMemoryDraft {
+  title: string;
+  content: string;
+  source: string;
+  sourceUrl?: string | null;
+}
 
 export interface EntityGoalProposal {
   title: string;
@@ -157,6 +164,8 @@ const ALLOWED_ACTIONS = new Set<EntityGoalAction>([
 ]);
 const AI_RESEARCH_TERMS = /\b(ai|artificial intelligence|agent|autonom|memory|reasoning|learning|planning|cognition|world model|knowledge|evaluation|safety|alignment|neural|language model|llm|continual learning|self-directed)\b/i;
 const DISALLOWED_QUERY_TERMS = /\b(password|secret|api key|credential|account number|personal data|private data|user data|trade|trades|trading|buy|sell|stock|stocks|crypto|investment|portfolio)\b/i;
+const FINANCE_NEWS_QUERY_TERMS = /\b(financ(?:e|ial)|markets?|equities?|stocks?|shares?|tickers?|indices|index funds|etfs?|bonds?|yields?|interest rates?|forex|foreign exchange|currenc(?:y|ies)|commodit(?:y|ies)|crypto(?:currency)?|bitcoin|ethereum|options?|futures?|derivatives?|earnings|revenue|profit|inflation|gdp|central banks?|reserve banks?|rbi|federal reserve|the fed|monetary policy|economic data|companies|corporate|issuer|securities|regulators?|regulation|filings?|dividends?|mergers?|acquisitions?|m\s*&\s*a|fiscal|budget deficit|geopolitic(?:al)?|news|headlines?|breaking|press releases?|market outlook)\b/i;
+const DISALLOWED_USER_QUERY_TERMS = /\b(passwords?|passphrases?|api[ -]?keys?|credentials?|account numbers?|personal data|private data|user data|aadhaar|pan numbers?|(?:run|execute)\s+(?:a\s+)?shell|(?:place|submit|execute|route)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|deploy\s+(?:to\s+)?production)\b/i;
 
 function defaultId(prefix: string): string {
   const random = typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -173,7 +182,7 @@ function safeSourceUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" ? url.toString().slice(0, 500) : null;
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString().slice(0, 500) : null;
   } catch {
     return null;
   }
@@ -211,6 +220,19 @@ function proposalFingerprint(proposal: EntityGoalProposal): string {
 export function isAllowedEntityResearchQuery(value: unknown): value is string {
   const query = cleanText(value, 180);
   return query.length >= 12 && AI_RESEARCH_TERMS.test(query) && !DISALLOWED_QUERY_TERMS.test(query);
+}
+
+/**
+ * User-initiated requests are broader than the autonomous loop's AI-only policy.
+ * Finance and news requests are classified for handoff to the specialist Agent OS.
+ */
+export function isAllowedEntityUserQuery(value: unknown): value is string {
+  const query = cleanText(value, 220);
+  return query.length >= 2 && !DISALLOWED_USER_QUERY_TERMS.test(query);
+}
+
+export function classifyEntityTaskDomain(value: unknown): EntityTaskDomain {
+  return FINANCE_NEWS_QUERY_TERMS.test(cleanText(value, 220)) ? "finance-news" : "general";
 }
 
 export function validateEntityGoalProposals(
@@ -386,7 +408,27 @@ export function createInitialEntityState(): EntityState {
     lastError: null,
   };
 }
-export function setEntityStatus(state: EntityState, status: EntityStatus): EntityState {
+export function appendEntityResearchMemories(
+  state: EntityState,
+  drafts: readonly EntityResearchMemoryDraft[],
+  retrievedAt: string,
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const parsedTime = Date.parse(retrievedAt);
+  const recordedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString();
+  const incoming = drafts.slice(0, 8).map((item) => ({
+    kind: "research" as const,
+    title: item.title,
+    content: item.content,
+    source: item.source,
+    sourceUrl: item.sourceUrl ?? null,
+    confidence: 0.3,
+    verification: "unverified-source" as const,
+  }));
+  return { ...state, memories: addUniqueMemories(state.memories, incoming, recordedAt, makeId) };
+}
+
+export function setEntityStatus(state: EntityState, status: EntityStatus) {
   return { ...state, status, lastDecision: status === "paused" ? "paused" : state.lastDecision, lastError: null };
 }
 function observationFingerprint(observations: EntityObservation[]): string {
