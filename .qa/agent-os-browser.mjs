@@ -163,6 +163,14 @@ try {
   assert.match(entityText, /read-only tools/i, "Entity Core discloses its read-only tool boundary.");
   assert.match(entityText, /only while this DarkFinMo page is open and visible/i, "Entity Core discloses its foreground lifecycle.");
   assert.doesNotMatch(entityText, /private local Ollama model/i, "Stale Ollama architecture copy must be absent.");
+  assert.match(entityText, /Registered Entity Core skills/);
+  assert.match(entityText, /Public research intake/);
+  assert.match(entityText, /Local document review/);
+  assert.match(entityText, /Evidence-linked synthesis/);
+  assert.match(entityText, /Task and trace review/);
+  assert.match(entityText, /Finance & News handoff/);
+  assert.match(entityText, /commander human review/);
+  assert.match(entityText, /original upload/i);
 
   // Entity Core reads a selected Markdown file locally without model loading or upload.
   await page.locator("#entityLocalDocument").setInputFiles({
