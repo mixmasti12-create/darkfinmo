@@ -350,6 +350,46 @@ test("worker preserves provider rate-limit failures as retryable database failur
   ));
 });
 
+test("worker reports lease loss when the task failure transition is rejected", async () => {
+  const taskError = Object.assign(new Error("synthetic calculation failure"), { code: "output_invalid" });
+  const h = makeHarness({
+    fail: false,
+    executeTask: async () => { throw taskError; },
+  });
+  const response = await h.handler(h.request, h.env);
+  const result = await responseJson(response);
+
+  assert.equal(response.status, 409);
+  assert.equal(result.status, "lease_not_failed");
+  assert.equal(result.jobId, DEFAULT_JOB.job_id);
+  assert.ok(h.calls.some(call =>
+    call.sql.includes("public.fail_agent_os_job") && call.values[3] === "output_invalid"
+  ));
+  assert.ok(h.events.some(event =>
+    event.event === "job_lease_lost" && event.outcome === "lease_lost" && event.failureCode === "output_invalid"
+  ));
+  assert.equal(h.events.some(event => event.event === "job_failed"), false);
+  assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+});
+
+test("worker does not report an oversized result as failed when the database rejects the transition", async () => {
+  const h = makeHarness({
+    fail: false,
+    executeTask: async () => ({ payload: "x".repeat(40_000) }),
+  });
+  const response = await h.handler(h.request, h.env);
+  const result = await responseJson(response);
+
+  assert.equal(response.status, 409);
+  assert.equal(result.status, "lease_not_failed");
+  const failure = h.calls.find(call => call.sql.includes("public.fail_agent_os_job"));
+  assert.ok(failure);
+  assert.equal(failure.values[3], "output_invalid");
+  assert.equal(h.events.some(event => event.event === "job_failed"), false);
+  assert.ok(h.events.some(event => event.event === "job_lease_lost" && event.outcome === "lease_lost"));
+  assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+});
+
 test("worker acknowledges cooperative cancellation and does not write a result", async () => {
   const h = makeHarness({ shouldStop: [false, true] });
   const result = await responseJson(await h.handler(h.request, h.env));
