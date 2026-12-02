@@ -139,13 +139,12 @@ function periodMentions(sentence) {
     for (const match of sentence.matchAll(pattern)) {
       const value = match[0].replace(/\s+/g, " ").trim();
       if (!found.includes(value)) found.push(value);
-      if (found.length >= 3) return found;
     }
   }
   // Avoid double-counting a fiscal year embedded in a quarter label.
   return found.filter(value => !found.some(other =>
     other !== value && other.length > value.length &&
-    other.toLowerCase().includes(value.toLowerCase())));
+    other.toLowerCase().includes(value.toLowerCase()))).slice(0, 3);
 }
 
 const ENTITY_ALIASES = Object.freeze([
@@ -294,11 +293,14 @@ function normalizeCandidateContext(sentence, topics, periods, numbers) {
   const numeric = numbers.length === 1
     ? normalizeNumericMention(numbers[0])
     : { status: numbers.length > 1 ? "multiple_numeric_mentions" : "no_numeric_mention", unitKey: null, normalizedValue: null };
+  const topicDefinition = topics.length === 1 ? FINANCIAL_TOPICS.find(([key]) => key === topics[0]) : null;
+  const metricMatch = topicDefinition ? sentence.match(topicDefinition[1]) : null;
   return {
     version: "candidate_context_v1",
     metric: {
       key: topics.length === 1 ? topics[0] : null,
-      status: topics.length === 1 ? "single_topic_candidate" : "multiple_or_missing_topics",
+      phrase: metricMatch ? metricMatch[0].toLowerCase().replace(/\s+/g, " ") : null,
+      status: topics.length === 1 && metricMatch ? "single_metric_phrase_candidate" : "multiple_or_missing_metric_phrase",
     },
     entity,
     reportingPeriod: {
@@ -338,6 +340,8 @@ function compareCandidateContexts(candidates) {
       if (
         !leftContext.metric.key ||
         leftContext.metric.key !== rightContext.metric.key ||
+        !leftContext.metric.phrase ||
+        leftContext.metric.phrase !== rightContext.metric.phrase ||
         !leftContext.entity.key ||
         leftContext.entity.key !== rightContext.entity.key ||
         !leftContext.reportingPeriod.key ||
@@ -360,6 +364,7 @@ function compareCandidateContexts(candidates) {
         candidateIds,
         sourceHosts: [leftHost, rightHost].sort(),
         metricTopic: leftContext.metric.key,
+        metricPhrase: leftContext.metric.phrase,
         entityKey: leftContext.entity.key,
         reportingPeriodKey: leftContext.reportingPeriod.key,
         valueUnitKey: leftValue.unitKey,
