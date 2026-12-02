@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  appendEntityResearchMemories, classifyEntityTaskDomain,
-  createInitialEntityState, runAutonomousEntityCycle, setEntityStatus,
+  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
+  createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
   summarizeEntityLearning, scoreEntityGoalForLearning,
@@ -103,6 +103,63 @@ test('manual public search sources persist as unverified and reject unsafe URLs'
   assert.equal(saved.memories[1].sourceUrl, null);
   assert.equal(saved.memories[2].sourceUrl, null);
   assert.equal(saved.memories[0].recordedAt, '2026-12-02T08:00:00.000Z');
+});
+
+test('Entity Core creates traceable tasks and enforces the lifecycle', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain how solar panels generate electricity',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  }, new Date('2026-12-02T09:00:00.000Z'), (prefix) => prefix + '-one');
+  assert.equal(created.task.status, 'created');
+  assert.equal(created.task.taskId, 'task-one');
+  assert.equal(created.task.traceId, 'trace-one');
+  assert.equal(created.state.tasks.length, 1);
+
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running',
+    {}, new Date('2026-12-02T09:00:01.000Z'));
+  const completed = transitionEntityTaskRecord(running, created.task.taskId, 'completed', {
+    summary: 'Retrieved four public research leads.',
+    evidenceMemoryIds: ['memory-one', 'memory-one', 'memory-two'],
+  }, new Date('2026-12-02T09:00:05.000Z'));
+  assert.equal(completed.tasks[0].status, 'completed');
+  assert.equal(completed.tasks[0].completedAt, '2026-12-02T09:00:05.000Z');
+  assert.deepEqual(completed.tasks[0].evidenceMemoryIds, ['memory-one', 'memory-two']);
+  assert.throws(() => transitionEntityTaskRecord(completed, created.task.taskId, 'running'), /Invalid Entity Core task transition/);
+});
+
+test('Finance & News tasks wait for approval and cannot be mislabelled as general search', () => {
+  const initial = createInitialEntityState();
+  assert.throws(() => createEntityTaskRecord(initial, {
+    query: 'Summarize the RBI policy rate decision',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  }), /does not match/);
+  const created = createEntityTaskRecord(initial, {
+    query: 'Summarize the RBI policy rate decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.commander-handoff',
+  });
+  const waiting = transitionEntityTaskRecord(created.state, created.task.taskId, 'waiting-for-approval', {
+    summary: 'Saved in the Commander inbox; no specialist dispatch occurred.',
+  });
+  assert.equal(waiting.tasks[0].status, 'waiting-for-approval');
+  assert.equal(waiting.tasks[0].completedAt, null);
+  assert.throws(() => transitionEntityTaskRecord(waiting, created.task.taskId, 'completed'), /Invalid Entity Core task transition/);
+});
+
+test('Entity Core task ledger retains only the newest bounded records', () => {
+  let state = createInitialEntityState();
+  for (let i = 0; i < 85; i++) {
+    state = createEntityTaskRecord(state, {
+      query: 'Explain a general scientific concept',
+      domain: 'general',
+      capabilityId: 'general.public-web-research',
+    }, new Date(1800000000000 + i), () => 'task-' + i).state;
+  }
+  assert.equal(state.tasks.length, 80);
+  assert.equal(state.tasks[0].taskId, 'task-5');
 });
 
 test('completed goals are not recreated on later cycles', async () => {
