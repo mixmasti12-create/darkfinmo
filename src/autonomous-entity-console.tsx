@@ -10,6 +10,7 @@ import {
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
+import { getEntityCoreSkills } from "./entity-core-skills";
 import { analyzeEntityDocument } from "./entity-core-documents";
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
@@ -825,6 +826,12 @@ export function AutonomousEntityConsole() {
     browserWorkerSupported: typeof Worker !== "undefined",
     fileApiSupported: typeof File !== "undefined",
   });
+  const skillRows = getEntityCoreSkills(capabilityRows, {
+    submitEntityTask: true,
+    analyzeLocalDocument: true,
+    buildLocalResearchBrief: true,
+    renderTaskLedger: true,
+  });
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
   const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
   const currentTaskBrief = currentTaskId
@@ -894,6 +901,26 @@ export function AutonomousEntityConsole() {
           </div>
         ))}
       </div>
+      <section className="entity-skill-panel" aria-labelledby="entity-skills-title">
+        <div className="entity-skill-heading">
+          <h4 id="entity-skills-title">Registered Entity Core skills</h4>
+          <span className="entity-memory-kind">{skillRows.filter((skill) => skill.registered).length} handlers registered</span>
+        </div>
+        <div className="entity-skill-grid">
+          {skillRows.map((skill) => (
+            <article className="entity-skill" key={skill.skillId}>
+              <div className="entity-skill-top">
+                <strong>{skill.name}</strong>
+                <span className={"entity-capability-status capability-" + skill.status}>{skill.statusLabel}</span>
+              </div>
+              <p>{skill.description}</p>
+              <small>{skill.permission} · {skill.executionMode.replace(/-/g, " ")}</small>
+              <small>Handler: {skill.handlerId.replace(/([A-Z])/g, " $1").toLowerCase()} · Approval: {skill.approvalGate.replace(/-/g, " ")}</small>
+              <small>Boundary: {skill.dataBoundary}</small>
+            </article>
+          ))}
+        </div>
+      </section>
       <p className="entity-muted">Search excerpts are unverified source leads, not an AI-generated conclusion. Open the original publisher page before relying on a claim. This request does not start background autonomy.</p>
       {taskNotice ? <p className="entity-status" role="status" aria-live="polite">{taskNotice}</p> : null}
       {taskError ? <p className="entity-error" role="alert">{taskError}</p> : null}
