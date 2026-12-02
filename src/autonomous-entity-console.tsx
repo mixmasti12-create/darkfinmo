@@ -818,7 +818,9 @@ export function AutonomousEntityConsole() {
         <span className="entity-memory-kind">{(state.tasks ?? []).length} saved tasks · newest first</span>
       </div>
       {recentTasks.length ? <ul>
-        {recentTasks.map((task) => <li key={task.taskId}>
+        {recentTasks.map((task) => {
+          const traceEvents = (state.taskTrace ?? []).filter((event) => event.taskId === task.taskId).slice(-4).reverse();
+          return <li key={task.taskId}>
           <div className="entity-task-ledger-top">
             <strong>{task.query}</strong>
             <span className={"entity-task-status task-" + task.status}>{task.status.replace(/-/g, " ")}</span>
@@ -827,7 +829,15 @@ export function AutonomousEntityConsole() {
           {task.modelBrief ? <div className="entity-saved-brief"><strong>Local brief saved</strong><p>{task.modelBrief.summary}</p></div> : null}
           <small>{task.domain === "finance-news" ? "Finance & News specialist" : "General research"} · Task {task.taskId.slice(0, 18)} · Trace {task.traceId.slice(0, 18)}</small>
           {task.evidenceMemoryIds.length ? <small>{task.evidenceMemoryIds.length} linked unverified memory item(s)</small> : null}
-        </li>)}
+          {traceEvents.length ? <div className="entity-task-trace">
+            <strong>Trace events</strong>
+            {traceEvents.map((event) => <div key={event.eventId}>
+              <span>{event.eventType.replace(/_/g, " ")} · {event.status.replace(/-/g, " ")}</span>
+              <small>{event.summary} · {formatDate(event.occurredAt)}</small>
+            </div>)}
+          </div> : null}
+        </li>;
+        })}
       </ul> : <p className="entity-muted">No user tasks recorded yet.</p>}
       <p className="entity-muted">History is private to this browser profile. It is not a hosted background queue and does not sync to other devices.</p>
     </section>
