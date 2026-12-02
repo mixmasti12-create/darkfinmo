@@ -241,11 +241,12 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
 
 
 test("Universal Entity Core persists task traces and gates source-linked summaries behind explicit local model readiness", async () => {
-  const [entityConsole, entityCore, store, runtime] = await Promise.all([
+  const [entityConsole, entityCore, store, runtime, documents] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-documents.ts", import.meta.url), "utf8"),
   ]);
 
   assert.match(entityConsole, /const buildLocalResearchBrief = useCallback/);
@@ -259,6 +260,18 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(entityConsole, /Recent task activity/);
   assert.match(entityConsole, /Trace events/);
   assert.match(entityConsole, /interruptUnfinishedEntityTasks\(loaded\)/);
+  assert.match(entityConsole, /id="entityLocalDocument"/);
+  assert.match(entityConsole, /Analyse selected file/);
+  assert.match(entityConsole, /analyzeEntityDocument/);
+  assert.match(entityConsole, /file\.arrayBuffer\(\)/);
+  assert.match(entityConsole, /general\.local-document-analysis/);
+  assert.match(entityConsole, /Original file was not uploaded or stored/);
+  assert.match(documents, /maxFileBytes: 256 \* 1024/);
+  assert.match(documents, /maxCsvRows: 1_000/);
+  assert.match(documents, /new TextDecoder\("utf-8", \{ fatal: true \}\)/);
+  assert.match(documents, /parseCsv\(text/);
+  assert.match(documents, /profileDataset\(dataset\)/);
+  assert.doesNotMatch(documents, /fetch\s*\(|XMLHttpRequest|WebSocket/);
 
   assert.match(entityCore, /ENTITY_MAX_TASK_TRACE_EVENTS = 400/);
   assert.match(entityCore, /eventType: "task_created"/);
