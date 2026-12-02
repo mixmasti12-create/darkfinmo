@@ -4,13 +4,13 @@ import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, createInitialEntityState,
   createInitialEntityModelUsage, isAllowedEntityUserQuery, runAutonomousEntityCycle, setEntityStatus,
-  summarizeEntityLearning, transitionEntityTaskRecord,
+  saveEntityTaskBrief, summarizeEntityLearning, transitionEntityTaskRecord,
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal, type EntityTaskCapabilityId,
   type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
-import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
+import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import "./autonomous-entity-console.css";
 
@@ -27,6 +27,26 @@ interface EntityCycleModelUsage {
   inferenceTimeMs: number;
   usageReports: number;
   lastCallAt: string | null;
+}
+function mergeBriefUsage(
+  previous: EntityModelUsage | undefined,
+  sample: BrowserUsage | null,
+  succeeded: boolean,
+  modelName: string,
+): EntityModelUsage {
+  const base = previous ?? createInitialEntityModelUsage();
+  return {
+    ...base,
+    briefCalls: base.briefCalls + 1,
+    successfulCalls: base.successfulCalls + (succeeded ? 1 : 0),
+    failedCalls: base.failedCalls + (succeeded ? 0 : 1),
+    promptTokens: base.promptTokens + (sample?.promptTokens ?? 0),
+    generatedTokens: base.generatedTokens + (sample?.generatedTokens ?? 0),
+    inferenceTimeMs: base.inferenceTimeMs + (sample?.inferenceTimeMs ?? 0),
+    usageReports: base.usageReports + (sample ? 1 : 0),
+    lastCallAt: new Date().toISOString(),
+    lastModelName: modelName,
+  };
 }
 function mergeModelUsage(previous: EntityModelUsage | undefined, cycle: EntityCycleModelUsage, usedFallback: boolean, modelName: string): EntityModelUsage {
   const base = previous ?? createInitialEntityModelUsage();
@@ -194,6 +214,8 @@ export function AutonomousEntityConsole() {
   const [taskResponse, setTaskResponse] = useState<JsonObject | null>(null);
   const [taskFallbackQuery, setTaskFallbackQuery] = useState("");
   const [taskHandoffPending, setTaskHandoffPending] = useState(false);
+  const [briefBusy, setBriefBusy] = useState(false);
+  const [briefError, setBriefError] = useState("");
   const stateRef = useRef<EntityState | null>(null);
   const runningRef = useRef(false);
   const browserClientRef = useRef<BrowserInferenceClient | null>(null);
@@ -302,14 +324,18 @@ export function AutonomousEntityConsole() {
         .filter((item) => !memoryBefore.has(item.id))
         .map((item) => item.id)
         .slice(0, 8);
+      const resultMemoryIds = results.map((item) =>
+        withMemories.memories.find((memory) => memory.sourceUrl === item.url && memory.title === item.title)?.id ?? null,
+      );
+      const linkedMemoryIds = [...new Set(resultMemoryIds.filter((id): id is string => Boolean(id)))].slice(0, 8);
       const summary = results.length
         ? "Retrieved " + results.length + " public search lead(s); " + savedMemoryIds.length + " unverified source lead(s) saved locally."
         : "Search endpoint responded without usable HTTPS source results. Direct search fallback is available.";
       await persist(transitionEntityTaskRecord(withMemories, activeTaskId, "completed", {
         summary,
-        evidenceMemoryIds: savedMemoryIds,
+        evidenceMemoryIds: linkedMemoryIds,
       }));
-      setTaskResponse({ ...data, results, retrievedAt });
+      setTaskResponse({ ...data, results, retrievedAt, taskId: activeTaskId });
       setTaskNotice(results.length
         ? "Retrieved " + results.length + " public search lead(s). " + savedMemoryIds.length + " unverified source lead(s) were saved to this browser profile."
         : "Search responded, but no usable HTTPS source results were returned. Use a direct search link below.");
@@ -333,6 +359,95 @@ export function AutonomousEntityConsole() {
       setTaskBusy(false);
     }
   }, [persist, taskQuery]);
+  const buildLocalResearchBrief = useCallback(async () => {
+    const response = taskResponse;
+    const taskId = typeof response?.taskId === "string" ? response.taskId : "";
+    if (!response || !taskId || !browserReady) {
+      setBriefError("Load the optional browser-local model before generating a research brief.");
+      return;
+    }
+    const rawResults = Array.isArray(response.results) ? response.results : [];
+    const prepared = rawResults.flatMap((raw) => {
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+      const item = raw as JsonObject;
+      const title = typeof item.title === "string" ? item.title.trim().slice(0, 180) : "";
+      const snippet = typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "";
+      const url = safePublicHttpUrl(item.url);
+      if (!title || !snippet || !url) return [];
+      return [{
+        title, snippet, url,
+        publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null,
+        retrievedAt: typeof item.retrievedAt === "string" ? item.retrievedAt : null,
+      }];
+    });
+    if (!prepared.length) {
+      setBriefError("No usable source excerpts are available for the local brief.");
+      return;
+    }
+    const client = browserClientRef.current;
+    const modelState = getBrowserModelKernelStatus();
+    if (!client || !modelState.loaded) {
+      setBriefError("The shared browser model is not currently loaded. Load it below and retry.");
+      return;
+    }
+
+    setBriefBusy(true);
+    setBriefError("");
+    setTaskNotice("");
+    let usageSample: BrowserUsage | null = null;
+    let succeeded = false;
+    const modelId = modelState.modelId ?? browserModelId ?? DEFAULT_BROWSER_MODEL_ID;
+    try {
+      const brief = await summarizePublicResearchWithBrowserModel(
+        client,
+        typeof response.query === "string" ? response.query : taskQuery,
+        prepared.map(({ title, snippet, publishedAt, retrievedAt }) => ({ title, snippet, publishedAt, retrievedAt })),
+        (sample) => { usageSample = sample; },
+      );
+      const latest = stateRef.current;
+      if (!latest) throw new Error("Entity Core memory is unavailable; the brief was not saved.");
+      const task = (latest.tasks ?? []).find((item) => item.taskId === taskId);
+      if (!task || task.status !== "completed") throw new Error("The completed research task could not be found in the local ledger.");
+      const sourceMemoryIds = prepared.map((source) =>
+        latest.memories.find((memory) => memory.sourceUrl === source.url && memory.title === source.title)?.id ?? null,
+      );
+      const keyPoints = brief.keyPoints.map((item) => ({
+        text: item.text,
+        sourceMemoryIds: item.sourceIndexes.map((index) => sourceMemoryIds[index]).filter((id): id is string => Boolean(id)),
+      }));
+      const withBrief = saveEntityTaskBrief(latest, taskId, {
+        summary: brief.summary,
+        keyPoints,
+        uncertainties: brief.uncertainties,
+        modelId,
+      });
+      succeeded = true;
+      const next = {
+        ...withBrief,
+        modelUsage: mergeBriefUsage(withBrief.modelUsage ?? latest.modelUsage, usageSample, true, modelId),
+      };
+      await persist(next);
+      setTaskNotice("A local model-assisted brief was saved to this task. Every key point is linked to source memories; the source leads remain unverified.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The local model could not create a brief.";
+      const latest = stateRef.current;
+      if (latest) {
+        try {
+          await persist({
+            ...latest,
+            modelUsage: mergeBriefUsage(latest.modelUsage, usageSample, false, modelId),
+          });
+        } catch {
+          // The visible error remains actionable even if browser storage fails.
+        }
+      }
+      setBriefError(message);
+    } finally {
+      setBriefBusy(false);
+      if (succeeded) setBriefError("");
+    }
+  }, [browserReady, browserModelId, persist, taskQuery, taskResponse]);
+
   useEffect(() => {
     const client = getBrowserInferenceClient((progress, text) => {
       setBrowserProgress(progress);
@@ -594,6 +709,9 @@ export function AutonomousEntityConsole() {
     browserWorkerSupported: typeof Worker !== "undefined",
   });
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
+  const currentTaskBrief = typeof taskResponse?.taskId === "string"
+    ? (state.tasks ?? []).find((task) => task.taskId === taskResponse.taskId)?.modelBrief ?? null
+    : null;
   const modelUsage = state.modelUsage ?? createInitialEntityModelUsage();
   const totalModelCalls = modelUsage.goalCalls + modelUsage.hypothesisCalls;
 
@@ -668,6 +786,30 @@ export function AutonomousEntityConsole() {
             </li>;
           })}
         </ul> : <p className="entity-muted">No usable source results were returned.</p>}
+        {Array.isArray(taskResponse.results) && taskResponse.results.length ? <div className="entity-brief-action">
+          {browserReady
+            ? <button type="button" className="btn" onClick={() => void buildLocalResearchBrief()} disabled={briefBusy}>
+                {briefBusy ? "Preparing local brief…" : currentTaskBrief ? "Regenerate local brief" : "Generate local brief"}
+              </button>
+            : <span className="entity-muted">Load the optional browser-local model below to create a source-constrained brief.</span>}
+          {briefError ? <p className="entity-error" role="alert">{briefError}</p> : null}
+        </div> : null}
+        {currentTaskBrief ? <div className="entity-local-brief">
+          <div className="entity-brief-heading"><h4>Local model-assisted brief</h4><span className="entity-memory-kind">Unverified synthesis</span></div>
+          <p>{currentTaskBrief.summary}</p>
+          {currentTaskBrief.keyPoints.length ? <ul>{currentTaskBrief.keyPoints.map((point, index) => <li key={index}>
+            <p>{point.text}</p>
+            <small>Sources: {point.sourceMemoryIds.map((id) => {
+              const source = state.memories.find((memory) => memory.id === id);
+              if (!source) return null;
+              return <span key={id}>{source.sourceUrl
+                ? <a href={source.sourceUrl} target="_blank" rel="noreferrer">{source.title}</a>
+                : source.title}</span>;
+            }).reduce((nodes, node, index) => index ? [...nodes, " · ", node] : [node], [] as React.ReactNode[])}</small>
+          </li>)}</ul> : null}
+          {currentTaskBrief.uncertainties.length ? <div><strong>Uncertainties</strong><ul>{currentTaskBrief.uncertainties.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null}
+          <small>Model {currentTaskBrief.modelId} · Generated {formatDate(currentTaskBrief.generatedAt)}. This is a local model synthesis of unverified public search excerpts, not independent fact-checking.</small>
+        </div> : null}
       </div> : null}
     </section>
     <section className="entity-task-ledger" aria-labelledby="entity-task-ledger-title">
@@ -682,6 +824,7 @@ export function AutonomousEntityConsole() {
             <span className={"entity-task-status task-" + task.status}>{task.status.replace(/-/g, " ")}</span>
           </div>
           <p>{task.summary ?? "Task created; no outcome recorded yet."}</p>
+          {task.modelBrief ? <div className="entity-saved-brief"><strong>Local brief saved</strong><p>{task.modelBrief.summary}</p></div> : null}
           <small>{task.domain === "finance-news" ? "Finance & News specialist" : "General research"} · Task {task.taskId.slice(0, 18)} · Trace {task.traceId.slice(0, 18)}</small>
           {task.evidenceMemoryIds.length ? <small>{task.evidenceMemoryIds.length} linked unverified memory item(s)</small> : null}
         </li>)}
@@ -717,7 +860,8 @@ export function AutonomousEntityConsole() {
         <span className="entity-memory-kind">{totalModelCalls ? modelUsage.lastModelName ?? "Browser model" : "No inference recorded"}</span>
       </div>
       <div className="entity-ai-activity-grid">
-        <div><span>Local model calls</span><strong>{formatCount(totalModelCalls)}</strong><small>{formatCount(modelUsage.successfulCalls)} successful · {formatCount(modelUsage.failedCalls)} failed</small></div>
+        <div><span>Local model calls</span><strong>{formatCount(totalModelCalls + modelUsage.briefCalls)}</strong><small>{formatCount(modelUsage.successfulCalls)} successful · {formatCount(modelUsage.failedCalls)} failed</small></div>
+        <div><span>Research briefs</span><strong>{formatCount(modelUsage.briefCalls)}</strong><small>User-triggered local synthesis</small></div>
         <div><span>Prompt tokens reported</span><strong>{formatCount(modelUsage.promptTokens)}</strong><small>Local model usage metadata</small></div>
         <div><span>Output tokens reported</span><strong>{formatCount(modelUsage.generatedTokens)}</strong><small>Generated response tokens</small></div>
         <div><span>Reported runtime</span><strong>{formatInferenceTime(modelUsage.inferenceTimeMs)}</strong><small>{formatCount(modelUsage.usageReports)} usage reports</small></div>
