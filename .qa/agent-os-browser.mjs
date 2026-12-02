@@ -141,12 +141,34 @@ try {
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Mission Control");
 
-  // Entity Core: confirm browser-local, read-only, user-controlled state without starting it.
+  // Entity Core: the conversation is the default home; specialist tools stay behind an explicit toggle.
   await page.setViewportSize({ width: 1280, height: 960 });
-  await page.waitForTimeout(300); // Let the mobile drawer's 200ms transform transition return to its desktop layout.
+  await page.waitForTimeout(300); // Let the mobile drawer transition return to its desktop layout.
   await page.locator('#sidebar .nav button[data-page="entity-core"]').evaluate((button) => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
   });
+  await page.locator("#entityCoreMount .entity-chat").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "New chat", exact: true }).waitFor({ state: "visible" });
+  assert.equal(await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).count(), 1,
+    "A conversational composer must be the default Entity Core screen.");
+  assert.equal(await page.getByRole("button", { name: "Load local model", exact: true }).count(), 1,
+    "The shared local model requires a visible user action.");
+  assert.match(await page.locator("#entityCoreMount .entity-chat").innerText(), /this browser profile/i);
+  const sourceInput = page.locator("#entityCoreMount .entity-chat-file-input");
+  await sourceInput.setInputFiles({
+    name: "example-review.ts",
+    mimeType: "text/typescript",
+    buffer: Buffer.from("export const greeting: string = 'hello';"),
+  });
+  assert.equal(await page.getByText("example-review.ts", { exact: true }).count(), 1,
+    "A bounded source-code attachment should be accepted as local text.");
+  assert.match(await page.locator("#entityCoreMount .entity-chat").innerText(), /read in this browser/i);
+  await page.getByRole("button", { name: "Remove example-review.ts", exact: true }).click();
+  await assertNoHorizontalOverflow(390);
+  await assertNoHorizontalOverflow(320);
+  await checkSeriousAccessibility("Entity Core chat");
+
+  await page.getByRole("button", { name: "Open tools", exact: true }).click();
   await page.locator("#entityCoreMount .entity-console").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Universal Entity Core", exact: true }).waitFor({ state: "visible" });
   assert.equal(
