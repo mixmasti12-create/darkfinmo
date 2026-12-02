@@ -159,8 +159,12 @@ test("Phase 3 creates six private workspaces, including the governed Evolution w
   }
   assert.match(core, /plannedPermissions:/);
   assert.match(core, /Canonical role instructions and permissions migrate while user-selected status and timestamps survive/);
-  assert.match(core, /name: workspace\.name === "Experience Studio" \? workspace\.name : workspace\.name/);
+  assert.match(core, /workspaceStore\.put\(\{/);
   assert.match(core, /name: workspace\.name/);
+  assert.match(core, /canonicalAgentId: "news-intelligence"/);
+  assert.match(core, /news-source-triage/);
+  assert.match(core, /Legacy UX skill retained for history/);
+  assert.match(core, /status: "disabled"/);
   assert.match(core, /const oldMemories = memoryStore\.getAll\(\)/);
   assert.match(core, /pre-workspace-memory/);
   assert.match(core, /confidence: typeof value\.confidence === "number" \? value\.confidence : 0\.5/);
