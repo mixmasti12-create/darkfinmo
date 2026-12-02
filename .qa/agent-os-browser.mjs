@@ -105,9 +105,20 @@ try {
   const agentNames = await page.locator(".mc-agent-card h2").allTextContents();
   assert.deepEqual(
     agentNames.map(name => name.trim()).sort(),
-    ["Commander", "Data Scout", "Quant Strategist", "Risk Auditor", "UX Intelligence"].sort(),
-    "All five registered agent identities must render.",
+    ["Commander", "Data Scout", "Quant Strategist", "Risk Auditor", "UX Intelligence", "Evolution Agent"].sort(),
+    "All six registered identities, including the advisory Evolution Agent, must render.",
   );
+
+  const evolutionCard = page.locator(".mc-agent-card").filter({ has: page.getByRole("heading", { name: "Evolution Agent", exact: true }) });
+  assert.equal(await evolutionCard.getByText("Advisory · governed review only", { exact: true }).count(), 1,
+    "Evolution Agent must be labelled as advisory-only.");
+  assert.equal(await evolutionCard.getByText("Execution access", { exact: true }).count(), 1);
+  assert.equal(await evolutionCard.getByText("Disabled", { exact: true }).count(), 1,
+    "Evolution Agent must not expose task execution.");
+  assert.equal(await evolutionCard.getByRole("button", { name: "Open workspace", exact: true }).count(), 1,
+    "Evolution Agent must retain access to its own private workspace.");
+  assert.equal(await evolutionCard.getByRole("button", { name: "Run next task", exact: true }).count(), 0,
+    "Evolution Agent must not be dispatchable from the Agents screen.");
 
   await page.getByRole("tab", { name: "Model Centre", exact: true }).click();
   await page.getByRole("heading", { name: "Shared Browser Model Centre", exact: true }).waitFor({ state: "visible" });
@@ -157,7 +168,7 @@ try {
   await checkSeriousAccessibility("Entity Core");
 
   assert.deepEqual(pageErrors, [], "Mission Control and Entity Core must not produce uncaught browser errors.");
-  console.log("PASS: Mission Control runtime, five agent identities, shared Model Centre, staging-only Round Table, paused Entity Core, read-only disclosure, 390px/320px layout, and serious accessibility checks.");
+  console.log("PASS: Mission Control runtime, five task agents plus advisory Evolution Agent, shared Model Centre, staging-only Round Table, paused Entity Core, read-only disclosure, 390px/320px layout, and serious accessibility checks.");
 } finally {
   await context.close();
   await browser.close();
