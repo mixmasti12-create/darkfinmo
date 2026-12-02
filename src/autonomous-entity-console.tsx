@@ -366,6 +366,10 @@ export function AutonomousEntityConsole() {
   const analyzeLocalDocument = useCallback(async () => {
     const file = documentFile;
     if (!file || documentBusy || taskBusy) return;
+    if (file.size <= 0 || file.size > 256 * 1024) {
+      setTaskError("Choose a non-empty file no larger than 256 KiB.");
+      return;
+    }
     const current = stateRef.current;
     if (!current) {
       setTaskError("Entity Core memory is still loading. Retry when the workspace is ready.");
@@ -910,7 +914,7 @@ export function AutonomousEntityConsole() {
         {taskResponse.kind === "local-document" ? <div className="entity-document-result">
           <div className="entity-brief-heading">
             <h4>{brief(taskResponse.fileName)}</h4>
-            <span className="entity-memory-kind">{brief(taskResponse.documentKind).toUpperCase()} · {brief(taskResponse.fileSize)} bytes</span>
+            <span className="entity-memory-kind">{brief(taskResponse.documentKind).toUpperCase()} · {typeof taskResponse.fileSize === "number" ? taskResponse.fileSize.toLocaleString("en-IN") : "not reported"} bytes</span>
           </div>
           <pre>{brief(taskResponse.preview)}</pre>
           {taskResponse.truncated === true ? <p className="entity-muted">Only the bounded document context shown here was included; the rest was not read into model context.</p> : null}
