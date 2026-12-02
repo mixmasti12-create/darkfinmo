@@ -125,7 +125,11 @@ test("normalizes RBI aliases and basis points before a cross-source numeric cand
   ]);
   assert.equal(review.candidateComparisons.length, 1);
   assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
-  assert.deepEqual(review.candidateComparisons[0].normalizedValues, [6.5, 6.5]);
+  assert.deepEqual(
+    review.candidates.map(item => item.contextNormalization.numericValue.normalizedValue),
+    [6.5, 6.5],
+  );
+  assert.equal(Object.hasOwn(review.candidateComparisons[0], "normalizedValues"), false);
   assert.equal(review.candidates[0].contextNormalization.metric.key, "policy_rate");
   assert.equal(review.candidates[0].contextNormalization.metric.phrase, "repo rate");
   assert.equal(review.candidates[0].contextNormalization.entity.key, "reserve_bank_of_india");
@@ -152,7 +156,11 @@ test("normalizes legal suffixes, fiscal periods and currency scales conservative
   assert.equal(review.candidates[1].numericMentions.length, 1);
   assert.equal(review.candidateComparisons.length, 1);
   assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
-  assert.deepEqual(review.candidateComparisons[0].normalizedValues, [123000000, 123000000]);
+  assert.deepEqual(
+    review.candidates.map(item => item.contextNormalization.numericValue.normalizedValue),
+    [123000000, 123000000],
+  );
+  assert.equal(Object.hasOwn(review.candidateComparisons[0], "normalizedValues"), false);
   assert.equal(review.candidates[0].contextNormalization.entity.key, review.candidates[1].contextNormalization.entity.key);
   assert.equal(review.candidates[0].contextNormalization.reportingPeriod.key, "FY_RANGE:2025-2026");
   assert.equal(review.crossSourceConflicts, "not_assessed");
