@@ -335,6 +335,7 @@ test("worker acknowledges cooperative cancellation and does not write a result",
   assert.equal(h.calls.some(call => call.sql.includes("public.acknowledge_agent_os_job_cancel")), true);
   assert.equal(h.calls.some(call => call.sql.includes("AS digest")), false);
   assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+  assert.ok(h.events.some(event => event.event === "job_stopped" && event.outcome === "cancelled"));
 });
 
 test("worker stops when its lease cannot be renewed and does not run the task", async () => {
@@ -353,6 +354,7 @@ test("worker stops when its lease cannot be renewed and does not run the task", 
   assert.equal(result.status, "lease_not_renewed");
   assert.equal(executed, false);
   assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+  assert.ok(h.events.some(event => event.event === "job_lease_lost" && event.outcome === "lease_lost"));
 });
 
 test("worker fails closed on pool creation errors and releases a claimed client", async () => {
@@ -406,4 +408,22 @@ test("worker execution remains successful when the observability sink throws", a
   assert.equal(response.status, 200);
   assert.equal(result.status, "completed");
   assert.equal(h.stats().released, 1);
+});
+
+
+test("worker logs a cancellation that arrives after a task error without exposing the error", async () => {
+  const h = makeHarness({
+    shouldStop: [false, true],
+    executeTask: async () => {
+      throw new Error("private task details must never appear in worker logs");
+    },
+  });
+  const response = await h.handler(h.request, h.env);
+  const result = await responseJson(response);
+
+  assert.equal(response.status, 200);
+  assert.equal(result.status, "cancelled");
+  assert.ok(h.events.some(event => event.event === "job_stopped" && event.outcome === "cancelled"));
+  assert.equal(JSON.stringify(h.events).includes("private task details"), false);
+  assert.equal(h.calls.some(call => call.sql.includes("public.fail_agent_os_job")), false);
 });
