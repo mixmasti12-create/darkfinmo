@@ -331,7 +331,9 @@ test("Data Scout bundles up to three distinct official sources with bounded exce
       assert.equal(options.redirect, "manual");
       const label = labels.get(host);
       assert.ok(label, "only the three supplied official hosts should be fetched");
-      const html = "<html><head><title>" + label + "</title></head><body>" +
+      const html = '<html><head><title>' + label + '</title>' +
+        '<meta property="article:published_time" content="2026-12-01T00:00:00Z"></head><body>' +
+        "The market capitalization reached INR 123,456 crore in December 2026. " +
         longParagraph + label + "</body></html>";
       return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
     },
@@ -357,6 +359,8 @@ test("Data Scout bundles up to three distinct official sources with bounded exce
     assert.equal(source.text.length, 6000);
     assert.equal(source.textTruncated, true);
     assert.equal(source.extractedTextChars, 16000);
+    assert.equal(source.publicationDate, "2026-12-01");
+    assert.equal(source.publicationDateStatus, "metadata_extracted_not_independently_verified");
     assert.match(source.sha256, /^[0-9a-f]{64}$/);
     assert.ok(source.retrievedAt);
   }
