@@ -33,6 +33,7 @@ const ENV = Object.freeze({
   AGENT_OS_WORKER_ID: "test-worker",
   AGENT_OS_WORKER_LEASE_SECONDS: "120",
   AGENT_OS_WORKER_DATABASE_URL: "postgresql://agent_os_function_login:synthetic-password@ep-darkfinmo.aws-ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
+  AGENT_OS_EXPECTED_DATABASE_HOST: "ep-darkfinmo.aws-ap-southeast-1.aws.neon.tech",
   DATABASE_URL: "postgresql://neondb_owner:owner-password@ep-darkfinmo.aws-ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
 });
 
@@ -166,6 +167,8 @@ test("fails closed on branch mismatch, missing dedicated DB credentials, and own
   for (const override of [
     { NEON_BRANCH_ID: "br-production", AGENT_OS_EXPECTED_BRANCH_ID: "br-test" },
     { AGENT_OS_WORKER_DATABASE_URL: "" },
+    { AGENT_OS_EXPECTED_DATABASE_HOST: "" },
+    { AGENT_OS_EXPECTED_DATABASE_HOST: "ep-unrelated-branch.aws-ap-southeast-1.aws.neon.tech" },
     { AGENT_OS_WORKER_DATABASE_URL: ENV.DATABASE_URL },
     { AGENT_OS_WORKER_DATABASE_URL: "postgresql://neondb_owner:password@ep-test.aws-ap-southeast-1.aws.neon.tech/neondb?sslmode=require" },
     { AGENT_OS_WORKER_DATABASE_URL: "postgresql://agent_os_function_login:password@ep-test.aws-ap-southeast-1.aws.neon.tech/neondb?sslmode=disable" },
