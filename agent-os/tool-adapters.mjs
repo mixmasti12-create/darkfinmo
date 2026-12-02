@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createFreeWebSearchService } from "../web-search.mjs";
+import { extractPublicationDateMetadata } from "./evidence-review.mjs";
 
 const OFFICIAL_FINANCE_HOSTS = Object.freeze([
   "rbi.org.in",
@@ -105,7 +106,7 @@ function htmlToText(input) {
     .replace(/<!--([\s\S]*?)-->/g, " ")
     .replace(/<(?:br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/section|\/article)\b[^>]*>/gi, "\n")
     .replace(/<[^>]*>/g, " ");
-  return { title, text: decodeEntities(content).replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT) };
+  return { title, text: decodeEntities(content).replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT), ...extractPublicationDateMetadata(input) };
 }
 async function readBodyLimited(response) {
   const contentLength = Number(response.headers?.get?.("content-length"));
@@ -159,13 +160,16 @@ async function fetchOfficialSource(fetchImpl, initialUrl) {
       throw fail("unsupported_source_format", "Only readable HTML, plain text, JSON and XML official pages are supported.");
     }
     const body = await readBodyLimited(response);
-    const extracted = contentType.includes("html") ? htmlToText(body) : { title: "", text: body.replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT) };
+    const extracted = contentType.includes("html") ? htmlToText(body) : { title: "", text: body.replace(/\s+/g, " ").trim().slice(0, MAX_SOURCE_TEXT), publicationDate: null, publicationDateStatus: "not_extracted", publicationDateSource: null };
     if (extracted.text.length < 80) throw fail("source_text_too_short", "The official source did not yield enough readable text to review.", 422);
     return {
       url: url.toString(),
       contentType,
       title: extracted.title || url.hostname + " official source",
       text: extracted.text,
+      publicationDate: extracted.publicationDate ?? null,
+      publicationDateStatus: extracted.publicationDateStatus ?? "not_extracted",
+      publicationDateSource: extracted.publicationDateSource ?? null,
       retrievedAt: new Date().toISOString(),
     };
   }
