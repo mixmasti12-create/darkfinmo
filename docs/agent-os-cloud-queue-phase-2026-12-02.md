@@ -27,7 +27,9 @@ Move task requests into durable authenticated account storage without misreprese
 - Migration `0009_agent_os_job_queue.sql` passed the isolated Neon validation branch `migration-acceptance-2026-11-27` (`br-twilight-truth-biamjtt8`) before production application.
 - The migration is now applied to the dedicated production Neon `main` branch `br-withered-dust-big1cizz`. Catalog verification confirmed 16 public base tables; RLS enabled on both queue tables; queue policies limited to owner SELECT/INSERT; audit policy limited to owner SELECT; authenticated grants limited to queue SELECT/INSERT and audit SELECT; one audit trigger; and the authenticated owner-checked cancel RPC. The snapshot, queue and audit tables contained zero rows at release time.
 - GitHub PR #119 merged as `9639a95d0e57b0dacc899df864454c7955dadcdc`. Final PR head `b27a9ae284603cb19546be752e38f298e4bd20cc` passed full CI run `46813364574` and browser acceptance run `46813364538`.
-- The GitLab mirror and Render deployment are the remaining release gates for this PR. GitLab pipeline limitations remain documented rather than treated as a passing CI result.
+- The exact 13-file release snapshot is synchronized byte-for-byte to the GitLab Render mirror at commit `0b3988bc6d39da414f649e5dac51eb0231d8674e`. GitLab pipeline `3141236595` was created but returned zero jobs because the existing runner/identity-verification restriction remains; it is not counted as a passing CI result.
+- Render service `darkfinmo-production` deployed mirror commit `0b3988bc6d39da414f649e5dac51eb0231d8674e` as deploy `dep-dc7qcr15efls739e01p0`. Render marked the build and deployment successful, ran the configured typecheck/test/build/built-server checks, started `npm start`, and logged the API listening on port 10000. The service is LIVE at `https://darkfinmo-production.onrender.com`; automatic deploy remains disabled.
+- The public homepage and `/api/health` response were not independently fetched during this release audit. Deployment status, Render build/deploy events and server startup logs are the verified evidence.
 
 
 
