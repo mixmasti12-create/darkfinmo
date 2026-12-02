@@ -18,6 +18,30 @@ export interface EntityResearchMemoryDraft {
   source: string;
   sourceUrl?: string | null;
 }
+export type EntityTaskStatus =
+  | "created" | "running" | "waiting-for-approval"
+  | "completed" | "failed" | "interrupted";
+export type EntityTaskCapabilityId =
+  | "general.public-web-research"
+  | "finance-news.commander-handoff";
+export interface EntityTaskRecord {
+  taskId: string;
+  traceId: string;
+  query: string;
+  domain: EntityTaskDomain;
+  capabilityId: EntityTaskCapabilityId;
+  status: EntityTaskStatus;
+  summary: string | null;
+  evidenceMemoryIds: string[];
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+export interface EntityTaskDraft {
+  query: string;
+  domain: EntityTaskDomain;
+  capabilityId: EntityTaskCapabilityId;
+}
 
 export interface EntityGoalProposal {
   title: string;
@@ -110,6 +134,7 @@ export function createInitialEntityModelUsage(): EntityModelUsage {
 }
 export interface EntityState {
   schemaVersion: typeof ENTITY_SCHEMA_VERSION;
+  tasks?: EntityTaskRecord[];
   entityId: "darkfinmo-autonomous-entity";
   status: EntityStatus;
   cycleCount: number;
@@ -389,6 +414,7 @@ function countAcceptedHypothesisUpdates(
 export function createInitialEntityState(): EntityState {
   return {
     schemaVersion: ENTITY_SCHEMA_VERSION,
+    tasks: [],
     entityId: "darkfinmo-autonomous-entity",
     status: "paused",
     cycleCount: 0,
@@ -408,6 +434,84 @@ export function createInitialEntityState(): EntityState {
     lastError: null,
   };
 }
+export const ENTITY_MAX_TASKS = 80;
+
+export function createEntityTaskRecord(
+  state: EntityState,
+  draft: EntityTaskDraft,
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): { state: EntityState; task: EntityTaskRecord } {
+  const query = cleanText(draft.query, 220);
+  if (!isAllowedEntityUserQuery(query)) throw new Error("Entity Core task query is not allowed.");
+  const domain = classifyEntityTaskDomain(query);
+  const expectedCapability: EntityTaskCapabilityId = domain === "finance-news"
+    ? "finance-news.commander-handoff"
+    : "general.public-web-research";
+  if (draft.domain !== domain || draft.capabilityId !== expectedCapability) {
+    throw new Error("Entity Core task capability does not match the classified request domain.");
+  }
+  const timestamp = now.toISOString();
+  const task: EntityTaskRecord = {
+    taskId: makeId("task"),
+    traceId: makeId("trace"),
+    query,
+    domain,
+    capabilityId: expectedCapability,
+    status: "created",
+    summary: null,
+    evidenceMemoryIds: [],
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: null,
+  };
+  return {
+    task,
+    state: { ...state, tasks: [...(state.tasks ?? []), task].slice(-ENTITY_MAX_TASKS) },
+  };
+}
+
+const ENTITY_TASK_TRANSITIONS: Readonly<Record<EntityTaskStatus, readonly EntityTaskStatus[]>> = Object.freeze({
+  created: ["running", "failed", "interrupted"],
+  running: ["waiting-for-approval", "completed", "failed", "interrupted"],
+  "waiting-for-approval": ["running", "completed", "failed", "interrupted"],
+  completed: [],
+  failed: [],
+  interrupted: [],
+});
+
+export function transitionEntityTaskRecord(
+  state: EntityState,
+  taskId: string,
+  nextStatus: EntityTaskStatus,
+  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[] } = {},
+  now = new Date(),
+): EntityState {
+  const tasks = [...(state.tasks ?? [])];
+  const index = tasks.findIndex((task) => task.taskId === taskId);
+  if (index < 0) throw new Error("Entity Core task was not found.");
+  const current = tasks[index];
+  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus)) {
+    throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
+  }
+  const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted";
+  const summary = updates.summary === undefined
+    ? current.summary
+    : updates.summary === null ? null : cleanText(updates.summary, 500);
+  const evidenceMemoryIds = updates.evidenceMemoryIds === undefined
+    ? current.evidenceMemoryIds
+    : [...new Set(updates.evidenceMemoryIds.filter((id): id is string => typeof id === "string").map((id) => cleanText(id, 140)).filter(Boolean))].slice(0, 8);
+  tasks[index] = {
+    ...current,
+    status: nextStatus,
+    summary,
+    evidenceMemoryIds,
+    updatedAt: now.toISOString(),
+    completedAt: terminal ? now.toISOString() : current.completedAt,
+  };
+  return { ...state, tasks };
+}
+
 export function appendEntityResearchMemories(
   state: EntityState,
   drafts: readonly EntityResearchMemoryDraft[],
