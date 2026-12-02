@@ -146,9 +146,17 @@ test("rejects storage triggers and leaves worker disabled unless explicitly enab
     trigger: { type: "storage_object_created", id: "trigger-test", name: "agent-os-worker" },
     data: { bucket_name: "test", object_key: "file.txt" },
   } }), ENV);
+  const wrongName = await h.worker(scheduleRequest({ body: {
+    version: 1,
+    invocation_id: "trigger-invocation-1",
+    trigger: { type: "schedule", id: "trigger-test", name: "unapproved-schedule" },
+    data: { scheduled_at: "2026-12-02T00:00:00.000Z" },
+  } }), ENV);
   const disabled = await h.worker(scheduleRequest(), { ...ENV, AGENT_OS_WORKER_ENABLED: "false" });
   assert.equal(storage.status, 400);
   assert.equal((await payload(storage)).status, "unsupported_trigger_type");
+  assert.equal(wrongName.status, 403);
+  assert.equal((await payload(wrongName)).status, "unexpected_trigger");
   assert.equal(disabled.status, 503);
   assert.equal((await payload(disabled)).code, "worker_disabled");
   assert.equal(h.createdPools.length, 0);
@@ -171,13 +179,20 @@ test("fails closed on branch mismatch, missing dedicated DB credentials, and own
 });
 
 test("rejects a login with elevated roles or direct access to user data before claiming work", async () => {
-  const identity = { ...VALID_IDENTITY, database_owner_member: true };
-  const h = harness({ identity });
-  const response = await h.worker(scheduleRequest(), ENV);
-  assert.equal(response.status, 503);
-  assert.equal((await payload(response)).code, "worker_database_role_invalid");
-  assert.equal(h.calls.some(call => call.sql.includes("public.claim_agent_os_job")), false);
-  assert.deepEqual(h.released, [false]);
+  for (const identity of [
+    { ...VALID_IDENTITY, database_owner_member: true },
+    { ...VALID_IDENTITY, owner_member: true },
+    { ...VALID_IDENTITY, queue_select: true },
+    { ...VALID_IDENTITY, profiles_select: true },
+    { ...VALID_IDENTITY, login_bypasses_rls: true },
+  ]) {
+    const h = harness({ identity });
+    const response = await h.worker(scheduleRequest(), ENV);
+    assert.equal(response.status, 503);
+    assert.equal((await payload(response)).code, "worker_database_role_invalid");
+    assert.equal(h.calls.some(call => call.sql.includes("public.claim_agent_os_job")), false);
+    assert.deepEqual(h.released, [false]);
+  }
 });
 
 test("valid restricted worker with an empty queue returns idle", async () => {
