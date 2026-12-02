@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  appendEntityResearchMemories, classifyEntityTaskDomain,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus,
-  validateEntityGoalProposals, isAllowedEntityResearchQuery,
+  validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
   summarizeEntityLearning, scoreEntityGoalForLearning,
 } from '../src/autonomous-entity-core.ts';
@@ -66,6 +67,44 @@ test('model proposals are bounded to approved read-only actions and AI research 
   assert.equal(isAllowedEntityResearchQuery('persistent memory architectures for autonomous AI agents'), true);
   assert.equal(isAllowedEntityResearchQuery('sell stocks based on AI signals'), false);
 });
+test('universal Entity Core intake separates general tasks from Finance & News', () => {
+  assert.equal(isAllowedEntityUserQuery('Explain how photosynthesis works'), true);
+  assert.equal(isAllowedEntityUserQuery('Summarize the latest RBI policy-rate announcement'), true);
+  assert.equal(isAllowedEntityUserQuery('Find my account number and password'), false);
+  assert.equal(isAllowedEntityUserQuery('Execute a live trade now'), false);
+  assert.equal(classifyEntityTaskDomain('Explain how photosynthesis works'), 'general');
+  assert.equal(classifyEntityTaskDomain('Summarize the latest RBI policy-rate announcement'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('Compare global bond yields and inflation'), 'finance-news');
+  assert.equal(isAllowedEntityResearchQuery('Summarize the latest RBI policy-rate announcement'), false);
+});
+
+test('manual public search sources persist as unverified and reject unsafe URLs', () => {
+  const state = createInitialEntityState();
+  const saved = appendEntityResearchMemories(state, [{
+    title: 'Public research result',
+    content: 'An excerpt with publication and retrieval timestamps.',
+    source: 'Public web search · DuckDuckGo HTML',
+    sourceUrl: 'https://example.org/research',
+  }, {
+    title: 'Unsafe source link',
+    content: 'A result with a non-HTTPS URL.',
+    source: 'Public web search',
+    sourceUrl: 'javascript:alert(1)',
+  }, {
+    title: 'Credential-bearing link',
+    content: 'A result with credentials embedded in its URL.',
+    source: 'Public web search',
+    sourceUrl: 'https://user:pass@example.org/private',
+  }], '2026-12-02T08:00:00.000Z', (prefix) => prefix + '-test');
+  assert.equal(saved.memories.length, 3);
+  assert.equal(saved.memories[0].verification, 'unverified-source');
+  assert.equal(saved.memories[0].confidence, 0.3);
+  assert.equal(saved.memories[0].sourceUrl, 'https://example.org/research');
+  assert.equal(saved.memories[1].sourceUrl, null);
+  assert.equal(saved.memories[2].sourceUrl, null);
+  assert.equal(saved.memories[0].recordedAt, '2026-12-02T08:00:00.000Z');
+});
+
 test('completed goals are not recreated on later cycles', async () => {
   let now = new Date('2026-11-28T18:00:00.000Z');
   const p = ports({
