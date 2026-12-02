@@ -3,7 +3,7 @@ export type EntityCoreCapabilityId =
   | "general.local-evidence-memory"
   | "finance-news.commander-handoff"
   | "general.browser-local-inference"
-  | "general.document-analysis"
+  | "general.local-document-analysis"
   | "general.external-app-actions";
 
 export type EntityCoreCapabilityStatus =
@@ -81,7 +81,7 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       statusLabel: runtime.localModelLoaded ? "Model loaded" : "User opt-in required",
     },
     {
-      id: "general.document-analysis",
+      id: "general.local-document-analysis",
       name: "Local document analysis",
       domain: "general",
       permission: "documents.read.local",
