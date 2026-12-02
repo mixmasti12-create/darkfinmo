@@ -1,0 +1,103 @@
+export type EntityCoreCapabilityId =
+  | "general.public-web-research"
+  | "general.local-evidence-memory"
+  | "finance-news.commander-handoff"
+  | "general.browser-local-inference"
+  | "general.document-analysis"
+  | "general.external-app-actions";
+
+export type EntityCoreCapabilityStatus =
+  | "available"
+  | "session-only"
+  | "inbox-handoff"
+  | "user-opt-in"
+  | "not-enabled"
+  | "unavailable";
+
+export interface EntityCoreCapability {
+  id: EntityCoreCapabilityId;
+  name: string;
+  domain: "general" | "finance-news";
+  permission: string;
+  executionMode: "read-only" | "local-memory" | "handoff-only" | "user-opt-in" | "not-enabled";
+  description: string;
+  status: EntityCoreCapabilityStatus;
+  statusLabel: string;
+}
+
+export interface EntityCoreCapabilityRuntime {
+  indexedDbSupported: boolean;
+  localModelLoaded: boolean;
+  browserWorkerSupported: boolean;
+}
+
+/**
+ * This registry describes capabilities that Entity Core can actually expose.
+ * It is deliberately separate from the finance_only Agent OS registry.
+ * A registry entry never grants permission by itself; the calling code still
+ * performs the action-specific validation and invokes the existing adapter.
+ */
+export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime): EntityCoreCapability[] {
+  return [
+    {
+      id: "general.public-web-research",
+      name: "Public web research",
+      domain: "general",
+      permission: "public.research.readonly",
+      executionMode: "read-only",
+      description: "User-initiated search through the existing free public-search adapter. Results remain unverified source leads.",
+      status: "available",
+      statusLabel: "Available",
+    },
+    {
+      id: "general.local-evidence-memory",
+      name: "Local evidence memory",
+      domain: "general",
+      permission: "memory.local.write",
+      executionMode: "local-memory",
+      description: "Stores task history and source leads in this browser profile; never syncs to another device automatically.",
+      status: runtime.indexedDbSupported ? "available" : "session-only",
+      statusLabel: runtime.indexedDbSupported ? "Browser-local storage" : "Session only",
+    },
+    {
+      id: "finance-news.commander-handoff",
+      name: "Finance & News specialist handoff",
+      domain: "finance-news",
+      permission: "agent-os.handoff.request",
+      executionMode: "handoff-only",
+      description: "Saves a request to the existing Commander inbox. It does not dispatch a specialist task or execute a mission.",
+      status: runtime.browserWorkerSupported ? "inbox-handoff" : "unavailable",
+      statusLabel: runtime.browserWorkerSupported ? "Inbox handoff only" : "Browser worker unavailable",
+    },
+    {
+      id: "general.browser-local-inference",
+      name: "Browser-local model inference",
+      domain: "general",
+      permission: "model.local.inference",
+      executionMode: "user-opt-in",
+      description: "Uses the shared local model only after the user downloads and loads it. Model output is not independent verification.",
+      status: runtime.localModelLoaded ? "available" : "user-opt-in",
+      statusLabel: runtime.localModelLoaded ? "Model loaded" : "User opt-in required",
+    },
+    {
+      id: "general.document-analysis",
+      name: "Document and file analysis",
+      domain: "general",
+      permission: "documents.read",
+      executionMode: "not-enabled",
+      description: "Not connected to the Entity Core task intake yet; no files are read by this capability.",
+      status: "not-enabled",
+      statusLabel: "Not enabled",
+    },
+    {
+      id: "general.external-app-actions",
+      name: "External app actions and automation",
+      domain: "general",
+      permission: "external.actions.execute",
+      executionMode: "not-enabled",
+      description: "No external write action or recurring automation is enabled in Entity Core.",
+      status: "not-enabled",
+      statusLabel: "Not enabled",
+    },
+  ];
+}
