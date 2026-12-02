@@ -263,7 +263,7 @@ const AGENTS: Array<{ id: TaskAgentId; name: string; purpose: string }> = [
   { id: "data-scout", name: "Data Scout", purpose: "Finance research and evidence provenance" },
   { id: "quant-strategist", name: "Quant Strategist", purpose: "Deterministic calculations and scenarios" },
   { id: "risk-auditor", name: "Risk Auditor", purpose: "Independent verification and critical vetoes" },
-  { id: "ux-intelligence", name: "UX Intelligence", purpose: "Website clarity and first-party experience data" },
+  { id: "ux-intelligence", name: "News Intelligence", purpose: "Global financial news, policy, company events, source provenance and event timelines" },
 ];
 const ADVISORY_AGENT = { id: "evolution-agent" as const, name: "Evolution Agent" };
 function agentDisplayName(agentId: AgentId): string {
@@ -1104,7 +1104,7 @@ export function MissionControl() {
                       <select value={taskAgentId} onChange={event => {
                         const next = event.target.value as TaskAgentId;
                         setTaskAgentId(next);
-                        setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "ux_audit");
+                        setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "news_research");
                         setTaskInputJson("{}");
                         setRiskTargetTaskId("");
                       }}>
@@ -1119,7 +1119,7 @@ export function MissionControl() {
                         {taskAgentId === "data-scout" && <option value="finance_research">Finance research</option>}
                         {taskAgentId === "quant-strategist" && <option value="finance_calculation">Finance calculation</option>}
                         {taskAgentId === "risk-auditor" && <option value="risk_review">Risk review</option>}
-                        {taskAgentId === "ux-intelligence" && <option value="ux_audit">UX audit</option>}
+                        {taskAgentId === "ux-intelligence" && <option value="news_research">News research</option>}
                       </select>
                     </label>
                     {taskAgentId === "risk-auditor" ? (
