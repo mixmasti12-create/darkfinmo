@@ -143,7 +143,7 @@ function taskFailureCode(error) {
 
 function executeDeterministicCalculation(job, now) {
   if (job.task_type !== "finance_calculation") {
-    throw makeError("provider_unavailable", "No reviewed background adapter exists for this task type.");
+    throw makeError("source_rejected", "No reviewed background adapter exists for this task type.");
   }
   if (job.requested_agent_id !== "quant-strategist" || job.provider_class !== "deterministic_only") {
     throw makeError("source_rejected", "This task does not match the deterministic Quant Strategist permission.");
