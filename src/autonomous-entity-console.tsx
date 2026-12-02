@@ -8,7 +8,7 @@ import {
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal, type EntityTaskCapabilityId,
   type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
-import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
+import { ENTITY_STATE_CHANGED_EVENT, inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
 import { analyzeEntityDocument } from "./entity-core-documents";
@@ -647,17 +647,31 @@ export function AutonomousEntityConsole() {
 
   useEffect(() => {
     let active = true;
+    const apply = (next: EntityState) => {
+      if (!active || next.schemaVersion !== 1) return;
+      stateRef.current = next;
+      setState(next);
+    };
+    const onSharedStateChanged = (event: Event) => {
+      const next = (event as CustomEvent<EntityState>).detail;
+      if (next) apply(next);
+    };
+    window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onSharedStateChanged);
     void loadEntityState().then((saved) => {
       if (!active) return;
       const loaded = saved ?? createInitialEntityState();
       const interruptedCount = (loaded.tasks ?? []).filter((task) => task.status === "created" || task.status === "running").length;
       const next = interruptedCount ? interruptUnfinishedEntityTasks(loaded) : loaded;
-      stateRef.current = next;
-      setState(next);
+      apply(next);
       if (interruptedCount) setStatusMessage(interruptedCount + " unfinished task(s) from the previous page session were marked interrupted. Review their history and retry manually.");
       void saveEntityState(next).then((result) => { if (active) setStorageMessage(result.message); });
+    }).catch((caught) => {
+      if (active) setStorageMessage(caught instanceof Error ? caught.message : "Shared Entity Core state could not be loaded.");
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onSharedStateChanged);
+    };
   }, []);
 
   const checkBrowser = useCallback(async () => {
