@@ -108,7 +108,7 @@ function topicTags(sentence) {
 }
 
 function numericMentions(sentence) {
-  const pattern = /(?:(?:₹|INR\b|USD\b|EUR\b|GBP\b|\$|€|£)\s*)?-?\d{1,3}(?:,\d{3})*(?:\.\d+)?\s*(?:%|percent\b|bps\b|basis points\b|million\b|billion\b|trillion\b|crore\b|lakh\b)?/gi;
+  const pattern = /(?:(?:₹|INR\b|USD\b|EUR\b|GBP\b|\$|€|£)\s*)?-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%|percent\b|bps\b|basis points\b|million\b|billion\b|trillion\b|crore\b|lakh\b)?/gi;
   const mentions = [];
   for (const match of sentence.matchAll(pattern)) {
     const raw = match[0].trim();
