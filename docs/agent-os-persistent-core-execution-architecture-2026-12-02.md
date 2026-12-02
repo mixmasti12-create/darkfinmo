@@ -1,7 +1,7 @@
 # Persistent Agent Core — server execution architecture
 
 **Research and design checkpoint:** 2 December 2026  
-**Status:** Migrations `0010_agent_os_persistent_execution.sql` and `0011_agent_os_account_quotas.sql`, plus the source-only Neon Function worker prototype, are merged into GitHub `main`. Both migrations passed isolated Neon acceptance and were applied to production Neon `main` on 2 December 2026. The worker prototype has passing GitHub CI; no Neon Function is configured, deployed or scheduled.  
+**Status:** Migrations `0010_agent_os_persistent_execution.sql` and `0011_agent_os_account_quotas.sql`, plus the source-only Neon Function worker prototype, are merged into GitHub `main`. Both migrations passed isolated Neon acceptance and were applied to production Neon `main` on 2 December 2026. The worker source and bounded Data Scout source-collection adapter are included in the live website release. An isolated Neon Function deployment is completed on `br-autumn-silence-bi9cfjdj`, but it is disabled, has no worker DB credential and has no trigger. Production has no Function or schedule.  
 **Production boundary:** Production queue execution remains manual-only by default. The restricted worker role is `NOLOGIN`; no worker LOGIN credential, Neon Function, schedule trigger, model provider or provider secret is installed.
 
 ## 1. Executive decision
@@ -26,7 +26,7 @@ The following state was read from GitHub, Render and the live Neon production br
 - Production Neon migrations 0008, 0009, 0010 and 0011 are applied. The public schema contains 20 base tables.
 - Production queue and event records were empty at verification. Migration 0010 installed the consent-event table, single worker-slot row, bounded lease/result fields, claim/consent/cancel lifecycle RPCs, and restricted NOLOGIN roles. Migration 0011 installed private daily/active quota ledgers and two quota triggers.
 - Post-migration verification confirmed RLS on the consent, worker-slot and quota tables; `agent_os_worker` is NOLOGIN and non-privileged, has no direct queue or quota-table privileges, and can call only its worker RPC contract. `authenticated` cannot execute the claim RPC or directly read quota ledgers. The slot is empty and no task has been moved out of `manual_only`.
-- No production worker LOGIN credential, Neon Function deployment, schedule trigger, model/provider secret or automatic execution service exists.
+- An isolated Neon Function `agentosworker` deployment 2 reports `completed` on child branch `br-autumn-silence-bi9cfjdj`. It has `AGENT_OS_WORKER_ENABLED=false`, no dedicated worker database URL and no schedule trigger; no request has been invoked against it. Production Function and trigger lists are empty. No production worker LOGIN credential, model/provider secret or automatic execution service exists.
 - The current `server.mjs` has no server-side queue polling/claim route. Existing browser Agent OS execution and Entity Core remain foreground/browser-local.
 
 This is the verified production boundary: guarded database execution primitives are installed, but no hosted worker is operating.
@@ -160,7 +160,7 @@ No gate is passed by a successful build alone. No always-on claim is permitted u
 
 ## 10. Decision for this release
 
-Migrations 0010 and 0011, their static regression tests, and the deterministic-only Function source prototype are merged to GitHub `main`. Both migrations are now applied to production Neon and passed post-migration checks. Production enforces per-account queue limits of 12 new tasks per UTC day and 3 non-terminal tasks at a time; queue execution remains manual-only by default and consent-bound. The worker source supports only `finance_calculation` using the deterministic calculator; unsupported research fails as `source_rejected`. No production worker LOGIN credential, Neon Function deployment, model provider or schedule trigger exists. Provider-backed public-source research, model/API budgets, observability, recovery drills and separate production worker activation approval remain blockers before any hosted pilot.
+Migrations 0010 and 0011, their static regression tests, and the deterministic-only Function source prototype are merged to GitHub `main`. Both migrations are now applied to production Neon and passed post-migration checks. Production enforces per-account queue limits of 12 new tasks per UTC day and 3 non-terminal tasks at a time; queue execution remains manual-only by default and consent-bound. The worker source supports deterministic `finance_calculation` plus bounded Data Scout source collection from a user-supplied official-finance URL. It does not yet produce AI summaries or forecasts; unsupported task types fail as `source_rejected`. No production worker LOGIN credential, Neon Function deployment, model provider or schedule trigger exists. Provider-backed public-source research, model/API budgets, observability, recovery drills and separate production worker activation approval remain blockers before any hosted pilot.
 
 ## 11. Research references checked on 2 December 2026
 
