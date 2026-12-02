@@ -2,12 +2,12 @@
 
 ## Status
 
-Candidate migration: `db/migrations/0011_agent_os_account_quotas.sql`  
-Feature branch: `feat/agent-os-account-quotas`  
+Merged migration: `db/migrations/0011_agent_os_account_quotas.sql`  
+GitHub PR: [#130](https://github.com/mixmasti12-create/darkfinmo/pull/130), merged as `493e16bdc0b3e238d0309b540959746e51feff38`  
 Validation branch: `agent-os-account-quota-validation-2026-12-02` (`br-autumn-silence-bi9cfjdj`)  
 Parent: production Neon `main` (`br-withered-dust-big1cizz`)
 
-The migration follows `0010_agent_os_persistent_execution.sql`. Both were applied to the disposable Neon child branch. GitHub production `main` and production Neon were not changed by this quota phase.
+The migration follows `0010_agent_os_persistent_execution.sql`. Migrations 0010 and 0011 were applied to the disposable Neon child branch for acceptance. Both files are now merged into GitHub `main`; neither migration has been applied to production Neon.
 
 ## Admission limits
 
@@ -53,10 +53,11 @@ The acceptance branch contains synthetic test accounts and queue rows only.
 
 ## Production boundary
 
-- GitHub `main` contains migration 0010 but not this quota migration yet.
-- Production Neon remains on migration 0009; migration 0010 and 0011 have not been applied there.
+- GitHub `main` contains migrations 0010 and 0011, including the consent-bound execution contract and the per-account quota migration.
+- Production Neon remains on migration 0009; migrations 0010 and 0011 have not been applied there.
+- Read-only production catalogue inspection on 2 December confirmed that the worker slots, consent events, quota ledgers, claim/consent RPCs and worker roles are absent.
 - No production trigger, quota ledger, worker login, Function, schedule, secret or environment variable was changed.
 - The worker remains undeployed and disabled; the cloud queue remains manual-only.
-- The UI disclosure is only on this feature branch until merge.
+- The quota disclosure is merged in source and present in the GitLab mirror, but is not in the currently live Render deployment.
 
 This migration enforces queue admission only. It does not create a worker, authorize background execution, select a model provider, or enforce LLM/API usage budgets.
