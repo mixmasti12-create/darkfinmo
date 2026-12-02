@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { getEntityCoreCapabilities } from '../src/entity-core-capabilities.ts';
 import assert from 'node:assert/strict';
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
@@ -103,6 +104,32 @@ test('manual public search sources persist as unverified and reject unsafe URLs'
   assert.equal(saved.memories[1].sourceUrl, null);
   assert.equal(saved.memories[2].sourceUrl, null);
   assert.equal(saved.memories[0].recordedAt, '2026-12-02T08:00:00.000Z');
+});
+
+test('Entity Core capability registry reports actual readiness and disabled integrations', () => {
+  const unloaded = getEntityCoreCapabilities({
+    indexedDbSupported: false,
+    localModelLoaded: false,
+    browserWorkerSupported: true,
+  });
+  const byId = new Map(unloaded.map((item) => [item.id, item]));
+  assert.equal(byId.get('general.public-web-research').status, 'available');
+  assert.equal(byId.get('general.local-evidence-memory').status, 'session-only');
+  assert.equal(byId.get('finance-news.commander-handoff').status, 'inbox-handoff');
+  assert.equal(byId.get('general.browser-local-inference').status, 'user-opt-in');
+  assert.equal(byId.get('general.document-analysis').status, 'not-enabled');
+  assert.equal(byId.get('general.external-app-actions').status, 'not-enabled');
+  assert.equal(byId.get('general.document-analysis').executionMode, 'not-enabled');
+
+  const ready = getEntityCoreCapabilities({
+    indexedDbSupported: true,
+    localModelLoaded: true,
+    browserWorkerSupported: false,
+  });
+  const readyById = new Map(ready.map((item) => [item.id, item]));
+  assert.equal(readyById.get('general.local-evidence-memory').status, 'available');
+  assert.equal(readyById.get('general.browser-local-inference').status, 'available');
+  assert.equal(readyById.get('finance-news.commander-handoff').status, 'unavailable');
 });
 
 test('Entity Core creates traceable tasks and enforces the lifecycle', () => {
