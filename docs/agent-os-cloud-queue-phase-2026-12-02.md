@@ -22,11 +22,14 @@ Move task requests into durable authenticated account storage without misreprese
 - There is no claim function, lease acquisition, dispatch loop, retry scheduler, cron, hosted worker, model gateway, service secret or agent runtime attached to this queue.
 - Existing browser-local Agent OS execution and local companion remain separate. This queue does not copy tasks into local SQLite or launch a run. Queued work remains queued until a later, separately reviewed and authorized server execution phase.
 
-## Validation status
+## Production release verification
 
-- Migration `0009_agent_os_job_queue.sql` applied successfully to the isolated Neon validation branch `migration-acceptance-2026-11-27` (`br-twilight-truth-biamjtt8`).
-- Catalog verification confirmed RLS enabled on both tables; queue policies are owner SELECT/INSERT; audit policy is owner SELECT; authenticated grants are queue SELECT/INSERT and audit SELECT; the cancel RPC and audit trigger exist; both tables contain zero rows in the validation branch.
-- This isolated database validation is not production release evidence. The production database migration, GitHub CI, browser acceptance and Render deployment remain release gates.
+- Migration `0009_agent_os_job_queue.sql` passed the isolated Neon validation branch `migration-acceptance-2026-11-27` (`br-twilight-truth-biamjtt8`) before production application.
+- The migration is now applied to the dedicated production Neon `main` branch `br-withered-dust-big1cizz`. Catalog verification confirmed 16 public base tables; RLS enabled on both queue tables; queue policies limited to owner SELECT/INSERT; audit policy limited to owner SELECT; authenticated grants limited to queue SELECT/INSERT and audit SELECT; one audit trigger; and the authenticated owner-checked cancel RPC. The snapshot, queue and audit tables contained zero rows at release time.
+- GitHub PR #119 merged as `9639a95d0e57b0dacc899df864454c7955dadcdc`. Final PR head `b27a9ae284603cb19546be752e38f298e4bd20cc` passed full CI run `46813364574` and browser acceptance run `46813364538`.
+- The GitLab mirror and Render deployment are the remaining release gates for this PR. GitLab pipeline limitations remain documented rather than treated as a passing CI result.
+
+
 
 ## Remaining phases
 
