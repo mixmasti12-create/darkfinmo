@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   cancelAgentOSCloudJob,
   enqueueAgentOSCloudJob,
@@ -25,6 +25,7 @@ export function AgentOSCloudQueuePanel() {
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState("Cloud queue is account-scoped and manual-only. Nothing is dispatched automatically.");
   const [error, setError] = useState("");
+  const idempotencyKey = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -47,7 +48,21 @@ export function AgentOSCloudQueuePanel() {
   }, []);
 
   useEffect(() => {
+    const onSignedIn = () => { void refresh(); };
+    const onSignedOut = () => {
+      setJobs([]);
+      setEvents([]);
+      setMessage("Signed out. Sign in again to load this account's cloud tasks.");
+      setError("");
+      idempotencyKey.current = null;
+    };
+    document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
+    document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
     void refresh();
+    return () => {
+      document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+      document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+    };
   }, [refresh]);
 
   const eventsByJob = useMemo(() => {
@@ -77,7 +92,9 @@ export function AgentOSCloudQueuePanel() {
       } catch (caught) {
         throw new Error(caught instanceof Error ? caught.message : "Task input must be valid JSON.");
       }
-      const job = await enqueueAgentOSCloudJob({ taskType, objective, input });
+      idempotencyKey.current ??= crypto.randomUUID();
+      const job = await enqueueAgentOSCloudJob({ taskType, objective, input }, idempotencyKey.current);
+      idempotencyKey.current = null;
       setObjective("");
       setInputJson("{}");
       setMessage("Saved cloud task " + job.job_id.slice(0, 8) + ". It is queued for manual execution only.");
