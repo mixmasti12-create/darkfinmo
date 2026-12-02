@@ -7,7 +7,7 @@ GitHub PR: [#130](https://github.com/mixmasti12-create/darkfinmo/pull/130), merg
 Validation branch: `agent-os-account-quota-validation-2026-12-02` (`br-autumn-silence-bi9cfjdj`)  
 Parent: production Neon `main` (`br-withered-dust-big1cizz`)
 
-The migration follows `0010_agent_os_persistent_execution.sql`. Migrations 0010 and 0011 were applied to the disposable Neon child branch for acceptance. Both files are now merged into GitHub `main`; neither migration has been applied to production Neon.
+The migration follows `0010_agent_os_persistent_execution.sql`. Migrations 0010 and 0011 first passed isolated Neon acceptance, were merged into GitHub `main`, and were then applied to production Neon `main` on 2 December 2026 in that order. Production catalogue and permission checks passed after application.
 
 ## Admission limits
 
@@ -53,11 +53,14 @@ The acceptance branch contains synthetic test accounts and queue rows only.
 
 ## Production boundary
 
-- GitHub `main` contains migrations 0010 and 0011, including the consent-bound execution contract and the per-account quota migration.
-- Production Neon remains on migration 0009; migrations 0010 and 0011 have not been applied there.
-- Read-only production catalogue inspection on 2 December confirmed that the worker slots, consent events, quota ledgers, claim/consent RPCs and worker roles are absent.
-- No production trigger, quota ledger, worker login, Function, schedule, secret or environment variable was changed.
-- The worker remains undeployed and disabled; the cloud queue remains manual-only.
-- The quota disclosure is merged in source and present in the GitLab mirror, but is not in the currently live Render deployment.
+- GitHub `main` contains migrations 0010 and 0011.
+- Both migrations were applied to production Neon `main` (`br-withered-dust-big1cizz`) on 2 December 2026 after the isolated acceptance runs.
+- Read-only post-migration verification confirmed the consent/lease tables, singleton worker slot, private daily and active quota ledgers, and both quota triggers.
+- All four new execution/quota tables have RLS enabled. The worker role is `NOLOGIN`, has no direct queue or quota-table access, and is not privileged. Authenticated users cannot execute the claim RPC.
+- The production queue, event, consent and quota ledgers were empty at verification time; the singleton worker slot was present and unoccupied.
+- No worker LOGIN credential, Neon Function, schedule trigger, model provider, external API secret or environment variable was installed. Queue execution remains manual-only unless a specific task receives valid owner consent; no hosted worker exists to claim it.
+- The quota disclosure is merged into the GitLab mirror source; the Render website deployment is handled separately.
+
+
 
 This migration enforces queue admission only. It does not create a worker, authorize background execution, select a model provider, or enforce LLM/API usage budgets.
