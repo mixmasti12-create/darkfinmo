@@ -4,6 +4,42 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
+test("Entity Core default chat uses local conversation history, bounded file parsing and explicit research", async () => {
+  const [home, chat, store, documents, css] = await Promise.all([
+    read("src/entity-core-home.tsx"),
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-chat-store.ts"),
+    read("src/entity-core-documents.ts"),
+    read("src/entity-core-chat.css"),
+  ]);
+  assert.match(home, /<EntityCoreChat \/>/);
+  assert.match(home, /AutonomousEntityConsole/);
+  assert.match(home, /showResearchTools/);
+  assert.match(chat, /Message Entity Core/);
+  assert.match(chat, /Load local model/);
+  assert.match(chat, /runPublicResearch/);
+  assert.match(chat, //api\/v1\/research\/search/);
+  assert.match(chat, /getBrowserModelKernel\(\)/);
+  assert.match(chat, /finance-news/);
+  assert.match(chat, /news has not started work/);
+  assert.match(chat, /GitHub and Render application connectors are not yet enabled/);
+  assert.match(chat, /original files are not uploaded/i);
+  assert.match(chat, /Search web/);
+  assert.match(chat, /What I need from you/);
+  assert.match(chat, /\.ts,.tsx,.py/);
+  assert.match(chat, /The selected source code/);
+  assert.match(store, /darkfinmo-conversations/);
+  assert.match(store, /MAX_CONVERSATIONS = 80/);
+  assert.match(store, /IndexedDB/);
+  assert.match(documents, /source-code/);
+  assert.match(documents, /TextDecoder\("utf-8", \{ fatal: true \}\)/);
+  assert.match(documents, /binary NUL/);
+  assert.match(documents, /maxFileBytes: 256 \* 1024/);
+  assert.doesNotMatch(documents, /eval\(|new Function|child_process|spawn\(/);
+  assert.match(css, /\.entity-chat-sidebar/);
+  assert.match(css, /@media\(max-width:680px\)/);
+});
+
 test("Browser Agent OS declares six identities, five executable finance roles and a browser-owned persistent schema", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]) {
