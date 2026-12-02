@@ -15,6 +15,10 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(home, /<EntityCoreChat \/>/);
   assert.match(home, /AutonomousEntityConsole/);
   assert.match(home, /showResearchTools/);
+  const skills = await read("src/entity-core-skills.ts");
+  assert.match(skills, /general\.source-code-review/);
+  assert.match(skills, /Read-only source-code review/);
+  assert.match(skills, /no shell, code execution, repository write or deployment/);
   assert.match(chat, /Message Entity Core/);
   assert.match(chat, /Load local model/);
   assert.match(chat, /runPublicResearch/);
