@@ -7,6 +7,8 @@ const VALID_ENV = Object.freeze({
   NEON_BRANCH_ID: "br-isolated-agent-worker",
   AGENT_OS_EXPECTED_BRANCH_ID: "br-isolated-agent-worker",
   AGENT_OS_WORKER_DATABASE_URL: "postgresql://darkfinmo_worker_login:secret@ep-isolated.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
+  AGENT_OS_EXPECTED_DATABASE_HOST: "ep-isolated.ap-southeast-1.aws.neon.tech",
+  AGENT_OS_EXPECTED_TRIGGER_NAME: "agent-os-worker",
   DATABASE_URL: "postgresql://neondb_owner:owner-secret@ep-isolated.ap-southeast-1.aws.neon.tech/neondb?sslmode=require",
   AGENT_OS_WORKER_ID: "test-worker",
   AGENT_OS_WORKER_LEASE_SECONDS: "120",
