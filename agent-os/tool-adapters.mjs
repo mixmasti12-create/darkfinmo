@@ -166,6 +166,21 @@ async function fetchOfficialSource(fetchImpl, initialUrl) {
   }
   throw fail("source_fetch_failed", "Official source could not be fetched.");
 }
+export async function retrieveOfficialFinanceSource(input, options = {}) {
+  objectPayload(input, "source_input", 12_000);
+  const objective = record(input.objective, "research_objective", 500);
+  const query = record(input.query ?? objective, "research_query", 220);
+  financeScope({ missionObjective: objective }, query);
+  const sourceUrl = record(input.sourceUrl, "source_url", 2048);
+  const source = await fetchOfficialSource(options.fetchImpl ?? globalThis.fetch, sourceUrl);
+  const sourceSha256 = createHash("sha256").update(source.text, "utf8").digest("hex");
+  return {
+    query,
+    ...source,
+    sourceSha256,
+  };
+}
+
 function storeEvidence(core, context, input) {
   const created = core.recordEvidence({
     agentId: context.agentId,
