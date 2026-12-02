@@ -24,6 +24,12 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(chat, /runPublicResearch/);
   assert.match(chat, /\/api\/v1\/research\/search/);
   assert.match(chat, /getBrowserModelKernel\(\)/);
+  const modelKernel = await read("src/browser-model-kernel.ts");
+  assert.match(modelKernel, /async generateStreaming/);
+  assert.match(modelKernel, /stream: true/);
+  assert.match(modelKernel, /stream_options: \{ include_usage: true \}/);
+  assert.match(chat, /generateStreaming/);
+  assert.match(chat, /is-streaming/);
   assert.match(chat, /finance-news/);
   assert.match(chat, /createEntityTaskRecord/);
   assert.match(chat, /transitionEntityTaskRecord/);
