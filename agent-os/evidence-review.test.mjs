@@ -112,6 +112,92 @@ test("evidence review keeps agreement and contradiction checks explicitly unasse
   assert.ok(evidence.limitations.some(item => item.includes("not independently verified")));
 });
 
+test("normalizes RBI aliases and basis points before a cross-source numeric candidate comparison", () => {
+  const review = buildEvidenceReview([
+    {
+      url: "https://rbi.org.in/policy",
+      text: "The Reserve Bank of India kept the repo rate unchanged at 6.5% in December 2026.",
+    },
+    {
+      url: "https://www.bis.org/review",
+      text: "RBI kept the repo rate unchanged at 650 basis points in December 2026.",
+    },
+  ]);
+  assert.equal(review.candidateComparisons.length, 1);
+  assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
+  assert.deepEqual(review.candidateComparisons[0].normalizedValues, [6.5, 6.5]);
+  assert.equal(review.candidateComparisons[0].metricTopic, "policy_rate");
+  assert.equal(review.candidates[0].contextNormalization.entity.key, "reserve_bank_of_india");
+  assert.equal(review.candidates[1].contextNormalization.numericValue.unitKey, "percent");
+  assert.equal(review.crossSourceAgreement, "candidate_values_match_unverified");
+  assert.equal(review.crossSourceConflicts, "not_assessed");
+  assert.ok(review.candidates.every(item => item.status === "candidate_unverified"));
+});
+
+test("normalizes legal suffixes, fiscal periods and currency scales conservatively", () => {
+  const review = buildEvidenceReview([
+    {
+      url: "https://www.sec.gov/filing-a",
+      text: "Acme Industries Limited reported revenue of INR 123 million in FY2025-26.",
+    },
+    {
+      url: "https://www.worldbank.org/filing-b",
+      text: "Acme Industries Ltd reported revenue of INR 0.123 billion in FY2025-26.",
+    },
+  ]);
+  assert.equal(review.candidateComparisons.length, 1);
+  assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
+  assert.deepEqual(review.candidateComparisons[0].normalizedValues, [123000000, 123000000]);
+  assert.equal(review.candidates[0].contextNormalization.entity.key, review.candidates[1].contextNormalization.entity.key);
+  assert.equal(review.candidates[0].contextNormalization.reportingPeriod.key, "FY_RANGE:2025-2026");
+  assert.equal(review.crossSourceConflicts, "not_assessed");
+});
+
+test("different extracted values require review and are never labelled verified conflicts", () => {
+  const review = buildEvidenceReview([
+    {
+      url: "https://rbi.org.in/statement",
+      text: "The Reserve Bank of India set its repo rate at 6.5% in December 2026.",
+    },
+    {
+      url: "https://www.bis.org/statement",
+      text: "RBI set its repo rate at 6.25% in December 2026.",
+    },
+  ]);
+  assert.equal(review.candidateComparisons.length, 1);
+  assert.equal(review.candidateComparisons[0].result, "different_numeric_values_candidate_unverified");
+  assert.equal(review.crossSourceAgreement, "candidate_value_differences_require_human_review");
+  assert.equal(review.crossSourceConflicts, "not_assessed");
+  assert.match(review.candidateComparisons[0].interpretation, /does not.*determine a contradiction/);
+});
+
+test("ambiguous entities and missing context remain unassessed", () => {
+  const review = buildEvidenceReview([
+    {
+      url: "https://rbi.org.in/mixed",
+      text: "RBI and SEBI discussed the repo rate at 6.5% in December 2026.",
+    },
+    {
+      url: "https://www.bis.org/mixed",
+      text: "RBI discussed the repo rate at 6.5% in December 2026.",
+    },
+  ]);
+  assert.equal(review.candidates[0].contextNormalization.entity.status, "multiple_entities_ambiguous");
+  assert.equal(review.candidateComparisons.length, 0);
+  assert.equal(review.crossSourceAgreement, "not_assessed");
+  assert.equal(review.crossSourceConflicts, "not_assessed");
+});
+
+test("quarter labels do not double-count their embedded fiscal year", () => {
+  const candidates = extractCandidateFinancialClaims(
+    "The RBI policy rate was 6.5% during Q1 FY2026.",
+    { url: "https://rbi.org.in/quarterly" },
+  );
+  assert.equal(candidates.length, 1);
+  assert.deepEqual(candidates[0].periodMentions, ["Q1 FY2026"]);
+  assert.equal(candidates[0].contextNormalization.reportingPeriod.key, "FISCAL_QUARTER:2026:Q1");
+});
+
 test("empty evidence review is explicit and never invents claims", () => {
   const evidence = buildEvidenceReview([{ url: "https://rbi.org.in/", text: "No numerical policy statement appears here." }]);
   assert.equal(evidence.status, "no_candidate_numeric_financial_statements_detected");
