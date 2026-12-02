@@ -44,13 +44,16 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     promptVersion: "1.0.0",
   },
   {
-    agentId: "ux-intelligence", displayName: "UX Intelligence", role: "website_experience",
-    workspaceName: "Experience Studio",
-    objective: "Evaluate finance workflows for clarity, accessibility, mobile usability, disclosure quality and safe user decisions.",
-    operatingInstructions: "You are UX Intelligence, a finance-product experience reviewer. Inspect task flows, information hierarchy, error states, responsive layouts, accessibility and plain-language risk disclosures. Make evidence-backed UX proposals and distinguish observed defects from hypotheses. Do not infer private financial data or change production on your own.",
-    permissions: ["tasks.request", "tasks.execute", "tools.execute", "telemetry.readonly", "ux.propose", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    // Keep the legacy storage key stable so existing tasks, private memories,
+    // workspaces, model assignments and message references remain attached.
+    agentId: "ux-intelligence", displayName: "News Intelligence", role: "news_intelligence",
+    canonicalAgentId: "news-intelligence",
+    workspaceName: "News Intelligence Desk",
+    objective: "Assess global financial news, company events, central-bank and regulatory announcements, macroeconomic developments and geopolitics using source provenance, publication/event timelines and cross-report corroboration.",
+    operatingInstructions: "You are News Intelligence, a finance and public-news specialist. Review only user-supplied article or official-source captures; no remote fetch or scraping is available through your task tool. Preserve publisher, exact HTTPS URL, publication date, event date and retrieval timestamp as distinct fields. Separate confirmed statements, allegations, opinion and interpretation. Compare independent reports, identify duplicated wire stories, conflicting details, missing primary confirmation and stale updates. Never invent dates or source facts, infer market impact without evidence, or provide trade instructions. Historical UX memories under the legacy identity are not active instructions; new UX audits belong to Entity Core's first-party experience review skill.",
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "finance.research.readonly", "news.intelligence.readonly", "evidence.create", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
     plannedPermissions: [],
-    memoryPolicy: "Keep reusable usability findings, tested interaction patterns, accessibility observations and user-approved preferences in UX Intelligence's private memory.",
+    memoryPolicy: "Keep source provenance, publisher reliability observations, event timelines, contradictions and confirmed-versus-unverified distinctions in News Intelligence's private memory. Preserve existing historical UX memory entries without treating them as current news evidence.",
     promptVersion: "1.0.0",
   },
   {
@@ -84,8 +87,8 @@ export const BROWSER_AGENT_SKILLS = Object.freeze([
   { skillId: "quant-sensitivity", agentId: "quant-strategist", name: "Scenario sensitivity analysis", category: "quantitative", description: "Compare bounded assumptions and show sensitivity of outcomes.", instructions: "Label scenarios as hypothetical and never present them as observed returns.", permittedToolIds: ["finance-calculator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "risk-independent-review", agentId: "risk-auditor", name: "Independent risk review", category: "risk", description: "Challenge material claims, assumptions, uncertainty and downside exposure.", instructions: "Preserve independent objections and critical vetoes until verified resolution.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "risk-source-audit", agentId: "risk-auditor", name: "Source and assumption audit", category: "risk", description: "Check provenance, freshness, completeness and calculation reproducibility.", instructions: "Trace material conclusions to evidence IDs and deterministic calculation records.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
-  { skillId: "ux-finance-journey", agentId: "ux-intelligence", name: "Finance journey review", category: "experience", description: "Review finance workflows for clarity, accessibility and risk disclosures.", instructions: "Report observed defects separately from design hypotheses; never change production.", permittedToolIds: ["ux-heuristic-review"], status: "registered", executable: false, version: "1.0.0" },
-  { skillId: "ux-accessibility", agentId: "ux-intelligence", name: "Mobile and accessibility review", category: "experience", description: "Check responsive layouts, keyboard/screen-reader semantics and mobile interaction states.", instructions: "Use concrete reproduction steps and measurable acceptance criteria.", permittedToolIds: ["ux-heuristic-review"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "news-source-triage", agentId: "ux-intelligence", name: "News source triage", category: "research", description: "Review 1–3 user-supplied news or official-source captures and preserve separate publisher, publication, event and retrieval dates.", instructions: "Distinguish reported statements from confirmed facts, allegations and opinion. Compare exact sources, flag duplicates and conflicts, and cite recorded evidence IDs. Do not scrape or independently claim remote verification.", permittedToolIds: ["news-source-triage"], status: "registered", executable: false, version: "2.0.0" },
+  { skillId: "news-event-timeline", agentId: "ux-intelligence", name: "Event timeline and corroboration", category: "research", description: "Build an event timeline from user-supplied reports without conflating the time an event happened with the time it was published or retrieved.", instructions: "Retain explicit source timestamps, identify missing dates and seek separate primary confirmation. Treat repeated wire copies as one reporting chain, not independent corroboration.", permittedToolIds: ["news-source-triage"], status: "registered", executable: false, version: "2.0.0" },
   { skillId: "evolution-evidence-review", agentId: "evolution-agent", name: "Evidence-linked process improvement", category: "meta_learning", description: "Identify recurring mission failures and propose narrow, evidence-linked improvements for governed review.", instructions: "Propose process rules only. Cite existing mission records. Never request tools, permissions, code, deployments, trading or model-weight changes.", permittedToolIds: [], status: "registered", executable: false, version: "1.0.0" },
 ]);
 
@@ -94,7 +97,7 @@ export const BROWSER_AGENT_TOOL_REGISTRY = Object.freeze([
   { toolId: "public-web-search", name: "Local source review", description: "Review user-supplied public finance source excerpts and store them locally. No network search or external API request is performed.", agentIds: ["data-scout"], permission: "finance.research.readonly", mode: "read_only", scope: "user_supplied_sources", status: "enabled", executable: true, executionPhase: 4 },
   { toolId: "finance-calculator", name: "Deterministic finance calculator", description: "Run allowlisted deterministic calculations using supplied inputs only.", agentIds: ["quant-strategist"], permission: "finance.calculate", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
   { toolId: "evidence-validator", name: "Independent evidence and calculation validator", description: "Validate another agent's completed artifact hashes, evidence links and deterministic calculation records; issue an open veto on critical integrity failure.", agentIds: ["risk-auditor"], permission: "audit.verify", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
-  { toolId: "ux-heuristic-review", name: "UX observation review", description: "Evaluate only user-supplied first-party page observations against a fixed mobile finance UX checklist.", agentIds: ["ux-intelligence"], permission: "ux.propose", mode: "read_only", scope: "first_party_ui", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "news-source-triage", name: "News source triage", description: "Record bounded user-supplied financial news and public-policy article captures with publisher and distinct publication, event and retrieval timestamps. No web requests or scraping are performed.", agentIds: ["ux-intelligence"], permission: "news.intelligence.readonly", mode: "read_only", scope: "user_supplied_news_sources", status: "enabled", executable: true, executionPhase: 4 },
 ]);
 
 const STORES = Object.freeze({
@@ -138,7 +141,7 @@ const CLOUD_SNAPSHOT_STORE_NAMES = [
 ] as const satisfies readonly (keyof typeof STORES)[];
 const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
 
-const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "ux_audit", "analysis"]);
+const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "news_research", "ux_audit", "analysis"]);
 const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
 const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
 const FORBIDDEN_TEXT = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?)\b/i;
@@ -188,15 +191,23 @@ async function sha256Json(value: unknown): Promise<string> {
   return "sha256:" + hex;
 }
 
-function safeOfficialFinanceUrl(raw: unknown): URL {
+function safeFinanceOrNewsSourceUrl(raw: unknown): URL {
   if (typeof raw !== "string" || raw.length > 2048) throw new Error("Source URL is invalid or too long.");
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("Source URL is invalid."); }
-  const hosts = ["rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov", "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org", "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu", "iosco.org"];
+  const hosts = [
+    "rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov",
+    "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org",
+    "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu",
+    "iosco.org", "reuters.com", "apnews.com", "bloomberg.com", "cnbc.com",
+    "bbc.com", "bbc.co.uk", "ft.com", "wsj.com", "nytimes.com",
+    "theguardian.com", "aljazeera.com", "economictimes.indiatimes.com",
+    "moneycontrol.com", "livemint.com", "thehindu.com", "indianexpress.com",
+  ];
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
   const allowed = hosts.some((domain) => host === domain || host.endsWith("." + domain));
   if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) {
-    throw new Error("Only HTTPS sources on the official finance-source allowlist can be recorded as agent search leads.");
+    throw new Error("Only HTTPS URLs on the official finance or approved news publisher allowlist can be recorded.");
   }
   return url;
 }
@@ -310,7 +321,17 @@ export class BrowserAgentOSCore {
       if (workspace) {
         const saved = workspaceStore.get(agent.agentId);
         saved.onsuccess = () => {
-          if (!saved.result) workspaceStore.add({ ...workspace, createdAt: nowIso(), updatedAt: nowIso() });
+          if (!saved.result) {
+            workspaceStore.add({ ...workspace, createdAt: nowIso(), updatedAt: nowIso() });
+          } else if (agent.agentId === "ux-intelligence") {
+            // Update the visible role metadata, but preserve the same private workspace key and all entries.
+            workspaceStore.put({
+              ...saved.result,
+              name: workspace.name,
+              description: workspace.description,
+              updatedAt: nowIso(),
+            });
+          }
         };
       }
     }
@@ -325,6 +346,22 @@ export class BrowserAgentOSCore {
           createdAt: typeof prior?.createdAt === "string" ? prior.createdAt : timestamp,
           updatedAt: timestamp,
         });
+      };
+    }
+    // Retain the former UX skill records and their history, but stop presenting
+    // the old tools as current Agent OS skills now that UX review lives in Entity Core.
+    for (const legacySkillId of ["ux-finance-journey", "ux-accessibility"]) {
+      const legacy = skillStore.get(legacySkillId);
+      legacy.onsuccess = () => {
+        const prior = legacy.result as Record<string, unknown> | undefined;
+        if (prior && prior.agentId === "ux-intelligence") {
+          skillStore.put({
+            ...prior,
+            status: "disabled",
+            migrationNotice: "Legacy UX skill retained for history. New UX reviews run in Entity Core's first-party experience review skill.",
+            updatedAt: nowIso(),
+          });
+        }
       };
     }
     const oldMemories = memoryStore.getAll();
@@ -917,7 +954,7 @@ export class BrowserAgentOSCore {
 
   async recordEvidence(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const agentId = cleanText(input.agentId, "agentId", 40);
-    if (agentId !== "data-scout") throw new Error("Only Data Scout may record public research leads.");
+    if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or News Intelligence may record user-supplied public research leads.");
     const taskId = cleanText(input.taskId, "taskId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under Data Scout's active task.");
@@ -928,7 +965,7 @@ export class BrowserAgentOSCore {
       );
       if (existing) return existing;
     }
-    const url = safeOfficialFinanceUrl(input.sourceLocation);
+    const url = safeFinanceOrNewsSourceUrl(input.sourceLocation);
     const claim = cleanText(input.claim, "claim", 500);
     const content = cleanText(input.content, "content", 8000);
     const sourceName = typeof input.sourceName === "string" ? input.sourceName.trim().slice(0, 160) : null;
@@ -946,7 +983,13 @@ export class BrowserAgentOSCore {
       content, contentSha256: await sha256Json({ sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc, content }),
       verificationStatus: "unverified_search_lead", idempotencyKey, createdAt: timestamp,
     };
-    const trace = makeTrace("finance_research_lead_recorded", "Stored an unverified public finance search lead with provenance.", agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname });
+    const trace = makeTrace(
+      agentId === "ux-intelligence" ? "news_source_lead_recorded" : "finance_research_lead_recorded",
+      agentId === "ux-intelligence"
+        ? "Stored an unverified user-supplied news source with separate publication, event and retrieval dates."
+        : "Stored an unverified public finance search lead with provenance.",
+      agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname },
+    );
     await this.write(["evidence", "trace"], (tx) => {
       tx.objectStore("evidence").add(fact);
       tx.objectStore("trace").add(trace);
