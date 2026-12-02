@@ -18,16 +18,16 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(chat, /Message Entity Core/);
   assert.match(chat, /Load local model/);
   assert.match(chat, /runPublicResearch/);
-  assert.match(chat, //api\/v1\/research\/search/);
+  assert.match(chat, /\\/api\\/v1\\/research\\/search/);
   assert.match(chat, /getBrowserModelKernel\(\)/);
   assert.match(chat, /finance-news/);
-  assert.match(chat, /news has not started work/);
+  assert.match(chat, /The specialists have not started work/);
   assert.match(chat, /GitHub and Render application connectors are not yet enabled/);
   assert.match(chat, /original files are not uploaded/i);
   assert.match(chat, /Search web/);
   assert.match(chat, /What I need from you/);
   assert.match(chat, /\.ts,.tsx,.py/);
-  assert.match(chat, /The selected source code/);
+  assert.match(documents, /sourceExtensions = new Set/);
   assert.match(store, /darkfinmo-conversations/);
   assert.match(store, /MAX_CONVERSATIONS = 80/);
   assert.match(store, /IndexedDB/);
@@ -36,6 +36,7 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(documents, /binary NUL/);
   assert.match(documents, /maxFileBytes: 256 \* 1024/);
   assert.doesNotMatch(documents, /eval\(|new Function|child_process|spawn\(/);
+  assert.doesNotMatch(chat, /eval\(|new Function|child_process|spawn\(/);
   assert.match(css, /\.entity-chat-sidebar/);
   assert.match(css, /@media\(max-width:680px\)/);
 });
