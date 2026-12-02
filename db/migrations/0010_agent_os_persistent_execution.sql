@@ -450,6 +450,31 @@ BEGIN
    WHERE q.status IN ('leased', 'running', 'cancel_requested')
      AND q.lease_expires_at <= now();
 
+  -- Expire tasks whose current consent is missing, revoked, expired, or no longer matches their inputs.
+  UPDATE public.agent_os_job_queue q
+     SET status = 'expired',
+         execution_policy = 'manual_only',
+         completed_at = now(),
+         failure_code = 'consent_expired',
+         updated_at = now()
+   WHERE q.status IN ('queued', 'failed_retryable')
+     AND q.execution_policy = 'background_authorized'
+     AND NOT EXISTS (
+       SELECT 1
+         FROM (
+           SELECT c.event_type, c.expires_at, c.objective_hash
+             FROM public.agent_os_job_execution_consent_events c
+            WHERE c.job_id = q.job_id AND c.user_id = q.user_id
+            ORDER BY c.consent_event_id DESC
+            LIMIT 1
+         ) latest
+        WHERE latest.event_type = 'granted'
+          AND latest.expires_at > now()
+          AND latest.objective_hash = public.agent_os_job_objective_hash(
+            q.task_type, q.requested_agent_id, q.objective, q.input_json
+          )
+     );
+
   SELECT q.job_id, q.user_id, q.task_type, q.requested_agent_id, q.objective,
          q.input_json, q.attempt_count, q.max_attempts, latest.policy_version,
          latest.provider_class
