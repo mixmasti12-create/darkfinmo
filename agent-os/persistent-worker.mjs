@@ -90,6 +90,10 @@ function readWorkerConfig(env) {
   if (!connectionString || connectionString === env.DATABASE_URL) {
     return { ok: false, status: 503, code: "worker_database_credential_missing" };
   }
+  const expectedDatabaseHost = String(env.AGENT_OS_EXPECTED_DATABASE_HOST ?? "").trim().toLowerCase();
+  if (!expectedDatabaseHost) {
+    return { ok: false, status: 503, code: "worker_database_host_not_pinned" };
+  }
 
   let url;
   try {
@@ -110,6 +114,7 @@ function readWorkerConfig(env) {
     || !url.hostname.toLowerCase().endsWith(".neon.tech")
     || !username
     || !url.password
+    || url.hostname.toLowerCase() !== expectedDatabaseHost
     || ["neondb_owner", "agent_os_worker", "agent_os_execution_owner"].includes(username)
     || !["require", "verify-full"].includes(sslMode)
   ) {
