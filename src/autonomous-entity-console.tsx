@@ -34,7 +34,7 @@ function mergeBriefUsage(
   succeeded: boolean,
   modelName: string,
 ): EntityModelUsage {
-  const base = previous ?? createInitialEntityModelUsage();
+  const base = { ...createInitialEntityModelUsage(), ...(previous ?? {}) };
   return {
     ...base,
     briefCalls: base.briefCalls + 1,
@@ -49,7 +49,7 @@ function mergeBriefUsage(
   };
 }
 function mergeModelUsage(previous: EntityModelUsage | undefined, cycle: EntityCycleModelUsage, usedFallback: boolean, modelName: string): EntityModelUsage {
-  const base = previous ?? createInitialEntityModelUsage();
+  const base = { ...createInitialEntityModelUsage(), ...(previous ?? {}) };
   return {
     ...base,
     goalCalls: base.goalCalls + cycle.goalCalls,
@@ -395,7 +395,7 @@ export function AutonomousEntityConsole() {
     setBriefError("");
     setTaskNotice("");
     let usageSample: BrowserUsage | null = null;
-    let succeeded = false;
+    let inferenceSucceeded = false;
     const modelId = modelState.modelId ?? browserModelId ?? DEFAULT_BROWSER_MODEL_ID;
     try {
       const brief = await summarizePublicResearchWithBrowserModel(
@@ -404,6 +404,7 @@ export function AutonomousEntityConsole() {
         prepared.map(({ title, snippet, publishedAt, retrievedAt }) => ({ title, snippet, publishedAt, retrievedAt })),
         (sample) => { usageSample = sample; },
       );
+      inferenceSucceeded = true;
       const latest = stateRef.current;
       if (!latest) throw new Error("Entity Core memory is unavailable; the brief was not saved.");
       const task = (latest.tasks ?? []).find((item) => item.taskId === taskId);
@@ -421,7 +422,6 @@ export function AutonomousEntityConsole() {
         uncertainties: brief.uncertainties,
         modelId,
       });
-      succeeded = true;
       const next = {
         ...withBrief,
         modelUsage: mergeBriefUsage(withBrief.modelUsage ?? latest.modelUsage, usageSample, true, modelId),
@@ -435,7 +435,7 @@ export function AutonomousEntityConsole() {
         try {
           await persist({
             ...latest,
-            modelUsage: mergeBriefUsage(latest.modelUsage, usageSample, false, modelId),
+            modelUsage: mergeBriefUsage(latest.modelUsage, usageSample, inferenceSucceeded, modelId),
           });
         } catch {
           // The visible error remains actionable even if browser storage fails.
@@ -444,7 +444,6 @@ export function AutonomousEntityConsole() {
       setBriefError(message);
     } finally {
       setBriefBusy(false);
-      if (succeeded) setBriefError("");
     }
   }, [browserReady, browserModelId, persist, taskQuery, taskResponse]);
 
@@ -709,10 +708,11 @@ export function AutonomousEntityConsole() {
     browserWorkerSupported: typeof Worker !== "undefined",
   });
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
-  const currentTaskBrief = typeof taskResponse?.taskId === "string"
-    ? (state.tasks ?? []).find((task) => task.taskId === taskResponse.taskId)?.modelBrief ?? null
+  const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
+  const currentTaskBrief = currentTaskId
+    ? (state.tasks ?? []).find((task) => task.taskId === currentTaskId)?.modelBrief ?? null
     : null;
-  const modelUsage = state.modelUsage ?? createInitialEntityModelUsage();
+  const modelUsage = { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) };
   const totalModelCalls = modelUsage.goalCalls + modelUsage.hypothesisCalls;
 
   return <section className="card entity-console" aria-labelledby="entity-console-title">
@@ -799,13 +799,13 @@ export function AutonomousEntityConsole() {
           <p>{currentTaskBrief.summary}</p>
           {currentTaskBrief.keyPoints.length ? <ul>{currentTaskBrief.keyPoints.map((point, index) => <li key={index}>
             <p>{point.text}</p>
-            <small>Sources: {point.sourceMemoryIds.map((id) => {
+            <small className="entity-brief-sources">Sources: {point.sourceMemoryIds.map((id) => {
               const source = state.memories.find((memory) => memory.id === id);
               if (!source) return null;
               return <span key={id}>{source.sourceUrl
                 ? <a href={source.sourceUrl} target="_blank" rel="noreferrer">{source.title}</a>
                 : source.title}</span>;
-            }).reduce((nodes, node, index) => index ? [...nodes, " · ", node] : [node], [] as React.ReactNode[])}</small>
+            })}</small>
           </li>)}</ul> : null}
           {currentTaskBrief.uncertainties.length ? <div><strong>Uncertainties</strong><ul>{currentTaskBrief.uncertainties.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null}
           <small>Model {currentTaskBrief.modelId} · Generated {formatDate(currentTaskBrief.generatedAt)}. This is a local model synthesis of unverified public search excerpts, not independent fact-checking.</small>
