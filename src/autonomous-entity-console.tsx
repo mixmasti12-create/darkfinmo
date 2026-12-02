@@ -220,6 +220,7 @@ export function AutonomousEntityConsole() {
   const [briefError, setBriefError] = useState("");
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [documentBusy, setDocumentBusy] = useState(false);
+  const documentInputRef = useRef<HTMLInputElement | null>(null);
   const stateRef = useRef<EntityState | null>(null);
   const runningRef = useRef(false);
   const browserClientRef = useRef<BrowserInferenceClient | null>(null);
@@ -416,8 +417,8 @@ export function AutonomousEntityConsole() {
       const evidenceMemoryIds = [...new Set(sourceRecords
         .map((source) => source.memoryId)
         .filter((id): id is string => Boolean(id)))].slice(0, 8);
-      const summary = "Read " + analysis.kind.toUpperCase() + " file locally (" +
-        analysis.fileSize.toLocaleString("en-IN") + " bytes). Saved " +
+      const summary = "Read " + analysis.fileName + " (" + analysis.kind.toUpperCase() + ", " +
+        analysis.fileSize.toLocaleString("en-IN") + " bytes) locally. Saved " +
         evidenceMemoryIds.length + " bounded excerpt(s) to this browser profile. Original file was not uploaded or stored.";
       await persist(transitionEntityTaskRecord(withMemories, activeTaskId, "completed", {
         summary,
@@ -453,6 +454,8 @@ export function AutonomousEntityConsole() {
       setTaskError(message);
     } finally {
       setDocumentBusy(false);
+      setDocumentFile(null);
+      if (documentInputRef.current) documentInputRef.current.value = "";
     }
   }, [documentBusy, documentFile, persist, taskBusy]);
 
@@ -875,7 +878,7 @@ export function AutonomousEntityConsole() {
         <div><h4>Analyse a local document</h4>
           <p className="entity-muted">Choose one UTF-8 text, Markdown or CSV file. It is read in this browser; the original file is never uploaded or stored.</p></div>
         <label htmlFor="entityLocalDocument">Local file (.txt, .md, .csv)</label>
-        <input id="entityLocalDocument" type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv"
+        <input id="entityLocalDocument" ref={documentInputRef} type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv"
           onChange={(event) => {
             setDocumentFile(event.currentTarget.files?.[0] ?? null);
             setTaskResponse(null);
