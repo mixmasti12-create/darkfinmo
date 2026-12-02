@@ -162,7 +162,9 @@ export function analyzeEntityDocument(
   }
   const decoded = decodeUtf8(input.bytes).replace(/^\uFEFF/, "");
   if (decoded.includes("\u0000")) throw new Error("The selected file contains binary NUL bytes and is not accepted.");
-  const normalized = decoded.replace(/\r\n?/g, "\n").trim();
+  const normalized = decoded.replace(/\r\n?/g, "\n")
+    .replace(/[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
+    .trim();
   if (!normalized) throw new Error("The selected file contains no readable text.");
 
   const warnings: string[] = [];
