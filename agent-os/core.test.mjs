@@ -89,6 +89,10 @@ test("News Intelligence role migration preserves existing SQLite identity, tasks
   assert.equal(migrated.createdAt, "2026-01-01T00:00:00.000Z");
   assert.ok(migrated.permissions.includes("news.intelligence"));
   assert.ok(migrated.permissions.includes("evidence.create"));
+  const agentTools = core.listTools().filter((tool) => tool.agentIds?.includes("ux-intelligence"));
+  assert.ok(agentTools.some((tool) => tool.toolId === "news.source.triage" && tool.enabled === true));
+  assert.ok(agentTools.some((tool) => tool.toolId === "ux.telemetry.read" && tool.enabled === false));
+  assert.ok(agentTools.some((tool) => tool.toolId === "ux.feedback.aggregate" && tool.enabled === false));
   assert.ok(!migrated.permissions.includes("telemetry.read"));
   assert.ok(!migrated.permissions.includes("ux.propose"));
 
