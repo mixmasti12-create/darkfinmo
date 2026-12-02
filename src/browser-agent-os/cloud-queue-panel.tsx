@@ -154,6 +154,7 @@ export function AgentOSCloudQueuePanel() {
           <textarea value={inputJson} onChange={event => setInputJson(event.target.value)} rows={4} maxLength={12000}
             spellCheck={false} placeholder="{}" />
           <small>Up to 12 KB. Credential fields and secret values are rejected.</small>
+          <small>For Data Scout, a bounded 2–3 source bundle uses distinct official hosts. Example: <code>{'{"query":"RBI policy and SEBI regulation","sourceUrls":["https://rbi.org.in/","https://sebi.gov.in/"]}'}</code>. This collects source text only; it does not run AI analysis.</small>
         </label>
         <div className="mc-actions">
           <button className="btn primary" type="submit" disabled={submitting || !objective.trim()}>
