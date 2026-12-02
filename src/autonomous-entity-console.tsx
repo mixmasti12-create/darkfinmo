@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { CoordinationPanel } from "./coordination-bus/panel";
+import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
-  createInitialEntityState, createInitialEntityModelUsage, runAutonomousEntityCycle, setEntityStatus, summarizeEntityLearning,
+  appendEntityResearchMemories, classifyEntityTaskDomain, createInitialEntityState, createInitialEntityModelUsage,
+  isAllowedEntityUserQuery, runAutonomousEntityCycle, setEntityStatus, summarizeEntityLearning,
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal,
   type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
@@ -62,6 +64,23 @@ function brief(value: unknown): string {
   if (value === true) return "enabled";
   if (value === false) return "disabled";
   return "not reported";
+}
+function safePublicHttpUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+function directSearchUrl(engine: "Google" | "Bing" | "DuckDuckGo", query: string): string {
+  const bases = {
+    Google: "https://www.google.com/search?q=",
+    Bing: "https://www.bing.com/search?q=",
+    DuckDuckGo: "https://html.duckduckgo.com/html/?q=",
+  };
+  return bases[engine] + encodeURIComponent(query);
 }
 async function observePlatform(): Promise<EntityObservation[]> {
   const routes = [
@@ -166,6 +185,13 @@ export function AutonomousEntityConsole() {
   const [browserBusy, setBrowserBusy] = useState(false);
   const [cycleBusy, setCycleBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [taskQuery, setTaskQuery] = useState("");
+  const [taskBusy, setTaskBusy] = useState(false);
+  const [taskNotice, setTaskNotice] = useState("");
+  const [taskError, setTaskError] = useState("");
+  const [taskResponse, setTaskResponse] = useState<JsonObject | null>(null);
+  const [taskFallbackQuery, setTaskFallbackQuery] = useState("");
+  const [taskHandoffPending, setTaskHandoffPending] = useState(false);
   const stateRef = useRef<EntityState | null>(null);
   const runningRef = useRef(false);
   const browserClientRef = useRef<BrowserInferenceClient | null>(null);
@@ -176,6 +202,86 @@ export function AutonomousEntityConsole() {
     const saved = await saveEntityState(next);
     setStorageMessage(saved.message);
   }, []);
+
+  const submitEntityTask = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const query = taskQuery.trim();
+    if (!isAllowedEntityUserQuery(query)) {
+      setTaskError("Enter a research question (2–220 characters). Credentials, personal data, shell requests and production deployment commands are not accepted.");
+      setTaskNotice("");
+      setTaskResponse(null);
+      setTaskFallbackQuery("");
+      setTaskHandoffPending(false);
+      return;
+    }
+    setTaskBusy(true);
+    setTaskError("");
+    setTaskNotice("");
+    setTaskResponse(null);
+    setTaskFallbackQuery("");
+    setTaskHandoffPending(false);
+    try {
+      if (classifyEntityTaskDomain(query) === "finance-news") {
+        await getBrowserCoordinationBusClient().request("/messages", "POST", {
+          senderSystem: "entity-core",
+          senderId: "entity-core",
+          recipientSystem: "agent-os",
+          recipientId: "commander",
+          messageType: "handoff",
+          subject: "Finance & News research request",
+          body: [
+            "Request from Universal Entity Core.",
+            "User question: " + query,
+            "Review and, where suitable, create a supervised read-only Finance & News mission.",
+            "Preserve original source URLs, publication/event times, retrieval timestamps, assumptions and uncertainty.",
+            "This inbox handoff is not an agent dispatch or completed research run.",
+          ].join("\n"),
+          missionRef: null,
+        });
+        setTaskHandoffPending(true);
+        setTaskNotice("Saved to the Finance & News Commander inbox. The specialist team has not started the task; open Mission Control to review and dispatch it.");
+        return;
+      }
+      const data = await getJson("/api/v1/research/search?q=" + encodeURIComponent(query));
+      const rawResults = Array.isArray(data.results) ? data.results.slice(0, 8) : [];
+      const retrievedAt = typeof data.retrievedAt === "string" && Number.isFinite(Date.parse(data.retrievedAt))
+        ? new Date(data.retrievedAt).toISOString()
+        : new Date().toISOString();
+      const results = rawResults.flatMap((raw) => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+        const item = raw as JsonObject;
+        const title = typeof item.title === "string" ? item.title.trim().slice(0, 220) : "";
+        const url = safePublicHttpUrl(item.url);
+        if (!title || !url) return [];
+        return [{
+          title, url,
+          snippet: typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "",
+          engine: typeof item.engine === "string" ? item.engine.slice(0, 100) : "Public web search",
+          publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null,
+          retrievedAt,
+        }];
+      });
+      const drafts = results.slice(0, 5).map((item) => ({
+        title: item.title,
+        content: (item.snippet || "No search excerpt was returned.") +
+          "\nPublication time: " + (item.publishedAt ?? "not reported") +
+          "\nRetrieved by DarkFinMo: " + retrievedAt,
+        source: "Public web search · " + item.engine,
+        sourceUrl: item.url,
+      }));
+      const current = stateRef.current;
+      if (current && drafts.length) await persist(appendEntityResearchMemories(current, drafts, retrievedAt));
+      setTaskResponse({ ...data, results, retrievedAt });
+      setTaskNotice(results.length
+        ? "Retrieved " + results.length + " public search lead(s). " + drafts.length + " unverified source lead(s) were saved to this browser profile."
+        : "Search responded, but no usable HTTPS source results were returned. Use a direct search link below.");
+    } catch (error) {
+      setTaskError(error instanceof Error ? error.message : "Entity Core could not complete this request.");
+      setTaskFallbackQuery(query);
+    } finally {
+      setTaskBusy(false);
+    }
+  }, [persist, taskQuery]);
 
   useEffect(() => {
     const client = getBrowserInferenceClient((progress, text) => {
@@ -437,8 +543,8 @@ export function AutonomousEntityConsole() {
 
   return <section className="card entity-console" aria-labelledby="entity-console-title">
     <div className="entity-console-head">
-      <div><div className="eyebrow">Autonomous cognition · local-first</div><h2 id="entity-console-title">Independent Entity Core</h2>
-        <p className="entity-muted">DarkFinMo can generate objectives, retain local memory and pursue evidence-led AI research.</p></div>
+      <div><div className="eyebrow">Universal intelligence · local-first</div><h2 id="entity-console-title">Universal Entity Core</h2>
+        <p className="entity-muted">Start with a question or research task. Entity Core uses general public research directly and routes Finance & News work to its specialist team.</p></div>
       <span className={"entity-state-pill " + (state.status === "running" ? "is-running" : "is-paused")}>{state.status === "running" ? "Autonomy active" : "Paused"}</span>
     </div>
     <div className="entity-disclosure">The entity can choose its own permitted research objectives and act through read-only tools. It cannot run shell commands, edit source code, access private account records, trade, alter permissions or deploy itself. It runs only while this DarkFinMo page is open and visible; it is not an always-on server process.</div>
@@ -448,6 +554,57 @@ export function AutonomousEntityConsole() {
       <div><span>Research memories</span><strong>{state.memories.filter((item) => item.kind === "research").length}</strong></div>
       <div><span>Blocked goals</span><strong>{blocked}</strong></div>
     </div>
+    <section className="entity-task-panel" aria-labelledby="entity-task-title">
+      <div className="entity-task-heading">
+        <div><h3 id="entity-task-title">Ask Entity Core</h3>
+          <p className="entity-muted">Research-first intake · free public search · no paid search API key</p></div>
+        <span className="entity-memory-kind">User initiated</span>
+      </div>
+      <form className="entity-task-form" onSubmit={(event) => void submitEntityTask(event)}>
+        <label htmlFor="entityTaskQuery">What should Entity Core research or help you understand?</label>
+        <textarea id="entityTaskQuery" value={taskQuery} onChange={(event) => setTaskQuery(event.target.value)}
+          rows={3} maxLength={220} minLength={2} required
+          placeholder="Ask a general question, explain a concept, compare approaches, or request a research brief…" />
+        <div className="entity-task-submit">
+          <span className="entity-muted">Finance and news requests go to the specialist Commander inbox.</span>
+          <button type="submit" className="btn primary" disabled={taskBusy || taskQuery.trim().length < 2}>
+            {taskBusy ? "Working…" : "Research task ↗"}
+          </button>
+        </div>
+      </form>
+      <p className="entity-muted">Search excerpts are unverified source leads, not an AI-generated conclusion. Open the original publisher page before relying on a claim. This request does not start background autonomy.</p>
+      {taskNotice ? <p className="entity-status" role="status" aria-live="polite">{taskNotice}</p> : null}
+      {taskError ? <p className="entity-error" role="alert">{taskError}</p> : null}
+      {taskHandoffPending ? <button type="button" className="btn" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "mission-control" }))}>Open Mission Control ↗</button> : null}
+      {taskFallbackQuery ? <div className="entity-search-fallback" aria-label="Direct search engine links">
+        <span className="entity-muted">Search directly instead:</span>
+        <a href={directSearchUrl("Google", taskFallbackQuery)} target="_blank" rel="noreferrer">Google</a>
+        <a href={directSearchUrl("Bing", taskFallbackQuery)} target="_blank" rel="noreferrer">Bing</a>
+        <a href={directSearchUrl("DuckDuckGo", taskFallbackQuery)} target="_blank" rel="noreferrer">DuckDuckGo</a>
+      </div> : null}
+      {taskResponse ? <div className="entity-task-results">
+        <div className="entity-task-result-meta">
+          <span>{brief(taskResponse.provider)} · {brief(taskResponse.searchNode)}</span>
+          <span>Retrieved {formatDate(typeof taskResponse.retrievedAt === "string" ? taskResponse.retrievedAt : null)}</span>
+        </div>
+        {typeof taskResponse.warning === "string" ? <p className="entity-muted">{taskResponse.warning}</p> : null}
+        {taskResponse.newsOnlyFallback === true ? <p className="entity-error">News-only fallback: these are not general web pages. Verify each article's publication date and publisher.</p> : null}
+        {Array.isArray(taskResponse.results) && taskResponse.results.length ? <ul>
+          {taskResponse.results.map((raw, index) => {
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+            const item = raw as JsonObject;
+            const href = safePublicHttpUrl(item.url);
+            const title = typeof item.title === "string" ? item.title : "Untitled source";
+            if (!href) return null;
+            return <li key={href + "-" + index}>
+              <a href={href} target="_blank" rel="noreferrer">{title}</a>
+              {typeof item.snippet === "string" && item.snippet ? <p>{item.snippet}</p> : null}
+              <small>{typeof item.engine === "string" ? item.engine : "Public web search"} · Published {typeof item.publishedAt === "string" ? item.publishedAt : "date not reported"}</small>
+            </li>;
+          })}
+        </ul> : <p className="entity-muted">No usable source results were returned.</p>}
+      </div> : null}
+    </section>
     <div className="entity-browser-model-panel">
       <div className="entity-model-head">
         <div><h3>Browser AI runtime · browser only</h3><p className="entity-muted">Runs the same local WebLLM model used by Mission Control and all five Agent OS roles. The recommended option is Llama 3.2 1B; SmolLM2 360M remains available for devices with tighter memory limits. It downloads only after you choose to load it.</p></div>
