@@ -23,6 +23,7 @@ export type EntityTaskStatus =
   | "completed" | "failed" | "interrupted";
 export type EntityTaskCapabilityId =
   | "general.public-web-research"
+  | "general.local-document-analysis"
   | "finance-news.commander-handoff";
 export interface EntityTaskBrief {
   summary: string;
@@ -475,10 +476,11 @@ export function createEntityTaskRecord(
   const query = cleanText(draft.query, 220);
   if (!isAllowedEntityUserQuery(query)) throw new Error("Entity Core task query is not allowed.");
   const domain = classifyEntityTaskDomain(query);
-  const expectedCapability: EntityTaskCapabilityId = domain === "finance-news"
-    ? "finance-news.commander-handoff"
-    : "general.public-web-research";
-  if (draft.domain !== domain || draft.capabilityId !== expectedCapability) {
+  const capabilityMatches = domain === "finance-news"
+    ? draft.capabilityId === "finance-news.commander-handoff"
+    : draft.capabilityId === "general.public-web-research"
+      || draft.capabilityId === "general.local-document-analysis";
+  if (draft.domain !== domain || !capabilityMatches) {
     throw new Error("Entity Core task capability does not match the classified request domain.");
   }
   const timestamp = now.toISOString();
@@ -608,8 +610,9 @@ export function saveEntityTaskBrief(
   const index = tasks.findIndex((task) => task.taskId === taskId);
   if (index < 0) throw new Error("Entity Core task was not found.");
   const current = tasks[index];
-  if (current.status !== "completed" || current.capabilityId !== "general.public-web-research") {
-    throw new Error("A local research brief can be attached only to a completed general research task.");
+  if (current.status !== "completed"
+    || (current.capabilityId !== "general.public-web-research" && current.capabilityId !== "general.local-document-analysis")) {
+    throw new Error("A local brief can be attached only to a completed general research or local document task.");
   }
   const allowedMemoryIds = new Set(current.evidenceMemoryIds);
   const keyPoints = draft.keyPoints.slice(0, 6).flatMap((point) => {
