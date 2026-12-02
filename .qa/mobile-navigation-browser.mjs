@@ -41,10 +41,11 @@ try {
   const activePage = page.locator(".page.active");
 
   await menu.waitFor({ state: "visible" });
-  await page.locator("#page-overview").waitFor({ state: "visible" });
-  assert.equal(await page.locator("#page-overview").getAttribute("class"), "page active");
+  await page.locator("#page-entity-core").waitFor({ state: "visible" });
+  assert.equal(await page.locator("#page-entity-core").getAttribute("class"), "page active");
+  assert.equal(await page.locator("#page-overview").getAttribute("class"), "page");
   assert.equal(await page.locator("#page-data-studio").getAttribute("class"), "page");
-  assert.equal(await page.locator('#sidebar .nav button[data-page="overview"]').getAttribute("aria-current"), "page");
+  assert.equal(await page.locator('#sidebar .nav button[data-page="entity-core"]').getAttribute("aria-current"), "page");
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
   assert.equal(await sidebar.getAttribute("aria-hidden"), "true");
   assert.equal(await sidebar.evaluate((node) => node.inert), true);
@@ -141,11 +142,11 @@ try {
   await assertNoHorizontalOverflow(320);
 
   // Basic accessibility checks on the mobile first screen, the navigation drawer and Trading Intelligence.
-  await page.locator("#page-overview").evaluate((node) => {
+  await page.locator("#page-entity-core").evaluate((node) => {
     document.querySelectorAll(".page").forEach((pageNode) => pageNode.classList.toggle("active", pageNode === node));
   });
   const firstScreenAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  assert.equal(firstScreenAxe.violations.length, 0, "Mobile Overview accessibility violations: " + JSON.stringify(firstScreenAxe.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))));
+  assert.equal(firstScreenAxe.violations.length, 0, "Mobile Entity Core accessibility violations: " + JSON.stringify(firstScreenAxe.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))));
 
   await menu.click();
   const drawerAxe = await new AxeBuilder({ page }).include("#sidebar").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
@@ -153,7 +154,7 @@ try {
   await page.keyboard.press("Escape");
 
   assert.deepEqual(pageErrors, [], "Mobile navigation must not produce uncaught browser errors.");
-  console.log("PASS: 390px/320px mobile layout, drawer open/close, backdrop, Escape, focus trap, workspace navigation, default Data Studio, and axe accessibility checks.");
+  console.log("PASS: 390px/320px mobile layout, drawer open/close, backdrop, Escape, focus trap, workspace navigation, default Entity Core, and axe accessibility checks.");
 } finally {
   await context.close();
   await browser.close();
