@@ -22,6 +22,20 @@ Move task requests into durable authenticated account storage without misreprese
 - There is no claim function, lease acquisition, dispatch loop, retry scheduler, cron, hosted worker, model gateway, service secret or agent runtime attached to this queue.
 - Existing browser-local Agent OS execution and local companion remain separate. This queue does not copy tasks into local SQLite or launch a run. Queued work remains queued until a later, separately reviewed and authorized server execution phase.
 
+## Candidate persistent execution phase — 2 December 2026
+
+This section describes a **feature-branch candidate only**. Production still runs migration `0009` and remains `manual_only`; none of the following schema or worker semantics have been applied to production.
+
+- Candidate migration: `db/migrations/0010_agent_os_persistent_execution.sql` on `feat/persistent-agent-core-worker-schema`.
+- Isolated Neon acceptance branch: `agent-core-migration-fresh-acceptance-2026-12-02` (`br-noisy-rain-bixa945l`), forked from the production main branch.
+- Candidate adds per-job consent with exact objective/input hashing and expiry; bounded lease/attempt/result fields; claim/start/renew/stop/cancel/complete/fail RPCs; a NOLOGIN worker role; a NOLOGIN SECURITY DEFINER owner role; and a locked singleton slot that serializes claims globally.
+- Isolated synthetic checks covered a completed task and result digest, owner-scoped reads/cancellation, forged client update denial, objective/consent expiry, lease expiry, transient retry and terminal failure, stale token rejection, cooperative cancellation, and two concurrent claims (only one acquired the slot).
+- The test harness temporarily granted the NOLOGIN worker role to the database owner on the isolated branch only, to exercise the RPCs. That membership was revoked after the tests. This is not a production worker login design.
+- The candidate has no Neon Function, schedule trigger, model provider credential, Render worker or running executor. No production schema, secret, environment variable or database role was changed.
+- CI for the feature branch is pending. Account-level quotas and the production Function login/secret path remain unfinished.
+
+The exact current production boundary therefore remains the one described above: the durable inbox is not an agent executor.
+
 ## Production release verification
 
 - Migration `0009_agent_os_job_queue.sql` passed the isolated Neon validation branch `migration-acceptance-2026-11-27` (`br-twilight-truth-biamjtt8`) before production application.
