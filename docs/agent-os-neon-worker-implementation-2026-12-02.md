@@ -2,7 +2,7 @@
 
 ## Status
 
-The source-only worker prototype is merged into GitHub `main` (source commit `b68c056d235e98503490119da7539bdcfe8ecdde`). GitHub CI passed typecheck, the complete test suite, the production client build and built-server smoke checks. Production Neon migrations 0010 and 0011 are now installed, providing consent-bound RPCs, the restricted NOLOGIN worker role and per-account queue quotas. The prototype is not configured in `neon.ts`, is not deployed as a Neon Function, and has no schedule trigger. Its presence in GitHub/Render source is not a deployed or running background worker. No production worker LOGIN credential, model/provider secret or worker environment variable was installed.
+The worker prototype and bounded public-source adapter are merged into GitHub `main`. Production Neon migrations 0010 and 0011 are installed, providing consent-bound RPCs, the restricted NOLOGIN worker role and per-account queue quotas. The website release containing the adapter is live on Render deploy `dep-dc7skamq1p3s73eirplg` (mirror commit `57b64099e3e33e273a9c737e5b66d9e04f51741b`); its configured build passed typecheck, 715 tests (715 passed, 0 failed), production build and built-server smoke checks. The Function package was also deployed as Neon Function `agentosworker` deployment 2 on isolated child branch `br-autumn-silence-bi9cfjdj`; Neon reports deployment status `completed`. That isolated deployment has `AGENT_OS_WORKER_ENABLED=false`, no dedicated worker database URL, and no schedule trigger. It has not been invoked. Production has no Function, trigger or worker LOGIN credential.
 
 ## Runtime contract
 
@@ -24,9 +24,11 @@ The database singleton slot provides global concurrency of one job. Each invocat
 
 ## Supported work
 
-The only implemented task is `finance_calculation`, bound to `quant-strategist` with `provider_class=deterministic_only`. It reuses the existing deterministic finance calculator and records that inputs were user supplied. It does not call an LLM, access external market data or make a forecast.
+**Quant Strategist — `finance_calculation`:** uses the existing deterministic finance calculator for user-supplied inputs, with a provenance record and SHA-256-checked result. It does not call an LLM, access market data or make a forecast.
 
-`finance_research`, external data retrieval, review/model tasks and all trading, broker, paper-order, credential, account, admin or production operations are not supported by this worker. Unsupported tasks fail terminally as `source_rejected`; no generic AI output is fabricated. Research adapters require a separate source-policy and inference-provider review.
+**Data Scout — `finance_research`:** supports bounded collection from a URL explicitly supplied in the task input. The URL must be HTTPS on the built-in official finance-source allowlist (RBI, SEBI, NSE, BSE, SEC, Federal Reserve, ECB, Bank of England, BIS, IMF, World Bank, Treasury, FCA, ESMA or IOSCO). Fetches are capped at 1 MB, text extraction at 16 KB, timeouts at 8 seconds and redirects at two; redirects must stay on the same hostname. The output stores the URL, title, content type, retrieval timestamp and SHA-256 content hash. Its status is `source_collected_not_ai_summarized`; it does **not** call an LLM, independently verify claims, resolve instruments, search multiple providers automatically, create forecasts or recommendations, or execute trades. This is a source-ingestion primitive, not a complete universal research engine.
+
+Other review/model tasks and all trading, broker, paper-order, credential, account, admin or production operations are unsupported. Unsupported tasks fail terminally as `source_rejected`; no generic AI output is fabricated.
 
 ## Tests and evidence
 
@@ -39,8 +41,10 @@ The only implemented task is `finance_calculation`, bound to `quant-strategist` 
 
 ## Not yet implemented or authorized
 
-No `neon.ts` Function declaration, Function deployment, trigger, worker login/password, production secret, provider key, inference gateway, persistent autonomous research loop or automatic recovery scheduler is configured. The queue-admission migration (`0011_agent_os_account_quotas.sql`) is merged into GitHub `main` by PR #130, passed isolated Neon acceptance and is applied to production. It defines 12 new tasks per UTC day and 3 non-terminal tasks per account. It does not cap future model/API usage. The worker still cannot run until an isolated Function deployment, a separate restricted login, exact branch/host pins, required settings and a separately reviewed schedule/activation gate are completed.
+No production `neon.ts` Function declaration, production Function deployment, schedule trigger, worker LOGIN credential, provider key, inference gateway, autonomous research loop or recovery scheduler is configured. The queue quotas (12 new tasks per UTC day and 3 non-terminal tasks per account) are enforced in production, but they do not cap future model/API usage. The isolated Function deployment is disabled and has no database credential; no Function invocation or end-to-end leased job was performed against it.
 
-Before even an isolated Function deployment, create and test a dedicated LOGIN role on a disposable child branch, verify it can assume only `agent_os_worker`, and prove it cannot access account/user tables. This exact restricted-role SQL acceptance was completed on an isolated branch using a temporary login which was then disabled and revoked. Next deploy the Function without a trigger and test it against synthetic data. Production login provisioning, Function deployment, provider credentials and trigger creation remain separate activation gates.
+A temporary restricted LOGIN was previously accepted on a separate disposable Neon branch and then disabled with its worker membership revoked. The remaining isolated commissioning steps are to provision a separate short-lived login on the Function's own child branch, verify all identity/privilege probes there, test trigger parsing and the actual deployed endpoint with synthetic data, then disable/revoke the credential and leave the trigger absent. Production login provisioning, Function deployment, provider credentials, trigger creation and worker activation remain separate gates and are not authorized by the database-migration approval.
+
+Provider-backed AI analysis, model/token budgets, broader source discovery, source-specific rate/terms policies, evidence review, observability, retry/restart/recovery drills and forecast outcome integration remain unfinished.
 
 There is no real-money or paper trading execution path in this worker.
