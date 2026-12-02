@@ -315,6 +315,33 @@ test('Entity Core tracks ordinary conversation requests with a shared task and i
   assert.throws(() => transitionEntityTaskRecord(completed, created.task.taskId, 'running'), /Invalid Entity Core task transition/);
 });
 
+test('Entity Core task evidence links source memories including previously deduplicated evidence', () => {
+  const initial = createInitialEntityState();
+  const source = {
+    title: 'Central bank policy notice',
+    content: 'The policy rate was held. Publication: 2026-12-02. Retrieved: 2026-12-02T10:00:00.000Z',
+    source: 'centralbank.example',
+    sourceUrl: 'https://centralbank.example/policy',
+  };
+  const withMemory = appendEntityResearchMemories(initial, [source], '2026-12-02T10:00:00.000Z');
+  const savedMemoryId = withMemory.memories[0].id;
+  const task = createEntityTaskRecord(withMemory, {
+    query: 'Research the central bank policy notice',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  });
+  const completed = transitionEntityTaskRecord(
+    transitionEntityTaskRecord(task.state, task.task.taskId, 'running'),
+    task.task.taskId,
+    'completed',
+    { summary: 'Source reviewed.', evidenceMemoryIds: [savedMemoryId] },
+  );
+  assert.deepEqual(completed.tasks[0].evidenceMemoryIds, [savedMemoryId]);
+  const duplicate = appendEntityResearchMemories(completed, [source], '2026-12-02T11:00:00.000Z');
+  assert.equal(duplicate.memories.length, 1);
+  assert.equal(duplicate.memories[0].id, savedMemoryId);
+});
+
 test('Entity Core creates a local-document task without confusing it with Finance & News', () => {
   const initial = createInitialEntityState();
   const task = createEntityTaskRecord(initial, {
