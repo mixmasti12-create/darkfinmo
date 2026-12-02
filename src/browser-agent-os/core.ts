@@ -1657,11 +1657,7 @@ export class BrowserAgentOSCore {
             throw new Error("A Round Table objection references an unselected or unknown record.");
           }
           const proposalQuote = typeof objection.proposalQuote === "string" ? objection.proposalQuote.slice(0, 500) : "";
-          if (agentId === "ux-intelligence") {
-            if (!proposalQuote || !originalContent.includes(proposalQuote) && !revisedContent.includes(proposalQuote)) {
-              throw new Error("UX objections must quote an exact excerpt from the proposal.");
-            }
-          } else if (!factIds.length && !calcIds.length) {
+          if (!factIds.length && !calcIds.length) {
             // Unsupported factual objections remain visible in the transcript but cannot block staging.
           }
           return {
