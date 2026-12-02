@@ -1,8 +1,8 @@
 # Persistent Agent Core — server execution architecture
 
 **Research and design checkpoint:** 2 December 2026  
-**Status:** Migrations `0010_agent_os_persistent_execution.sql` and `0011_agent_os_account_quotas.sql`, plus the source-only Neon Function worker prototype, are merged into GitHub `main`. Both migrations passed isolated Neon acceptance but remain unapplied to production. The worker prototype has passing GitHub CI; no Neon Function is configured, deployed or scheduled.  
-**Production boundary:** Production remains on migration `0009` with queue execution `manual_only`. No Neon Function, schedule trigger, worker login credential, model provider, secret or production database permission is enabled.
+**Status:** Migrations `0010_agent_os_persistent_execution.sql` and `0011_agent_os_account_quotas.sql`, plus the source-only Neon Function worker prototype, are merged into GitHub `main`. Both migrations passed isolated Neon acceptance and were applied to production Neon `main` on 2 December 2026. The worker prototype has passing GitHub CI; no Neon Function is configured, deployed or scheduled.  
+**Production boundary:** Production queue execution remains manual-only by default. The restricted worker role is `NOLOGIN`; no worker LOGIN credential, Neon Function, schedule trigger, model provider or provider secret is installed.
 
 ## 1. Executive decision
 
@@ -20,16 +20,16 @@ Neon's AI Gateway requires prepaid credits and is not a zero-cost default. Googl
 
 The following state was read from GitHub, Render and the live Neon production branch on 2 December 2026:
 
-- GitHub repository: `mixmasti12-create/darkfinmo`; current `main` at the time of this update: `8a5ebd92d63aa4596ac1cbdc7f5577e57a322ab8`.
-- Render website: `darkfinmo-production`, Free plan, region Singapore, linked to the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`, automatic deploy disabled.
-- Render's latest deploy at this update was `dep-dc7qucm7bikc73eo7t0g`, status `live`, from mirror commit `113b2ac21f482dbf9543b5ad582db5dfbe716c8b`.
-- Neon production project: `summer-thunder-19070390`; primary branch `br-withered-dust-big1cizz` (`main`); region `aws-ap-southeast-1`.
-- Production queue tables `agent_os_job_queue` and `agent_os_job_events`, plus `agent_os_cloud_snapshots`, existed with the expected columns and constraints. Their row counts were all zero at review time.
-- Live queue policies were owner-scoped. `authenticated` had queue SELECT/INSERT and event SELECT only; it had no direct queue UPDATE/DELETE or event INSERT/UPDATE/DELETE grant. The cancel RPC was executable by `authenticated`, not `anonymous`. The audit trigger function was not directly executable by either API role.
-- Production still runs migration `0009_agent_os_job_queue.sql`, fixes `execution_policy='manual_only'`, and has no claim or execute function. Migration `0010_agent_os_persistent_execution.sql` is present in GitHub `main` but has not been applied to production. The Function source prototype remains on `feat/neon-agent-os-function-worker`.
-- The current `server.mjs` has no server-side queue polling/claim route. Existing browser Agent OS execution and its Worker remain browser-local.
+- GitHub repository: `mixmasti12-create/darkfinmo`, source of truth `main`. Migrations 0010 and 0011 and the worker source prototype are merged.
+- Render website: `darkfinmo-production`, Free plan, region Singapore, linked to the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`, automatic deploy disabled. The latest live Render deploy will be recorded after the quota UI source sync and manual web deployment.
+- Neon production project: `summer-thunder-19070390`; primary branch `br-withered-dust-big1cizz` (`main`); region `aws-ap-southeast-1`; subscription `free_v3`.
+- Production Neon migrations 0008, 0009, 0010 and 0011 are applied. The public schema contains 20 base tables.
+- Production queue and event records were empty at verification. Migration 0010 installed the consent-event table, single worker-slot row, bounded lease/result fields, claim/consent/cancel lifecycle RPCs, and restricted NOLOGIN roles. Migration 0011 installed private daily/active quota ledgers and two quota triggers.
+- Post-migration verification confirmed RLS on the consent, worker-slot and quota tables; `agent_os_worker` is NOLOGIN and non-privileged, has no direct queue or quota-table privileges, and can call only its worker RPC contract. `authenticated` cannot execute the claim RPC or directly read quota ledgers. The slot is empty and no task has been moved out of `manual_only`.
+- No production worker LOGIN credential, Neon Function deployment, schedule trigger, model/provider secret or automatic execution service exists.
+- The current `server.mjs` has no server-side queue polling/claim route. Existing browser Agent OS execution and Entity Core remain foreground/browser-local.
 
-This design does not change the above baseline.
+This is the verified production boundary: guarded database execution primitives are installed, but no hosted worker is operating.
 
 ## 3. Target topology
 
@@ -146,13 +146,13 @@ A separate populated-synthetic-data recovery drill must validate both account is
 
 ## 9. Verification gates
 
-**Gate A — source and schema design (substantially drafted):** per-job consent, task hashing, bounded lease/retry states, cancellation, audit ledger, owner/worker roles and global slot are defined in merged migration `0010`. Merged migration `0011` adds 12/day and 3-active queue admission limits and has passed isolated Neon testing. Neither migration is applied to production. Remaining review items include model/provider usage budgets, provider/data-class enforcement and final SECURITY DEFINER review.
+**Gate A — source and schema design and production schema installation:** migrations 0010 and 0011 are merged and applied to production Neon after isolated acceptance. Production verification confirms consent-bound lifecycle RPCs, private RLS-protected quota ledgers, 12/day and 3-active limits, quota triggers and restricted NOLOGIN roles. Remaining review items include independent SECURITY DEFINER review, provider/data-class enforcement and model/API usage budgets.
 
 **Gate B — isolated branch implementation (initial acceptance passed):** migration `0010` was applied to a fresh child branch `br-noisy-rain-bixa945l` from production `main`. Catalog inspection confirmed the two roles are NOLOGIN, NOSUPERUSER and NOBYPASSRLS; authenticated/anonymous cannot execute worker RPCs; the worker role has no direct queue or consent-table privileges; authenticated INSERT is restricted to six request fields; and owner RLS remains scoped. Synthetic tests covered successful completion with a matching result digest, stale-token rejection, per-account row isolation, objective/consent expiry, lease expiry, retry/failure, cooperative cancellation and concurrent claim serialization (one global job only). Test-only role membership was revoked after execution. This is not production application.
 
 **Gate C — non-production Function validation (source prototype, CI and restricted-login SQL acceptance complete; isolated Function deployment pending):** the Neon Function handler and `parseTriggerDelivery` validator, strict schedule-name, branch-ID and exact database-host pins, worker role inspection, one-claim-per-invocation behavior, cancellation/lease/result handling and deterministic-only calculator are merged into GitHub `main` and included in the web-source snapshot; the Neon Function itself has not been deployed. Contract tests pass, and a real temporary restricted LOGIN on isolated branch `br-noisy-rain-bixa945l` successfully assumed only `agent_os_worker`, passed the identity policy, claimed/started/renewed/completed a synthetic deterministic calculation, and released the global slot. Direct profile-table reads, owner-role escalation and claim without `SET ROLE` were denied. The temporary test login was disabled and its worker membership revoked. GitHub PR-head CI passed runs `46827553535` and `46827597439` for head `679d32068ed17844fe5400b2e4cf69da6829bf1d`. Still required: deploy the Function to that child branch without any schedule trigger, configure only the isolated restricted connection, and invoke it with synthetic data through a real `parseTriggerDelivery`-authenticated trigger simulation. No Function or trigger exists on production.
 
-**Gate D — explicit activation review:** show the final migration diff, role privileges, Function source, trigger schedule, provider terms, quota estimates, budget defaults, rollback plan and observability. Require separate user approval before applying production migration, installing a production credential, deploying a production Function or enabling a production trigger. Each action is a distinct approval point.
+**Gate D — explicit activation review (worker activation still blocked):** review the production schema, role privileges, Function source, trigger schedule, provider terms, quota estimates, budget defaults, rollback plan and observability. The user has authorized and migrations 0010/0011 are installed. Separate approval is still required before provisioning a production worker LOGIN credential, deploying the production Function, configuring a provider credential or enabling a production schedule trigger. Each action is a distinct approval point.
 
 **Gate E — limited production pilot:** only after Gate D, enable a low-frequency trigger with one global concurrency, one task per invocation, strict budgets and a short pilot window. Prove a task can be queued with consent, claimed exactly once, cancelled, completed, recovered after worker interruption, and read only by its owner. Disable the trigger automatically when budget, error-rate or safety thresholds are crossed.
 
@@ -160,7 +160,7 @@ No gate is passed by a successful build alone. No always-on claim is permitted u
 
 ## 10. Decision for this release
 
-Migrations 0010 and 0011, their static regression tests, and the deterministic-only Function source prototype have been merged to GitHub `main`; the worker source has passing GitHub CI. The implementation supports only `finance_calculation` using the existing deterministic calculator; unsupported research tasks fail terminally as `source_rejected`. Trigger parsing, branch ID, exact database hostname, schedule name and a separate restricted login are required. The production Function config, login credential, Neon deployment and schedule trigger do not exist. Production Neon remains unchanged on `0009`; current browser Agent OS behaviour remains as before. A code merge or website deploy must not apply the migration, create a worker login, deploy a Function, add a schedule or enable background execution. The queue admission quota migration (`0011`) is merged to GitHub `main` and passed isolated Neon acceptance, but is not applied to production. Provider-backed research adapters, model/API cost budgets and an approved credential path remain blockers before any pilot.
+Migrations 0010 and 0011, their static regression tests, and the deterministic-only Function source prototype are merged to GitHub `main`. Both migrations are now applied to production Neon and passed post-migration checks. Production enforces per-account queue limits of 12 new tasks per UTC day and 3 non-terminal tasks at a time; queue execution remains manual-only by default and consent-bound. The worker source supports only `finance_calculation` using the deterministic calculator; unsupported research fails as `source_rejected`. No production worker LOGIN credential, Neon Function deployment, model provider or schedule trigger exists. Provider-backed public-source research, model/API budgets, observability, recovery drills and separate production worker activation approval remain blockers before any hosted pilot.
 
 ## 11. Research references checked on 2 December 2026
 
