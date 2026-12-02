@@ -577,6 +577,27 @@ export function transitionEntityTaskRecord(
   return { ...state, tasks, taskTrace };
 }
 
+export function interruptUnfinishedEntityTasks(
+  state: EntityState,
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const pending = (state.tasks ?? []).filter((task) => task.status === "created" || task.status === "running");
+  if (!pending.length) return state;
+  let next = state;
+  for (const task of pending) {
+    next = transitionEntityTaskRecord(
+      next,
+      task.taskId,
+      "interrupted",
+      { summary: "Task was interrupted when the previous Entity Core page session ended. Review the source and retry manually." },
+      now,
+      makeId,
+    );
+  }
+  return next;
+}
+
 export function saveEntityTaskBrief(
   state: EntityState,
   taskId: string,
