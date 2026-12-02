@@ -397,7 +397,8 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 <aside class="side" id="sidebar"></aside>
 <section class="workspace"><header class="topbar"><button class="iconbtn mobilemenu" id="menuBtn" aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation">☰</button><div class="crumb"><strong id="crumbTitle"></strong>AI Scientist &amp; Data Intelligence Workspace</div><div class="topright"><form class="searchbox" id="globalSearch"></form><div id="accountMount"></div><span class="demo-pill">LOCAL RESEARCH · MARKET DATA LIMITED</span><button class="iconbtn" id="themeBtn" title="Toggle light / dark theme" aria-label="Toggle theme">☼</button></div></header>
 <main class="content" id="main-content" tabindex="-1">
-<section class="page active" id="page-overview">
+<section class="page active" id="page-entity-core"><div id="entityCoreMount"></div></section>
+<section class="page" id="page-overview">
   <div class="pagehead">
     <div>
       <div class="eyebrow">DarkFinMo · financial research</div>
@@ -650,7 +651,7 @@ const DEMO={
 "BTC-USD":{name:"Bitcoin",market:"Crypto",exchange:"Crypto",currency:"USD",price:64250,move:1.74,icon:"BTC"},
 "ETH-USD":{name:"Ethereum",market:"Crypto",exchange:"Crypto",currency:"USD",price:3180,move:-.58,icon:"ETH"},
 "ACME":{name:"Acme Example Co. · fictional",market:"Global",exchange:"DEMO",currency:"USD",price:100,move:.45,icon:"AC"}};
-const state={page:"overview",theme:localStorage.getItem("darkfinmo-theme")||"dark",watchlist:read("darkfinmo-watchlist",["NIFTY 50","RELIANCE","AAPL","BTC-USD"]),forecasts:read("darkfinmo-forecasts",[]),researched:read("darkfinmo-research",[]),evidence:read("darkfinmo-research-evidence",[]),market:"All",period:"1D"};
+const state={page:"entity-core",theme:localStorage.getItem("darkfinmo-theme")||"dark",watchlist:read("darkfinmo-watchlist",["NIFTY 50","RELIANCE","AAPL","BTC-USD"]),forecasts:read("darkfinmo-forecasts",[]),researched:read("darkfinmo-research",[]),evidence:read("darkfinmo-research-evidence",[]),market:"All",period:"1D"};
 function read(k,f){try{const v=JSON.parse(localStorage.getItem(k));return v===null?f:v}catch(e){return f}}
 function persist(){localStorage.setItem("darkfinmo-watchlist",JSON.stringify(state.watchlist));localStorage.setItem("darkfinmo-forecasts",JSON.stringify(state.forecasts));localStorage.setItem("darkfinmo-research",JSON.stringify(state.researched));localStorage.setItem("darkfinmo-research-evidence",JSON.stringify(state.evidence))}
 function getInst(symbol){let key=String(symbol||"").trim().toUpperCase();if(DEMO[key])return {...DEMO[key],symbol:key,known:true};const found=Object.keys(DEMO).find(k=>DEMO[k].name.toUpperCase()===key);if(found)return {...DEMO[found],symbol:found,known:true};return {symbol:key,name:"No verified instrument mapping",market:null,exchange:null,currency:null,price:null,move:null,icon:key.slice(0,4)||"?",known:false}}
