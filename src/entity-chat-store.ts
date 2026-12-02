@@ -8,7 +8,7 @@ export interface EntityChatSource {
 }
 export interface EntityChatAttachment {
   fileName: string;
-  kind: "text" | "markdown" | "csv";
+  kind: "text" | "markdown" | "csv" | "source-code";
   fileSize: number;
   preview: string;
   chunks: Array<{ title: string; content: string }>;
