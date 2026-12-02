@@ -1,5 +1,6 @@
 import { authConfigured, neonClient } from "./auth-client";
-import { assertAuthenticatedUserId } from "./account-session-guard.mjs";
+import { assertAuthenticatedUserId, readAuthenticatedUserId } from "./account-session-guard.mjs";
+import { normalizeAgentOSCloudJob } from "./browser-agent-os/cloud-queue-contract.mjs";
 
 export type WorkspaceRecordType = "dataset" | "experiment";
 
@@ -17,6 +18,27 @@ export interface ResearchEvidenceRecord {
   title: string;
   notes: string | null;
   captured_at: string;
+}
+
+export interface AgentOSCloudJobRecord {
+  job_id: string;
+  task_type: string;
+  requested_agent_id: string;
+  objective: string;
+  input_json: Record<string, unknown>;
+  execution_policy: "manual_only";
+  status: "queued" | "cancelled";
+  created_at: string;
+  updated_at: string;
+  cancelled_at: string | null;
+}
+
+export interface AgentOSCloudJobEvent {
+  event_id: string;
+  job_id: string;
+  event_type: "queued" | "cancelled";
+  details_json: Record<string, unknown>;
+  created_at: string;
 }
 
 const MAX_WORKSPACE_RECORD_BYTES = 800_000;
@@ -49,8 +71,90 @@ function messageFrom(error: unknown, fallback: string) {
   return fallback;
 }
 
+export async function enqueueAgentOSCloudJob(input: {
+  taskType: string;
+  objective: string;
+  input?: Record<string, unknown>;
+}, idempotencyKey: string = crypto.randomUUID()): Promise<AgentOSCloudJobRecord> {
+  if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey)) throw new Error("The cloud task idempotency key is invalid.");
+  const normalized = normalizeAgentOSCloudJob(input);
+  const client = await authenticatedClient();
+  const userId = await readAuthenticatedUserId(client);
+  await assertAuthenticatedUserId(client, userId);
+  const response = await client.from("agent_os_job_queue").insert({
+    idempotency_key: idempotencyKey,
+    task_type: normalized.taskType,
+    requested_agent_id: normalized.requestedAgentId,
+    objective: normalized.objective,
+    input_json: normalized.input,
+    execution_policy: normalized.executionPolicy,
+    status: "queued",
+  }).select("job_id,task_type,requested_agent_id,objective,input_json,execution_policy,status,created_at,updated_at,cancelled_at");
+  await assertAuthenticatedUserId(client, userId);
+  if (response.error) {
+    const errorCode = String((response.error as { code?: unknown }).code ?? "");
+    const errorMessage = messageFrom(response.error, "");
+    if (errorCode === "23505" || /duplicate key|unique constraint/i.test(errorMessage)) {
+      const existing = await client.from("agent_os_job_queue")
+        .select("job_id,task_type,requested_agent_id,objective,input_json,execution_policy,status,created_at,updated_at,cancelled_at")
+        .eq("user_id", userId)
+        .eq("idempotency_key", idempotencyKey)
+        .limit(1);
+      await assertAuthenticatedUserId(client, userId);
+      if (!existing.error && Array.isArray(existing.data) && existing.data[0]) {
+        return existing.data[0] as AgentOSCloudJobRecord;
+      }
+    }
+    throw new Error(messageFrom(response.error, "The cloud task could not be queued."));
+  }
+  const rows = (response.data ?? []) as AgentOSCloudJobRecord[];
+  if (!rows[0]) throw new Error("The cloud queue did not confirm the new task.");
+  return rows[0];
+}
+
+export async function listAgentOSCloudJobs(limit = 20): Promise<AgentOSCloudJobRecord[]> {
+  const client = await authenticatedClient();
+  const userId = await readAuthenticatedUserId(client);
+  await assertAuthenticatedUserId(client, userId);
+  const response = await client.from("agent_os_job_queue")
+    .select("job_id,task_type,requested_agent_id,objective,input_json,execution_policy,status,created_at,updated_at,cancelled_at")
+    .order("created_at", { ascending: false })
+    .limit(Math.max(1, Math.min(50, Math.floor(limit))));
+  await assertAuthenticatedUserId(client, userId);
+  if (response.error) throw new Error(messageFrom(response.error, "Cloud tasks could not be loaded."));
+  return (response.data ?? []) as AgentOSCloudJobRecord[];
+}
+
+export async function listAgentOSCloudJobEvents(limit = 40): Promise<AgentOSCloudJobEvent[]> {
+  const client = await authenticatedClient();
+  const userId = await readAuthenticatedUserId(client);
+  await assertAuthenticatedUserId(client, userId);
+  const response = await client.from("agent_os_job_events")
+    .select("event_id,job_id,event_type,details_json,created_at")
+    .order("created_at", { ascending: false })
+    .limit(Math.max(1, Math.min(100, Math.floor(limit))));
+  await assertAuthenticatedUserId(client, userId);
+  if (response.error) throw new Error(messageFrom(response.error, "Cloud task history could not be loaded."));
+  return (response.data ?? []) as AgentOSCloudJobEvent[];
+}
+
+export async function cancelAgentOSCloudJob(jobId: string): Promise<void> {
+  if (!/^[0-9a-f-]{36}$/i.test(jobId)) throw new Error("The cloud task identifier is invalid.");
+  const client = await authenticatedClient();
+  const userId = await readAuthenticatedUserId(client);
+  await assertAuthenticatedUserId(client, userId);
+  const response = await client.rpc("cancel_agent_os_job", { p_job_id: jobId });
+  await assertAuthenticatedUserId(client, userId);
+  if (response.error) throw new Error(messageFrom(response.error, "The cloud task could not be cancelled."));
+  if (response.data !== true) {
+    throw new Error("This task is no longer queued or does not belong to the signed-in account.");
+  }
+}
+
 export const PRIVATE_ACCOUNT_EXPORT_TABLES = [
   { table: "agent_os_cloud_snapshots", sortColumn: "updated_at", tieBreakColumn: "user_id" },
+  { table: "agent_os_job_events", sortColumn: "created_at", tieBreakColumn: "event_id" },
+  { table: "agent_os_job_queue", sortColumn: "created_at", tieBreakColumn: "job_id" },
   { table: "forecast_outcomes", sortColumn: "recorded_at", tieBreakColumn: "id" },
   { table: "forecast_snapshots", sortColumn: "created_at", tieBreakColumn: "id" },
   { table: "paper_accounts", sortColumn: "created_at", tieBreakColumn: "id" },

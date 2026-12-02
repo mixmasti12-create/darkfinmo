@@ -13,7 +13,7 @@ const profiles = new Map();
 const watchlists = new Map();
 const privateExportRows = new Map();
 const privateExportTables = new Set([
-  "agent_os_cloud_snapshots",
+  "agent_os_cloud_snapshots", "agent_os_job_events", "agent_os_job_queue",
   "forecast_outcomes", "forecast_snapshots", "paper_accounts", "paper_orders",
   "research_evidence", "trading_alerts", "trading_paper_accounts",
   "trading_paper_orders", "trading_research_evidence", "trading_strategy_runs",
@@ -424,12 +424,16 @@ try {
   const accountAArchive = JSON.parse(await readFile(accountAPath, "utf8"));
   assert.equal(accountAArchive.format, "darkfinmo-account-data-export");
   assert.equal(accountAArchive.formatVersion, 1);
-  assert.equal(Object.keys(accountAArchive.data).length, 14);
+  assert.equal(Object.keys(accountAArchive.data).length, 16);
   assert.equal(accountAArchive.recordCounts.agent_os_cloud_snapshots, 1);
+  assert.equal(accountAArchive.recordCounts.agent_os_job_events, 1);
+  assert.equal(accountAArchive.recordCounts.agent_os_job_queue, 1);
   assert.equal(accountAArchive.recordCounts.workspace_records, 1);
   assert.equal(accountAArchive.recordCounts.trading_paper_orders, 1);
   assert.equal(accountAArchive.data.trading_paper_orders[0].owner_marker, "test-user-1");
   assert.equal(accountAArchive.data.agent_os_cloud_snapshots[0].owner_marker, "test-user-1");
+  assert.equal(accountAArchive.data.agent_os_job_events[0].owner_marker, "test-user-1");
+  assert.equal(accountAArchive.data.agent_os_job_queue[0].owner_marker, "test-user-1");
   for (const rows of Object.values(accountAArchive.data)) {
     for (const row of rows) assert.equal(row.user_id, undefined, "Exported rows must omit the internal owner ID.");
   }

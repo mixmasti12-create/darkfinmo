@@ -24,12 +24,16 @@ const cloudMigration = await readFile(new URL("../db/migrations/0008_agent_os_cl
 const agentCore = await readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8");
 const cloudBackupPanel = await readFile(new URL("../src/browser-agent-os/cloud-backup-panel.tsx", import.meta.url), "utf8");
 const missionControlSource = await readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8");
+const cloudQueueMigration = await readFile(new URL("../db/migrations/0009_agent_os_job_queue.sql", import.meta.url), "utf8");
+const cloudQueuePanel = await readFile(new URL("../src/browser-agent-os/cloud-queue-panel.tsx", import.meta.url), "utf8");
 
 const researchDesk = await readFile(new URL("../src/research-desk.tsx", import.meta.url), "utf8");
 
 test("private account export covers all account-owned public tables without exporting owner IDs or Auth secrets", async () => {
   const tables = [
     "agent_os_cloud_snapshots",
+    "agent_os_job_events",
+    "agent_os_job_queue",
     "forecast_outcomes",
     "forecast_snapshots",
     "paper_accounts",
@@ -147,7 +151,7 @@ test("Data API write requests do not append pagination parameters", () => {
 
   assert.deepEqual(
     writeRequests.map(([ , table ]) => table),
-    ["workspace_records", "research_evidence", "user_watchlist_items", "user_watchlist_items"],
+    ["agent_os_job_queue", "workspace_records", "research_evidence", "user_watchlist_items", "user_watchlist_items"],
   );
   for (const [, table, query] of writeRequests) {
     assert.doesNotMatch(query, /\.limit\s*\(/, table + " writes must not include Data API pagination");
@@ -247,4 +251,17 @@ test("Agent OS cloud upload and restore require explicit actions bound to the ac
   assert.ok(missionControlSource.includes("<AgentOSCloudBackupPanel />"));
   assert.ok(cloudBackupPanel.includes('darkfinmo:agent-os-cloud-restored'));
   assert.ok(missionControlSource.includes('darkfinmo:agent-os-cloud-restored'));
+});
+
+
+test("private account export includes the private Agent OS queue and audit event tables", () => {
+  assert.ok(store.includes('table: "agent_os_job_queue"'));
+  assert.ok(store.includes('table: "agent_os_job_events"'));
+  assert.ok(cloudQueueMigration.includes("ENABLE ROW LEVEL SECURITY"));
+  assert.ok(cloudQueueMigration.includes("agent_os_job_queue_owner_select"));
+  assert.ok(cloudQueueMigration.includes("agent_os_job_events_owner_select"));
+  assert.ok(cloudQueuePanel.includes("Persistent cloud task queue"));
+  assert.ok(cloudQueuePanel.includes("Manual only"));
+  assert.ok(cloudQueuePanel.includes("No task is claimed, executed, retried or scheduled"));
+  assert.ok(missionControlSource.includes("<AgentOSCloudQueuePanel />"));
 });
