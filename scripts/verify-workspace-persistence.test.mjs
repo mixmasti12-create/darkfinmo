@@ -151,7 +151,7 @@ test("Data API write requests do not append pagination parameters", () => {
 
   assert.deepEqual(
     writeRequests.map(([ , table ]) => table),
-    ["workspace_records", "research_evidence", "user_watchlist_items", "user_watchlist_items"],
+    ["agent_os_job_queue", "workspace_records", "research_evidence", "user_watchlist_items", "user_watchlist_items"],
   );
   for (const [, table, query] of writeRequests) {
     assert.doesNotMatch(query, /\.limit\s*\(/, table + " writes must not include Data API pagination");
