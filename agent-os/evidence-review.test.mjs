@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildEvidenceReview,
+  buildEvidenceReviewDocket,
   extractCandidateFinancialClaims,
   extractPublicationDateMetadata,
 } from "./evidence-review.mjs";
@@ -110,6 +111,78 @@ test("evidence review keeps agreement and contradiction checks explicitly unasse
   assert.equal(evidence.crossSourceConflicts, "not_assessed");
   assert.equal(evidence.humanReviewRequired, true);
   assert.ok(evidence.limitations.some(item => item.includes("not independently verified")));
+});
+
+test("builds a bounded, manual-only review docket without claiming Risk Auditor dispatch", () => {
+  const review = buildEvidenceReview([
+    {
+      url: "https://rbi.org.in/press-release",
+      title: "RBI monetary policy",
+      text: "The Reserve Bank of India kept the repo rate unchanged at 6.5% in December 2026.",
+      retrievedAt: "2026-12-02T09:00:00.000Z",
+      publicationDate: "2026-12-01",
+    },
+    {
+      url: "https://www.bis.org/review",
+      title: "BIS policy review",
+      text: "RBI kept the repo rate unchanged at 650 basis points in December 2026.",
+      retrievedAt: "2026-12-02T09:01:00.000Z",
+      publicationDate: null,
+    },
+  ]);
+  const docket = review.reviewDocket;
+  assert.equal(docket.version, "evidence_review_docket_v1");
+  assert.equal(docket.status, "awaiting_manual_review");
+  assert.equal(docket.itemCount, review.candidateCount);
+  assert.equal(docket.automatedVerification, "not_performed");
+  assert.equal(docket.reviewerDispatch, "not_requested");
+  assert.equal(docket.dispositionAuthority, "human_review_only");
+  assert.ok(docket.items.every(item => item.reviewStatus === "awaiting_manual_review"));
+  assert.ok(docket.items.every(item => item.assignmentStatus === "not_dispatched"));
+  assert.ok(docket.items.every(item => item.intendedReviewerRole === "risk-auditor"));
+  assert.ok(docket.items.every(item => item.disposition === null));
+  assert.ok(docket.items.every(item => item.candidateStatus === "candidate_unverified"));
+  assert.ok(docket.items.every(item => item.checks.length === 6));
+  assert.ok(docket.items.every(item => item.checks.some(check => check.checkId === "source_independence" && check.status === "not_assessed")));
+  assert.deepEqual(docket.items.map(item => item.sourceIndex), [0, 1]);
+  assert.ok(docket.items.every(item => item.relatedComparisons.length === 1));
+  assert.equal(docket.items[0].relatedComparisons[0].extractedValueResult, "same_numeric_value_candidate_unverified");
+  assert.match(JSON.stringify(docket), /not proof of agreement/);
+  assert.ok(Buffer.byteLength(JSON.stringify(review), "utf8") < 16_000);
+});
+
+test("empty and ambiguous evidence reviews retain a non-decision docket state", () => {
+  const empty = buildEvidenceReview([]);
+  assert.equal(empty.reviewDocket.status, "no_candidates");
+  assert.equal(empty.reviewDocket.itemCount, 0);
+  assert.deepEqual(empty.reviewDocket.items, []);
+  const ambiguous = buildEvidenceReview([{
+    url: "https://rbi.org.in/mixed",
+    text: "RBI and SEBI discussed the repo rate at 6.5% in December 2026.",
+  }]);
+  const item = ambiguous.reviewDocket.items[0];
+  assert.equal(item.checks.find(check => check.checkId === "entity_identity").status, "unresolved");
+  assert.equal(item.disposition, null);
+  assert.equal(item.reviewStatus, "awaiting_manual_review");
+});
+
+test("standalone review docket caps candidates and comparison references", () => {
+  const docket = buildEvidenceReviewDocket(
+    Array.from({ length: 10 }, (_, index) => ({
+      candidateId: "claim_" + String(index).padStart(20, "0"),
+      sourceIndex: index % 3,
+      contextNormalization: {},
+    })),
+    Array.from({ length: 10 }, (_, index) => ({
+      comparisonId: "cmp_" + String(index).padStart(20, "0"),
+      candidateIds: ["claim_" + String(index).padStart(20, "0"), "claim_" + String(index + 1).padStart(20, "0")],
+      result: "different_numeric_values_candidate_unverified",
+    })),
+  );
+  assert.equal(docket.itemCount, 6);
+  assert.ok(docket.items.every(item => item.relatedComparisons.length <= 6));
+  assert.ok(docket.items.every(item => item.assignmentStatus === "not_dispatched"));
+  assert.ok(docket.items.every(item => item.disposition === null));
 });
 
 test("normalizes RBI aliases and basis points before a cross-source numeric candidate comparison", () => {
