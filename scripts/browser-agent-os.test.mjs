@@ -4,9 +4,9 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-test("Browser Agent OS declares five independent finance roles and a browser-owned persistent schema", async () => {
+test("Browser Agent OS declares six identities, five executable finance roles and a browser-owned persistent schema", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]) {
+  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]) {
     assert.ok(core.includes('agentId: "' + agentId + '"'), "Missing agent profile " + agentId);
   }
   for (const store of [
@@ -20,6 +20,11 @@ test("Browser Agent OS declares five independent finance roles and a browser-own
   assert.match(core, /indexedDB\.open\(BROWSER_AGENT_OS_DB_NAME/);
   assert.match(core, /BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser"/);
   assert.match(core, /BROWSER_AGENT_OS_SCOPE = "finance_only"/);
+  assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
+  assert.match(core, /executionEnabled: agent\.agentId !== "evolution-agent"/);
+  assert.match(core, /executionMode: agent\.agentId === "evolution-agent" \? "governed-review-only" : "manual-user-triggered"/);
+  assert.match(core, /agentId === "evolution-agent".*advisory-only/);
+  assert.match(core, /agentId === "evolution-agent".*cannot claim execution tasks/);
   assert.match(core, /agentStore\.put\(/);
   assert.match(core, /const status = prior && \["registered", "active", "paused"\]\.includes\(String\(prior\.status\)\)/);
   assert.match(core, /createdAt: typeof prior\?\.createdAt === "string" \? prior\.createdAt : timestamp/);
@@ -123,19 +128,23 @@ test("Browser-native Round Table and manual dispatch are commissioned while auto
   assert.match(mission, /assignments/);
   assert.match(mission, /Test Agent OS inference/);
   assert.match(mission, /Assign model to all five agents/);
+  assert.match(mission, /Six Agent OS identities run in this browser worker: five task-execution roles plus the advisory-only Evolution Agent/);
+  assert.match(mission, /Advisory · governed review only/);
+  assert.match(mission, /No task queue, direct task claim, executable tool or independent model assignment/);
+  assert.match(mission, /<option value=\{ADVISORY_AGENT\.id\}>\{ADVISORY_AGENT\.name\} · governed review only<\/option>/);
   assert.match(mission, /system: "agent-os"/);
   assert.doesNotMatch(mission, /Enable automatic execution|Run one tick now/);
 });
 
 
-test("Phase 3 creates five private workspaces with versioned role instructions and least-privilege active permissions", async () => {
+test("Phase 3 creates six private workspaces, including the governed Evolution workspace, with least-privilege permissions", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
   assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 4/);
   assert.match(core, /workspaces: \{ keyPath: "agentId"/);
   assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
-  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]) {
+  for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]) {
     assert.ok(core.includes('agentId: "' + agentId + '"'), "Missing Phase 3 profile " + agentId);
   }
   for (const key of ["workspaceName:", "objective:", "operatingInstructions:", "memoryPolicy:", "promptVersion:"]) {
