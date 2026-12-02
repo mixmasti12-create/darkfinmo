@@ -42,8 +42,8 @@ export interface EntityDocumentAnalysis {
 function normalizeFileName(value: unknown): string {
   if (typeof value !== "string") throw new Error("A selected file name is required.");
   const normalized = value
-    .replace(/[\\/]/g, "_")
-    .replace(/[\\u0000-\\u001f\\u007f]/g, "")
+    .replace(/[\/\\]/g, "_")
+    .replace(/[\u0000-\u001f\u007f]/g, "")
     .trim()
     .slice(0, 120);
   if (!normalized || normalized === "." || normalized === "..") {
@@ -75,15 +75,15 @@ function splitIntoChunks(fileName: string, content: string): EntityDocumentChunk
     Math.ceil(content.length / ENTITY_DOCUMENT_LIMITS.maxChunkChars),
   );
   for (let index = 0; index < count; index += 1) {
-    let start = index * ENTITY_DOCUMENT_LIMITS.maxChunkChars;
+    const start = index * ENTITY_DOCUMENT_LIMITS.maxChunkChars;
     let end = Math.min(content.length, start + ENTITY_DOCUMENT_LIMITS.maxChunkChars);
     // Avoid splitting a Unicode surrogate pair between neighbouring chunks.
-    if (end < content.length && /[\\uD800-\\uDBFF]/.test(content[end - 1]) && /[\\uDC00-\\uDFFF]/.test(content[end])) end -= 1;
+    if (end < content.length && /[\uD800-\uDBFF]/.test(content[end - 1]) && /[\uDC00-\uDFFF]/.test(content[end])) end -= 1;
     const excerpt = content.slice(start, end).trim();
     if (!excerpt) continue;
     chunks.push({
       title: fileName + " · excerpt " + (index + 1) + "/" + count,
-      content: "User-selected local file: " + fileName + "\\nExcerpt " + (index + 1) + "/" + count + "\\n" + excerpt,
+      content: "User-selected local file: " + fileName + "\nExcerpt " + (index + 1) + "/" + count + "\n" + excerpt,
     });
   }
   return chunks;
@@ -117,13 +117,13 @@ function buildCsvAnalysis(fileName: string, text: string): {
     "Columns: " + dataset.columnCount,
     "Missing cells: " + profile.missingCellCount,
     "Duplicate rows: " + profile.duplicateRowCount,
-    "Detected delimiter: " + (dataset.delimiter === "\\t" ? "tab" : dataset.delimiter),
+    "Detected delimiter: " + (dataset.delimiter === "\t" ? "tab" : dataset.delimiter),
     "Column profile:",
     ...columnLines,
     "First " + sampleLines.length + " data rows (preview only):",
     ...sampleLines,
     ...dataset.warnings.map((warning) => "Parser warning: " + warning),
-  ].join("\\n");
+  ].join("\n");
   return {
     content,
     csvProfile: {
@@ -160,9 +160,9 @@ export function analyzeEntityDocument(
   if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength !== input.size) {
     throw new Error("The selected file could not be read consistently.");
   }
-  const decoded = decodeUtf8(input.bytes).replace(/^\\uFEFF/, "");
-  if (decoded.includes("\\u0000")) throw new Error("The selected file contains binary NUL bytes and is not accepted.");
-  const normalized = decoded.replace(/\\r\\n?/g, "\\n").trim();
+  const decoded = decodeUtf8(input.bytes).replace(/^\uFEFF/, "");
+  if (decoded.includes("\u0000")) throw new Error("The selected file contains binary NUL bytes and is not accepted.");
+  const normalized = decoded.replace(/\r\n?/g, "\n").trim();
   if (!normalized) throw new Error("The selected file contains no readable text.");
 
   const warnings: string[] = [];
