@@ -408,47 +408,56 @@ BEGIN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
-  UPDATE public.agent_os_job_queue q
-     SET status = CASE
-           WHEN q.status = 'cancel_requested' THEN 'cancelled'
-           WHEN q.attempt_count < q.max_attempts
-             AND EXISTS (
-               SELECT 1
-                 FROM (
-                   SELECT c.event_type, c.expires_at
-                     FROM public.agent_os_job_execution_consent_events c
-                    WHERE c.job_id = q.job_id AND c.user_id = q.user_id
-                    ORDER BY c.consent_event_id DESC
-                    LIMIT 1
-                 ) latest
-                WHERE latest.event_type = 'granted' AND latest.expires_at > now()
-             )
-           THEN 'failed_retryable'
-           ELSE 'failed_terminal'
-         END,
-         cancelled_at = CASE WHEN q.status = 'cancel_requested' THEN now() ELSE NULL END,
-         completed_at = CASE
-           WHEN q.status = 'cancel_requested' THEN now()
-           WHEN q.attempt_count < q.max_attempts
-             AND EXISTS (
-               SELECT 1 FROM (
-                 SELECT c.event_type, c.expires_at
+  WITH expired_leases AS (
+    SELECT q.job_id, q.status, q.attempt_count, q.max_attempts,
+           EXISTS (
+             SELECT 1
+               FROM (
+                 SELECT c.event_type, c.expires_at, c.objective_hash
                    FROM public.agent_os_job_execution_consent_events c
                   WHERE c.job_id = q.job_id AND c.user_id = q.user_id
-                  ORDER BY c.consent_event_id DESC LIMIT 1
+                  ORDER BY c.consent_event_id DESC
+                  LIMIT 1
                ) latest
-               WHERE latest.event_type = 'granted' AND latest.expires_at > now()
-             )
-           THEN NULL
-           ELSE now()
+              WHERE latest.event_type = 'granted'
+                AND latest.expires_at > now()
+                AND latest.objective_hash = public.agent_os_job_objective_hash(
+                  q.task_type, q.requested_agent_id, q.objective, q.input_json
+                )
+           ) AS consent_valid
+      FROM public.agent_os_job_queue q
+     WHERE q.status IN ('leased', 'running', 'cancel_requested')
+       AND q.lease_expires_at <= now()
+  )
+  UPDATE public.agent_os_job_queue q
+     SET status = CASE
+           WHEN e.status = 'cancel_requested' THEN 'cancelled'
+           WHEN NOT e.consent_valid THEN 'expired'
+           WHEN e.attempt_count < e.max_attempts THEN 'failed_retryable'
+           ELSE 'failed_terminal'
          END,
-         failure_code = CASE WHEN q.status = 'cancel_requested' THEN NULL ELSE 'lease_expired' END,
+         execution_policy = CASE
+           WHEN e.consent_valid AND e.status <> 'cancel_requested'
+             THEN q.execution_policy
+           ELSE 'manual_only'
+         END,
+         cancelled_at = CASE WHEN e.status = 'cancel_requested' THEN now() ELSE NULL END,
+         completed_at = CASE
+           WHEN e.status = 'cancel_requested' OR NOT e.consent_valid
+             OR e.attempt_count >= e.max_attempts THEN now()
+           ELSE NULL
+         END,
+         failure_code = CASE
+           WHEN e.status = 'cancel_requested' THEN NULL
+           WHEN NOT e.consent_valid THEN 'consent_expired'
+           ELSE 'lease_expired'
+         END,
          lease_token_hash = NULL,
          lease_expires_at = NULL,
          worker_id = NULL,
          updated_at = now()
-   WHERE q.status IN ('leased', 'running', 'cancel_requested')
-     AND q.lease_expires_at <= now();
+    FROM expired_leases e
+   WHERE q.job_id = e.job_id;
 
   -- Expire tasks whose current consent is missing, revoked, expired, or no longer matches their inputs.
   UPDATE public.agent_os_job_queue q
