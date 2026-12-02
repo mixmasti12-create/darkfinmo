@@ -37,6 +37,18 @@ export interface EntityTaskBriefDraft {
   uncertainties: readonly string[];
   modelId: string;
 }
+export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved";
+export interface EntityTaskTraceEvent {
+  eventId: string;
+  taskId: string;
+  traceId: string;
+  eventType: EntityTaskTraceEventType;
+  fromStatus: EntityTaskStatus | null;
+  status: EntityTaskStatus;
+  occurredAt: string;
+  summary: string;
+  evidenceMemoryIds: string[];
+}
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
@@ -150,6 +162,7 @@ export function createInitialEntityModelUsage(): EntityModelUsage {
 export interface EntityState {
   schemaVersion: typeof ENTITY_SCHEMA_VERSION;
   tasks?: EntityTaskRecord[];
+  taskTrace?: EntityTaskTraceEvent[];
   entityId: "darkfinmo-autonomous-entity";
   status: EntityStatus;
   cycleCount: number;
@@ -430,6 +443,7 @@ export function createInitialEntityState(): EntityState {
   return {
     schemaVersion: ENTITY_SCHEMA_VERSION,
     tasks: [],
+    taskTrace: [],
     entityId: "darkfinmo-autonomous-entity",
     status: "paused",
     cycleCount: 0,
@@ -450,6 +464,7 @@ export function createInitialEntityState(): EntityState {
   };
 }
 export const ENTITY_MAX_TASKS = 80;
+export const ENTITY_MAX_TASK_TRACE_EVENTS = 400;
 
 export function createEntityTaskRecord(
   state: EntityState,
@@ -481,9 +496,27 @@ export function createEntityTaskRecord(
     updatedAt: timestamp,
     completedAt: null,
   };
+  const taskTrace = [
+    ...(state.taskTrace ?? []),
+    {
+      eventId: makeId("task-event"),
+      taskId: task.taskId,
+      traceId: task.traceId,
+      eventType: "task_created" as const,
+      fromStatus: null,
+      status: "created" as const,
+      occurredAt: timestamp,
+      summary: "Task created through the user-initiated Entity Core intake.",
+      evidenceMemoryIds: [],
+    },
+  ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return {
     task,
-    state: { ...state, tasks: [...(state.tasks ?? []), task].slice(-ENTITY_MAX_TASKS) },
+    state: {
+      ...state,
+      tasks: [...(state.tasks ?? []), task].slice(-ENTITY_MAX_TASKS),
+      taskTrace,
+    },
   };
 }
 
@@ -502,6 +535,7 @@ export function transitionEntityTaskRecord(
   nextStatus: EntityTaskStatus,
   updates: { summary?: string | null; evidenceMemoryIds?: readonly string[] } = {},
   now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
 ): EntityState {
   const tasks = [...(state.tasks ?? [])];
   const index = tasks.findIndex((task) => task.taskId === taskId);
@@ -517,15 +551,30 @@ export function transitionEntityTaskRecord(
   const evidenceMemoryIds = updates.evidenceMemoryIds === undefined
     ? current.evidenceMemoryIds
     : [...new Set(updates.evidenceMemoryIds.filter((id): id is string => typeof id === "string").map((id) => cleanText(id, 140)).filter(Boolean))].slice(0, 8);
+  const timestamp = now.toISOString();
   tasks[index] = {
     ...current,
     status: nextStatus,
     summary,
     evidenceMemoryIds,
-    updatedAt: now.toISOString(),
-    completedAt: terminal ? now.toISOString() : current.completedAt,
+    updatedAt: timestamp,
+    completedAt: terminal ? timestamp : current.completedAt,
   };
-  return { ...state, tasks };
+  const taskTrace = [
+    ...(state.taskTrace ?? []),
+    {
+      eventId: makeId("task-event"),
+      taskId: current.taskId,
+      traceId: current.traceId,
+      eventType: "status_changed" as const,
+      fromStatus: current.status,
+      status: nextStatus,
+      occurredAt: timestamp,
+      summary: summary ?? ("Task status changed from " + current.status + " to " + nextStatus + "."),
+      evidenceMemoryIds: [...evidenceMemoryIds],
+    },
+  ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  return { ...state, tasks, taskTrace };
 }
 
 export function saveEntityTaskBrief(
@@ -563,7 +612,21 @@ export function saveEntityTaskBrief(
     generatedAt: now.toISOString(),
   };
   tasks[index] = { ...current, modelBrief: brief, updatedAt: brief.generatedAt };
-  return { ...state, tasks };
+  const taskTrace = [
+    ...(state.taskTrace ?? []),
+    {
+      eventId: defaultId("task-event"),
+      taskId: current.taskId,
+      traceId: current.traceId,
+      eventType: "brief_saved" as const,
+      fromStatus: current.status,
+      status: current.status,
+      occurredAt: brief.generatedAt,
+      summary: "Local model brief saved with " + keyPoints.length + " source-linked key point(s).",
+      evidenceMemoryIds: [...new Set(keyPoints.flatMap((item) => item.sourceMemoryIds))].slice(0, 8),
+    },
+  ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  return { ...state, tasks, taskTrace };
 }
 
 export function appendEntityResearchMemories(
