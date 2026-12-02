@@ -61,6 +61,19 @@ test("candidate extraction ignores year-only mentions and deduplicates repeated 
   assert.deepEqual(candidates, []);
 });
 
+test("numeric extraction supports ungrouped values and retains currency/value units", () => {
+  const candidates = extractCandidateFinancialClaims(
+    "The company reported revenue of INR 123456 crore during the reporting period.",
+    { url: "https://www.sec.gov/filing" },
+  );
+  assert.equal(candidates.length, 1);
+  assert.deepEqual(candidates[0].numericMentions[0], {
+    raw: "INR 123456 crore",
+    numericValue: 123456,
+    unit: "crore",
+  });
+});
+
 test("candidate extraction is capped at four claims per source and bounds source text", () => {
   const sentences = Array.from({ length: 12 }, (_, index) =>
     "The company reported revenue of " + (100 + index) + " million USD during the reporting period.");
