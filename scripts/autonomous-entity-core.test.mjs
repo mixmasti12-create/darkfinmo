@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { getEntityCoreCapabilities } from '../src/entity-core-capabilities.ts';
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from '../src/entity-core-documents.ts';
+import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks,
@@ -141,6 +142,41 @@ test('Entity Core saves local model briefs only with citations inside the task e
     uncertainties: [],
     modelId: 'local-test-model',
   }), /completed general research task/);
+});
+
+test('Entity Core skill registry maps skills to registered handlers and honest capability states', () => {
+  const capabilities = getEntityCoreCapabilities({
+    indexedDbSupported: false,
+    localModelLoaded: false,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+  });
+  const handlers = {
+    submitEntityTask: true,
+    analyzeLocalDocument: true,
+    buildLocalResearchBrief: true,
+    renderTaskLedger: true,
+  };
+  const skills = getEntityCoreSkills(capabilities, handlers);
+  const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
+  assert.equal(skills.length, 5);
+  assert.equal(byId.get('general.public-web-research').status, 'available');
+  assert.equal(byId.get('general.local-document-analysis').status, 'available');
+  assert.equal(byId.get('general.source-linked-synthesis').status, 'user-opt-in');
+  assert.equal(byId.get('general.task-trace-review').status, 'session-only');
+  assert.equal(byId.get('finance-news.commander-handoff').status, 'inbox-handoff');
+  assert.equal(byId.get('finance-news.commander-handoff').approvalGate, 'commander-human-review');
+  assert.equal(byId.get('finance-news.commander-handoff').handlerId, 'submitEntityTask');
+  assert.equal(byId.get('general.local-document-analysis').handlerId, 'analyzeLocalDocument');
+
+  const missingHandlers = getEntityCoreSkills(capabilities, {
+    ...handlers,
+    analyzeLocalDocument: false,
+    renderTaskLedger: false,
+  });
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.local-document-analysis').status, 'unavailable');
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.task-trace-review').registered, false);
+  assert.ok(missingHandlers.every((skill) => skill.approvalGate !== 'none'));
 });
 
 test('Entity Core safely analyses user-selected TXT and Markdown files locally', () => {
