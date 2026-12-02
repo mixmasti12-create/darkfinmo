@@ -21,6 +21,12 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   assert.match(core, /BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser"/);
   assert.match(core, /BROWSER_AGENT_OS_SCOPE = "finance_only"/);
   assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
+  assert.match(core, /agentId: "ux-intelligence", displayName: "News Intelligence", role: "news_intelligence"/);
+  assert.match(core, /canonicalAgentId: "news-intelligence"/);
+  assert.match(core, /news-source-triage/);
+  assert.match(core, /news-source-triage.*agentIds: \["ux-intelligence"\]/);
+  assert.match(core, /Legacy UX skill retained for history/);
+  assert.match(core, /status: "disabled"/);
   assert.match(core, /executionEnabled: agent\.agentId !== "evolution-agent"/);
   assert.match(core, /executionMode: agent\.agentId === "evolution-agent" \? "governed-review-only" : "manual-user-triggered"/);
   assert.match(core, /agentId === "evolution-agent".*advisory-only/);
@@ -153,6 +159,8 @@ test("Phase 3 creates six private workspaces, including the governed Evolution w
   }
   assert.match(core, /plannedPermissions:/);
   assert.match(core, /Canonical role instructions and permissions migrate while user-selected status and timestamps survive/);
+  assert.match(core, /name: workspace\.name === "Experience Studio" \? workspace\.name : workspace\.name/);
+  assert.match(core, /name: workspace\.name/);
   assert.match(core, /const oldMemories = memoryStore\.getAll\(\)/);
   assert.match(core, /pre-workspace-memory/);
   assert.match(core, /confidence: typeof value\.confidence === "number" \? value\.confidence : 0\.5/);
