@@ -587,11 +587,15 @@ export function createPersistentAgentOSWorker({
           return jsonResponse(200, { status: acknowledged ? "cancelled" : "stopped", jobId: claimedJob.job_id });
         }
         const failureCode = taskFailureCode(error);
-        await queryBoolean(
+        const failed = await queryBoolean(
           client,
           "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
           [claimedJob.job_id, config.workerId, claimedJob.lease_token, failureCode],
         );
+        if (failed.failed !== true) {
+          log("job_lease_lost", { outcome: "lease_lost", failureCode, branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 409 });
+          return jsonResponse(409, { status: "lease_not_failed", jobId: claimedJob.job_id });
+        }
         log("job_failed", { outcome: "failed", failureCode, branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 200 });
         return jsonResponse(200, { status: "failed", jobId: claimedJob.job_id, failureCode });
       }
@@ -615,11 +619,15 @@ export function createPersistentAgentOSWorker({
 
       const resultJson = JSON.stringify(resultArtifact);
       if (Buffer.byteLength(resultJson, "utf8") > MAX_RESULT_BYTES) {
-        await queryBoolean(
+        const failed = await queryBoolean(
           client,
           "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
           [claimedJob.job_id, config.workerId, claimedJob.lease_token, "output_invalid"],
         );
+        if (failed.failed !== true) {
+          log("job_lease_lost", { outcome: "lease_lost", failureCode: "output_invalid", branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 409 });
+          return jsonResponse(409, { status: "lease_not_failed", jobId: claimedJob.job_id });
+        }
         log("job_failed", { outcome: "failed", failureCode: "output_invalid", branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 200 });
         return jsonResponse(200, { status: "failed", jobId: claimedJob.job_id, failureCode: "output_invalid" });
       }
@@ -653,11 +661,14 @@ export function createPersistentAgentOSWorker({
       if (claimedJob && started && client) {
         try {
           const failureCode = error?.code === "provider_unavailable" ? "provider_unavailable" : "unknown";
-          await queryBoolean(
+          const failed = await queryBoolean(
             client,
             "SELECT public.fail_agent_os_job($1, $2, $3, $4) AS failed",
             [claimedJob.job_id, config.workerId, claimedJob.lease_token, failureCode],
           );
+          if (failed.failed !== true) {
+            log("job_lease_lost", { outcome: "lease_lost", failureCode, branchId: config.branchId, workerBuild: config.workerBuild, attemptCount: claimedJob.attempt_count, httpStatus: 409 });
+          }
         } catch {
           // The lease expiry sweeper owns recovery when Postgres is unreachable.
         }
