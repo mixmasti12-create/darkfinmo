@@ -26,6 +26,9 @@ test("Round Table performs exactly two browser-local specialist rounds, one Quan
   assert.match(runtime, /News Intelligence/);
   assert.match(runtime, /publication versus event chronology/);
   assert.doesNotMatch(core, /UX objections must quote an exact excerpt/);
+  assert.doesNotMatch(runtime, /UX Intelligence must quote an exact phrase/);
+  assert.doesNotMatch(runtime, /evidenceSupported:[^,]+\\|\\| agentId === "ux-intelligence"/);
+  assert.match(runtime, /evidenceSupported: evidenceFactIds\.length > 0 \|\| calculationIds\.length > 0/);
   assert.match(core, /approvalScope: finalStatus === "approved_for_staging" \? "staging_only"/);
   assert.doesNotMatch(runtime + core, /setInterval|setTimeout|new Worker|CreateWebWorkerMLCEngine|fetch\s*\(/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
