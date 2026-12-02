@@ -212,11 +212,34 @@ test("Nasdaq 2026 holiday and early-close schedule is applied to the regular ses
   assert.equal(atClose.reason, "at_or_after_early_close");
 });
 
-test("Nasdaq 2027 published closures and early close are applied to the regular session", () => {
-  const holiday = getRegularSessionContext("NASDAQ", "2027-01-18T15:00:00Z");
-  assert.equal(holiday.status, "official_exchange_holiday");
-  assert.equal(holiday.holiday.name, "Martin Luther King Jr. Day");
-  assert.equal(holiday.withinRegularSessionWindow, false);
+test("all Nasdaq 2027 published closures and the early close are applied to the regular session", () => {
+  const holidays = [
+    ["2027-01-01", "New Year's Day"],
+    ["2027-01-18", "Martin Luther King Jr. Day"],
+    ["2027-02-15", "Presidents Day"],
+    ["2027-03-26", "Good Friday"],
+    ["2027-05-31", "Memorial Day"],
+    ["2027-06-18", "Juneteenth National Independence Day (Observed)"],
+    ["2027-07-05", "Independence Day (Observed)"],
+    ["2027-09-06", "Labor Day"],
+    ["2027-11-25", "Thanksgiving Day"],
+    ["2027-12-24", "Christmas Day (Observed)"]
+  ];
+
+  for (const [date, name] of holidays) {
+    const result = getRegularSessionContext("NASDAQ", date + "T15:00:00Z");
+    assert.equal(result.status, "official_exchange_holiday", date);
+    assert.equal(result.holiday.name, name, date);
+    assert.equal(result.withinRegularSessionWindow, false, date);
+    assert.equal(result.scheduledTradingDay, false, date);
+    assert.equal(result.tradingDayConfirmed, false, date);
+    assert.equal(result.calendarSource.id, "nasdaq-us-holidays-2027", date);
+  }
+
+  const ordinarySession = getRegularSessionContext("NASDAQ", "2027-01-04T15:00:00Z");
+  assert.equal(ordinarySession.status, "within_regular_session_window");
+  assert.equal(ordinarySession.scheduledTradingDay, true);
+  assert.equal(ordinarySession.tradingDayConfirmed, false);
 
   const beforeClose = getRegularSessionContext("NASDAQ", "2027-11-26T17:59:00Z");
   assert.equal(beforeClose.localTime, "12:59");
