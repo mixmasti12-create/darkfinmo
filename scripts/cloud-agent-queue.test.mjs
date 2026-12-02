@@ -82,6 +82,16 @@ test("cloud queue database migration is owner-scoped, append-only for events and
   assert.ok(!migration.includes("CREATE EXTENSION"));
 });
 
+test("cloud queue UI explains the bounded multi-source Data Scout input shape", async () => {
+  const panel = await read("src/browser-agent-os/cloud-queue-panel.tsx");
+  assert.ok(panel.includes("sourceUrls"));
+  assert.ok(panel.includes("2–3 source bundle"));
+  assert.ok(panel.includes("distinct official hosts"));
+  assert.ok(panel.includes("does not run AI analysis"));
+  assert.ok(panel.includes("https://rbi.org.in/"));
+  assert.ok(panel.includes("https://sebi.gov.in/"));
+});
+
 test("cloud queue retries reuse the same idempotency key and clear the panel on account changes", async () => {
   const store = await read("src/workspace-store.ts");
   const panel = await read("src/browser-agent-os/cloud-queue-panel.tsx");
