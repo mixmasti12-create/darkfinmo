@@ -10,6 +10,9 @@ export const COORDINATION_AGENT_IDS = Object.freeze([
 ]);
 
 const AGENT_ID_SET = new Set(COORDINATION_AGENT_IDS);
+const LEGACY_AGENT_ID_ALIASES = Object.freeze({
+  "news-intelligence": "ux-intelligence",
+});
 const MESSAGE_TYPES = new Set(["question", "handoff", "status", "review-request"]);
 const KNOWLEDGE_KINDS = new Set([
   "unverified-lead",
@@ -33,7 +36,8 @@ function text(value, label, maxLength, required = true) {
 
 export function normalizeActor(systemInput, idInput) {
   const system = systemInput;
-  const id = text(idInput, "Actor identity", 40);
+  const requestedId = text(idInput, "Actor identity", 40);
+  const id = system === "agent-os" ? (LEGACY_AGENT_ID_ALIASES[requestedId] ?? requestedId) : requestedId;
   if (system === "entity-core" && id === "entity-core") return { system, id };
   if (system === "agent-os" && AGENT_ID_SET.has(id)) return { system, id };
   throw new Error("The sender must be Entity Core or one registered Agent OS identity.");
