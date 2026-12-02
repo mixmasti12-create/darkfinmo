@@ -387,6 +387,9 @@ export function EntityCoreChat() {
         }
       }
 
+      const researchEvidence = appendRetrievedSourceEvidence(taskState, research.sources);
+      taskState = await persistSharedEntityState(researchEvidence.state);
+
       if (domain === "finance-news") {
         await getBrowserCoordinationBusClient().request("/messages", "POST", {
           senderSystem: "entity-core",
@@ -427,12 +430,11 @@ export function EntityCoreChat() {
 
       const model = getBrowserModelKernel();
       if (!model.getStatus().loaded) {
-        const evidence = appendRetrievedSourceEvidence(taskState, research.sources);
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
-          evidence.state, trackedTask.taskId, "waiting-for-input",
+          taskState, trackedTask.taskId, "waiting-for-input",
           {
             summary: "Waiting for the user to load the shared local model before generating a response.",
-            evidenceMemoryIds: evidence.memoryIds,
+            evidenceMemoryIds: researchEvidence.memoryIds,
           },
         ));
         const reasons = ["Load the shared local model before I can generate a conversational answer."];
@@ -467,12 +469,11 @@ export function EntityCoreChat() {
         ...history,
       ], { temperature: 0.25, maxTokens: 512, system: "entity-core" });
       const reply = parseModelReply(generated.content);
-      const evidence = appendRetrievedSourceEvidence(taskState, research.sources);
       taskState = await persistSharedEntityState(transitionEntityTaskRecord(
-        evidence.state, trackedTask.taskId, "completed",
+        taskState, trackedTask.taskId, "completed",
         {
           summary: reply.answer.slice(0, 500),
-          evidenceMemoryIds: evidence.memoryIds,
+          evidenceMemoryIds: researchEvidence.memoryIds,
         },
       ));
       const assistantMessage = createEntityChatMessage({
