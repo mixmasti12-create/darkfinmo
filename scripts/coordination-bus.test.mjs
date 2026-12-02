@@ -26,6 +26,23 @@ test("Entity Core can send a bounded handoff to one Agent OS identity", () => {
   assert.equal(draft.missionRef, null);
 });
 
+test("The canonical News Intelligence identity maps to its legacy persisted message key", () => {
+  const incoming = normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientId: "news-intelligence",
+  });
+  assert.equal(incoming.recipientId, "ux-intelligence");
+  const outgoing = normalizeMessageDraft({
+    senderSystem: "agent-os",
+    senderId: "news-intelligence",
+    recipientSystem: "entity-core",
+    recipientId: "entity-core",
+    subject: "News source review",
+    body: "The publication and event dates are different; review both.",
+  });
+  assert.equal(outgoing.senderId, "ux-intelligence");
+});
+
 test("Agent OS can send a message back to Entity Core", () => {
   const draft = normalizeMessageDraft({
     senderSystem: "agent-os",
