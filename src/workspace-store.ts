@@ -75,7 +75,7 @@ export async function enqueueAgentOSCloudJob(input: {
   taskType: string;
   objective: string;
   input?: Record<string, unknown>;
-}, idempotencyKey = crypto.randomUUID()): Promise<AgentOSCloudJobRecord> {
+}, idempotencyKey: string = crypto.randomUUID()): Promise<AgentOSCloudJobRecord> {
   if (!/^[0-9a-f-]{36}$/i.test(idempotencyKey)) throw new Error("The cloud task idempotency key is invalid.");
   const normalized = normalizeAgentOSCloudJob(input);
   const client = await authenticatedClient();
