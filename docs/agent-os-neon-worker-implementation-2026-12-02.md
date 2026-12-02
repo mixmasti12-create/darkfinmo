@@ -39,6 +39,10 @@ Other review/model tasks and all trading, broker, paper-order, credential, accou
 - The restricted login claimed a synthetic `finance_calculation` job, started it, passed stop checks, renewed the lease, and completed it through `complete_agent_os_job` with a SHA-256-checked result. The final state was `succeeded` and the singleton slot was empty. Negative checks confirmed that direct `user_profiles` SELECT, `SET ROLE agent_os_execution_owner`, and a claim RPC call before `SET ROLE agent_os_worker` were all denied. The test login was then set `NOLOGIN` and its membership in `agent_os_worker` was revoked. No credential was stored in Function configuration or production.
 - GitHub PR #131 merged as `e7f36795f83d86e9318bf7bab294f7f40af03fe8`. CI run `46835767978` passed both jobs: the full application verification (715 tests passed, 0 failed) and the Function-bundle build. The bundle job used `esbuild@0.28.2`, externalized only Node-native `pg@8.23.1` and included its dependency tree in the ZIP. The standalone import succeeded, the unauthenticated `POST /run` test returned 401 before any database access, ZIP integrity passed, and the ZIP SHA-256 matched the committed sidecar.
 
+## Structured worker observability
+
+The worker emits versioned JSON lifecycle events to the Function's standard log sink when a logger is configured. Events cover accepted invocations, configuration blocks, worker identity verification, idle queues, job start/completion/failure and worker errors. Correlation identifiers are one-way SHA-256 prefixes; the event allowlist excludes account IDs, raw job IDs, objectives, task inputs, source URLs, connection strings, credentials and exception messages. Logging failures are swallowed and cannot change queue state, lease decisions or task results. The isolated Function has not been configured with a worker credential or trigger, so these events have not yet been observed from an authenticated deployed invocation.
+
 ## Not yet implemented or authorized
 
 No production `neon.ts` Function declaration, production Function deployment, schedule trigger, worker LOGIN credential, provider key, inference gateway, autonomous research loop or recovery scheduler is configured. The queue quotas (12 new tasks per UTC day and 3 non-terminal tasks per account) are enforced in production, but they do not cap future model/API usage.
@@ -47,6 +51,6 @@ The dependency-complete Function package is now deployed and loads successfully 
 
 A temporary restricted LOGIN was previously accepted on a separate disposable Neon branch and then disabled with its worker membership revoked. The remaining isolated commissioning gate is a separately approved temporary restricted LOGIN on the Function's own child branch, followed by one authenticated synthetic trigger and a claim/start/renew/cancel-or-complete test. The login and any test trigger must be removed immediately afterward. This gate must not be done with the production branch, and it is not authorized by the database-migration approval alone.
 
-Provider-backed AI analysis, model/token budgets, broader source discovery, source-specific rate/terms policies, evidence review, observability, retry/restart/recovery drills and forecast outcome integration remain unfinished.
+Provider-backed AI analysis, model/token budgets, broader source discovery, source-specific rate/terms policies, evidence review, production metrics/dashboards, retry/restart/recovery drills and forecast outcome integration remain unfinished. Structured redacted lifecycle logging is implemented in source and covered by unit tests, but has not yet been exercised by an authenticated deployed invocation.
 
 There is no real-money or paper trading execution path in this worker.
