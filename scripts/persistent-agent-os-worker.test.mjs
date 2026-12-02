@@ -306,6 +306,11 @@ test("worker never substitutes a generative or research adapter for an unsupport
     task_type: "finance_research",
     requested_agent_id: "data-scout",
     provider_class: "public_sources_only",
+    objective: "Research a financial market policy statement.",
+    input_json: {
+      query: "financial market policy statement",
+      sourceUrl: "https://example.com/unapproved-report",
+    },
   };
   const h = makeHarness({ job: researchJob });
   const result = await responseJson(await h.handler(h.request, h.env));
