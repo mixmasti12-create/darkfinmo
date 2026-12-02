@@ -59,6 +59,9 @@ test("Browser Agent OS declares six identities, five executable finance roles an
     assert.match(core, new RegExp("\\b" + store + ": \\{ keyPath:"), "Missing IndexedDB store " + store);
   }
   assert.match(core, /indexedDB\.open\(BROWSER_AGENT_OS_DB_NAME/);
+  const entityConsole = await read("src/autonomous-entity-console.tsx");
+  assert.match(entityConsole, /readGithubRepository: false/);
+  assert.match(entityConsole, /inspectRenderService: false/);
   assert.match(core, /BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser"/);
   assert.match(core, /BROWSER_AGENT_OS_SCOPE = "finance_only"/);
   assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
