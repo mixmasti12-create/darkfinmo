@@ -199,6 +199,7 @@ try {
   assert.match(entityText, /GitHub repository review/);
   assert.match(entityText, /Render service diagnostics/);
   assert.match(entityText, /Not connected/);
+  assert.match(entityText, /Handler unavailable/);
   assert.match(entityText, /Evidence-linked synthesis/);
   assert.match(entityText, /Task and trace review/);
   assert.match(entityText, /Finance & News handoff/);
