@@ -446,13 +446,8 @@ export function buildEvidenceReviewDocket(candidates, comparisons = []) {
   for (const comparison of Array.isArray(comparisons) ? comparisons.slice(0, MAX_CROSS_SOURCE_COMPARISONS) : []) {
     if (!Array.isArray(comparison.candidateIds) || comparison.candidateIds.length !== 2) continue;
     for (const candidateId of comparison.candidateIds) {
-      const relatedCandidateId = comparison.candidateIds.find(value => value !== candidateId);
       const related = comparisonsByCandidate.get(candidateId) ?? [];
-      related.push({
-        comparisonId: comparison.comparisonId,
-        candidateId: relatedCandidateId,
-        extractedValueResult: comparison.result,
-      });
+      related.push(comparison.comparisonId);
       comparisonsByCandidate.set(candidateId, related);
     }
   }
@@ -463,50 +458,22 @@ export function buildEvidenceReviewDocket(candidates, comparisons = []) {
     const metric = context.metric ?? {};
     const period = context.reportingPeriod ?? {};
     const numeric = context.numericValue ?? {};
-    const checks = [
-      {
-        checkId: "source_and_publication",
-        status: "pending_manual_confirmation",
-        instruction: "Open the original source record, confirm the canonical page and independently check publication date versus modification date.",
-      },
-      {
-        checkId: "entity_identity",
-        status: entity.key ? "candidate_extracted_unverified" : "unresolved",
-        instruction: "Confirm the exact legal entity, regulator or institution and verify any abbreviation or alias against the source.",
-      },
-      {
-        checkId: "metric_definition",
-        status: metric.phrase ? "candidate_extracted_unverified" : "unresolved",
-        instruction: "Confirm the exact metric definition, reporting basis and whether the value is gross/net, nominal/real or otherwise qualified.",
-      },
-      {
-        checkId: "reporting_period",
-        status: period.key ? "candidate_extracted_unverified" : "unresolved",
-        instruction: "Confirm the fiscal/calendar convention, exact start/end dates and whether the source reports a point-in-time or period flow.",
-      },
-      {
-        checkId: "numeric_value_and_units",
-        status: numeric.status === "comparable_candidate_value_unverified" ? "candidate_normalized_unverified" : "unresolved",
-        instruction: "Re-read the original table or statement and independently confirm the number, sign, currency, scale and unit.",
-      },
-      {
-        checkId: "source_independence",
-        status: "not_assessed",
-        instruction: "Determine whether this source independently reports the claim or repeats, syndicates or derives from the same underlying publication.",
-      },
-    ];
     return {
       docketItemId: "review_" + String(candidate?.candidateId ?? "").replace(/^claim_/, ""),
       candidateId: candidate?.candidateId ?? null,
       sourceIndex: Number.isInteger(candidate?.sourceIndex) ? candidate.sourceIndex : null,
-      candidateStatus: "candidate_unverified",
       reviewStatus: "awaiting_manual_review",
-      intendedReviewerRole: "risk-auditor",
       assignmentStatus: "not_dispatched",
-      checks,
-      relatedComparisons: (comparisonsByCandidate.get(candidate?.candidateId) ?? []).slice(0, MAX_CROSS_SOURCE_COMPARISONS),
+      checkStatuses: [
+        "pending_manual_confirmation",
+        entity.key ? "candidate_extracted_unverified" : "unresolved",
+        metric.phrase ? "candidate_extracted_unverified" : "unresolved",
+        period.key ? "candidate_extracted_unverified" : "unresolved",
+        numeric.status === "comparable_candidate_value_unverified" ? "candidate_normalized_unverified" : "unresolved",
+        "not_assessed",
+      ],
+      relatedComparisonIds: (comparisonsByCandidate.get(candidate?.candidateId) ?? []).slice(0, MAX_CROSS_SOURCE_COMPARISONS),
       disposition: null,
-      dispositionOptions: ["supported_after_review", "rejected_after_review", "more_evidence_required"],
     };
   });
 
@@ -514,14 +481,25 @@ export function buildEvidenceReviewDocket(candidates, comparisons = []) {
     version: "evidence_review_docket_v1",
     status: items.length ? "awaiting_manual_review" : "no_candidates",
     itemCount: items.length,
+    intendedReviewerRole: "risk-auditor",
     automatedVerification: "not_performed",
     reviewerDispatch: "not_requested",
     dispositionAuthority: "human_review_only",
+    checkDefinitions: [
+      { checkId: "source_and_publication", instruction: "Confirm the canonical page and independently check publication date versus modification date." },
+      { checkId: "entity_identity", instruction: "Confirm the exact legal entity, regulator or institution and verify any abbreviation or alias against the source." },
+      { checkId: "metric_definition", instruction: "Confirm the exact metric definition and reporting basis, including gross/net or nominal/real qualifications." },
+      { checkId: "reporting_period", instruction: "Confirm the fiscal/calendar convention, exact dates and point-in-time versus period-flow basis." },
+      { checkId: "numeric_value_and_units", instruction: "Re-read the source and independently confirm the number, sign, currency, scale and unit." },
+      { checkId: "source_independence", instruction: "Determine whether the source reports independently or repeats, syndicates or derives from another publication." },
+    ],
+    dispositionOptions: ["supported_after_review", "rejected_after_review", "more_evidence_required"],
     items,
     instructions: [
       "Use sourceIndex to open the corresponding full source record in the parent research result.",
       "Every candidate remains unverified until a separate, traceable review decision is recorded.",
       "A numeric match or difference is only an extraction comparison; it is not proof of agreement, a contradiction or source independence.",
+      "checkStatuses follow checkDefinitions order; no automated check records a human decision.",
     ],
   };
 }
