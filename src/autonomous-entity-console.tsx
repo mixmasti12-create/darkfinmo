@@ -10,6 +10,7 @@ import {
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
+import { analyzeEntityDocument } from "./entity-core-documents";
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import "./autonomous-entity-console.css";
@@ -216,6 +217,8 @@ export function AutonomousEntityConsole() {
   const [taskHandoffPending, setTaskHandoffPending] = useState(false);
   const [briefBusy, setBriefBusy] = useState(false);
   const [briefError, setBriefError] = useState("");
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentBusy, setDocumentBusy] = useState(false);
   const stateRef = useRef<EntityState | null>(null);
   const runningRef = useRef(false);
   const browserClientRef = useRef<BrowserInferenceClient | null>(null);
@@ -359,6 +362,95 @@ export function AutonomousEntityConsole() {
       setTaskBusy(false);
     }
   }, [persist, taskQuery]);
+
+  const analyzeLocalDocument = useCallback(async () => {
+    const file = documentFile;
+    if (!file || documentBusy || taskBusy) return;
+    const current = stateRef.current;
+    if (!current) {
+      setTaskError("Entity Core memory is still loading. Retry when the workspace is ready.");
+      return;
+    }
+    setDocumentBusy(true);
+    setTaskError("");
+    setBriefError("");
+    setTaskNotice("");
+    setTaskResponse(null);
+    setTaskFallbackQuery("");
+    setTaskHandoffPending(false);
+    let activeTaskId: string | null = null;
+    try {
+      const created = createEntityTaskRecord(current, {
+        query: "Analyse the selected local document",
+        domain: "general",
+        capabilityId: "general.local-document-analysis",
+      });
+      activeTaskId = created.task.taskId;
+      await persist(created.state);
+      const running = transitionEntityTaskRecord(created.state, activeTaskId, "running");
+      await persist(running);
+
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const analysis = analyzeEntityDocument({ name: file.name, size: file.size, bytes });
+      const retrievedAt = new Date().toISOString();
+      const latest = stateRef.current ?? running;
+      const drafts = analysis.chunks.map((chunk) => ({
+        title: chunk.title,
+        content: chunk.content,
+        source: "User-selected local file · browser-only",
+        sourceUrl: null,
+      }));
+      const withMemories = appendEntityResearchMemories(latest, drafts, retrievedAt);
+      const sourceRecords = analysis.chunks.map((chunk) => ({
+        title: chunk.title,
+        snippet: chunk.content.slice(0, 900),
+        memoryId: withMemories.memories.find((memory) =>
+          memory.title === chunk.title && memory.source === "User-selected local file · browser-only",
+        )?.id ?? null,
+      }));
+      const evidenceMemoryIds = [...new Set(sourceRecords
+        .map((source) => source.memoryId)
+        .filter((id): id is string => Boolean(id)))].slice(0, 8);
+      const summary = "Read " + analysis.kind.toUpperCase() + " file locally (" +
+        analysis.fileSize.toLocaleString("en-IN") + " bytes). Saved " +
+        evidenceMemoryIds.length + " bounded excerpt(s) to this browser profile. Original file was not uploaded or stored.";
+      await persist(transitionEntityTaskRecord(withMemories, activeTaskId, "completed", {
+        summary,
+        evidenceMemoryIds,
+      }));
+      setTaskResponse({
+        kind: "local-document",
+        taskId: activeTaskId,
+        query: "Analyse the selected local document",
+        fileName: analysis.fileName,
+        fileSize: analysis.fileSize,
+        documentKind: analysis.kind,
+        preview: analysis.preview,
+        warnings: analysis.warnings,
+        truncated: analysis.truncated,
+        csvProfile: analysis.csvProfile ?? null,
+        sources: sourceRecords,
+      });
+      setTaskNotice("Document read locally in this browser. The original file was not uploaded or stored; only bounded text excerpts were saved in Entity Core memory.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Entity Core could not analyse the selected file.";
+      if (activeTaskId && stateRef.current) {
+        const latest = stateRef.current;
+        const record = (latest.tasks ?? []).find((task) => task.taskId === activeTaskId);
+        if (record && (record.status === "created" || record.status === "running")) {
+          try {
+            await persist(transitionEntityTaskRecord(latest, activeTaskId, "failed", { summary: message }));
+          } catch {
+            setTaskNotice("File analysis failed and its final task status could not be saved.");
+          }
+        }
+      }
+      setTaskError(message);
+    } finally {
+      setDocumentBusy(false);
+    }
+  }, [documentBusy, documentFile, persist, taskBusy]);
+
   const buildLocalResearchBrief = useCallback(async () => {
     const response = taskResponse;
     const taskId = typeof response?.taskId === "string" ? response.taskId : "";
@@ -366,20 +458,34 @@ export function AutonomousEntityConsole() {
       setBriefError("Load the optional browser-local model before generating a research brief.");
       return;
     }
-    const rawResults = Array.isArray(response.results) ? response.results : [];
-    const prepared = rawResults.flatMap((raw) => {
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
-      const item = raw as JsonObject;
-      const title = typeof item.title === "string" ? item.title.trim().slice(0, 180) : "";
-      const snippet = typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "";
-      const url = safePublicHttpUrl(item.url);
-      if (!title || !snippet || !url) return [];
-      return [{
-        title, snippet, url,
-        publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null,
-        retrievedAt: typeof item.retrievedAt === "string" ? item.retrievedAt : null,
-      }];
-    });
+    const prepared: Array<{
+      title: string; snippet: string; url: string | null; memoryId: string | null;
+      publishedAt: string | null; retrievedAt: string | null;
+    }> = [];
+    if (response.kind === "local-document" && Array.isArray(response.sources)) {
+      for (const raw of response.sources) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const item = raw as JsonObject;
+        const title = typeof item.title === "string" ? item.title.trim().slice(0, 180) : "";
+        const snippet = typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "";
+        const memoryId = typeof item.memoryId === "string" ? item.memoryId : null;
+        if (title && snippet) prepared.push({ title, snippet, url: null, memoryId, publishedAt: null, retrievedAt: null });
+      }
+    } else {
+      const rawResults = Array.isArray(response.results) ? response.results : [];
+      for (const raw of rawResults) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const item = raw as JsonObject;
+        const title = typeof item.title === "string" ? item.title.trim().slice(0, 180) : "";
+        const snippet = typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "";
+        const url = safePublicHttpUrl(item.url);
+        if (title && snippet && url) prepared.push({
+          title, snippet, url, memoryId: null,
+          publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null,
+          retrievedAt: typeof item.retrievedAt === "string" ? item.retrievedAt : null,
+        });
+      }
+    }
     if (!prepared.length) {
       setBriefError("No usable source excerpts are available for the local brief.");
       return;
@@ -410,7 +516,9 @@ export function AutonomousEntityConsole() {
       const task = (latest.tasks ?? []).find((item) => item.taskId === taskId);
       if (!task || task.status !== "completed") throw new Error("The completed research task could not be found in the local ledger.");
       const sourceMemoryIds = prepared.map((source) =>
-        latest.memories.find((memory) => memory.sourceUrl === source.url && memory.title === source.title)?.id ?? null,
+        source.memoryId ?? latest.memories.find((memory) =>
+          memory.sourceUrl === source.url && memory.title === source.title,
+        )?.id ?? null,
       );
       const keyPoints = brief.keyPoints.map((item) => ({
         text: item.text,
@@ -427,7 +535,9 @@ export function AutonomousEntityConsole() {
         modelUsage: mergeBriefUsage(withBrief.modelUsage ?? latest.modelUsage, usageSample, true, modelId),
       };
       await persist(next);
-      setTaskNotice("A local model-assisted brief was saved to this task. Every key point is linked to source memories; the source leads remain unverified.");
+      setTaskNotice(response.kind === "local-document"
+        ? "A local model-assisted document brief was saved. Key points are linked to selected-file excerpts stored in this browser."
+        : "A local model-assisted brief was saved to this task. Every key point is linked to source memories; the source leads remain unverified.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "The local model could not create a brief.";
       const latest = stateRef.current;
@@ -709,6 +819,7 @@ export function AutonomousEntityConsole() {
     indexedDbSupported: persistence.supported,
     localModelLoaded: browserReady,
     browserWorkerSupported: typeof Worker !== "undefined",
+    fileApiSupported: typeof File !== "undefined",
   });
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
   const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
