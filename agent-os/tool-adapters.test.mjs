@@ -148,7 +148,7 @@ test("public search refuses non-finance missions and never stores non-HTTPS resu
 test("official source fetch extracts readable text and records a provenance fact", async (t) => {
   const { core, mission, context } = fixture(t);
   let requestedUrl = "";
-  const html = "<html><head><title>RBI official circular</title></head><body><script>secret()</script><h1>Official circular</h1><p>" +
+  const html = '<html><head><title>RBI official circular</title><meta name="date" content="2026-11-20"></head><body><script>secret()</script><h1>Official circular</h1><p>' +
     "This official circular describes the regulatory framework and publication details for financial institutions. ".repeat(4) +
     "</p></body></html>";
   const fetchImpl = async (url, init) => {
@@ -163,10 +163,12 @@ test("official source fetch extracts readable text and records a provenance fact
   assert.equal(result.evidenceFactIds.length, 1);
   assert.match(result.result.excerpt, /Official circular/);
   assert.doesNotMatch(result.result.excerpt, /secret\(\)/);
-  assert.equal(result.result.publicationDate, null);
+  assert.equal(result.result.publicationDate, "2026-11-20");
+  assert.equal(result.result.publicationDateStatus, "metadata_extracted_not_independently_verified");
   const fact = core.listEvidence(mission.missionId)[0];
   assert.match(fact.claim, /Official-source page retrieved/);
-  assert.equal(JSON.parse(fact.content).publicationDateStatus, "not_extracted");
+  assert.equal(JSON.parse(fact.content).publicationDate, "2026-11-20");
+  assert.equal(JSON.parse(fact.content).publicationDateStatus, "metadata_extracted_not_independently_verified");
 });
 
 test("official source fetch blocks unapproved domains and cross-domain redirects before following them", async (t) => {
