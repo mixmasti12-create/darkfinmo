@@ -122,13 +122,20 @@ jobs:
       - name: Bundle Neon Function and test the standalone entry point
         run: |
           set -euo pipefail
+          mkdir -p /tmp/darkfinmo-agentos-worker
           npm exec --yes --package=esbuild@0.28.2 -- esbuild functions/agent-os-worker/index.mjs --bundle --platform=node --format=esm --target=node24 --outfile=/tmp/darkfinmo-agentos-worker/index.mjs
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
           const source = readFileSync("/tmp/darkfinmo-agentos-worker/index.mjs", "utf8");
-          const unresolved = [...source.matchAll(/(?:from\\s*|import\\s*\\(\\s*|require\\s*\\()\\s*["']([^"']+)["']/g)]
-            .map(match => match[1])
-            .filter(specifier => !specifier.startsWith("node:") && !specifier.startsWith("data:"));
+          const unresolved = [
+            '@neon/functions', '@neon/functions/triggers', 'pg',
+            '../../agent-os/persistent-worker.mjs'
+          ].filter(name =>
+            source.includes('from "' + name + '"') ||
+            source.includes("from '" + name + "'") ||
+            source.includes('require("' + name + '")') ||
+            source.includes("require('" + name + "')")
+          );
           if (unresolved.length) {
             throw new Error("Worker bundle retains external package imports: " + unresolved.join(", "));
           }
@@ -156,7 +163,7 @@ jobs:
           mkdir -p worker-artifacts
           cp /tmp/darkfinmo-agentos-worker/worker.zip worker-artifacts/agentosworker.zip
           sha256sum worker-artifacts/agentosworker.zip | awk '{print $1}' > worker-artifacts/agentosworker.zip.sha256
-          printf '{"sourceCommit":"%s","bundler":"esbuild@0.28.2","target":"node24"}\\n' "$SOURCE_COMMIT" > worker-artifacts/manifest.json
+          printf '{"sourceCommit":"%s","bundler":"esbuild@0.28.2","target":"node24"}\n' "$SOURCE_COMMIT" > worker-artifacts/manifest.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B automation/agent-os-worker-build
