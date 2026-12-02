@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { createAgentOS, DEFAULT_AGENT_PROFILES } from "./core.mjs";
 
 function fixture(t, now = "2026-11-30T12:00:00.000Z") {
@@ -33,6 +34,71 @@ test("initialises five separate agent identities with role-specific permissions 
   assert.deepEqual(snapshot.agents.map(item => item.agentId), DEFAULT_AGENT_PROFILES.map(item => item.agentId));
   assert.ok(snapshot.agents.find(item => item.agentId === "risk-auditor").permissions.includes("audit.veto"));
   assert.ok(!snapshot.agents.find(item => item.agentId === "data-scout").permissions.includes("missions.create"));
+});
+
+test("News Intelligence role migration preserves existing SQLite identity, tasks, private memory and messages", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "darkfinmo-agent-os-news-migration-"));
+  const dbPath = join(dir, "agent-os.sqlite");
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  let core = createAgentOS({ dbPath, now: () => new Date("2026-11-30T12:00:00.000Z") });
+  const mission = core.createMission({ objective: "Review a user-supplied public news source." });
+  const task = core.enqueueTask({
+    missionId: mission.missionId,
+    agentId: "ux-intelligence",
+    requestedByAgentId: "commander",
+    taskType: "ux_audit",
+    objective: "Legacy UX review task retained across role migration.",
+    input: { uiFindings: [{ observation: "Old UX observation." }] },
+  });
+  const memory = core.recordMemory({
+    agentId: "ux-intelligence",
+    memoryType: "working_note",
+    title: "Historical UX memory",
+    content: "Keep this historical content under the same private identity.",
+  });
+  const message = core.sendMessage({
+    senderAgentId: "commander",
+    recipientAgentId: "ux-intelligence",
+    missionId: mission.missionId,
+    messageType: "status",
+    payload: { note: "Historical message must remain linked." },
+  });
+  core.setAgentStatus({ updatedByAgentId: "commander", agentId: "ux-intelligence", status: "active" });
+  const oldProfile = core.listAgents().find((item) => item.agentId === "ux-intelligence");
+  core.close();
+
+  // Recreate a database as it would exist before this migration, without changing
+  // the stable primary key or any linked task/memory/message rows.
+  const db = new DatabaseSync(dbPath);
+  db.prepare("UPDATE agent_registry SET display_name=?,role=?,permissions_json=?,status='active',created_at=? WHERE agent_id='ux-intelligence'")
+    .run(
+      "UX Intelligence",
+      "website_experience",
+      JSON.stringify(["tasks.request", "tasks.execute", "telemetry.read", "ux.propose", "messages.send", "memory.write"]),
+      "2026-01-01T00:00:00.000Z",
+    );
+  db.close();
+
+  core = createAgentOS({ dbPath, now: () => new Date("2026-12-02T12:00:00.000Z") });
+  const migrated = core.listAgents().find((item) => item.agentId === "ux-intelligence");
+  assert.equal(migrated.agentId, oldProfile.agentId);
+  assert.equal(migrated.displayName, "News Intelligence");
+  assert.equal(migrated.role, "news_intelligence");
+  assert.equal(migrated.status, "active");
+  assert.equal(migrated.createdAt, "2026-01-01T00:00:00.000Z");
+  assert.ok(migrated.permissions.includes("news.intelligence"));
+  assert.ok(migrated.permissions.includes("evidence.create"));
+  assert.ok(!migrated.permissions.includes("telemetry.read"));
+  assert.ok(!migrated.permissions.includes("ux.propose"));
+
+  const persistedTask = core.getMission(mission.missionId).tasks.find((item) => item.taskId === task.taskId);
+  assert.equal(persistedTask.agentId, "ux-intelligence");
+  assert.equal(persistedTask.taskType, "ux_audit");
+  assert.equal(persistedTask.status, "queued");
+  assert.equal(core.listMemory("ux-intelligence")[0].memoryId, memory.memoryId);
+  assert.equal(core.listMessages("ux-intelligence")[0].messageId, message.messageId);
+  core.close();
 });
 
 test("only the Commander can create missions and mission scope cannot be widened", (t) => {
