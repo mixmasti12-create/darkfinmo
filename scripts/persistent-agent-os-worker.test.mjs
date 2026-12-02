@@ -328,6 +328,28 @@ test("worker never substitutes a generative or research adapter for an unsupport
   assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
 });
 
+test("worker preserves provider rate-limit failures as retryable database failure codes", async () => {
+  const rateLimitError = Object.assign(
+    new Error("provider requested a retry after its rate limit window"),
+    { code: "provider_rate_limited" },
+  );
+  const h = makeHarness({ executeTask: async () => { throw rateLimitError; } });
+  const response = await h.handler(h.request, h.env);
+  const result = await responseJson(response);
+
+  assert.equal(response.status, 200);
+  assert.equal(result.status, "failed");
+  assert.equal(result.failureCode, "provider_rate_limited");
+
+  const failure = h.calls.find(call => call.sql.includes("public.fail_agent_os_job"));
+  assert.ok(failure);
+  assert.equal(failure.values[3], "provider_rate_limited");
+  assert.equal(h.calls.some(call => call.sql.includes("public.complete_agent_os_job")), false);
+  assert.ok(h.events.some(event =>
+    event.event === "job_failed" && event.failureCode === "provider_rate_limited"
+  ));
+});
+
 test("worker acknowledges cooperative cancellation and does not write a result", async () => {
   const h = makeHarness({ shouldStop: [false, true] });
   const result = await responseJson(await h.handler(h.request, h.env));
