@@ -2,7 +2,7 @@ import test from 'node:test';
 import { getEntityCoreCapabilities } from '../src/entity-core-capabilities.ts';
 import assert from 'node:assert/strict';
 import {
-  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
+  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
@@ -231,6 +231,28 @@ test('Entity Core task ledger retains only the newest bounded records', () => {
   assert.equal(state.tasks.length, 80);
   assert.equal(state.tasks[0].taskId, 'task-5');
   assert.equal(state.taskTrace.length, 85);
+});
+
+test('Entity Core startup recovery interrupts unfinished work but preserves approval waits', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain a scientific concept',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const financeTask = createEntityTaskRecord(running, {
+    query: 'Summarize the RBI policy rate decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.commander-handoff',
+  });
+  const waiting = transitionEntityTaskRecord(financeTask.state, financeTask.task.taskId, 'waiting-for-approval');
+  const recovered = interruptUnfinishedEntityTasks(waiting, new Date('2026-12-02T13:00:00.000Z'), (prefix) => prefix + '-recovery');
+  assert.equal(recovered.tasks.find((task) => task.taskId === created.task.taskId).status, 'interrupted');
+  assert.equal(recovered.tasks.find((task) => task.taskId === financeTask.task.taskId).status, 'waiting-for-approval');
+  assert.equal(recovered.tasks.find((task) => task.taskId === created.task.taskId).completedAt, '2026-12-02T13:00:00.000Z');
+  assert.equal(recovered.taskTrace.at(-1).status, 'interrupted');
+  assert.equal(interruptUnfinishedEntityTasks(recovered), recovered);
 });
 
 test('Entity Core task trace history retains only the newest 400 events', () => {
