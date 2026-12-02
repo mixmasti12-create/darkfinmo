@@ -212,6 +212,25 @@ test("Nasdaq 2026 holiday and early-close schedule is applied to the regular ses
   assert.equal(atClose.reason, "at_or_after_early_close");
 });
 
+test("Nasdaq 2027 published closures and early close are applied to the regular session", () => {
+  const holiday = getRegularSessionContext("NASDAQ", "2027-01-18T15:00:00Z");
+  assert.equal(holiday.status, "official_exchange_holiday");
+  assert.equal(holiday.holiday.name, "Martin Luther King Jr. Day");
+  assert.equal(holiday.withinRegularSessionWindow, false);
+
+  const beforeClose = getRegularSessionContext("NASDAQ", "2027-11-26T17:59:00Z");
+  assert.equal(beforeClose.localTime, "12:59");
+  assert.equal(beforeClose.session.close, "13:00");
+  assert.equal(beforeClose.session.nominalClose, "16:00");
+  assert.equal(beforeClose.earlyClose.name, "Day after Thanksgiving");
+  assert.equal(beforeClose.withinRegularSessionWindow, true);
+
+  const atClose = getRegularSessionContext("NASDAQ", "2027-11-26T18:00:00Z");
+  assert.equal(atClose.localTime, "13:00");
+  assert.equal(atClose.withinRegularSessionWindow, false);
+  assert.equal(atClose.reason, "at_or_after_early_close");
+});
+
 test("NYSE 2027 holidays and early close use the published year-specific schedule", () => {
   const holiday = getRegularSessionContext("NYSE", "2027-01-18T15:00:00Z");
   assert.equal(holiday.status, "official_exchange_holiday");
@@ -241,9 +260,12 @@ test("unsupported exchange-years remain uncovered instead of borrowing another v
   assert.equal(bseMunicipalElection.status, "official_exchange_holiday");
   assert.match(bseMunicipalElection.holiday.name, /Municipal Corporation Elections/);
   assert.equal(bseMunicipalElection.withinRegularSessionWindow, false);
-  const nasdaq2027 = getExchangeCalendarContext("NASDAQ", "2027-01-18");
-  assert.equal(nasdaq2027.holidayCalendarStatus, "year_not_covered");
-  assert.equal(nasdaq2027.holiday, null);
+  const nse2027 = getExchangeCalendarContext("NSE", "2027-01-18");
+  assert.equal(nse2027.holidayCalendarStatus, "year_not_covered");
+  assert.equal(nse2027.holiday, null);
+  const bse2027 = getExchangeCalendarContext("BSE", "2027-01-18");
+  assert.equal(bse2027.holidayCalendarStatus, "year_not_covered");
+  assert.equal(bse2027.holiday, null);
 });
 
 test("exchange calendar coverage lists only the official venue/year combinations loaded", () => {
@@ -254,6 +276,7 @@ test("exchange calendar coverage lists only the official venue/year combinations
     "nasdaq-equity:2026",
     "nyse-equity:2026",
     "nyse-arca-equities:2026",
+    "nasdaq-equity:2027",
     "nyse-equity:2027",
     "nyse-arca-equities:2027",
     "nyse-equity:2028",
