@@ -410,7 +410,7 @@ export function extractCandidateFinancialClaims(text, source = {}) {
     seen.add(normalized);
 
     const candidateHash = createHash("sha256")
-      .update(sourceUrl + "\n" + normalized, "utf8")
+      .update(fullSourceUrl + "\n" + normalized, "utf8")
       .digest("hex");
     candidates.push({
       candidateId: "claim_" + candidateHash.slice(0, 20),
