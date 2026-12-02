@@ -1664,7 +1664,7 @@ export class BrowserAgentOSCore {
           return {
             objectionId: "r" + round + "-" + agentId + "-" + (objectionIndex + 1),
             severity, statement, evidenceFactIds: factIds, calculationIds: calcIds,
-            proposalQuote, evidenceSupported: factIds.length > 0 || calcIds.length > 0 || agentId === "ux-intelligence",
+            proposalQuote, evidenceSupported: factIds.length > 0 || calcIds.length > 0,
           };
         });
         const vetoRaw = Array.isArray(review.vetoFlags) ? review.vetoFlags.slice(0, 4) : [];
