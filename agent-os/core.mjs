@@ -10,7 +10,8 @@ export const DEFAULT_AGENT_PROFILES = Object.freeze([
   { agentId: "data-scout", displayName: "Data Scout", role: "finance_research", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "messages.send", "memory.write"] },
   { agentId: "quant-strategist", displayName: "Quant Strategist", role: "quantitative_analysis", permissions: ["tasks.request", "tasks.execute", "finance.calculate", "scenarios.create", "messages.send", "memory.write"] },
   { agentId: "risk-auditor", displayName: "Risk Auditor", role: "independent_audit", permissions: ["tasks.request", "tasks.execute", "audit.verify", "audit.veto", "messages.send", "memory.write"] },
-  { agentId: "ux-intelligence", displayName: "UX Intelligence", role: "website_experience", permissions: ["tasks.request", "tasks.execute", "telemetry.read", "ux.propose", "messages.send", "memory.write"] },
+  // Keep the persisted ID stable; SQLite foreign keys preserve legacy task, memory and message ownership.
+  { agentId: "ux-intelligence", displayName: "News Intelligence", role: "news_intelligence", permissions: ["tasks.request", "tasks.execute", "evidence.create", "finance.research", "news.intelligence", "messages.send", "memory.write"] },
 ]);
 
 const EVIDENCE_DOMAINS = new Set(["monetary_policy", "market_data", "regulation", "financial_research", "site_telemetry", "user_feedback"]);
@@ -137,8 +138,9 @@ export function createAgentOS(options = {}) {
     ["quant.decimal.calculate", "Deterministic calculation", "Run an allowlisted deterministic financial calculation.", "finance.calculate", "finance"],
     ["quant.scenario.create", "Scenario builder", "Build labelled Bull, Base and Stress scenarios from supplied inputs.", "scenarios.create", "finance"],
     ["risk.artifact.verify", "Independent artifact verification", "Recalculate or validate a specialist output independently.", "audit.verify", "finance"],
-    ["ux.telemetry.read", "First-party telemetry read", "Read privacy-safe first-party route performance metrics when a telemetry reader is configured.", "telemetry.read", "website"],
-    ["ux.feedback.aggregate", "Customer feedback aggregation", "Aggregate privacy-safe first-party feedback by route and issue when a feedback reader is configured.", "telemetry.read", "website"]
+    ["news.source.triage", "News source triage", "Review user-supplied financial news and public-policy captures, preserving publisher provenance and distinct publication, event and retrieval dates. No network search or scraping is performed.", "finance.research", "finance"],
+    ["ux.telemetry.read", "Legacy UX telemetry read", "Deprecated UX-only telemetry capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"],
+    ["ux.feedback.aggregate", "Legacy UX feedback aggregation", "Deprecated UX-only feedback capability retained for historical records; new UX review belongs in Entity Core.", "telemetry.read", "website"]
   ];
   const insertTool = db.prepare("INSERT OR IGNORE INTO agent_tools(tool_id,name,description,input_schema_json,permission_key,domain,version,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)");
   for (const [toolId, name, description, permissionKey, domain] of builtinTools) {
@@ -149,12 +151,15 @@ export function createAgentOS(options = {}) {
     "data-scout": ["finance.public_search", "finance.source_fetch", "finance.evidence.record"],
     "quant-strategist": ["quant.decimal.calculate", "quant.scenario.create"],
     "risk-auditor": ["risk.artifact.verify"],
-    "ux-intelligence": ["ux.telemetry.read", "ux.feedback.aggregate"]
+    "ux-intelligence": ["news.source.triage"]
   };
   const insertBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES(?,?,1,'commander',?)");
   for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
     for (const toolId of toolIds) insertBinding.run(agentId, toolId, now);
   }
+  // Keep legacy UX records, but disable further execution of those old tools.
+  db.prepare("UPDATE agent_tools SET enabled=0,updated_at=? WHERE tool_id IN ('ux.telemetry.read','ux.feedback.aggregate')").run(now);
+  db.prepare("UPDATE agent_tool_bindings SET enabled=0 WHERE agent_id='ux-intelligence' AND tool_id IN ('ux.telemetry.read','ux.feedback.aggregate')").run();
 
   function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");
