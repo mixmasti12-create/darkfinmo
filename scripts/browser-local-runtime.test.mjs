@@ -241,12 +241,14 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
 
 
 test("Universal Entity Core persists task traces and gates source-linked summaries behind explicit local model readiness", async () => {
-  const [entityConsole, entityCore, store, runtime, documents] = await Promise.all([
+  const [entityConsole, entityCore, store, runtime, documents, experienceReview, skills] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-documents.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-experience-review.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-skills.ts", import.meta.url), "utf8"),
   ]);
 
   assert.match(entityConsole, /const buildLocalResearchBrief = useCallback/);
@@ -262,8 +264,17 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(entityConsole, /interruptUnfinishedEntityTasks\(loaded\)/);
   assert.match(entityConsole, /getEntityCoreSkills/);
   assert.match(entityConsole, /Registered Entity Core skills/);
+  assert.match(entityConsole, /getEntityCoreSkills/);
+  assert.match(entityConsole, /reviewFirstPartyExperience/);
+  assert.match(entityConsole, /Review a product experience/);
+  assert.match(entityConsole, /general.first-party-experience-review/);
   assert.match(entityConsole, /Handler: /);
   assert.match(entityConsole, /Approval: /);
+  assert.match(skills, /general.first-party-experience-review/);
+  assert.match(skills, /reviewFirstPartyUX/);
+  assert.match(experienceReview, /user-supplied-first-party-observation-index/);
+  assert.match(experienceReview, /did not inspect the live website/);
+  assert.doesNotMatch(experienceReview, /fetch\\s*\\(|XMLHttpRequest|WebSocket|localStorage|indexedDB/);
   assert.match(entityConsole, /id="entityLocalDocument"/);
   assert.match(entityConsole, /Analyse selected file/);
   assert.match(entityConsole, /analyzeEntityDocument/);
