@@ -61,14 +61,14 @@ test("candidate extraction ignores year-only mentions and deduplicates repeated 
   assert.deepEqual(candidates, []);
 });
 
-test("candidate extraction is capped at six claims per source and bounds source text", () => {
+test("candidate extraction is capped at four claims per source and bounds source text", () => {
   const sentences = Array.from({ length: 12 }, (_, index) =>
     "The company reported revenue of " + (100 + index) + " million USD during the reporting period.");
   const candidates = extractCandidateFinancialClaims(sentences.join(" "), {
     url: "https://www.sec.gov/filing",
   });
-  assert.equal(candidates.length, 6);
-  assert.ok(candidates.every(item => item.text.length <= 320));
+  assert.equal(candidates.length, 4);
+  assert.ok(candidates.every(item => item.text.length <= 240));
   assert.ok(candidates.every(item => item.numericMentions.length <= 4));
 });
 
