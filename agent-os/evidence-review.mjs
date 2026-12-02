@@ -440,7 +440,7 @@ export function extractCandidateFinancialClaims(text, source = {}) {
  * Build a bounded manual-review docket from unverified claim candidates.
  * This does not create an assignment, invoke a reviewer or make a decision.
  */
-export function buildEvidenceReviewDocket(candidates, comparisons = []) {
+export function buildEvidenceReviewDocket(candidates) {
   const boundedCandidates = Array.isArray(candidates) ? candidates.slice(0, 6) : [];
   const items = boundedCandidates.map(candidate => {
     const context = candidate?.contextNormalization ?? {};
@@ -516,7 +516,7 @@ export function buildEvidenceReview(sources) {
     } = candidate;
     return compactCandidate;
   });
-  const reviewDocket = buildEvidenceReviewDocket(candidates, candidateComparisons);
+  const reviewDocket = buildEvidenceReviewDocket(candidates);
   return {
     method: "deterministic_numeric_financial_sentence_candidates_v1",
     status: candidates.length > 0 ? "candidate_claims_extracted_unverified" : "no_candidate_numeric_financial_statements_detected",
