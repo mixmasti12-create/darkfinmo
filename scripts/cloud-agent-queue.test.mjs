@@ -113,7 +113,7 @@ test("persistent execution architecture records its safeguards without enabling 
   const migration = await read("db/migrations/0009_agent_os_job_queue.sql");
   const server = await read("server.mjs");
 
-  assert.match(design, /Status:\*\* Architecture reviewed; candidate migration/);
+  assert.match(design, /Status:\*\* Candidate migration .* merged into GitHub/);
   assert.match(design, /explicit user consent attached to that exact job/);
   assert.match(design, /parseTriggerDelivery/);
   assert.match(design, /candidate `agent_os_worker` role/);
