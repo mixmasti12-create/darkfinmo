@@ -156,6 +156,69 @@ test("builds a bounded, manual-only review docket without claiming Risk Auditor 
   assert.ok(Buffer.byteLength(JSON.stringify(review), "utf8") < 16_000);
 });
 
+test("maximum bounded three-source research artifact stays below the worker 32 KiB limit", () => {
+  const filler = "This page provides explanatory background without an additional numerical financial claim. ";
+  const statements = [
+    "The Reserve Bank of India kept the repo rate unchanged at 6.5% in December 2026.",
+    "The Reserve Bank of India stated the repo rate remained at 6.5% in December 2026.",
+  ];
+  const sources = ["rbi.org.in", "bis.org", "imf.org"].map((host, index) => {
+    const text = (statements.join(" ") + " " + filler.repeat(90)).slice(0, 6000);
+    return {
+      url: "https://" + host + "/publication/" + index,
+      contentType: "text/html",
+      title: "Official finance publication " + index,
+      retrievedAt: "2026-12-02T10:00:00.000Z",
+      publicationDate: "2026-12-01",
+      publicationDateStatus: "metadata_extracted_not_independently_verified",
+      publicationDateSource: "meta:article:published_time",
+      text,
+      extractedTextChars: 7000,
+      textTruncated: true,
+      sha256: "a".repeat(64),
+    };
+  });
+  const evidenceReview = buildEvidenceReview(sources.map(source => ({
+    url: source.url,
+    title: source.title,
+    text: source.text,
+    retrievedAt: source.retrievedAt,
+    publicationDate: source.publicationDate,
+  })));
+  const artifact = {
+    schemaVersion: 2,
+    taskType: "finance_research",
+    requestedAgentId: "data-scout",
+    executionMode: "public_sources_only",
+    providerClass: "public_sources_only",
+    researchedAt: "2026-12-02T10:00:00.000Z",
+    query: "central bank monetary policy",
+    sourceCount: sources.length,
+    sources,
+    evidenceReview,
+    reviewStatus: "source_collected_not_ai_summarized",
+    provenance: {
+      kind: "allowlisted_public_finance_source_bundle",
+      sourceCount: sources.length,
+      sources: sources.map(source => ({
+        url: source.url,
+        retrievedAt: source.retrievedAt,
+        contentSha256: source.sha256,
+      })),
+      externalModelUsed: false,
+    },
+    limitations: [
+      "This result is bounded source collection and text extraction, not an AI summary or independent factual verification.",
+      "Every URL must use HTTPS on the built-in official finance-source allowlist, and bundle entries must use distinct hosts.",
+      "At most three sources are collected per task; each saved excerpt is capped at 6,000 characters while its SHA-256 digest covers the complete extracted text.",
+      "No price forecast, probability, investment recommendation or trading action is generated.",
+    ],
+  };
+  assert.equal(evidenceReview.candidateCount, 6);
+  const bytes = Buffer.byteLength(JSON.stringify(artifact), "utf8");
+  assert.ok(bytes < 32 * 1024, "worker artifact must stay below 32 KiB; actual bytes: " + bytes);
+});
+
 test("empty and ambiguous evidence reviews retain a non-decision docket state", () => {
   const empty = buildEvidenceReview([]);
   assert.equal(empty.reviewDocket.status, "no_candidates");
