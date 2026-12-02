@@ -48,6 +48,30 @@ The exact current production boundary remains unchanged: the durable inbox is no
 
 
 
+## Account quota phase — 2 December 2026
+
+A separate candidate migration, `db/migrations/0011_agent_os_account_quotas.sql`, is on `feat/agent-os-account-quotas`. It follows migration `0010` and has been applied only to the isolated Neon child branch `br-autumn-silence-bi9cfjdj`, which was created from production `main`.
+
+The admission policy is deliberately small and predictable:
+- Maximum **12 newly inserted queue tasks per account per UTC calendar day**.
+- Maximum **3 non-terminal tasks per account at a time**. This includes queued, leased, running, cancel-requested and retryable-failure states.
+- A successful terminal transition releases one active slot. It does not refund the daily creation count.
+- The quota trigger fires after a row is actually inserted. An idempotent retry resolved by `ON CONFLICT DO NOTHING` does not consume another daily or active slot.
+- Daily usage and active state are stored in separate private per-account ledger tables. Conditional updates make each admission decision atomic under concurrent requests.
+- Existing queue rows are backfilled before triggers are installed. The counters remain protected by RLS and are writable only by the restricted execution-owner role; the worker and signed-in API roles receive no direct access.
+
+Isolated Neon acceptance covered:
+- Two existing queued jobs were backfilled as daily usage 2 / active 2.
+- A repeated idempotency key did not increment usage.
+- The third active task was accepted; a fourth was rejected with SQLSTATE `54000`.
+- Cancelling an existing task released an active slot, and a new task was then admitted.
+- Eight insert-and-cancel cycles brought the daily counter to 12 with active count 0; a new task was rejected while a duplicate retry still returned without consuming usage.
+- Two concurrent inserts with one daily slot remaining produced one accepted job and one quota rejection, with the daily counter exactly 12.
+- Two concurrent inserts with two active tasks already present produced one accepted job and one active-limit rejection, with active count exactly 3.
+- A different account retained its own separate counters.
+
+The candidate migration, UI disclosure and regression tests are **not merged into `main` yet**. Production Neon remains on `0009`; no production table, trigger, role, secret or environment setting was changed. These are queue-admission limits only: they do not yet cap future LLM token usage, paid inference or third-party API costs, and they do not activate a worker.
+
 ## Remaining phases
 
 A separate architecture and authorization review is required before adding lease/claim semantics, a server-side model adapter, execution orchestration, timeouts, retries, budgets, monitoring or any hosted worker. The execution runtime must not assume browser-local Ollama/WebGPU is available to a cloud process. No always-on capability should be claimed until that later phase passes its own tests and explicit activation gate.
