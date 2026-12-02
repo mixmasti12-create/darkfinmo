@@ -6,7 +6,7 @@ export const AGENT_OS_CLOUD_JOB_TYPES = Object.freeze({
 });
 
 const MAX_INPUT_BYTES = 12_000;
-const FORBIDDEN_REQUEST = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell command|terminal command|arbitrary code execution|production deploy(?:ment)?)\b/i;
+const FORBIDDEN_REQUEST = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:(?:buy|sell|short|cover)\s+)?(?:trade|order)s?\b|\b(?:change|read|reveal|export|rotate|write|access)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|production deploy(?:ment)?|deploy to production)\b/i;
 const SENSITIVE_KEYS = new Set([
   "password", "secret", "api_key", "apikey", "access_token",
   "refresh_token", "authorization", "service_role", "private_key",
