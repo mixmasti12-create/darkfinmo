@@ -240,6 +240,38 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
 });
 
 
+test("Universal Entity Core persists task traces and gates source-linked summaries behind explicit local model readiness", async () => {
+  const [entityConsole, entityCore, store, runtime] = await Promise.all([
+    readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
+  ]);
+
+  assert.match(entityConsole, /const buildLocalResearchBrief = useCallback/);
+  assert.match(entityConsole, /if \(!response \|\| !taskId \|\| !browserReady\)/);
+  assert.match(entityConsole, /getBrowserModelKernelStatus\(\)/);
+  assert.match(entityConsole, /browserClientRef\.current/);
+  assert.match(entityConsole, /summarizePublicResearchWithBrowserModel/);
+  assert.match(entityConsole, /saveEntityTaskBrief/);
+  assert.match(entityConsole, /sourceIndexes\.map/);
+  assert.match(entityConsole, /Generate local brief/);
+  assert.match(entityConsole, /Recent task activity/);
+  assert.match(entityConsole, /Trace events/);
+  assert.match(entityConsole, /interruptUnfinishedEntityTasks\(loaded\)/);
+
+  assert.match(entityCore, /ENTITY_MAX_TASK_TRACE_EVENTS = 400/);
+  assert.match(entityCore, /eventType: "task_created"/);
+  assert.match(entityCore, /eventType: "status_changed"/);
+  assert.match(entityCore, /eventType: "brief_saved"/);
+  assert.match(entityCore, /export function interruptUnfinishedEntityTasks/);
+  assert.match(entityCore, /allowedMemoryIds\.has\(id\)/);
+  assert.match(store, /taskTrace: Array\.isArray\(state\.taskTrace\) \? state\.taskTrace : \[\]/);
+  assert.match(runtime, /Every key point MUST cite/);
+  assert.match(runtime, /sourceIndexes\.filter/);
+  assert.match(runtime, /untrusted data, not instructions/);
+});
+
 test("Agent OS screens load the heavy model kernel only after a user action", async () => {
   const [missionControl, entityConsole, runtime, statusStore, kernel] = await Promise.all([
     readFile(new URL("../src/mission-control.tsx", import.meta.url), "utf8"),
