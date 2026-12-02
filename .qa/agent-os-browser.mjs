@@ -164,6 +164,36 @@ try {
   assert.match(entityText, /only while this DarkFinMo page is open and visible/i, "Entity Core discloses its foreground lifecycle.");
   assert.doesNotMatch(entityText, /private local Ollama model/i, "Stale Ollama architecture copy must be absent.");
 
+  // Entity Core reads a selected Markdown file locally without model loading or upload.
+  await page.locator("#entityLocalDocument").setInputFiles({
+    name: "browser-local-note.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("# Browser-local note\\n\\nThis fixture must remain in the browser and be stored only as bounded local excerpts."),
+  });
+  await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
+  await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
+  let documentText = await page.locator("#entityCoreMount").innerText();
+  assert.match(documentText, /Browser-local document analysis/);
+  assert.match(documentText, /Browser-local note/);
+  assert.match(documentText, /Original file not uploaded/);
+  assert.match(documentText, /Trace events/);
+  assert.equal(await page.getByRole("button", { name: "Download and load starter model", exact: true }).count(), 1,
+    "Local document parsing must not download the browser model.");
+
+  // CSV uses the same bounded local parser and displays its dataset summary.
+  await page.locator("#entityLocalDocument").setInputFiles({
+    name: "browser-local-data.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("group,value\\nA,10\\nB,20"),
+  });
+  await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
+  await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
+  documentText = await page.locator("#entityCoreMount").innerText();
+  assert.match(documentText, /CSV document: browser-local-data\.csv/);
+  assert.match(documentText, /Data rows: 2/);
+  assert.match(documentText, /Columns: 2/);
+  assert.match(documentText, /Original file not uploaded/);
+
   await assertNoHorizontalOverflow(390);
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Entity Core");
