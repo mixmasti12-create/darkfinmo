@@ -113,6 +113,25 @@ CREATE TABLE public.agent_os_job_execution_consent_events (
 CREATE INDEX agent_os_job_execution_consent_latest_idx
   ON public.agent_os_job_execution_consent_events (job_id, user_id, consent_event_id DESC);
 
+-- One global execution slot serializes independent Function invocations.
+CREATE TABLE public.agent_os_worker_slots (
+  slot_id boolean PRIMARY KEY DEFAULT true CHECK (slot_id = true),
+  job_id uuid,
+  worker_id text,
+  lease_token_hash text,
+  lease_expires_at timestamptz,
+  CONSTRAINT agent_os_worker_slots_shape_check CHECK (
+    (job_id IS NULL AND worker_id IS NULL AND lease_token_hash IS NULL AND lease_expires_at IS NULL)
+    OR
+    (job_id IS NOT NULL
+     AND worker_id IS NOT NULL AND length(worker_id) BETWEEN 1 AND 80
+     AND lease_token_hash IS NOT NULL AND lease_token_hash ~ '^[0-9a-f]{64}$'
+     AND lease_expires_at IS NOT NULL)
+  )
+);
+INSERT INTO public.agent_os_worker_slots (slot_id) VALUES (true);
+
+
 ALTER TABLE public.agent_os_job_events
   DROP CONSTRAINT agent_os_job_events_event_type_check,
   ADD CONSTRAINT agent_os_job_events_event_type_check
@@ -124,6 +143,14 @@ ALTER TABLE public.agent_os_job_events
 
 ALTER TABLE public.agent_os_job_queue ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.agent_os_job_execution_consent_events ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE public.agent_os_worker_slots ENABLE ROW LEVEL SECURITY;
+REVOKE ALL PRIVILEGES ON TABLE public.agent_os_worker_slots FROM PUBLIC, anonymous, authenticated;
+CREATE POLICY agent_os_execution_owner_slot_select
+  ON public.agent_os_worker_slots FOR SELECT TO agent_os_execution_owner USING (true);
+CREATE POLICY agent_os_execution_owner_slot_update
+  ON public.agent_os_worker_slots FOR UPDATE TO agent_os_execution_owner USING (true) WITH CHECK (true);
+GRANT SELECT, UPDATE ON TABLE public.agent_os_worker_slots TO agent_os_execution_owner;
 
 -- Keep the client on the request fields only; queue-control fields remain server-managed.
 REVOKE INSERT ON TABLE public.agent_os_job_queue FROM authenticated;
