@@ -126,7 +126,7 @@ export function AgentOSCloudQueuePanel() {
         <div>
           <h2 id="mc-cloud-queue-title">Persistent cloud task queue</h2>
           <p className="tiny muted">Save a bounded finance research, calculation or review request to this signed-in account. The queue is durable; task execution is not enabled.</p>
-          <p className="tiny muted">Queue limits: 12 new tasks per UTC day and 3 active tasks per account. Duplicate idempotent submissions do not count twice.</p>
+          <p className="tiny muted">Planned quota policy: 12 new tasks per UTC day and 3 active tasks per account. Not enforced on production until migration 0011 is applied. Duplicate idempotent submissions do not count twice.</p>
         </div>
         <span className="badge">Manual only</span>
       </div>
