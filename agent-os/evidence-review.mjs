@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 const MAX_CANDIDATES_PER_SOURCE = 4;
 const MAX_CLAIM_CHARS = 240;
+const MAX_CANDIDATE_SOURCE_URL_CHARS = 512;
+const MAX_CANDIDATE_SOURCE_TITLE_CHARS = 120;
 const MAX_TEXT_CHARS = 100_000;
 
 const DATE_META_KEYS = new Set([
@@ -380,8 +382,17 @@ function compareCandidateContexts(candidates) {
  * lexical triage only: it does not determine whether the statement is true.
  */
 export function extractCandidateFinancialClaims(text, source = {}) {
-  const sourceUrl = typeof source.url === "string" ? source.url.slice(0, 2048) : "";
-  const sourceTitle = typeof source.title === "string" ? source.title.slice(0, 240) : "";
+  const fullSourceUrl = typeof source.url === "string" ? source.url : "";
+  const sourceUrl = fullSourceUrl.slice(0, MAX_CANDIDATE_SOURCE_URL_CHARS);
+  const sourceUrlTruncated = fullSourceUrl.length > MAX_CANDIDATE_SOURCE_URL_CHARS;
+  const sourceTitle = typeof source.title === "string"
+    ? source.title.slice(0, MAX_CANDIDATE_SOURCE_TITLE_CHARS)
+    : "";
+  const sourceTitleTruncated = typeof source.title === "string" &&
+    source.title.length > MAX_CANDIDATE_SOURCE_TITLE_CHARS;
+  const sourceIndex = Number.isInteger(source.sourceIndex) && source.sourceIndex >= 0
+    ? source.sourceIndex
+    : null;
   const retrievedAt = typeof source.retrievedAt === "string" ? source.retrievedAt : null;
   const publicationDate = typeof source.publicationDate === "string" ? source.publicationDate : null;
   const seen = new Set();
@@ -406,8 +417,11 @@ export function extractCandidateFinancialClaims(text, source = {}) {
       topicTags: topics,
       numericMentions: numbers,
       periodMentions: periods,
+      sourceIndex,
       sourceUrl,
+      sourceUrlTruncated,
       sourceTitle,
+      sourceTitleTruncated,
       sourceRetrievedAt: retrievedAt,
       sourcePublicationDate: publicationDate,
       contextNormalization: normalizeCandidateContext(sentence, topics, periods, numbers),
@@ -420,8 +434,8 @@ export function extractCandidateFinancialClaims(text, source = {}) {
 
 export function buildEvidenceReview(sources) {
   const boundedSources = Array.isArray(sources) ? sources.slice(0, 3) : [];
-  const candidates = boundedSources.flatMap(source =>
-    extractCandidateFinancialClaims(source?.text, source));
+  const candidates = boundedSources.flatMap((source, sourceIndex) =>
+    extractCandidateFinancialClaims(source?.text, { ...source, sourceIndex }));
   const candidateComparisons = compareCandidateContexts(candidates);
   return {
     method: "deterministic_numeric_financial_sentence_candidates_v1",
