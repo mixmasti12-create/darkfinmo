@@ -235,6 +235,19 @@ test("candidate source references stay compact while retaining source-index trac
   assert.equal(candidates[0].sourceTitleTruncated, true);
 });
 
+test("saved evidence review limits each source to two candidates and flags truncation", () => {
+  const claims = Array.from({ length: 4 }, (_, index) =>
+    "The RBI set its repo rate at " + (6 + index / 10) + "% in December 2026.");
+  const review = buildEvidenceReview([{
+    url: "https://rbi.org.in/multiple",
+    text: claims.join(" "),
+  }]);
+  assert.equal(review.candidateCount, 2);
+  assert.equal(review.candidateExtractionTruncated, true);
+  assert.deepEqual(review.candidates.map(item => item.sourceIndex), [0, 0]);
+  assert.ok(review.candidates.every(item => !Object.hasOwn(item, "sourceUrl")));
+});
+
 test("empty evidence review is explicit and never invents claims", () => {
   const evidence = buildEvidenceReview([{ url: "https://rbi.org.in/", text: "No numerical policy statement appears here." }]);
   assert.equal(evidence.status, "no_candidate_numeric_financial_statements_detected");
