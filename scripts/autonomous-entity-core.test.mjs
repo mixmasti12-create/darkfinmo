@@ -235,6 +235,18 @@ test('Entity Core safely analyses user-selected TXT and Markdown files locally',
     size: 4,
     bytes: encoder.encode("note"),
   }).kind, 'text');
+  const source = analyzeEntityDocument({
+    name: "agent.ts",
+    size: encoder.encode("export const answer: number = 42;").byteLength,
+    bytes: encoder.encode("export const answer: number = 42;"),
+  });
+  assert.equal(source.kind, "source-code");
+  assert.match(source.chunks[0].content, /export const answer/);
+  assert.throws(() => analyzeEntityDocument({
+    name: ".env",
+    size: encoder.encode("API_KEY=do-not-read").byteLength,
+    bytes: encoder.encode("API_KEY=do-not-read"),
+  }), /only/);
 });
 
 test('Entity Core file analysis rejects unsupported extensions, oversize, invalid UTF-8 and binary NUL', () => {
