@@ -1,5 +1,6 @@
 import test from 'node:test';
 import { getEntityCoreCapabilities } from '../src/entity-core-capabilities.ts';
+import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from '../src/entity-core-documents.ts';
 import assert from 'node:assert/strict';
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks,
@@ -140,6 +141,73 @@ test('Entity Core saves local model briefs only with citations inside the task e
     uncertainties: [],
     modelId: 'local-test-model',
   }), /completed general research task/);
+});
+
+test('Entity Core safely analyses user-selected TXT and Markdown files locally', () => {
+  const encoder = new TextEncoder();
+  const text = "# Research note\\n\\nEvidence stays in this browser.\\nSecond paragraph.";
+  const result = analyzeEntityDocument({
+    name: "research-note.md",
+    size: encoder.encode(text).byteLength,
+    bytes: encoder.encode(text),
+  });
+  assert.equal(result.kind, 'markdown');
+  assert.equal(result.fileName, 'research-note.md');
+  assert.match(result.preview, /Evidence stays in this browser/);
+  assert.equal(result.truncated, false);
+  assert.equal(result.chunks.length, 1);
+  assert.match(result.chunks[0].content, /User-selected local file/);
+  assert.equal(analyzeEntityDocument({
+    name: "notes.txt",
+    size: 4,
+    bytes: encoder.encode("note"),
+  }).kind, 'text');
+});
+
+test('Entity Core file analysis rejects unsupported extensions, oversize, invalid UTF-8 and binary NUL', () => {
+  const encoder = new TextEncoder();
+  assert.throws(() => analyzeEntityDocument({ name: "program.exe", size: 1, bytes: new Uint8Array([1]) }), /only UTF-8/);
+  assert.throws(() => analyzeEntityDocument({ name: "empty.txt", size: 0, bytes: new Uint8Array() }), /non-empty/);
+  assert.throws(() => analyzeEntityDocument({
+    name: "large.txt", size: ENTITY_DOCUMENT_LIMITS.maxFileBytes + 1,
+    bytes: new Uint8Array(ENTITY_DOCUMENT_LIMITS.maxFileBytes + 1),
+  }), /256 KiB/);
+  assert.throws(() => analyzeEntityDocument({ name: "bad.txt", size: 2, bytes: new Uint8Array([0xff, 0xfe]) }), /not valid UTF-8/);
+  const binary = encoder.encode("a\\u0000b");
+  assert.throws(() => analyzeEntityDocument({ name: "binary.txt", size: binary.length, bytes: binary }), /binary NUL/);
+});
+
+test('Entity Core CSV document analysis reuses bounded CSV parsing and reports a profile', () => {
+  const encoder = new TextEncoder();
+  const csv = "date,value,group\\n2026-01-01,10,A\\n2026-01-02,20,A\\n2026-01-03,30,B";
+  const bytes = encoder.encode(csv);
+  const result = analyzeEntityDocument({ name: "observations.csv", size: bytes.length, bytes });
+  assert.equal(result.kind, 'csv');
+  assert.equal(result.csvProfile.rowCount, 3);
+  assert.equal(result.csvProfile.columnCount, 3);
+  assert.equal(result.csvProfile.columns.find((column) => column.name === 'value').type, 'number');
+  assert.match(result.preview, /Missing cells: 0/);
+  assert.match(result.preview, /First 3 data rows/);
+  assert.throws(() => analyzeEntityDocument({
+    name: "too-many-columns.csv",
+    size: encoder.encode("a,b,c\\n1,2,3").length,
+    bytes: encoder.encode("a,b,c\\n1,2,3"),
+  }), /32 column limit/);
+});
+
+test('Entity Core creates a local-document task without confusing it with Finance & News', () => {
+  const initial = createInitialEntityState();
+  const task = createEntityTaskRecord(initial, {
+    query: 'Analyse the selected local document',
+    domain: 'general',
+    capabilityId: 'general.local-document-analysis',
+  });
+  assert.equal(task.task.capabilityId, 'general.local-document-analysis');
+  assert.throws(() => createEntityTaskRecord(initial, {
+    query: 'Summarize the RBI policy rate decision',
+    domain: 'general',
+    capabilityId: 'general.local-document-analysis',
+  }), /does not match/);
 });
 
 test('Entity Core capability registry reports actual readiness and disabled integrations', () => {
