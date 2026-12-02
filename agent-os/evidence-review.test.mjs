@@ -70,6 +70,7 @@ test("numeric extraction supports ungrouped values and retains currency/value un
   assert.deepEqual(candidates[0].numericMentions[0], {
     raw: "INR 123456 crore",
     numericValue: 123456,
+    currency: "INR",
     unit: "crore",
   });
 });
