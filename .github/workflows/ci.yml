@@ -123,12 +123,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/darkfinmo-agentos-worker
-          npm exec --yes --package=esbuild@0.28.2 -- esbuild functions/agent-os-worker/index.mjs --bundle --platform=node --format=esm --target=node24 --outfile=/tmp/darkfinmo-agentos-worker/index.mjs
+          npm install --prefix /tmp/darkfinmo-agentos-worker/runtime --omit=dev --no-audit --no-fund pg@8.23.1
+          npm exec --yes --package=esbuild@0.28.2 -- esbuild functions/agent-os-worker/index.mjs --bundle --platform=node --format=esm --target=node24 --external:pg --outfile=/tmp/darkfinmo-agentos-worker/index.mjs
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs";
           const source = readFileSync("/tmp/darkfinmo-agentos-worker/index.mjs", "utf8");
           const unresolved = [
-            '@neon/functions', '@neon/functions/triggers', 'pg',
+            '@neon/functions', '@neon/functions/triggers',
             '../../agent-os/persistent-worker.mjs'
           ].filter(name =>
             source.includes('from "' + name + '"') ||
@@ -137,11 +138,17 @@ jobs:
             source.includes("require('" + name + "')")
           );
           if (unresolved.length) {
-            throw new Error("Worker bundle retains external package imports: " + unresolved.join(", "));
+            throw new Error("Worker bundle retains unexpected external imports: " + unresolved.join(", "));
+          }
+          if (!source.includes('from "pg"') && !source.includes("from 'pg'")) {
+            throw new Error("Expected the Node-native pg package to remain external.");
           }
           NODE
+          mkdir -p /tmp/darkfinmo-agentos-worker/package
+          cp /tmp/darkfinmo-agentos-worker/index.mjs /tmp/darkfinmo-agentos-worker/package/index.mjs
+          cp -a /tmp/darkfinmo-agentos-worker/runtime/node_modules /tmp/darkfinmo-agentos-worker/package/node_modules
           node --input-type=module <<'NODE'
-          const { default: worker } = await import("file:///tmp/darkfinmo-agentos-worker/index.mjs");
+          const { default: worker } = await import("file:///tmp/darkfinmo-agentos-worker/package/index.mjs");
           if (typeof worker?.fetch !== "function") throw new Error("Bundled Neon Function has no fetch handler.");
           const response = await worker.fetch(new Request("https://worker.test/run", {
             method: "POST",
@@ -151,7 +158,7 @@ jobs:
           if (response.status !== 401) throw new Error("Unauthenticated trigger delivery should fail closed with 401; got " + response.status);
           console.log("Bundled Function import and unauthenticated trigger rejection passed.");
           NODE
-          (cd /tmp/darkfinmo-agentos-worker && zip -q -9 worker.zip index.mjs)
+          (cd /tmp/darkfinmo-agentos-worker/package && zip -q -9 -r ../worker.zip index.mjs node_modules)
           unzip -t /tmp/darkfinmo-agentos-worker/worker.zip
           sha256sum /tmp/darkfinmo-agentos-worker/worker.zip
       - name: Publish bundle to the dedicated build-artifact branch
