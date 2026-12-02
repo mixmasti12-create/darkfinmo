@@ -161,7 +161,7 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   };
   const skills = getEntityCoreSkills(capabilities, handlers);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 7);
+  assert.equal(skills.length, 9);
   assert.equal(byId.get('general.public-web-research').status, 'available');
   assert.equal(byId.get('general.local-document-analysis').status, 'available');
   assert.equal(byId.get('general.source-linked-synthesis').status, 'user-opt-in');
@@ -177,6 +177,10 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.source-code-review').handlerId, 'analyzeLocalDocument');
   assert.equal(byId.get('general.source-code-review').approvalGate, 'user-action');
   assert.match(byId.get('general.source-code-review').dataBoundary, /no shell, code execution, repository write or deployment/);
+  assert.equal(byId.get('general.github-repository-review').status, 'not-enabled');
+  assert.equal(byId.get('general.github-repository-review').registered, false);
+  assert.equal(byId.get('general.render-service-diagnostics').status, 'not-enabled');
+  assert.equal(byId.get('general.render-service-diagnostics').registered, false);
 
   const missingHandlers = getEntityCoreSkills(capabilities, {
     ...handlers,
