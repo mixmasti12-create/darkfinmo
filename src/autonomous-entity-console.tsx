@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
-  appendEntityResearchMemories, classifyEntityTaskDomain, createInitialEntityState, createInitialEntityModelUsage,
-  isAllowedEntityUserQuery, runAutonomousEntityCycle, setEntityStatus, summarizeEntityLearning,
-  type EntityCycleContext, type EntityExecutionResult, type EntityGoal,
+  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, createInitialEntityState,
+  createInitialEntityModelUsage, isAllowedEntityUserQuery, runAutonomousEntityCycle, setEntityStatus,
+  summarizeEntityLearning, transitionEntityTaskRecord,
+  type EntityCycleContext, type EntityExecutionResult, type EntityGoal, type EntityTaskCapabilityId,
   type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
 import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
+import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import "./autonomous-entity-console.css";
@@ -214,14 +216,29 @@ export function AutonomousEntityConsole() {
       setTaskHandoffPending(false);
       return;
     }
+
     setTaskBusy(true);
     setTaskError("");
     setTaskNotice("");
     setTaskResponse(null);
     setTaskFallbackQuery("");
     setTaskHandoffPending(false);
+    let activeTaskId: string | null = null;
+
     try {
-      if (classifyEntityTaskDomain(query) === "finance-news") {
+      const current = stateRef.current;
+      if (!current) throw new Error("Entity Core memory is still loading. Retry after the workspace is ready.");
+      const domain = classifyEntityTaskDomain(query);
+      const capabilityId: EntityTaskCapabilityId = domain === "finance-news"
+        ? "finance-news.commander-handoff"
+        : "general.public-web-research";
+      const created = createEntityTaskRecord(current, { query, domain, capabilityId });
+      activeTaskId = created.task.taskId;
+      await persist(created.state);
+      const running = transitionEntityTaskRecord(created.state, activeTaskId, "running");
+      await persist(running);
+
+      if (domain === "finance-news") {
         await getBrowserCoordinationBusClient().request("/messages", "POST", {
           senderSystem: "entity-core",
           senderId: "entity-core",
@@ -235,13 +252,20 @@ export function AutonomousEntityConsole() {
             "Review and, where suitable, create a supervised read-only Finance & News mission.",
             "Preserve original source URLs, publication/event times, retrieval timestamps, assumptions and uncertainty.",
             "This inbox handoff is not an agent dispatch or completed research run.",
+            "Entity Core task ID: " + created.task.taskId,
+            "Trace ID: " + created.task.traceId,
           ].join("\n"),
           missionRef: null,
         });
+        const latest = stateRef.current ?? running;
+        await persist(transitionEntityTaskRecord(latest, activeTaskId, "waiting-for-approval", {
+          summary: "Saved to the Finance & News Commander inbox. No specialist dispatch or research execution occurred.",
+        }));
         setTaskHandoffPending(true);
         setTaskNotice("Saved to the Finance & News Commander inbox. The specialist team has not started the task; open Mission Control to review and dispatch it.");
         return;
       }
+
       const data = await getJson("/api/v1/research/search?q=" + encodeURIComponent(query));
       const rawResults = Array.isArray(data.results) ? data.results.slice(0, 8) : [];
       const retrievedAt = typeof data.retrievedAt === "string" && Number.isFinite(Date.parse(data.retrievedAt))
@@ -269,21 +293,46 @@ export function AutonomousEntityConsole() {
         source: "Public web search · " + item.engine,
         sourceUrl: item.url,
       }));
-      const current = stateRef.current;
-      if (current && drafts.length) await persist(appendEntityResearchMemories(current, drafts, retrievedAt));
+      const latest = stateRef.current ?? running;
+      const memoryBefore = new Set(latest.memories.map((item) => item.id));
+      const withMemories = drafts.length
+        ? appendEntityResearchMemories(latest, drafts, retrievedAt)
+        : latest;
+      const savedMemoryIds = withMemories.memories
+        .filter((item) => !memoryBefore.has(item.id))
+        .map((item) => item.id)
+        .slice(0, 8);
+      const summary = results.length
+        ? "Retrieved " + results.length + " public search lead(s); " + savedMemoryIds.length + " unverified source lead(s) saved locally."
+        : "Search endpoint responded without usable HTTPS source results. Direct search fallback is available.";
+      await persist(transitionEntityTaskRecord(withMemories, activeTaskId, "completed", {
+        summary,
+        evidenceMemoryIds: savedMemoryIds,
+      }));
       setTaskResponse({ ...data, results, retrievedAt });
       setTaskNotice(results.length
-        ? "Retrieved " + results.length + " public search lead(s). " + drafts.length + " unverified source lead(s) were saved to this browser profile."
+        ? "Retrieved " + results.length + " public search lead(s). " + savedMemoryIds.length + " unverified source lead(s) were saved to this browser profile."
         : "Search responded, but no usable HTTPS source results were returned. Use a direct search link below.");
       if (!results.length) setTaskFallbackQuery(query);
     } catch (error) {
-      setTaskError(error instanceof Error ? error.message : "Entity Core could not complete this request.");
+      const message = error instanceof Error ? error.message : "Entity Core could not complete this request.";
+      if (activeTaskId && stateRef.current) {
+        const current = stateRef.current;
+        const record = (current.tasks ?? []).find((task) => task.taskId === activeTaskId);
+        if (record && (record.status === "created" || record.status === "running" || record.status === "waiting-for-approval")) {
+          try {
+            await persist(transitionEntityTaskRecord(current, activeTaskId, "failed", { summary: message }));
+          } catch {
+            setTaskNotice("The task failed and its final status could not be saved.");
+          }
+        }
+      }
+      setTaskError(message);
       setTaskFallbackQuery(query);
     } finally {
       setTaskBusy(false);
     }
   }, [persist, taskQuery]);
-
   useEffect(() => {
     const client = getBrowserInferenceClient((progress, text) => {
       setBrowserProgress(progress);
@@ -539,6 +588,12 @@ export function AutonomousEntityConsole() {
   const recentLearning = [...(state.learningRecords ?? [])].slice(-5).reverse();
   const actionProfiles = summarizeEntityLearning(state.learningRecords ?? []);
   const persistence = inspectEntityPersistence();
+  const capabilityRows = getEntityCoreCapabilities({
+    indexedDbSupported: persistence.supported,
+    localModelLoaded: browserReady,
+    browserWorkerSupported: typeof Worker !== "undefined",
+  });
+  const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
   const modelUsage = state.modelUsage ?? createInitialEntityModelUsage();
   const totalModelCalls = modelUsage.goalCalls + modelUsage.hypothesisCalls;
 
@@ -573,6 +628,15 @@ export function AutonomousEntityConsole() {
           </button>
         </div>
       </form>
+      <div className="entity-capability-grid" aria-label="Entity Core capability registry">
+        {capabilityRows.map((capability) => (
+          <div className="entity-capability" key={capability.id}>
+            <div><strong>{capability.name}</strong><span className={"entity-capability-status capability-" + capability.status}>{capability.statusLabel}</span></div>
+            <p>{capability.description}</p>
+            <small>{capability.permission} · {capability.executionMode.replace(/-/g, " ")}</small>
+          </div>
+        ))}
+      </div>
       <p className="entity-muted">Search excerpts are unverified source leads, not an AI-generated conclusion. Open the original publisher page before relying on a claim. This request does not start background autonomy.</p>
       {taskNotice ? <p className="entity-status" role="status" aria-live="polite">{taskNotice}</p> : null}
       {taskError ? <p className="entity-error" role="alert">{taskError}</p> : null}
@@ -605,6 +669,24 @@ export function AutonomousEntityConsole() {
           })}
         </ul> : <p className="entity-muted">No usable source results were returned.</p>}
       </div> : null}
+    </section>
+    <section className="entity-task-ledger" aria-labelledby="entity-task-ledger-title">
+      <div className="entity-hypothesis-head">
+        <h3 id="entity-task-ledger-title">Recent task activity</h3>
+        <span className="entity-memory-kind">{(state.tasks ?? []).length} saved tasks · newest first</span>
+      </div>
+      {recentTasks.length ? <ul>
+        {recentTasks.map((task) => <li key={task.taskId}>
+          <div className="entity-task-ledger-top">
+            <strong>{task.query}</strong>
+            <span className={"entity-task-status task-" + task.status}>{task.status.replace(/-/g, " ")}</span>
+          </div>
+          <p>{task.summary ?? "Task created; no outcome recorded yet."}</p>
+          <small>{task.domain === "finance-news" ? "Finance & News specialist" : "General research"} · Task {task.taskId.slice(0, 18)} · Trace {task.traceId.slice(0, 18)}</small>
+          {task.evidenceMemoryIds.length ? <small>{task.evidenceMemoryIds.length} linked unverified memory item(s)</small> : null}
+        </li>)}
+      </ul> : <p className="entity-muted">No user tasks recorded yet.</p>}
+      <p className="entity-muted">History is private to this browser profile. It is not a hosted background queue and does not sync to other devices.</p>
     </section>
     <div className="entity-browser-model-panel">
       <div className="entity-model-head">
