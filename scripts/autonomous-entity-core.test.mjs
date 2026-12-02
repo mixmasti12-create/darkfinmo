@@ -222,9 +222,9 @@ test('Entity Core capability registry reports actual readiness and disabled inte
   assert.equal(byId.get('general.local-evidence-memory').status, 'session-only');
   assert.equal(byId.get('finance-news.commander-handoff').status, 'inbox-handoff');
   assert.equal(byId.get('general.browser-local-inference').status, 'user-opt-in');
-  assert.equal(byId.get('general.document-analysis').status, 'available');
+  assert.equal(byId.get('general.local-document-analysis').status, 'available');
   assert.equal(byId.get('general.external-app-actions').status, 'not-enabled');
-  assert.equal(byId.get('general.document-analysis').executionMode, 'local-file-read');
+  assert.equal(byId.get('general.local-document-analysis').executionMode, 'local-file-read');
 
   const ready = getEntityCoreCapabilities({
     indexedDbSupported: true,
@@ -236,7 +236,7 @@ test('Entity Core capability registry reports actual readiness and disabled inte
   assert.equal(readyById.get('general.local-evidence-memory').status, 'available');
   assert.equal(readyById.get('general.browser-local-inference').status, 'available');
   assert.equal(readyById.get('finance-news.commander-handoff').status, 'unavailable');
-  assert.equal(readyById.get('general.document-analysis').status, 'unavailable');
+  assert.equal(readyById.get('general.local-document-analysis').status, 'unavailable');
 });
 
 test('Entity Core creates traceable tasks and enforces the lifecycle', () => {
