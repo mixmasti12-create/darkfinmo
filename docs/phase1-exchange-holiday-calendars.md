@@ -165,6 +165,7 @@ Tests cover:
 - BSE 2026 Christmas and the additional 15 January municipal-election closure, with separate per-notice source provenance.
 - NSE Muhurat announcement with no invented session hours.
 - Nasdaq 2026 Thanksgiving and the day-after-Thanksgiving 13:00 ET close boundary.
+- All ten official Nasdaq 2027 full-day closures, the January 4 regular-session control date, and the November 26 13:00 ET early-close boundary.
 - NYSE / NYSE Arca 2027 MLK holiday and day-after-Thanksgiving early-close boundary.
 - NYSE / NYSE Arca 2028 Juneteenth holiday, January 1 weekend non-observation, July 3 and November 24 core early-close boundaries.
 - Unsupported year and venue status, including no NSE 2027 and no BSE 2027 calendar.
