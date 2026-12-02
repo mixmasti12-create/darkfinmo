@@ -180,7 +180,7 @@ function storeEvidence(core, context, input) {
   return created;
 }
 
-function calculate(input) {
+export function calculateDeterministicFinance(input) {
   const operation = record(input.operation, "operation", 40);
   if (operation === "percent_change") {
     const from = finite(input.fromValue, "from_value");
@@ -503,7 +503,7 @@ export function createTrustedToolExecutors(options = {}) {
     "quant.decimal.calculate": async (input, context) => {
       validMissionContext(context);
       if (context.agentId !== "quant-strategist") throw fail("quant_strategist_only", "Only Quant Strategist can use the deterministic calculator.", 403);
-      const result = calculate(input);
+      const result = calculateDeterministicFinance(input);
       const calculation = core.recordQuantCalculation({
         agentId: context.agentId, missionId: context.missionId, taskId: context.taskId,
         operation: result.operation, formula: result.formula, inputs: input, result,
