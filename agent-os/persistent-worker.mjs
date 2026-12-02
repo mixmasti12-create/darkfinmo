@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { calculateDeterministicFinance, retrieveOfficialFinanceSource } from "./tool-adapters.mjs";
+import { calculateDeterministicFinance, retrieveOfficialFinanceSource, validateOfficialFinanceSourceUrl } from "./tool-adapters.mjs";
 
 const WORKER_BUILD = "darkfinmo-agent-os-worker/0.1.0";
 const MAX_RESULT_BYTES = 32 * 1024;
@@ -116,10 +116,80 @@ async function executeOfficialFinanceResearch(job, now, fetchImpl) {
     throw makeError("output_invalid", "Research input must be a JSON object.");
   }
 
+  const input = job.input_json;
+  const objective = job.objective;
+  const query = input.query ?? objective;
+  const hasSingleUrl = Object.hasOwn(input, "sourceUrl");
+  const hasUrlBundle = Object.hasOwn(input, "sourceUrls");
+
+  if (hasSingleUrl && hasUrlBundle) {
+    throw makeError("source_rejected", "Provide sourceUrl or sourceUrls, not both.");
+  }
+
+  if (hasUrlBundle) {
+    if (!Array.isArray(input.sourceUrls) || input.sourceUrls.length < 2 || input.sourceUrls.length > 3) {
+      throw makeError("source_rejected", "A source bundle must contain two or three official source URLs.");
+    }
+
+    // Validate the entire bundle before starting any network request.
+    const validatedUrls = input.sourceUrls.map(validateOfficialFinanceSourceUrl);
+    const hosts = validatedUrls.map(value => new URL(value).hostname);
+    if (new Set(hosts).size !== hosts.length) {
+      throw makeError("source_rejected", "A source bundle must use distinct official source hosts.");
+    }
+
+    const sources = await Promise.all(validatedUrls.map(sourceUrl => retrieveOfficialFinanceSource({
+      objective,
+      query,
+      sourceUrl,
+    }, { fetchImpl })));
+
+    const sourceRecords = sources.map(source => ({
+      url: source.url,
+      contentType: source.contentType,
+      title: source.title,
+      retrievedAt: source.retrievedAt,
+      // The digest below covers the full extracted text, not just this bounded excerpt.
+      text: source.text.slice(0, 6000),
+      extractedTextChars: source.text.length,
+      textTruncated: source.text.length > 6000,
+      sha256: source.sourceSha256,
+    }));
+
+    return {
+      schemaVersion: 2,
+      taskType: job.task_type,
+      requestedAgentId: job.requested_agent_id,
+      executionMode: "public_sources_only",
+      providerClass: job.provider_class,
+      researchedAt: now().toISOString(),
+      query: sources[0].query,
+      sourceCount: sourceRecords.length,
+      sources: sourceRecords,
+      reviewStatus: "source_collected_not_ai_summarized",
+      provenance: {
+        kind: "allowlisted_public_finance_source_bundle",
+        sourceCount: sourceRecords.length,
+        sources: sources.map(source => ({
+          url: source.url,
+          retrievedAt: source.retrievedAt,
+          contentSha256: source.sourceSha256,
+        })),
+        externalModelUsed: false,
+      },
+      limitations: [
+        "This result is bounded source collection and text extraction, not an AI summary or independent factual verification.",
+        "Every URL must use HTTPS on the built-in official finance-source allowlist, and bundle entries must use distinct hosts.",
+        "At most three sources are collected per task; each saved excerpt is capped at 6,000 characters while its SHA-256 digest covers the complete extracted text.",
+        "No price forecast, probability, investment recommendation or trading action is generated.",
+      ],
+    };
+  }
+
   const source = await retrieveOfficialFinanceSource({
-    objective: job.objective,
-    query: job.input_json.query ?? job.objective,
-    sourceUrl: job.input_json.sourceUrl,
+    objective,
+    query,
+    sourceUrl: input.sourceUrl,
   }, { fetchImpl });
 
   return {

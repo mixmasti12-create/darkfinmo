@@ -75,6 +75,11 @@ function allowedOfficialUrl(raw) {
   }
   return url;
 }
+
+export function validateOfficialFinanceSourceUrl(raw) {
+  return allowedOfficialUrl(raw).toString();
+}
+
 function decodeEntities(text) {
   return text
     .replace(/&nbsp;|&#160;/gi, " ")
