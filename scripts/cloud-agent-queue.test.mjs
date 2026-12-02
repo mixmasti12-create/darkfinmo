@@ -76,7 +76,7 @@ test("cloud queue database migration is owner-scoped, append-only for events and
     "SECURITY DEFINER",
     "AFTER INSERT OR UPDATE OF status",
   ]) assert.ok(migration.includes(fragment), "migration must include " + fragment);
-  assert.ok(!/GRANT\\s+(?:ALL|[^;]*UPDATE|[^;]*DELETE)[^;]*agent_os_job_queue/i.test(migration));
+  assert.ok(!/GRANT\s+(?:ALL|[^;]*UPDATE|[^;]*DELETE)[^;]*agent_os_job_queue/i.test(migration));
   assert.ok(!migration.includes("CREATE FUNCTION public.claim_agent_os_job"));
   assert.ok(!migration.includes("CREATE FUNCTION public.execute_agent_os_job"));
   assert.ok(!migration.includes("CREATE EXTENSION"));
