@@ -162,6 +162,8 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   const skills = getEntityCoreSkills(capabilities, handlers);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
   assert.equal(skills.length, 9);
+  assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
+  assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
   assert.equal(byId.get('general.public-web-research').status, 'available');
   assert.equal(byId.get('general.local-document-analysis').status, 'available');
   assert.equal(byId.get('general.source-linked-synthesis').status, 'user-opt-in');
@@ -288,6 +290,26 @@ test('Entity Core CSV document analysis reuses bounded CSV parsing and reports a
     size: tooWide.length,
     bytes: tooWide,
   }), /32 column limit/);
+});
+
+test('Entity Core tracks ordinary conversation requests with a shared task and input gate', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain how a software function works',
+    domain: 'general',
+    capabilityId: 'general.conversation-assistance',
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const waiting = transitionEntityTaskRecord(running, created.task.taskId, 'waiting-for-input', {
+    summary: 'The shared local model must be loaded before an answer can be generated.',
+  });
+  assert.equal(waiting.tasks[0].status, 'waiting-for-input');
+  const resumed = transitionEntityTaskRecord(waiting, created.task.taskId, 'running');
+  const completed = transitionEntityTaskRecord(resumed, created.task.taskId, 'completed', {
+    summary: 'The assistant returned a grounded response.',
+  });
+  assert.equal(completed.tasks[0].status, 'completed');
+  assert.throws(() => transitionEntityTaskRecord(completed, created.task.taskId, 'running'), /Invalid Entity Core task transition/);
 });
 
 test('Entity Core creates a local-document task without confusing it with Finance & News', () => {
