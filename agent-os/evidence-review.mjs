@@ -117,11 +117,12 @@ function numericMentions(sentence) {
     if (!Number.isFinite(numericValue)) continue;
     const unitMatch = raw.match(/(%|percent|bps|basis points|million|billion|trillion|crore|lakh)$/i);
     const currencyMatch = raw.match(/^(₹|INR|USD|EUR|GBP|\$|€|£)/i);
-    const unit = unitMatch?.[1]?.toLowerCase() ?? (currencyMatch?.[1]?.toUpperCase() ?? null);
+    const currency = currencyMatch?.[1]?.toUpperCase() ?? null;
+    const unit = unitMatch?.[1]?.toLowerCase() ?? (currency ? null : null);
     // Do not report a year alone as a financial value.
     if (!unit && numericValue >= 1900 && numericValue <= 2100) continue;
     if (mentions.some(item => item.raw === raw)) continue;
-    mentions.push({ raw, numericValue, unit });
+    mentions.push({ raw, numericValue, currency, unit });
     if (mentions.length >= 4) break;
   }
   return mentions;
