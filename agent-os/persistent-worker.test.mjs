@@ -259,8 +259,9 @@ test("completes a deterministic finance calculation and persists a digest-checke
 });
 
 test("Data Scout collects a bounded allowlisted public finance source without claiming AI analysis", async () => {
-  const html = "<html><head><title>RBI monetary policy statement</title></head><body>" +
-    "Reserve Bank of India monetary policy committee interest rate decision. ".repeat(8) +
+  const html = '<html><head><title>RBI monetary policy statement</title>' +
+    '<meta property="article:published_time" content="2026-12-01T10:30:00Z"></head><body>' +
+    "The Reserve Bank of India monetary policy committee kept the repo rate at 6.5% in December 2026. ".repeat(8) +
     "</body></html>";
   const h = harness({
     job: calculationJob({
@@ -291,6 +292,13 @@ test("Data Scout collects a bounded allowlisted public finance source without cl
   assert.equal(artifact.source.title, "RBI monetary policy statement");
   assert.match(artifact.source.text, /Reserve Bank of India/);
   assert.match(artifact.source.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(artifact.source.publicationDate, "2026-12-01");
+  assert.equal(artifact.source.publicationDateStatus, "metadata_extracted_not_independently_verified");
+  assert.equal(artifact.evidenceReview.status, "candidate_claims_extracted_unverified");
+  assert.equal(artifact.evidenceReview.candidateCount, 1);
+  assert.equal(artifact.evidenceReview.candidates[0].numericMentions[0].raw, "6.5%");
+  assert.equal(artifact.evidenceReview.crossSourceAgreement, "not_assessed");
+  assert.equal(artifact.evidenceReview.crossSourceConflicts, "not_assessed");
   assert.ok(artifact.limitations.length >= 3);
 });
 
@@ -342,6 +350,9 @@ test("Data Scout bundles up to three distinct official sources with bounded exce
   assert.equal(artifact.provenance.kind, "allowlisted_public_finance_source_bundle");
   assert.equal(artifact.provenance.externalModelUsed, false);
   assert.equal(artifact.reviewStatus, "source_collected_not_ai_summarized");
+  assert.equal(artifact.evidenceReview.crossSourceAgreement, "not_assessed");
+  assert.equal(artifact.evidenceReview.crossSourceConflicts, "not_assessed");
+  assert.ok(artifact.evidenceReview.candidateCount >= 1);
   for (const source of artifact.sources) {
     assert.equal(source.text.length, 6000);
     assert.equal(source.textTruncated, true);
