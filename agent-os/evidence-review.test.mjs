@@ -127,6 +127,7 @@ test("normalizes RBI aliases and basis points before a cross-source numeric cand
   assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
   assert.deepEqual(review.candidateComparisons[0].normalizedValues, [6.5, 6.5]);
   assert.equal(review.candidateComparisons[0].metricTopic, "policy_rate");
+  assert.equal(review.candidateComparisons[0].metricPhrase, "repo rate");
   assert.equal(review.candidates[0].contextNormalization.entity.key, "reserve_bank_of_india");
   assert.equal(review.candidates[1].contextNormalization.numericValue.unitKey, "percent");
   assert.equal(review.crossSourceAgreement, "candidate_values_match_unverified");
@@ -151,6 +152,27 @@ test("normalizes legal suffixes, fiscal periods and currency scales conservative
   assert.equal(review.candidates[0].contextNormalization.entity.key, review.candidates[1].contextNormalization.entity.key);
   assert.equal(review.candidates[0].contextNormalization.reportingPeriod.key, "FY_RANGE:2025-2026");
   assert.equal(review.crossSourceConflicts, "not_assessed");
+});
+
+test("different metric phrases within one topic are not compared", () => {
+  const review = buildEvidenceReview([
+    {
+      url: "https://rbi.org.in/repo-rate",
+      text: "The Reserve Bank of India kept the repo rate unchanged at 6.5% in December 2026.",
+    },
+    {
+      url: "https://www.bis.org/policy-rate",
+      text: "RBI kept the policy rate unchanged at 6.5% in December 2026.",
+    },
+  ]);
+  assert.equal(review.candidates[0].topicTags[0], "policy_rate");
+  assert.equal(review.candidates[1].topicTags[0], "policy_rate");
+  assert.notEqual(
+    review.candidates[0].contextNormalization.metric.phrase,
+    review.candidates[1].contextNormalization.metric.phrase,
+  );
+  assert.equal(review.candidateComparisons.length, 0);
+  assert.equal(review.crossSourceAgreement, "not_assessed");
 });
 
 test("different extracted values require review and are never labelled verified conflicts", () => {
