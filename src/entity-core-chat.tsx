@@ -358,17 +358,33 @@ export function EntityCoreChat() {
     try {
       const loadedState = await loadEntityState();
       const initialState = loadedState ?? entityStateRef.current ?? createInitialEntityState();
-      const created = createEntityTaskRecord(initialState, {
-        query: userText.slice(0, 220),
-        domain,
-        capabilityId: taskCapability,
-      });
-      trackedTask = created.task;
-      taskState = await persistSharedEntityState(created.state);
-      taskState = await persistSharedEntityState(transitionEntityTaskRecord(
-        taskState, trackedTask.taskId, "running",
-        { summary: "Entity Core is processing this user request." },
-      ));
+      const pendingTaskId = [...existing.messages].reverse().find((message) =>
+        message.role === "assistant" && message.taskId && message.taskStatus === "waiting-for-input"
+      )?.taskId;
+      const pendingTask = pendingTaskId
+        ? initialState.tasks?.find((task) => task.taskId === pendingTaskId && task.status === "waiting-for-input")
+        : undefined;
+      if (pendingTask) {
+        // A new user turn satisfies the outstanding input request in this chat.
+        // Reuse the task ID and original capability; do not fork a duplicate task.
+        trackedTask = pendingTask;
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          initialState, pendingTask.taskId, "running",
+          { summary: "Resumed after the user supplied additional input." },
+        ));
+      } else {
+        const created = createEntityTaskRecord(initialState, {
+          query: userText.slice(0, 220),
+          domain,
+          capabilityId: taskCapability,
+        });
+        trackedTask = created.task;
+        taskState = await persistSharedEntityState(created.state);
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          taskState, trackedTask.taskId, "running",
+          { summary: "Entity Core is processing this user request." },
+        ));
+      }
       working = {
         ...working,
         messages: working.messages.map((message) => message.messageId === userMessage.messageId
@@ -506,7 +522,7 @@ export function EntityCoreChat() {
         content: "I could not complete this request: " + message,
         status: "failed",
         taskId: trackedTask?.taskId,
-        taskStatus: trackedTask ? taskState?.tasks.find((item) => item.taskId === trackedTask?.taskId)?.status : undefined,
+        taskStatus: trackedTask ? taskState?.tasks?.find((item) => item.taskId === trackedTask?.taskId)?.status : undefined,
       });
       working = { ...working, messages: [...working.messages, failed].slice(-200) };
       await persist(working);
