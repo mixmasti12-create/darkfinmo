@@ -38,7 +38,7 @@ const AGENTS: Array<{ id: AgentId; name: string }> = [
   { id: "data-scout", name: "Data Scout" },
   { id: "quant-strategist", name: "Quant Strategist" },
   { id: "risk-auditor", name: "Risk Auditor" },
-  { id: "ux-intelligence", name: "UX Intelligence" },
+  { id: "ux-intelligence", name: "News Intelligence" },
 ];
 const MESSAGE_TYPES: Array<{ value: CoordinationMessageType; label: string }> = [
   { value: "handoff", label: "Work handoff" },
