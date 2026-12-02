@@ -260,9 +260,9 @@ test("unsupported exchange-years remain uncovered instead of borrowing another v
   assert.equal(bseMunicipalElection.status, "official_exchange_holiday");
   assert.match(bseMunicipalElection.holiday.name, /Municipal Corporation Elections/);
   assert.equal(bseMunicipalElection.withinRegularSessionWindow, false);
-  const nse2027 = getExchangeCalendarContext("NSE", "2027-01-18");
-  assert.equal(nse2027.holidayCalendarStatus, "year_not_covered");
-  assert.equal(nse2027.holiday, null);
+  const nse2027Jan18 = getExchangeCalendarContext("NSE", "2027-01-18");
+  assert.equal(nse2027Jan18.holidayCalendarStatus, "year_not_covered");
+  assert.equal(nse2027Jan18.holiday, null);
   const bse2027 = getExchangeCalendarContext("BSE", "2027-01-18");
   assert.equal(bse2027.holidayCalendarStatus, "year_not_covered");
   assert.equal(bse2027.holiday, null);
