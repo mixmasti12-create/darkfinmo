@@ -1,3 +1,4 @@
+import { createInitialEntityModelUsage } from "./autonomous-entity-core";
 import type { EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
@@ -37,7 +38,11 @@ export async function loadEntityState(): Promise<EntityState | null> {
         const row = request.result as { state?: EntityState } | undefined;
         const state = row?.state;
         if (state?.schemaVersion === 1 && state.entityId === "darkfinmo-autonomous-entity") {
-          const hydrated = { ...state, tasks: Array.isArray(state.tasks) ? state.tasks : [] };
+          const hydrated = {
+            ...state,
+            tasks: Array.isArray(state.tasks) ? state.tasks : [],
+            modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
+          };
           memoryFallback = hydrated; resolve(hydrated);
         } else resolve(memoryFallback);
       };
@@ -46,7 +51,11 @@ export async function loadEntityState(): Promise<EntityState | null> {
   } catch { return memoryFallback; }
 }
 export async function saveEntityState(state: EntityState): Promise<EntityPersistenceStatus> {
-  const normalized = { ...state, tasks: Array.isArray(state.tasks) ? state.tasks : [] };
+  const normalized = {
+    ...state,
+    tasks: Array.isArray(state.tasks) ? state.tasks : [],
+    modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
+  };
   memoryFallback = normalized;
   try {
     const db = await openDatabase();
