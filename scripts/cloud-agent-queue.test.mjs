@@ -113,10 +113,10 @@ test("persistent execution architecture records its safeguards without enabling 
   const migration = await read("db/migrations/0009_agent_os_job_queue.sql");
   const server = await read("server.mjs");
 
-  assert.match(design, /Status:\*\* Architecture reviewed; implementation and activation are not authorized/);
+  assert.match(design, /Status:\*\* Architecture reviewed; candidate migration/);
   assert.match(design, /explicit user consent attached to that exact job/);
   assert.match(design, /parseTriggerDelivery/);
-  assert.match(design, /least-privilege worker database role/);
+  assert.match(design, /candidate `agent_os_worker` role/);
   assert.match(design, /No order generation, brokerage API, account credential use, real-money transaction/);
   assert.match(migration, /execution_policy text NOT NULL DEFAULT 'manual_only' CHECK \(execution_policy = 'manual_only'\)/);
   assert.ok(!migration.includes("claim_agent_os_job"));

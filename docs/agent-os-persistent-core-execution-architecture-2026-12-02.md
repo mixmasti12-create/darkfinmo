@@ -1,12 +1,12 @@
 # Persistent Agent Core — server execution architecture
 
 **Research and design checkpoint:** 2 December 2026  
-**Status:** Architecture reviewed; implementation and activation are not authorized by this change.  
-**Production boundary:** The existing account queue remains `manual_only`. No worker, Function, trigger, migration, model provider, secret, environment variable or database permission is enabled or changed by this document.
+**Status:** Architecture reviewed; candidate migration `0010_agent_os_persistent_execution.sql` implemented on a feature branch and validated against an isolated Neon child branch. It is not merged into `main` and has not been applied to production.  
+**Production boundary:** Production remains on migration `0009` with queue execution `manual_only`. No Neon Function, schedule trigger, worker login credential, model provider, secret or production database permission is enabled.
 
 ## 1. Executive decision
 
-The lowest-cost technically plausible route to background execution is a branch-scoped Neon Function invoked by a Neon schedule trigger. The current DarkFinMo Neon project is in `aws-ap-southeast-1` (Singapore), which is among the published Neon Functions regions. The current Render Free service must not be repurposed as a worker: Render documents that only web services, Postgres and Key Value are eligible for Free instances; its pricing page lists the smallest worker compute at USD 7/month.
+The lowest-cost technically plausible route to background execution remains a branch-scoped Neon Function invoked by a Neon schedule trigger. The candidate database contract now exists on a feature branch; this does not yet deploy or activate that runtime. The current DarkFinMo Neon project is in `aws-ap-southeast-1` (Singapore), which is among the published Neon Functions regions. The current Render Free service must not be repurposed as a worker: Render documents that only web services, Postgres and Key Value are eligible for Free instances; its pricing page lists the smallest worker compute at USD 7/month.
 
 Neon Functions are event-driven, not a permanent daemon. They can run when invoked and scale to zero between requests. The published Free allowance is 10 active Capacity-Hours, 400 waiting Capacity-Hours and 1 million invocations per month. These allowances are subject to account-wide and per-project limits. The schedule frequency and maximum work per invocation must be selected from measured CPU and waiting usage, not assumed from the allowance.
 
@@ -20,13 +20,13 @@ Neon's AI Gateway requires prepaid credits and is not a zero-cost default. Googl
 
 The following state was read from GitHub, Render and the live Neon production branch on 2 December 2026:
 
-- GitHub repository: `mixmasti12-create/darkfinmo`; current `main` at the time of review: `9a43eb4debe9fcf0a0d4c1222be783e4183f8fad`.
+- GitHub repository: `mixmasti12-create/darkfinmo`; current `main` at the time of this update: `8a5ebd92d63aa4596ac1cbdc7f5577e57a322ab8`.
 - Render website: `darkfinmo-production`, Free plan, region Singapore, linked to the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`, automatic deploy disabled.
-- Render's latest deploy at review time was `dep-dc7qpd97lnhs73828550`, status `live`, from mirror commit `560bb6ae9e367f47947ab3e0fbadd9d436279dbb`.
+- Render's latest deploy at this update was `dep-dc7qucm7bikc73eo7t0g`, status `live`, from mirror commit `113b2ac21f482dbf9543b5ad582db5dfbe716c8b`.
 - Neon production project: `summer-thunder-19070390`; primary branch `br-withered-dust-big1cizz` (`main`); region `aws-ap-southeast-1`.
 - Production queue tables `agent_os_job_queue` and `agent_os_job_events`, plus `agent_os_cloud_snapshots`, existed with the expected columns and constraints. Their row counts were all zero at review time.
 - Live queue policies were owner-scoped. `authenticated` had queue SELECT/INSERT and event SELECT only; it had no direct queue UPDATE/DELETE or event INSERT/UPDATE/DELETE grant. The cancel RPC was executable by `authenticated`, not `anonymous`. The audit trigger function was not directly executable by either API role.
-- Existing migration `0009_agent_os_job_queue.sql` fixes `execution_policy='manual_only'` and status to `queued | cancelled`; there is no claim or execute function.
+- Production still runs migration `0009_agent_os_job_queue.sql`, fixes `execution_policy='manual_only'`, and has no claim or execute function. Candidate migration `0010_agent_os_persistent_execution.sql` exists only on feature branch `feat/persistent-agent-core-worker-schema`.
 - The current `server.mjs` has no server-side queue polling/claim route. Existing browser Agent OS execution and its Worker remain browser-local.
 
 This design does not change the above baseline.
@@ -65,9 +65,11 @@ The server-side runtime must not import browser IndexedDB, browser Worker, WebGP
 
 ## 4. Consent and queue state machine
 
-The current schema is intentionally immutable for this phase. A later migration (provisionally `0010_agent_os_execution_control.sql`) must be reviewed on an isolated Neon branch before it can be applied anywhere.
+Candidate migration `0010_agent_os_persistent_execution.sql` now extends the queue while retaining `manual_only` as the default and the only client-insert policy. The only path that changes one job to `background_authorized` is the authenticated, owner-checked `authorize_agent_os_job` RPC after it records a per-job consent event. Consent is bound to the exact task type, specialist, objective and input JSON hash, uses a fixed policy version and expires within 24 hours. Changing task inputs invalidates the hash.
 
-The next schema should retain a deny-by-default policy. A background task must require explicit user consent attached to that exact job; a global setting must not silently authorize every existing or future task. Consent should record the authenticated account, task id, consent timestamp, policy version, execution purpose and provider/data class. Editing the objective or changing task type after consent must invalidate consent.
+The migration creates a `NOLOGIN`, non-superuser, non-BYPASSRLS `agent_os_worker` role and a separate `agent_os_execution_owner` role that owns hardened `SECURITY DEFINER` routines. The worker role has execute-only access to those routines and no direct table grants. It also creates a single global slot row, locked with `SELECT ... FOR UPDATE`, so simultaneous claims serialize and a second invocation cannot start another task while a lease is active. Completion, failure, cancellation acknowledgement and lease expiry release or recover the slot.
+
+The schema retains a deny-by-default policy. A background task requires explicit user consent attached to that exact job; a global setting does not authorize every existing or future task. Consent records the authenticated account, task id, policy version, provider/data class, exact objective/input digest, expiry and actor. Editing the objective, task type, specialist or input after consent invalidates that consent.
 
 Proposed lifecycle:
 
@@ -78,9 +80,9 @@ Proposed lifecycle:
 - `cancel_requested`: account owner has asked a running task to stop.
 - `succeeded`, `failed_retryable`, `failed_terminal`, `cancelled`, `expired`: terminal or recoverable states with explicit transitions.
 
-The future database contract must provide atomic, owner-independent worker RPCs for claim, lease renewal, completion, retry/failure and cooperative cancellation. Claim must be transactionally serialized (for example, row locking with `SKIP LOCKED`) and must only return jobs with valid per-job consent. A claim returns a cryptographically random lease token; every subsequent mutation must match both job id and lease token. An expired lease may be reclaimed only within a fixed attempt limit.
+The candidate database contract provides owner-independent worker RPCs for claim, lease renewal, completion, retry/failure and cooperative cancellation. Claim uses a row lock with `SKIP LOCKED`, also locks the singleton global execution slot, and returns at most one job with valid consent. A claim returns a random lease token; every subsequent mutation must match job id, worker id, token hash, active slot and unexpired lease. Attempts are limited to two; transient retries are delayed and invalid, revoked or mismatched consent expires the task.
 
-No worker should have raw SELECT/UPDATE/DELETE rights on user tables. Preferred shape: a separate, least-privilege worker database role which can execute a small set of hardened `SECURITY DEFINER` functions, and nothing else. The current Neon Function-injected `DATABASE_URL` must not be assumed least-privileged; the deployment design must prove the identity and privileges of its actual database connection. Any worker credential would be a server-side secret and requires an explicit setup/rotation plan. Do not reuse the `neondb_owner` credential as an unreviewed worker identity.
+No worker should have raw SELECT/UPDATE/DELETE rights on user tables. The candidate `agent_os_worker` role has no login, no superuser privilege, no RLS bypass and no table grants; it can call only the worker RPCs. It cannot yet be used as a connection identity. The production Function design must provision a separate server-side login that is a member of this restricted role, prove that Neon Function code cannot use an owner connection as an alternate path, and store/rotate its credential as a secret. Do not grant the worker role to `neondb_owner` in production.
 
 ## 5. Function and trigger security
 
@@ -144,11 +146,11 @@ A separate populated-synthetic-data recovery drill must validate both account is
 
 ## 9. Verification gates
 
-**Gate A — source and schema design (not complete):** finalise state transitions, account consent model, worker role, grants, function auth path, budgets and failure semantics. Review all SECURITY DEFINER SQL, pinned search paths, object qualification, function ownership and grants.
+**Gate A — source and schema design (substantially drafted):** per-job consent, task hashing, bounded lease/retry states, cancellation, audit ledger, owner/worker roles and global slot are defined in migration `0010`. Remaining review items include database login provisioning, account-level quotas, provider/data-class enforcement and final SECURITY DEFINER review.
 
-**Gate B — isolated branch implementation:** write migration `0010`; apply only to a fresh child branch; inspect all columns, indexes, RLS policies, grants, default privileges, function ACLs and trigger definitions. Verify that `authenticated` still cannot claim, update or delete queue records and that a worker credential cannot read user profile/snapshot/watchlist tables.
+**Gate B — isolated branch implementation (initial acceptance passed):** migration `0010` was applied to a fresh child branch `br-noisy-rain-bixa945l` from production `main`. Catalog inspection confirmed the two roles are NOLOGIN, NOSUPERUSER and NOBYPASSRLS; authenticated/anonymous cannot execute worker RPCs; the worker role has no direct queue or consent-table privileges; authenticated INSERT is restricted to six request fields; and owner RLS remains scoped. Synthetic tests covered successful completion with a matching result digest, stale-token rejection, per-account row isolation, objective/consent expiry, lease expiry, retry/failure, cooperative cancellation and concurrent claim serialization (one global job only). Test-only role membership was revoked after execution. This is not production application.
 
-**Gate C — non-production Function validation:** implement the Function and unit tests, but deploy only on an isolated branch with no production trigger. Exercise forged headers, malformed bodies, duplicate delivery, duplicate claims, concurrency, expired lease, user cancellation, worker restart, timeouts, quota exhaustion, provider denial and output validation. Verify logs contain no secrets.
+**Gate C — non-production Function validation (not started):** still requires a separate login credential/role path, Function source, `parseTriggerDelivery` validation, a no-trigger isolated deployment and tests for forged headers, duplicate delivery, worker restart, timeouts, quotas, provider denial and output validation. No Function or trigger exists on production or the test branch.
 
 **Gate D — explicit activation review:** show the final migration diff, role privileges, Function source, trigger schedule, provider terms, quota estimates, budget defaults, rollback plan and observability. Require separate user approval before applying production migration, installing a production credential, deploying a production Function or enabling a production trigger. Each action is a distinct approval point.
 
@@ -158,7 +160,7 @@ No gate is passed by a successful build alone. No always-on claim is permitted u
 
 ## 10. Decision for this release
 
-This change records the architecture and guards the existing manual-only contract. It does **not** implement or activate Gate B–E. The current queue and production Neon schema remain unchanged; current browser Agent OS functionality continues to work as before. The next code phase should implement the worker contract and isolated migration only after the design/security review is complete. No production worker or trigger should be enabled implicitly by a merge or deploy.
+The candidate migration and regression tests are being prepared for review. Production Neon remains unchanged on `0009`; current browser Agent OS behaviour remains as before. A code merge or website deploy must not apply the migration, create a worker login, deploy a Function, add a schedule or enable background execution. Those are separate activation gates requiring explicit authorization. The current migration does not yet enforce account-level usage quotas or implement an inference provider; these remain blockers before any production pilot.
 
 ## 11. Research references checked on 2 December 2026
 
