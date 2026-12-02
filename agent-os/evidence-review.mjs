@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 
 const MAX_CANDIDATES_PER_SOURCE = 4;
+const MAX_REVIEW_CANDIDATES_PER_SOURCE = 2;
 const MAX_CLAIM_CHARS = 240;
+const MAX_CANDIDATE_SOURCE_URL_CHARS = 512;
+const MAX_CANDIDATE_SOURCE_TITLE_CHARS = 120;
 const MAX_TEXT_CHARS = 100_000;
 
 const DATE_META_KEYS = new Set([
@@ -15,20 +18,20 @@ const DATE_META_KEYS = new Set([
 ]);
 
 const FINANCIAL_TOPICS = Object.freeze([
-  ["policy_rate", /\b(repo rate|reverse repo rate|policy rate|bank rate|cash rate|federal funds rate)\b/i],
+  ["policy_rate", /\b(reverse repo rate|federal funds rate|repo rate|policy rate|bank rate|cash rate)\b/i],
   ["inflation", /\b(inflation|consumer price index|\bCPI\b|wholesale price index|\bWPI\b)\b/i],
   ["gdp", /\b(GDP|gross domestic product|economic growth)\b/i],
   ["revenue", /\b(revenue|turnover|net sales)\b/i],
   ["net_income", /\b(net income|net profit|profit after tax|\bPAT\b)\b/i],
   ["earnings", /\b(earnings|\bEPS\b|per share)\b/i],
-  ["yield", /\b(yield|bond yield|treasury yield)\b/i],
+  ["yield", /\b(treasury yield|bond yield|yield)\b/i],
   ["interest_rate", /\b(interest rate|lending rate|deposit rate|borrowing cost)\b/i],
-  ["debt", /\b(debt|liabilities|fiscal deficit|public debt)\b/i],
+  ["debt", /\b(fiscal deficit|public debt|liabilities|debt)\b/i],
   ["market_cap", /\b(market capitalization|market capitalisation|market cap)\b/i],
   ["share_price", /\b(share price|stock price|closing price|trading price)\b/i],
   ["volume", /\b(trading volume|average daily volume|turnover volume)\b/i],
   ["dividend", /\b(dividend|payout ratio)\b/i],
-  ["assets", /\b(total assets|asset growth|assets under management|\bAUM\b)\b/i],
+  ["assets", /\b(assets under management|total assets|asset growth|\bAUM\b)\b/i],
   ["capital_ratio", /\b(capital adequacy|\bCAR\b|\bCET1\b|capital ratio)\b/i],
   ["unemployment", /\b(unemployment|jobless rate|labour participation|labor participation)\b/i],
   ["exchange_rate", /\b(exchange rate|currency pair|foreign exchange|\bforex\b)\b/i],
@@ -109,8 +112,12 @@ function topicTags(sentence) {
 
 function numericMentions(sentence) {
   const pattern = /(?:(?:₹|INR\b|USD\b|EUR\b|GBP\b|\$|€|£)\s*)?-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%|percent\b|bps\b|basis points\b|million\b|billion\b|trillion\b|crore\b|lakh\b)?/gi;
+  // Reporting-period years and fiscal-year suffixes are metadata, not financial values.
+  const valueText = sentence
+    .replace(/\bQ[1-4](?:\s+FY)?\s?\d{4}\b/gi, " ")
+    .replace(/\bFY\s?\d{4}(?:[-/ ]\d{2,4})?\b/gi, " ");
   const mentions = [];
-  for (const match of sentence.matchAll(pattern)) {
+  for (const match of valueText.matchAll(pattern)) {
     const raw = match[0].trim();
     if (!raw || !/\d/.test(raw)) continue;
     const numericValue = Number(raw.replace(/[^\d.\-]/g, ""));
@@ -139,10 +146,239 @@ function periodMentions(sentence) {
     for (const match of sentence.matchAll(pattern)) {
       const value = match[0].replace(/\s+/g, " ").trim();
       if (!found.includes(value)) found.push(value);
-      if (found.length >= 3) return found;
     }
   }
-  return found;
+  // Avoid double-counting a fiscal year embedded in a quarter label.
+  return found.filter(value => !found.some(other =>
+    other !== value && other.length > value.length &&
+    other.toLowerCase().includes(value.toLowerCase()))).slice(0, 3);
+}
+
+const ENTITY_ALIASES = Object.freeze([
+  ["reserve_bank_of_india", /\b(?:reserve bank of india|RBI)\b/i],
+  ["federal_reserve", /\b(?:federal reserve(?: system)?|the fed)\b/i],
+  ["european_central_bank", /\b(?:european central bank|ECB)\b/i],
+  ["bank_of_england", /\b(?:bank of england|BoE)\b/i],
+  ["securities_and_exchange_board_of_india", /\b(?:securities and exchange board of india|SEBI)\b/i],
+  ["us_securities_and_exchange_commission", /\b(?:(?:U\.S\.\s+)?securities and exchange commission|SEC)\b/i],
+  ["national_stock_exchange_of_india", /\b(?:national stock exchange of india|NSE)\b/i],
+  ["bombay_stock_exchange", /\b(?:bombay stock exchange|BSE)\b/i],
+  ["bank_for_international_settlements", /\b(?:bank for international settlements|BIS)\b/i],
+  ["international_monetary_fund", /\b(?:international monetary fund|IMF)\b/i],
+  ["world_bank", /\bWorld Bank\b/i],
+  ["financial_conduct_authority", /\b(?:financial conduct authority|FCA)\b/i],
+  ["european_securities_and_markets_authority", /\b(?:european securities and markets authority|ESMA)\b/i],
+  ["international_organization_of_securities_commissions", /\b(?:international organization of securities commissions|IOSCO)\b/i],
+]);
+const CORPORATE_ENTITY_PATTERN = /\b([A-Z][A-Za-z0-9&.'’()-]*(?:\s+[A-Z][A-Za-z0-9&.'’()-]*){0,5}\s+(?:Inc\.?|Incorporated|Corp\.?|Corporation|Ltd\.?|Limited|LLC|PLC))\b/g;
+const MONTH_NUMBERS = new Map([
+  ["january", "01"], ["february", "02"], ["march", "03"], ["april", "04"],
+  ["may", "05"], ["june", "06"], ["july", "07"], ["august", "08"],
+  ["september", "09"], ["october", "10"], ["november", "11"], ["december", "12"],
+]);
+const SCALE_FACTORS = Object.freeze({
+  lakh: 100_000,
+  million: 1_000_000,
+  crore: 10_000_000,
+  billion: 1_000_000_000,
+  trillion: 1_000_000_000_000,
+});
+const MAX_CROSS_SOURCE_COMPARISONS = 6;
+
+function canonicalLegalEntity(name) {
+  return name.toLowerCase()
+    .replace(/\bincorporated\b/g, "inc")
+    .replace(/\bcorporation\b/g, "corp")
+    .replace(/\blimited\b/g, "ltd")
+    .replace(/[.,]/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function entityContext(sentence) {
+  const entities = new Map();
+  for (const [key, pattern] of ENTITY_ALIASES) {
+    if (pattern.test(sentence)) entities.set(key, key.replace(/_/g, " "));
+  }
+  for (const match of sentence.matchAll(CORPORATE_ENTITY_PATTERN)) {
+    const label = match[1].replace(/[.,]+$/, "").trim();
+    const canonical = canonicalLegalEntity(label);
+    if (canonical) entities.set("corporate:" + canonical.replace(/\s+/g, "_"), label);
+  }
+  if (entities.size === 1) {
+    const [key, label] = entities.entries().next().value;
+    return { key, status: "explicit_entity_candidate_unverified" };
+  }
+  return {
+    key: null,
+    label: null,
+    status: entities.size > 1 ? "multiple_entities_ambiguous" : "entity_not_identified",
+  };
+}
+
+function normalizeReportingPeriod(value) {
+  if (typeof value !== "string") return null;
+  const cleaned = value.replace(/\s+/g, " ").trim();
+  const fiscal = cleaned.match(/^FY\s?(\d{4})(?:[-/ ](\d{2,4}))?$/i);
+  if (fiscal) {
+    const startYear = Number(fiscal[1]);
+    if (!fiscal[2]) return "FY_SINGLE:" + fiscal[1];
+    let endYear = Number(fiscal[2]);
+    if (fiscal[2].length === 2) {
+      endYear += Math.floor(startYear / 100) * 100;
+      if (endYear < startYear) endYear += 100;
+    }
+    if (endYear < startYear || endYear > startYear + 2) return null;
+    return "FY_RANGE:" + fiscal[1] + "-" + String(endYear);
+  }
+  const quarter = cleaned.match(/^Q([1-4])(?:\s+(FY))?\s?(\d{4})$/i);
+  if (quarter) {
+    return (quarter[2] ? "FISCAL_QUARTER:" : "CALENDAR_QUARTER:") +
+      quarter[3] + ":Q" + quarter[1];
+  }
+  const month = cleaned.match(/^([A-Za-z]+)\s+(\d{4})$/);
+  if (month && MONTH_NUMBERS.has(month[1].toLowerCase())) {
+    return "MONTH:" + month[2] + "-" + MONTH_NUMBERS.get(month[1].toLowerCase());
+  }
+  return null;
+}
+
+function normalizeCurrency(value) {
+  if (value === "₹") return "INR";
+  if (value === "€") return "EUR";
+  if (value === "£") return "GBP";
+  if (value === "$") return "SYMBOL:$";
+  const code = typeof value === "string" ? value.toUpperCase() : "";
+  return ["INR", "USD", "EUR", "GBP"].includes(code) ? code : null;
+}
+
+function normalizeNumericMention(mention) {
+  if (!mention || !Number.isFinite(mention.numericValue)) {
+    return { status: "numeric_value_unavailable", unitKey: null, normalizedValue: null };
+  }
+  const unit = typeof mention.unit === "string" ? mention.unit.toLowerCase() : null;
+  const currency = normalizeCurrency(mention.currency);
+  let normalizedValue = mention.numericValue;
+  let unitKey = null;
+
+  if (currency === null && (unit === "%" || unit === "percent")) {
+    unitKey = "percent";
+  } else if (currency === null && (unit === "bps" || unit === "basis points")) {
+    unitKey = "percent";
+    normalizedValue = normalizedValue / 100;
+  } else if (currency && currency !== "SYMBOL:$" && SCALE_FACTORS[unit]) {
+    unitKey = "currency:" + currency;
+    normalizedValue *= SCALE_FACTORS[unit];
+  } else if (currency && currency !== "SYMBOL:$" && unit === null) {
+    unitKey = "currency:" + currency;
+  }
+
+  if (!unitKey || !Number.isFinite(normalizedValue)) {
+    return {
+      status: "unit_or_currency_not_comparable",
+      unitKey: null,
+      normalizedValue: null,
+    };
+  }
+  return {
+    status: "comparable_candidate_value_unverified",
+    unitKey,
+    normalizedValue: Number(normalizedValue.toFixed(8)),
+  };
+}
+
+function normalizeCandidateContext(sentence, topics, periods, numbers) {
+  const entity = entityContext(sentence);
+  const periodKey = periods.length === 1 ? normalizeReportingPeriod(periods[0]) : null;
+  const numeric = numbers.length === 1
+    ? normalizeNumericMention(numbers[0])
+    : { status: numbers.length > 1 ? "multiple_numeric_mentions" : "no_numeric_mention", unitKey: null, normalizedValue: null };
+  const topicDefinition = topics.length === 1 ? FINANCIAL_TOPICS.find(([key]) => key === topics[0]) : null;
+  const metricPattern = topicDefinition
+    ? new RegExp(topicDefinition[1].source, topicDefinition[1].flags + "g")
+    : null;
+  const metricPhrases = metricPattern
+    ? [...sentence.matchAll(metricPattern)].map(match => match[0].toLowerCase().replace(/\s+/g, " "))
+    : [];
+  const uniqueMetricPhrases = [...new Set(metricPhrases)];
+  const metricPhrase = uniqueMetricPhrases.length === 1 ? uniqueMetricPhrases[0] : null;
+  return {
+    version: "candidate_context_v1",
+    metric: {
+      key: topics.length === 1 ? topics[0] : null,
+      phrase: metricPhrase,
+      status: metricPhrase ? "single_metric_phrase_candidate" :
+        (uniqueMetricPhrases.length > 1 ? "multiple_metric_phrases_ambiguous" : "multiple_or_missing_metric_phrase"),
+    },
+    entity,
+    reportingPeriod: {
+      label: periods.length === 1 ? periods[0] : null,
+      key: periodKey,
+      status: periodKey ? "explicit_period_candidate_unverified" :
+        (periods.length > 1 ? "multiple_periods_ambiguous" : "period_not_identified_or_not_normalizable"),
+    },
+    numericValue: numeric,
+  };
+}
+
+function sourceHost(sourceUrl) {
+  try {
+    const url = new URL(sourceUrl);
+    if (url.protocol !== "https:" || url.username || url.password) return null;
+    return url.hostname.toLowerCase().replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+function compareCandidateContexts(candidates) {
+  const comparisons = [];
+  for (let leftIndex = 0; leftIndex < candidates.length; leftIndex += 1) {
+    const left = candidates[leftIndex];
+    const leftContext = left.contextNormalization;
+    const leftHost = sourceHost(left.sourceUrl);
+    if (!leftHost || !leftContext) continue;
+    for (let rightIndex = leftIndex + 1; rightIndex < candidates.length; rightIndex += 1) {
+      const right = candidates[rightIndex];
+      const rightContext = right.contextNormalization;
+      const rightHost = sourceHost(right.sourceUrl);
+      if (!rightHost || rightHost === leftHost || !rightContext) continue;
+      const leftValue = leftContext.numericValue;
+      const rightValue = rightContext.numericValue;
+      if (
+        !leftContext.metric.key ||
+        leftContext.metric.key !== rightContext.metric.key ||
+        !leftContext.metric.phrase ||
+        leftContext.metric.phrase !== rightContext.metric.phrase ||
+        !leftContext.entity.key ||
+        leftContext.entity.key !== rightContext.entity.key ||
+        !leftContext.reportingPeriod.key ||
+        leftContext.reportingPeriod.key !== rightContext.reportingPeriod.key ||
+        leftValue.status !== "comparable_candidate_value_unverified" ||
+        rightValue.status !== "comparable_candidate_value_unverified" ||
+        !leftValue.unitKey ||
+        leftValue.unitKey !== rightValue.unitKey ||
+        !Number.isFinite(leftValue.normalizedValue) ||
+        !Number.isFinite(rightValue.normalizedValue)
+      ) continue;
+
+      const candidateIds = [left.candidateId, right.candidateId].sort();
+      const sameValue = leftValue.normalizedValue === rightValue.normalizedValue;
+      const comparisonHash = createHash("sha256")
+        .update(candidateIds.join("\n"), "utf8")
+        .digest("hex");
+      comparisons.push({
+        comparisonId: "cmp_" + comparisonHash.slice(0, 20),
+        candidateIds,
+        result: sameValue
+          ? "same_numeric_value_candidate_unverified"
+          : "different_numeric_values_candidate_unverified",
+      });
+      if (comparisons.length >= MAX_CROSS_SOURCE_COMPARISONS) return comparisons;
+    }
+  }
+  return comparisons;
 }
 
 /**
@@ -150,8 +386,17 @@ function periodMentions(sentence) {
  * lexical triage only: it does not determine whether the statement is true.
  */
 export function extractCandidateFinancialClaims(text, source = {}) {
-  const sourceUrl = typeof source.url === "string" ? source.url.slice(0, 2048) : "";
-  const sourceTitle = typeof source.title === "string" ? source.title.slice(0, 240) : "";
+  const fullSourceUrl = typeof source.url === "string" ? source.url : "";
+  const sourceUrl = fullSourceUrl.slice(0, MAX_CANDIDATE_SOURCE_URL_CHARS);
+  const sourceUrlTruncated = fullSourceUrl.length > MAX_CANDIDATE_SOURCE_URL_CHARS;
+  const sourceTitle = typeof source.title === "string"
+    ? source.title.slice(0, MAX_CANDIDATE_SOURCE_TITLE_CHARS)
+    : "";
+  const sourceTitleTruncated = typeof source.title === "string" &&
+    source.title.length > MAX_CANDIDATE_SOURCE_TITLE_CHARS;
+  const sourceIndex = Number.isInteger(source.sourceIndex) && source.sourceIndex >= 0
+    ? source.sourceIndex
+    : null;
   const retrievedAt = typeof source.retrievedAt === "string" ? source.retrievedAt : null;
   const publicationDate = typeof source.publicationDate === "string" ? source.publicationDate : null;
   const seen = new Set();
@@ -162,23 +407,28 @@ export function extractCandidateFinancialClaims(text, source = {}) {
     if (topics.length === 0) continue;
     const numbers = numericMentions(sentence);
     if (numbers.length === 0) continue;
+    const periods = periodMentions(sentence);
     const normalized = sentence.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     if (seen.has(normalized)) continue;
     seen.add(normalized);
 
     const candidateHash = createHash("sha256")
-      .update(sourceUrl + "\n" + normalized, "utf8")
+      .update(fullSourceUrl + "\n" + normalized, "utf8")
       .digest("hex");
     candidates.push({
       candidateId: "claim_" + candidateHash.slice(0, 20),
       text: sentence.slice(0, MAX_CLAIM_CHARS),
       topicTags: topics,
       numericMentions: numbers,
-      periodMentions: periodMentions(sentence),
+      periodMentions: periods,
+      sourceIndex,
       sourceUrl,
+      sourceUrlTruncated,
       sourceTitle,
+      sourceTitleTruncated,
       sourceRetrievedAt: retrievedAt,
       sourcePublicationDate: publicationDate,
+      contextNormalization: normalizeCandidateContext(sentence, topics, periods, numbers),
       status: "candidate_unverified",
     });
     if (candidates.length >= MAX_CANDIDATES_PER_SOURCE) break;
@@ -188,22 +438,50 @@ export function extractCandidateFinancialClaims(text, source = {}) {
 
 export function buildEvidenceReview(sources) {
   const boundedSources = Array.isArray(sources) ? sources.slice(0, 3) : [];
-  const candidates = boundedSources.flatMap(source =>
-    extractCandidateFinancialClaims(source?.text, source));
+  const extractedBySource = boundedSources.map((source, sourceIndex) =>
+    extractCandidateFinancialClaims(source?.text, { ...source, sourceIndex }));
+  const candidateExtractionTruncated = extractedBySource.some(items =>
+    items.length > MAX_REVIEW_CANDIDATES_PER_SOURCE);
+  const extractedCandidates = extractedBySource.flatMap(items =>
+    items.slice(0, MAX_REVIEW_CANDIDATES_PER_SOURCE));
+  const candidateComparisons = compareCandidateContexts(extractedCandidates);
+  // The complete URL/title/date metadata lives once in the source record. Keep
+  // only a source index here so candidate output stays within the worker budget.
+  const candidates = extractedCandidates.map(candidate => {
+    const {
+      sourceUrl,
+      sourceTitle,
+      sourceRetrievedAt,
+      sourcePublicationDate,
+      sourceUrlTruncated,
+      sourceTitleTruncated,
+      ...compactCandidate
+    } = candidate;
+    return compactCandidate;
+  });
   return {
     method: "deterministic_numeric_financial_sentence_candidates_v1",
     status: candidates.length > 0 ? "candidate_claims_extracted_unverified" : "no_candidate_numeric_financial_statements_detected",
     sourceCount: boundedSources.length,
     candidateCount: candidates.length,
+    candidateExtractionTruncated,
     candidates,
-    crossSourceAgreement: "not_assessed",
+    candidateComparisons,
+    crossSourceAgreement: candidateComparisons.length === 0
+      ? "not_assessed"
+      : (candidateComparisons.some(item => item.result === "different_numeric_values_candidate_unverified")
+        ? "candidate_value_differences_require_human_review"
+        : "candidate_values_match_unverified"),
     crossSourceConflicts: "not_assessed",
     humanReviewRequired: candidates.length > 0,
     limitations: [
       "Candidates are selected by financial-topic keywords and numeric mentions; extraction can omit relevant claims or include irrelevant sentences.",
-      "A candidate is a text fragment, not a verified fact. Its numeric mentions are not interpreted or independently recalculated.",
+      "Entity labels, metric topics and reporting periods are conservative text candidates, not independently verified identities or accounting interpretations.",
+      "The saved review retains at most two candidates per source; candidate sourceIndex points to the complete source record for URL, title and date provenance.",
+      "Numeric comparison is available only when one explicit entity, one exact metric phrase, one period and one comparable value align across different HTTPS hosts.",
+      "Matching extracted values do not prove truth or source independence; differing values are not labelled contradictions and require human review.",
       "Source publication dates are page metadata only, not independently verified.",
-      "No semantic source comparison, agreement check, contradiction detection, AI summary, forecast or investment recommendation is performed.",
+      "No claim is verified, and no AI summary, forecast or investment recommendation is produced.",
     ],
   };
 }
