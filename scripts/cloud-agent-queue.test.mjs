@@ -82,6 +82,19 @@ test("cloud queue database migration is owner-scoped, append-only for events and
   assert.ok(!migration.includes("CREATE EXTENSION"));
 });
 
+test("cloud queue retries reuse the same idempotency key and clear the panel on account changes", async () => {
+  const store = await read("src/workspace-store.ts");
+  const panel = await read("src/browser-agent-os/cloud-queue-panel.tsx");
+  assert.ok(store.includes("idempotencyKey = crypto.randomUUID()"));
+  assert.ok(store.includes('.eq("idempotency_key", idempotencyKey)'));
+  assert.ok(store.includes('errorCode === "23505"'));
+  assert.ok(panel.includes("idempotencyKey.current ??= crypto.randomUUID()"));
+  assert.ok(panel.includes('document.addEventListener("darkfinmo:account-signed-in"'));
+  assert.ok(panel.includes('document.addEventListener("darkfinmo:account-signed-out"'));
+  assert.ok(panel.includes("setJobs([])"));
+  assert.ok(panel.includes("setEvents([])"));
+});
+
 test("cloud queue client pins every write/read to the verified signed-in account and uses RPC cancellation", async () => {
   const store = await read("src/workspace-store.ts");
   assert.ok(store.includes("normalizeAgentOSCloudJob"));
