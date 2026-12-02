@@ -891,6 +891,7 @@ export function AutonomousEntityConsole() {
     fileApiSupported: typeof File !== "undefined",
   });
   const skillRows = getEntityCoreSkills(capabilityRows, {
+    chatWithLocalModel: true,
     submitEntityTask: true,
     analyzeLocalDocument: true,
     buildLocalResearchBrief: true,
