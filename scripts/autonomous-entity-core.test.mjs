@@ -209,6 +209,19 @@ test('Entity Core creates a local-document task without confusing it with Financ
     domain: 'general',
     capabilityId: 'general.local-document-analysis',
   }), /does not match/);
+  const completed = transitionEntityTaskRecord(
+    transitionEntityTaskRecord(task.state, task.task.taskId, 'running),
+    task.task.taskId,
+    'completed',
+    { summary: 'Stored local document excerpts.', evidenceMemoryIds: ['file-memory-1'] },
+  );
+  const withBrief = saveEntityTaskBrief(completed, task.task.taskId, {
+    summary: 'A source-linked summary of the selected file.',
+    keyPoints: [{ text: 'The file contains a research note.', sourceMemoryIds: ['file-memory-1'] }],
+    uncertainties: ['The original publisher was not independently verified.'],
+    modelId: 'local-browser-model',
+  });
+  assert.equal(withBrief.tasks[0].modelBrief.keyPoints[0].sourceMemoryIds[0], 'file-memory-1');
 });
 
 test('Entity Core capability registry reports actual readiness and disabled integrations', () => {
