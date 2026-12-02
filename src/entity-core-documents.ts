@@ -73,6 +73,8 @@ function decodeUtf8(bytes: Uint8Array): string {
   }
 }
 
+// Source and configuration files are deliberately parsed as plain UTF-8 text.
+// They are never imported, evaluated, passed to a shell or executed by Entity Core.
 function splitIntoChunks(fileName: string, content: string): EntityDocumentChunk[] {
   const chunks: EntityDocumentChunk[] = [];
   const count = Math.min(
