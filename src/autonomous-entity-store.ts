@@ -41,6 +41,7 @@ export async function loadEntityState(): Promise<EntityState | null> {
           const hydrated = {
             ...state,
             tasks: Array.isArray(state.tasks) ? state.tasks : [],
+            taskTrace: Array.isArray(state.taskTrace) ? state.taskTrace : [],
             modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
           };
           memoryFallback = hydrated; resolve(hydrated);
@@ -54,6 +55,7 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
   const normalized = {
     ...state,
     tasks: Array.isArray(state.tasks) ? state.tasks : [],
+    taskTrace: Array.isArray(state.taskTrace) ? state.taskTrace : [],
     modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
   };
   memoryFallback = normalized;
