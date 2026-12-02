@@ -15,6 +15,7 @@ import "./mission-control.css";
 
 type JsonObject = Record<string, unknown>;
 type AgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
+type TaskAgentId = Exclude<AgentId, "evolution-agent">;
 type TabId = "control" | "agents" | "workspaces" | "communication" | "models" | "round-table" | "learning" | "trace" | "commissioning";
 
 interface AgentProfile {
@@ -257,7 +258,7 @@ interface Snapshot {
   storage: { backend: string; journalMode: string; databasePath: string };
   modelCentre: ModelStatus;
 }
-const AGENTS: Array<{ id: AgentId; name: string; purpose: string }> = [
+const AGENTS: Array<{ id: TaskAgentId; name: string; purpose: string }> = [
   { id: "commander", name: "Commander", purpose: "Mission planning, assignments and final decisions" },
   { id: "data-scout", name: "Data Scout", purpose: "Finance research and evidence provenance" },
   { id: "quant-strategist", name: "Quant Strategist", purpose: "Deterministic calculations and scenarios" },
@@ -368,7 +369,7 @@ export function MissionControl() {
   const [evolutionMemories, setEvolutionMemories] = useState<JsonObject[]>([]);
 
   const [missionObjective, setMissionObjective] = useState("");
-  const [taskAgentId, setTaskAgentId] = useState<AgentId>("data-scout");
+  const [taskAgentId, setTaskAgentId] = useState<TaskAgentId>("data-scout");
   const [taskObjective, setTaskObjective] = useState("");
   const [taskType, setTaskType] = useState("finance_research");
   const [taskInputJson, setTaskInputJson] = useState("{}");
@@ -783,7 +784,7 @@ export function MissionControl() {
     } catch (caught) { setError(errorMessage(caught)); }
   }, [api, refresh, selectedMissionId, taskAgentId, taskObjective, taskType, taskInputJson, riskTargetTaskId]);
 
-  const runNextForAgent = useCallback(async (agentId: AgentId) => {
+  const runNextForAgent = useCallback(async (agentId: TaskAgentId) => {
     if (agentId === "commander") return;
     setError("");
     setRunningAgentStages(current => ({ ...current, [agentId]: "Starting manual run…" }));
@@ -951,7 +952,7 @@ export function MissionControl() {
     setNotice("Commander selected " + AGENTS.find(agent => agent.id === task.agentId)?.name + ". " + task.requiredInput);
   }, []);
 
-  const assignModel = useCallback(async (agentId: AgentId, modelName: string) => {
+  const assignModel = useCallback(async (agentId: TaskAgentId, modelName: string) => {
     if (!modelName) return;
     setError("");
     try {
@@ -1101,7 +1102,7 @@ export function MissionControl() {
                     </label>
                     <label>Agent
                       <select value={taskAgentId} onChange={event => {
-                        const next = event.target.value as AgentId;
+                        const next = event.target.value as TaskAgentId;
                         setTaskAgentId(next);
                         setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "ux_audit");
                         setTaskInputJson("{}");
@@ -1775,10 +1776,10 @@ function TaskList({ tasks }: { tasks: AgentTask[] }) {
   </div>)}</div>;
 }
 function ModelAssignmentRow({ agent, assignment, models, onAssign }: {
-  agent: { id: AgentId; name: string };
+  agent: { id: TaskAgentId; name: string };
   assignment?: ModelAssignment;
   models: LocalModel[];
-  onAssign: (agentId: AgentId, model: string) => void;
+  onAssign: (agentId: TaskAgentId, model: string) => void;
 }) {
   const [model, setModel] = useState(assignment?.modelName ?? "");
   useEffect(() => { setModel(assignment?.modelName ?? ""); }, [assignment?.modelName]);
