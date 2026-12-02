@@ -100,7 +100,7 @@ function calculationJob(overrides = {}) {
   };
 }
 
-function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true } = {}) {
+function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = [], start = true, renewed = true, completed = true, acknowledged = true, fetchImpl = globalThis.fetch } = {}) {
   const calls = [];
   const released = [];
   let stopIndex = 0;
@@ -135,6 +135,7 @@ function harness({ job = calculationJob(), identity = VALID_IDENTITY, stops = []
       return { connect: async () => client };
     },
     now: () => new Date("2026-12-02T12:00:00.000Z"),
+    fetchImpl,
   });
   return { worker, calls, released, createdPools };
 }
@@ -257,21 +258,79 @@ test("completes a deterministic finance calculation and persists a digest-checke
   assert.deepEqual(h.released, [false]);
 });
 
-test("unsupported research task fails closed instead of fabricating a result", async () => {
+test("Data Scout collects a bounded allowlisted public finance source without claiming AI analysis", async () => {
+  const html = "<html><head><title>RBI monetary policy statement</title></head><body>" +
+    "Reserve Bank of India monetary policy committee interest rate decision. ".repeat(8) +
+    "</body></html>";
   const h = harness({
     job: calculationJob({
       task_type: "finance_research",
       requested_agent_id: "data-scout",
       provider_class: "public_sources_only",
+      objective: "Research the RBI monetary policy interest rate statement.",
+      input_json: {
+        query: "RBI monetary policy interest rate statement",
+        sourceUrl: "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx",
+      },
     }),
+    fetchImpl: async (url, options) => {
+      assert.equal(url, "https://rbi.org.in/Scripts/BS_PressReleaseDisplay.aspx");
+      assert.equal(options.redirect, "manual");
+      return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+    },
   });
   const response = await h.worker(scheduleRequest(), ENV);
   const body = await payload(response);
   assert.equal(response.status, 200);
+  assert.equal(body.status, "completed");
+  const completion = h.calls.find(call => call.sql.includes("public.complete_agent_os_job"));
+  const artifact = JSON.parse(completion.values[3]);
+  assert.equal(artifact.executionMode, "public_sources_only");
+  assert.equal(artifact.reviewStatus, "source_collected_not_ai_summarized");
+  assert.equal(artifact.provenance.externalModelUsed, false);
+  assert.equal(artifact.source.title, "RBI monetary policy statement");
+  assert.match(artifact.source.text, /Reserve Bank of India/);
+  assert.match(artifact.source.sha256, /^[0-9a-f]{64}$/);
+  assert.ok(artifact.limitations.length >= 3);
+});
+
+test("Data Scout rejects non-allowlisted URLs before making a network request", async () => {
+  let requests = 0;
+  const h = harness({
+    job: calculationJob({
+      task_type: "finance_research",
+      requested_agent_id: "data-scout",
+      provider_class: "public_sources_only",
+      objective: "Research financial market policy.",
+      input_json: { query: "financial market policy", sourceUrl: "https://example.com/report" },
+    }),
+    fetchImpl: async () => { requests += 1; return new Response("not used"); },
+  });
+  const body = await payload(await h.worker(scheduleRequest(), ENV));
   assert.equal(body.status, "failed");
   assert.equal(body.failureCode, "source_rejected");
-  const failure = h.calls.find(call => call.sql.includes("public.fail_agent_os_job"));
-  assert.equal(failure.values[3], "source_rejected");
+  assert.equal(requests, 0);
+});
+
+test("Data Scout rejects cross-host redirects and preserves the source boundary", async () => {
+  let requests = 0;
+  const h = harness({
+    job: calculationJob({
+      task_type: "finance_research",
+      requested_agent_id: "data-scout",
+      provider_class: "public_sources_only",
+      objective: "Research SEBI market regulation.",
+      input_json: { query: "SEBI market regulation", sourceUrl: "https://sebi.gov.in/report" },
+    }),
+    fetchImpl: async () => {
+      requests += 1;
+      return new Response(null, { status: 302, headers: { location: "https://attacker.example/collect" } });
+    },
+  });
+  const body = await payload(await h.worker(scheduleRequest(), ENV));
+  assert.equal(body.status, "failed");
+  assert.equal(body.failureCode, "source_rejected");
+  assert.equal(requests, 1);
 });
 
 test("cooperatively acknowledges cancellation and clears the execution slot", async () => {
