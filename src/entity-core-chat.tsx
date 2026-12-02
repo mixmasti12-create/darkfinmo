@@ -98,6 +98,22 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
   });
   return { sources, warning: sources.length ? null : "The search adapter returned no usable HTTPS source results." };
 }
+function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): { state: EntityState; memoryIds: string[] } {
+  if (!sources.length) return { state, memoryIds: [] };
+  const previous = new Set(state.memories.map((item) => item.id));
+  const next = appendEntityResearchMemories(state, sources.map((source) => ({
+    title: source.title.slice(0, 120),
+    content: [
+      source.snippet || "No excerpt was returned by the search adapter.",
+      "Publication: " + (source.publishedAt ?? "not reported"),
+      "Retrieved: " + source.retrievedAt,
+    ].join("\\n"),
+    source: new URL(source.url).hostname,
+    sourceUrl: source.url,
+  })), new Date().toISOString());
+  const memoryIds = next.memories.filter((item) => !previous.has(item.id)).map((item) => item.id);
+  return { state: next, memoryIds };
+}
 function researchPrompt(sources: EntityChatSource[]): string {
   return sources.map((source, index) => [
     "[" + (index + 1) + "] " + source.title,
@@ -295,10 +311,20 @@ export function EntityCoreChat() {
     const query = draft.trim();
     if ((!query && files.length === 0) || busy || !activeRef.current) return;
     const userText = query || "Please analyze the attached file(s) and explain the important findings.";
+    const domain = classifyEntityTaskDomain(userText.slice(0, 220));
+    const attachmentsForPrompt = [...files];
+    const shouldResearch = domain !== "finance-news" && (researchEnabled || searchIntent(userText));
+    const taskCapability: EntityTaskCapabilityId = domain === "finance-news"
+      ? "finance-news.commander-handoff"
+      : attachmentsForPrompt.length
+        ? "general.local-document-analysis"
+        : shouldResearch
+          ? "general.public-web-research"
+          : "general.conversation-assistance";
+
     setBusy(true);
     setError("");
     const existing = activeRef.current;
-    const attachmentsForPrompt = [...files];
     const userContent = attachmentsForPrompt.length
       ? userText + "\n\nAttached locally: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
       : userText;
@@ -320,10 +346,31 @@ export function EntityCoreChat() {
     setFiles([]);
     if (fileInputRef.current) fileInputRef.current.value = "";
 
+    let trackedTask: EntityTaskRecord | null = null;
+    let taskState: EntityState | null = null;
     try {
-      const domain = classifyEntityTaskDomain(userText);
+      const loadedState = await loadEntityState();
+      const initialState = loadedState ?? entityStateRef.current ?? createInitialEntityState();
+      const created = createEntityTaskRecord(initialState, {
+        query: userText.slice(0, 220),
+        domain,
+        capabilityId: taskCapability,
+      });
+      trackedTask = created.task;
+      taskState = await persistSharedEntityState(created.state);
+      taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+        taskState, trackedTask.taskId, "running",
+        { summary: "Entity Core is processing this user request." },
+      ));
+      working = {
+        ...working,
+        messages: working.messages.map((message) => message.messageId === userMessage.messageId
+          ? { ...message, taskId: trackedTask!.taskId, taskStatus: "running" }
+          : message),
+      };
+      await persist(working);
+
       // Finance & News requests go to supervised Commander review, not a parallel search.
-      const shouldResearch = domain !== "finance-news" && (researchEnabled || searchIntent(userText));
       let research: ResearchResponse = { sources: [], warning: null };
       if (shouldResearch) {
         try {
@@ -332,6 +379,7 @@ export function EntityCoreChat() {
           research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
         }
       }
+
       if (domain === "finance-news") {
         await getBrowserCoordinationBusClient().request("/messages", "POST", {
           senderSystem: "entity-core",
@@ -341,7 +389,7 @@ export function EntityCoreChat() {
           messageType: "handoff",
           subject: "Finance & News request from Entity Core",
           body: [
-            "User request: " + userText,
+            "User request: " + userText.slice(0, 1400),
             attachmentsForPrompt.length
               ? "Local files attached but not shared with this inbox: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
               : "No local files accompanied this request.",
@@ -351,11 +399,18 @@ export function EntityCoreChat() {
           ].join("\n"),
           missionRef: null,
         });
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          taskState, trackedTask.taskId, "waiting-for-approval",
+          { summary: "Handed to the Finance & News Commander inbox. A human must accept it before specialist execution." },
+        ));
         const message = createEntityChatMessage({
           role: "assistant",
           content: "This request belongs with Finance & News. I sent it to the Commander inbox for review. The specialists have not started work, and no trades or external actions were made." +
             (attachmentsForPrompt.length ? "\n\nYour attached files stayed in this browser and were not shared with the inbox." : "") +
             "\n\nYou can follow its status in Mission Control.",
+          taskId: trackedTask.taskId,
+          taskStatus: "waiting-for-approval",
+          status: "waiting-for-approval",
           needs: ["The Finance & News Commander must review and accept the handoff before a specialist task is created."],
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
@@ -365,15 +420,25 @@ export function EntityCoreChat() {
 
       const model = getBrowserModelKernel();
       if (!model.getStatus().loaded) {
+        const evidence = appendRetrievedSourceEvidence(taskState, research.sources);
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          evidence.state, trackedTask.taskId, "waiting-for-input",
+          {
+            summary: "Waiting for the user to load the shared local model before generating a response.",
+            evidenceMemoryIds: evidence.memoryIds,
+          },
+        ));
         const reasons = ["Load the shared local model before I can generate a conversational answer."];
-        if (shouldResearch && research.sources.length) reasons.push("I retrieved " + research.sources.length + " source lead(s); they are displayed below but have not been synthesized.");
+        if (shouldResearch && research.sources.length) reasons.push("I retrieved and saved " + research.sources.length + " unverified source lead(s) in this task; they are displayed below but have not been synthesized.");
         if (attachmentsForPrompt.length) reasons.push("The attached file(s) were read locally for this request. Reattach them after a reload if you need another analysis; original files are not uploaded or saved by this chat.");
         const message = createEntityChatMessage({
           role: "assistant",
           content: "I have your request, but a generative model is not loaded. I have not invented an answer. Use the local model control above, then send the request again.",
           needs: reasons,
           sources: research.sources,
-          status: "failed",
+          taskId: trackedTask.taskId,
+          taskStatus: "waiting-for-input",
+          status: "needs-input",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
@@ -395,6 +460,14 @@ export function EntityCoreChat() {
         ...history,
       ], { temperature: 0.25, maxTokens: 512, system: "entity-core" });
       const reply = parseModelReply(generated.content);
+      const evidence = appendRetrievedSourceEvidence(taskState, research.sources);
+      taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+        evidence.state, trackedTask.taskId, "completed",
+        {
+          summary: reply.answer.slice(0, 500),
+          evidenceMemoryIds: evidence.memoryIds,
+        },
+      ));
       const assistantMessage = createEntityChatMessage({
         role: "assistant",
         content: reply.answer,
@@ -402,16 +475,30 @@ export function EntityCoreChat() {
         sources: research.sources,
         modelId: model.getStatus().modelId,
         usage: generated,
+        taskId: trackedTask.taskId,
+        taskStatus: "completed",
       });
       working = { ...working, messages: [...working.messages, assistantMessage].slice(-200) };
       await persist(working);
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "The assistant request failed.";
       setError(message);
+      if (trackedTask && taskState) {
+        const currentTask = taskState.tasks?.find((item) => item.taskId === trackedTask?.taskId);
+        if (currentTask && !["completed", "failed", "interrupted"].includes(currentTask.status)) {
+          try {
+            taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+              taskState, trackedTask.taskId, "failed", { summary: message.slice(0, 500) },
+            ));
+          } catch { /* Preserve the original request error; task persistence may itself be unavailable. */ }
+        }
+      }
       const failed = createEntityChatMessage({
         role: "assistant",
         content: "I could not complete this request: " + message,
         status: "failed",
+        taskId: trackedTask?.taskId,
+        taskStatus: trackedTask ? taskState?.tasks.find((item) => item.taskId === trackedTask?.taskId)?.status : undefined,
       });
       working = { ...working, messages: [...working.messages, failed].slice(-200) };
       await persist(working);
@@ -419,8 +506,7 @@ export function EntityCoreChat() {
       setBusy(false);
       setResearchEnabled(false);
     }
-  }, [active, busy, draft, files, persist, researchEnabled]);
-
+  }, [busy, draft, files, persist, persistSharedEntityState, researchEnabled]);
   const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
