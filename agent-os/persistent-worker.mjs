@@ -1,4 +1,4 @@
-import { calculateDeterministicFinance } from "./tool-adapters.mjs";
+import { calculateDeterministicFinance, retrieveOfficialFinanceSource } from "./tool-adapters.mjs";
 
 const WORKER_BUILD = "darkfinmo-agent-os-worker/0.1.0";
 const MAX_RESULT_BYTES = 32 * 1024;
@@ -107,6 +107,58 @@ const FORBIDDEN_SESSION_PRIVILEGES = [
   "trading_strategy_runs_select",
 ];
 
+async function executeOfficialFinanceResearch(job, now, fetchImpl) {
+  if (job.requested_agent_id !== "data-scout" || job.provider_class !== "public_sources_only") {
+    throw makeError("source_rejected", "Official-source research requires Data Scout and the public_sources_only permission.");
+  }
+  if (!job.input_json || typeof job.input_json !== "object" || Array.isArray(job.input_json)) {
+    throw makeError("output_invalid", "Research input must be a JSON object.");
+  }
+
+  const source = await retrieveOfficialFinanceSource({
+    objective: job.objective,
+    query: job.input_json.query ?? job.objective,
+    sourceUrl: job.input_json.sourceUrl,
+  }, { fetchImpl });
+
+  return {
+    schemaVersion: 1,
+    taskType: job.task_type,
+    requestedAgentId: job.requested_agent_id,
+    executionMode: "public_sources_only",
+    providerClass: job.provider_class,
+    researchedAt: now().toISOString(),
+    query: source.query,
+    source: {
+      url: source.url,
+      contentType: source.contentType,
+      title: source.title,
+      retrievedAt: source.retrievedAt,
+      text: source.text,
+      sha256: source.sourceSha256,
+    },
+    reviewStatus: "source_collected_not_ai_summarized",
+    provenance: {
+      kind: "allowlisted_public_finance_source",
+      sourceUrl: source.url,
+      retrievedAt: source.retrievedAt,
+      contentSha256: source.sourceSha256,
+      externalModelUsed: false,
+    },
+    limitations: [
+      "This result is bounded source collection and text extraction, not an AI summary or independent factual verification.",
+      "The source URL must use HTTPS on the built-in official finance-source allowlist.",
+      "No price forecast, probability, investment recommendation or trading action is generated.",
+    ],
+  };
+}
+
+export async function executePersistentAgentOSTask(job, now = () => new Date(), fetchImpl = globalThis.fetch) {
+  if (job?.task_type === "finance_calculation") return executeDeterministicCalculation(job, now);
+  if (job?.task_type === "finance_research") return executeOfficialFinanceResearch(job, now, fetchImpl);
+  throw makeError("source_rejected", "No reviewed background adapter exists for this task type.");
+}
+
 function jsonResponse(status, payload) {
   return Response.json(payload, {
     status,
@@ -212,7 +264,7 @@ function assertWorkerIdentity(row) {
 function taskFailureCode(error) {
   if (error?.code === "provider_unavailable") return "provider_unavailable";
   if (error?.code === "source_timeout") return "source_timeout";
-  if (error?.code === "source_rejected") return "source_rejected";
+  if (typeof error?.code === "string" && error.code.startsWith("source_")) return "source_rejected";
   return "output_invalid";
 }
 
@@ -262,7 +314,8 @@ export function createPersistentAgentOSWorker({
   parseTriggerDelivery,
   createPool,
   now = () => new Date(),
-  executeTask = executeDeterministicCalculation,
+  executeTask,
+  fetchImpl = globalThis.fetch,
 } = {}) {
   if (typeof parseTriggerDelivery !== "function") throw new TypeError("parseTriggerDelivery is required.");
   if (typeof createPool !== "function") throw new TypeError("createPool is required.");
@@ -381,7 +434,7 @@ export function createPersistentAgentOSWorker({
 
       let resultArtifact;
       try {
-        resultArtifact = await executeTask(claimedJob, now);
+        resultArtifact = await (executeTask ?? ((job, clock) => executePersistentAgentOSTask(job, clock, fetchImpl)))(claimedJob, now);
       } catch (error) {
         const stopAfterError = await queryBoolean(
           client,
