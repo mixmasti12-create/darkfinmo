@@ -65,16 +65,15 @@ function normaliseReview(agentId: SpecialistId, raw: JsonObject, round: number, 
       throw new Error(NAMES[agentId] + " referenced evidence outside the selected mission records.");
     }
     const proposalQuote = typeof value.proposalQuote === "string" ? value.proposalQuote.slice(0, 400) : "";
-    if (agentId === "ux-intelligence" && (!proposalQuote || (!proposalText.includes(proposalQuote)))) {
-      throw new Error("UX Intelligence must quote an exact phrase from the proposal.");
-    }
+    // Objections from every reviewer use the same source/calc evidence boundary.
+    // A proposal quote is supplementary context, never a substitute for evidence.
     return {
       severity,
       statement,
       evidenceFactIds,
       calculationIds,
       proposalQuote,
-      evidenceSupported: evidenceFactIds.length > 0 || calculationIds.length > 0 || agentId === "ux-intelligence",
+      evidenceSupported: evidenceFactIds.length > 0 || calculationIds.length > 0,
       objectionId: "r" + round + "-" + agentId + "-" + (index + 1),
     };
   });
