@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
-import { classifyEntityTaskDomain } from "./autonomous-entity-core";
+import {
+  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
+  createInitialEntityState, transitionEntityTaskRecord,
+  type EntityState, type EntityTaskCapabilityId, type EntityTaskRecord,
+} from "./autonomous-entity-core";
+import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
 import { getBrowserModelKernel } from "./browser-model-kernel";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
@@ -127,6 +132,9 @@ export function EntityCoreChat() {
   const [storageNotice, setStorageNotice] = useState("Loading browser conversation history…");
   const [modelStatus, setModelStatus] = useState(getBrowserModelKernelStatus());
   const [historyFilter, setHistoryFilter] = useState("");
+  const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
+  const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
+  const entityStateRef = useRef<EntityState | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<EntityChatConversation | null>(null);
@@ -138,6 +146,14 @@ export function EntityCoreChat() {
       const filtered = current.filter((item) => item.conversationId !== next.conversationId);
       return [next, ...filtered].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     });
+  }, []);
+
+  const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
+    entityStateRef.current = next;
+    setEntityTasks(next.tasks ?? []);
+    const result = await saveEntityState(next);
+    setTaskStorageNotice(result.message);
+    return next;
   }, []);
 
   const persist = useCallback(async (next: EntityChatConversation) => {
@@ -154,6 +170,22 @@ export function EntityCoreChat() {
   useEffect(() => {
     const unsubscribe = subscribeBrowserModelKernelStatus(setModelStatus);
     let mounted = true;
+    const applyEntityState = (state: EntityState | null | undefined) => {
+      if (!mounted) return;
+      entityStateRef.current = state ?? null;
+      setEntityTasks(state?.tasks ?? []);
+    };
+    const onEntityStateChanged = (event: Event) => {
+      const next = (event as CustomEvent<EntityState>).detail;
+      if (next?.schemaVersion === 1) applyEntityState(next);
+    };
+    window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
+    void loadEntityState().then((state) => {
+      applyEntityState(state);
+      setTaskStorageNotice(state ? "Shared activity is stored locally in this browser profile." : "Shared task history will be created with your first request.");
+    }).catch(() => {
+      setTaskStorageNotice("Shared task history is temporary because local storage is unavailable.");
+    });
     void listEntityChatConversations().then(async (rows) => {
       if (!mounted) return;
       setConversations(rows);
@@ -172,7 +204,11 @@ export function EntityCoreChat() {
       setStorageNotice("Browser history is unavailable; this chat is temporary until the page closes.");
       setError(caught instanceof Error ? caught.message : "Could not load local conversation history.");
     }).finally(() => { if (mounted) setLoadingHistory(false); });
-    return () => { mounted = false; unsubscribe(); };
+    return () => {
+      mounted = false;
+      unsubscribe();
+      window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
+    };
   }, [persist, setCurrent]);
 
   useEffect(() => {
@@ -420,7 +456,19 @@ export function EntityCoreChat() {
             </div>
           )) : <p className="entity-chat-empty">No conversations yet.</p>}
         </div>
+        {entityTasks.length > 0 && (
+          <section className="entity-chat-recent-tasks" aria-label="Shared Entity Core activity">
+            <strong>Recent activity</strong>
+            {entityTasks.slice().reverse().slice(0, 4).map((task) => (
+              <div key={task.taskId}>
+                <span>{task.query}</span>
+                <small>{task.status}</small>
+              </div>
+            ))}
+          </section>
+        )}
         <div className="entity-chat-local-note">Local conversation history · this browser only</div>
+        <div className="entity-chat-local-note">{taskStorageNotice}</div>
       </aside>
 
       <div className="entity-chat-main">
@@ -462,6 +510,11 @@ export function EntityCoreChat() {
                   <strong>{message.role === "assistant" ? "Entity Core" : "You"}</strong>
                   <time>{formatTime(message.createdAt)}</time>
                   {message.modelId && <small>{message.modelId}</small>}
+        {message.role === "assistant" && message.taskId && (
+          <small className="entity-chat-task-ref">
+            Task {message.taskId.slice(0, 14)} · {entityTasks.find((task) => task.taskId === message.taskId)?.status ?? message.taskStatus ?? "recorded"}
+          </small>
+        )}
                 </div>
                 <p>{message.content}</p>
                 {message.attachments?.length ? (
