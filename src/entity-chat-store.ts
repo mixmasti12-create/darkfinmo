@@ -1,3 +1,5 @@
+import type { EntityTaskStatus } from "./autonomous-entity-core";
+
 export type EntityChatRole = "user" | "assistant";
 export interface EntityChatSource {
   title: string;
@@ -19,12 +21,14 @@ export interface EntityChatMessage {
   role: EntityChatRole;
   content: string;
   createdAt: string;
+  taskId?: string;
+  taskStatus?: EntityTaskStatus;
   attachments?: Array<Pick<EntityChatAttachment, "fileName" | "kind" | "fileSize" | "preview" | "warnings">>;
   sources?: EntityChatSource[];
   needs?: string[];
   modelId?: string | null;
   usage?: { promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null } | null;
-  status?: "complete" | "failed";
+  status?: "complete" | "failed" | "needs-input" | "waiting-for-approval";
 }
 export interface EntityChatConversation {
   conversationId: string;
