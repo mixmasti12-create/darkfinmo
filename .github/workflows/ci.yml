@@ -4,6 +4,8 @@ on:
   push:
     branches:
       - "**"
+    paths-ignore:
+      - "worker-artifacts/**"
   pull_request:
     branches:
       - "**"
@@ -93,3 +95,71 @@ jobs:
           GITHUB_REPOSITORY: ${{ github.repository }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: node scripts/commit-lockfile.mjs
+
+  build-agent-os-worker-bundle:
+    name: Bundle and publish isolated Agent OS Function package
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the verified main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install locked application dependencies
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --include=dev --no-audit --no-fund
+      - name: Bundle Neon Function and test the standalone entry point
+        run: |
+          set -euo pipefail
+          npm exec --yes --package=esbuild@0.28.2 -- esbuild functions/agent-os-worker/index.mjs --bundle --platform=node --format=esm --target=node24 --outfile=/tmp/darkfinmo-agentos-worker/index.mjs
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          const source = readFileSync("/tmp/darkfinmo-agentos-worker/index.mjs", "utf8");
+          const unresolved = [...source.matchAll(/(?:from\\s*|import\\s*\\(\\s*|require\\s*\\()\\s*["']([^"']+)["']/g)]
+            .map(match => match[1])
+            .filter(specifier => !specifier.startsWith("node:") && !specifier.startsWith("data:"));
+          if (unresolved.length) {
+            throw new Error("Worker bundle retains external package imports: " + unresolved.join(", "));
+          }
+          NODE
+          node --input-type=module <<'NODE'
+          const { default: worker } = await import("file:///tmp/darkfinmo-agentos-worker/index.mjs");
+          if (typeof worker?.fetch !== "function") throw new Error("Bundled Neon Function has no fetch handler.");
+          const response = await worker.fetch(new Request("https://worker.test/run", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}"
+          }));
+          if (response.status !== 401) throw new Error("Unauthenticated trigger delivery should fail closed with 401; got " + response.status);
+          console.log("Bundled Function import and unauthenticated trigger rejection passed.");
+          NODE
+          (cd /tmp/darkfinmo-agentos-worker && zip -q -9 worker.zip index.mjs)
+          unzip -t /tmp/darkfinmo-agentos-worker/worker.zip
+          sha256sum /tmp/darkfinmo-agentos-worker/worker.zip
+      - name: Publish bundle to the dedicated build-artifact branch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SOURCE_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p worker-artifacts
+          cp /tmp/darkfinmo-agentos-worker/worker.zip worker-artifacts/agentosworker.zip
+          sha256sum worker-artifacts/agentosworker.zip | awk '{print $1}' > worker-artifacts/agentosworker.zip.sha256
+          printf '{"sourceCommit":"%s","bundler":"esbuild@0.28.2","target":"node24"}\\n' "$SOURCE_COMMIT" > worker-artifacts/manifest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B automation/agent-os-worker-build
+          git add worker-artifacts/agentosworker.zip worker-artifacts/agentosworker.zip.sha256 worker-artifacts/manifest.json
+          git commit -m "build: publish Agent OS worker bundle for $SOURCE_COMMIT"
+          git push --force origin HEAD:refs/heads/automation/agent-os-worker-build
