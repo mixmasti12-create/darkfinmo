@@ -24,6 +24,7 @@ export type EntityTaskStatus =
 export type EntityTaskCapabilityId =
   | "general.public-web-research"
   | "general.local-document-analysis"
+  | "general.first-party-experience-review"
   | "finance-news.commander-handoff";
 export interface EntityTaskBrief {
   summary: string;
@@ -479,7 +480,8 @@ export function createEntityTaskRecord(
   const capabilityMatches = domain === "finance-news"
     ? draft.capabilityId === "finance-news.commander-handoff"
     : draft.capabilityId === "general.public-web-research"
-      || draft.capabilityId === "general.local-document-analysis";
+      || draft.capabilityId === "general.local-document-analysis"
+      || draft.capabilityId === "general.first-party-experience-review";
   if (draft.domain !== domain || !capabilityMatches) {
     throw new Error("Entity Core task capability does not match the classified request domain.");
   }
