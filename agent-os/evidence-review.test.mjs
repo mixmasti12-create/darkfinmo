@@ -200,8 +200,8 @@ test("maximum bounded three-source research artifact stays below the worker 32 K
     provenance: {
       kind: "allowlisted_public_finance_source_bundle",
       sourceCount: sources.length,
-      sources: sources.map(source => ({
-        url: source.url,
+      sources: sources.map((source, sourceIndex) => ({
+        sourceIndex,
         retrievedAt: source.retrievedAt,
         contentSha256: source.sha256,
       })),
