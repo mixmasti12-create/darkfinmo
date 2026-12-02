@@ -165,9 +165,9 @@ test("maximum bounded three-source research artifact stays below the worker 32 K
   const sources = ["rbi.org.in", "bis.org", "imf.org"].map((host, index) => {
     const text = (statements.join(" ") + " " + filler.repeat(90)).slice(0, 6000);
     return {
-      url: "https://" + host + "/publication/" + index,
+      url: "https://" + host + "/publication/" + String(index) + "/" + "x".repeat(480),
       contentType: "text/html",
-      title: "Official finance publication " + index,
+      title: ("Official finance publication " + index + " ").padEnd(240, "t"),
       retrievedAt: "2026-12-02T10:00:00.000Z",
       publicationDate: "2026-12-01",
       publicationDateStatus: "metadata_extracted_not_independently_verified",
@@ -248,8 +248,8 @@ test("standalone review docket caps candidates and comparison references", () =>
     })),
   );
   assert.equal(docket.itemCount, 6);
-  assert.ok(docket.items.every(item => item.relatedComparisonIds.length <= 6));
-  assert.ok(docket.items.every(item => item.assignmentStatus === "not_dispatched"));
+  assert.equal(docket.assignmentStatus, "not_dispatched");
+  assert.ok(docket.items.every(item => item.checkStatusCodes.length === 6));
   assert.ok(docket.items.every(item => item.disposition === null));
 });
 
