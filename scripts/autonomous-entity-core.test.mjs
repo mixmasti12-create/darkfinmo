@@ -344,6 +344,26 @@ test('Entity Core task evidence links source memories including previously dedup
   assert.equal(duplicate.memories[0].id, savedMemoryId);
 });
 
+test('A waiting-for-input Entity Core task can be resumed without changing its original identity', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain the uploaded source file',
+    domain: 'general',
+    capabilityId: 'general.local-document-analysis',
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const waiting = transitionEntityTaskRecord(running, created.task.taskId, 'waiting-for-input', {
+    summary: 'Waiting for the user to upload the missing source file.',
+  });
+  const resumed = transitionEntityTaskRecord(waiting, created.task.taskId, 'running', {
+    summary: 'Resumed after the user supplied additional input.',
+  });
+  assert.equal(resumed.tasks.length, 1);
+  assert.equal(resumed.tasks[0].taskId, created.task.taskId);
+  assert.equal(resumed.tasks[0].capabilityId, 'general.local-document-analysis');
+  assert.equal(resumed.tasks[0].status, 'running');
+});
+
 test('Entity Core creates a local-document task without confusing it with Finance & News', () => {
   const initial = createInitialEntityState();
   const task = createEntityTaskRecord(initial, {
