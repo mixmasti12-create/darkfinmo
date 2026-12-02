@@ -189,6 +189,9 @@ try {
   assert.match(entityText, /Public research intake/);
   assert.match(entityText, /Local document review/);
   assert.match(entityText, /Read-only source-code review/);
+  assert.match(entityText, /GitHub repository review/);
+  assert.match(entityText, /Render service diagnostics/);
+  assert.match(entityText, /Not connected/);
   assert.match(entityText, /Evidence-linked synthesis/);
   assert.match(entityText, /Task and trace review/);
   assert.match(entityText, /Finance & News handoff/);
