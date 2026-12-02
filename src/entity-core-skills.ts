@@ -7,6 +7,7 @@ import type {
 export type EntityCoreSkillId =
   | "general.public-web-research"
   | "general.local-document-analysis"
+  | "general.source-code-review"
   | "general.source-linked-synthesis"
   | "general.task-trace-review"
   | "finance-news.commander-handoff";
@@ -73,6 +74,16 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     handlerId: "analyzeLocalDocument",
     approvalGate: "user-action",
     dataBoundary: "One selected file up to 256 KiB; no original upload, no PDF/DOCX/archive parsing.",
+  },
+  {
+    skillId: "general.source-code-review",
+    name: "Read-only source-code review",
+    domain: "general",
+    description: "Inspect user-selected source and configuration text, explain structure, identify likely defects and propose changes without executing code or modifying a repository.",
+    capabilityId: "general.local-document-analysis",
+    handlerId: "analyzeLocalDocument",
+    approvalGate: "user-action",
+    dataBoundary: "User-selected UTF-8 source/config text only, 256 KiB per file; no shell, code execution, repository write or deployment.",
   },
   {
     skillId: "general.source-linked-synthesis",
