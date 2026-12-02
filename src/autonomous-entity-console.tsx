@@ -1123,7 +1123,7 @@ export function AutonomousEntityConsole() {
           </div>
           <p>{task.summary ?? "Task created; no outcome recorded yet."}</p>
           {task.modelBrief ? <div className="entity-saved-brief"><strong>Local brief saved</strong><p>{task.modelBrief.summary}</p></div> : null}
-          <small>{task.domain === "finance-news" ? "Finance & News specialist" : "General research"} · Task {task.taskId.slice(0, 18)} · Trace {task.traceId.slice(0, 18)}</small>
+          <small>{task.domain === "finance-news" ? "Finance & News specialist" : task.capabilityId === "general.local-document-analysis" ? "Local document analysis" : task.capabilityId === "general.first-party-experience-review" ? "First-party UX review" : "General research"} · Task {task.taskId.slice(0, 18)} · Trace {task.traceId.slice(0, 18)}</small>
           {task.evidenceMemoryIds.length ? <small>{task.evidenceMemoryIds.length} linked unverified memory item(s)</small> : null}
           {traceEvents.length ? <div className="entity-task-trace">
             <strong>Trace events</strong>
