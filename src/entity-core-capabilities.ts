@@ -19,7 +19,7 @@ export interface EntityCoreCapability {
   name: string;
   domain: "general" | "finance-news";
   permission: string;
-  executionMode: "read-only" | "local-memory" | "handoff-only" | "user-opt-in" | "not-enabled";
+  executionMode: "read-only" | "local-memory" | "local-file-read" | "handoff-only" | "user-opt-in" | "not-enabled";
   description: string;
   status: EntityCoreCapabilityStatus;
   statusLabel: string;
@@ -29,6 +29,7 @@ export interface EntityCoreCapabilityRuntime {
   indexedDbSupported: boolean;
   localModelLoaded: boolean;
   browserWorkerSupported: boolean;
+  fileApiSupported: boolean;
 }
 
 /**
@@ -81,13 +82,13 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
     },
     {
       id: "general.document-analysis",
-      name: "Document and file analysis",
+      name: "Local document analysis",
       domain: "general",
-      permission: "documents.read",
-      executionMode: "not-enabled",
-      description: "Not connected to the Entity Core task intake yet; no files are read by this capability.",
-      status: "not-enabled",
-      statusLabel: "Not enabled",
+      permission: "documents.read.local",
+      executionMode: runtime.fileApiSupported ? "local-file-read" : "not-enabled",
+      description: "Reads only user-selected UTF-8 TXT, Markdown and CSV files in this browser. Files are not uploaded or stored as originals.",
+      status: runtime.fileApiSupported ? "available" : "unavailable",
+      statusLabel: runtime.fileApiSupported ? "Browser-local files" : "File API unavailable",
     },
     {
       id: "general.external-app-actions",
