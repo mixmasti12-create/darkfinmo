@@ -139,7 +139,7 @@ See [Phase 1 instrument/exchange implementation details](phase1-instrument-excha
 Still required before Phase 1 can be accepted:
 - Provider/exchange source ingestion and independently verified instrument reference data.
 - Canonical OHLCV contracts integrated end-to-end with instrument IDs and data-quality provenance, including import/backtest status and quality checks.
-- Additional official calendar years and segments: BSE non-equity segments, BSE 2027, NSE 2027 and Nasdaq 2027 only when their official source schedules are published and verified. No inferred calendar dates.
+- Additional official calendar years and segments: BSE non-equity segments, BSE 2027 and NSE 2027, plus any further venue/year coverage only when official source schedules are published and verified. No inferred calendar dates.
 - Official commodity-session year coverage beyond NSE Commodity Derivatives 2026, including BSE commodity and other NSE/BSE derivatives segments; session schedules must remain segment-specific.
 - Comprehensive special-session hours, ad-hoc closure notices, halts, suspensions and auction eligibility/calendar data with source/version coverage.
 - Independently verified issuer/exchange corporate-action event data and audited source verification; the current split/dividend calculator only transforms explicit user-supplied/unverified inputs. Additional corporate-action types, same-day multi-event sequencing, tick/lot rounding and portfolio dividend cash accounting remain unimplemented.

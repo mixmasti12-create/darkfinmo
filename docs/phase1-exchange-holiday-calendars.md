@@ -15,7 +15,7 @@ The calendar is versioned in source control. It is not a live calendar synchroni
 | Exchange | Calendar year | Full-day closures | Early closes | Special-session data |
 |---|---:|---:|---:|---|
 | NSE cash equity | 2026 | 15 weekday holidays from the NSE Capital Market Segment circular | None listed in that circular | Muhurat Trading announced for 2026-11-08; the circular does not contain its session hours |
-| Nasdaq Stock Market | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
+| Nasdaq Stock Market | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |\n| Nasdaq Stock Market | 2027 | 10 U.S. market holidays | 2027-11-26 at 13:00 ET | Not included |
 | NYSE | 2026 | 10 U.S. market holidays | 2026-11-27 and 2026-12-24 at 13:00 ET | Not included |
 | NYSE | 2027 | 10 U.S. market holidays | 2027-11-26 at 13:00 ET | Not included |
 | NYSE | 2028 | 9 U.S. market holidays | 2028-07-03 and 2028-11-24 at 13:00 ET | Not included |
@@ -54,6 +54,14 @@ Source: [NSE Capital Market Segment Circular 172/2025 — Trading holidays for c
 The official Nasdaq U.S. market schedule lists 2026 full-day closures on January 1, January 19, February 16, April 3, May 25, June 19, July 3, September 7, November 26 and December 25. It lists early closes at 13:00 ET on November 27 and December 24.
 
 Source: [Nasdaq — U.S. Market Holidays & Trading Hours](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule).
+
+### Nasdaq — 2027 U.S. trading calendar
+
+The official Nasdaq 2027 Trading Calendar identifies full-day exchange closures on January 1, January 18, February 15, March 26, May 31, June 18, July 5, September 6, November 25 and December 24. It also marks Friday November 26 as an early close at 13:00 ET.
+
+Only full-day Nasdaq Stock Market closures and the 13:00 ET early-close boundary are imported into the regular-session calendar. Options and index event markers on the published calendar are not exchange-wide equity closures and are excluded. Extended-hours trading remains outside this evaluator.
+
+Source: [Nasdaq — 2027 Trading Calendar](https://www.nasdaq.com/docs/2027-trading-calendar).
 
 ### NYSE / NYSE Arca — 2026 through 2028
 
@@ -142,7 +150,7 @@ The session evaluator now keeps these special windows distinct from regular Mond
 ## Deliberate coverage gaps
 
 - BSE equity/equity-derivatives 2026 calendar is now included independently; BSE other segments and 2027 remain uncovered.
-- NSE 2027 and Nasdaq 2027 are not loaded. The implementation does not copy another venue's holiday schedule to fill those gaps. NYSE and NYSE Arca are covered through 2028.
+- Nasdaq 2027 is loaded from its official published trading calendar. NSE 2027 and BSE 2027 remain uncovered; the implementation does not copy another venue's schedule to fill those gaps. NYSE and NYSE Arca are covered through 2028.
 - The 2026 NSE and BSE Muhurat cash-equity continuous-trading windows are published in later segment-specific notices and are now represented separately from regular sessions.
 - No comprehensive ad-hoc/special-session ingestion, emergency closure feed, trading halt, auction, settlement calendar or intraday interruption service is included.
 - Calendar entries are version-controlled constants. They require an explicit source review and code update when an exchange publishes a new circular or revision.
@@ -158,23 +166,22 @@ Tests cover:
 - Nasdaq 2026 Thanksgiving and the day-after-Thanksgiving 13:00 ET close boundary.
 - NYSE / NYSE Arca 2027 MLK holiday and day-after-Thanksgiving early-close boundary.
 - NYSE / NYSE Arca 2028 Juneteenth holiday, January 1 weekend non-observation, July 3 and November 24 core early-close boundaries.
-- Unsupported year and venue status, including no NSE 2027 and no BSE 2026 calendar.
+- Unsupported year and venue status, including no NSE 2027 and no BSE 2027 calendar.
 - Calendar source/coverage listing and invalid date rejection.
 - API response behavior for coverage, holidays and early closes.
 
 
-## 2027 coverage review — 2026-11-27
+## 2027 coverage review — 2026-12-02
 
-The 2027 coverage was rechecked against the exchange pages available during this review. NYSE and NYSE Arca already have the official 2027 schedule loaded in this repository. For the remaining venues, no sufficiently retrievable and independently validated 2027 schedule was available to add safely:
+The 2027 coverage was rechecked against primary exchange sources. Nasdaq's exact 2027 Trading Calendar PDF is now retrievable and has been incorporated into the venue-specific calendar registry and tests:
 
-- **NSE Capital Market:** the official Market Timings & Holidays page reviewed during this check still displayed its 2026 schedule note. No official 2027 Capital Market holiday circular was verified. NSE 2027 therefore remains `year_not_covered`.
-- **BSE equity:** no official 2027 equity holiday circular was verified from the BSE sources reviewed. BSE 2027 remains `year_not_covered`; the BSE 2026 schedule is not carried forward.
-- **Nasdaq Stock Market:** the official U.S. holiday page content retrieved during this check showed the 2026 table. Its indexed preview mentioned a 2027 trading-calendar download, but the exact 2027 holiday document and dates could not be retrieved and checked from the primary page in this review. Nasdaq 2027 remains `year_not_covered` rather than being inferred from NYSE.
+- **Nasdaq Stock Market:** the official 2027 calendar lists ten full-day exchange closures and a 13:00 ET early close on 2027-11-26. The implementation imports those exchange-wide dates only; separate options/index event markers are excluded.
+- **NSE Capital Market:** the official Market Timings & Holidays page reviewed for this update still presents the 2026 schedule; no official NSE 2027 Capital Market holiday circular was verified. NSE 2027 remains `year_not_covered`.
+- **BSE equity:** no official BSE 2027 equity holiday circular was verified in the sources reviewed. BSE 2027 remains `year_not_covered`; the BSE 2026 calendar is not carried forward.
 
 Primary pages checked:
+- Nasdaq — [2027 Trading Calendar](https://www.nasdaq.com/docs/2027-trading-calendar) and [U.S. Market Holidays & Trading Hours](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule)
 - NSE — [Market Timings & Holidays](https://www.nseindia.com/resources/exchange-communication-holidays)
-- BSE — [Market Data / official data portal](https://marketdata.bseindia.com/) and [BSE Equity Segment Master Circular](https://www.bseindia.com/markets/MarketInfo/DownloadAttach.aspx?attachedId=8a7fec3a-95bc-4bd2-82de-76e2a84e2915&id=20250429-51)
-- Nasdaq — [U.S. Market Holidays & Trading Hours](https://www.nasdaq.com/market-activity/stock-market-holiday-schedule) and [Nasdaq Trader Calendar](https://www.nasdaqtrader.com/Trader.aspx?id=Calendar)
-- NYSE — [Holidays & Trading Hours](https://www.nyse.com/trade/hours-calendars)
+- BSE — [Market Data / official data portal](https://marketdata.bseindia.com/)
 
-The absence of a verifiable schedule in this review is not proof that a venue has not issued one. The calendar API must continue to expose the venue/year as uncovered until the exact official schedule is retrieved, reconciled and covered by tests.
+The calendar API continues to expose NSE and BSE 2027 as uncovered until their exact official year-specific schedules are retrieved, reconciled and covered by tests. A year-specific schedule remains a reference to published market hours, not confirmation of live market state.
