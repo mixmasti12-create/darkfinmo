@@ -607,12 +607,17 @@ BEGIN
      AND EXISTS (
        SELECT 1
          FROM (
-           SELECT c.event_type, c.expires_at
+           SELECT c.event_type, c.expires_at, c.objective_hash
              FROM public.agent_os_job_execution_consent_events c
             WHERE c.job_id = q.job_id AND c.user_id = q.user_id
             ORDER BY c.consent_event_id DESC LIMIT 1
          ) latest
-        WHERE latest.event_type = 'granted' AND latest.expires_at > now()
+        WHERE latest.event_type = 'granted'
+          AND latest.expires_at > now()
+          AND latest.objective_hash = public.agent_os_job_objective_hash(
+            q.task_type, q.requested_agent_id, q.objective, q.input_json
+          )
+          AND q.execution_policy = 'background_authorized'
      );
 
   GET DIAGNOSTICS v_updated = ROW_COUNT;
