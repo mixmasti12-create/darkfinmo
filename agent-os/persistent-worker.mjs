@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { calculateDeterministicFinance, retrieveOfficialFinanceSource, validateOfficialFinanceSourceUrl } from "./tool-adapters.mjs";
+import { buildEvidenceReview } from "./evidence-review.mjs";
 
 const WORKER_BUILD = "darkfinmo-agent-os-worker/0.1.0";
 const MAX_RESULT_BYTES = 32 * 1024;
@@ -149,12 +150,22 @@ async function executeOfficialFinanceResearch(job, now, fetchImpl) {
       contentType: source.contentType,
       title: source.title,
       retrievedAt: source.retrievedAt,
+      publicationDate: source.publicationDate ?? null,
+      publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
+      publicationDateSource: source.publicationDateSource ?? null,
       // The digest below covers the full extracted text, not just this bounded excerpt.
       text: source.text.slice(0, 6000),
       extractedTextChars: source.text.length,
       textTruncated: source.text.length > 6000,
       sha256: source.sourceSha256,
     }));
+    const evidenceReview = buildEvidenceReview(sources.map(source => ({
+      url: source.url,
+      title: source.title,
+      text: source.text,
+      retrievedAt: source.retrievedAt,
+      publicationDate: source.publicationDate ?? null,
+    })));
 
     return {
       schemaVersion: 2,
@@ -166,6 +177,7 @@ async function executeOfficialFinanceResearch(job, now, fetchImpl) {
       query: sources[0].query,
       sourceCount: sourceRecords.length,
       sources: sourceRecords,
+      evidenceReview,
       reviewStatus: "source_collected_not_ai_summarized",
       provenance: {
         kind: "allowlisted_public_finance_source_bundle",
@@ -205,9 +217,19 @@ async function executeOfficialFinanceResearch(job, now, fetchImpl) {
       contentType: source.contentType,
       title: source.title,
       retrievedAt: source.retrievedAt,
+      publicationDate: source.publicationDate ?? null,
+      publicationDateStatus: source.publicationDateStatus ?? "not_extracted",
+      publicationDateSource: source.publicationDateSource ?? null,
       text: source.text,
       sha256: source.sourceSha256,
     },
+    evidenceReview: buildEvidenceReview([{
+      url: source.url,
+      title: source.title,
+      text: source.text,
+      retrievedAt: source.retrievedAt,
+      publicationDate: source.publicationDate ?? null,
+    }]),
     reviewStatus: "source_collected_not_ai_summarized",
     provenance: {
       kind: "allowlisted_public_finance_source",
