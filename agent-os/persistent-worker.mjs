@@ -24,7 +24,14 @@ SELECT
   has_table_privilege(session_user, 'public.agent_os_job_execution_consent_events', 'SELECT') AS consent_select,
   has_table_privilege(session_user, 'public.agent_os_cloud_snapshots', 'SELECT') AS snapshots_select,
   has_table_privilege(session_user, 'public.user_profiles', 'SELECT') AS profiles_select,
-  has_table_privilege(session_user, 'public.user_watchlist_items', 'SELECT') AS watchlist_select
+  has_table_privilege(session_user, 'public.user_watchlist_items', 'SELECT') AS watchlist_select,
+  has_table_privilege(session_user, 'public.workspace_records', 'SELECT') AS workspace_records_select,
+  has_table_privilege(session_user, 'public.research_evidence', 'SELECT') AS research_evidence_select,
+  has_table_privilege(session_user, 'public.forecast_snapshots', 'SELECT') AS forecast_snapshots_select,
+  has_table_privilege(session_user, 'public.forecast_outcomes', 'SELECT') AS forecast_outcomes_select,
+  has_table_privilege(session_user, 'public.paper_orders', 'SELECT') AS paper_orders_select,
+  has_table_privilege(session_user, 'public.trading_paper_orders', 'SELECT') AS trading_paper_orders_select,
+  has_table_privilege(session_user, 'public.trading_research_evidence', 'SELECT') AS trading_research_evidence_select
 FROM pg_roles r
 WHERE r.rolname = session_user
 `;
@@ -46,6 +53,13 @@ const FORBIDDEN_SESSION_PRIVILEGES = [
   "snapshots_select",
   "profiles_select",
   "watchlist_select",
+  "workspace_records_select",
+  "research_evidence_select",
+  "forecast_snapshots_select",
+  "forecast_outcomes_select",
+  "paper_orders_select",
+  "trading_paper_orders_select",
+  "trading_research_evidence_select",
 ];
 
 function jsonResponse(status, payload) {
@@ -84,7 +98,12 @@ function readWorkerConfig(env) {
     return { ok: false, status: 503, code: "worker_database_credential_invalid" };
   }
 
-  const username = decodeURIComponent(url.username || "").toLowerCase();
+  let username;
+  try {
+    username = decodeURIComponent(url.username || "").toLowerCase();
+  } catch {
+    return { ok: false, status: 503, code: "worker_database_credential_invalid" };
+  }
   const sslMode = String(url.searchParams.get("sslmode") ?? "").toLowerCase();
   if (
     !["postgres:", "postgresql:"].includes(url.protocol)
