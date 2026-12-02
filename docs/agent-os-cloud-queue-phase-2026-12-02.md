@@ -48,6 +48,18 @@ The exact current production boundary remains unchanged: the durable inbox is no
 
 
 
+## Account quota phase — 2 December 2026
+
+A candidate migration, `db/migrations/0011_agent_os_account_quotas.sql`, is on feature branch `feat/agent-os-account-quotas-review`. It follows migration `0010` and has been applied only to isolated Neon child branch `br-autumn-silence-bi9cfjdj`, which was created from production `main`.
+
+The admission policy is **12 newly inserted queue tasks per account per UTC calendar day** and **3 non-terminal tasks per account at a time**. A task that becomes succeeded, failed-terminal, cancelled or expired releases one active slot; it does not refund the daily creation count. A duplicate idempotency retry resolved by `ON CONFLICT DO NOTHING` does not spend another slot.
+
+The implementation uses private per-account daily and active-usage ledgers, atomic conditional updates, and AFTER triggers. Existing rows are backfilled under a queue table lock. Ledger tables are RLS-protected and accessible only to `agent_os_execution_owner`; authenticated API roles and `agent_os_worker` have no direct privileges.
+
+Isolated Neon acceptance covered historical backfill, duplicate retry, the 3-active cap, cancellation release, the 12/day cap, and concurrent inserts with one available daily slot and one available active slot. Each concurrent race admitted exactly one request and rejected the other without exceeding its cap.
+
+This is still a feature-branch candidate. It is not merged into GitHub `main` or applied to production Neon. These limits apply to queue admissions only; they do not cap future model tokens, paid inference or external API costs, and do not activate a worker.
+
 ## Remaining phases
 
 A separate architecture and authorization review is required before adding lease/claim semantics, a server-side model adapter, execution orchestration, timeouts, retries, budgets, monitoring or any hosted worker. The execution runtime must not assume browser-local Ollama/WebGPU is available to a cloud process. No always-on capability should be claimed until that later phase passes its own tests and explicit activation gate.
