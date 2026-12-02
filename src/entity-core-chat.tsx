@@ -148,6 +148,7 @@ export function EntityCoreChat() {
   const [files, setFiles] = useState<EntityDocumentAnalysis[]>([]);
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [streamingText, setStreamingText] = useState("");
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [loadingModel, setLoadingModel] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -236,7 +237,7 @@ export function EntityCoreChat() {
 
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [active?.messages.length, busy]);
+  }, [active?.messages.length, busy, streamingText]);
 
   const filteredConversations = useMemo(() => {
     const query = historyFilter.trim().toLowerCase();
@@ -330,6 +331,7 @@ export function EntityCoreChat() {
           : "general.conversation-assistance";
 
     setBusy(true);
+    setStreamingText("");
     setError("");
     const existing = activeRef.current;
     const userContent = attachmentsForPrompt.length
@@ -480,11 +482,12 @@ export function EntityCoreChat() {
         role: message.role,
         content: message.messageId === userMessage.messageId ? context : message.content,
       }));
-      const generated = await model.generate([
+      const generated = await model.generateStreaming([
         { role: "system", content: CHAT_SYSTEM_PROMPT },
         ...history,
-      ], { temperature: 0.25, maxTokens: 512, system: "entity-core" });
+      ], { temperature: 0.25, maxTokens: 512, system: "entity-core" }, (partial) => setStreamingText(partial));
       const reply = parseModelReply(generated.content);
+      setStreamingText("");
       taskState = await persistSharedEntityState(transitionEntityTaskRecord(
         taskState, trackedTask.taskId, "completed",
         {
@@ -507,6 +510,7 @@ export function EntityCoreChat() {
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "The assistant request failed.";
       setError(message);
+      setStreamingText("");
       if (trackedTask && taskState) {
         const currentTask = taskState.tasks?.find((item) => item.taskId === trackedTask?.taskId);
         if (currentTask && !["completed", "failed", "interrupted"].includes(currentTask.status)) {
@@ -527,6 +531,7 @@ export function EntityCoreChat() {
       working = { ...working, messages: [...working.messages, failed].slice(-200) };
       await persist(working);
     } finally {
+      setStreamingText("");
       setBusy(false);
       setResearchEnabled(false);
     }
@@ -658,7 +663,17 @@ export function EntityCoreChat() {
               </div>
             </article>
           ))}
-          {busy && <div className="entity-chat-working" role="status" aria-live="polite"><span /> Entity Core is working on your request…</div>}
+          {busy && streamingText ? (
+            <article className="entity-chat-message is-assistant is-streaming" aria-live="polite">
+              <div className="entity-chat-avatar">D</div>
+              <div className="entity-chat-message-body">
+                <div className="entity-chat-message-head"><strong>Entity Core</strong><small>Generating locally…</small></div>
+                <p>{streamingText}</p>
+              </div>
+            </article>
+          ) : busy ? (
+            <div className="entity-chat-working" role="status" aria-live="polite"><span /> Entity Core is working on your request…</div>
+          ) : null}
           {dragging && <div className="entity-chat-drop-overlay">Drop TXT, Markdown or CSV files here</div>}
           <div ref={transcriptEndRef} />
         </div>
