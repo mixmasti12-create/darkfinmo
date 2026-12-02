@@ -145,7 +145,7 @@ test('Entity Core saves local model briefs only with citations inside the task e
 
 test('Entity Core safely analyses user-selected TXT and Markdown files locally', () => {
   const encoder = new TextEncoder();
-  const text = "# Research note\\n\\nEvidence stays in this browser.\\nSecond paragraph.";
+  const text = "# Research note\n\nEvidence stays in this browser.\nSecond paragraph.";
   const result = analyzeEntityDocument({
     name: "research-note.md",
     size: encoder.encode(text).byteLength,
@@ -173,13 +173,13 @@ test('Entity Core file analysis rejects unsupported extensions, oversize, invali
     bytes: new Uint8Array(ENTITY_DOCUMENT_LIMITS.maxFileBytes + 1),
   }), /256 KiB/);
   assert.throws(() => analyzeEntityDocument({ name: "bad.txt", size: 2, bytes: new Uint8Array([0xff, 0xfe]) }), /not valid UTF-8/);
-  const binary = encoder.encode("a\\u0000b");
+  const binary = encoder.encode("a\u0000b");
   assert.throws(() => analyzeEntityDocument({ name: "binary.txt", size: binary.length, bytes: binary }), /binary NUL/);
 });
 
 test('Entity Core CSV document analysis reuses bounded CSV parsing and reports a profile', () => {
   const encoder = new TextEncoder();
-  const csv = "date,value,group\\n2026-01-01,10,A\\n2026-01-02,20,A\\n2026-01-03,30,B";
+  const csv = "date,value,group\n2026-01-01,10,A\n2026-01-02,20,A\n2026-01-03,30,B";
   const bytes = encoder.encode(csv);
   const result = analyzeEntityDocument({ name: "observations.csv", size: bytes.length, bytes });
   assert.equal(result.kind, 'csv');
@@ -188,10 +188,11 @@ test('Entity Core CSV document analysis reuses bounded CSV parsing and reports a
   assert.equal(result.csvProfile.columns.find((column) => column.name === 'value').type, 'number');
   assert.match(result.preview, /Missing cells: 0/);
   assert.match(result.preview, /First 3 data rows/);
+  const tooWide = encoder.encode("c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19,c20,c21,c22,c23,c24,c25,c26,c27,c28,c29,c30,c31,c32\n0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32");
   assert.throws(() => analyzeEntityDocument({
     name: "too-many-columns.csv",
-    size: encoder.encode("a,b,c\\n1,2,3").length,
-    bytes: encoder.encode("a,b,c\\n1,2,3"),
+    size: tooWide.length,
+    bytes: tooWide,
   }), /32 column limit/);
 });
 
