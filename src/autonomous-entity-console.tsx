@@ -3,8 +3,8 @@ import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, createInitialEntityState,
-  createInitialEntityModelUsage, isAllowedEntityUserQuery, runAutonomousEntityCycle, setEntityStatus,
-  saveEntityTaskBrief, summarizeEntityLearning, transitionEntityTaskRecord,
+  createInitialEntityModelUsage, interruptUnfinishedEntityTasks, isAllowedEntityUserQuery,
+  runAutonomousEntityCycle, setEntityStatus, saveEntityTaskBrief, summarizeEntityLearning, transitionEntityTaskRecord,
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal, type EntityTaskCapabilityId,
   type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
@@ -470,9 +470,12 @@ export function AutonomousEntityConsole() {
     let active = true;
     void loadEntityState().then((saved) => {
       if (!active) return;
-      const next = saved ?? createInitialEntityState();
+      const loaded = saved ?? createInitialEntityState();
+      const interruptedCount = (loaded.tasks ?? []).filter((task) => task.status === "created" || task.status === "running").length;
+      const next = interruptedCount ? interruptUnfinishedEntityTasks(loaded) : loaded;
       stateRef.current = next;
       setState(next);
+      if (interruptedCount) setStatusMessage(interruptedCount + " unfinished task(s) from the previous page session were marked interrupted. Review their history and retry manually.");
       void saveEntityState(next).then((result) => { if (active) setStorageMessage(result.message); });
     });
     return () => { active = false; };
