@@ -203,7 +203,7 @@ function assertWorkerIdentity(row) {
     || row.login_role === "agent_os_worker"
     || row.login_can_login !== true
     || row.worker_member !== true
-    || FORBIDDEN_SESSION_PRIVILEGES.some(field => row[field] === true)
+    || FORBIDDEN_SESSION_PRIVILEGES.some(field => row[field] !== false)
   ) {
     throw makeError("worker_database_role_invalid", "The database connection is not a restricted Agent OS worker identity.");
   }
