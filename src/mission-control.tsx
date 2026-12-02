@@ -992,7 +992,7 @@ export function MissionControl() {
         <div>
           <div className="eyebrow">DarkFinMo · autonomous finance operating system</div>
           <h1>Mission Control</h1>
-          <p className="sub">Five independent agent identities, one local Model Centre, a persistent mission ledger and a two-round adversarial review engine.</p>
+          <p className="sub">Six Agent OS identities: five task-execution roles plus the governed Evolution Agent. One shared Model Centre, a persistent mission ledger and a two-round adversarial review engine.</p>
         </div>
         <div className="mc-head-actions">
           <span className={"mc-status " + (connected ? "is-good" : "is-neutral")}><i />{connected ? "Browser runtime ready" : connecting ? "Starting browser runtime" : "Browser runtime unavailable"}</span>
@@ -1434,7 +1434,7 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card">
                 <div className="cardhead">
-                  <div><h2>Shared Browser Model Centre</h2><p className="tiny muted">One WebLLM worker and one selected model are shared by Entity Core and all five Agent OS identities (the five task-execution roles). Evolution Agent uses the same kernel only during governed learning reviews. Inference is serialized; prompts, role instructions, private memories and execution records stay separate.</p></div>
+                  <div><h2>Shared Browser Model Centre</h2><p className="tiny muted">One WebLLM worker and one selected model are shared by Entity Core and the five task-execution roles. Evolution Agent uses that same kernel only during governed learning reviews. Inference is serialized; prompts, role instructions, private memories and execution records stay separate.</p></div>
                   <span className={"mc-pill " + (sharedModelStatus.loaded ? "is-good" : sharedModelStatus.loading ? "is-warn" : "is-neutral")}>{sharedModelStatus.loaded ? "Model loaded" : sharedModelStatus.loading ? "Loading model" : "Model not loaded"}</span>
                 </div>
                 <div className="mc-model-runtime">
