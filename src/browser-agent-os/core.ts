@@ -957,7 +957,7 @@ export class BrowserAgentOSCore {
     if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or News Intelligence may record user-supplied public research leads.");
     const taskId = cleanText(input.taskId, "taskId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
-    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under Data Scout's active task.");
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under the active specialist's task.");
     const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
     if (idempotencyKey) {
       const existing = (await this.getAll<Record<string, unknown>>("evidence")).find((item) =>
@@ -981,7 +981,8 @@ export class BrowserAgentOSCore {
       domain: url.hostname, sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc,
       freshness: { status: Date.now() <= Date.parse(expiresAt) ? "fresh" : "stale", expiresAt, ageSeconds: Math.max(0, Math.round((Date.now() - Date.parse(retrievedAtUtc)) / 1000)) },
       content, contentSha256: await sha256Json({ sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc, content }),
-      verificationStatus: "unverified_search_lead", idempotencyKey, createdAt: timestamp,
+      verificationStatus: agentId === "ux-intelligence" ? "unverified_news_lead" : "unverified_search_lead",
+      idempotencyKey, createdAt: timestamp,
     };
     const trace = makeTrace(
       agentId === "ux-intelligence" ? "news_source_lead_recorded" : "finance_research_lead_recorded",
