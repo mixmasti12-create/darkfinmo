@@ -1,4 +1,5 @@
 export type EntityCoreCapabilityId =
+  | "general.conversation-assistance"
   | "general.public-web-research"
   | "general.local-evidence-memory"
   | "finance-news.commander-handoff"
@@ -43,6 +44,16 @@ export interface EntityCoreCapabilityRuntime {
  */
 export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime): EntityCoreCapability[] {
   return [
+    {
+      id: "general.conversation-assistance",
+      name: "Conversation assistance",
+      domain: "general",
+      permission: "conversation.local.assist",
+      executionMode: "user-opt-in",
+      description: "Uses the shared browser-local model to respond to chat messages after the user loads it. No external account or repository access.",
+      status: runtime.localModelLoaded ? "available" : "user-opt-in",
+      statusLabel: runtime.localModelLoaded ? "Local model ready" : "Load local model",
+    },
     {
       id: "general.public-web-research",
       name: "Public web research",
