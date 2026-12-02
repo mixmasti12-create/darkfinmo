@@ -23,6 +23,9 @@ test("Round Table performs exactly two browser-local specialist rounds, one Quan
   assert.match(core, /twoRoundsComplete/);
   assert.match(core, /noHighOrCriticalRiskAuditorVeto/);
   assert.match(core, /Only Risk Auditor may create Round Table veto flags/);
+  assert.match(runtime, /News Intelligence/);
+  assert.match(runtime, /publication versus event chronology/);
+  assert.doesNotMatch(core, /UX objections must quote an exact excerpt/);
   assert.match(core, /approvalScope: finalStatus === "approved_for_staging" \? "staging_only"/);
   assert.doesNotMatch(runtime + core, /setInterval|setTimeout|new Worker|CreateWebWorkerMLCEngine|fetch\s*\(/);
   assert.match(kernel, /response_format: \{ type: "json_object" \}/);
