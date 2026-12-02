@@ -605,7 +605,7 @@ AS $$
     SELECT 1
       FROM public.agent_os_job_queue q
       JOIN LATERAL (
-        SELECT c.event_type, c.expires_at
+        SELECT c.event_type, c.expires_at, c.objective_hash
           FROM public.agent_os_job_execution_consent_events c
          WHERE c.job_id = q.job_id AND c.user_id = q.user_id
          ORDER BY c.consent_event_id DESC LIMIT 1
