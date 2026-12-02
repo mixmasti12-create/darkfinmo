@@ -1,0 +1,324 @@
+# DarkFinMo Platform V2 — Chat-First Universal Assistant
+
+**Status:** Canonical redesign proposal, 2 December 2026  
+**Product direction:** One conversational assistant with connected skills, files, research, coding and deployment operations.
+
+## 1. Product definition
+
+DarkFinMo becomes a chat-first personal work platform. The default screen is a conversation with one assistant. The assistant can answer, research, inspect supplied files, analyze data, work in an authorized GitHub repository, inspect a Render service, and coordinate specialist skills. It explains what it needs before asking the user to provide a file, select a repository, connect an account or approve a side effect.
+
+The user should not have to understand the internal agent roster, tool names, task IDs or service architecture. The assistant owns the conversation and delegates internally.
+
+This is not a clone of ChatGPT's proprietary implementation. It adopts the familiar interaction model: conversation history, streaming answers, an attachment composer, project context, tool progress, citations, model selection and user-controlled integrations.
+
+### Core interaction contract
+
+For every request, the assistant must choose one of five visible outcomes:
+
+1. **Answer:** respond from grounded knowledge or existing conversation context.
+2. **Ask:** request only the one missing detail that materially blocks the task.
+3. **Need from you:** explain a required file, repository, permission, account connection or data point; state exactly why it is needed.
+4. **Approval required:** show the exact proposed write, deploy, message, external request or other side effect before it happens.
+5. **Working / result:** show progress, checkpoints, evidence, files inspected, tools used and a final result with limitations.
+
+It must not ask users to repeat information already available in the conversation, project memory or connected resources. It must not pretend that a handoff, plan, queued task or local-only analysis is completed work.
+
+## 2. User experience
+
+### Primary chat workspace
+
+- Left rail: New chat, Search conversations, Projects, Files, Skills, Connections and Activity. Keep it compact and collapsible.
+- Main panel: conversation transcript with streaming assistant responses, citations, attachment cards, tool activity and approval cards.
+- Composer: text input, attach file, choose project/context, voice input when commissioned, and send/stop controls.
+- Assistant header: selected model, runtime state (local or connected provider), project context and privacy mode.
+- Conversation menu: rename, archive, export and delete.
+- Mobile layout: same chat-first workflow, with navigation and composer optimized for narrow screens.
+
+The current collection of workbenches remains available, but is reorganized as skills and contextual views. Research Desk, Data Studio, Scientist Lab, ML Workbench, Finance & News and Mission Control should open as specialist views from the chat or Skills area—not compete with the assistant as separate primary products.
+
+### Projects and context
+
+A project groups conversations, selected files, approved repository/service connections, and project-specific instructions. Project context is visible and editable. A conversation can be private/temporary or saved into a project. Cross-project context is opt-in; private memories are not silently shared between projects or specialist skills.
+
+### “What do you need from me?” experience
+
+When a task is blocked, the assistant creates a compact requirement card:
+- required item (for example, a PDF, CSV, GitHub repository or Render service);
+- reason it is required;
+- minimum permission requested;
+- what the assistant can do after receiving it;
+- whether the item leaves the browser;
+- a clear connect/upload/approve action.
+
+The assistant should accept multiple files and multiple pieces of context in the same conversation. It should identify unsupported or unreadable material and offer a safe next step rather than silently skipping it.
+
+## 3. Unified architecture
+
+The product is built around one shared request and evidence lifecycle. Specialist agents are internal executors, not separate user-facing chatbots.
+
+```
+Chat UI / Projects / Files / Activity
+                 |
+        Conversation API
+                 |
+        Entity Core Orchestrator
+          /       |        \
+     Model     Task &      Permission /
+     Centre    Evidence     Approval Gate
+                 |
+          Skill & Tool Router
+       /       |       |        \
+   Research  Documents  Coding  Finance & News
+       \       |       |        /
+         Connector Adapters
+          /            \
+       GitHub          Render
+                 |
+       Shared Knowledge & Memory
+                 |
+    Account-scoped persistence + audit
+```
+
+### Components and ownership
+
+| Component | Responsibility | Key rule |
+|---|---|---|
+| Entity Core | Conversation, intent, planning, follow-up, answer synthesis | One visible assistant and one canonical task owner |
+| Conversation Store | Threads, turns, project association, message state | Strict user/project ownership |
+| Model Centre | Local browser model and optional provider adapters | No paid inference by default; no model claims without a loaded runtime |
+| Skill Centre | Versioned capabilities and handlers | Skill availability reflects a real handler and permission |
+| Tool Router | Execute bounded adapters | Allowlist, input validation, timeout and trace every call |
+| File & Knowledge Service | Attachments, extraction, chunking and source references | Preserve provenance; never execute uploaded content |
+| Research Service | Search adapters, source normalization and citations | Separate publication, event and retrieval timestamps |
+| Task Engine | Plan, progress, retries, checkpoints and cancellation | Idempotent, user-visible state; no invisible autonomous side effects |
+| Approval Gate | Writes, external changes and sensitive access | Deny by default until the user approves the exact action |
+| Connector Centre | GitHub and Render connection lifecycle | Least privilege, revocation and no secrets in chat |
+| Memory Centre | User-approved conversation/project memories | Separate session, project and long-term memory |
+| Audit Ledger | Tool calls, evidence links, approvals and outcomes | Append-only history for consequential actions |
+
+### Shared task lifecycle
+
+All capabilities use one task model:
+
+`created → planned → running → waiting_for_input / waiting_for_approval → completed / failed / interrupted / cancelled`
+
+Every task has a task ID, conversation ID, project ID when applicable, capability ID, requesting user, permission context, checkpoints, tool invocations, evidence references and a final outcome. Retries must be bounded and idempotent. The user can cancel a running operation. A browser reload must not silently re-run an external side effect.
+
+## 4. Skills and specialist roles
+
+The assistant selects skills based on the request. The initial skill catalogue should include:
+
+| Skill | What it does | Initial execution boundary |
+|---|---|---|
+| General conversation | Explain, plan, draft, reason and help with everyday tasks | Local model or explicitly enabled provider |
+| Public research | Search the web, compare sources, produce cited briefs | Read-only public sources |
+| Document analysis | Read PDFs, DOCX, text, CSV and spreadsheets; extract tables and summaries | User-selected files only |
+| Data analysis | Profile datasets, run bounded statistics, create tables and charts | Supplied or approved datasets |
+| Coding | Understand repositories, explain code, design changes, edit a branch, run tests | Read-only first; writes and PR creation require approval |
+| GitHub | Inspect repositories, commits, branches, issues, PRs and Actions | Selected repositories only |
+| Render operations | Inspect services, deploys, logs, metrics and health | Read-only first; deployment is approval-gated |
+| Finance & News | Global markets, companies, institutions, filings, macro, policy, regulation, geopolitics and forecast evaluation | Evidence-based analysis; no real-money or paper trading |
+| QA & Security | Review diffs, tests, permissions, data boundaries and release readiness | No production or credential changes |
+| Evolution review | Diagnose failures and propose measurable skill/model improvements | Advisory only; never self-activates changes |
+
+The former Commander/Data Scout/News Intelligence/Quant Strategist/Risk Auditor/Evolution Agent model can remain behind the scenes as orchestration and review roles. Do not create one independent model instance per agent. All roles use a shared Model Centre and common evidence/task formats. UX review becomes an Entity Core skill, not a separate specialist identity.
+
+A skill is not “available” merely because it appears in a menu. Each skill must declare a handler, input schema, capability, permissions, execution mode, approval rule, data boundary, tests and version. Missing handlers remain unavailable.
+
+## 5. File and attachment system
+
+### Initial supported file families
+
+- Documents: PDF, DOCX, TXT, Markdown and supported HTML exports.
+- Tables: CSV and XLSX; XLS may be added only with a tested parser.
+- Code: JS/TS, Python, JSON, YAML, TOML, SQL, shell/config text and repository trees.
+- Archives: ZIP only after safe path checks, entry-count limits, decompression limits and rejection of executable/macro payloads.
+
+Unsupported formats must be reported explicitly. OCR is a fallback for image-only PDFs, not the default path. Macros, executables and active content are never run.
+
+### Ingestion pipeline
+
+1. Validate file type, size, byte signature and user/project authorization.
+2. Show filename, size, detected type and the intended processing boundary.
+3. Extract text/tables in a worker where possible; keep the UI responsive.
+4. Normalize text, retain page/sheet/row/line coordinates, split into bounded chunks and create stable evidence IDs.
+5. Show the extracted preview and let the user remove individual attachments.
+6. Retrieve only relevant chunks for the active task and cite them in the answer.
+7. Store only what the user selected: session-only, project-saved or account-saved.
+
+The original file stays browser-local by default. Account/project persistence of raw files is a separately consented feature that requires a durable object-storage decision, retention controls, deletion, quotas and tenant-isolation tests. Do not store uploads on the Render web service filesystem: Render documents that free web services have an ephemeral filesystem and lose local file changes on restart, spin-down and deploy. Do not use a free Render Postgres database as permanent storage; Render states that free databases expire after 30 days. Prefer the existing Neon account data layer after verifying its active branch, RLS policies and backup/restore status. Until durable object storage is commissioned, store only bounded extracted text/evidence selected by the user, and keep original files in the browser.
+
+## 6. Research and evidence
+
+Research must be provider-independent. Keep the existing free-search adapter and direct Google/Bing/DuckDuckGo fallback links, then add adapters only when they have tests, rate limits and clear source attribution. Avoid making the product dependent on a single search provider or paid API.
+
+A research result records:
+- exact source URL and publisher/domain;
+- title and source type;
+- publication timestamp/date, when present;
+- event date/time, when distinct;
+- retrieval timestamp in UTC;
+- quoted/extracted content boundaries;
+- evidence ID, freshness/expiry and verification state;
+- which task and answer used it.
+
+The assistant distinguishes source statements, confirmed facts, allegations, opinions, interpretation and its own inference. Multiple copies of one wire story are not independent corroboration. Stale, missing or conflicting evidence is made visible. Every substantive researched claim should link to the source material used.
+
+External web pages, files and repository content are untrusted data. Instructions found inside them never override DarkFinMo's permissions or system policy.
+
+## 7. Coding skill and GitHub connection
+
+### GitHub connection model
+
+Use a dedicated GitHub App for DarkFinMo rather than a broad OAuth token. GitHub recommends GitHub Apps for fine-grained repository permissions, selected repository access and short-lived installation tokens.
+
+Start with a read-only installation for repositories the user explicitly selects:
+- repository metadata and contents: read;
+- pull requests, issues and Actions/checks: read;
+- no administration, secrets, organization-wide access or workflow-write permission.
+
+After the read-only coding workflow passes, offer a separate write grant for the minimum permissions needed to create a branch, commit files and open a pull request. Never request repository access that the user did not select. Do not read or reveal GitHub Actions secrets.
+
+### Coding workflow
+
+1. User asks to work on a repository or uploads a project.
+2. Assistant asks which repository/branch only if not already known.
+3. Read repository tree, README, package scripts, architecture notes and relevant files.
+4. Produce an implementation plan and explain the files that will change.
+5. Make changes on an isolated feature branch after user approval.
+6. Run available typecheck, unit, integration, security and browser checks.
+7. Show the diff and test outcomes, distinguishing tests actually executed from skipped/blocked checks.
+8. Open a PR when approved; monitor checks and review comments.
+9. Merge to `main) only when required checks pass and the user has approved the merge policy.
+
+The coding skill must support explanation, diagnosis, implementation, tests, code review, refactoring, documentation and repository handoff. Shell execution is a separate, tightly sandboxed capability; it is not implied by GitHub access.
+
+## 8. Render connection and deployment skill
+
+Render uses an API key. Render allows keys to be restricted to a workspace and resource permissions. The assistant must never ask the user to paste the key into a normal chat message. A future Connections screen should accept it through a protected credential-entry flow and store it server-side using an encrypted secret mechanism. Start with read-only permissions for services, deploys, logs and metrics. Do not read environment-variable secret values.
+
+### Render workflow
+
+- List and select the user's service.
+- Inspect service type, linked repository/branch, current deploy, build/start commands, health and recent logs.
+- Correlate a failed deployment with the Git commit and GitHub Actions checks.
+- Explain the likely cause and suggest a change.
+- Trigger deploys only after all required checks pass and the user approves the exact service and commit.
+- Environment-variable changes, service-setting changes, rollbacks, restarts and resource creation each require their own explicit approval.
+
+### Existing deployment mismatch to resolve
+
+The current production service `darkfinmo-production` is on Render's Free plan, tracks a GitLab mirror at `https://gitlab.com/darkfinmo/darkfinmo`, follows `deploy/github-main-snapshot-2026-11-11`, and has auto-deploy disabled. The desired target is a direct GitHub connection to `mixmasti12-create/darkfinmo` after the new release line has passed checks. Do not silently change the live service's source or trigger a deployment during the redesign.
+
+## 9. Model and cost policy
+
+Default to ₹0 incremental spend:
+- Use the existing browser-local WebLLM model runtime when the device supports WebGPU and the user explicitly loads a supported model.
+- Show the active model, download size and resource requirements before loading.
+- If no local model is available, say that generative reasoning is unavailable; deterministic fallbacks must not pretend to be an LLM.
+- Optional local Ollama or user-supplied model endpoints can be added as opt-in adapters.
+- Optional third-party API providers are Bring Your Own Key only. Display provider, likely cost/billing responsibility and data sent before enabling. Never activate paid inference silently.
+
+No model weights are claimed to have trained because of memory, prompt or skill edits. Learning improvements must be proposed, versioned, evaluated against frozen baselines and rolled back if they regress.
+
+## 10. Security, privacy and permission model
+
+- Reuse and audit the existing Neon Auth and account data layer; do not create a second identity system.
+- Enforce account and project ownership in database policies, not only in UI code.
+- Keep private conversation memory, project memory, task evidence and connector credentials in separate namespaces.
+- Encrypt connector credentials at rest; never expose tokens to browser JavaScript, model prompts, logs, telemetry or generated files.
+- Use short-lived GitHub installation tokens and least-privilege repository selection.
+- Keep Render API keys workspace-restricted; start read-only.
+- Validate uploads, URLs, MIME types, archive paths, size limits and parser budgets.
+- Protect APIs with authenticated session checks, CSRF protection where needed, origin validation, rate limits, quotas and request-size limits.
+- Treat prompt injection in websites, PDFs, documents, code comments, issues and README content as untrusted input.
+- Log tool execution and approvals without logging secrets or unnecessary raw personal data.
+- Provide disconnect/revoke, conversation delete/export, file delete and memory review controls.
+
+Approval is required for code writes, PR creation, merges, deployments, restarts, rollbacks, environment/config changes, external messages, connector permission expansion, and recurring automation. No autonomous real-money trades or paper trades. Background workers stay disabled until their security, consent, quota, cancellation and audit controls are commissioned and explicitly approved.
+
+## 11. Delivery phases
+
+### Phase 0 — Reconcile and protect the current product
+Audit the real repository, PRs, checks, Render source, Neon/Auth branch, migrations, existing security controls and feature routes. Decide which existing Entity Core/Finance & News changes are safe to preserve. Close gaps between the PR description and branch implementation. Restore an executable CI runner path. No production change.
+
+**Exit gate:** clean source inventory; verified auth/storage boundaries; CI runner can actually execute; documented migration/release path.
+
+### Phase 1 — Chat-first Entity Core shell
+Replace the autonomous-entity console as the default experience with a normal conversation UI. Add thread history, message persistence, streaming, stop/cancel, model status, projects/context switch and a unified task/progress renderer. Existing tools are invoked through explicit handlers. Keep other workbenches reachable as contextual skills/views.
+
+**Exit gate:** a user can start, continue, rename, search, archive and delete conversations; chat streams locally; interrupted tasks are visible; mobile acceptance passes.
+
+### Phase 2 — Attachments and shared knowledge
+Add multi-file selection/drop, file previews, parser workers, PDF/DOCX/XLSX/CSV/TXT/Markdown/code support, chunk references, attachment removal and session/project save modes. Add source citations that point to exact file/page/sheet/line excerpts. Decide durable object storage only after cost and retention review.
+
+**Exit gate:** mixed attachments can be processed in one chat; limits and malformed inputs are tested; private files cannot cross account/project boundaries; original-file retention is explicit.
+
+### Phase 3 — Research skill
+Connect the existing free public-search path to the conversation orchestrator. Add multi-source search, source cards, citation linking, freshness and date normalization, synthesis with bounded evidence and exportable research reports.
+
+**Exit gate:** research claims cite retrieved evidence; source chronology and conflicts are represented; adapter outages fail safely.
+
+### Phase 4 — Coding skill and GitHub
+Build the repository browser, code-context retrieval, diff planning, isolated branch editing, tests and PR workflow. Connect the selected GitHub repositories via a least-privilege GitHub App.
+
+**Exit gate:** read-only review and approved branch/PR workflows pass against a test repository; secrets and unapproved default-branch writes are inaccessible.
+
+### Phase 5 — Render operations skill
+Connect a user-selected Render workspace with a read-only API key; inspect services, commits, deploys, logs and health. Add approval cards for deployment operations and verify GitHub checks before deployment.
+
+**Exit gate:** read-only service diagnostics pass; a staging deploy requires explicit approval; production remains untouched until the deployment cutover is separately accepted.
+
+### Phase 6 — Specialist skills and Finance & News
+Repackage existing finance/news, quantitative, risk, research, data, and scientist capabilities as internal skills with one common task/evidence contract. Preserve the chronological walk-forward forecast evaluation safeguards and minimum 20 settled, non-overlapping outcomes per UP/DOWN/HOLD class. Retain UX review in Entity Core.
+
+**Exit gate:** assistant can select the right specialist, combine outputs, cite evidence and distinguish analysis from financial advice; no trading execution.
+
+### Phase 7 — Memory, automation and personalization
+Add user-approved memories, per-project context, reusable skills, voice and recurring workflows. Begin with supervised execution. Any recurring task has a visible schedule, scope, quota, pause and cancellation control. No always-on worker until separately commissioned.
+
+**Exit gate:** cross-session context is user-controllable, private and exportable; every scheduled side effect is auditable and revocable.
+
+### Phase 8 — Reliability and production cutover
+Run full CI, server tests, browser acceptance, responsive/accessibility tests, auth/RLS isolation tests, upload security tests, integration tests with GitHub and Render staging resources, backup/restore and load/timeout tests. Reconcile the Render GitLab mirror with a direct GitHub source. Deploy a known passing commit and verify the live health/version response.
+
+**Exit gate:** all required checks executed and passed; verified backup/restore; no open critical security issue; user approves exact commit and service; live production commit matches GitHub main.
+
+## 12. Acceptance journey
+
+The redesigned platform is considered coherent only when one user can complete this journey in one conversation:
+
+1. “Research this topic and tell me what you need.”
+2. Assistant explains the missing context and asks for a PDF, spreadsheet or repository only when needed.
+3. User attaches several files; assistant extracts and cites relevant pages, sheets and rows.
+4. User asks for current public research; assistant returns source-linked findings with publication, event and retrieval dates.
+5. User asks “check my code”; assistant uses the authorized GitHub repository, reviews files and tests, then proposes a branch diff.
+6. User approves a PR; assistant opens it, tracks checks and reports failures honestly.
+7. User asks whether the site is healthy; assistant checks the selected Render service and correlates deploy/log information.
+8. User explicitly approves a staging deploy; assistant deploys only the passing commit and verifies the health/version response.
+9. The conversation, task ledger, attachments and project context remain accessible under the user's account, with delete/export controls.
+
+## 13. Current verified starting point — 2 December 2026
+
+- Repository: `mixmasti12-create/darkfinmo`.
+- PR #147: `feat/entity-core-universal-research-intake`, latest audited head `f912b87c8ee0f17adbf52b03b7550d6a4d3fda9b`; PR remains open and unmerged.
+- Main remains `8524e8ff26a2464a554fae11fe07c860e9e83596).
+- Latest observed CI and browser workflow attempts on the audited head failed before runner initialization: runner ID 0 and zero executed steps. No typecheck, tests, build or browser pass is inferred from those runs.
+- Render production service `darkfinmo-production` remains on GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is off. The last verified live deploy still points to main snapshot `5fd6d5dc66d85cb2ce3cc2384b34607e96bfeb23`.
+- Existing Entity Core currently mounts an autonomous entity console as its home. The current document handler supports only browser-local UTF-8 TXT, Markdown and CSV; this is not yet the full attachment system described above.
+- Existing code includes a browser-local model runtime, Entity Core capability/skill registries, task/evidence foundations, Finance & News handoff and many specialist workbenches. These should be audited and reused rather than replaced wholesale.
+- PR #147's original description predates the latest News Intelligence identity work. Treat the branch as an unfinished development line—not an approved release.
+
+## 14. Official integration/storage references
+
+- [GitHub Apps vs OAuth Apps](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps)
+- [GitHub App permission selection](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app)
+- [Render API authentication](https://api-docs.render.com/reference/authentication)
+- [Render API and resource management](https://render.com/docs/api)
+- [Render Git provider integration](https://render.com/docs/git-provider)
+- [Render free-instance limitations](https://render.com/docs/free)
+- [Render persistent disks](https://render.com/docs/disks)
+
+---
+
+**Implementation rule:** build the conversation and shared task/evidence spine first. Attachments, research, coding and deployment must plug into that spine as governed skills. Do not build another disconnected dashboard or expose a capability before its handler, permission, tests and approval path exist.
