@@ -164,6 +164,13 @@ try {
     "A bounded source-code attachment should be accepted as local text.");
   assert.match(await page.locator("#entityCoreMount .entity-chat").innerText(), /read in this browser/i);
   await page.getByRole("button", { name: "Remove example-review.ts", exact: true }).click();
+  await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).fill("Explain what a TypeScript interface does.");
+  await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).press("Enter");
+  await page.getByText("I have your request, but a generative model is not loaded.", { exact: false }).waitFor({ state: "visible" });
+  const chatActivity = await page.locator("#entityCoreMount .entity-chat").innerText();
+  assert.match(chatActivity, /Recent activity/);
+  assert.match(chatActivity, /waiting-for-input/);
+  assert.match(chatActivity, /Task .*waiting-for-input/);
   await assertNoHorizontalOverflow(390);
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Entity Core chat");
