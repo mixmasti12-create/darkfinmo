@@ -12,6 +12,11 @@ SELECT
   r.rolbypassrls AS login_bypasses_rls,
   r.rolcreatedb AS login_can_create_db,
   r.rolcreaterole AS login_can_create_role,
+  effective_role.rolcanlogin AS effective_can_login,
+  effective_role.rolsuper AS effective_is_superuser,
+  effective_role.rolbypassrls AS effective_bypasses_rls,
+  effective_role.rolcreatedb AS effective_can_create_db,
+  effective_role.rolcreaterole AS effective_can_create_role,
   pg_has_role(session_user, 'agent_os_worker', 'MEMBER') AS worker_member,
   pg_has_role(session_user, 'agent_os_execution_owner', 'MEMBER') AS owner_member,
   pg_has_role(session_user, 'neondb_owner', 'MEMBER') AS database_owner_member,
@@ -33,6 +38,7 @@ SELECT
   has_table_privilege(session_user, 'public.trading_paper_orders', 'SELECT') AS trading_paper_orders_select,
   has_table_privilege(session_user, 'public.trading_research_evidence', 'SELECT') AS trading_research_evidence_select
 FROM pg_roles r
+JOIN pg_roles effective_role ON effective_role.rolname = current_user
 WHERE r.rolname = session_user
 `;
 
@@ -41,6 +47,11 @@ const FORBIDDEN_SESSION_PRIVILEGES = [
   "login_bypasses_rls",
   "login_can_create_db",
   "login_can_create_role",
+  "effective_can_login",
+  "effective_is_superuser",
+  "effective_bypasses_rls",
+  "effective_can_create_db",
+  "effective_can_create_role",
   "owner_member",
   "database_owner_member",
   "public_schema_create",
