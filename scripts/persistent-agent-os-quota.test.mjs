@@ -85,9 +85,10 @@ test("quota migration does not authorize tasks, activate execution or create a w
   assert.ok(!migration.includes("api_key"));
 });
 
-test("cloud queue UI discloses the enforced per-account admission limits", async () => {
+test("cloud queue UI distinguishes planned admission limits from production enforcement", async () => {
   const panel = await read("src/browser-agent-os/cloud-queue-panel.tsx");
-  assert.match(panel, /12 new tasks per UTC day/);
+  assert.match(panel, /Planned quota policy: 12 new tasks per UTC day/);
   assert.match(panel, /3 active tasks per account/);
+  assert.match(panel, /Not enforced on production until migration 0011 is applied/);
   assert.match(panel, /Duplicate idempotent submissions do not count twice/);
 });
