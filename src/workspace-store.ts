@@ -93,6 +93,19 @@ export async function enqueueAgentOSCloudJob(input: {
   }).select("job_id,task_type,requested_agent_id,objective,input_json,execution_policy,status,created_at,updated_at,cancelled_at");
   await assertAuthenticatedUserId(client, userId);
   if (response.error) {
+    const errorCode = String((response.error as { code?: unknown }).code ?? "");
+    const errorMessage = messageFrom(response.error, "");
+    if (errorCode === "23505" || /duplicate key|unique constraint/i.test(errorMessage)) {
+      const existing = await client.from("agent_os_job_queue")
+        .select("job_id,task_type,requested_agent_id,objective,input_json,execution_policy,status,created_at,updated_at,cancelled_at")
+        .eq("user_id", userId)
+        .eq("idempotency_key", idempotencyKey)
+        .limit(1);
+      await assertAuthenticatedUserId(client, userId);
+      if (!existing.error && Array.isArray(existing.data) && existing.data[0]) {
+        return existing.data[0] as AgentOSCloudJobRecord;
+      }
+    }
     throw new Error(messageFrom(response.error, "The cloud task could not be queued."));
   }
   const rows = (response.data ?? []) as AgentOSCloudJobRecord[];
