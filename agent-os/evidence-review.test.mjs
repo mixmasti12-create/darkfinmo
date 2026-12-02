@@ -142,11 +142,16 @@ test("builds a bounded, manual-only review docket without claiming Risk Auditor 
   assert.ok(docket.items.every(item => item.intendedReviewerRole === "risk-auditor"));
   assert.ok(docket.items.every(item => item.disposition === null));
   assert.ok(docket.items.every(item => item.candidateStatus === "candidate_unverified"));
-  assert.ok(docket.items.every(item => item.checks.length === 6));
-  assert.ok(docket.items.every(item => item.checks.some(check => check.checkId === "source_independence" && check.status === "not_assessed")));
+  assert.equal(docket.checkDefinitions.length, 6);
+  assert.ok(docket.items.every(item => item.checkStatuses.length === 6));
+  const independenceIndex = docket.checkDefinitions.findIndex(check => check.checkId === "source_independence");
+  assert.ok(docket.items.every(item => item.checkStatuses[independenceIndex] === "not_assessed"));
   assert.deepEqual(docket.items.map(item => item.sourceIndex), [0, 1]);
-  assert.ok(docket.items.every(item => item.relatedComparisons.length === 1));
-  assert.equal(docket.items[0].relatedComparisons[0].extractedValueResult, "same_numeric_value_candidate_unverified");
+  assert.ok(docket.items.every(item => item.relatedComparisonIds.length === 1));
+  assert.equal(
+    review.candidateComparisons.find(comparison => comparison.comparisonId === docket.items[0].relatedComparisonIds[0]).result,
+    "same_numeric_value_candidate_unverified",
+  );
   assert.match(JSON.stringify(docket), /not proof of agreement/);
   assert.ok(Buffer.byteLength(JSON.stringify(review), "utf8") < 16_000);
 });
@@ -180,7 +185,7 @@ test("standalone review docket caps candidates and comparison references", () =>
     })),
   );
   assert.equal(docket.itemCount, 6);
-  assert.ok(docket.items.every(item => item.relatedComparisons.length <= 6));
+  assert.ok(docket.items.every(item => item.relatedComparisonIds.length <= 6));
   assert.ok(docket.items.every(item => item.assignmentStatus === "not_dispatched"));
   assert.ok(docket.items.every(item => item.disposition === null));
 });
