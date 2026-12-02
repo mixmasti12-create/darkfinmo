@@ -294,6 +294,112 @@ test("Data Scout collects a bounded allowlisted public finance source without cl
   assert.ok(artifact.limitations.length >= 3);
 });
 
+test("Data Scout bundles up to three distinct official sources with bounded excerpts and full-text hashes", async () => {
+  const requestedHosts = [];
+  const longParagraph = "Official financial policy evidence and publication details. ".repeat(900);
+  const labels = new Map([
+    ["rbi.org.in", "RBI monetary policy statement"],
+    ["sebi.gov.in", "SEBI market regulation circular"],
+    ["www.sec.gov", "SEC issuer filing"],
+  ]);
+  const h = harness({
+    job: calculationJob({
+      task_type: "finance_research",
+      requested_agent_id: "data-scout",
+      provider_class: "public_sources_only",
+      objective: "Compare official monetary policy and market regulation evidence.",
+      input_json: {
+        query: "official financial policy and market regulation",
+        sourceUrls: [
+          "https://rbi.org.in/press-release",
+          "https://sebi.gov.in/legal/circular",
+          "https://www.sec.gov/Archives/edgar/data/0000000000/index.json",
+        ],
+      },
+    }),
+    fetchImpl: async (url, options) => {
+      const host = new URL(url).hostname;
+      requestedHosts.push(host);
+      assert.equal(options.redirect, "manual");
+      const label = labels.get(host);
+      assert.ok(label, "only the three supplied official hosts should be fetched");
+      const html = "<html><head><title>" + label + "</title></head><body>" +
+        longParagraph + label + "</body></html>";
+      return new Response(html, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
+    },
+  });
+
+  const response = await h.worker(scheduleRequest(), ENV);
+  const body = await payload(response);
+  assert.equal(response.status, 200);
+  assert.equal(body.status, "completed");
+  assert.deepEqual(requestedHosts.sort(), ["rbi.org.in", "sebi.gov.in", "www.sec.gov"]);
+  const completion = h.calls.find(call => call.sql.includes("public.complete_agent_os_job"));
+  const artifact = JSON.parse(completion.values[3]);
+  assert.equal(artifact.schemaVersion, 2);
+  assert.equal(artifact.sourceCount, 3);
+  assert.equal(artifact.sources.length, 3);
+  assert.equal(artifact.provenance.kind, "allowlisted_public_finance_source_bundle");
+  assert.equal(artifact.provenance.externalModelUsed, false);
+  assert.equal(artifact.reviewStatus, "source_collected_not_ai_summarized");
+  for (const source of artifact.sources) {
+    assert.equal(source.text.length, 6000);
+    assert.equal(source.textTruncated, true);
+    assert.equal(source.extractedTextChars, 16000);
+    assert.match(source.sha256, /^[0-9a-f]{64}$/);
+    assert.ok(source.retrievedAt);
+  }
+  assert.ok(Buffer.byteLength(JSON.stringify(artifact), "utf8") <= 32 * 1024);
+  assert.ok(artifact.limitations.some(value => value.includes("6,000 characters")));
+});
+
+test("Data Scout validates every source URL and bundle boundary before any network request", async () => {
+  const validRbi = "https://rbi.org.in/report";
+  const invalidBundles = [
+    [validRbi, "https://example.com/report"],
+    [validRbi, "https://rbi.org.in/another-report"],
+    [validRbi, "https://sebi.gov.in/report", "https://www.sec.gov/filing", "https://federalreserve.gov/report"],
+  ];
+
+  for (const sourceUrls of invalidBundles) {
+    let requests = 0;
+    const h = harness({
+      job: calculationJob({
+        task_type: "finance_research",
+        requested_agent_id: "data-scout",
+        provider_class: "public_sources_only",
+        objective: "Research official financial market policy.",
+        input_json: { query: "financial market policy", sourceUrls },
+      }),
+      fetchImpl: async () => { requests += 1; return new Response("not used"); },
+    });
+    const body = await payload(await h.worker(scheduleRequest(), ENV));
+    assert.equal(body.status, "failed");
+    assert.equal(body.failureCode, "source_rejected");
+    assert.equal(requests, 0);
+  }
+
+  let requests = 0;
+  const conflict = harness({
+    job: calculationJob({
+      task_type: "finance_research",
+      requested_agent_id: "data-scout",
+      provider_class: "public_sources_only",
+      objective: "Research RBI market policy.",
+      input_json: {
+        query: "RBI market policy",
+        sourceUrl: validRbi,
+        sourceUrls: [validRbi, "https://sebi.gov.in/report"],
+      },
+    }),
+    fetchImpl: async () => { requests += 1; return new Response("not used"); },
+  });
+  const conflictBody = await payload(await conflict.worker(scheduleRequest(), ENV));
+  assert.equal(conflictBody.status, "failed");
+  assert.equal(conflictBody.failureCode, "source_rejected");
+  assert.equal(requests, 0);
+});
+
 test("Data Scout rejects non-allowlisted URLs before making a network request", async () => {
   let requests = 0;
   const h = harness({
