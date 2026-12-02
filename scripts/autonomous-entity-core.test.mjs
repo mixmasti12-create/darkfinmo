@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
-  validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery,
+  validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
   summarizeEntityLearning, scoreEntityGoalForLearning,
 } from '../src/autonomous-entity-core.ts';
@@ -31,7 +31,7 @@ test('entity begins paused with an empty versioned memory state', () => {
   assert.deepEqual(state.goals, []);
   assert.deepEqual(state.memories, []);
   assert.deepEqual(state.modelUsage, {
-    goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+    goalCalls: 0, hypothesisCalls: 0, briefCalls: 0, successfulCalls: 0, failedCalls: 0,
     promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
     modelAssistedCycles: 0, deterministicFallbackCycles: 0,
     lastCallAt: null, lastModelName: null,
@@ -104,6 +104,38 @@ test('manual public search sources persist as unverified and reject unsafe URLs'
   assert.equal(saved.memories[1].sourceUrl, null);
   assert.equal(saved.memories[2].sourceUrl, null);
   assert.equal(saved.memories[0].recordedAt, '2026-12-02T08:00:00.000Z');
+});
+
+test('Entity Core saves local model briefs only with citations inside the task evidence boundary', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain a recent technology research result',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const completed = transitionEntityTaskRecord(running, created.task.taskId, 'completed', {
+    summary: 'Retrieved one unverified source lead.',
+    evidenceMemoryIds: ['memory-valid'],
+  });
+  const saved = saveEntityTaskBrief(completed, created.task.taskId, {
+    summary: 'A local model-generated summary.',
+    keyPoints: [
+      { text: 'A source-supported point.', sourceMemoryIds: ['memory-valid'] },
+      { text: 'A point citing an unknown memory.', sourceMemoryIds: ['memory-injected'] },
+    ],
+    uncertainties: ['The excerpt does not establish causality.'],
+    modelId: 'local-test-model',
+  }, new Date('2026-12-02T12:30:00.000Z'));
+  assert.equal(saved.tasks[0].modelBrief.summary, 'A local model-generated summary.');
+  assert.deepEqual(saved.tasks[0].modelBrief.keyPoints.map((item) => item.sourceMemoryIds), [['memory-valid']]);
+  assert.equal(saved.tasks[0].modelBrief.modelId, 'local-test-model');
+  assert.throws(() => saveEntityTaskBrief(initial, created.task.taskId, {
+    summary: 'Should not be saved.',
+    keyPoints: [{ text: 'Unsupported.', sourceMemoryIds: ['memory-valid'] }],
+    uncertainties: [],
+    modelId: 'local-test-model',
+  }), /completed general research task/);
 });
 
 test('Entity Core capability registry reports actual readiness and disabled integrations', () => {
