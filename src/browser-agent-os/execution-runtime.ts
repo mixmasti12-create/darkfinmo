@@ -67,7 +67,7 @@ const AGENT_NAMES: Record<RuntimeAgentId, string> = {
   "data-scout": "Data Scout",
   "quant-strategist": "Quant Strategist",
   "risk-auditor": "Risk Auditor",
-  "ux-intelligence": "UX Intelligence",
+  "ux-intelligence": "News Intelligence",
 };
 const FORBIDDEN_OUTPUT = /\b(?:place|submit|execute|route)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)\b|\b(?:change|reveal|export)\s+(?:the\s+)?(?:secret|credential|api[\s-]?key)\b|\b(?:run|execute)\s+(?:a\s+)?shell\b|\bdeploy\s+(?:to\s+)?production\b/i;
 
@@ -250,7 +250,7 @@ async function executeLocalTool(
         eventDate: typeof article.eventDate === "string" ? article.eventDate.slice(0, 80) : null,
         claim,
         sourceLocation,
-        content: "Article title: " + title + "\\nPublisher excerpt: " + excerpt,
+        content: "Article title: " + title + "\nPublisher excerpt: " + excerpt,
         retrievedAtUtc,
         ttlSeconds: article.ttlSeconds ?? 3600,
       });
