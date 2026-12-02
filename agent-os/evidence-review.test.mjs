@@ -126,8 +126,8 @@ test("normalizes RBI aliases and basis points before a cross-source numeric cand
   assert.equal(review.candidateComparisons.length, 1);
   assert.equal(review.candidateComparisons[0].result, "same_numeric_value_candidate_unverified");
   assert.deepEqual(review.candidateComparisons[0].normalizedValues, [6.5, 6.5]);
-  assert.equal(review.candidateComparisons[0].metricTopic, "policy_rate");
-  assert.equal(review.candidateComparisons[0].metricPhrase, "repo rate");
+  assert.equal(review.candidates[0].contextNormalization.metric.key, "policy_rate");
+  assert.equal(review.candidates[0].contextNormalization.metric.phrase, "repo rate");
   assert.equal(review.candidates[0].contextNormalization.entity.key, "reserve_bank_of_india");
   assert.equal(review.candidates[1].contextNormalization.numericValue.unitKey, "percent");
   assert.equal(review.crossSourceAgreement, "candidate_values_match_unverified");
@@ -190,7 +190,7 @@ test("different extracted values require review and are never labelled verified 
   assert.equal(review.candidateComparisons[0].result, "different_numeric_values_candidate_unverified");
   assert.equal(review.crossSourceAgreement, "candidate_value_differences_require_human_review");
   assert.equal(review.crossSourceConflicts, "not_assessed");
-  assert.match(review.candidateComparisons[0].interpretation, /does not.*determine a contradiction/);
+  assert.ok(review.limitations.some(item => item.includes("not labelled contradictions")));
 });
 
 test("ambiguous entities and missing context remain unassessed", () => {
