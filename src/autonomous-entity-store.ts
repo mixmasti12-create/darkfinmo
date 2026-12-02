@@ -37,7 +37,8 @@ export async function loadEntityState(): Promise<EntityState | null> {
         const row = request.result as { state?: EntityState } | undefined;
         const state = row?.state;
         if (state?.schemaVersion === 1 && state.entityId === "darkfinmo-autonomous-entity") {
-          memoryFallback = state; resolve(state);
+          const hydrated = { ...state, tasks: Array.isArray(state.tasks) ? state.tasks : [] };
+          memoryFallback = hydrated; resolve(hydrated);
         } else resolve(memoryFallback);
       };
       request.onerror = () => reject(request.error ?? new Error("Could not read entity memory."));
@@ -45,12 +46,13 @@ export async function loadEntityState(): Promise<EntityState | null> {
   } catch { return memoryFallback; }
 }
 export async function saveEntityState(state: EntityState): Promise<EntityPersistenceStatus> {
-  memoryFallback = state;
+  const normalized = { ...state, tasks: Array.isArray(state.tasks) ? state.tasks : [] };
+  memoryFallback = normalized;
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, "readwrite");
-      transaction.objectStore(STORE_NAME).put({ key: PRIMARY_KEY, state });
+      transaction.objectStore(STORE_NAME).put({ key: PRIMARY_KEY, state: normalized });
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("Could not persist entity memory."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Entity memory transaction was aborted."));
