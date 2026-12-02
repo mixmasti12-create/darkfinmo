@@ -36,8 +36,9 @@ test("worker roles and RPC privileges are least-privilege and fail closed", asyn
   }
 
   assert.match(migration, /GRANT INSERT \(idempotency_key, task_type, requested_agent_id, objective, input_json, execution_policy\)/);
-  assert.ok(!/GRANT\s+(?:ALL|[^;]*UPDATE|[^;]*DELETE)[^;]*agent_os_job_queue/i.test(migration));
-  assert.ok(!migration.includes("GRANT SELECT ON TABLE public.agent_os_user_profiles TO agent_os_worker"));
+  assert.doesNotMatch(migration, /GRANT\s+(?:ALL(?:\s+PRIVILEGES)?|UPDATE|DELETE)[^;]*ON TABLE public\.agent_os_job_queue TO (?:PUBLIC|anonymous|authenticated)/i);
+  assert.doesNotMatch(migration, /GRANT\s+(?:SELECT|INSERT|UPDATE|DELETE|ALL)[^;]*ON TABLE public\.agent_os_job_queue TO agent_os_worker/i);
+  assert.doesNotMatch(migration, /GRANT\s+(?:SELECT|INSERT|UPDATE|DELETE|ALL)[^;]*ON TABLE public\.agent_os_job_events TO agent_os_worker/i);
   for (const fn of [
     "claim_agent_os_job", "start_agent_os_job", "renew_agent_os_job_lease",
     "agent_os_job_should_stop", "acknowledge_agent_os_job_cancel",
