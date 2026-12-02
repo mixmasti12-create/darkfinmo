@@ -12,7 +12,7 @@ test("Each specialist is bound to one tool and Commander stays coordinator-only"
   assert.equal(expectedToolForAgent("data-scout"), "public-web-search");
   assert.equal(expectedToolForAgent("quant-strategist"), "finance-calculator");
   assert.equal(expectedToolForAgent("risk-auditor"), "evidence-validator");
-  assert.equal(expectedToolForAgent("ux-intelligence"), "ux-heuristic-review");
+  assert.equal(expectedToolForAgent("ux-intelligence"), "news-source-triage");
   assert.throws(() => expectedToolForAgent("commander"), /coordinates missions/);
 });
 
@@ -58,6 +58,19 @@ test("Each agent task requires its own explicitly supplied input", () => {
   assert.throws(() => validateTaskInputs("risk-auditor", {}), /exactly one completed task ID/);
   assert.deepEqual(validateTaskInputs("risk-auditor", { targetTaskId: "task-1" }), { toolId: "evidence-validator" });
   assert.throws(() => validateTaskInputs("risk-auditor", { targetTaskIds: ["task-1", "task-2"] }), /exactly one completed task ID/);
-  assert.throws(() => validateTaskInputs("ux-intelligence", {}), /UI observations/);
+  assert.throws(() => validateTaskInputs("ux-intelligence", {}), /1–3 user-supplied article captures/);
+  const article = {
+    publisher: "Reuters",
+    title: "Central bank policy decision",
+    claim: "The central bank held the policy rate.",
+    sourceLocation: "https://www.reuters.com/world/india/example",
+    publicationDate: "2026-12-02T09:00:00Z",
+    eventDate: "2026-12-02",
+    excerpt: "The monetary policy committee announced the decision.",
+    retrievedAtUtc: "2026-12-02T09:15:00Z",
+  };
+  assert.deepEqual(validateTaskInputs("ux-intelligence", { newsArticles: [article] }), { toolId: "news-source-triage" });
+  assert.throws(() => validateTaskInputs("ux-intelligence", { newsArticles: [article, article, article, article] }), /1–3 user-supplied/);
+  assert.deepEqual(validateTaskInputs("ux-intelligence", { uiFindings: [{ observation: "Old queued UX review" }] }), { toolId: "news-source-triage" });
   assert.deepEqual(validateTaskInputs("quant-strategist", { calculation: { operation: "percent_change", fromValue: 2, toValue: 3 } }), { toolId: "finance-calculator" });
 });
