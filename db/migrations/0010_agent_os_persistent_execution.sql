@@ -562,7 +562,7 @@ AS $$
 DECLARE
   v_updated integer;
 BEGIN
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -1159,7 +1159,7 @@ BEGIN
      OR p_worker_id !~ '^[A-Za-z0-9_.:-]+$' THEN
     RAISE EXCEPTION 'Invalid worker identity.' USING ERRCODE = '22023';
   END IF;
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -1322,7 +1322,7 @@ AS $$
 DECLARE
   v_updated integer;
 BEGIN
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -1895,7 +1895,7 @@ BEGIN
      OR p_worker_id !~ '^[A-Za-z0-9_.:-]+$' THEN
     RAISE EXCEPTION 'Invalid worker identity.' USING ERRCODE = '22023';
   END IF;
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -2058,7 +2058,7 @@ AS $$
 DECLARE
   v_updated integer;
 BEGIN
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -2654,7 +2654,7 @@ BEGIN
      OR p_worker_id !~ '^[A-Za-z0-9_.:-]+$' THEN
     RAISE EXCEPTION 'Invalid worker identity.' USING ERRCODE = '22023';
   END IF;
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -2817,7 +2817,7 @@ AS $$
 DECLARE
   v_updated integer;
 BEGIN
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -3553,7 +3553,7 @@ BEGIN
      OR p_worker_id !~ '^[A-Za-z0-9_.:-]+$' THEN
     RAISE EXCEPTION 'Invalid worker identity.' USING ERRCODE = '22023';
   END IF;
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -3716,7 +3716,7 @@ AS $$
 DECLARE
   v_updated integer;
 BEGIN
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -4289,7 +4289,7 @@ BEGIN
      OR p_worker_id !~ '^[A-Za-z0-9_.:-]+$' THEN
     RAISE EXCEPTION 'Invalid worker identity.' USING ERRCODE = '22023';
   END IF;
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -4452,7 +4452,7 @@ AS $$
 DECLARE
   v_updated integer;
 BEGIN
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -5048,7 +5048,7 @@ BEGIN
      OR p_worker_id !~ '^[A-Za-z0-9_.:-]+$' THEN
     RAISE EXCEPTION 'Invalid worker identity.' USING ERRCODE = '22023';
   END IF;
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
@@ -5211,7 +5211,7 @@ AS $$
 DECLARE
   v_updated integer;
 BEGIN
-  IF p_lease_seconds NOT BETWEEN 30 AND 300 THEN
+  IF p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 300 THEN
     RAISE EXCEPTION 'Lease duration must be between 30 and 300 seconds.' USING ERRCODE = '22023';
   END IF;
 
