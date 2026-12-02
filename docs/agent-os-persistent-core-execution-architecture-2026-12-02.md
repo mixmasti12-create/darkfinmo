@@ -21,7 +21,7 @@ Neon's AI Gateway requires prepaid credits and is not a zero-cost default. Googl
 The following state was read from GitHub, Render and the live Neon production branch on 2 December 2026:
 
 - GitHub repository: `mixmasti12-create/darkfinmo`, source of truth `main`. Migrations 0010 and 0011 and the worker source prototype are merged.
-- Render website: `darkfinmo-production`, Free plan, region Singapore, linked to the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`, automatic deploy disabled. The latest live Render deploy will be recorded after the quota UI source sync and manual web deployment.
+- Render website: `darkfinmo-production`, Free plan, region Singapore, linked to the GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`, automatic deploy disabled. Render auto-deploy is disabled; source releases are synchronized from GitHub `main` to the GitLab mirror and deployed manually after the configured validation command passes.
 - Neon production project: `summer-thunder-19070390`; primary branch `br-withered-dust-big1cizz` (`main`); region `aws-ap-southeast-1`; subscription `free_v3`.
 - Production Neon migrations 0008, 0009, 0010 and 0011 are applied. The public schema contains 20 base tables.
 - Production queue and event records were empty at verification. Migration 0010 installed the consent-event table, single worker-slot row, bounded lease/result fields, claim/consent/cancel lifecycle RPCs, and restricted NOLOGIN roles. Migration 0011 installed private daily/active quota ledgers and two quota triggers.
