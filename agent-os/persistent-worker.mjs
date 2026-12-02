@@ -102,6 +102,11 @@ function readWorkerConfig(env) {
     return { ok: false, status: 503, code: "worker_identity_invalid" };
   }
 
+  const expectedTriggerName = String(env.AGENT_OS_EXPECTED_TRIGGER_NAME ?? "agent-os-worker").trim();
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(expectedTriggerName)) {
+    return { ok: false, status: 503, code: "worker_trigger_name_invalid" };
+  }
+
   const rawLeaseSeconds = env.AGENT_OS_WORKER_LEASE_SECONDS ?? "120";
   const leaseSeconds = Number(rawLeaseSeconds);
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 30 || leaseSeconds > 300) {
@@ -112,6 +117,7 @@ function readWorkerConfig(env) {
     ok: true,
     branchId,
     workerId,
+    expectedTriggerName,
     leaseSeconds,
     connectionString,
     workerBuild: WORKER_BUILD,
@@ -233,6 +239,9 @@ export function createPersistentAgentOSWorker({
 
     const config = readWorkerConfig(env);
     if (!config.ok) return jsonResponse(config.status, { status: "blocked", code: config.code });
+    if (invocation.trigger?.name !== config.expectedTriggerName) {
+      return jsonResponse(403, { status: "unexpected_trigger" });
+    }
 
     let client;
     let roleAssumed = false;
