@@ -30,6 +30,8 @@ const researchDesk = await readFile(new URL("../src/research-desk.tsx", import.m
 test("private account export covers all account-owned public tables without exporting owner IDs or Auth secrets", async () => {
   const tables = [
     "agent_os_cloud_snapshots",
+    "agent_os_job_events",
+    "agent_os_job_queue",
     "forecast_outcomes",
     "forecast_snapshots",
     "paper_accounts",
@@ -247,4 +249,17 @@ test("Agent OS cloud upload and restore require explicit actions bound to the ac
   assert.ok(missionControlSource.includes("<AgentOSCloudBackupPanel />"));
   assert.ok(cloudBackupPanel.includes('darkfinmo:agent-os-cloud-restored'));
   assert.ok(missionControlSource.includes('darkfinmo:agent-os-cloud-restored'));
+});
+
+
+test("private account export includes the private Agent OS queue and audit event tables", () => {
+  assert.ok(store.includes('table: "agent_os_job_queue"'));
+  assert.ok(store.includes('table: "agent_os_job_events"'));
+  assert.ok(cloudQueueMigration.includes("ENABLE ROW LEVEL SECURITY"));
+  assert.ok(cloudQueueMigration.includes("agent_os_job_queue_owner_select"));
+  assert.ok(cloudQueueMigration.includes("agent_os_job_events_owner_select"));
+  assert.ok(cloudQueuePanel.includes("Persistent cloud task queue"));
+  assert.ok(cloudQueuePanel.includes("Manual only"));
+  assert.ok(cloudQueuePanel.includes("No task is claimed, executed, retried or scheduled"));
+  assert.ok(missionControlSource.includes("<AgentOSCloudQueuePanel />"));
 });
