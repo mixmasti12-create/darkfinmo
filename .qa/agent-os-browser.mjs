@@ -79,7 +79,7 @@ async function checkSeriousAccessibility(label) {
 try {
   const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert.equal(response?.status(), 200, "Built application must return HTTP 200.");
-  await page.locator("#page-overview").waitFor({ state: "visible" });
+  await page.locator("#page-entity-core").waitFor({ state: "visible" });
 
   // Mission Control: connect only to the same-origin IndexedDB/Worker runtime.
   await page.locator('#sidebar .nav button[data-page="mission-control"]').click();
@@ -144,21 +144,22 @@ try {
   // Entity Core: confirm browser-local, read-only, user-controlled state without starting it.
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.waitForTimeout(300); // Let the mobile drawer's 200ms transform transition return to its desktop layout.
-  await page.locator('#sidebar .nav button[data-page="scientist-lab"]').evaluate((button) => {
+  await page.locator('#sidebar .nav button[data-page="entity-core"]').evaluate((button) => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
   });
-  await page.locator("#scientistLabMount .entity-console").waitFor({ state: "visible" });
-  await page.getByRole("heading", { name: "Independent Entity Core", exact: true }).waitFor({ state: "visible" });
+  await page.locator("#entityCoreMount .entity-console").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Universal Entity Core", exact: true }).waitFor({ state: "visible" });
   assert.equal(
-    await page.locator('#sidebar .nav button[data-page="scientist-lab"]').getAttribute("aria-current"),
+    await page.locator('#sidebar .nav button[data-page="entity-core"]').getAttribute("aria-current"),
     "page",
     "Entity Core must be the active navigation page.",
   );
+  await page.getByRole("heading", { name: "Ask Entity Core", exact: true }).waitFor({ state: "visible" });
   assert.equal(await page.getByRole("button", { name: "Start independent operation", exact: true }).count(), 1,
     "Entity Core remains paused until a user explicitly starts it.");
   assert.equal(await page.getByRole("button", { name: "Download and load starter model", exact: true }).count(), 1,
     "The local model is not downloaded automatically.");
-  const entityText = await page.locator("#scientistLabMount").innerText();
+  const entityText = await page.locator("#entityCoreMount").innerText();
   assert.match(entityText, /read-only tools/i, "Entity Core discloses its read-only tool boundary.");
   assert.match(entityText, /only while this DarkFinMo page is open and visible/i, "Entity Core discloses its foreground lifecycle.");
   assert.doesNotMatch(entityText, /private local Ollama model/i, "Stale Ollama architecture copy must be absent.");
