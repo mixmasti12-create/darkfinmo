@@ -350,6 +350,7 @@ function assertWorkerIdentity(row) {
 
 function taskFailureCode(error) {
   if (error?.code === "provider_unavailable") return "provider_unavailable";
+  if (error?.code === "provider_rate_limited") return "provider_rate_limited";
   if (error?.code === "source_timeout") return "source_timeout";
   if (typeof error?.code === "string" && error.code.startsWith("source_")) return "source_rejected";
   return "output_invalid";
