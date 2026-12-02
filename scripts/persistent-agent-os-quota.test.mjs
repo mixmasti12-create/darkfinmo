@@ -17,7 +17,7 @@ test("Agent OS queue quotas are 12 new jobs per UTC day and 3 non-terminal jobs 
   assert.match(admission, /v_max_active_jobs CONSTANT integer := 3/);
   assert.match(admission, /jobs_created < v_max_jobs_per_utc_day/);
   assert.match(admission, /active_jobs < v_max_active_jobs/);
-  assert.match(admission, /USING \(true\)[\s\S]*WITH CHECK \(true\)/);
+  assert.match(migration, /USING \(true\)[\s\S]*WITH CHECK \(true\)/);
   assert.match(migration, /ON CONFLICT \(user_id, usage_date\) DO UPDATE/);
   assert.match(migration, /ON CONFLICT \(user_id\) DO UPDATE/);
 });
@@ -32,7 +32,7 @@ test("quota is charged after successful insertion, so duplicate idempotency retr
   assert.match(trigger, /AFTER INSERT ON public\.agent_os_job_queue/);
   assert.doesNotMatch(trigger, /BEFORE INSERT/);
   assert.match(migration, /ON CONFLICT \(user_id, usage_date\) DO NOTHING/);
-  assert.match(migration, /AFTER INSERT triggers ignore the returned row value/);
+  assert.match(migration, /This is an AFTER INSERT trigger/);
 });
 
 test("terminal status transitions release active quota without freeing daily creation quota", async () => {
