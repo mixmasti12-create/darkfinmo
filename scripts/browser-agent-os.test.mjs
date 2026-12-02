@@ -22,7 +22,7 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(chat, /Message Entity Core/);
   assert.match(chat, /Load local model/);
   assert.match(chat, /runPublicResearch/);
-  assert.match(chat, /\\/api\\/v1\\/research\\/search/);
+  assert.match(chat, /\/api\/v1\/research\/search/);
   assert.match(chat, /getBrowserModelKernel\(\)/);
   assert.match(chat, /finance-news/);
   assert.match(chat, /The specialists have not started work/);
@@ -30,7 +30,7 @@ test("Entity Core default chat uses local conversation history, bounded file par
   assert.match(chat, /original files are not uploaded/i);
   assert.match(chat, /Search web/);
   assert.match(chat, /What I need from you/);
-  assert.match(chat, /\.ts,.tsx,.py/);
+  assert.match(chat, /\.ts,.tsx,.mjs,.cjs,.py/);
   assert.match(documents, /sourceExtensions = new Set/);
   assert.match(store, /darkfinmo-conversations/);
   assert.match(store, /MAX_CONVERSATIONS = 80/);
