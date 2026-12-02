@@ -275,6 +275,7 @@ export function AutonomousEntityConsole() {
       setTaskNotice(results.length
         ? "Retrieved " + results.length + " public search lead(s). " + drafts.length + " unverified source lead(s) were saved to this browser profile."
         : "Search responded, but no usable HTTPS source results were returned. Use a direct search link below.");
+      if (!results.length) setTaskFallbackQuery(query);
     } catch (error) {
       setTaskError(error instanceof Error ? error.message : "Entity Core could not complete this request.");
       setTaskFallbackQuery(query);
