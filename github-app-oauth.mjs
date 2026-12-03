@@ -339,7 +339,16 @@ export function createGithubAppOAuthService({
     }
   }
 
-  return Object.freeze({
+  async function resolveUserAccessToken({ userId, githubUserId } = {}) {
+      const token = await service.getValidUserAccessToken({ userId, githubUserId });
+      return {
+        accessToken: token.accessToken,
+        githubUserId: token.githubUserId,
+        expiresAt: token.expiresAt,
+      };
+  }
+
+  const service = Object.freeze({
     cookieName: COOKIE_NAME,
     clearCookieHeader,
 
@@ -478,14 +487,7 @@ export function createGithubAppOAuthService({
       });
     },
 
-    async resolveUserAccessToken({ userId, githubUserId } = {}) {
-      const token = await this.getValidUserAccessToken({ userId, githubUserId });
-      return {
-        accessToken: token.accessToken,
-        githubUserId: token.githubUserId,
-        expiresAt: token.expiresAt,
-      };
-    },
+    resolveUserAccessToken,
 
     redirectUrl(status) {
       const target = new URL(safeAppUrl);
@@ -494,4 +496,5 @@ export function createGithubAppOAuthService({
       return target.toString();
     },
   });
+  return service;
 }
