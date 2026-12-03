@@ -24,7 +24,7 @@ function object(value: unknown): JsonObject | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as JsonObject : null;
 }
 function text(value: unknown, max = 500): string {
-  return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
+  return typeof value === "string" ? value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 }
 function safeHttpsUrl(value: unknown, allowedHosts: readonly string[]): string | null {
   if (typeof value !== "string" || value.length > 2048) return null;
@@ -74,7 +74,8 @@ async function getJson(fetchImpl: typeof fetch, accessToken: string, path: strin
   let payload: unknown;
   try { payload = await response.json(); }
   catch { throw new Error("The read-only connector returned invalid JSON."); }
-  if (JSON.stringify(payload).length > MAX_RESPONSE_CHARS) throw new Error("The selected resource response exceeded the safe chat context limit.");
+  const encodedPayload = JSON.stringify(payload) ?? "";
+  if (encodedPayload.length > MAX_RESPONSE_CHARS) throw new Error("The selected resource response exceeded the safe chat context limit.");
   const parsed = object(payload);
   if (!parsed) throw new Error("The read-only connector returned an unexpected response.");
   return parsed;
