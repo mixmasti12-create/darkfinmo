@@ -26,6 +26,10 @@ export type EntityTaskCapabilityId =
   | "general.public-web-research"
   | "general.local-document-analysis"
   | "general.first-party-experience-review"
+  | "general.local-evidence-memory"
+  | "general.github-readonly"
+  | "general.render-readonly"
+  | "general.connected-app-review"
   | "finance-news.commander-handoff";
 export interface EntityTaskBrief {
   summary: string;
