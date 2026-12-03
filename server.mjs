@@ -1,6 +1,7 @@
 import { createServer as nodeCreateServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createNeonSessionVerifier, readBearerToken } from './connector-security.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, join } from 'node:path';
@@ -80,6 +81,18 @@ export function createDarkFinmoServer(options = {}) {
     now: options.now,
   });
   const sourceBackupToken = options.sourceBackupToken ?? (process.env.DARKFINMO_SOURCE_BACKUP_TOKEN || '');
+  const neonAuthBaseUrl = (process.env.DARKFINMO_NEON_AUTH_BASE_URL || process.env.NEON_AUTH_BASE_URL || '').trim();
+  const neonAuthBase = neonAuthBaseUrl ? new URL(neonAuthBaseUrl) : null;
+  if (neonAuthBase && (neonAuthBase.protocol !== 'https:' || neonAuthBase.username || neonAuthBase.password)) {
+    throw new Error('DarkFinMo server-side Neon Auth base URL must be credential-free HTTPS.');
+  }
+  const neonAuthAudience = neonAuthBase ? neonAuthBase.toString().replace(/\/+$/, '') : '';
+  const connectorSessionVerifier = options.connectorSessionVerifier || createNeonSessionVerifier({
+    jwksUrl: (process.env.DARKFINMO_NEON_AUTH_JWKS_URL || process.env.NEON_AUTH_JWKS_URL || '').trim()
+      || (neonAuthAudience ? neonAuthAudience + '/.well-known/jwks.json' : ''),
+    issuer: (process.env.DARKFINMO_NEON_AUTH_ISSUER || '').trim() || (neonAuthBase ? neonAuthBase.origin : ''),
+    expectedAudiences: neonAuthAudience ? [neonAuthAudience] : [],
+  });
   return nodeCreateServer(async (req, res) => {
     const requestUrl = new URL(req.url || '/', 'http://localhost');
     const path = requestUrl.pathname;
@@ -195,6 +208,37 @@ export function createDarkFinmoServer(options = {}) {
           liveTrading: false,
           release: { branch: process.env.RENDER_GIT_BRANCH || null, commit: process.env.RENDER_GIT_COMMIT || null },
           checkedAt: new Date().toISOString()
+        });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/connectors/status') {
+        const token = readBearerToken(req.headers.authorization);
+        if (!token) {
+          sendJson(res, 401, { error: 'unauthorized', message: 'A signed-in account session is required.' });
+          return;
+        }
+        if (typeof connectorSessionVerifier !== 'function') {
+          sendJson(res, 503, { error: 'connector_auth_not_configured', message: 'Server-side account verification is not configured.' });
+          return;
+        }
+        let session;
+        try {
+          session = await connectorSessionVerifier(token);
+        } catch {
+          session = null;
+        }
+        if (!session || typeof session.userId !== 'string' || !session.userId.trim()) {
+          sendJson(res, 401, { error: 'unauthorized', message: 'The account session is invalid or expired. Sign in again.' });
+          return;
+        }
+        sendJson(res, 200, {
+          authentication: 'verified',
+          tokenExpiresAt: Number.isFinite(session.expiresAt) ? new Date(session.expiresAt * 1000).toISOString() : null,
+          connectors: {
+            github: { state: 'not_configured', access: 'none' },
+            render: { state: 'not_configured', access: 'none' },
+          },
+          writeOperationsEnabled: false,
         });
         return;
       }
