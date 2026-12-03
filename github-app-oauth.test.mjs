@@ -185,7 +185,9 @@ test('state mismatch, cookie tampering and replay are rejected without exchangin
   const cookie = extractCookie(started.setCookie);
   await assert.rejects(service.complete({ state: 'x'.repeat(43), code: 'valid-code', cookieHeader: cookie }),
     (error) => error.code === 'github_oauth_state_mismatch');
-  await assert.rejects(service.complete({ state, code: 'valid-code', cookieHeader: cookie.replace(/.$/, 'x') }),
+  const cookieParts = cookie.split('.');
+  cookieParts[1] = (cookieParts[1][0] === 'A' ? 'B' : 'A') + cookieParts[1].slice(1);
+  await assert.rejects(service.complete({ state, code: 'valid-code', cookieHeader: cookieParts.join('.') }),
     (error) => error.code === 'github_oauth_state_mismatch');
   await service.complete({ state, code: 'valid-code', cookieHeader: cookie });
   await assert.rejects(service.complete({ state, code: 'valid-code', cookieHeader: cookie }),
