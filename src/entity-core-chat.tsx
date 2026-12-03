@@ -243,7 +243,7 @@ export function EntityCoreChat() {
               "Translate the supplied answer into clear, natural, conversational Hindi written in Devanagari.",
               "Preserve people and company names, technical terms where translation would reduce clarity, all numbers, dates, units, formulas and caveats.",
               "Do not add facts, recommendations or explanations. Return JSON only with one string key named speechText.",
-            ].join("\\n"),
+            ].join("\n"),
           },
           { role: "user", content: message.content.slice(0, 12_000) },
         ], { temperature: 0.15, maxTokens: 512, system: "entity-core" });
