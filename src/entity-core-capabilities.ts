@@ -1,5 +1,6 @@
 export type EntityCoreCapabilityId =
   | "general.conversation-assistance"
+  | "general.coding-assistance"
   | "general.public-web-research"
   | "general.local-evidence-memory"
   | "finance-news.commander-handoff"
@@ -56,6 +57,16 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       description: "Uses the shared browser-local model to respond to chat messages after the user loads it. No external account or repository access.",
       status: runtime.localModelLoaded ? "available" : "user-opt-in",
       statusLabel: runtime.localModelLoaded ? "Local model ready" : "Load local model",
+    },
+    {
+      id: "general.coding-assistance",
+      name: "Local coding assistance",
+      domain: "general",
+      permission: "code.assistance.local",
+      executionMode: "user-opt-in",
+      description: "Generates and reviews code in Entity Core chat using the user-loaded browser-local model. It cannot execute code, run shell commands, write repositories or claim tests have passed.",
+      status: runtime.localModelLoaded ? "available" : "user-opt-in",
+      statusLabel: runtime.localModelLoaded ? "Local model ready · no execution" : "Load local model",
     },
     {
       id: "general.public-web-research",
