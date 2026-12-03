@@ -23,6 +23,7 @@ export type EntityTaskStatus =
   | "completed" | "failed" | "interrupted";
 export type EntityTaskCapabilityId =
   | "general.conversation-assistance"
+  | "general.coding-assistance"
   | "general.public-web-research"
   | "general.local-document-analysis"
   | "general.first-party-experience-review"
@@ -502,7 +503,7 @@ export function createEntityTaskRecord(
   const capabilityMatches = draft.domain === "finance-news"
     ? draft.capabilityId === "finance-news.commander-handoff"
     : draft.capabilityId !== "finance-news.commander-handoff" && [
-        "general.conversation-assistance", "general.public-web-research", "general.local-document-analysis",
+        "general.conversation-assistance", "general.coding-assistance", "general.public-web-research", "general.local-document-analysis",
         "general.first-party-experience-review", "general.local-evidence-memory", "general.github-readonly",
         "general.render-readonly", "general.connected-app-review",
       ].includes(draft.capabilityId);
