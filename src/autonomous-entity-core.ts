@@ -19,7 +19,7 @@ export interface EntityResearchMemoryDraft {
   sourceUrl?: string | null;
 }
 export type EntityTaskStatus =
-  | "created" | "running" | "waiting-for-input" | "waiting-for-approval"
+  | "created" | "running" | "waiting-for-input" | "waiting-for-approval" | "delegated"
   | "completed" | "failed" | "interrupted";
 export type EntityTaskCapabilityId =
   | "general.conversation-assistance"
@@ -62,6 +62,8 @@ export interface EntityTaskRecord {
   summary: string | null;
   evidenceMemoryIds: string[];
   modelBrief?: EntityTaskBrief | null;
+  coordinationMessageId?: string | null;
+  linkedMissionId?: string | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -530,7 +532,8 @@ const ENTITY_TASK_TRANSITIONS: Readonly<Record<EntityTaskStatus, readonly Entity
   created: ["running", "waiting-for-input", "failed", "interrupted"],
   running: ["waiting-for-input", "waiting-for-approval", "completed", "failed", "interrupted"],
   "waiting-for-input": ["running", "failed", "interrupted"],
-  "waiting-for-approval": ["running", "completed", "failed", "interrupted"],
+  "waiting-for-approval": ["delegated", "running", "completed", "failed", "interrupted"],
+  delegated: ["running", "completed", "failed", "interrupted"],
   completed: [],
   failed: [],
   interrupted: [],
@@ -540,7 +543,7 @@ export function transitionEntityTaskRecord(
   state: EntityState,
   taskId: string,
   nextStatus: EntityTaskStatus,
-  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[] } = {},
+  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null } = {},
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
 ): EntityState {
@@ -564,6 +567,12 @@ export function transitionEntityTaskRecord(
     status: nextStatus,
     summary,
     evidenceMemoryIds,
+    coordinationMessageId: updates.coordinationMessageId === undefined
+      ? current.coordinationMessageId
+      : updates.coordinationMessageId === null ? null : cleanText(updates.coordinationMessageId, 120),
+    linkedMissionId: updates.linkedMissionId === undefined
+      ? current.linkedMissionId
+      : updates.linkedMissionId === null ? null : cleanText(updates.linkedMissionId, 120),
     updatedAt: timestamp,
     completedAt: terminal ? timestamp : current.completedAt,
   };
