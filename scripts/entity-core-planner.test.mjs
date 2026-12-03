@@ -111,3 +111,26 @@ test("Finance plan states that attached file content stays in Entity Core", () =
   }, fixedNow);
   assert.ok(result.plan.steps.some((step) => step.stepId === "keep-attachments-local"));
 });
+
+test("planner selects local coding assistance for code generation and read-only review for attached source", () => {
+  const generated = planEntityCoreRequest({ query: "Write a Python function that validates an email address" }, fixedNow);
+  assert.equal(generated.route, "coding-assistance");
+  assert.equal(generated.capabilityId, "general.coding-assistance");
+  assert.equal(generated.approvalGate, "local-model-opt-in");
+  const reviewed = planEntityCoreRequest({ query: "Review this TypeScript code", hasAttachments: true }, fixedNow);
+  assert.equal(reviewed.route, "source-code-review");
+  assert.equal(reviewed.capabilityId, "general.local-document-analysis");
+  assert.ok(reviewed.plan.steps.some((step) => step.stepId === "inspect-without-execution"));
+  assert.ok(reviewed.plan.steps.some((step) => step.stepId === "propose-patch-and-tests"));
+});
+
+test("coding intent outranks UX review wording but not selected repository routing or activity review", () => {
+  const uiCode = planEntityCoreRequest({ query: "Review the UI code for accessibility and layout", hasAttachments: true }, fixedNow);
+  assert.equal(uiCode.route, "source-code-review");
+  const repository = planEntityCoreRequest({ query: "Fix the code in my selected GitHub repository", connectorIntent: "github" }, fixedNow);
+  assert.equal(repository.capabilityId, "general.github-readonly");
+  assert.equal(repository.codeRelated, true);
+  const activity = planEntityCoreRequest({ query: "Show my recent code task activity" }, fixedNow);
+  assert.equal(activity.route, "local-task-history");
+  assert.equal(activity.codeRelated, false);
+});
