@@ -113,7 +113,7 @@ function isOfficialFinanceUrl(raw: unknown): string | null {
 function enabledFromStorage(): boolean {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return stored === null ? true : stored === "true";
+    return stored === null ? false : stored === "true";
   } catch {
     return true;
   }
@@ -257,6 +257,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   }
 
   private async queueResearchReport(report: IntelligenceReport): Promise<void> {
+    if (!this.enabled) {
+      this.setState("paused", "Assist mode is active. Search results remain available; enable auto-run before DarkFinMo creates and queues specialist finance missions.");
+      return;
+    }
     const query = cleanText(report.query, 220);
     if (!query) return;
     const leads = sourceLeads(report);
