@@ -805,7 +805,6 @@ export function retrieveEntityRelevantMemories(
     .slice(0, 40);
   if (!queryTerms.length) return [];
   const safeLimit = Math.max(1, Math.min(12, Math.trunc(Number.isFinite(limit) ? limit : 5)));
-  const querySet = new Set(queryTerms);
   const results = (state.memories ?? []).flatMap((memory): EntityMemoryRetrievalResult[] => {
     const text = [memory.title, memory.content, memory.source].join(" ").toLowerCase();
     const memoryTerms = new Set(text.match(/[a-z0-9][a-z0-9._-]{2,}/g) ?? []);
