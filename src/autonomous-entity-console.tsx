@@ -988,6 +988,7 @@ export function AutonomousEntityConsole() {
     reviewFirstPartyUX: true,
     readGithubRepository: true,
     inspectRenderService: true,
+    readConnectedApps: true,
   });
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
   const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
