@@ -496,3 +496,13 @@ No production Neon migration, credential configuration, paid service, Render set
 - Account chat restore validates page title/date/status fields and caps each page excerpt at 2,200 characters. Existing messages without page metadata remain compatible.
 - Regression assertions now cover the two-page budget, excerpt bound, page status, provenance metadata, existing server URL protections and bounded cloud-restore fields. These assertions have not yet been executed in the full repository suite because hosted CI runner allocation remains blocked.
 - No new paid service, API key, production credential, database migration or deployment is required for this path.
+
+
+## 23. Bounded JSON Lines / NDJSON data intake — 4 December 2026
+
+- Entity Core now recognizes .jsonl and .ndjson as structured record files rather than treating them as source code.
+- Each non-empty line must parse as a JSON object. No code, embedded expression or formula is evaluated. Invalid JSON and scalar/array records are rejected with the record number.
+- Profiling is bounded to 1,000 records, 32 unique fields and 20,000 cells. The report distinguishes records read from records included in field statistics when the cell ceiling is reached.
+- The profile reports field types and missing counts and includes a small first-record preview. The model receives this profile alongside the bounded file preview. The original file remains in the browser and is not uploaded.
+- Regression tests cover valid data, malformed records, non-object rows and row-limit truncation. The test file is already part of the standard npm test command.
+- Current supported local document/data intake remains UTF-8 text/Markdown, CSV/TSV, JSON Lines/NDJSON, modern DOCX and XLSX, plus selected source/config text. PDF, legacy DOC/XLS, image OCR and ZIP archives remain unsupported. PDF.js was evaluated as a free library, but no dependency or Node engine change was made because the current CI/runtime compatibility and lockfile could not be fully verified while hosted CI is blocked.
