@@ -434,3 +434,16 @@ Regression tests were added for task/message correlation, Commander-only mission
 The latest GitHub CI and browser-smoke workflows for the current branch head still fail before executing job steps (steps: null, runner ID 0, no runner name or logs). This is not an application test result. The GitLab alternative remains blocked by the account's identity-verification requirement. No typecheck, full test, build, built-server smoke or device/browser acceptance pass is claimed.
 
 No production Neon migration, credential configuration, paid service, Render setting change, deployment or merge was performed.
+
+
+## 19. Versioned Entity Core planner and persisted task plans — 4 December 2026
+
+- Request classification and execution-plan creation now share the deterministic planEntityCoreRequest module instead of maintaining route-selection heuristics directly inside the chat component.
+- The planner selects a route, general or Finance & News domain, capability ID, research decision and approval gate. Supported routes include local-model conversation, public research, bounded local documents, local task-history review, first-party UX observation review, selected GitHub/Render reads, combined GitHub + Render comparison and Finance & News Commander handoff.
+- Each new Entity Core task stores a version-1 execution plan with its selected capability, approval gate, creation timestamp and bounded ordered steps. The same plan is displayed in the conversation before the operation runs. The display labels these as planned steps and does not claim they have completed.
+- Finance plans put public source research before the Commander handoff when research is requested, then explicitly wait for human acceptance. Specialist assignment and execution remain separate.
+- A Finance handoff with attachments records that original file contents remain in Entity Core; only attachment names accompany the Commander inbox handoff. Local document analysis and public search requested together are represented as distinct plan steps and retain separate provenance.
+- Explicit connector intent takes precedence over financial keywords. This prevents a request to inspect a repository's finance code or Render diagnostics from being misrouted into the Finance & News department.
+- Task capability validation now follows the explicitly selected, registered route. It allows general-purpose connector or UX tasks whose natural-language query mentions finance, while keeping Finance mission capability exclusive to the Finance domain.
+- The planner has a focused Node test file included in the standard npm test command. A local isolated validation harness executed the planner module and its ten route/boundary cases successfully. This does not establish the full repository typecheck, full test suite, Vite build, built-server smoke or mobile/browser acceptance.
+- The GitHub and GitLab runner blockers remain unchanged. No production migration, paid service, credentials, deployment or merge was performed.
