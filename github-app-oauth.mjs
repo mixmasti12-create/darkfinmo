@@ -456,7 +456,7 @@ export function createGithubAppOAuthService({
         authorization: 'Bearer ' + token.accessToken,
         'x-github-api-version': API_VERSION,
       };
-      const installationsData = await githubRequest('https://api.github.com/user/installations?per_page=50', {
+      const installationsData = await githubRequest('https://api.github.com/user/installations?per_page=100&page=1', {
         method: 'GET',
         headers,
       });
@@ -465,17 +465,23 @@ export function createGithubAppOAuthService({
       }
       const installations = installationsData.installations.slice(0, 20);
       const repositories = new Map();
+      let wasTruncated = Number(installationsData.total_count) > installations.length
+        || installationsData.installations.length > installations.length;
       for (const installation of installations) {
         const installationId = Number(installation?.id);
         if (!Number.isSafeInteger(installationId) || installationId < 1) continue;
         const data = await githubRequest(
-          'https://api.github.com/user/installations/' + installationId + '/repositories?per_page=100',
+          'https://api.github.com/user/installations/' + installationId + '/repositories?per_page=100&page=1',
           { method: 'GET', headers },
         );
         if (!Array.isArray(data.repositories)) {
           fail('GitHub returned an invalid installation repository list.', 502, 'github_oauth_invalid_upstream_response');
         }
-        for (const item of data.repositories.slice(0, 100)) {
+        const installationRepositories = data.repositories.slice(0, 100);
+        if (Number(data.total_count) > installationRepositories.length || data.repositories.length > installationRepositories.length) {
+          wasTruncated = true;
+        }
+        for (const item of installationRepositories) {
           const id = Number(item?.id);
           const owner = item?.owner?.login;
           const name = item?.name;
@@ -502,11 +508,14 @@ export function createGithubAppOAuthService({
           }));
           if (repositories.size >= 500) break;
         }
-        if (repositories.size >= 500) break;
+        if (repositories.size >= 500) {
+          wasTruncated = true;
+          break;
+        }
       }
       return Object.freeze({
         repositories: [...repositories.values()],
-        truncated: installationsData.installations.length > installations.length || repositories.size >= 500,
+        truncated: wasTruncated,
       });
     },
 
@@ -528,6 +537,10 @@ export function createGithubAppOAuthService({
       }
       const link = await store.getConnectorLink({ userId, connectorId: 'github' });
       const githubUserId = Number(link?.provider_account_id);
+      const existingGrants = await store.listRepositoryGrants({ userId });
+      if (!existingGrants.some((item) => Number(item.repository_id) === repository.id) && existingGrants.length >= 50) {
+        fail('At most 50 repositories can be selected for assistant access.', 409, 'github_oauth_repository_limit_reached');
+      }
       const grant = await store.upsertRepositoryGrant({
         userId,
         githubUserId,
