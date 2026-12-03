@@ -11,7 +11,7 @@ import {
 import { ENTITY_STATE_CHANGED_EVENT, inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
-import { analyzeEntityDocument } from "./entity-core-documents";
+import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from "./entity-core-documents";
 import { reviewFirstPartyExperience, type EntityExperienceReview } from "./entity-core-experience-review";
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
@@ -374,8 +374,12 @@ export function AutonomousEntityConsole() {
   const analyzeLocalDocument = useCallback(async () => {
     const file = documentFile;
     if (!file || documentBusy || taskBusy) return;
-    if (file.size <= 0 || file.size > 256 * 1024) {
-      setTaskError("Choose a non-empty file no larger than 256 KiB.");
+    const officeFile = /\\.(?:docx|xlsx)$/i.test(file.name);
+    const fileLimit = officeFile ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
+    if (file.size <= 0 || file.size > fileLimit) {
+      setTaskError(officeFile
+        ? "Choose a non-empty .docx or .xlsx file no larger than 5 MiB."
+        : "Choose a non-empty text/source or CSV file no larger than 256 KiB.");
       return;
     }
     const current = stateRef.current;
@@ -403,7 +407,7 @@ export function AutonomousEntityConsole() {
       await persist(running);
 
       const bytes = new Uint8Array(await file.arrayBuffer());
-      const analysis = analyzeEntityDocument({ name: file.name, size: file.size, bytes });
+      const analysis = await analyzeEntityDocument({ name: file.name, size: file.size, bytes });
       const retrievedAt = new Date().toISOString();
       const latest = stateRef.current ?? running;
       const drafts = analysis.chunks.map((chunk) => ({
@@ -955,9 +959,9 @@ export function AutonomousEntityConsole() {
       </form>
       <div className="entity-file-panel">
         <div><h4>Analyse a local document</h4>
-          <p className="entity-muted">Choose one UTF-8 text, Markdown or CSV file. It is read in this browser; the original file is never uploaded or stored.</p></div>
-        <label htmlFor="entityLocalDocument">Local file (.txt, .md, .csv)</label>
-        <input id="entityLocalDocument" ref={documentInputRef} type="file" accept=".txt,.md,.csv,text/plain,text/markdown,text/csv"
+          <p className="entity-muted">Choose one text/source file, CSV/TSV, modern DOCX or XLSX file. It is read in this browser; the original file is never uploaded or stored.</p></div>
+        <label htmlFor="entityLocalDocument">Local file (text/source, .csv/.tsv, .docx, .xlsx)</label>
+        <input id="entityLocalDocument" ref={documentInputRef} type="file" accept=".txt,.md,.mdx,.rst,.csv,.tsv,.docx,.xlsx,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.json,.jsonl,.yaml,.yml,.toml,.sql,.sh,.css,.html,.xml,.log,.ini,.conf,.cfg,.properties,.diff,.patch,text/plain,text/markdown,text/csv,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           onChange={(event) => {
             setDocumentFile(event.currentTarget.files?.[0] ?? null);
             setTaskResponse(null);
@@ -968,10 +972,10 @@ export function AutonomousEntityConsole() {
         {documentFile ? <p className="entity-muted">Selected: {documentFile.name} · {formatStorageSize(documentFile.size)}</p> : null}
         <div className="entity-file-actions">
           <button type="button" className="btn" onClick={() => void analyzeLocalDocument()}
-            disabled={!documentFile || documentBusy || taskBusy || experienceBusy || documentFile.size > 256 * 1024}>
+            disabled={!documentFile || documentBusy || taskBusy || experienceBusy || documentFile.size > (/\\.(?:docx|xlsx)$/i.test(documentFile.name) ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes)}>
             {documentBusy ? "Reading locally…" : "Analyse selected file ↗"}
           </button>
-          <span className="entity-muted">Maximum 256 KiB · one file per task · no PDF/DOCX or archives</span>
+          <span className="entity-muted">Text/source/CSV: 256 KiB · DOCX/XLSX: 5 MiB · no PDF, legacy Office or archives</span>
         </div>
       </div>
       <div className="entity-experience-panel">
