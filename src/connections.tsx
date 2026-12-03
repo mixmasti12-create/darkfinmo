@@ -453,9 +453,12 @@ export function Connections() {
   }, [refresh, serverAuth]);
 
   const linkFor = (id: "github" | "render") => links.find((link) => link.connector_id === id);
-  const connectedCount = links.filter((link) =>
-    link.connection_state === "connected_read_only" || link.connection_state === "connected_write_pending_approval",
-  ).length;
+  const githubLink = linkFor("github");
+  const githubConnected = githubOAuthAvailable && githubLink?.connection_state === "connected_read_only";
+  const githubStatusLabel = githubOAuthAvailable
+    ? connectionLabel(githubLink?.connection_state ?? "missing")
+    : "Not configured";
+  const connectedCount = githubConnected ? 1 : 0;
 
   return (
     <section className="connections-workspace" aria-labelledby="connections-title">
@@ -492,15 +495,15 @@ export function Connections() {
               <h2>GitHub</h2>
               <p>Repository review and coding context</p>
             </div>
-            <span className={"connections-state " + (linkFor("github")?.connection_state === "connected_read_only" ? "is-ready" : "is-blocked")}>
-              {connectionLabel(linkFor("github")?.connection_state ?? "missing")}
+            <span className={"connections-state " + (githubConnected ? "is-ready" : "is-blocked")}>
+              {githubStatusLabel}
             </span>
           </div>
           <div className="connections-provider-body">
             <div><span>Permission model</span><strong>Selected repositories · read only</strong></div>
             <div><span>Available after setup</span><strong>Files, branches, pull requests and CI checks</strong></div>
             <div><span>Write access</span><strong>Off · separate approval required</strong></div>
-            {linkFor("github")?.provider_label ? <div><span>Connected account</span><strong>{linkFor("github")?.provider_label}</strong></div> : null}
+            {githubConnected && githubLink?.provider_label ? <div><span>Connected account</span><strong>{githubLink.provider_label}</strong></div> : null}
             <p className="connections-notice">Repository inspection is restricted to repositories you explicitly select below. GitHub tokens stay on the server and are never placed in chat or browser storage.</p>
             <button
               className="btn"
@@ -589,7 +592,7 @@ export function Connections() {
           </div>
           <span>{selectedGithubRepos.length} selected</span>
         </div>
-        {linkFor("github")?.connection_state === "connected_read_only" ? (
+        {githubConnected ? (
           <>
             {repositoriesLoading ? <p className="connections-empty">Loading repositories available to the authorized GitHub App…</p> : null}
             {repositoryMessage ? <p className="connections-feedback" role="status">{repositoryMessage}</p> : null}
@@ -622,7 +625,9 @@ export function Connections() {
             ) : null}
           </>
         ) : (
-          <p className="connections-empty">Connect GitHub first. Repository selection appears only after the signed-in GitHub account is verified.</p>
+          <p className="connections-empty">{githubLink?.connection_state === "connected_read_only" && !githubOAuthAvailable
+            ? "A previous GitHub connection record exists, but the server-side OAuth, encrypted vault or connector database is not ready. No repository access is available."
+            : "Connect GitHub first. Repository selection appears only after the signed-in GitHub account is verified."}</p>
         )}
       </section>
 
