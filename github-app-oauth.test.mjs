@@ -20,9 +20,10 @@ function makeStore() {
   const states = new Map();
   const secrets = new Map();
   const links = new Map();
+  const grants = [];
   const audits = [];
   return {
-    states, secrets, links, audits,
+    states, secrets, links, grants, audits,
     async createOAuthState(record) {
       states.set(record.stateHash, { ...record, consumed: false });
       return { id: 'state-1', expires_at: record.expiresAt };
@@ -45,6 +46,32 @@ function makeStore() {
     },
     async deleteEncryptedSecret(input) {
       return secrets.delete(input.resourceId);
+    },
+    async getConnectorLink({ connectorId }) {
+      return links.get(connectorId) ?? null;
+    },
+    async upsertRepositoryGrant(input) {
+      const grant = { id: 'grant-' + (grants.length + 1), ...input, repository_id: input.repositoryId,
+        repository_owner: input.owner, repository_name: input.name, repository_full_name: input.fullName, revoked_at: null };
+      const existing = grants.find((item) => Number(item.repository_id) === Number(input.repositoryId));
+      if (existing) Object.assign(existing, grant);
+      else grants.push(grant);
+      return grant;
+    },
+    async listRepositoryGrants() {
+      return grants.filter((item) => !item.revoked_at);
+    },
+    async assertRepositoryGrant({ githubUserId, repositoryId, repositoryFullName }) {
+      return grants.some((item) => !item.revoked_at
+        && String(item.githubUserId) === String(githubUserId)
+        && Number(item.repository_id) === Number(repositoryId)
+        && item.repository_full_name.toLowerCase() === repositoryFullName.toLowerCase());
+    },
+    async revokeRepositoryGrant({ grantId }) {
+      const grant = grants.find((item) => item.id === grantId);
+      if (!grant || grant.revoked_at) return false;
+      grant.revoked_at = new Date(now()).toISOString();
+      return true;
     },
     async upsertConnectorLink(input) {
       links.set(input.connectorId, input);
@@ -170,6 +197,99 @@ test('callback exchanges code with PKCE, verifies GitHub identity and stores onl
   assert.equal(store.links.get('github').connectionState, 'connected_read_only');
   assert.equal(store.links.get('github').permissionSummary.readOnly, true);
   assert.equal(store.audits[0].eventType, 'connect_completed');
+});
+
+
+test('repository discovery uses only installations visible to the connected user and requires pull permission', async () => {
+  const token = tokenResponse('a');
+  const store = makeStore();
+  store.links.set('github', {
+    connection_state: 'connected_read_only',
+    provider_account_id: String(githubUserId),
+    provider_label: githubUser.login,
+    selected_resources: [],
+    permission_summary: { readOnly: true },
+  });
+  store.secrets.set('github-user:' + githubUserId, {
+    encrypted_record: vault.seal(JSON.stringify({
+      version: 1, githubUserId, login: githubUser.login,
+      accessToken: token.access_token, refreshToken: token.refresh_token,
+      accessExpiresAt: new Date(now() + 3 * 60 * 60_000).toISOString(),
+      refreshExpiresAt: new Date(now() + 30 * 24 * 60 * 60_000).toISOString(),
+    }), { ownerId: userId, connectorId: 'github', resourceId: 'github-user:' + githubUserId }),
+  });
+  const calls = [];
+  const fetchImpl = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    if (url === 'https://api.github.com/user/installations?per_page=50') {
+      return jsonResponse({ installations: [{ id: 1234, account: { login: 'acme-org' } }] });
+    }
+    if (url === 'https://api.github.com/user/installations/1234/repositories?per_page=100') {
+      return jsonResponse({ repositories: [
+        { id: 45678, name: 'ledger-app', full_name: 'acme/ledger-app', owner: { login: 'acme' },
+          private: true, default_branch: 'main', updated_at: '2026-12-02T12:00:00Z',
+          html_url: 'https://github.com/acme/ledger-app', permissions: { pull: true } },
+        { id: 45679, name: 'no-access', full_name: 'acme/no-access', owner: { login: 'acme' },
+          permissions: { pull: false } },
+      ] });
+    }
+    return jsonResponse({ message: 'not found' }, 404);
+  };
+  const { service } = serviceFor({ store, fetchImpl });
+  const accessible = await service.listAccessibleRepositories({ userId });
+  assert.equal(accessible.repositories.length, 1);
+  assert.equal(accessible.repositories[0].fullName, 'acme/ledger-app');
+  assert.equal(accessible.repositories[0].installationId, 1234);
+  assert.deepEqual(calls.map((item) => item.url), [
+    'https://api.github.com/user/installations?per_page=50',
+    'https://api.github.com/user/installations/1234/repositories?per_page=100',
+  ]);
+});
+
+test('repository selection is verified against GitHub access, persisted per account and revocable', async () => {
+  const token = tokenResponse('a');
+  const store = makeStore();
+  store.links.set('github', {
+    connection_state: 'connected_read_only',
+    provider_account_id: String(githubUserId),
+    provider_label: githubUser.login,
+    selected_resources: [],
+    permission_summary: { readOnly: true },
+  });
+  store.secrets.set('github-user:' + githubUserId, {
+    encrypted_record: vault.seal(JSON.stringify({
+      version: 1, githubUserId, login: githubUser.login,
+      accessToken: token.access_token, refreshToken: token.refresh_token,
+      accessExpiresAt: new Date(now() + 3 * 60 * 60_000).toISOString(),
+      refreshExpiresAt: new Date(now() + 30 * 24 * 60 * 60_000).toISOString(),
+    }), { ownerId: userId, connectorId: 'github', resourceId: 'github-user:' + githubUserId }),
+  });
+  const fetchImpl = async (url) => url === 'https://api.github.com/user/installations?per_page=50'
+    ? jsonResponse({ installations: [{ id: 1234, account: { login: 'acme-org' } }] })
+    : url === 'https://api.github.com/user/installations/1234/repositories?per_page=100'
+      ? jsonResponse({ repositories: [
+        { id: 45678, name: 'ledger-app', full_name: 'acme/ledger-app', owner: { login: 'acme' },
+          private: true, default_branch: 'main', html_url: 'https://github.com/acme/ledger-app',
+          permissions: { pull: true } },
+        { id: 45679, name: 'blocked', full_name: 'acme/blocked', owner: { login: 'acme' },
+          permissions: { pull: false } },
+      ] })
+      : jsonResponse({ message: 'not found' }, 404);
+  const { service } = serviceFor({ store, fetchImpl });
+  const selected = await service.selectRepository({ userId, repositoryId: 45678 });
+  assert.equal(selected.repository.fullName, 'acme/ledger-app');
+  assert.equal(store.grants.length, 1);
+  assert.equal(store.links.get('github').selected_resources.length, 1);
+  const isGranted = await store.assertRepositoryGrant({
+    userId, githubUserId, repositoryId: 45678, repositoryFullName: 'acme/ledger-app',
+  });
+  assert.equal(isGranted, true);
+  await assert.rejects(service.selectRepository({ userId, repositoryId: 45679 }),
+    (error) => error.code === 'github_oauth_repository_not_accessible');
+  assert.equal(await service.revokeRepositorySelection({ userId, repositoryId: 45678 }), true);
+  assert.equal(await store.assertRepositoryGrant({
+    userId, githubUserId, repositoryId: 45678, repositoryFullName: 'acme/ledger-app',
+  }), false);
 });
 
 test('state mismatch, cookie tampering and replay are rejected without exchanging a code', async () => {
