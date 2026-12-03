@@ -100,7 +100,7 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       domain: "general",
       permission: "documents.read.local",
       executionMode: runtime.fileApiSupported ? "local-file-read" : "not-enabled",
-      description: "Reads user-selected UTF-8 TXT, Markdown, CSV and supported source/config text files in this browser. Code is not executed; originals are not uploaded or stored.",
+      description: "Reads user-selected UTF-8 text/source files and CSV/TSV up to 256 KiB, plus modern DOCX/XLSX up to 5 MiB, in this browser. Code is not executed; originals are not uploaded or stored. PDF, legacy Office, OCR, macros and formula calculation are not supported.",
       status: runtime.fileApiSupported ? "available" : "unavailable",
       statusLabel: runtime.fileApiSupported ? "Browser-local files" : "File API unavailable",
     },
