@@ -318,3 +318,20 @@ test("Entity Core mission intake is idempotent per coordination message", async 
   assert.match(core, /snapshot\.schemaVersion === 4/);
   assert.match(core, /\|\| snapshot\.schemaVersion === BROWSER_AGENT_OS_SCHEMA_VERSION/);
 });
+
+test("Entity Core offers browser-native Hindi speech and review-before-send dictation", async () => {
+  const chat = await read("src/entity-core-chat.tsx");
+  const css = await read("src/entity-core-chat.css");
+  assert.match(chat, /utterance\.lang = hindiVoice\?\.lang \|\| "hi-IN"/);
+  assert.match(chat, /recognition\.lang = "hi-IN"/);
+  assert.match(chat, /setDraft\(\(current\) => current\.trim\(\) \? current\.trimEnd\(\) \+ " " \+ transcript : transcript\)/);
+  assert.match(chat, /Speak in Hindi/);
+  assert.match(chat, /Pause Hindi audio/);
+  assert.match(chat, /Resume Hindi audio/);
+  assert.match(chat, /Stop audio/);
+  assert.match(chat, /Hindi dictation added to the message\. Review it before sending\./);
+  assert.match(chat, /recognition\.start\(\)/);
+  assert.match(chat, /speechSynthesis\.cancel\(\)/);
+  assert.match(chat, /entity-chat-voice-actions/);
+  assert.match(css, /\.entity-chat-voice-actions/);
+});
