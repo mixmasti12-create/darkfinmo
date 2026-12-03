@@ -199,15 +199,15 @@ function findXmlBlocks(xml: string, localName: string): Array<{ attributes: stri
 }
 
 function xmlAttribute(attributes: string, name: string): string | null {
-  const match = attributes.match(new RegExp("(?:^|\\\\s)" + name + "\\\\s*=\\\\s*(?:\\\"([^\\\"]*)\\\"|'([^']*)')", "i"));
+  const doubleQuoted = attributes.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*\"([^\" ]*)\"", "i"));
   return match ? decodeXmlText(match[1] ?? match[2] ?? "") : null;
 }
 
 function decodeXmlText(value: string): string {
-  if (/&(?!(?:amp|lt|gt|quot|apos|#\\d+|#x[0-9a-f]+);)/i.test(value)) {
+  if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/i.test(value)) {
     throw new Error("An Office document contains an unsupported XML entity.");
   }
-  return value.replace(/&(?:amp|lt|gt|quot|apos|#\\d+|#x[0-9a-f]+);/gi, (entity) => {
+  return value.replace(/&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);/gi, (entity) => {
     if (entity === "&amp;") return "&";
     if (entity === "&lt;") return "<";
     if (entity === "&gt;") return ">";
@@ -230,7 +230,7 @@ function assertSafeXml(xml: string, partName: string): void {
 }
 
 function xmlText(xml: string): string {
-  const textPattern = /<(?:[A-Za-z_][\\w.-]*:)?t\\b[^>]*>([\\s\\S]*?)<\\/(?:[A-Za-z_][\\w.-]*:)?t\\s*>/gi;
+  const textPattern = /<(?:[A-Za-z_][\w.-]*:)?t\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z_][\w.-]*:)?t\s*>/gi;
   return [...xml.matchAll(textPattern)].map((match) => decodeXmlText(match[1] ?? "")).join("");
 }
 
@@ -238,13 +238,13 @@ function parseWordDocument(xml: string): string {
   assertSafeXml(xml, "Word document");
   const paragraphs = findXmlBlocks(xml, "p");
   const extracted = paragraphs.map((paragraph) => xmlText(paragraph.content)).filter((value) => value.trim());
-  const content = extracted.join("\\n").trim();
+  const content = extracted.join("\n").trim();
   if (!content) throw new Error("The Word document contains no readable text. Image-only documents need OCR, which is not enabled.");
   return content;
 }
 
 function normalizeWorkbookTarget(target: string): string {
-  if (!target || target.includes("\\\\") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(target)) {
+  if (!target || target.includes("\\") || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(target)) {
     throw new Error("The workbook contains an unsupported worksheet relationship.");
   }
   const raw = target.startsWith("/") ? target.slice(1) : "xl/" + target;
@@ -274,7 +274,7 @@ function columnIndex(reference: string): number | null {
 }
 
 function csvCell(value: string): string {
-  return /[",\\r\\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
+  return /[",\r\n]/.test(value) ? '"' + value.replace(/"/g, '""') + '"' : value;
 }
 
 function analyzeSheet(name: string, xml: string, sharedStrings: string[], remainingCells: number): {
@@ -331,7 +331,7 @@ function analyzeSheet(name: string, xml: string, sharedStrings: string[], remain
   if (!matrix.length || !matrix.some((row) => row.some((value) => value !== ""))) {
     throw new Error("Worksheet " + name + " contains no readable cell values.");
   }
-  const csv = matrix.map((row) => row.map(csvCell).join(",")).join("\\n");
+  const csv = matrix.map((row) => row.map(csvCell).join(",")).join("\n");
   const dataset = parseCsv(csv, {
     maxRows: MAX_SHEET_ROWS,
     maxColumns: MAX_SHEET_COLUMNS,
@@ -355,7 +355,7 @@ function analyzeSheet(name: string, xml: string, sharedStrings: string[], remain
         header + "=" + String(row[column] ?? "").slice(0, 100),
       ).join(" | "),
     ),
-  ].join("\\n");
+  ].join("\n");
   return {
     text: summary,
     csvProfile: {
@@ -443,7 +443,7 @@ async function parseSpreadsheet(bytes: Uint8Array, fileName: string, entries: Ma
   if (truncated) warnings.push("One or more worksheets were limited to the first " + MAX_SHEET_ROWS + " rows and " + MAX_SHEET_COLUMNS + " columns.");
   return {
     kind: "spreadsheet",
-    content: output.join("\\n\\n"),
+    content: output.join("\n\n"),
     warnings,
     ...(firstProfile ? { csvProfile: firstProfile } : {}),
   };
@@ -455,7 +455,7 @@ async function parseWord(bytes: Uint8Array, entries: Map<string, ZipEntry>): Pro
   const xml = await extractZipEntry(bytes, documentEntry);
   return {
     kind: "word",
-    content: "Word document text:\\n" + parseWordDocument(xml),
+    content: "Word document text:\n" + parseWordDocument(xml),
     warnings: [
       "Text was extracted locally. Page layout, images, charts, comments, headers and footers are not included.",
     ],
