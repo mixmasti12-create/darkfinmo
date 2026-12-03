@@ -575,7 +575,7 @@ export function EntityCoreChat() {
           entityStateRef.current = state;
           setEntityTasks(state.tasks ?? []);
         }
-      }).finally(() => { refreshing = false; });
+      }).catch(() => undefined).finally(() => { refreshing = false; });
     };
     try {
       const client = getBrowserCoordinationBusClient();
