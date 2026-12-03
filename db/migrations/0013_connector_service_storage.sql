@@ -2,7 +2,12 @@
 -- darkfinmo_connector_service is a restricted NOLOGIN role. The private server
 -- DB connection may SET ROLE to it, but it has no BYPASSRLS privilege.
 CREATE ROLE darkfinmo_connector_service NOLOGIN NOINHERIT NOBYPASSRLS;
+CREATE ROLE darkfinmo_connector_login LOGIN NOINHERIT NOBYPASSRLS;
+GRANT darkfinmo_connector_service TO darkfinmo_connector_login;
+-- The owner membership is administrative only; the application must connect as
+-- darkfinmo_connector_login and SET ROLE to the restricted service role.
 GRANT darkfinmo_connector_service TO neondb_owner;
+GRANT CONNECT ON DATABASE neondb TO darkfinmo_connector_login;
 GRANT USAGE ON SCHEMA public, auth TO darkfinmo_connector_service;
 GRANT SELECT ON public.auth_user_context TO darkfinmo_connector_service;
 GRANT EXECUTE ON FUNCTION public.current_user_id() TO darkfinmo_connector_service;
