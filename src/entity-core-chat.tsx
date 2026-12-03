@@ -296,15 +296,20 @@ export function EntityCoreChat() {
 
   useEffect(() => {
     let mounted = true;
-    const client = getBrowserCoordinationBusClient();
-    const unsubscribe = client.subscribe(() => {
-      void synchronizeAcceptedFinanceHandoffs().then((state) => {
-        if (mounted && state) {
-          entityStateRef.current = state;
-          setEntityTasks(state.tasks ?? []);
-        }
+    let unsubscribe = () => undefined;
+    try {
+      const client = getBrowserCoordinationBusClient();
+      unsubscribe = client.subscribe(() => {
+        void synchronizeAcceptedFinanceHandoffs().then((state) => {
+          if (mounted && state) {
+            entityStateRef.current = state;
+            setEntityTasks(state.tasks ?? []);
+          }
+        });
       });
-    });
+    } catch {
+      // Browser workers may be unavailable; the next Entity Core load will reconcile persisted handoffs.
+    }
     return () => { mounted = false; unsubscribe(); };
   }, [synchronizeAcceptedFinanceHandoffs]);
 
