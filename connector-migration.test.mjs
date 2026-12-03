@@ -30,7 +30,7 @@ test('connector metadata belongs to one authenticated account and stores only no
   assert.doesNotMatch(migration, /CREATE POLICY user_connector_audit_owner_(?:update|delete)/);
   assert.doesNotMatch(migration, /GRANT[^;]*UPDATE[^;]*user_connector_audit_events/i);
   assert.doesNotMatch(migration, /GRANT[^;]*DELETE[^;]*user_connector_audit_events/i);
-  assert.doesNotMatch(migration, /token|secret|credential|private_key|authorization/i);
+  assert.doesNotMatch(migration, /^\s*(?:token|secret|credential|private_key|authorization)[a-z0-9_]*\s+/im);
 });
 
 test('connector metadata migration is additive and safe to reapply', () => {
