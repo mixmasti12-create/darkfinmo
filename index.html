@@ -221,6 +221,53 @@ body.light .footer{color:#3f4b5c!important}
   }
 }
 
+
+/* Entity Core Connections — compact, responsive provider and repository controls. */
+.connections-workspace{max-width:1240px;margin:0 auto;padding:26px 30px 40px;display:grid;gap:18px;color:var(--text)}
+.connections-heading,.connections-section-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.connections-heading h1{margin:3px 0 5px;font-size:26px;letter-spacing:-.4px}
+.connections-heading p,.connections-section-heading p{margin:0;color:var(--muted);font-size:12px}
+.connections-heading .eyebrow{color:var(--mint);font-size:10px;font-weight:800;letter-spacing:1.5px;text-transform:uppercase}
+.connections-summary{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:14px 16px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
+.connections-summary-main,.connections-summary-meta{display:flex;align-items:center;gap:12px}
+.connections-summary-main strong,.connections-summary-meta strong{display:block;font-size:12px}
+.connections-summary small{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.connections-indicator{width:8px;height:8px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 4px #f5c36b18}
+.connections-indicator.is-ready{background:#64c59b;box-shadow:0 0 0 4px #64c59b20}
+.connections-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.connections-provider,.connections-detail{min-width:0;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:16px}
+.connections-provider-head{display:flex;align-items:center;gap:11px;padding-bottom:14px;border-bottom:1px solid var(--line)}
+.connections-provider-mark{width:34px;height:34px;flex:none;border-radius:10px;display:grid;place-items:center;background:#1c2e48;color:var(--mint2);font-size:12px;font-weight:850}
+.connections-provider-mark.render-mark{background:#27303d;color:#ced6e2}
+.connections-provider-head h2,.connections-section-heading h2{margin:0;font-size:14px}
+.connections-provider-head p{margin:2px 0 0;color:var(--muted);font-size:11px}
+.connections-state{margin-left:auto;white-space:nowrap;padding:4px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:10px}
+.connections-state.is-ready{border-color:#3c8d6c;color:#8ed8b2;background:#163327}
+.connections-state.is-blocked{background:#1b2530}
+.connections-provider-body{display:grid;gap:10px;padding-top:13px}
+.connections-provider-body>div{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.connections-provider-body>div span,.connections-provider-body>div strong{font-size:11px}
+.connections-provider-body>div span{color:var(--muted)}
+.connections-provider-body>div strong{text-align:right;font-weight:650}
+.connections-notice,.connections-feedback,.connections-footnote,.connections-empty{margin:0;padding:9px 11px;border-radius:9px;background:var(--panel2);color:var(--muted);font-size:11px}
+.connections-feedback{color:var(--mint2);border:1px solid #385a91}
+.connections-footnote{background:transparent;padding:0}
+.connections-detail{display:grid;gap:13px}
+.connections-section-heading>span{white-space:nowrap;border:1px solid var(--line);border-radius:999px;padding:5px 9px;color:var(--mint2);font-size:10px}
+.connections-registry{display:grid;gap:8px}
+.connections-registry-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(115px,auto) auto;align-items:center;gap:12px;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.connections-registry-row>div{min-width:0;display:grid;gap:3px}
+.connections-registry-row strong{overflow-wrap:anywhere;font-size:12px}
+.connections-registry-row small{color:var(--muted);font-size:10px}
+.connections-registry-row>span{color:var(--muted);font-size:10px;text-align:right}
+.connections-registry-row .btn{min-width:76px;padding:6px 10px;font-size:11px}
+.connections-workspace .btn:disabled{cursor:not-allowed;opacity:.48}
+.connections-detail .connections-section-heading{padding-bottom:2px}
+.connections-workspace .connections-empty{text-align:center;padding:14px}
+.connections-workspace .connections-detail+.connections-detail{margin-top:0}
+@media(max-width:900px){.connections-workspace{padding:22px 18px 32px}.connections-grid{grid-template-columns:1fr}}
+@media(max-width:620px){.connections-workspace{padding:16px 12px 26px}.connections-heading{align-items:flex-start}.connections-heading h1{font-size:22px}.connections-heading>.btn{flex:none}.connections-summary{align-items:flex-start}.connections-registry-row{grid-template-columns:minmax(0,1fr) auto}.connections-registry-row>span{grid-column:1;grid-row:2;text-align:left}.connections-registry-row .btn{grid-column:2;grid-row:1/3}.connections-provider-body>div{align-items:flex-start}.connections-provider-body>div strong{max-width:56%}}
+
 </style><style id="darkfinmo-cobalt-theme">
 
 /* DarkFinMo Midnight Cobalt — replaces the former mint/green accent palette. */
