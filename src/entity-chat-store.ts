@@ -7,6 +7,11 @@ export interface EntityChatSource {
   snippet: string;
   publishedAt: string | null;
   retrievedAt: string;
+  pageTitle?: string | null;
+  pagePublishedAt?: string | null;
+  pageRetrievedAt?: string | null;
+  pageExcerpt?: string | null;
+  pageStatus?: "retrieved-unverified" | "search-snippet-only" | null;
 }
 export interface EntityChatAttachment {
   fileName: string;
