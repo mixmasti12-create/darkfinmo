@@ -295,3 +295,14 @@ test("Workspace persistence remains strict while the page runtime uses explicit 
   assert.match(css, /\.mc-workspace-grid/);
   assert.match(css, /@media\(max-width:760px\)/);
 });
+
+test("Finance missions retain paired Entity Core and coordination provenance", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const panel = await read("src/coordination-bus/panel.tsx");
+  assert.match(core, /sourceEntityTaskId/);
+  assert.match(core, /sourceCoordinationMessageId/);
+  assert.match(core, /intakeSource/);
+  assert.match(core, /Entity Core mission intake requires both its source task and coordination message references/);
+  assert.match(panel, /Accept & create Finance mission/);
+  assert.match(panel, /sourceCoordinationMessageId === message\.messageId/);
+});
