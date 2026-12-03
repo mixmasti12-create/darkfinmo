@@ -7,7 +7,8 @@ import {
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
 import { getBrowserModelKernel } from "./browser-model-kernel";
-import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, DEFAULT_SHARED_BROWSER_MODEL_ID } from "./browser-model-kernel-status";
+import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
@@ -312,7 +313,11 @@ export function EntityCoreChat() {
     setLoadingModel(true);
     setError("");
     try {
-      await getBrowserModelKernel().load(DEFAULT_SHARED_BROWSER_MODEL_ID);
+      const runtime = await inspectBrowserRuntime();
+      if (!runtime.supported) {
+        throw new Error(runtime.reason ?? "This browser or device does not support the local model runtime. Open DarkFinMo in a secure browser with WebGPU enabled.");
+      }
+      await getBrowserModelKernel().load(runtime.recommendedModelId);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The local model could not be loaded.");
     } finally { setLoadingModel(false); }
