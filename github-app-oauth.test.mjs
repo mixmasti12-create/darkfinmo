@@ -22,6 +22,15 @@ function makeStore() {
   const links = new Map();
   const grants = [];
   const audits = [];
+  const refreshTails = new Map();
+  const scopedStore = {
+    async getEncryptedSecret(input) { return secrets.get(input.resourceId) ?? null; },
+    async putEncryptedSecret(input) {
+      secrets.set(input.resourceId, { encrypted_record: input.encryptedRecord, expires_at: input.expiresAt });
+      return { id: 'secret-1' };
+    },
+    async appendAuditEvent(input) { audits.push(input); return { id: 'audit-' + audits.length }; },
+  };
   return {
     states, secrets, links, grants, audits,
     async createOAuthState(record) {
@@ -80,6 +89,20 @@ function makeStore() {
     async appendAuditEvent(input) {
       audits.push(input);
       return { id: 'audit-' + audits.length };
+    },
+    async withCredentialLock({ userId: ownerId, resourceId, action }) {
+      const key = ownerId + ':' + resourceId;
+      const previous = refreshTails.get(key) || Promise.resolve();
+      let unlock;
+      const gate = new Promise((resolve) => { unlock = resolve; });
+      const tail = previous.catch(() => {}).then(() => gate);
+      refreshTails.set(key, tail);
+      await previous.catch(() => {});
+      try { return await action(scopedStore); }
+      finally {
+        unlock();
+        if (refreshTails.get(key) === tail) refreshTails.delete(key);
+      }
     },
   };
 }
@@ -440,6 +463,47 @@ test('expired access token is refreshed and the rotated pair is stored encrypted
   assert.equal(rotated.refreshToken, tokenResponse('b').refresh_token);
   assert.notEqual(rotated.refreshToken, original.refresh_token);
   assert.equal(store.audits.at(-1).eventType, 'credential_rotated');
+});
+
+test('concurrent GitHub requests share a single refresh-token rotation', async () => {
+  const store = makeStore();
+  const original = tokenResponse('a');
+  store.secrets.set('github-user:' + githubUserId, {
+    encrypted_record: vault.seal(JSON.stringify({
+      version: 1,
+      githubUserId,
+      login: githubUser.login,
+      accessToken: original.access_token,
+      refreshToken: original.refresh_token,
+      accessExpiresAt: new Date(now() - 1000).toISOString(),
+      refreshExpiresAt: new Date(now() + 60 * 60_000).toISOString(),
+    }), {
+      ownerId: userId, connectorId: 'github', resourceId: 'github-user:' + githubUserId,
+    }),
+  });
+  let tokenRequests = 0;
+  let userRequests = 0;
+  const fetchImpl = async (url) => {
+    if (url === 'https://github.com/login/oauth/access_token') {
+      tokenRequests += 1;
+      await new Promise((resolve) => setTimeout(resolve, 15));
+      return jsonResponse(tokenResponse('e'));
+    }
+    if (url === 'https://api.github.com/user') {
+      userRequests += 1;
+      return jsonResponse(githubUser);
+    }
+    return jsonResponse({ message: 'not found' }, 404);
+  };
+  const { service } = serviceFor({ store, fetchImpl });
+  const [first, second] = await Promise.all([
+    service.getValidUserAccessToken({ userId, githubUserId }),
+    service.getValidUserAccessToken({ userId, githubUserId }),
+  ]);
+  assert.equal(tokenRequests, 1);
+  assert.equal(userRequests, 1);
+  assert.equal(first.accessToken, second.accessToken);
+  assert.equal(first.accessToken, tokenResponse('e').access_token);
 });
 
 test('missing credentials, missing refresh data and invalid account scope fail closed', async () => {
