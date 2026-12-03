@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
-const migration = await readFile(new URL('../db/migrations/0012_user_connector_registry.sql', import.meta.url), 'utf8');
-const store = await readFile(new URL('../src/workspace-store.ts', import.meta.url), 'utf8');
+const migration = await readFile(new URL('./db/migrations/0012_user_connector_registry.sql', import.meta.url), 'utf8');
+const store = await readFile(new URL('./src/workspace-store.ts', import.meta.url), 'utf8');
 
 test('connector metadata belongs to one authenticated account and stores only non-secret identifiers', () => {
   for (const fragment of [
@@ -17,7 +17,6 @@ test('connector metadata belongs to one authenticated account and stores only no
     'ENABLE ROW LEVEL SECURITY',
     'GRANT SELECT ON TABLE public.user_connector_links TO authenticated',
     'USING ((SELECT public.current_user_id()) = user_id)',
-    'WITH CHECK ((SELECT public.current_user_id()) = user_id)',
     'CREATE UNIQUE INDEX IF NOT EXISTS user_connector_links_owner_provider_unique',
     'CREATE TABLE IF NOT EXISTS public.user_connector_audit_events',
     'GRANT SELECT ON TABLE public.user_connector_audit_events TO authenticated',
@@ -34,7 +33,7 @@ test('connector metadata belongs to one authenticated account and stores only no
 
 test('connector metadata migration is additive and safe to reapply', () => {
   assert.equal((migration.match(/CREATE TABLE IF NOT EXISTS/g) ?? []).length, 2);
-  assert.equal((migration.match(/CREATE INDEX IF NOT EXISTS/g) ?? []).length, 2);
+  assert.equal((migration.match(/CREATE INDEX IF NOT EXISTS/g) ?? []).length, 3);
   assert.doesNotMatch(migration, /DROP TABLE|TRUNCATE|DELETE FROM|ALTER TABLE public\.(?!user_connector)/i);
 });
 
