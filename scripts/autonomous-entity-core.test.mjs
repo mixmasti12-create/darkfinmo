@@ -9,7 +9,7 @@ import {
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
-  summarizeEntityLearning, scoreEntityGoalForLearning,
+  summarizeEntityLearning, scoreEntityGoalForLearning, updateEntityTaskMissionProgress,
 } from '../src/autonomous-entity-core.ts';
 
 const observations = [
@@ -997,4 +997,38 @@ test("Entity Core task ledger accepts local coding assistance capability", () =>
   });
   assert.equal(created.task.domain, "general");
   assert.equal(created.task.capabilityId, "general.coding-assistance");
+});
+
+test("linked Finance mission progress is mirrored without completing the Entity Core handoff", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Research the latest central-bank policy decision",
+    domain: "finance-news",
+    capabilityId: "finance-news.commander-handoff",
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, "running");
+  const waiting = transitionEntityTaskRecord(running, created.task.taskId, "waiting-for-approval");
+  const delegated = transitionEntityTaskRecord(waiting, created.task.taskId, "delegated", {
+    linkedMissionId: "finance-mission-1",
+    coordinationMessageId: "coord-message-1",
+  });
+  const progress = {
+    missionStatus: "in_progress",
+    totalTasks: 3,
+    completedTasks: 1,
+    failedTasks: 0,
+    activeTasks: 2,
+    latestSummary: "Data Scout captured three official source leads.",
+    updatedAt: "2026-12-04T12:05:00.000Z",
+  };
+  const updated = updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", progress);
+  const task = updated.tasks.find((item) => item.taskId === created.task.taskId);
+  assert.equal(task.status, "delegated");
+  assert.equal(task.completedAt, null);
+  assert.deepEqual(task.linkedMissionProgress, progress);
+  assert.equal(updated.taskTrace.at(-1).eventType, "mission_progress");
+  assert.equal(updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", progress), updated);
+  assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "different-mission", progress), /matching delegated Entity Core task/);
+  assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
+    ...progress, completedTasks: 4,
+  }), /cannot exceed the total number/);
 });
