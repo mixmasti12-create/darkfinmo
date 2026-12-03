@@ -60,6 +60,7 @@ export function normalizeMessageDraft(input) {
     throw new Error("The coordination bus cannot request trading, credential changes, shell access or production deployment.");
   }
   const missionRef = text(input.missionRef, "Mission reference", 120, false) || null;
+  const entityTaskRef = text(input.entityTaskRef, "Entity task reference", 120, false) || null;
   return {
     senderSystem: sender.system,
     senderId: sender.id,
@@ -69,6 +70,7 @@ export function normalizeMessageDraft(input) {
     subject,
     body,
     missionRef,
+    entityTaskRef,
   };
 }
 
