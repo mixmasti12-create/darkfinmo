@@ -368,3 +368,35 @@ Entity Core's existing attachment flow has been extended rather than replaced:
 - The existing text/CSV API remains synchronous to preserve current call sites and tests. Only DOCX/XLSX parsing returns a Promise. Both the Chat-first Entity Core and the older Entity Core console now await the shared parser and use the same file-size policy.
 
 **Verification status:** the parser and its regression tests are committed to PR #147, but GitHub Actions has not yet executed the current head's test suite. The latest prior verification run failed before runner assignment (runner ID 0, no steps, no job log); the new head's run is pending. Do not treat this as a passed typecheck, test or build. Production Render, production Neon, migration state, secrets and deployment settings were not changed.
+
+## 17. Implementation audit update — 4 December 2026
+
+### Entity Core attachment boundary
+
+The current chat attachment parser is intentionally narrower than the full target in section 5:
+
+- Supported: UTF-8 TXT, Markdown, CSV, and selected source/config text extensions.
+- Per-file limit: 256 KiB; up to three attachments per message.
+- CSV analysis is bounded to 1,000 rows, 32 columns and 20,000 cells.
+- Content is chunked to bounded excerpts and remains in the browser; source code is treated as text and never executed.
+- PDF, DOCX, XLSX/XLS, image OCR, ZIP and other binary formats are not yet supported by the chat composer. The separate local-document skill must not be represented as general attachment support.
+
+Before adding binary formats, implement signature/type validation, bounded extraction, page/sheet coordinates, worker isolation where appropriate, decompression/resource ceilings, and parser-specific hostile-input tests. Do not raise the upload size limit as a substitute for bounded parsing.
+
+### Research routing
+
+The current Entity Core request router automatically attempts public research for explicit current/research requests and finance/news lookup intents. Finance & News requests are searched first when applicable, then placed in the Commander inbox for supervised acceptance. This is an inbox handoff, not automatic specialist execution. The general public search adapter tries public SearXNG HTML nodes, DuckDuckGo HTML, and a Google News RSS fallback; Google News RSS is news-only and must not be treated as general web or market-price coverage. Results remain unverified source leads.
+
+### Local model loading
+
+The Entity Core quick-load action now calls the existing browser capability inspection and uses its recommended model ID. The selected model is not guaranteed to load: browser support, GPU memory, storage quota, device thermal limits, and model download availability still need real-device acceptance checks. The source-level regression test is committed, but hosted CI has not executed it.
+
+### Release state and explicit gaps
+
+- The Entity Core chat is a browser-local conversation workspace with optional manual per-chat account copies; it is not yet continuous cross-device sync.
+- The current source contains GitHub and Render read-only connector foundations, but production OAuth/app credentials and provider end-to-end commissioning are absent.
+- PDF/DOCX/XLSX ingestion, image OCR, complete project-scoped context, voice, and approval-gated coding write workflows remain incomplete.
+- Finance & News specialist work requires Commander acceptance. The six-role design is not proof that all six roles are actively running or independently scheduled.
+- The hosted verification path is still blocked before application steps: GitHub Actions jobs have runner ID 0 and no steps/logs; a minimal GitLab shared-runner diagnostic is blocked by account identity verification. No test/typecheck/build result is inferred from these failures.
+
+Do not merge PR #147, apply migrations 0012–0014 to production, enable connector credentials, or deploy until the repository checks execute successfully and the relevant security, migration, connector and browser acceptance gates pass.
