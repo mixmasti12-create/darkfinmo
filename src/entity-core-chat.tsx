@@ -348,9 +348,22 @@ export function EntityCoreChat() {
   const submit = useCallback(async (event?: FormEvent<HTMLFormElement>) => {
     event?.preventDefault();
     const query = draft.trim();
-    if ((!query && files.length === 0) || busy || !activeRef.current) return;
+    const existing = activeRef.current;
+    if ((!query && files.length === 0) || busy || !existing) return;
     const userText = query || "Please analyze the attached file(s) and explain the important findings.";
-    const connectorIntent = detectEntityConnectorIntent(userText);
+    const pendingMessage = [...existing.messages].reverse().find((message) =>
+      message.role === "assistant" && message.taskId && message.taskStatus === "waiting-for-input"
+    );
+    const pendingRecord = pendingMessage?.taskId
+      ? entityStateRef.current?.tasks?.find((task) => task.taskId === pendingMessage.taskId && task.status === "waiting-for-input")
+      : undefined;
+    const pendingConnectorIntent = pendingRecord ? detectEntityConnectorIntent(pendingRecord.query) : null;
+    let connectorIntent = detectEntityConnectorIntent(userText);
+    let connectorQuery = userText;
+    if (pendingConnectorIntent && pendingConnectorIntent !== "both" && (!connectorIntent || connectorIntent === pendingConnectorIntent)) {
+      connectorIntent = pendingConnectorIntent;
+      connectorQuery = pendingRecord!.query + "\nUser clarification: " + userText;
+    }
     const tickerOnly = isTickerOnlyQuery(userText);
     const domain = !connectorIntent && (classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news" || tickerOnly)
       ? "finance-news"
@@ -368,7 +381,6 @@ export function EntityCoreChat() {
     setBusy(true);
     setStreamingText("");
     setError("");
-    const existing = activeRef.current;
     const userContent = attachmentsForPrompt.length
       ? userText + "\n\nAttached locally: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
       : userText;
@@ -432,7 +444,7 @@ export function EntityCoreChat() {
 
       // Finance & News requests go to supervised Commander review, not a parallel search.
       let research: ResearchResponse = { sources: [], warning: null };
-      if (shouldResearch) {
+      if (shouldResearch && !connectorIntent) {
         try {
           research = await runPublicResearch(userText);
         } catch (caught) {
@@ -508,7 +520,7 @@ export function EntityCoreChat() {
         } catch {
           accessToken = null;
         }
-        const connectorRead = await runEntityConnectorRead(userText, { accessToken });
+        const connectorRead = await runEntityConnectorRead(connectorQuery, { accessToken });
         if (connectorRead.needsInput?.length) {
           const reason = connectorRead.needsInput.slice(0, 5);
           taskState = await persistSharedEntityState(transitionEntityTaskRecord(
