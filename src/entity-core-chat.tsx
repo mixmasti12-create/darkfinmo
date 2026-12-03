@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, transitionEntityTaskRecord,
+  createInitialEntityState, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
@@ -10,6 +10,7 @@ import { getBrowserModelKernel } from "./browser-model-kernel";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
+import { getBrowserAgentOSClient } from "./browser-agent-os/client";
 import {
   createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation,
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
@@ -373,7 +374,7 @@ export function EntityCoreChat() {
 
   const synchronizeAcceptedFinanceHandoffs = useCallback(async (stateOverride?: EntityState | null): Promise<EntityState | null> => {
     try {
-      const [current, inbox] = await Promise.all([
+      const [loadedState, inbox] = await Promise.all([
         stateOverride === undefined ? loadEntityState() : Promise.resolve(stateOverride),
         getBrowserCoordinationBusClient().request<{ messages: Array<{
           messageId: string;
@@ -383,8 +384,8 @@ export function EntityCoreChat() {
           missionRef?: string | null;
         }> }>("/messages?system=entity-core&limit=150"),
       ]);
-      if (!current) return null;
-      let next = current;
+      if (!loadedState) return null;
+      let next = loadedState;
       for (const message of inbox.messages ?? []) {
         if (message.senderSystem !== "entity-core" || message.status !== "completed"
           || !message.entityTaskRef || !message.missionRef) continue;
@@ -397,10 +398,69 @@ export function EntityCoreChat() {
           linkedMissionId: message.missionRef,
         });
       }
-      return next === current ? current : await persistSharedEntityState(next);
+      if (next !== loadedState) next = await persistSharedEntityState(next);
+
+      // Read-only bridge: mirror mission progress into the originating Entity Core
+      // task, without claiming that the delegated investigation is complete.
+      const linkedTasks = (next.tasks ?? []).filter((task) =>
+        task.status === "delegated" && typeof task.linkedMissionId === "string" && task.linkedMissionId,
+      );
+      if (linkedTasks.length) {
+        try {
+          const agentClient = getBrowserAgentOSClient();
+          await agentClient.health();
+          const missionData = await agentClient.request<{ missions: Array<{
+            missionId: string;
+            status?: string;
+            updatedAt?: string;
+            tasks?: Array<{
+              taskId: string;
+              status: string;
+              summary?: string | null;
+              createdAt?: string;
+              updatedAt?: string;
+              completedAt?: string | null;
+            }>;
+          }> }>("/missions?limit=120");
+          for (const entityTask of linkedTasks) {
+            const mission = missionData.missions.find((item) => item.missionId === entityTask.linkedMissionId);
+            if (!mission) continue;
+            const missionTasks = Array.isArray(mission.tasks) ? mission.tasks : [];
+            const completedTasks = missionTasks.filter((item) => item.status === "completed").length;
+            const failedTasks = missionTasks.filter((item) =>
+              ["failed", "blocked", "cancelled", "needs_review"].includes(item.status),
+            ).length;
+            const activeTasks = missionTasks.length - completedTasks - failedTasks;
+            const latestTask = missionTasks
+              .filter((item) => typeof item.summary === "string" && item.summary.trim())
+              .slice()
+              .sort((a, b) => String(b.updatedAt ?? b.completedAt ?? b.createdAt ?? "")
+                .localeCompare(String(a.updatedAt ?? a.completedAt ?? a.createdAt ?? "")))[0];
+            const timestamps = [
+              mission.updatedAt,
+              ...missionTasks.flatMap((item) => [item.updatedAt, item.completedAt, item.createdAt]),
+            ].filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
+            const updatedAt = timestamps.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
+              ?? new Date().toISOString();
+            next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
+              missionStatus: typeof mission.status === "string" ? mission.status : "queued",
+              totalTasks: missionTasks.length,
+              completedTasks,
+              failedTasks,
+              activeTasks,
+              latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
+              updatedAt,
+            });
+          }
+        } catch {
+          // Agent OS may be unavailable in this browser session. Keep the accepted
+          // handoff and any previously persisted progress snapshot intact.
+        }
+      }
+      return next === loadedState ? loadedState : await persistSharedEntityState(next);
     } catch {
-      // The Agent OS and Entity Core stores remain independent; a transient bridge
-      // failure must not block ordinary chat or rewrite either side's records.
+      // The coordination and Agent OS stores remain independent; bridge failures
+      // must not block ordinary chat or rewrite either side's records.
       return stateOverride ?? await loadEntityState();
     }
   }, [persistSharedEntityState]);
