@@ -157,7 +157,14 @@ export function createDarkFinmoServer(options = {}) {
     || (githubOAuthService ? createGithubAppReadOnlyAdapter() : null);
 
   const renderRepositoryAdapter = options.renderAdapter || createRenderReadOnlyAdapter(options.renderAdapterOptions);
-  const renderConnectorAvailable = Boolean(connectorStore && connectorVault && typeof connectorSessionVerifier === 'function');
+  const renderPublicAppUrl = String(options.publicAppUrl || process.env.DARKFINMO_PUBLIC_APP_URL || '').trim();
+  let renderPublicAppOrigin = '';
+  try {
+    const parsedRenderPublicUrl = new URL(renderPublicAppUrl);
+    if (parsedRenderPublicUrl.protocol === 'https:' && !parsedRenderPublicUrl.username && !parsedRenderPublicUrl.password
+      && !parsedRenderPublicUrl.search && !parsedRenderPublicUrl.hash) renderPublicAppOrigin = parsedRenderPublicUrl.origin;
+  } catch { /* Missing or invalid public origin keeps the connector unavailable. */ }
+  const renderConnectorAvailable = Boolean(connectorStore && connectorVault && connectorSessionVerifier && renderPublicAppOrigin);
 
   async function resolveRenderApiKey(userId, workspaceId) {
     if (!renderConnectorAvailable) {
@@ -180,9 +187,7 @@ export function createDarkFinmoServer(options = {}) {
 
   function hasRenderAppOrigin(req) {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
-    const configured = String(options.publicAppUrl || process.env.DARKFINMO_PUBLIC_APP_URL || '').trim();
-    if (!origin || !configured) return false;
-    try { return origin === new URL(configured).origin; } catch { return false; }
+    return Boolean(origin && renderPublicAppOrigin && origin === renderPublicAppOrigin);
   }
 
   async function createSelectedRenderContext(userId, serviceId) {
@@ -448,6 +453,7 @@ export function createDarkFinmoServer(options = {}) {
           return;
         }
         await renderRepositoryAdapter.verifyWorkspace({ apiKey, workspaceId });
+        const previousLink = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'render' });
         const encryptedRecord = connectorVault.seal(apiKey, {
           ownerId: session.userId, connectorId: 'render', resourceId: workspaceId,
         });
@@ -455,15 +461,29 @@ export function createDarkFinmoServer(options = {}) {
           userId: session.userId, connectorId: 'render', resourceId: workspaceId,
           secretKind: 'render_api_key', encryptedRecord,
         });
-        const link = await connectorStore.upsertConnectorLink({
-          userId: session.userId,
-          connectorId: 'render',
-          connectionState: 'connected_read_only',
-          providerAccountId: workspaceId,
-          providerLabel: 'Render workspace ' + workspaceId,
-          selectedResources: [],
-          permissionSummary: { services: 'read', deploys: 'read', logs: 'read', secrets: 'denied', writes: 'disabled' },
-        });
+        let link;
+        try {
+          link = await connectorStore.upsertConnectorLink({
+            userId: session.userId,
+            connectorId: 'render',
+            connectionState: 'connected_read_only',
+            providerAccountId: workspaceId,
+            providerLabel: 'Render workspace ' + workspaceId,
+            selectedResources: [],
+            permissionSummary: { services: 'read', deploys: 'read', logs: 'read', secrets: 'denied', writes: 'disabled' },
+          });
+        } catch (error) {
+          await connectorStore.deleteEncryptedSecret({
+            userId: session.userId, connectorId: 'render', resourceId: workspaceId, secretKind: 'render_api_key',
+          }).catch(() => {});
+          throw error;
+        }
+        if (previousLink?.provider_account_id && previousLink.provider_account_id !== workspaceId) {
+          await connectorStore.deleteEncryptedSecret({
+            userId: session.userId, connectorId: 'render', resourceId: previousLink.provider_account_id,
+            secretKind: 'render_api_key',
+          });
+        }
         await connectorStore.appendAuditEvent({
           userId: session.userId, connectorId: 'render', eventType: 'connect_completed',
           actionSummary: 'Connected a Render workspace using a validated API key; no service is selected yet.',
@@ -560,14 +580,14 @@ export function createDarkFinmoServer(options = {}) {
         }
         const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'render' });
         if (link?.provider_account_id) {
-          await connectorStore.deleteEncryptedSecret({
-            userId: session.userId, connectorId: 'render',
-            resourceId: link.provider_account_id, secretKind: 'render_api_key',
-          });
           await connectorStore.upsertConnectorLink({
             userId: session.userId, connectorId: 'render', connectionState: 'revoked',
             providerAccountId: link.provider_account_id, providerLabel: link.provider_label,
             selectedResources: [], permissionSummary: { access: 'revoked' },
+          });
+          await connectorStore.deleteEncryptedSecret({
+            userId: session.userId, connectorId: 'render',
+            resourceId: link.provider_account_id, secretKind: 'render_api_key',
           });
           await connectorStore.appendAuditEvent({
             userId: session.userId, connectorId: 'render', eventType: 'disconnected',
