@@ -42,28 +42,12 @@ CREATE INDEX IF NOT EXISTS user_connector_links_owner_updated_idx
 
 ALTER TABLE public.user_connector_links ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE public.user_connector_links FROM PUBLIC, anonymous, authenticated;
-GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.user_connector_links TO authenticated;
+GRANT SELECT ON TABLE public.user_connector_links TO authenticated;
 
 DROP POLICY IF EXISTS user_connector_links_owner_select ON public.user_connector_links;
-DROP POLICY IF EXISTS user_connector_links_owner_insert ON public.user_connector_links;
-DROP POLICY IF EXISTS user_connector_links_owner_update ON public.user_connector_links;
-DROP POLICY IF EXISTS user_connector_links_owner_delete ON public.user_connector_links;
 
 CREATE POLICY user_connector_links_owner_select
   ON public.user_connector_links FOR SELECT TO authenticated
-  USING ((SELECT public.current_user_id()) = user_id);
-
-CREATE POLICY user_connector_links_owner_insert
-  ON public.user_connector_links FOR INSERT TO authenticated
-  WITH CHECK ((SELECT public.current_user_id()) = user_id);
-
-CREATE POLICY user_connector_links_owner_update
-  ON public.user_connector_links FOR UPDATE TO authenticated
-  USING ((SELECT public.current_user_id()) = user_id)
-  WITH CHECK ((SELECT public.current_user_id()) = user_id);
-
-CREATE POLICY user_connector_links_owner_delete
-  ON public.user_connector_links FOR DELETE TO authenticated
   USING ((SELECT public.current_user_id()) = user_id);
 
 CREATE TABLE IF NOT EXISTS public.user_connector_audit_events (
@@ -96,15 +80,11 @@ CREATE INDEX IF NOT EXISTS user_connector_audit_owner_created_idx
 
 ALTER TABLE public.user_connector_audit_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE public.user_connector_audit_events FROM PUBLIC, anonymous, authenticated;
-GRANT SELECT, INSERT ON TABLE public.user_connector_audit_events TO authenticated;
+
 
 DROP POLICY IF EXISTS user_connector_audit_owner_select ON public.user_connector_audit_events;
-DROP POLICY IF EXISTS user_connector_audit_owner_insert ON public.user_connector_audit_events;
 
 CREATE POLICY user_connector_audit_owner_select
   ON public.user_connector_audit_events FOR SELECT TO authenticated
   USING ((SELECT public.current_user_id()) = user_id);
 
-CREATE POLICY user_connector_audit_owner_insert
-  ON public.user_connector_audit_events FOR INSERT TO authenticated
-  WITH CHECK ((SELECT public.current_user_id()) = user_id);
