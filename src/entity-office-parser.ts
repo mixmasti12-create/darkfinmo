@@ -60,6 +60,7 @@ function decodeUtf8(bytes: Uint8Array, label: string): string {
 }
 
 function findEndOfCentralDirectory(bytes: Uint8Array, view: DataView): number {
+  if (bytes.byteLength < 22) throw new Error("The selected Office file is not a valid ZIP-based .docx or .xlsx archive.");
   const minimum = Math.max(0, bytes.byteLength - 22 - 65_535);
   for (let offset = bytes.byteLength - 22; offset >= minimum; offset -= 1) {
     if (offset + 22 <= bytes.byteLength && readUint32(view, offset) === ZIP_EOCD_SIGNATURE) {
