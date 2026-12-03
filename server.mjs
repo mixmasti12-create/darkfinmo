@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { createNeonSessionVerifier, readBearerToken, createConnectorSecretVault, decodeConnectorEncryptionKey } from './connector-security.mjs';
 import { createPostgresConnectorStore } from './connector-postgres-store.mjs';
 import { createGithubAppOAuthService } from './github-app-oauth.mjs';
+import { createGithubAppReadOnlyAdapter } from './github-app-adapter.mjs';
 import pg from 'pg';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -150,6 +151,41 @@ export function createDarkFinmoServer(options = {}) {
         })
       : null
   );
+
+  const githubRepositoryAdapter = options.githubRepositoryAdapter
+    || (githubOAuthService ? createGithubAppReadOnlyAdapter() : null);
+
+  async function createSelectedGithubReader(userId, repositoryId) {
+    if (!githubOAuthService || !connectorStore || !githubRepositoryAdapter) {
+      const error = new Error('GitHub repository reader is not configured.');
+      error.statusCode = 503;
+      throw error;
+    }
+    const repository = await githubOAuthService.getSelectedRepository({ userId, repositoryId });
+    const link = await connectorStore.getConnectorLink({ userId, connectorId: 'github' });
+    const githubUserId = Number(link?.provider_account_id);
+    if (!Number.isSafeInteger(githubUserId) || githubUserId < 1) {
+      const error = new Error('The linked GitHub account is unavailable.');
+      error.statusCode = 401;
+      throw error;
+    }
+    return githubRepositoryAdapter.createRepositoryReader({
+      userId,
+      githubUserId,
+      repository,
+      assertRepositoryGrant: async (grant) => {
+        const allowed = await connectorStore.assertRepositoryGrant(grant);
+        if (!allowed) throw new Error('Repository grant is no longer active.');
+      },
+      resolveUserAccessToken: (identity) => githubOAuthService.resolveUserAccessToken(identity),
+    });
+  }
+
+  function hasGithubAppOrigin(req) {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    return Boolean(githubOAuthService && origin
+      && origin === new URL(githubOAuthService.redirectUrl('connected')).origin);
+  }
 
   async function authenticateConnectorRequest(req, res) {
     const token = readBearerToken(req.headers.authorization);
@@ -371,6 +407,113 @@ export function createDarkFinmoServer(options = {}) {
           'Set-Cookie': githubOAuthService.clearCookieHeader(),
         });
         res.end();
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/connectors/github/repositories') {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        if (!githubOAuthService) {
+          sendJson(res, 503, { error: 'github_connector_not_configured', message: 'GitHub connection is not configured.' });
+          return;
+        }
+        const [available, selected] = await Promise.all([
+          githubOAuthService.listAccessibleRepositories({ userId: session.userId }),
+          githubOAuthService.listSelectedRepositories({ userId: session.userId }),
+        ]);
+        sendJson(res, 200, {
+          repositories: available.repositories.map((item) => ({
+            id: item.id,
+            owner: item.owner,
+            name: item.name,
+            fullName: item.fullName,
+            private: item.private,
+            defaultBranch: item.defaultBranch,
+            description: item.description,
+            updatedAt: item.updatedAt,
+            url: item.url,
+            installationAccount: item.installationAccount,
+          })),
+          selected: selected.map((item) => ({
+            id: Number(item.repository_id),
+            owner: item.repository_owner,
+            name: item.repository_name,
+            fullName: item.repository_full_name,
+            selectedAt: item.selected_at,
+            lastVerifiedAt: item.last_verified_at,
+          })),
+          truncated: available.truncated,
+        });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/connectors/github/repositories/select') {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        if (!hasGithubAppOrigin(req)) {
+          sendJson(res, 403, { error: 'origin_not_allowed', message: 'Repository scope can only be changed from the DarkFinMo app origin.' });
+          return;
+        }
+        if (!githubOAuthService) {
+          sendJson(res, 503, { error: 'github_connector_not_configured', message: 'GitHub connection is not configured.' });
+          return;
+        }
+        const body = await readJson(req);
+        const result = await githubOAuthService.selectRepository({
+          userId: session.userId,
+          repositoryId: body.repositoryId,
+        });
+        sendJson(res, 200, result);
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/connectors/github/repositories/revoke') {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        if (!hasGithubAppOrigin(req)) {
+          sendJson(res, 403, { error: 'origin_not_allowed', message: 'Repository scope can only be changed from the DarkFinMo app origin.' });
+          return;
+        }
+        if (!githubOAuthService) {
+          sendJson(res, 503, { error: 'github_connector_not_configured', message: 'GitHub connection is not configured.' });
+          return;
+        }
+        const body = await readJson(req);
+        const revoked = await githubOAuthService.revokeRepositorySelection({
+          userId: session.userId,
+          repositoryId: body.repositoryId,
+        });
+        sendJson(res, 200, { revoked });
+        return;
+      }
+      const githubRepositoryMatch = path.match(/^\/api\/v1\/connectors\/github\/repositories\/([1-9][0-9]{0,15})\/(metadata|branches|pulls|checks|content)$/);
+      if (req.method === 'GET' && githubRepositoryMatch) {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        const repositoryId = Number(githubRepositoryMatch[1]);
+        const view = githubRepositoryMatch[2];
+        const reader = await createSelectedGithubReader(session.userId, repositoryId);
+        if (view === 'metadata') {
+          sendJson(res, 200, await reader.getRepository());
+          return;
+        }
+        if (view === 'branches') {
+          const perPage = Number(requestUrl.searchParams.get('perPage') || 30);
+          sendJson(res, 200, { branches: await reader.listBranches({ perPage }) });
+          return;
+        }
+        if (view === 'pulls') {
+          const state = requestUrl.searchParams.get('state') || 'open';
+          const perPage = Number(requestUrl.searchParams.get('perPage') || 30);
+          sendJson(res, 200, { pullRequests: await reader.listPullRequests({ state, perPage }) });
+          return;
+        }
+        if (view === 'checks') {
+          const ref = requestUrl.searchParams.get('ref') || '';
+          const perPage = Number(requestUrl.searchParams.get('perPage') || 50);
+          sendJson(res, 200, { checks: await reader.listCheckRuns({ ref, perPage }) });
+          return;
+        }
+        const filePath = requestUrl.searchParams.get('path') || '';
+        const ref = requestUrl.searchParams.get('ref') || '';
+        sendJson(res, 200, await reader.getFile({ path: filePath, ref }));
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/instruments') {
