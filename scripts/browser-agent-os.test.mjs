@@ -421,3 +421,15 @@ test("Entity Core code assistance uses the local model without enabling code exe
   assert.match(capabilities, /runtime\.localModelLoaded/);
   assert.match(consoleSource, /generateCodeWithLocalModel: true/);
 });
+
+test("Entity Core can export an assistant report as a local Markdown file with source provenance", async () => {
+  const chat = await read("src/entity-core-chat.tsx");
+  assert.match(chat, /const exportAssistantMessage = useCallback/);
+  assert.match(chat, /text\/markdown;charset=utf-8/);
+  assert.match(chat, /URL\.createObjectURL/);
+  assert.match(chat, /URL\.revokeObjectURL/);
+  assert.match(chat, /## Sources/);
+  assert.match(chat, /source\.publishedAt/);
+  assert.match(chat, /source\.retrievedAt/);
+  assert.match(chat, /Export Markdown/);
+});
