@@ -297,7 +297,7 @@ export function Connections() {
     setMessage(status === "connected"
       ? "GitHub account connected with read-only access. Select repositories before using repository skills."
       : "GitHub connection did not complete. No repository access was enabled.");
-    void refresh();
+    void refresh().then(() => window.dispatchEvent(new Event("darkfinmo:connector-scope-changed")));
     params.delete("connector");
     params.delete("status");
     const query = params.toString();
