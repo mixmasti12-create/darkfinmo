@@ -234,6 +234,12 @@ function attachmentPrompt(attachments: EntityDocumentAnalysis[]): string {
     file.csvProfile
       ? "CSV profile: " + file.csvProfile.rowCount + " rows, " + file.csvProfile.columnCount + " columns, missing cells " + file.csvProfile.missingCellCount + ", duplicate rows " + file.csvProfile.duplicateRowCount
       : "",
+    file.jsonlProfile
+      ? "JSON Lines profile: " + file.jsonlProfile.rowCount + " records read, " + file.jsonlProfile.profiledRowCount
+        + " records included in field statistics, " + file.jsonlProfile.columnCount + " fields, missing cells "
+        + file.jsonlProfile.missingCellCount + ". Field types: "
+        + file.jsonlProfile.fields.map((field) => field.name + " (" + field.types.join("/") + ")").join(", ")
+      : "",
     ...file.chunks.map((chunk) => chunk.content),
     file.warnings.length ? "Warnings: " + file.warnings.join("; ") : "",
   ].filter(Boolean).join("\n")).join("\n\n");
