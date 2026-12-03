@@ -258,6 +258,7 @@ test('repository discovery uses only installations visible to the connected user
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), init });
+    if (url === 'https://api.github.com/user') return jsonResponse(githubUser);
     if (url === 'https://api.github.com/user/installations?per_page=100&page=1') {
       return jsonResponse({ installations: [{ id: 1234, account: { login: 'acme-org' } }] });
     }
@@ -278,6 +279,7 @@ test('repository discovery uses only installations visible to the connected user
   assert.equal(accessible.repositories[0].fullName, 'acme/ledger-app');
   assert.equal(accessible.repositories[0].installationId, 1234);
   assert.deepEqual(calls.map((item) => item.url), [
+    'https://api.github.com/user',
     'https://api.github.com/user/installations?per_page=100&page=1',
     'https://api.github.com/user/installations/1234/repositories?per_page=100&page=1',
   ]);
@@ -301,8 +303,10 @@ test('repository selection is verified against GitHub access, persisted per acco
       refreshExpiresAt: new Date(now() + 30 * 24 * 60 * 60_000).toISOString(),
     }), { ownerId: userId, connectorId: 'github', resourceId: 'github-user:' + githubUserId }),
   });
-  const fetchImpl = async (url) => url === 'https://api.github.com/user/installations?per_page=100&page=1'
-    ? jsonResponse({ installations: [{ id: 1234, account: { login: 'acme-org' } }] })
+  const fetchImpl = async (url) => url === 'https://api.github.com/user'
+    ? jsonResponse(githubUser)
+    : url === 'https://api.github.com/user/installations?per_page=100&page=1'
+      ? jsonResponse({ installations: [{ id: 1234, account: { login: 'acme-org' } }] })
     : url === 'https://api.github.com/user/installations/1234/repositories?per_page=100&page=1'
       ? jsonResponse({ repositories: [
         { id: 45678, name: 'ledger-app', full_name: 'acme/ledger-app', owner: { login: 'acme' },
@@ -346,8 +350,10 @@ test('repository discovery reports pagination truncation instead of implying com
       refreshExpiresAt: new Date(now() + 30 * 24 * 60 * 60_000).toISOString(),
     }), { ownerId: userId, connectorId: 'github', resourceId: 'github-user:' + githubUserId }),
   });
-  const fetchImpl = async (url) => url === 'https://api.github.com/user/installations?per_page=100&page=1'
-    ? jsonResponse({ total_count: 101, installations: Array.from({ length: 100 }, (_, index) => ({
+  const fetchImpl = async (url) => url === 'https://api.github.com/user'
+    ? jsonResponse(githubUser)
+    : url === 'https://api.github.com/user/installations?per_page=100&page=1'
+      ? jsonResponse({ total_count: 101, installations: Array.from({ length: 100 }, (_, index) => ({
       id: index + 1, account: { login: 'org-' + index },
     })) })
     : url.includes('/user/installations/1/repositories?per_page=100&page=1')
@@ -383,8 +389,10 @@ test('repository selection limit is enforced by the service, not only the browse
       refreshExpiresAt: new Date(now() + 30 * 24 * 60 * 60_000).toISOString(),
     }), { ownerId: userId, connectorId: 'github', resourceId: 'github-user:' + githubUserId }),
   });
-  const fetchImpl = async (url) => url === 'https://api.github.com/user/installations?per_page=100&page=1'
-    ? jsonResponse({ total_count: 1, installations: [{ id: 1234, account: { login: 'acme' } }] })
+  const fetchImpl = async (url) => url === 'https://api.github.com/user'
+    ? jsonResponse(githubUser)
+    : url === 'https://api.github.com/user/installations?per_page=100&page=1'
+      ? jsonResponse({ total_count: 1, installations: [{ id: 1234, account: { login: 'acme' } }] })
     : url.includes('/user/installations/1234/repositories?per_page=100&page=1')
       ? jsonResponse({ total_count: 1, repositories: [{
         id: 45678, name: 'ledger-app', full_name: 'acme/ledger-app', owner: { login: 'acme' },
