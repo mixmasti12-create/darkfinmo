@@ -12,6 +12,11 @@ test.before(async () => {
   server = createDarkFinmoServer({
     htmlPath: join(HERE, 'test-fixtures', 'index.html'),
     connectorSessionVerifier: async (token) => {
+      if (token === 'outage-test-session') {
+        const error = new Error('key service unavailable');
+        error.statusCode = 503;
+        throw error;
+      }
       if (token !== 'valid-test-session') throw new Error('invalid session');
       return { userId: 'private-user-id', expiresAt: 1796300000 };
     },
@@ -64,4 +69,13 @@ test('connector status rejects non-bearer authorization schemes', async () => {
     headers: { authorization: 'Basic valid-test-session' },
   });
   assert.equal(response.status, 401);
+});
+
+test('connector status marks a Neon key-service outage as retryable', async () => {
+  const response = await fetch(baseUrl + '/api/v1/connectors/status', {
+    headers: { authorization: 'Bearer outage-test-session' },
+  });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, 'auth_provider_unavailable');
 });
