@@ -445,5 +445,30 @@ No production Neon migration, credential configuration, paid service, Render set
 - A Finance handoff with attachments records that original file contents remain in Entity Core; only attachment names accompany the Commander inbox handoff. Local document analysis and public search requested together are represented as distinct plan steps and retain separate provenance.
 - Explicit connector intent takes precedence over financial keywords. This prevents a request to inspect a repository's finance code or Render diagnostics from being misrouted into the Finance & News department.
 - Task capability validation now follows the explicitly selected, registered route. It allows general-purpose connector or UX tasks whose natural-language query mentions finance, while keeping Finance mission capability exclusive to the Finance domain.
-- The planner has a focused Node test file included in the standard npm test command. A local isolated validation harness executed the planner module and its ten route/boundary cases successfully. This does not establish the full repository typecheck, full test suite, Vite build, built-server smoke or mobile/browser acceptance.
+- The planner has a focused Node test file included in the standard npm test command. A local isolated validation harness executed the planner module and its thirteen route/boundary cases successfully. This does not establish the full repository typecheck, full test suite, Vite build, built-server smoke or mobile/browser acceptance.
 - The GitHub and GitLab runner blockers remain unchanged. No production migration, paid service, credentials, deployment or merge was performed.
+
+
+## 20. News-publisher intake and local coding skill — 4 December 2026
+
+### Finance & News publisher pipeline
+
+- The foreground browser research intake now accepts a bounded list of official financial sources and approved news-publisher domains. It still requires HTTPS, rejects URL credentials and nonstandard ports, and retains a maximum of three leads per search report.
+- Official institution, regulator and exchange leads are assigned to Data Scout as a finance_research task. Approved publisher leads are assigned separately to News Intelligence using the existing legacy ux-intelligence storage identity and news_research task type.
+- News tasks preserve publisher hostname, title, claim, source URL, excerpt, publication date, event date and retrieval timestamp as separate fields. Search excerpts remain unverified. The News Intelligence tool records these as user-supplied search captures and performs zero network requests; it does not independently fetch full articles or claim corroboration.
+- Risk Auditor tasks are queued independently for each completed auto-dispatched Data Scout or News Intelligence task. The Evolution review gate waits until every completed primary research task has a matching completed Risk Auditor review and all mission tasks are terminal.
+- Publisher allowlisting is not an endorsement of every individual article. Source freshness, article/event chronology, duplication and conflicts remain subject to specialist and Risk Auditor review.
+
+### Local coding assistance and automatic source review
+
+- Entity Core now registers a local coding-assistance capability using the already-loaded browser Model Centre. It can generate code, explain implementation choices, produce proposed diffs and suggest focused regression tests.
+- The coding prompt explicitly prohibits code execution, shell access, package installation, local file writes, repository writes, pull-request creation, deployment and claims that tests have run. GitHub and Render connectors remain read-only.
+- The existing source-code review skill remains separate from code generation. A selected supported source/config file is routed to static review even when the user only asks to explain the file; the parser's source-code kind is the routing signal.
+- Explicit first-party UX-observation requests remain on the UX skill rather than being mistaken for source review merely because a source file is attached.
+- PDF, legacy Office formats, image OCR, code execution, repository write/PR workflows and real-device voice acceptance remain unfinished or uncommissioned.
+
+### Verification
+
+- An isolated local planner harness covering thirteen route and boundary cases passed. It mirrors the latest planner logic and is not the repository-wide npm test run.
+- The publisher-news and per-task Risk review paths have regression assertions in the existing browser Agent OS test file, but the repository-wide test, typecheck, build, built-server and browser suites have not been executed because GitHub Actions jobs still fail before runner steps. GitLab CI remains blocked by account identity verification.
+- No paid provider, production credential, production database migration, Render configuration change, merge or deployment was performed.
