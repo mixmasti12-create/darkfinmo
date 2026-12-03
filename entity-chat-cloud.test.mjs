@@ -27,6 +27,16 @@ test("Cloud chat transfer is explicit, bounded and pinned to the signed-in ident
   assert.match(component, /Existing local conversations are never overwritten/);
   assert.match(component, /\.delete\(\)/);
   assert.match(component, /darkfinmo:account-signed-out/);
+  assert.match(component, /darkfinmo:account-signed-in/);
+});
+
+test("Restored chat content validates attachment bounds and rejects non-HTTPS source links", () => {
+  assert.match(component, /function validHttpsUrl/);
+  assert.match(component, /url\.protocol === "https:"/);
+  assert.match(component, /file\.fileSize <= 256 \* 1024/);
+  assert.match(component, /message\.sources\.length > 6/);
+  assert.match(component, /message\.attachments\.length > 3/);
+  assert.match(component, /validTimestamp\(message\.createdAt\)/);
 });
 
 test("Restoring a cloud chat is additive and refuses local overwrites and capacity overflow", () => {
