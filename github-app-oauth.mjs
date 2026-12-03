@@ -316,7 +316,7 @@ export function createGithubAppOAuthService({
     refreshLockTails.set(key, tail);
     await previous.catch(() => {});
     try {
-      return await action();
+      return await action(store);
     } finally {
       unlock();
       if (refreshLockTails.get(key) === tail) refreshLockTails.delete(key);
@@ -339,9 +339,9 @@ export function createGithubAppOAuthService({
     };
   }
 
-  async function persistTokenPair(userId, githubUser, tokenPair, eventType, summary) {
+  async function persistTokenPair(userId, githubUser, tokenPair, eventType, summary, storage = store) {
     const sealed = sealTokenPair(userId, githubUser, tokenPair);
-    await store.putEncryptedSecret({
+    await storage.putEncryptedSecret({
       userId,
       connectorId: 'github',
       resourceId: 'github-user:' + githubUser.id,
@@ -350,7 +350,7 @@ export function createGithubAppOAuthService({
       expiresAt: sealed.expiresAt,
     });
     if (eventType) {
-      await store.appendAuditEvent({
+      await storage.appendAuditEvent({
         userId,
         connectorId: 'github',
         eventType,
@@ -675,10 +675,10 @@ export function createGithubAppOAuthService({
         fail('Linked GitHub account identity is invalid.', 400, 'github_oauth_invalid_github_user');
       }
       const resourceId = 'github-user:' + githubUserId;
-      return withRefreshLock(userId, resourceId, async () => {
+      return withRefreshLock(userId, resourceId, async (credentialStore = store) => {
         // Re-read credentials only after acquiring the cross-process lock. A
         // concurrent request may already have refreshed and rotated the pair.
-        const row = await store.getEncryptedSecret({
+        const row = await credentialStore.getEncryptedSecret({
           userId,
           connectorId: 'github',
           resourceId,
@@ -709,7 +709,7 @@ export function createGithubAppOAuthService({
         if (identity.id !== githubUserId || identity.login.toLowerCase() !== current.login.toLowerCase()) {
           fail('Refreshed GitHub token identity changed. Reconnect GitHub.', 403, 'github_oauth_identity_mismatch');
         }
-        await persistTokenPair(userId, identity, tokens, 'credential_rotated', 'Rotated GitHub user access and refresh tokens');
+        await persistTokenPair(userId, identity, tokens, 'credential_rotated', 'Rotated GitHub user access and refresh tokens', credentialStore);
         return Object.freeze({
           accessToken: tokens.accessToken,
           githubUserId,
