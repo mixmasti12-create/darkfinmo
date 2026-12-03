@@ -8,6 +8,10 @@ import { Navigation } from "./navigation";
 import { AccountPanel } from "./account-panel";
 import { AccountWatchlist } from "./account-watchlist";
 
+const Connections = lazy(() =>
+  import("./connections").then((module) => ({ default: module.Connections })),
+);
+
 const DataStudio = lazy(() =>
   import("./data-studio").then((module) => ({ default: module.DataStudio })),
 );
@@ -140,6 +144,11 @@ const missionControlHost = document.querySelector<HTMLElement>("#missionControlM
 if (!missionControlHost) throw new Error("DarkFinMo Mission Control mount point #missionControlMount is missing.");
 const missionControlRoot = createRoot(missionControlHost);
 flushSync(() => missionControlRoot.render(<LazyWorkspaceGate page="mission-control" label="Mission Control"><MissionControl /></LazyWorkspaceGate>));
+
+const connectionsHost = document.querySelector<HTMLElement>("#connectionsMount");
+if (!connectionsHost) throw new Error("DarkFinMo Connections mount point #connectionsMount is missing.");
+const connectionsRoot = createRoot(connectionsHost);
+flushSync(() => connectionsRoot.render(<LazyWorkspaceGate page="connections" label="Connections"><Connections /></LazyWorkspaceGate>));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
 
