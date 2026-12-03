@@ -31,6 +31,20 @@ export type EntityTaskCapabilityId =
   | "general.render-readonly"
   | "general.connected-app-review"
   | "finance-news.commander-handoff";
+export type EntityExecutionApprovalGate = "user-action" | "commander-human-review" | "local-model-opt-in";
+export interface EntityExecutionPlanStep {
+  stepId: string;
+  instruction: string;
+  expectedOutcome: string;
+}
+export interface EntityExecutionPlan {
+  version: 1;
+  route: string;
+  capabilityId: EntityTaskCapabilityId;
+  approvalGate: EntityExecutionApprovalGate;
+  createdAt: string;
+  steps: EntityExecutionPlanStep[];
+}
 export interface EntityTaskBrief {
   summary: string;
   keyPoints: Array<{ text: string; sourceMemoryIds: string[] }>;
@@ -68,6 +82,7 @@ export interface EntityTaskRecord {
   modelBrief?: EntityTaskBrief | null;
   coordinationMessageId?: string | null;
   linkedMissionId?: string | null;
+  executionPlan?: EntityExecutionPlan | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -76,6 +91,7 @@ export interface EntityTaskDraft {
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
+  executionPlan?: EntityExecutionPlan | null;
 }
 
 export interface EntityGoalProposal {
@@ -483,19 +499,24 @@ export function createEntityTaskRecord(
 ): { state: EntityState; task: EntityTaskRecord } {
   const query = cleanText(draft.query, 220);
   if (!isAllowedEntityUserQuery(query)) throw new Error("Entity Core task query is not allowed.");
-  const domain = classifyEntityTaskDomain(query);
-  const capabilityMatches = domain === "finance-news"
+  const capabilityMatches = draft.domain === "finance-news"
     ? draft.capabilityId === "finance-news.commander-handoff"
-    : draft.capabilityId === "general.conversation-assistance"
-      || draft.capabilityId === "general.public-web-research"
-      || draft.capabilityId === "general.local-document-analysis"
-      || draft.capabilityId === "general.first-party-experience-review"
-      || draft.capabilityId === "general.local-evidence-memory"
-      || draft.capabilityId === "general.github-readonly"
-      || draft.capabilityId === "general.render-readonly"
-      || draft.capabilityId === "general.connected-app-review";
-  if (draft.domain !== domain || !capabilityMatches) {
-    throw new Error("Entity Core task capability does not match the classified request domain.");
+    : draft.capabilityId !== "finance-news.commander-handoff" && [
+        "general.conversation-assistance", "general.public-web-research", "general.local-document-analysis",
+        "general.first-party-experience-review", "general.local-evidence-memory", "general.github-readonly",
+        "general.render-readonly", "general.connected-app-review",
+      ].includes(draft.capabilityId);
+  if (!capabilityMatches) {
+    throw new Error("Entity Core task capability does not match its explicitly selected execution domain.");
+  }
+  const executionPlan = draft.executionPlan ?? null;
+  if (executionPlan && (
+    executionPlan.version !== 1
+    || executionPlan.capabilityId !== draft.capabilityId
+    || !["user-action", "commander-human-review", "local-model-opt-in"].includes(executionPlan.approvalGate)
+    || !Array.isArray(executionPlan.steps) || executionPlan.steps.length < 1 || executionPlan.steps.length > 8
+  )) {
+    throw new Error("Entity Core execution plan is invalid or does not match the selected task capability.");
   }
   const timestamp = now.toISOString();
   const task: EntityTaskRecord = {
@@ -508,6 +529,7 @@ export function createEntityTaskRecord(
     summary: null,
     evidenceMemoryIds: [],
     modelBrief: null,
+    executionPlan,
     createdAt: timestamp,
     updatedAt: timestamp,
     completedAt: null,
