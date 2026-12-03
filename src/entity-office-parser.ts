@@ -160,7 +160,7 @@ async function extractZipEntry(bytes: Uint8Array, entry: ZipEntry): Promise<stri
       throw new Error("This browser does not support safe local Office document decompression.");
     }
     try {
-      const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      const stream = new Blob([compressed.slice().buffer as ArrayBuffer]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
       const reader = stream.getReader();
       const chunks: Uint8Array[] = [];
       let total = 0;
