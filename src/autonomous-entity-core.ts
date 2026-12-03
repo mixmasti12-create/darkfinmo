@@ -132,6 +132,11 @@ export interface EntityMemoryItem {
   verification: "system-observation" | "unverified-source" | "internal-reflection";
   recordedAt: string;
 }
+export interface EntityMemoryRetrievalResult {
+  memory: EntityMemoryItem;
+  relevanceScore: number;
+  matchedTerms: string[];
+}
 export interface EntityObservation {
   title: string;
   content: string;
@@ -780,6 +785,45 @@ export function appendEntityResearchMemories(
     verification: "unverified-source" as const,
   }));
   return { ...state, memories: addUniqueMemories(state.memories, incoming, recordedAt, makeId) };
+}
+
+const ENTITY_MEMORY_STOP_WORDS = new Set([
+  "the", "and", "for", "with", "from", "that", "this", "what", "when", "where",
+  "which", "have", "has", "had", "was", "were", "are", "you", "your", "about",
+  "into", "onto", "how", "why", "can", "could", "would", "should", "please",
+]);
+
+export function retrieveEntityRelevantMemories(
+  state: EntityState,
+  query: string,
+  limit = 5,
+  now = new Date(),
+): EntityMemoryRetrievalResult[] {
+  const normalizedQuery = cleanText(query, 4_000).toLowerCase();
+  const queryTerms = [...new Set(normalizedQuery.match(/[a-z0-9][a-z0-9._-]{2,}/g) ?? [])]
+    .filter((term) => !ENTITY_MEMORY_STOP_WORDS.has(term))
+    .slice(0, 40);
+  if (!queryTerms.length) return [];
+  const safeLimit = Math.max(1, Math.min(12, Math.trunc(Number.isFinite(limit) ? limit : 5)));
+  const querySet = new Set(queryTerms);
+  const results = (state.memories ?? []).flatMap((memory): EntityMemoryRetrievalResult[] => {
+    const text = [memory.title, memory.content, memory.source].join(" ").toLowerCase();
+    const memoryTerms = new Set(text.match(/[a-z0-9][a-z0-9._-]{2,}/g) ?? []);
+    const matchedTerms = queryTerms.filter((term) => memoryTerms.has(term));
+    if (!matchedTerms.length) return [];
+    const coverage = matchedTerms.length / queryTerms.length;
+    const confidence = Math.max(0, Math.min(1, Number.isFinite(memory.confidence) ? memory.confidence : 0));
+    const verificationWeight = memory.verification === "system-observation" ? 0.65
+      : memory.verification === "internal-reflection" ? 0.3 : 0;
+    const recordedAt = Date.parse(memory.recordedAt);
+    const ageDays = Number.isFinite(recordedAt) ? Math.max(0, (now.getTime() - recordedAt) / 86_400_000) : 365;
+    const recencyWeight = 0.35 * Math.max(0, 1 - ageDays / 365);
+    const relevanceScore = Number((matchedTerms.length * 0.4 + coverage * 3 + confidence * 0.45
+      + verificationWeight + recencyWeight).toFixed(4));
+    return [{ memory, relevanceScore, matchedTerms }];
+  });
+  return results.sort((a, b) => b.relevanceScore - a.relevanceScore
+    || b.memory.recordedAt.localeCompare(a.memory.recordedAt)).slice(0, safeLimit);
 }
 
 export function setEntityStatus(state: EntityState, status: EntityStatus) {
