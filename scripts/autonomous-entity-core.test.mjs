@@ -9,7 +9,7 @@ import {
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
-  summarizeEntityLearning, scoreEntityGoalForLearning, updateEntityTaskMissionProgress,
+  summarizeEntityLearning, scoreEntityGoalForLearning, updateEntityTaskMissionProgress, retrieveEntityRelevantMemories,
 } from '../src/autonomous-entity-core.ts';
 
 const observations = [
@@ -1031,4 +1031,34 @@ test("linked Finance mission progress is mirrored without completing the Entity 
   assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
     ...progress, completedTasks: 4,
   }), /cannot exceed the total number/);
+});
+
+test("Entity Core memory retrieval ranks relevant local records and preserves verification provenance", () => {
+  const initial = createInitialEntityState();
+  const remembered = appendEntityResearchMemories(initial, [
+    {
+      title: "RBI monetary policy decision",
+      content: "The policy-rate announcement discusses inflation, liquidity and the central-bank outlook.",
+      source: "RBI public-source search",
+      sourceUrl: "https://www.rbi.org.in/",
+    },
+    {
+      title: "Semiconductor supply chain",
+      content: "AI chip supply and advanced packaging capacity are discussed.",
+      source: "Public research",
+      sourceUrl: "https://www.sec.gov/",
+    },
+  ], "2026-12-04T10:00:00.000Z");
+  const results = retrieveEntityRelevantMemories(
+    remembered,
+    "Summarize RBI policy and inflation",
+    5,
+    new Date("2026-12-04T12:00:00.000Z"),
+  );
+  assert.equal(results.length, 1);
+  assert.equal(results[0].memory.title, "RBI monetary policy decision");
+  assert.equal(results[0].memory.verification, "unverified-source");
+  assert.ok(results[0].matchedTerms.includes("inflation"));
+  assert.equal(retrieveEntityRelevantMemories(remembered, "marine biology fossils", 5).length, 0);
+  assert.ok(retrieveEntityRelevantMemories(remembered, "RBI policy", 50).length <= 12);
 });
