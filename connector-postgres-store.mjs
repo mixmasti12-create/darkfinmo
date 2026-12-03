@@ -84,6 +84,17 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
   }
 
   return Object.freeze({
+    async withCredentialLock({ userId, resourceId, action } = {}) {
+      const key = requireText(resourceId, "Credential lock resource", 160, /^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
+      if (typeof action !== "function") throw invalid("A credential operation is required.");
+      return withUser(userId, async (client) => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
+          "darkfinmo-credential:" + userId + ":" + key,
+        ]);
+        return action();
+      });
+    },
+
     async createOAuthState({ userId, stateHash, expiresAt, pkceVerifierRecord } = {}) {
       const hash = requireText(stateHash, "OAuth state digest", 64, STATE_HASH);
       const pkceRecordJson = requireSecretRecord(pkceVerifierRecord);
