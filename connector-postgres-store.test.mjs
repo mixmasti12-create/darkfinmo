@@ -29,29 +29,31 @@ function fakePool({ respond = () => ({ rows: [], rowCount: 0 }), throwOn = null 
 test("every operation enters the connector role and transaction-local verified subject", async () => {
   const db = fakePool({ respond: (sql) => sql.startsWith("INSERT") ? { rows: [{ id: "state-1" }], rowCount: 1 } : { rows: [], rowCount: 0 } });
   const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
-  await store.createOAuthState({ userId, stateHash, expiresAt: "2026-12-03T12:05:00.000Z" });
+  await store.createOAuthState({ userId, stateHash, expiresAt: "2026-12-03T12:05:00.000Z", pkceVerifierRecord: encryptedRecord });
   assert.deepEqual(db.calls.slice(0, 3).map((call) => call.sql), [
     "BEGIN", "SET LOCAL ROLE darkfinmo_connector_service", "SELECT set_config('request.jwt.claims', $1, true)",
   ]);
   assert.match(db.calls[3].sql, /INSERT INTO public\.user_connector_oauth_states/);
+  assert.match(db.calls[3].sql, /pkce_verifier_record/);
   assert.deepEqual(JSON.parse(db.calls[2].params[0]), { sub: userId, role: "authenticated" });
   assert.equal(db.calls[3].params[0], stateHash);
+  assert.equal(db.calls[3].params[1], JSON.stringify(encryptedRecord));
   assert.equal(db.calls.at(-1).sql, "COMMIT");
   assert.equal(db.released, 1);
-  await assert.rejects(store.createOAuthState({ userId: "not-a-uuid", stateHash, expiresAt: "2026-12-03T12:05:00.000Z" }), /UUID/);
+  await assert.rejects(store.createOAuthState({ userId: "not-a-uuid", stateHash, expiresAt: "2026-12-03T12:05:00.000Z", pkceVerifierRecord: encryptedRecord }), /UUID/);
 });
 
 test("OAuth state is consumed once and the update checks account, expiry and unused state", async () => {
-  const db = fakePool({ respond: (sql) => sql.startsWith("UPDATE") ? { rows: [{ id: "state-1" }], rowCount: 1 } : { rows: [], rowCount: 0 } });
+  const db = fakePool({ respond: (sql) => sql.startsWith("UPDATE") ? { rows: [{ id: "state-1", pkce_verifier_record: encryptedRecord }], rowCount: 1 } : { rows: [], rowCount: 0 } });
   const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
-  assert.equal(await store.consumeOAuthState({ userId, stateHash }), true);
+  assert.deepEqual(await store.consumeOAuthState({ userId, stateHash }), { id: "state-1", pkce_verifier_record: encryptedRecord });
   const update = db.calls.find((call) => call.sql.startsWith("UPDATE"));
   assert.match(update.sql, /user_id = public\.current_user_id\(\)/);
   assert.match(update.sql, /consumed_at IS NULL/);
   assert.match(update.sql, /expires_at > now\(\)/);
   assert.deepEqual(update.params, [stateHash]);
   const empty = fakePool();
-  assert.equal(await createPostgresConnectorStore({ pool: empty.pool }).consumeOAuthState({ userId, stateHash }), false);
+  assert.equal(await createPostgresConnectorStore({ pool: empty.pool }).consumeOAuthState({ userId, stateHash }), null);
 });
 
 test("encrypted credential records are parameterized; no plaintext token field is stored or returned", async () => {
@@ -121,9 +123,9 @@ test("database failures are redacted and transactions roll back and release", as
 
 test("OAuth state, encrypted secret and audit input limits fail closed", async () => {
   const store = createPostgresConnectorStore({ pool: fakePool().pool, now: fixedNow });
-  await assert.rejects(store.createOAuthState({ userId, stateHash: "not-a-digest", expiresAt: "2026-12-03T12:05:00.000Z" }), /digest/);
-  await assert.rejects(store.createOAuthState({ userId, stateHash, expiresAt: "2026-12-03T12:20:00.000Z" }), /ten minutes/);
-  await assert.rejects(store.createOAuthState({ userId, stateHash, expiresAt: "2026-12-03T11:59:00.000Z" }), /ten minutes/);
+  await assert.rejects(store.createOAuthState({ userId, stateHash: "not-a-digest", expiresAt: "2026-12-03T12:05:00.000Z", pkceVerifierRecord: encryptedRecord }), /digest/);
+  await assert.rejects(store.createOAuthState({ userId, stateHash, expiresAt: "2026-12-03T12:20:00.000Z", pkceVerifierRecord: encryptedRecord }), /ten minutes/);
+  await assert.rejects(store.createOAuthState({ userId, stateHash, expiresAt: "2026-12-03T11:59:00.000Z", pkceVerifierRecord: encryptedRecord }), /ten minutes/);
   await assert.rejects(store.appendAuditEvent({ userId, connectorId: "github", eventType: "token_exported", actionSummary: "Expose token" }), /event type/);
   await assert.rejects(store.upsertConnectorLink({ userId, connectorId: "github", connectionState: "connected_write_pending_approval" }), /state/);
 });
