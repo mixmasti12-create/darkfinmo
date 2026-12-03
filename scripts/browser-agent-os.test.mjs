@@ -204,7 +204,7 @@ test("Browser-native Round Table and manual dispatch are commissioned while auto
 test("Phase 3 creates six private workspaces, including the governed Evolution workspace, with least-privilege permissions", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 4/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 5/);
   assert.match(core, /workspaces: \{ keyPath: "agentId"/);
   assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
@@ -305,4 +305,14 @@ test("Finance missions retain paired Entity Core and coordination provenance", a
   assert.match(core, /Entity Core mission intake requires both its source task and coordination message references/);
   assert.match(panel, /Accept & create Finance mission/);
   assert.match(panel, /sourceCoordinationMessageId === message\.messageId/);
+});
+
+test("Entity Core mission intake is idempotent per coordination message", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 5/);
+  assert.match(core, /sourceCoordinationMessageId", "sourceCoordinationMessageId"/);
+  assert.match(core, /unique: name === "missions" && indexName === "sourceCoordinationMessageId"/);
+  assert.match(core, /find\(\(item\) => item\.sourceCoordinationMessageId === sourceCoordinationMessageId\)/);
+  assert.match(core, /concurrent Commander acceptance can win the unique source-message index/);
+  assert.match(core, /sourceEntityTaskId, sourceCoordinationMessageId/);
 });
