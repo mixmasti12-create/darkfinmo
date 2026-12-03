@@ -26,6 +26,45 @@ function fakePool({ respond = () => ({ rows: [], rowCount: 0 }), throwOn = null 
   return { calls, get released() { return released; }, pool: { async connect() { return client; } } };
 }
 
+
+test("credential refresh lock holds one RLS transaction for re-read, rotation and audit", async () => {
+  const db = fakePool({ respond: (sql) => {
+    if (sql.startsWith("SELECT encrypted_record")) return { rows: [{ encrypted_record: encryptedRecord }], rowCount: 1 };
+    if (sql.startsWith("INSERT")) return { rows: [{ id: "audit-locked" }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  } });
+  const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
+  const result = await store.withCredentialLock({
+    userId, resourceId: "github-user:24680",
+    action: async (locked) => {
+      const current = await locked.getEncryptedSecret({
+        connectorId: "github", resourceId: "github-user:24680", secretKind: "github_user_tokens",
+      });
+      assert.ok(current.encrypted_record);
+      await locked.putEncryptedSecret({
+        connectorId: "github", resourceId: "github-user:24680", secretKind: "github_user_tokens",
+        encryptedRecord, expiresAt: "2026-12-03T20:00:00.000Z",
+      });
+      await locked.appendAuditEvent({
+        connectorId: "github", eventType: "credential_rotated",
+        actionSummary: "Rotated GitHub credentials",
+        resourceRefs: [{ githubUserId: 24680 }],
+      });
+      return "refreshed";
+    },
+  });
+  assert.equal(result, "refreshed");
+  const sql = db.calls.map((call) => call.sql).join("\n");
+  assert.match(sql, /pg_advisory_xact_lock\(hashtextextended/);
+  assert.match(sql, /SELECT encrypted_record/);
+  assert.match(sql, /INSERT INTO public\.user_connector_secrets/);
+  assert.match(sql, /INSERT INTO public\.user_connector_audit_events/);
+  assert.equal(db.calls[0].sql, "BEGIN");
+  assert.equal(db.calls.at(-1).sql, "COMMIT");
+  assert.equal(db.calls.filter((call) => call.sql === "BEGIN").length, 1);
+  assert.equal(db.calls.filter((call) => call.sql === "COMMIT").length, 1);
+});
+
 test("every operation enters the connector role and transaction-local verified subject", async () => {
   const db = fakePool({ respond: (sql) => sql.startsWith("INSERT") ? { rows: [{ id: "state-1" }], rowCount: 1 } : { rows: [], rowCount: 0 } });
   const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
