@@ -433,3 +433,27 @@ test("Entity Core can export an assistant report as a local Markdown file with s
   assert.match(chat, /source\.retrievedAt/);
   assert.match(chat, /Export Markdown/);
 });
+
+test("Entity Core retrieves a bounded number of public pages after search and keeps provenance separate", async () => {
+  const [chat, store, reader, readerTests] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-chat-store.ts"),
+    read("research-page.mjs"),
+    read("research-page.test.mjs"),
+  ]);
+  assert.match(chat, /MAX_RESEARCH_PAGE_FETCHES = 2/);
+  assert.match(chat, /MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200/);
+  assert.match(chat, /fetch\("\/api\/v1\/research\/page"/);
+  assert.match(chat, /pagePublishedAt/);
+  assert.match(chat, /pageRetrievedAt/);
+  assert.match(chat, /pageStatus = "retrieved-unverified"/);
+  assert.match(chat, /Retrieved page excerpt \(unverified\)/);
+  assert.match(store, /pageExcerpt\?: string \| null/);
+  assert.match(reader, /function resolvePublicAddress/);
+  assert.match(reader, /isPublicIpv4/);
+  assert.match(reader, /MAX_PAGE_BYTES = 1_000_000/);
+  assert.match(reader, /MAX_REDIRECTS = 2/);
+  assert.match(reader, /MAX_CALLS_PER_MINUTE = 12/);
+  assert.match(readerTests, /validates every redirect hop/);
+  assert.match(readerTests, /rejects DNS answers in private, loopback, link-local and reserved IPv4 ranges/);
+});
