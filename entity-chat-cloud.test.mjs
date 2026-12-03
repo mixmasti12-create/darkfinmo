@@ -54,3 +54,11 @@ test("Restoring a cloud chat is additive and refuses local overwrites and capaci
 test("Account data export includes private Entity Core conversation records", () => {
   assert.match(accountStore, /table: "user_entity_chat_conversations"/);
 });
+
+test("Cloud chat restore validates public-page retrieval metadata and excerpt bounds", () => {
+  assert.match(component, /item\.pageTitle === undefined \|\| item\.pageTitle === null/);
+  assert.match(component, /item\.pagePublishedAt === undefined \|\| item\.pagePublishedAt === null/);
+  assert.match(component, /item\.pageRetrievedAt === undefined \|\| item\.pageRetrievedAt === null \|\| validTimestamp/);
+  assert.match(component, /item\.pageExcerpt.length <= 2_200/);
+  assert.match(component, /item\.pageStatus === "retrieved-unverified" \|\| item\.pageStatus === "search-snippet-only"/);
+});
