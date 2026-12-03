@@ -735,7 +735,7 @@ export function EntityCoreChat() {
           </div>
         )}
         <form className="entity-chat-composer" onSubmit={(event) => void submit(event)}>
-          <input ref={fileInputRef} className="entity-chat-file-input" type="file" multiple accept=".txt,.md,.mdx,.rst,.csv,.tsv,.docx,.xlsx,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.json,.jsonl,.yaml,.yml,.toml,.sql,.sh,.css,.html,.xml,.log,.ini,.conf,.cfg,.properties,.env,.diff,.patch,text/plain,text/markdown,text/csv,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          <input ref={fileInputRef} className="entity-chat-file-input" type="file" multiple accept=".txt,.md,.mdx,.rst,.csv,.tsv,.docx,.xlsx,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.json,.jsonl,.yaml,.yml,.toml,.sql,.sh,.css,.html,.xml,.log,.ini,.conf,.cfg,.properties,.diff,.patch,text/plain,text/markdown,text/csv,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(event) => {
               void addFiles(event.target.files ?? []).catch((caught) => setError(caught instanceof Error ? caught.message : "The file could not be read."));
               event.currentTarget.value = "";
