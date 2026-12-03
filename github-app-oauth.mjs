@@ -475,6 +475,10 @@ export function createGithubAppOAuthService({
         fail('Connect GitHub before listing repositories.', 401, 'github_oauth_not_connected');
       }
       const token = await service.getValidUserAccessToken({ userId, githubUserId });
+      const identity = await verifyGithubIdentity(token.accessToken);
+      if (identity.id !== githubUserId || identity.login.toLowerCase() !== String(link.provider_label ?? '').toLowerCase()) {
+        fail('The stored GitHub token no longer matches the linked account. Reconnect GitHub.', 403, 'github_oauth_identity_mismatch');
+      }
       const headers = {
         accept: 'application/vnd.github+json',
         authorization: 'Bearer ' + token.accessToken,
@@ -678,7 +682,7 @@ export function createGithubAppOAuthService({
         fail('Linked GitHub account identity is invalid.', 400, 'github_oauth_invalid_github_user');
       }
       const resourceId = 'github-user:' + githubUserId;
-      return withRefreshLock(userId, resourceId, async (credentialStore = store) => {
+      const result = await withRefreshLock(userId, resourceId, async (credentialStore = store) => {
         // Re-read credentials only after acquiring the cross-process lock. A
         // concurrent request may already have refreshed and rotated the pair.
         const row = await credentialStore.getEncryptedSecret({
@@ -698,26 +702,72 @@ export function createGithubAppOAuthService({
             accessToken: current.accessToken,
             githubUserId,
             expiresAt: current.accessExpiresAt,
+            refreshed: false,
+            expectedLogin: current.login,
           });
         }
         if (Date.parse(current.refreshExpiresAt) <= now()) {
           fail('GitHub refresh token expired. Reconnect GitHub.', 401, 'github_oauth_reauthorization_required');
         }
 
-        // The advisory lock is held until the rotated pair is persisted. A
-        // second server instance waits, then re-reads the new pair instead of
-        // attempting to reuse GitHub's now-invalid old refresh token.
+        // Persist GitHub's one-time rotated refresh token before any follow-up
+        // identity request. This preserves it if GitHub has a transient error
+        // after rotating and invalidating the previous refresh token.
         const tokens = await refreshTokens(current.refreshToken);
-        const identity = await verifyGithubIdentity(tokens.accessToken);
-        if (identity.id !== githubUserId || identity.login.toLowerCase() !== current.login.toLowerCase()) {
-          fail('Refreshed GitHub token identity changed. Reconnect GitHub.', 403, 'github_oauth_identity_mismatch');
-        }
-        await persistTokenPair(userId, identity, tokens, 'credential_rotated', 'Rotated GitHub user access and refresh tokens', credentialStore);
+        const expectedIdentity = { id: githubUserId, login: current.login };
+        await persistTokenPair(
+          userId,
+          expectedIdentity,
+          tokens,
+          'credential_rotated',
+          'Rotated GitHub user access and refresh tokens',
+          credentialStore,
+        );
         return Object.freeze({
           accessToken: tokens.accessToken,
           githubUserId,
           expiresAt: tokens.accessExpiresAt,
+          refreshed: true,
+          expectedLogin: current.login,
         });
+      });
+
+      // The replacement pair is durable before this independent identity
+      // check. On a transient GitHub /user outage the next request can retry
+      // verification without losing the newly rotated refresh token.
+      if (result.refreshed) {
+        const identity = await verifyGithubIdentity(result.accessToken);
+        if (identity.id !== githubUserId || identity.login.toLowerCase() !== result.expectedLogin.toLowerCase()) {
+          await store.deleteEncryptedSecret({
+            userId,
+            connectorId: 'github',
+            resourceId,
+            secretKind: 'github_user_tokens',
+          });
+          const link = await store.getConnectorLink({ userId, connectorId: 'github' });
+          await store.upsertConnectorLink({
+            userId,
+            connectorId: 'github',
+            connectionState: 'error',
+            providerAccountId: String(githubUserId),
+            providerLabel: link?.provider_label ?? result.expectedLogin,
+            selectedResources: [],
+            permissionSummary: { readOnly: true, reauthorizationRequired: true },
+          });
+          await store.appendAuditEvent({
+            userId,
+            connectorId: 'github',
+            eventType: 'connect_failed',
+            actionSummary: 'Refreshed GitHub token identity did not match the linked account',
+            resourceRefs: [{ githubUserId }],
+          });
+          fail('Refreshed GitHub token identity changed. Reconnect GitHub.', 403, 'github_oauth_identity_mismatch');
+        }
+      }
+      return Object.freeze({
+        accessToken: result.accessToken,
+        githubUserId,
+        expiresAt: result.expiresAt,
       });
     },
     resolveUserAccessToken,
