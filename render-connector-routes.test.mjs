@@ -54,6 +54,7 @@ function createHarness() {
     connectorStore,
     connectorVault,
     renderAdapter,
+    publicAppUrl: origin + "/",
   });
   return { server, calls, audits, getLink: () => link, hasSecret: () => Boolean(secret) };
 }
