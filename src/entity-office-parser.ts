@@ -204,7 +204,6 @@ function xmlAttribute(attributes: string, name: string): string | null {
   const match = doubleQuoted ?? singleQuoted;
   return match ? decodeXmlText(match[1]) : null;
 }
-}
 
 function decodeXmlText(value: string): string {
   if (/&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/i.test(value)) {
