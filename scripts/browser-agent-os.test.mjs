@@ -447,6 +447,9 @@ test("Entity Core retrieves a bounded number of public pages after search and ke
   assert.match(chat, /pagePublishedAt/);
   assert.match(chat, /pageRetrievedAt/);
   assert.match(chat, /pageStatus = "retrieved-unverified"/);
+  assert.match(chat, /did not return a valid retrieval timestamp; source dates were not invented/);
+  assert.match(chat, /Search snippet only · page not retrieved/);
+  assert.match(chat, /Extracted page text available · unverified/);
   assert.match(chat, /Retrieved page excerpt \(unverified\)/);
   assert.match(store, /pageExcerpt\?: string \| null/);
   assert.match(reader, /function resolvePublicAddress/);
