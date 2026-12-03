@@ -25,6 +25,8 @@ import "./entity-core-chat.css";
 
 const MAX_ATTACHMENTS = 3;
 const MAX_RESEARCH_SOURCES = 6;
+const MAX_RESEARCH_PAGE_FETCHES = 2;
+const MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200;
 const CHAT_SYSTEM_PROMPT = [
   "You are DarkFinMo Entity Core, one general-purpose assistant for this user's work.",
   "Answer clearly and directly. Ask only for information that is genuinely missing. When a file, repository, integration or permission is required, explain exactly what you need and why.",
@@ -110,11 +112,11 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
     throw new Error("Public research returned HTTP " + response.status + ".");
   }
   const data = body as Record<string, unknown>;
-  const retrievedAt = typeof data.retrievedAt === "string" && Number.isFinite(Date.parse(data.retrievedAt))
+  const searchRetrievedAt = typeof data.retrievedAt === "string" && Number.isFinite(Date.parse(data.retrievedAt))
     ? new Date(data.retrievedAt).toISOString()
     : new Date().toISOString();
   const rows = Array.isArray(data.results) ? data.results.slice(0, MAX_RESEARCH_SOURCES) : [];
-  const sources = rows.flatMap((raw): EntityChatSource[] => {
+  const sources: EntityChatSource[] = rows.flatMap((raw): EntityChatSource[] => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
     const item = raw as Record<string, unknown>;
     const url = safePublicUrl(item.url);
@@ -124,11 +126,63 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
       title,
       url,
       snippet: typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "",
-      publishedAt: typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
-      retrievedAt,
+      publishedAt: typeof item.publishedDate === "string" ? item.publishedDate.slice(0, 100)
+        : typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
+      retrievedAt: searchRetrievedAt,
+      pageTitle: null,
+      pagePublishedAt: null,
+      pageRetrievedAt: null,
+      pageExcerpt: null,
+      pageStatus: "search-snippet-only",
     }];
   });
-  return { sources, warning: sources.length ? null : "The search adapter returned no usable HTTPS source results." };
+  if (!sources.length) {
+    return { sources: [], warning: "The search adapter returned no usable HTTPS source results." };
+  }
+
+  const pageWarnings: string[] = [];
+  for (const source of sources.slice(0, MAX_RESEARCH_PAGE_FETCHES)) {
+    try {
+      const pageResponse = await fetch("/api/v1/research/page", {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ url: source.url }),
+      });
+      const pageBody: unknown = await pageResponse.json().catch(() => null);
+      if (!pageResponse.ok || !pageBody || typeof pageBody !== "object" || Array.isArray(pageBody)) {
+        const failure = pageBody && typeof pageBody === "object" && !Array.isArray(pageBody)
+          ? (pageBody as Record<string, unknown>).message
+          : null;
+        pageWarnings.push(source.title + ": " + (typeof failure === "string" ? failure.slice(0, 140) : "Public page retrieval was unavailable."));
+        continue;
+      }
+      const page = pageBody as Record<string, unknown>;
+      const pageText = typeof page.text === "string" ? page.text.trim() : "";
+      const pageRetrievedAt = typeof page.retrievedAt === "string" && Number.isFinite(Date.parse(page.retrievedAt))
+        ? new Date(page.retrievedAt).toISOString()
+        : null;
+      if (!pageText || !pageRetrievedAt) {
+        pageWarnings.push(source.title + ": the reader returned no bounded text or retrieval timestamp.");
+        continue;
+      }
+      source.pageTitle = typeof page.title === "string" ? page.title.slice(0, 220) : source.title;
+      source.pagePublishedAt = typeof page.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null;
+      source.pageRetrievedAt = pageRetrievedAt;
+      source.pageExcerpt = pageText.slice(0, MAX_RESEARCH_PAGE_EXCERPT_CHARS);
+      source.pageStatus = "retrieved-unverified";
+    } catch (caught) {
+      pageWarnings.push(source.title + ": " + (caught instanceof Error ? caught.message.slice(0, 140) : "Public page retrieval failed."));
+    }
+  }
+  const retrievedCount = sources.filter((source) => source.pageStatus === "retrieved-unverified").length;
+  return {
+    sources,
+    warning: pageWarnings.length
+      ? "Retrieved " + retrievedCount + " of up to " + Math.min(sources.length, MAX_RESEARCH_PAGE_FETCHES)
+        + " public page(s). Remaining results are search snippets only. " + pageWarnings.slice(0, 2).join(" ")
+      : null,
+  };
 }
 function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): { state: EntityState; memoryIds: string[] } {
   if (!sources.length) return { state, memoryIds: [] };
