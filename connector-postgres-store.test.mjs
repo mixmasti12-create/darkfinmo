@@ -111,6 +111,21 @@ test("connector state and audit operations are owner-scoped and use bounded meta
 });
 
 
+
+test("repository grant verification requires owner, linked GitHub account, exact repository and active state", async () => {
+  const db = fakePool({ respond: (sql) => sql.startsWith("SELECT")
+    ? { rows: [{ id: "grant-1" }], rowCount: 1 } : { rows: [], rowCount: 0 } });
+  const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
+  assert.equal(await store.assertRepositoryGrant({
+    userId, githubUserId: 24680, repositoryId: 45678, repositoryFullName: "acme/ledger-app",
+  }), true);
+  const query = db.calls.find((call) => call.sql.startsWith("SELECT"));
+  assert.match(query.sql, /provider_account_id = \$1/);
+  assert.match(query.sql, /repository_id = \$2/);
+  assert.match(query.sql, /revoked_at IS NULL/);
+  assert.deepEqual(query.params, ["24680", 45678, "acme/ledger-app"]);
+});
+
 test("connector status lookup is restricted to the verified account and requested provider", async () => {
   const db = fakePool({ respond: (sql) => sql.startsWith("SELECT")
     ? { rows: [{ connector_id: "github", connection_state: "connected_read_only", provider_label: "acme-maintainer" }], rowCount: 1 }
