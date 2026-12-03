@@ -1,4 +1,4 @@
-import type { EntityExecutionPlan, EntityTaskCapabilityId, EntityTaskDomain } from "./autonomous-entity-core";
+import type { EntityExecutionPlan, EntityTaskCapabilityId, EntityTaskDomain } from "./autonomous-entity-core.js";
 export type EntityPlannerConnectorIntent = "github" | "render" | "both" | null;
 export interface EntityCorePlannerInput {
   query: string; connectorIntent?: EntityPlannerConnectorIntent; financeDomain?: boolean;
