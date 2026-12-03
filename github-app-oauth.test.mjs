@@ -146,6 +146,20 @@ function formBody(init) {
 }
 const githubUser = { id: githubUserId, login: 'acme-maintainer' };
 
+test('OAuth configuration rejects a callback and UI URL on different origins', () => {
+  assert.throws(() => createGithubAppOAuthService({
+    clientId: 'Iv1.example-client-id',
+    clientSecret: 'example-client-secret',
+    callbackUrl,
+    publicAppUrl: 'https://another-darkfinmo.example/',
+    stateSigningKey,
+    store: makeStore(),
+    vault,
+    fetchImpl: async () => jsonResponse({}),
+    now,
+  }), (error) => error.code === 'github_oauth_not_configured');
+});
+
 test('OAuth start uses fixed callback, random state, PKCE S256, offline_access and signed HttpOnly cookie', async () => {
   const { service, store } = serviceFor({ fetchImpl: async () => jsonResponse({}) });
   const result = await service.start({ userId });
