@@ -18,8 +18,9 @@ export function planEntityCoreRequest(input, now = new Date()) {
   if (!query || query.length > 4000) throw new Error("Entity Core planner query must contain 1 to 4,000 characters.");
   const connector = ["github", "render", "both"].includes(input.connectorIntent) ? input.connectorIntent : null;
   const hasAttachments = input.hasAttachments === true;
-  const codeIntent = codingIntent(query);
-  const experience = !connector && !codeIntent && (experienceIntent(query) || input.pendingCapabilityId === C.experience);
+  const explicitExperienceIntent = experienceIntent(query) || input.pendingCapabilityId === C.experience;
+  const codeIntent = codingIntent(query) || input.containsSourceCode === true;
+  const experience = !connector && explicitExperienceIntent && !codingIntent(query);
   const activity = !connector && !experience && activityIntent(query);
   const coding = !connector && !experience && !activity && codeIntent;
   const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || tickerOnly(query));
