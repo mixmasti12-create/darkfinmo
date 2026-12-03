@@ -113,6 +113,8 @@ test("Office attachments have a bounded size and reject legacy or malformed arch
   assert.equal(ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes, 5 * 1024 * 1024);
   const malformed = encoder.encode("not a ZIP archive");
   await assert.rejects(() => analyzeEntityDocument({ name: "broken.docx", size: malformed.length, bytes: malformed }), /valid ZIP-based/);
+  const traversal = makeZip({ "../word/document.xml": "<w:document/>" });
+  await assert.rejects(() => analyzeEntityDocument({ name: "traversal.docx", size: traversal.length, bytes: traversal }), /path traversal/);
   assert.throws(() => analyzeEntityDocument({ name: "legacy.doc", size: 1, bytes: new Uint8Array([0]) }), /modern/);
   assert.throws(() => analyzeEntityDocument({
     name: "too-large.xlsx",
