@@ -1,6 +1,6 @@
 import { parseCsv } from "./tabular-csv.js";
 import { profileDataset } from "./dataset-profile.js";
-import { analyzeEntityOfficeDocument, type EntityOfficeProfile } from "./entity-office-parser";
+import { analyzeEntityOfficeDocument } from "./entity-office-parser";
 
 export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
   maxFileBytes: 256 * 1024,
@@ -186,10 +186,10 @@ export async function analyzeEntityDocument(
     warnings.push(...office.warnings);
     if (office.csvProfile) csvProfile = office.csvProfile;
   } else {
-    const decoded = decodeUtf8(input.bytes).replace(/^\\uFEFF/, "");
-    if (decoded.includes("\\u0000")) throw new Error("The selected file contains binary NUL bytes and is not accepted.");
-    const normalized = decoded.replace(/\\r\\n?/g, "\\n")
-      .replace(/[\\u0001-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, " ")
+    const decoded = decodeUtf8(input.bytes).replace(/^\uFEFF/, "");
+    if (decoded.includes("\u0000")) throw new Error("The selected file contains binary NUL bytes and is not accepted.");
+    const normalized = decoded.replace(/\r\n?/g, "\n")
+      .replace(/[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
       .trim();
     if (!normalized) throw new Error("The selected file contains no readable text.");
     extracted = normalized;
