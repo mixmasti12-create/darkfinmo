@@ -33,9 +33,10 @@ test("Cloud chat transfer is explicit, bounded and pinned to the signed-in ident
 test("Restored chat content validates attachment bounds and rejects non-HTTPS source links", () => {
   assert.match(component, /function validHttpsUrl/);
   assert.match(component, /url\.protocol === "https:"/);
-  assert.match(component, /file\.fileSize <= 256 \* 1024/);
+  assert.match(component, /file\.fileSize <= \(file\.kind === "word" \|\| file\.kind === "spreadsheet" \? 5 \* 1024 \* 1024 : 256 \* 1024\)/);
   assert.match(component, /message\.sources\.length > 6/);
   assert.match(component, /message\.attachments\.length > 3/);
+  assert.match(component, /"word", "spreadsheet"/);
   assert.match(component, /validTimestamp\(message\.createdAt\)/);
 });
 
