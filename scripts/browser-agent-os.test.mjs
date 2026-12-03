@@ -351,3 +351,20 @@ test("Entity Core chat dispatches first-party experience observations into the U
   assert.match(chat, /This skill does not inspect a live website, screenshots, telemetry or user accounts/);
   assert.match(skills, /reviewFirstPartyUX/);
 });
+
+test("Entity Core task router records connector and local activity skill identities", async () => {
+  const [chat, taskCore] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/autonomous-entity-core.ts"),
+  ]);
+  assert.match(chat, /connectorIntent === "github"[\s\S]*general\.github-readonly/);
+  assert.match(chat, /connectorIntent === "render"[\s\S]*general\.render-readonly/);
+  assert.match(chat, /connectorIntent === "both"[\s\S]*general\.connected-app-review/);
+  assert.match(chat, /taskTraceReviewIntent/);
+  assert.match(chat, /general\.local-evidence-memory/);
+  assert.match(chat, /Recent Entity Core activity/);
+  assert.match(chat, /This view uses local task records only/);
+  assert.match(taskCore, /"general\.github-readonly"/);
+  assert.match(taskCore, /"general\.render-readonly"/);
+  assert.match(taskCore, /"general\.local-evidence-memory"/);
+});
