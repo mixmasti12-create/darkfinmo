@@ -1,16 +1,8 @@
-import { createPrivateKey, sign as cryptoSign } from 'node:crypto';
-
 const GITHUB_API = 'https://api.github.com';
 const GITHUB_API_VERSION = '2026-03-10';
-const TOKEN_REQUEST_PERMISSIONS = Object.freeze({
-  contents: 'read',
-  pull_requests: 'read',
-  checks: 'read',
-  metadata: 'read',
-});
 const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_SOURCE_BYTES = 256 * 1024;
-const TOKEN_MAX_AGE_MS = 60 * 60 * 1000;
+const MAX_USER_TOKEN_AGE_MS = 10 * 60 * 60 * 1000;
 
 function fail(message, statusCode = 400, code = 'github_connector_invalid_request') {
   const error = new Error(message);
@@ -56,6 +48,10 @@ function normalizeRepository(input) {
   return Object.freeze({ id, owner, name, fullName });
 }
 
+function normalizeGithubUserId(value) {
+  return positiveId(value, 'GitHub user ID');
+}
+
 function normalizeRef(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 250
     || /[\u0000-\u0020\u007f]/.test(value) || value.startsWith('-')) {
@@ -91,20 +87,6 @@ function safeHttpsUrl(value) {
   }
 }
 
-function encodeJwtPart(value) {
-  return Buffer.from(JSON.stringify(value), 'utf8').toString('base64url');
-}
-
-function createAppJwt(appId, privateKey, now) {
-  const issuedAt = Math.floor(now() / 1000) - 60;
-  const expiresAt = issuedAt + 8 * 60;
-  const header = encodeJwtPart({ alg: 'RS256', typ: 'JWT' });
-  const payload = encodeJwtPart({ iat: issuedAt, exp: expiresAt, iss: appId });
-  const signingInput = header + '.' + payload;
-  const signature = cryptoSign('RSA-SHA256', Buffer.from(signingInput, 'ascii'), privateKey).toString('base64url');
-  return signingInput + '.' + signature;
-}
-
 async function readBoundedJson(response, maximumBytes = MAX_JSON_BYTES) {
   let raw;
   try { raw = await response.text(); }
@@ -122,9 +104,9 @@ async function readBoundedJson(response, maximumBytes = MAX_JSON_BYTES) {
 }
 
 function upstreamFailure(status) {
-  if (status === 401) return fail('GitHub rejected the application credentials.', 502, 'github_connector_authentication_failed');
+  if (status === 401) return fail('GitHub rejected the signed-in GitHub account token.', 401, 'github_connector_github_authentication_expired');
   if (status === 403 || status === 429) return fail('GitHub denied the read request or rate limit was reached.', 503, 'github_connector_rate_limited_or_forbidden');
-  if (status === 404) return fail('The selected repository or resource was not found or is not accessible.', 404, 'github_connector_resource_unavailable');
+  if (status === 404) return fail('The selected repository or resource was not found or is not accessible to this GitHub account.', 404, 'github_connector_resource_unavailable');
   if (status >= 500) return fail('GitHub is temporarily unavailable.', 503, 'github_connector_upstream_unavailable');
   return fail('GitHub rejected the read request.', 502, 'github_connector_upstream_error');
 }
@@ -135,37 +117,31 @@ function boundedPageSize(value, fallback = 30) {
   return value;
 }
 
+function tokenExpiry(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string') return Date.parse(value);
+  return NaN;
+}
+
 /**
- * Creates a GitHub App read-only adapter. The adapter never stores credentials.
- * A caller must supply assertRepositoryGrant, which must verify the signed-in
- * user owns the installation and the exact repository binding in persistent,
- * server-controlled storage before any GitHub network request is made.
+ * Creates a read-only GitHub App user-token adapter. A server-only resolver
+ * must fetch the signed-in user's encrypted OAuth token from the credential
+ * vault; this module never accepts a token from the browser or stores it.
+ *
+ * assertRepositoryGrant must verify the DarkFinMo owner, linked GitHub account
+ * and selected repository binding in persistent server-controlled storage.
+ * GitHub's /user identity check and repository permissions check then ensure
+ * that the GitHub account itself can read the selected repository.
  */
 export function createGithubAppReadOnlyAdapter({
-  appId,
-  privateKey: privateKeyInput,
   fetchImpl = globalThis.fetch,
   now = () => Date.now(),
 } = {}) {
-  const normalizedAppId = typeof appId === 'number' ? String(appId) : appId;
-  if (typeof normalizedAppId !== 'string' || !/^[1-9]\d{0,19}$/.test(normalizedAppId)) {
-    fail('GitHub App ID is not configured.', 503, 'github_connector_not_configured');
-  }
-  if (typeof privateKeyInput !== 'string' || !privateKeyInput.trim()) {
-    fail('GitHub App private key is not configured.', 503, 'github_connector_not_configured');
-  }
-  if (typeof fetchImpl !== 'function' || typeof now !== 'function') fail('GitHub connector runtime is not available.', 503, 'github_connector_not_configured');
-
-  let privateKey;
-  try {
-    privateKey = createPrivateKey(privateKeyInput.replace(/\\n/g, '\n'));
-    if (privateKey.asymmetricKeyType !== 'rsa') fail('GitHub App private key must be RSA.');
-  } catch (error) {
-    if (error?.code === 'github_connector_invalid_request') throw error;
-    fail('GitHub App private key could not be loaded.', 503, 'github_connector_not_configured');
+  if (typeof fetchImpl !== 'function' || typeof now !== 'function') {
+    fail('GitHub connector runtime is not available.', 503, 'github_connector_not_configured');
   }
 
-  async function githubRequest(path, { token, body } = {}) {
+  async function githubGet(path, accessToken) {
     let response;
     try {
       response = await fetchImpl(GITHUB_API + path, {
@@ -174,7 +150,7 @@ export function createGithubAppReadOnlyAdapter({
         signal: AbortSignal.timeout(8000),
         headers: {
           accept: 'application/vnd.github+json',
-          authorization: 'Bearer ' + token,
+          authorization: 'Bearer ' + accessToken,
           'x-github-api-version': GITHUB_API_VERSION,
         },
       });
@@ -185,92 +161,76 @@ export function createGithubAppReadOnlyAdapter({
     return readBoundedJson(response);
   }
 
-  async function createInstallationToken(installationId, repository) {
-    const appJwt = createAppJwt(normalizedAppId, privateKey, now);
-    let response;
-    try {
-      response = await fetchImpl(GITHUB_API + '/app/installations/' + installationId + '/access_tokens', {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(8000),
-        headers: {
-          accept: 'application/vnd.github+json',
-          authorization: 'Bearer ' + appJwt,
-          'content-type': 'application/json',
-          'x-github-api-version': GITHUB_API_VERSION,
-        },
-        body: JSON.stringify({
-          repository_ids: [repository.id],
-          permissions: TOKEN_REQUEST_PERMISSIONS,
-        }),
-      });
-    } catch {
-      fail('GitHub could not issue a scoped installation token.', 503, 'github_connector_token_request_failed');
-    }
-    if (!response?.ok) upstreamFailure(response?.status ?? 502);
-    const data = await readBoundedJson(response, 64 * 1024);
-    if (typeof data.token !== 'string' || !data.token.trim() || data.token.length > 8192) {
-      fail('GitHub did not return a valid installation token.', 502, 'github_connector_invalid_token_response');
-    }
-    const expiresAt = typeof data.expires_at === 'string' ? Date.parse(data.expires_at) : NaN;
-    const current = now();
-    if (!Number.isFinite(expiresAt) || expiresAt <= current || expiresAt > current + TOKEN_MAX_AGE_MS + 60_000) {
-      fail('GitHub returned an invalid installation-token expiry.', 502, 'github_connector_invalid_token_expiry');
-    }
-    const permissions = data.permissions;
-    if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)
-      || Object.entries(TOKEN_REQUEST_PERMISSIONS).some(([key, level]) => permissions[key] !== level)
-      || Object.entries(permissions).some(([key, level]) => !(key in TOKEN_REQUEST_PERMISSIONS) || level !== 'read')) {
-      fail('GitHub returned permissions outside the read-only grant.', 502, 'github_connector_permission_escalation');
-    }
-    if (Array.isArray(data.repositories)) {
-      if (data.repositories.length !== 1 || Number(data.repositories[0]?.id) !== repository.id
-        || String(data.repositories[0]?.full_name ?? '').toLowerCase() !== repository.fullName.toLowerCase()) {
-        fail('GitHub returned a token with an unexpected repository scope.', 502, 'github_connector_repository_scope_mismatch');
-      }
-    }
-    return Object.freeze({ token: data.token, expiresAt });
-  }
-
   return Object.freeze({
-    async createRepositoryReader({ userId, installationId: installationIdInput, repository: repositoryInput, assertRepositoryGrant } = {}) {
-      if (typeof userId !== 'string' || !userId.trim() || userId.length > 256) fail('Authenticated user identity is required.', 401, 'github_connector_unauthorized');
-      const installationId = positiveId(installationIdInput, 'Installation ID');
+    async createRepositoryReader({ userId, githubUserId: githubUserIdInput, repository: repositoryInput,
+      resolveUserAccessToken, assertRepositoryGrant } = {}) {
+      if (typeof userId !== 'string' || !userId.trim() || userId.length > 256) {
+        fail('Authenticated DarkFinMo user identity is required.', 401, 'github_connector_unauthorized');
+      }
+      const githubUserId = normalizeGithubUserId(githubUserIdInput);
       const repository = normalizeRepository(repositoryInput);
-      if (typeof assertRepositoryGrant !== 'function') {
-        fail('Persistent account-to-repository grant verification is unavailable.', 503, 'github_connector_grant_store_unavailable');
+      if (typeof assertRepositoryGrant !== 'function' || typeof resolveUserAccessToken !== 'function') {
+        fail('Persistent account-to-GitHub grant and token vault are unavailable.', 503, 'github_connector_grant_store_unavailable');
       }
       try {
         await assertRepositoryGrant(Object.freeze({
           userId,
-          installationId,
+          githubUserId,
           repositoryId: repository.id,
           repositoryFullName: repository.fullName,
         }));
       } catch {
-        fail('This account is not authorized for the selected GitHub repository.', 403, 'github_connector_repository_not_granted');
+        fail('This DarkFinMo account is not authorized for the selected GitHub repository.', 403, 'github_connector_repository_not_granted');
       }
 
-      // This token is scoped to one selected repository and cached only inside
-      // this short-lived reader instance, never in persistent storage.
-      let tokenRecord = null;
-      async function token() {
-        if (!tokenRecord || tokenRecord.expiresAt <= now() + 30_000) {
-          tokenRecord = await createInstallationToken(installationId, repository);
+      let tokenRecord;
+      try {
+        tokenRecord = await resolveUserAccessToken(Object.freeze({ userId, githubUserId }));
+      } catch {
+        fail('A connected GitHub App user session is unavailable.', 503, 'github_connector_user_token_unavailable');
+      }
+      if (!tokenRecord || typeof tokenRecord !== 'object' || Array.isArray(tokenRecord)
+        || typeof tokenRecord.accessToken !== 'string' || !tokenRecord.accessToken.trim()
+        || tokenRecord.accessToken.length > 8192
+        || Number(tokenRecord.githubUserId) !== githubUserId) {
+        fail('The stored GitHub account token does not match the linked account.', 403, 'github_connector_user_token_mismatch');
+      }
+      const expiresAt = tokenExpiry(tokenRecord.expiresAt);
+      const current = now();
+      if (!Number.isFinite(expiresAt) || expiresAt <= current || expiresAt > current + MAX_USER_TOKEN_AGE_MS) {
+        fail('The linked GitHub account token is expired or has an unsupported lifetime.', 401, 'github_connector_user_token_expired');
+      }
+      const accessToken = tokenRecord.accessToken;
+
+      // GitHub recommends user access tokens for user-initiated work. The
+      // token is constrained by both the app grant and the user's own access.
+      const githubUser = await githubGet('/user', accessToken);
+      if (Number(githubUser.id) !== githubUserId) {
+        fail('The connected GitHub token belongs to a different account.', 403, 'github_connector_user_identity_mismatch');
+      }
+
+      const base = '/repos/' + encodeURIComponent(repository.owner) + '/' + encodeURIComponent(repository.name);
+      let repositoryData = null;
+      async function verifyRepository() {
+        if (repositoryData) return repositoryData;
+        const data = await githubGet(base, accessToken);
+        if (Number(data.id) !== repository.id || String(data.full_name ?? '').toLowerCase() !== repository.fullName.toLowerCase()) {
+          fail('GitHub repository identity did not match the selected grant.', 502, 'github_connector_repository_identity_mismatch');
         }
-        return tokenRecord.token;
+        if (data.permissions?.pull !== true) {
+          fail('The connected GitHub account does not have read permission for this repository.', 403, 'github_connector_repository_access_denied');
+        }
+        repositoryData = data;
+        return repositoryData;
       }
       async function get(path) {
-        return githubRequest(path, { token: await token() });
+        await verifyRepository();
+        return githubGet(path, accessToken);
       }
-      const base = '/repos/' + encodeURIComponent(repository.owner) + '/' + encodeURIComponent(repository.name);
 
       return Object.freeze({
         async getRepository() {
-          const data = await get(base);
-          if (Number(data.id) !== repository.id || String(data.full_name ?? '').toLowerCase() !== repository.fullName.toLowerCase()) {
-            fail('GitHub repository identity did not match the selected grant.', 502, 'github_connector_repository_identity_mismatch');
-          }
+          const data = await verifyRepository();
           return Object.freeze({
             id: repository.id,
             fullName: repository.fullName,
@@ -354,13 +314,5 @@ export function createGithubAppReadOnlyAdapter({
         },
       });
     },
-  });
-}
-
-export function createGithubAppReadOnlyAdapterFromEnv(options = {}) {
-  return createGithubAppReadOnlyAdapter({
-    ...options,
-    appId: options.appId ?? process.env.DARKFINMO_GITHUB_APP_ID,
-    privateKey: options.privateKey ?? process.env.DARKFINMO_GITHUB_APP_PRIVATE_KEY,
   });
 }
