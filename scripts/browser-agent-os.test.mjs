@@ -368,3 +368,17 @@ test("Entity Core task router records connector and local activity skill identit
   assert.match(taskCore, /"general\.render-readonly"/);
   assert.match(taskCore, /"general\.local-evidence-memory"/);
 });
+
+test("Skill Centre registers connected GitHub and Render comparison as a read-only skill", async () => {
+  const [skills, capabilities, consoleSource] = await Promise.all([
+    read("src/entity-core-skills.ts"),
+    read("src/entity-core-capabilities.ts"),
+    read("src/autonomous-entity-console.tsx"),
+  ]);
+  assert.match(skills, /skillId: "general\.connected-app-review"/);
+  assert.match(skills, /handlerId: "readConnectedApps"/);
+  assert.match(skills, /Both user-selected resources must be connected/);
+  assert.match(capabilities, /id: "general\.connected-app-review"/);
+  assert.match(capabilities, /runtime\.githubReadOnlyAvailable && runtime\.renderReadOnlyAvailable/);
+  assert.match(consoleSource, /readConnectedApps: true/);
+});
