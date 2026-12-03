@@ -395,35 +395,52 @@ export function createDarkFinmoServer(options = {}) {
         if (!session) return;
         let githubState = 'not_configured';
         let githubLabel = null;
+        let renderState = 'not_configured';
+        let renderLabel = null;
         let databaseReady = false;
+        let githubAvailable = false;
+        let renderAvailable = false;
         if (connectorStore) {
           try {
             const readiness = await connectorStore.getConnectorReadiness({ userId: session.userId });
             databaseReady = readiness.ready === true;
-            const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'github' });
-            if (link && ['pending_installation', 'connected_read_only', 'revoked', 'error'].includes(link.connection_state)) {
-              githubState = link.connection_state;
-              githubLabel = typeof link.provider_label === 'string' ? link.provider_label : null;
+            const [githubLink, renderLink] = await Promise.all([
+              connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'github' }),
+              connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'render' }),
+            ]);
+            if (githubLink && ['pending_installation', 'connected_read_only', 'revoked', 'error'].includes(githubLink.connection_state)) {
+              githubState = githubLink.connection_state;
+              githubLabel = typeof githubLink.provider_label === 'string' ? githubLink.provider_label : null;
+            }
+            if (renderLink && ['pending_installation', 'connected_read_only', 'revoked', 'error'].includes(renderLink.connection_state)) {
+              renderState = renderLink.connection_state;
+              renderLabel = typeof renderLink.provider_label === 'string' ? renderLink.provider_label : null;
             }
           } catch {
             sendJson(res, 503, { error: 'connector_storage_unavailable', message: 'Private connector storage is temporarily unavailable or not fully migrated.' });
             return;
           }
         }
-        const githubAvailable = Boolean(githubOAuthService && databaseReady);
+        githubAvailable = Boolean(githubOAuthService && databaseReady);
+        renderAvailable = Boolean(renderConnectorAvailable && databaseReady);
         if (!githubAvailable) {
           githubState = 'not_configured';
           githubLabel = null;
+        }
+        if (!renderAvailable) {
+          renderState = 'not_configured';
+          renderLabel = null;
         }
         sendJson(res, 200, {
           authentication: 'verified',
           tokenExpiresAt: Number.isFinite(session.expiresAt) ? new Date(session.expiresAt * 1000).toISOString() : null,
           connectors: {
             github: { state: githubState, access: githubAvailable && githubState === 'connected_read_only' ? 'read_only' : 'none', label: githubLabel },
-            render: { state: 'not_configured', access: 'none' },
+            render: { state: renderState, access: renderAvailable && renderState === 'connected_read_only' ? 'read_only' : 'none', label: renderLabel },
           },
           connectorStorageReady: databaseReady,
           githubOAuthAvailable: githubAvailable,
+          renderConnectorAvailable: renderAvailable,
           writeOperationsEnabled: false,
         });
         return;
