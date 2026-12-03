@@ -372,6 +372,7 @@ export function Connections() {
       if (!response.ok) throw new Error(data.message || "Repository access could not be updated.");
       setRepositoryMessage(selected ? "Repository access removed." : "Repository added with read-only access.");
       await refresh();
+      window.dispatchEvent(new Event("darkfinmo:connector-scope-changed"));
     } catch (error) {
       setRepositoryMessage(error instanceof Error ? error.message : "Repository access could not be updated.");
     } finally {
@@ -401,6 +402,7 @@ export function Connections() {
       setRenderApiKey("");
       setRenderMessage(data.note || "Render workspace connected. Select services explicitly.");
       await refresh();
+      window.dispatchEvent(new Event("darkfinmo:connector-scope-changed"));
     } catch (error) {
       setRenderMessage(error instanceof Error ? error.message : "Render connection failed.");
     } finally {
@@ -426,6 +428,7 @@ export function Connections() {
       if (!response.ok) throw new Error(data.message || "Render service selection could not be updated.");
       setSelectedRenderServices(next);
       setRenderMessage("Render service scope updated.");
+      window.dispatchEvent(new Event("darkfinmo:connector-scope-changed"));
     } catch (error) {
       setRenderMessage(error instanceof Error ? error.message : "Render service scope could not be updated.");
     } finally {
@@ -453,6 +456,7 @@ export function Connections() {
       setSelectedRenderServices([]);
       setRenderMessage("Render disconnected and the encrypted credential deleted.");
       await refresh();
+      window.dispatchEvent(new Event("darkfinmo:connector-scope-changed"));
     } catch (error) {
       setRenderMessage(error instanceof Error ? error.message : "Render could not be disconnected.");
     } finally {
