@@ -981,6 +981,7 @@ export function AutonomousEntityConsole() {
   });
   const skillRows = getEntityCoreSkills(capabilityRows, {
     chatWithLocalModel: true,
+    generateCodeWithLocalModel: true,
     submitEntityTask: true,
     analyzeLocalDocument: true,
     buildLocalResearchBrief: true,
