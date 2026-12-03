@@ -234,12 +234,8 @@ export const PRIVATE_ACCOUNT_EXPORT_TABLES = [
   { table: "agent_os_job_queue", sortColumn: "created_at", tieBreakColumn: "job_id" },
   { table: "forecast_outcomes", sortColumn: "recorded_at", tieBreakColumn: "id" },
   { table: "forecast_snapshots", sortColumn: "created_at", tieBreakColumn: "id" },
-  { table: "paper_accounts", sortColumn: "created_at", tieBreakColumn: "id" },
-  { table: "paper_orders", sortColumn: "created_at", tieBreakColumn: "id" },
   { table: "research_evidence", sortColumn: "captured_at", tieBreakColumn: "id" },
   { table: "trading_alerts", sortColumn: "created_at", tieBreakColumn: "id" },
-  { table: "trading_paper_accounts", sortColumn: "created_at", tieBreakColumn: "id" },
-  { table: "trading_paper_orders", sortColumn: "filled_at", tieBreakColumn: "id" },
   { table: "trading_research_evidence", sortColumn: "captured_at", tieBreakColumn: "id" },
   { table: "trading_strategy_runs", sortColumn: "created_at", tieBreakColumn: "id" },
   { table: "user_connector_audit_events", sortColumn: "created_at", tieBreakColumn: "id" },
@@ -265,9 +261,9 @@ const ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE = 500;
 const ACCOUNT_EXPORT_MAX_BYTES = 20 * 1024 * 1024;
 
 /**
- * Creates a portable, read-only export of every account-owned public table.
+ * Creates a portable, read-only export of supported account-owned workspace and research tables.
  * All requests use the current signed-in session; Neon RLS remains the owner
- * boundary. Auth credentials, Auth sessions, secrets and browser-local files
+ * boundary. Auth credentials, Auth sessions, secrets, retired legacy ledger tables and browser-local files
  * are deliberately excluded. This is not a Neon database backup or restore.
  */
 export async function exportPrivateAccountData(expectedUserId: string): Promise<PrivateAccountDataExport> {
@@ -334,6 +330,7 @@ export async function exportPrivateAccountData(expectedUserId: string): Promise<
     exclusions: [
       "Neon Auth credentials, password hashes, verification tokens and active sessions",
       "Render/Neon secrets, environment variables and provider credentials",
+      "Retired legacy simulated-order tables and their historical rows",
       "Browser-local files, localStorage and unsaved in-memory analysis sessions",
     ],
     restoreNotice: "Portable account-data export only. It is not a Neon database backup and cannot restore authentication or be imported back into DarkFinMo yet.",
