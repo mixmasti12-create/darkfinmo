@@ -610,6 +610,7 @@ export function EntityCoreChat() {
       connectorIntent,
       financeDomain: classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news",
       hasAttachments: attachmentsForPrompt.length > 0,
+      containsSourceCode: attachmentsForPrompt.some((file) => file.kind === "source-code"),
       researchEnabled,
       pendingCapabilityId: pendingRecord?.capabilityId ?? null,
     });
