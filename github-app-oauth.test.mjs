@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import test from 'node:test';
+import { createConnectorSecretVault } from './connector-security.mjs';
+import { createGithubAppOAuthService } from './github-app-oauth.mjs';
+
+const userId = '123e4567-e89b-42d3-a456-426614174000';
+const githubUserId = 24680;
+const now = () => Date.parse('2026-12-03T12:00:00.000Z');
+const stateSigningKey = Buffer.alloc(32, 7);
+const vault = createConnectorSecretVault({
+  key: Buffer.alloc(32, 9),
+  keyVersion: 'v1',
+  now: () => new Date(now()),
+});
+const callbackUrl = 'https://darkfinmo.example/api/v1/connectors/github/oauth/callback';
+const publicAppUrl = 'https://darkfinmo.example/';
+
+function makeStore() {
+  const states = new Map();
+  const secrets = new Map();
+  const links = new Map();
+  const audits = [];
+  return {
+    states, secrets, links, audits,
+    async createOAuthState(record) {
+      states.set(record.stateHash, { ...record, consumed: false });
+      return { id: 'state-1', expires_at: record.expiresAt };
+    },
+    async consumeOAuthState({ userId: ownerId, stateHash }) {
+      const record = states.get(stateHash);
+      if (!record || record.userId !== ownerId || record.consumed || Date.parse(record.expiresAt) <= now()) return null;
+      record.consumed = true;
+      return { id: 'state-1', pkce_verifier_record: record.pkceVerifierRecord };
+    },
+    async putEncryptedSecret(input) {
+      secrets.set(input.resourceId, {
+        encrypted_record: input.encryptedRecord,
+        expires_at: input.expiresAt,
+      });
+      return { id: 'secret-1' };
+    },
+    async getEncryptedSecret(input) {
+      return secrets.get(input.resourceId) ?? null;
+    },
+    async deleteEncryptedSecret(input) {
+      return secrets.delete(input.resourceId);
+    },
+    async upsertConnectorLink(input) {
+      links.set(input.connectorId, input);
+      return input;
+    },
+    async appendAuditEvent(input) {
+      audits.push(input);
+      return { id: 'audit-' + audits.length };
+    },
+  };
+}
+function jsonResponse(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+function tokenResponse(suffix = 'a') {
+  return {
+    access_token: 'ghu_' + suffix.repeat(40),
+    refresh_token: 'ghr_' + suffix.repeat(40),
+    expires_in: 28_800,
+    refresh_token_expires_in: 15_897_600,
+    token_type: 'bearer',
+  };
+}
+function serviceFor({ store = makeStore(), fetchImpl, signingKey = stateSigningKey } = {}) {
+  const service = createGithubAppOAuthService({
+    clientId: 'Iv1.example-client-id',
+    clientSecret: 'example-client-secret',
+    callbackUrl,
+    publicAppUrl,
+    stateSigningKey: signingKey,
+    store,
+    vault,
+    fetchImpl,
+    now,
+  });
+  return { service, store };
+}
+function extractCookie(header) {
+  return header.split(';')[0];
+}
+function cookieValue(header) {
+  return extractCookie(header).slice(extractCookie(header).indexOf('=') + 1);
+}
+function formBody(init) {
+  return new URLSearchParams(String(init.body));
+}
+const githubUser = { id: githubUserId, login: 'acme-maintainer' };
+
+test('OAuth start uses fixed callback, random state, PKCE S256, offline_access and signed HttpOnly cookie', async () => {
+  const { service, store } = serviceFor({ fetchImpl: async () => jsonResponse({}) });
+  const result = await service.start({ userId });
+  const url = new URL(result.authorizationUrl);
+  const state = url.searchParams.get('state');
+  assert.equal(url.origin + url.pathname, 'https://github.com/login/oauth/authorize');
+  assert.equal(url.searchParams.get('client_id'), 'Iv1.example-client-id');
+  assert.equal(url.searchParams.get('redirect_uri'), callbackUrl);
+  assert.equal(url.searchParams.get('scope'), 'offline_access');
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.match(url.searchParams.get('code_challenge'), /^[A-Za-z0-9_-]{43}$/);
+  assert.match(state, /^[A-Za-z0-9_-]{43}$/);
+  const stateHash = createHash('sha256').update(state).digest('hex');
+  const stateRecord = store.states.get(stateHash);
+  assert.ok(stateRecord);
+  assert.equal(stateRecord.userId, userId);
+  assert.equal(stateRecord.consumed, false);
+  assert.equal(result.setCookie.startsWith('__Host-darkfinmo-github-oauth='), true);
+  assert.match(result.setCookie, /HttpOnly/);
+  assert.match(result.setCookie, /Secure/);
+  assert.match(result.setCookie, /SameSite=Lax/);
+  assert.match(result.setCookie, /Max-Age=600/);
+  const verifier = vault.open(stateRecord.pkceVerifierRecord, {
+    ownerId: userId,
+    connectorId: 'github',
+    resourceId: 'github-oauth-state:' + stateHash,
+  });
+  assert.equal(createHash('sha256').update(verifier, 'ascii').digest('base64url'), url.searchParams.get('code_challenge'));
+});
+
+test('callback exchanges code with PKCE, verifies GitHub identity and stores only encrypted token material', async () => {
+  const calls = [];
+  const { service, store } = serviceFor({
+    fetchImpl: async (url, init = {}) => {
+      calls.push({ url: String(url), init });
+      if (url === 'https://github.com/login/oauth/access_token') return jsonResponse(tokenResponse());
+      if (url === 'https://api.github.com/user') return jsonResponse(githubUser);
+      return jsonResponse({ message: 'not found' }, 404);
+    },
+  });
+  const started = await service.start({ userId });
+  const state = new URL(started.authorizationUrl).searchParams.get('state');
+  const completed = await service.complete({
+    state,
+    code: 'authorization-code-123',
+    cookieHeader: extractCookie(started.setCookie),
+  });
+  assert.deepEqual(completed, { connected: true, githubUserId, login: 'acme-maintainer' });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].init.method, 'POST');
+  assert.equal(calls[0].init.redirect, 'error');
+  const body = formBody(calls[0].init);
+  assert.equal(body.get('client_id'), 'Iv1.example-client-id');
+  assert.equal(body.get('client_secret'), 'example-client-secret');
+  assert.equal(body.get('code'), 'authorization-code-123');
+  assert.equal(body.get('redirect_uri'), callbackUrl);
+  assert.match(body.get('code_verifier'), /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(calls[1].init.headers.authorization, 'Bearer ' + tokenResponse().access_token);
+
+  const stored = store.secrets.get('github-user:' + githubUserId);
+  assert.ok(stored.encrypted_record);
+  assert.equal(JSON.stringify(stored).includes(tokenResponse().access_token), false);
+  const decrypted = JSON.parse(vault.open(stored.encrypted_record, {
+    ownerId: userId,
+    connectorId: 'github',
+    resourceId: 'github-user:' + githubUserId,
+  }));
+  assert.equal(decrypted.githubUserId, githubUserId);
+  assert.equal(decrypted.login, githubUser.login);
+  assert.equal(decrypted.accessToken, tokenResponse().access_token);
+  assert.equal(decrypted.refreshToken, tokenResponse().refresh_token);
+  assert.equal(store.links.get('github').connectionState, 'connected_read_only');
+  assert.equal(store.links.get('github').permissionSummary.readOnly, true);
+  assert.equal(store.audits[0].eventType, 'connect_completed');
+});
+
+test('state mismatch, cookie tampering and replay are rejected without exchanging a code', async () => {
+  let requests = 0;
+  const { service } = serviceFor({
+    fetchImpl: async () => { requests += 1; return jsonResponse(tokenResponse()); },
+  });
+  const started = await service.start({ userId });
+  const state = new URL(started.authorizationUrl).searchParams.get('state');
+  const cookie = extractCookie(started.setCookie);
+  await assert.rejects(service.complete({ state: 'x'.repeat(43), code: 'valid-code', cookieHeader: cookie }),
+    (error) => error.code === 'github_oauth_state_mismatch');
+  await assert.rejects(service.complete({ state, code: 'valid-code', cookieHeader: cookie.replace(/.$/, 'x') }),
+    (error) => error.code === 'github_oauth_state_mismatch');
+  await service.complete({ state, code: 'valid-code', cookieHeader: cookie }).catch(() => {});
+  await assert.rejects(service.complete({ state, code: 'valid-code', cookieHeader: cookie }),
+    (error) => error.code === 'github_oauth_state_expired');
+  assert.equal(requests, 0, 'mock returns no user response, so no successful exchange should be counted');
+});
+
+test('GitHub denial consumes the one-time state and creates no connection', async () => {
+  const { service, store } = serviceFor({ fetchImpl: async () => jsonResponse({}) });
+  const started = await service.start({ userId });
+  const state = new URL(started.authorizationUrl).searchParams.get('state');
+  await assert.rejects(service.complete({
+    state, error: 'access_denied', cookieHeader: extractCookie(started.setCookie),
+  }), (error) => error.code === 'github_oauth_access_denied');
+  const hash = createHash('sha256').update(state).digest('hex');
+  assert.equal(store.states.get(hash).consumed, true);
+  assert.equal(store.links.has('github'), false);
+});
+
+test('GitHub identity mismatch prevents credentials from being stored', async () => {
+  const { service, store } = serviceFor({
+    fetchImpl: async (url) => url === 'https://github.com/login/oauth/access_token'
+      ? jsonResponse(tokenResponse())
+      : jsonResponse({ id: 99999, login: 'other-user' }),
+  });
+  const started = await service.start({ userId });
+  const state = new URL(started.authorizationUrl).searchParams.get('state');
+  await assert.rejects(service.complete({
+    state, code: 'valid-code', cookieHeader: extractCookie(started.setCookie),
+  }), (error) => error.code === 'github_oauth_identity_verification_failed');
+  assert.equal(store.secrets.size, 0);
+  assert.equal(store.links.has('github'), false);
+});
+
+test('expired access token is refreshed and the rotated pair is stored encrypted', async () => {
+  const { service, store } = serviceFor({
+    fetchImpl: async (url, init = {}) => {
+      if (url === 'https://github.com/login/oauth/access_token') return jsonResponse(tokenResponse('b'));
+      if (url === 'https://api.github.com/user') return jsonResponse(githubUser);
+      return jsonResponse({ message: 'not found' }, 404);
+    },
+  });
+  const original = tokenResponse('a');
+  const record = {
+    version: 1,
+    githubUserId,
+    login: githubUser.login,
+    accessToken: original.access_token,
+    refreshToken: original.refresh_token,
+    accessExpiresAt: new Date(now() - 1000).toISOString(),
+    refreshExpiresAt: new Date(now() + 1000 * 60 * 60).toISOString(),
+  };
+  store.secrets.set('github-user:' + githubUserId, {
+    encrypted_record: vault.seal(JSON.stringify(record), {
+      ownerId: userId, connectorId: 'github', resourceId: 'github-user:' + githubUserId,
+    }),
+  });
+  const access = await service.getValidUserAccessToken({ userId, githubUserId });
+  assert.equal(access.accessToken, tokenResponse('b').access_token);
+  const rotated = JSON.parse(vault.open(store.secrets.get('github-user:' + githubUserId).encrypted_record, {
+    ownerId: userId, connectorId: 'github', resourceId: 'github-user:' + githubUserId,
+  }));
+  assert.equal(rotated.refreshToken, tokenResponse('b').refresh_token);
+  assert.notEqual(rotated.refreshToken, original.refresh_token);
+  assert.equal(store.audits.at(-1).eventType, 'credential_rotated');
+});
+
+test('missing credentials, missing refresh data and invalid account scope fail closed', async () => {
+  assert.throws(() => createGithubAppOAuthService({
+    clientId: '', clientSecret: 'secret', callbackUrl, publicAppUrl, stateSigningKey, store: makeStore(), vault,
+  }), (error) => error.code === 'github_oauth_not_configured');
+
+  const { service } = serviceFor({
+    fetchImpl: async () => jsonResponse({ access_token: 'ghu_' + 'a'.repeat(40), expires_in: 28_800 }),
+  });
+  const started = await service.start({ userId });
+  const state = new URL(started.authorizationUrl).searchParams.get('state');
+  await assert.rejects(service.complete({
+    state, code: 'code', cookieHeader: extractCookie(started.setCookie),
+  }), (error) => error.code === 'github_oauth_invalid_token_response');
+
+  await assert.rejects(service.getValidUserAccessToken({ userId, githubUserId: 0 }),
+    (error) => error.code === 'github_oauth_invalid_github_user');
+});
