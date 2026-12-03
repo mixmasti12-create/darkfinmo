@@ -224,7 +224,11 @@ export function createDarkFinmoServer(options = {}) {
         let session;
         try {
           session = await connectorSessionVerifier(token);
-        } catch {
+        } catch (error) {
+          if (error?.statusCode === 503) {
+            sendJson(res, 503, { error: 'auth_provider_unavailable', message: 'The account verification service is temporarily unavailable.' });
+            return;
+          }
           session = null;
         }
         if (!session || typeof session.userId !== 'string' || !session.userId.trim()) {
