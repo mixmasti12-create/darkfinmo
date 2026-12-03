@@ -65,6 +65,7 @@ CREATE TABLE public.user_connector_oauth_states (
     AND length(pkce_verifier_record->>'ciphertext') BETWEEN 1 AND 2048
     AND pg_column_size(pkce_verifier_record) <= 4096
   ),
+  created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   consumed_at timestamptz,
   CONSTRAINT user_connector_oauth_state_owner_fk
