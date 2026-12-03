@@ -261,7 +261,19 @@ try {
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Entity Core");
 
-  assert.deepEqual(pageErrors, [], "Mission Control and Entity Core must not produce uncaught browser errors.");
+  await page.getByRole("button", { name: "Connections" }).click();
+  await page.getByRole("heading", { name: "Connections", exact: true }).waitFor({ state: "visible" });
+  const connectionsText = await page.locator("#connectionsMount").innerText();
+  assert.match(connectionsText, /GitHub/);
+  assert.match(connectionsText, /Render/);
+  assert.match(connectionsText, /Connect GitHub · unavailable/);
+  assert.match(connectionsText, /Connect Render · unavailable/);
+  assert.match(connectionsText, /No personal access token is requested or stored/);
+  await assertNoHorizontalOverflow(390);
+  await assertNoHorizontalOverflow(320);
+  await checkSeriousAccessibility("Connections");
+
+  assert.deepEqual(pageErrors, [], "Mission Control, Entity Core and Connections must not produce uncaught browser errors.");
   console.log("PASS: Mission Control runtime, five task agents plus advisory Evolution Agent, shared Model Centre, staging-only Round Table, paused Entity Core, read-only disclosure, 390px/320px layout, and serious accessibility checks.");
 } finally {
   await context.close();
