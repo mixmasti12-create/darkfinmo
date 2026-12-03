@@ -208,7 +208,7 @@ export function EntityCoreChat() {
   const speechWindow = typeof window !== "undefined" ? window as SpeechCapableWindow : null;
   const speechInputSupported = Boolean(speechWindow?.SpeechRecognition ?? speechWindow?.webkitSpeechRecognition);
 
-  const speakHindi = useCallback((message: EntityChatMessage) => {
+  const speakHindi = useCallback(async (message: EntityChatMessage) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)
       || typeof SpeechSynthesisUtterance === "undefined") {
       setVoiceNotice("Hindi voice playback is not supported in this browser.");
@@ -217,7 +217,42 @@ export function EntityCoreChat() {
     const generation = ++speechGenerationRef.current;
     const synth = window.speechSynthesis;
     synth.cancel();
-    const utterance = new SpeechSynthesisUtterance(message.content);
+    setSpeakingMessageId(message.messageId);
+    setSpeechPaused(false);
+    setVoiceNotice("Preparing a Hindi spoken version on this device…");
+
+    let spokenText = message.content;
+    let translationUsed = false;
+    try {
+      const kernel = getBrowserModelKernel();
+      if (kernel.getStatus().loaded) {
+        const localized = await kernel.generate([
+          {
+            role: "system",
+            content: [
+              "You prepare spoken Hindi versions of assistant messages.",
+              "Translate the supplied answer into clear, natural, conversational Hindi written in Devanagari.",
+              "Preserve people and company names, technical terms where translation would reduce clarity, all numbers, dates, units, formulas and caveats.",
+              "Do not add facts, recommendations or explanations. Return JSON only with one string key named speechText.",
+            ].join("\\n"),
+          },
+          { role: "user", content: message.content.slice(0, 12_000) },
+        ], { temperature: 0.15, maxTokens: 512, system: "entity-core" });
+        const parsed: unknown = JSON.parse(localized.content);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const candidate = (parsed as Record<string, unknown>).speechText;
+          if (typeof candidate === "string" && candidate.trim()) {
+            spokenText = candidate.trim().slice(0, 12_000);
+            translationUsed = true;
+          }
+        }
+      }
+    } catch {
+      // Voice remains usable when local translation is unavailable; the original answer is spoken.
+    }
+    if (speechGenerationRef.current !== generation) return;
+
+    const utterance = new SpeechSynthesisUtterance(spokenText);
     const hindiVoice = synth.getVoices().find((voice) => /^hi(?:-|$)/i.test(voice.lang));
     if (hindiVoice) utterance.voice = hindiVoice;
     utterance.lang = hindiVoice?.lang || "hi-IN";
@@ -237,9 +272,9 @@ export function EntityCoreChat() {
     };
     utterance.onend = finish;
     utterance.onerror = finish;
-    setSpeakingMessageId(message.messageId);
-    setSpeechPaused(false);
-    setVoiceNotice(hindiVoice ? "Using a Hindi voice." : "Requesting Hindi speech; this device may use its default voice.");
+    setVoiceNotice(translationUsed
+      ? "Hindi translation generated locally."
+      : "Local Hindi translation was unavailable; reading the original answer with the Hindi speech locale.");
     synth.speak(utterance);
   }, []);
 
