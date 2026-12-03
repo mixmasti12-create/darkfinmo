@@ -46,11 +46,6 @@ function authTone(status: ServerAuthStatus) {
     : "is-blocked";
 }
 
-function metadataText(value: unknown) {
-  if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return "";
-}
 
 export function Connections() {
   const [links, setLinks] = useState<UserConnectorLinkRecord[]>([]);
@@ -252,7 +247,7 @@ export function Connections() {
           <div className="connections-audit-list">
             {events.slice(0, 20).map((event) => (
               <div className="connections-audit-row" key={event.id}>
-                <div><strong>{providerName(event.connector_id)} · {event.event_type.replaceAll("_", " ")}</strong><small>{event.action_summary}</small></div>
+                <div><strong>{providerName(event.connector_id)} · {event.event_type.split("_").join(" ")}</strong><small>{event.action_summary}</small></div>
                 <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
               </div>
             ))}
