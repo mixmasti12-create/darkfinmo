@@ -484,3 +484,15 @@ No production Neon migration, credential configuration, paid service, Render set
 - This retrieval path does not access specialist-private Agent OS memory namespaces and does not introduce a paid vector database or embedding API. It is a bounded lexical retriever, not semantic embedding search or cross-device memory sync.
 - Regression tests were added for linked mission progress validation/idempotency and local memory relevance/provenance. The browser Markdown export and the Entity Core planner/coding/voice paths also have source-level regression assertions.
 - Repository-wide verification remains blocked at GitHub runner allocation. No full typecheck, npm test, build, built-server smoke or device/browser acceptance result is claimed. GitLab continues to require account identity verification. No production settings, secrets, migrations, paid services, merge or deployment were changed.
+
+
+## 22. Entity Core bounded public-page retrieval — 4 December 2026
+
+- Entity Core now performs free public search first, then attempts to retrieve the first two usable HTTPS search-result pages through the repository's existing /api/v1/research/page service. It does not create a parallel arbitrary-URL fetcher.
+- The existing server page reader enforces public-address checks (including DNS resolution and redirect destinations), HTTPS URL validation, bounded redirects, response bytes, extraction length, request timeout and rate limits. Entity Core adds a smaller client-side budget of two page retrieval attempts and 2,200 characters of extracted text per page.
+- Search-result snippets and retrieved-page excerpts are preserved as separate fields. Search retrieval time, search publication date, page retrieval time and page publication date remain distinct. Missing search retrieval timestamps are treated as errors rather than being replaced with the local browser clock.
+- Extracted page text is explicitly labeled unverified and untrusted in the model prompt and local memory. It is not evidence that a claim is true, and a failed page retrieval falls back to the original search snippet with an explicit search-snippet-only status.
+- The Entity Core source list shows whether a page was retrieved, displays separate page/search timestamps and labels extracted page text as unverified. Local Markdown export preserves both sets of provenance fields.
+- Account chat restore validates page title/date/status fields and caps each page excerpt at 2,200 characters. Existing messages without page metadata remain compatible.
+- Regression assertions now cover the two-page budget, excerpt bound, page status, provenance metadata, existing server URL protections and bounded cloud-restore fields. These assertions have not yet been executed in the full repository suite because hosted CI runner allocation remains blocked.
+- No new paid service, API key, production credential, database migration or deployment is required for this path.
