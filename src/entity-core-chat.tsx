@@ -524,21 +524,32 @@ export function EntityCoreChat() {
 
   useEffect(() => {
     let mounted = true;
+    let refreshing = false;
     let unsubscribe = () => undefined;
+    const refreshMissionProgress = () => {
+      if (!mounted || refreshing || document.visibilityState !== "visible") return;
+      refreshing = true;
+      void synchronizeAcceptedFinanceHandoffs().then((state) => {
+        if (mounted && state) {
+          entityStateRef.current = state;
+          setEntityTasks(state.tasks ?? []);
+        }
+      }).finally(() => { refreshing = false; });
+    };
     try {
       const client = getBrowserCoordinationBusClient();
-      unsubscribe = client.subscribe(() => {
-        void synchronizeAcceptedFinanceHandoffs().then((state) => {
-          if (mounted && state) {
-            entityStateRef.current = state;
-            setEntityTasks(state.tasks ?? []);
-          }
-        });
-      });
+      unsubscribe = client.subscribe(refreshMissionProgress);
     } catch {
-      // Browser workers may be unavailable; the next Entity Core load will reconcile persisted handoffs.
+      // Browser workers may be unavailable; focus/visibility refresh still reconciles what it can.
     }
-    return () => { mounted = false; unsubscribe(); };
+    window.addEventListener("focus", refreshMissionProgress);
+    document.addEventListener("visibilitychange", refreshMissionProgress);
+    return () => {
+      mounted = false;
+      unsubscribe();
+      window.removeEventListener("focus", refreshMissionProgress);
+      document.removeEventListener("visibilitychange", refreshMissionProgress);
+    };
   }, [synchronizeAcceptedFinanceHandoffs]);
 
   useEffect(() => {
@@ -1118,7 +1129,15 @@ export function EntityCoreChat() {
             {entityTasks.slice().reverse().slice(0, 4).map((task) => (
               <div key={task.taskId}>
                 <span>{task.query}</span>
-                <small>{task.status}</small>
+                <small>{task.status}{task.linkedMissionId ? " · Finance mission " + (task.linkedMissionProgress?.missionStatus ?? "linked") : ""}</small>
+                {task.linkedMissionProgress ? (
+                  <small>
+                    {task.linkedMissionProgress.completedTasks}/{task.linkedMissionProgress.totalTasks} specialist tasks complete
+                    {task.linkedMissionProgress.failedTasks ? " · " + task.linkedMissionProgress.failedTasks + " failed/blocked" : ""}
+                    {task.linkedMissionProgress.activeTasks ? " · " + task.linkedMissionProgress.activeTasks + " pending/active" : ""}
+                  </small>
+                ) : null}
+                {task.linkedMissionProgress?.latestSummary ? <small>{task.linkedMissionProgress.latestSummary}</small> : null}
               </div>
             ))}
           </section>
