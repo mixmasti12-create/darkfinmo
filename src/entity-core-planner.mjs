@@ -9,7 +9,7 @@ const searchIntent = q => /\b(research|look up|search the web|latest|current|tod
 const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());
 const financeLookup = q => tickerOnly(q) || (!/\b(my|mine|personal|salary|income|paycheck|budget|bank account|account number|repayment|borrowed|expenses)\b/i.test(q) && /\b(stock|stocks|share|shares|ticker|equity|market|company|issuer|earnings|results|filing|quarterly|NSE|BSE|NYSE|NASDAQ|ETF|index|indices|RBI|SEBI|central bank)\b/i.test(q));
 const experienceIntent = q => /\b(?:review|audit|assess|check)\s+(?:the\s+)?(?:UX|UI|user experience|interface|product flow|accessibility)\b/i.test(q) || /\b(?:UX|UI|user experience|interface|product flow)\s+(?:review|audit|assessment)\b/i.test(q);
-const activityIntent = q => /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:tasks?|activity|task history|activity history)\b/i.test(q) || /\b(?:what have you been working on|what are you working on|show my recent activity)\b/i.test(q);
+const activityIntent = q => /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:tasks?|activity|task history|activity history)\b/i.test(q) || /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:\w+\s+){1,2}(?:task activity|task history|activity history)\b/i.test(q) || /\b(?:what have you been working on|what are you working on|show my recent activity)\b/i.test(q);
 const codingIntent = q => /\b(?:code|coding|programming|debug|debugging|refactor|typescript|javascript|python|sql|react|node\.?js|html|css|stack trace|unit tests?|api endpoint|source code)\b/i.test(q);
 const makeSteps = items => items.map(([stepId, instruction, expectedOutcome]) => ({ stepId, instruction, expectedOutcome }));
 export function planEntityCoreRequest(input, now = new Date()) {
