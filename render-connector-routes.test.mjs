@@ -16,6 +16,7 @@ function createHarness() {
   let secret = null;
   const audits = [];
   const connectorStore = {
+    async getConnectorReadiness() { return { ready: true }; },
     async getConnectorLink({ connectorId }) { return connectorId === "render" ? link : null; },
     async putEncryptedSecret(input) { calls.push(["putEncryptedSecret", input]); secret = input.encryptedRecord; return {}; },
     async getEncryptedSecret() { return secret ? { encrypted_record: secret } : null; },
