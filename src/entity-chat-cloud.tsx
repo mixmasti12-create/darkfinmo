@@ -78,9 +78,10 @@ function isConversation(value: unknown): value is EntityChatConversation {
         if (!attachment || typeof attachment !== "object" || Array.isArray(attachment)) return false;
         const file = attachment as Record<string, unknown>;
         return typeof file.fileName === "string" && file.fileName.length <= 240
-          && ["text", "markdown", "csv", "source-code"].includes(String(file.kind))
+          && ["text", "markdown", "csv", "source-code", "word", "spreadsheet"].includes(String(file.kind))
           && typeof file.fileSize === "number" && Number.isInteger(file.fileSize)
-          && file.fileSize > 0 && file.fileSize <= 256 * 1024
+          && file.fileSize > 0
+          && file.fileSize <= (file.kind === "word" || file.kind === "spreadsheet" ? 5 * 1024 * 1024 : 256 * 1024)
           && typeof file.preview === "string" && file.preview.length <= 4_000
           && (file.warnings === undefined || (Array.isArray(file.warnings)
             && file.warnings.length <= 8
