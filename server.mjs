@@ -600,6 +600,253 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, await reader.getFile({ path: filePath, ref }));
         return;
       }
+      if (req.method === 'POST' && path === '/api/v1/connectors/render/connect') {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        if (!hasRenderAppOrigin(req)) {
+          sendJson(res, 403, { error: 'origin_not_allowed', message: 'Render credentials can only be submitted from the DarkFinMo app origin.' });
+          return;
+        }
+        if (!renderConnectorAvailable || !connectorStore || !connectorVault) {
+          sendJson(res, 503, { error: 'render_connector_not_configured', message: 'Render connector storage, vault or account verification is not configured.' });
+          return;
+        }
+        const body = await readJson(req);
+        const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : '';
+        const apiKey = typeof body.apiKey === 'string' ? body.apiKey : '';
+        if (!/^tea-[A-Za-z0-9_-]{3,80}$/.test(workspaceId)
+          || apiKey.length < 16 || apiKey.length > 4096 || /[\r\n]/.test(apiKey)) {
+          sendJson(res, 400, { error: 'invalid_render_credentials', message: 'A valid Render workspace ID and custom API key are required.' });
+          return;
+        }
+        const readiness = await connectorStore.getConnectorReadiness({ userId: session.userId });
+        if (!readiness.ready) {
+          sendJson(res, 503, { error: 'connector_storage_not_ready', message: 'Connector storage migrations have not been fully applied.' });
+          return;
+        }
+        // Verify the key against Render before encrypting or storing it.
+        await renderRepositoryAdapter.verifyWorkspace({ apiKey, workspaceId });
+        const encryptedRecord = connectorVault.seal(apiKey, {
+          ownerId: session.userId,
+          connectorId: 'render',
+          resourceId: workspaceId,
+        });
+        const existing = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'render' });
+        await connectorStore.putEncryptedSecret({
+          userId: session.userId,
+          connectorId: 'render',
+          resourceId: workspaceId,
+          secretKind: 'render_api_key',
+          encryptedRecord,
+          expiresAt: null,
+        });
+        await connectorStore.upsertConnectorLink({
+          userId: session.userId,
+          connectorId: 'render',
+          connectionState: 'connected_read_only',
+          providerAccountId: workspaceId,
+          providerLabel: workspaceId,
+          selectedResources: [],
+          permissionSummary: {
+            provider: 'Render',
+            readOnly: true,
+            selectedServicesOnly: true,
+            access: ['service metadata', 'deploy history', 'bounded logs'],
+          },
+        });
+        if (existing?.provider_account_id && existing.provider_account_id !== workspaceId) {
+          await connectorStore.deleteEncryptedSecret({
+            userId: session.userId,
+            connectorId: 'render',
+            resourceId: existing.provider_account_id,
+            secretKind: 'render_api_key',
+          });
+        }
+        await connectorStore.appendAuditEvent({
+          userId: session.userId,
+          connectorId: 'render',
+          eventType: existing ? 'scope_updated' : 'connect_completed',
+          actionSummary: existing ? 'Updated encrypted Render workspace credential' : 'Connected a verified Render workspace with read-only access',
+          resourceRefs: [{ workspaceId }],
+        });
+        sendJson(res, 200, {
+          state: 'connected_read_only',
+          workspaceId,
+          selectedServices: [],
+          note: 'Render workspace verified. Select individual services before the assistant can inspect them.',
+        });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/connectors/render/services') {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        if (!renderConnectorAvailable || !connectorStore) {
+          sendJson(res, 503, { error: 'render_connector_not_configured', message: 'Render connector is not configured.' });
+          return;
+        }
+        const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'render' });
+        if (!link || link.connection_state !== 'connected_read_only') {
+          sendJson(res, 404, { error: 'render_not_connected', message: 'Connect a Render workspace first.' });
+          return;
+        }
+        const workspaceId = link.provider_account_id;
+        const apiKey = await resolveRenderApiKey(session.userId, workspaceId);
+        const result = await renderRepositoryAdapter.listServices({ apiKey, workspaceId });
+        await connectorStore.appendAuditEvent({
+          userId: session.userId,
+          connectorId: 'render',
+          eventType: 'accessed',
+          actionSummary: 'Listed services in the selected Render workspace',
+          resourceRefs: [{ workspaceId }],
+        });
+        sendJson(res, 200, {
+          services: result.services,
+          selected: Array.isArray(link.selected_resources) ? link.selected_resources : [],
+          truncated: result.truncated === true,
+          retrievedAt: result.retrievedAt,
+        });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/connectors/render/services/select') {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        if (!hasRenderAppOrigin(req)) {
+          sendJson(res, 403, { error: 'origin_not_allowed', message: 'Render service scope can only be changed from the DarkFinMo app origin.' });
+          return;
+        }
+        if (!renderConnectorAvailable || !connectorStore) {
+          sendJson(res, 503, { error: 'render_connector_not_configured', message: 'Render connector is not configured.' });
+          return;
+        }
+        const body = await readJson(req);
+        if (!Array.isArray(body.serviceIds) || body.serviceIds.length > 50
+          || body.serviceIds.some((id) => typeof id !== 'string' || !/^srv-[A-Za-z0-9_-]{3,80}$/.test(id))) {
+          sendJson(res, 400, { error: 'invalid_render_service_scope', message: 'Select up to 50 valid Render service IDs.' });
+          return;
+        }
+        const serviceIds = [...new Set(body.serviceIds)];
+        const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'render' });
+        if (!link || link.connection_state !== 'connected_read_only') {
+          sendJson(res, 404, { error: 'render_not_connected', message: 'Connect a Render workspace first.' });
+          return;
+        }
+        const workspaceId = link.provider_account_id;
+        const apiKey = await resolveRenderApiKey(session.userId, workspaceId);
+        const available = await renderRepositoryAdapter.listServices({ apiKey, workspaceId });
+        const availableIds = new Set(available.services.map((service) => service.id));
+        if (serviceIds.some((id) => !availableIds.has(id))) {
+          sendJson(res, 403, { error: 'render_service_not_accessible', message: 'One or more selected services are outside the connected workspace or unavailable.' });
+          return;
+        }
+        await connectorStore.upsertConnectorLink({
+          userId: session.userId,
+          connectorId: 'render',
+          connectionState: 'connected_read_only',
+          providerAccountId: workspaceId,
+          providerLabel: link.provider_label ?? workspaceId,
+          selectedResources: serviceIds,
+          permissionSummary: {
+            provider: 'Render',
+            readOnly: true,
+            selectedServicesOnly: true,
+            selectedServiceCount: serviceIds.length,
+            access: ['service metadata', 'deploy history', 'bounded logs'],
+          },
+        });
+        await connectorStore.appendAuditEvent({
+          userId: session.userId,
+          connectorId: 'render',
+          eventType: 'scope_updated',
+          actionSummary: 'Updated selected Render services for read-only assistant access',
+          resourceRefs: [{ workspaceId, serviceIds }],
+        });
+        sendJson(res, 200, { selected: serviceIds });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/connectors/render/disconnect') {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        if (!hasRenderAppOrigin(req)) {
+          sendJson(res, 403, { error: 'origin_not_allowed', message: 'Render can only be disconnected from the DarkFinMo app origin.' });
+          return;
+        }
+        if (!connectorStore) {
+          sendJson(res, 503, { error: 'render_connector_not_configured', message: 'Render connector storage is not configured.' });
+          return;
+        }
+        const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'render' });
+        if (!link) {
+          sendJson(res, 200, { disconnected: false });
+          return;
+        }
+        if (typeof link.provider_account_id === 'string' && /^tea-[A-Za-z0-9_-]{3,80}$/.test(link.provider_account_id)) {
+          await connectorStore.deleteEncryptedSecret({
+            userId: session.userId,
+            connectorId: 'render',
+            resourceId: link.provider_account_id,
+            secretKind: 'render_api_key',
+          });
+        }
+        await connectorStore.upsertConnectorLink({
+          userId: session.userId,
+          connectorId: 'render',
+          connectionState: 'revoked',
+          providerAccountId: link.provider_account_id ?? null,
+          providerLabel: link.provider_label ?? null,
+          selectedResources: [],
+          permissionSummary: { readOnly: true, disconnected: true },
+        });
+        await connectorStore.appendAuditEvent({
+          userId: session.userId,
+          connectorId: 'render',
+          eventType: 'disconnected',
+          actionSummary: 'Disconnected Render and deleted the encrypted workspace credential',
+          resourceRefs: [],
+        });
+        sendJson(res, 200, { disconnected: true });
+        return;
+      }
+      const renderServiceMatch = path.match(/^\/api\/v1\/connectors\/render\/services\/(srv-[A-Za-z0-9_-]{3,80})\/(metadata|deploys|logs)$/);
+      if (req.method === 'GET' && renderServiceMatch) {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        const serviceId = renderServiceMatch[1];
+        const view = renderServiceMatch[2];
+        const context = await createSelectedRenderContext(session.userId, serviceId);
+        let result;
+        if (view === 'metadata') {
+          result = await renderRepositoryAdapter.getService({
+            apiKey: context.apiKey,
+            workspaceId: context.workspaceId,
+            serviceId,
+          });
+        } else if (view === 'deploys') {
+          result = await renderRepositoryAdapter.listDeploys({
+            apiKey: context.apiKey,
+            workspaceId: context.workspaceId,
+            serviceId,
+            limit: Number(requestUrl.searchParams.get('limit') || 20),
+          });
+        } else {
+          result = await renderRepositoryAdapter.listLogs({
+            apiKey: context.apiKey,
+            workspaceId: context.workspaceId,
+            serviceId,
+            startTime: requestUrl.searchParams.get('startTime') || undefined,
+            endTime: requestUrl.searchParams.get('endTime') || undefined,
+            limit: Number(requestUrl.searchParams.get('limit') || 50),
+          });
+        }
+        await connectorStore.appendAuditEvent({
+          userId: session.userId,
+          connectorId: 'render',
+          eventType: 'accessed',
+          actionSummary: 'Read selected Render service ' + view,
+          resourceRefs: [{ workspaceId: context.workspaceId, serviceId }],
+        });
+        sendJson(res, 200, result);
+        return;
+      }
       if (req.method === 'GET' && path === '/api/v1/instruments') {
         const items = listInstrumentMaster({
           query: requestUrl.searchParams.get('q') || '',
