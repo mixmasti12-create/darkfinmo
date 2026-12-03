@@ -82,7 +82,9 @@ export function createNeonSessionVerifier({ jwksUrl, issuer, expectedAudiences =
     if (parts.length !== 3 || parts.some((part) => !part)) reject('Invalid bearer token.');
     const header = decodeJson(parts[0]);
     const claims = decodeJson(parts[1]);
-    if (header.alg !== 'EdDSA' || typeof header.kid !== 'string' || !header.kid || header.kid.length > 256) reject('Token algorithm not allowed.');
+    const allowedHeaderFields = new Set(['alg', 'typ', 'kid']);
+    if (Object.keys(header).some((field) => !allowedHeaderFields.has(field))) reject('Unsupported token header field.');
+    if ((header.typ !== undefined && header.typ !== 'JWT') || header.alg !== 'EdDSA' || typeof header.kid !== 'string' || !header.kid || header.kid.length > 256) reject('Token algorithm not allowed.');
     const signature = decodePart(parts[2]);
     if (signature.length !== 64) reject('Invalid token signature.');
     let jwk = (await keys()).get(header.kid);
@@ -96,7 +98,7 @@ export function createNeonSessionVerifier({ jwksUrl, issuer, expectedAudiences =
     if (!valid) reject('Invalid token signature.');
     const current = Math.floor(now() / 1000);
     if (claims.iss !== expectedIssuer) reject('Invalid token issuer.');
-    if (typeof claims.sub !== 'string' || !claims.sub.trim() || claims.sub.length > 160) reject('Invalid token subject.');
+    if (typeof claims.sub !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(claims.sub)) reject('Invalid token subject.');
     if (!Number.isFinite(claims.exp) || claims.exp <= current) reject('Expired token.');
     if (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > current + SKEW_SECONDS)) reject('Token not active.');
     if (claims.iat !== undefined && (!Number.isFinite(claims.iat) || claims.iat > current + SKEW_SECONDS)) reject('Invalid token issue time.');
