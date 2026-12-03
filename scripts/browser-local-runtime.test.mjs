@@ -236,6 +236,7 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
 test("Entity Core uses the same shared browser kernel and has no separate Ollama or Termux path", async () => {
   const [entityConsole, entityCore, runtime, packageJson] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
@@ -257,7 +258,7 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
 
 
 test("Universal Entity Core persists task traces and gates source-linked summaries behind explicit local model readiness", async () => {
-  const [entityConsole, entityCore, store, runtime, documents, experienceReview, skills] = await Promise.all([
+  const [entityConsole, chat, entityCore, store, runtime, documents, experienceReview, skills] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
@@ -294,6 +295,13 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(entityConsole, /id="entityLocalDocument"/);
   assert.match(entityConsole, /Analyse selected file/);
   assert.match(entityConsole, /analyzeEntityDocument/);
+  assert.match(entityConsole, /await analyzeEntityDocument/);
+  assert.match(entityConsole, /maxOfficeFileBytes/);
+  assert.match(entityConsole, /\\.docx/);
+  assert.match(chat, /await analyzeEntityDocument/);
+  assert.match(chat, /maxOfficeFileBytes/);
+  assert.match(chat, /\\.xlsx/);
+  assert.match(documents, /maxOfficeFileBytes: 5 \* 1024 \* 1024/);
   assert.match(entityConsole, /file\.arrayBuffer\(\)/);
   assert.match(entityConsole, /general\.local-document-analysis/);
   assert.match(entityConsole, /Original file was not uploaded or stored/);
