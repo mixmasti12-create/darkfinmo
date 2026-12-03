@@ -9,7 +9,7 @@ const pair = generateKeyPairSync('ed25519');
 const jwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'neon-test-key', use: 'sig', alg: 'EdDSA' };
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 function makeToken(claims = {}, header = { alg: 'EdDSA', typ: 'JWT', kid: jwk.kid }, privateKey = pair.privateKey) {
-  const body = { iss: issuer, sub: 'user-123', iat: Math.floor(now() / 1000) - 10, exp: Math.floor(now() / 1000) + 60, ...claims };
+  const body = { iss: issuer, sub: '123e4567-e89b-42d3-a456-426614174000', iat: Math.floor(now() / 1000) - 10, exp: Math.floor(now() / 1000) + 60, ...claims };
   const input = encode(header) + '.' + encode(body);
   return input + '.' + sign(null, Buffer.from(input), privateKey).toString('base64url');
 }
@@ -29,8 +29,8 @@ test('Bearer parser rejects missing, malformed and oversized authorization heade
 test('Neon verifier verifies Ed25519 signatures and caches the JWKS', async () => {
   let fetches = 0;
   const verify = verifier(async () => { fetches += 1; return new Response(JSON.stringify({ keys: [jwk] }), { status: 200 }); });
-  assert.deepEqual(await verify(makeToken()), { userId: 'user-123', issuer, expiresAt: Math.floor(now() / 1000) + 60 });
-  await verify(makeToken({ sub: 'second-user' }));
+  assert.deepEqual(await verify(makeToken()), { userId: '123e4567-e89b-42d3-a456-426614174000', issuer, expiresAt: Math.floor(now() / 1000) + 60 });
+  await verify(makeToken({ sub: '123e4567-e89b-42d3-a456-426614174001' }));
   assert.equal(fetches, 1);
 });
 
@@ -43,6 +43,8 @@ test('Neon verifier rejects invalid issuer, expiration, activation time, audienc
   const pathAud = verifier(undefined, [issuer + '/neondb/auth']);
   await pathAud(makeToken({ aud: issuer + '/neondb/auth' }));
   await assert.rejects(verify(makeToken({}, { alg: 'HS256', typ: 'JWT', kid: jwk.kid })), /algorithm/);
+  await assert.rejects(verify(makeToken({}, { alg: 'EdDSA', typ: 'JWT', kid: jwk.kid, jku: 'https://attacker.example/jwks' })), /Unsupported token header/);
+  await assert.rejects(verify(makeToken({ sub: 'not-a-uuid' })), /subject/);
 });
 
 test('Neon verifier rejects bad signatures, unknown kids and non-HTTPS JWKS', async () => {
@@ -65,7 +67,7 @@ test('connector encryption key must be base64-encoded and exactly 32 bytes', () 
 });
 
 test('AES-256-GCM vault binds ciphertext to owner/resource and supports key rotation', () => {
-  const context = { ownerId: 'user-123', connectorId: 'render', resourceId: 'workspace-456' };
+  const context = { ownerId: '123e4567-e89b-42d3-a456-426614174000', connectorId: 'render', resourceId: 'workspace-456' };
   const oldVault = createConnectorSecretVault({ key: Buffer.alloc(32, 9), keyVersion: 'v1' });
   const secret = 'render-read-only-test-key';
   const oldRecord = oldVault.seal(secret, context);
@@ -75,7 +77,7 @@ test('AES-256-GCM vault binds ciphertext to owner/resource and supports key rota
     now: () => new Date('2026-12-03T12:00:00.000Z'),
   });
   const newRecord = rotatedVault.seal('github-installation-private-material', {
-    ownerId: 'user-123', connectorId: 'github', resourceId: 'installation-789',
+    ownerId: '123e4567-e89b-42d3-a456-426614174000', connectorId: 'github', resourceId: 'installation-789',
   });
   assert.equal(rotatedVault.open(oldRecord, context), secret);
   assert.equal(newRecord.algorithm, 'aes-256-gcm');
