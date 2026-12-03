@@ -451,12 +451,25 @@ export class BrowserAgentOSCore {
     const priority = Number(input.priority ?? 3);
     if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw new Error("Mission priority must be between 1 and 5.");
     if (input.scope !== undefined && input.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("Browser Agent OS accepts finance-only missions.");
+    const sourceEntityTaskId = typeof input.sourceEntityTaskId === "string" && input.sourceEntityTaskId.trim()
+      ? cleanText(input.sourceEntityTaskId, "Entity Core source task reference", 120)
+      : null;
+    const sourceCoordinationMessageId = typeof input.sourceCoordinationMessageId === "string" && input.sourceCoordinationMessageId.trim()
+      ? cleanText(input.sourceCoordinationMessageId, "Coordination message reference", 120)
+      : null;
+    if (Boolean(sourceEntityTaskId) !== Boolean(sourceCoordinationMessageId)) {
+      throw new Error("Entity Core mission intake requires both its source task and coordination message references.");
+    }
     const mission = {
       missionId: makeId("mis"), objective, scope: BROWSER_AGENT_OS_SCOPE,
+      sourceEntityTaskId, sourceCoordinationMessageId,
+      intakeSource: sourceEntityTaskId ? "entity-core-handoff" : "commander-created",
       status: "queued", priority, createdByAgentId: "commander",
       createdAt: nowIso(), updatedAt: nowIso(), tasks: [],
     };
-    const trace = makeTrace("mission_created", "Commander created finance mission: " + objective, "commander", mission.missionId);
+    const trace = makeTrace("mission_created", "Commander created finance mission: " + objective, "commander", mission.missionId, {
+      sourceEntityTaskId, sourceCoordinationMessageId,
+    });
     await this.write(["missions", "trace"], (tx) => {
       tx.objectStore("missions").add(mission);
       tx.objectStore("trace").add(trace);
