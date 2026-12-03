@@ -295,6 +295,40 @@ export function EntityCoreChat() {
     setSpeechPaused(false);
   }, []);
 
+  const exportAssistantMessage = useCallback((message: EntityChatMessage) => {
+    if (typeof document === "undefined" || typeof URL === "undefined" || typeof Blob === "undefined") {
+      setVoiceNotice("Markdown export is not available in this browser.");
+      return;
+    }
+    const title = (activeRef.current?.title || "DarkFinMo report")
+      .replace(/[^a-z0-9._-]+/gi, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "DarkFinMo-report";
+    const sourceSection = message.sources?.length
+      ? "\n\n## Sources\n\n" + message.sources.map((source, index) =>
+          (index + 1) + ". [" + source.title + "](" + source.url + ")"
+            + (source.publishedAt ? " — published " + source.publishedAt : "")
+            + " — retrieved " + source.retrievedAt
+        ).join("\n")
+      : "";
+    const markdown = [
+      "# " + (activeRef.current?.title || "DarkFinMo report"),
+      "",
+      "_Exported from DarkFinMo Entity Core · " + new Date().toISOString() + "_",
+      "",
+      message.content,
+      sourceSection,
+    ].join("\n");
+    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "darkfinmo-" + title + "-" + new Date().toISOString().slice(0, 10) + ".md";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    setVoiceNotice("Markdown report exported locally by the browser.");
+  }, []);
+
+
   const stopVoiceInput = useCallback(() => {
     const recognition = speechInputRef.current;
     speechInputRef.current = null;
@@ -1210,6 +1244,7 @@ export function EntityCoreChat() {
                     ) : (
                       <button type="button" onClick={() => speakHindi(message)} disabled={!speechSupported}>Speak in Hindi</button>
                     )}
+                    <button type="button" onClick={() => exportAssistantMessage(message)}>Export Markdown</button>
                   </div>
                 )}
                 {message.attachments?.length ? (
