@@ -12,6 +12,7 @@ export interface CoordinationMessageDraft {
   subject: string;
   body: string;
   missionRef: string | null;
+  entityTaskRef: string | null;
 }
 export interface CoordinationKnowledgeDraft {
   authorSystem: CoordinationSystem;
