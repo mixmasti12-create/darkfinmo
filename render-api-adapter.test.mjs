@@ -109,6 +109,26 @@ test("logs require a bounded valid time range and revalidate service scope", asy
   );
 });
 
+test("Render log output redacts common credential-shaped values", async () => {
+  const adapter = createRenderReadOnlyAdapter({
+    fetchImpl: async (url) => {
+      if (url.endsWith("/services/" + serviceId)) return response({ service });
+      return response({
+        logs: [{
+          id: "log-redact",
+          timestamp: "2026-12-03T11:30:00Z",
+          message: "Authorization: Bearer abc.def.ghi api_key=private-value password:hello",
+          labels: [{ name: "text", value: "refresh_token=private-refresh" }],
+        }],
+        hasMore: false,
+      });
+    },
+  });
+  const result = await adapter.listLogs({ apiKey: "render_test_key_123456", workspaceId, serviceId });
+  assert.doesNotMatch(JSON.stringify(result), /abc\.def\.ghi|private-value|private-refresh|password:hello/);
+  assert.match(result.logs[0].message, /Bearer \[REDACTED\]/);
+});
+
 test("Render upstream errors never disclose response body or credentials", async () => {
   const adapter = createRenderReadOnlyAdapter({
     fetchImpl: async () => response({ error: "secret token leaked by provider" }, 403),
