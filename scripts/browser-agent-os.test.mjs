@@ -338,3 +338,16 @@ test("Entity Core offers browser-native Hindi speech and review-before-send dict
   assert.match(chat, /entity-chat-voice-actions/);
   assert.match(css, /\.entity-chat-voice-actions/);
 });
+
+test("Entity Core chat dispatches first-party experience observations into the UX skill", async () => {
+  const [chat, skills] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-core-skills.ts"),
+  ]);
+  assert.match(chat, /firstPartyExperienceIntent/);
+  assert.match(chat, /general\.first-party-experience-review/);
+  assert.match(chat, /pendingExperienceReview/);
+  assert.match(chat, /reviewFirstPartyExperience\(observation\)/);
+  assert.match(chat, /This skill does not inspect a live website, screenshots, telemetry or user accounts/);
+  assert.match(skills, /reviewFirstPartyUX/);
+});
