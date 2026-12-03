@@ -1036,8 +1036,8 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card mc-worker-card">
                 <div className="cardhead">
-                  <div><h2>Browser execution controls</h2><p className="tiny muted">While this website is open and visible, the coordinator checks eligible search missions once per minute and runs at most one queued specialist task at a time. It requires an already-loaded, assigned browser-local model; it never downloads a model automatically.</p></div>
-                  <div className="mc-actions"><span className={"mc-pill " + statusClass(autoRuntimeStatus.enabled ? "active" : "disabled")}>{autoRuntimeStatus.enabled ? "Automatic mode enabled" : "Automatic mode paused"}</span><button className="btn" type="button" onClick={() => setBrowserAgentAutoRuntimeEnabled(!autoRuntimeStatus.enabled)}>{autoRuntimeStatus.enabled ? "Pause auto-run" : "Enable auto-run"}</button></div>
+                  <div><h2>Browser execution controls</h2><p className="tiny muted">Assist mode is the default. Enable autonomous finance mode to let this visible browser check eligible search missions once per minute and run at most one queued specialist task at a time. It requires an already-loaded, assigned browser-local model; it never downloads a model automatically.</p></div>
+                  <div className="mc-actions"><span className={"mc-pill " + statusClass(autoRuntimeStatus.enabled ? "active" : "disabled")}>{autoRuntimeStatus.enabled ? "Autonomous finance mode enabled" : "Assist mode · auto-run paused"}</span><button className="btn" type="button" onClick={() => setBrowserAgentAutoRuntimeEnabled(!autoRuntimeStatus.enabled)}>{autoRuntimeStatus.enabled ? "Pause auto-run" : "Enable auto-run"}</button></div>
                 </div>
                 <div className="mc-worker-facts">
                   <div><span>Browser runtime</span><strong>{connected ? "Ready" : "Unavailable"}</strong></div>
