@@ -193,7 +193,7 @@ async function extractZipEntry(bytes: Uint8Array, entry: ZipEntry): Promise<stri
 
 function findXmlBlocks(xml: string, localName: string): Array<{ attributes: string; content: string }> {
   const prefix = "(?:[A-Za-z_][\\w.-]*:)?";
-  const pattern = new RegExp("<" + prefix + localName + "\\b([^>]*?)(?:\\/\\s*>|>([\\s\\S]*?)<" + prefix + localName + "\\s*>)", "gi");
+  const pattern = new RegExp("<" + prefix + localName + "\\b([^>]*?)(?:\\/\\s*>|>([\\s\\S]*?)</" + prefix + localName + "\\s*>)", "gi");
   const output: Array<{ attributes: string; content: string }> = [];
   for (const match of xml.matchAll(pattern)) output.push({ attributes: match[1] ?? "", content: match[2] ?? "" });
   return output;
