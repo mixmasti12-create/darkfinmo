@@ -524,15 +524,12 @@ export function Connections() {
               <h2>Render</h2>
               <p>Service diagnostics and deployment history</p>
             </div>
-            <span className={"connections-state " + (linkFor("render")?.connection_state === "connected_read_only" ? "is-ready" : "is-blocked")}>
-              {connectionLabel(linkFor("render")?.connection_state ?? "missing")}
-            </span>
+            <span className="connections-state is-blocked">Not configured</span>
           </div>
           <div className="connections-provider-body">
             <div><span>Permission model</span><strong>One selected workspace · read only</strong></div>
             <div><span>Available after setup</span><strong>Services, deploy history, logs and health</strong></div>
             <div><span>Write access</span><strong>Off · deploy/restart disabled</strong></div>
-            {linkFor("render")?.provider_label ? <div><span>Connected workspace</span><strong>{linkFor("render")?.provider_label}</strong></div> : null}
             <p className="connections-notice">Use a custom Render API key scoped to this workspace. Do not use the broad “Read only” preset: it may expose environment variables and other secrets. Grant only service, deploy and monitoring reads; leave all secret-bearing and write permissions disabled. The key is submitted directly to the secure connector endpoint and never stored in chat or browser storage.</p>
             {linkFor("render")?.connection_state === "connected_read_only" ? (
               <button className="btn" type="button" disabled={renderBusy} onClick={() => void disconnectRender()}>
