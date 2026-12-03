@@ -148,18 +148,19 @@ export function Connections() {
             setServerAuth(body.error === "connector_auth_not_configured" ? "not-configured" : "unavailable");
             setGithubOAuthAvailable(false);
             setRenderConnectorAvailable(false);
-            setRenderConnectorAvailable(false);
-            setRenderConnectorAvailable(false);
           } else if (response.status === 401) {
             setServerAuth("signed-out");
             setGithubOAuthAvailable(false);
+            setRenderConnectorAvailable(false);
           } else {
             setServerAuth("error");
             setGithubOAuthAvailable(false);
+            setRenderConnectorAvailable(false);
           }
         } catch {
           setServerAuth("unavailable");
           setGithubOAuthAvailable(false);
+          setRenderConnectorAvailable(false);
         }
       } else {
         setServerAuth("error");
@@ -243,6 +244,9 @@ export function Connections() {
       setRepositoriesTruncated(false);
       setRepositoryMessage("");
       setGithubOAuthAvailable(false);
+      setRenderConnectorAvailable(false);
+      setRenderServices([]);
+      setSelectedRenderServices([]);
       setServerAuth("error");
     } finally {
       setBusy(false);
