@@ -202,6 +202,25 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
       });
     },
 
+    async assertRepositoryGrant({ userId, githubUserId, repositoryId, repositoryFullName } = {}) {
+      const providerId = String(githubUserId);
+      const repoId = Number(repositoryId);
+      const fullName = requireText(repositoryFullName, "Repository full name", 140, /^[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/);
+      if (!/^[1-9][0-9]{0,19}$/.test(providerId) || !Number.isSafeInteger(repoId) || repoId < 1) {
+        throw invalid("GitHub account and repository identifiers are invalid.");
+      }
+      return withUser(userId, async (client) => {
+        const result = await client.query(
+          "SELECT id FROM public.user_connector_repository_grants " +
+          "WHERE user_id = public.current_user_id() AND provider_account_id = $1 " +
+          "AND repository_id = $2 AND lower(repository_full_name) = lower($3) " +
+          "AND revoked_at IS NULL LIMIT 1",
+          [providerId, repoId, fullName],
+        );
+        return result.rowCount === 1;
+      });
+    },
+
     async revokeRepositoryGrant({ userId, grantId } = {}) {
       const id = requireText(grantId, "Repository grant ID", 36, UUID);
       return withUser(userId, async (client) => {
