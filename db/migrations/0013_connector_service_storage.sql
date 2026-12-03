@@ -1,6 +1,6 @@
 -- Server-only storage for GitHub App and Render connector credentials.
 -- darkfinmo_connector_service is a restricted NOLOGIN role. The private server
--- DB connection may SET ROLE to it, but it has no BYPASSRLS privilege.
+-- DB connection may SET ROLE to it and it has no BYPASSRLS privilege.
 CREATE ROLE darkfinmo_connector_service NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE ROLE darkfinmo_connector_login LOGIN NOINHERIT NOBYPASSRLS;
 GRANT darkfinmo_connector_service TO darkfinmo_connector_login;
