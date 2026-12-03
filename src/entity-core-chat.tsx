@@ -386,6 +386,7 @@ export function EntityCoreChat() {
       ]);
       if (!loadedState) return null;
       let next = loadedState;
+      let hasUnsavedChanges = false;
       for (const message of inbox.messages ?? []) {
         if (message.senderSystem !== "entity-core" || message.status !== "completed"
           || !message.entityTaskRef || !message.missionRef) continue;
@@ -398,7 +399,11 @@ export function EntityCoreChat() {
           linkedMissionId: message.missionRef,
         });
       }
-      if (next !== loadedState) next = await persistSharedEntityState(next);
+      hasUnsavedChanges = next !== loadedState;
+      if (hasUnsavedChanges) {
+        next = await persistSharedEntityState(next);
+        hasUnsavedChanges = false;
+      }
 
       // Read-only bridge: mirror mission progress into the originating Entity Core
       // task, without claiming that the delegated investigation is complete.
@@ -442,6 +447,7 @@ export function EntityCoreChat() {
             ].filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)));
             const updatedAt = timestamps.sort((a, b) => Date.parse(b) - Date.parse(a))[0]
               ?? new Date().toISOString();
+            const beforeProgress = next;
             next = updateEntityTaskMissionProgress(next, entityTask.taskId, mission.missionId, {
               missionStatus: typeof mission.status === "string" ? mission.status : "queued",
               totalTasks: missionTasks.length,
@@ -451,13 +457,14 @@ export function EntityCoreChat() {
               latestSummary: typeof latestTask?.summary === "string" ? latestTask.summary.slice(0, 500) : null,
               updatedAt,
             });
+            if (next !== beforeProgress) hasUnsavedChanges = true;
           }
         } catch {
           // Agent OS may be unavailable in this browser session. Keep the accepted
           // handoff and any previously persisted progress snapshot intact.
         }
       }
-      return next === loadedState ? loadedState : await persistSharedEntityState(next);
+      return hasUnsavedChanges ? await persistSharedEntityState(next) : next;
     } catch {
       // The coordination and Agent OS stores remain independent; bridge failures
       // must not block ordinary chat or rewrite either side's records.
