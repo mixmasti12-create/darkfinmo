@@ -123,6 +123,41 @@ test('GitHub OAuth route binds start to same origin and clears signed callback c
   assert.equal(calls.length, 1);
 });
 
+test('GitHub OAuth availability remains false until connector secret and state tables are ready', async (t) => {
+  const userId = '123e4567-e89b-42d3-a456-426614174000';
+  const server = createDarkFinMoServer({
+    htmlPath: join(HERE, 'test-fixtures', 'index.html'),
+    connectorSessionVerifier: async () => ({ userId, expiresAt: 1796300000 }),
+    connectorStore: {
+      async getConnectorReadiness() {
+        return { ready: false, connector_links: true, audit_events: true, encrypted_secrets: true, oauth_states: false, repository_grants: true };
+      },
+      async getConnectorLink() {
+        return { connection_state: 'connected_read_only', provider_label: 'stale-link' };
+      },
+    },
+    githubOAuthService: {
+      redirectUrl(status) { return 'https://darkfinmo.example/?connector=github&status=' + status; },
+    },
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(async () => {
+    if (server.listening) await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  });
+  const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/v1/connectors/status', {
+    headers: { authorization: 'Bearer verified-user-session' },
+  });
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.connectorStorageReady, false);
+  assert.equal(body.githubOAuthAvailable, false);
+  assert.equal(body.connectors.github.state, 'not_configured');
+  assert.equal(body.connectors.github.access, 'none');
+});
+
 test('connector status requires a bearer session before disclosing connector state', async () => {
   const response = await fetch(baseUrl + '/api/v1/connectors/status');
   const body = await response.json();
