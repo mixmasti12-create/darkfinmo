@@ -81,6 +81,11 @@ const OFFICIAL_FINANCE_HOSTS = [
   "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org",
   "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu", "iosco.org",
 ] as const;
+const FINANCIAL_NEWS_PUBLISHER_HOSTS = [
+  "reuters.com", "apnews.com", "bloomberg.com", "cnbc.com", "bbc.com", "bbc.co.uk",
+  "ft.com", "wsj.com", "nytimes.com", "theguardian.com", "aljazeera.com",
+  "economictimes.indiatimes.com", "moneycontrol.com", "livemint.com", "thehindu.com", "indianexpress.com",
+] as const;
 const PROHIBITED_SOURCE_TEXT = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?|model weights?|train model weights?)\b/i;
 const SPECIALIST_IDS: readonly SpecialistId[] = [
   "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence",
@@ -96,15 +101,17 @@ function cleanText(value: unknown, max: number): string {
   return text.length <= max && !PROHIBITED_SOURCE_TEXT.test(text) ? text : "";
 }
 
-function isOfficialFinanceUrl(raw: unknown): string | null {
+function approvedFinanceSource(raw: unknown): { url: string; category: "official" | "publisher" } | null {
   if (typeof raw !== "string" || raw.length > 2048) return null;
   try {
     const url = new URL(raw);
     const host = url.hostname.toLowerCase().replace(/\.$/, "");
-    const allowed = OFFICIAL_FINANCE_HOSTS.some((domain) => host === domain || host.endsWith("." + domain));
-    if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) return null;
+    const matches = (domains: readonly string[]) => domains.some((domain) => host === domain || host.endsWith("." + domain));
+    const category = matches(OFFICIAL_FINANCE_HOSTS) ? "official"
+      : matches(FINANCIAL_NEWS_PUBLISHER_HOSTS) ? "publisher" : null;
+    if (url.protocol !== "https:" || !category || url.username || url.password || (url.port && url.port !== "443")) return null;
     url.hash = "";
-    return url.toString();
+    return { url: url.toString(), category };
   } catch {
     return null;
   }
@@ -125,20 +132,23 @@ function sourceLeads(report: IntelligenceReport): Array<Record<string, unknown>>
   for (const item of results) {
     if (leads.length >= MAX_AUTO_SOURCES) break;
     if (!isObject(item)) continue;
-    const url = isOfficialFinanceUrl(item.url);
+    const approved = approvedFinanceSource(item.url);
     const title = cleanText(item.title, 240);
     const snippet = cleanText(item.snippet, 1500);
     const retrievedAtRaw = typeof item.retrievedAt === "string" ? item.retrievedAt : report.research?.retrievedAt;
     const retrievedAtMs = typeof retrievedAtRaw === "string" ? Date.parse(retrievedAtRaw) : Number.NaN;
-    if (!url || !title || !Number.isFinite(retrievedAtMs)) continue;
+    if (!approved || !title || !Number.isFinite(retrievedAtMs)) continue;
     const retrievedAtUtc = new Date(retrievedAtMs).toISOString();
     const publicationDate = cleanText(item.publishedDate, 80);
     leads.push({
-      sourceName: cleanText(item.engine, 120) || new URL(url).hostname,
+      sourceName: new URL(approved.url).hostname,
+      sourceCategory: approved.category,
+      title,
+      discoveryEngine: cleanText(item.engine, 120) || null,
       publicationDate: publicationDate || null,
       eventDate: null,
       claim: "Unverified search lead: " + title,
-      sourceLocation: url,
+      sourceLocation: approved.url,
       content: snippet || title,
       retrievedAtUtc,
       ttlSeconds: 3600,
@@ -265,7 +275,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     if (!query) return;
     const leads = sourceLeads(report);
     if (leads.length === 0) {
-      this.setState("idle", "Search completed, but no eligible official finance-source URLs were found for automatic agent ingestion. The search report remains available in the website.");
+      this.setState("idle", "Search completed, but no eligible official finance-source or approved news-publisher URLs were found for automatic agent ingestion. The search report remains available in the website.");
       return;
     }
     const key = query.toLowerCase() + "|" + leads.map((item) => item.sourceLocation).sort().join("|");
