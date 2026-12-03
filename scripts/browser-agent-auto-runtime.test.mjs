@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-test("global page startup activates a bounded Agent OS runtime without loading a model", async () => {
+test("global page startup initializes a bounded Agent OS runtime in Assist mode without loading a model", async () => {
   const [main, runtime, kernel] = await Promise.all([
     read("src/main.tsx"),
     read("src/browser-agent-os/auto-runtime.ts"),
@@ -82,4 +82,16 @@ test("completed auto-dispatched research missions trigger one governed learning 
   assert.match(learning, /automaticReview: options\.automatic === true/);
   assert.match(learning, /modelWeightsChanged: false/);
   assert.match(runtime, /No eligible automatic finance tasks or completed missions awaiting learning review/);
+});
+
+test("fresh browser profiles remain in Assist mode until auto-run is explicitly enabled", async () => {
+  const [runtime, mission] = await Promise.all([
+    read("src/browser-agent-os/auto-runtime.ts"),
+    read("src/mission-control.tsx"),
+  ]);
+  assert.match(runtime, /return stored === null \? false : stored === "true";/);
+  assert.match(runtime, /catch \{\s*return false;/);
+  assert.match(runtime, /if \(!this\.enabled\) \{\s*this\.setState\("paused", "Assist mode is active\./);
+  assert.match(mission, /Assist mode is the default/);
+  assert.match(mission, /Assist mode · auto-run paused/);
 });
