@@ -302,6 +302,27 @@ export function createGithubAppOAuthService({
     return Object.freeze({ id: data.id, login: data.login });
   }
 
+  const refreshLockTails = new Map();
+
+  async function withRefreshLock(userId, resourceId, action) {
+    if (typeof store.withCredentialLock === 'function') {
+      return store.withCredentialLock({ userId, resourceId, action });
+    }
+    const key = userId + ':' + resourceId;
+    const previous = refreshLockTails.get(key) || Promise.resolve();
+    let unlock;
+    const gate = new Promise((resolve) => { unlock = resolve; });
+    const tail = previous.catch(() => {}).then(() => gate);
+    refreshLockTails.set(key, tail);
+    await previous.catch(() => {});
+    try {
+      return await action();
+    } finally {
+      unlock();
+      if (refreshLockTails.get(key) === tail) refreshLockTails.delete(key);
+    }
+  }
+
   function sealTokenPair(userId, githubUser, tokenPair) {
     const record = {
       version: 1,
@@ -654,44 +675,48 @@ export function createGithubAppOAuthService({
         fail('Linked GitHub account identity is invalid.', 400, 'github_oauth_invalid_github_user');
       }
       const resourceId = 'github-user:' + githubUserId;
-      const row = await store.getEncryptedSecret({
-        userId,
-        connectorId: 'github',
-        resourceId,
-        secretKind: 'github_user_tokens',
-      });
-      if (!row?.encrypted_record) {
-        fail('GitHub is not connected to this DarkFinMo account.', 401, 'github_oauth_not_connected');
-      }
-      const raw = vault.open(row.encrypted_record, secretContext(userId, githubUserId));
-      const current = parseStoredTokens(raw, githubUserId);
-      const expiry = Date.parse(current.accessExpiresAt);
-      if (expiry > now() + 60_000) {
-        return Object.freeze({
-          accessToken: current.accessToken,
-          githubUserId,
-          expiresAt: current.accessExpiresAt,
+      return withRefreshLock(userId, resourceId, async () => {
+        // Re-read credentials only after acquiring the cross-process lock. A
+        // concurrent request may already have refreshed and rotated the pair.
+        const row = await store.getEncryptedSecret({
+          userId,
+          connectorId: 'github',
+          resourceId,
+          secretKind: 'github_user_tokens',
         });
-      }
-      if (Date.parse(current.refreshExpiresAt) <= now()) {
-        fail('GitHub refresh token expired. Reconnect GitHub.', 401, 'github_oauth_reauthorization_required');
-      }
+        if (!row?.encrypted_record) {
+          fail('GitHub is not connected to this DarkFinMo account.', 401, 'github_oauth_not_connected');
+        }
+        const raw = vault.open(row.encrypted_record, secretContext(userId, githubUserId));
+        const current = parseStoredTokens(raw, githubUserId);
+        const expiry = Date.parse(current.accessExpiresAt);
+        if (expiry > now() + 60_000) {
+          return Object.freeze({
+            accessToken: current.accessToken,
+            githubUserId,
+            expiresAt: current.accessExpiresAt,
+          });
+        }
+        if (Date.parse(current.refreshExpiresAt) <= now()) {
+          fail('GitHub refresh token expired. Reconnect GitHub.', 401, 'github_oauth_reauthorization_required');
+        }
 
-      // GitHub rotates the refresh token and invalidates the old pair as soon as
-      // the request succeeds. Persist the new encrypted pair immediately.
-      const tokens = await refreshTokens(current.refreshToken);
-      const identity = await verifyGithubIdentity(tokens.accessToken);
-      if (identity.id !== githubUserId || identity.login.toLowerCase() !== current.login.toLowerCase()) {
-        fail('Refreshed GitHub token identity changed. Reconnect GitHub.', 403, 'github_oauth_identity_mismatch');
-      }
-      await persistTokenPair(userId, identity, tokens, 'credential_rotated', 'Rotated GitHub user access and refresh tokens');
-      return Object.freeze({
-        accessToken: tokens.accessToken,
-        githubUserId,
-        expiresAt: tokens.accessExpiresAt,
+        // The advisory lock is held until the rotated pair is persisted. A
+        // second server instance waits, then re-reads the new pair instead of
+        // attempting to reuse GitHub's now-invalid old refresh token.
+        const tokens = await refreshTokens(current.refreshToken);
+        const identity = await verifyGithubIdentity(tokens.accessToken);
+        if (identity.id !== githubUserId || identity.login.toLowerCase() !== current.login.toLowerCase()) {
+          fail('Refreshed GitHub token identity changed. Reconnect GitHub.', 403, 'github_oauth_identity_mismatch');
+        }
+        await persistTokenPair(userId, identity, tokens, 'credential_rotated', 'Rotated GitHub user access and refresh tokens');
+        return Object.freeze({
+          accessToken: tokens.accessToken,
+          githubUserId,
+          expiresAt: tokens.accessExpiresAt,
+        });
       });
     },
-
     resolveUserAccessToken,
 
     redirectUrl(status) {
