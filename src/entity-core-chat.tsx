@@ -190,9 +190,14 @@ function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSo
     title: source.title.slice(0, 120),
     content: [
       source.snippet || "No excerpt was returned by the search adapter.",
-      "Publication: " + (source.publishedAt ?? "not reported"),
-      "Retrieved: " + source.retrievedAt,
-    ].join("\n"),
+      "Search publication: " + (source.publishedAt ?? "not reported"),
+      "Search retrieved: " + source.retrievedAt,
+      source.pageStatus === "retrieved-unverified" ? "Page title: " + (source.pageTitle ?? source.title) : "",
+      source.pageStatus === "retrieved-unverified" ? "Page publication: " + (source.pagePublishedAt ?? "not reported") : "",
+      source.pageStatus === "retrieved-unverified" ? "Page retrieved: " + (source.pageRetrievedAt ?? "not reported") : "",
+      source.pageExcerpt ? "Unverified page excerpt: " + source.pageExcerpt : "",
+      "Page retrieval status: " + (source.pageStatus ?? "search-snippet-only"),
+    ].filter(Boolean).join("\n"),
     source: new URL(source.url).hostname,
     sourceUrl: source.url,
   }));
@@ -211,10 +216,15 @@ function researchPrompt(sources: EntityChatSource[]): string {
   return sources.map((source, index) => [
     "[" + (index + 1) + "] " + source.title,
     "URL: " + source.url,
-    "Published: " + (source.publishedAt ?? "not reported"),
-    "Retrieved: " + source.retrievedAt,
-    "Excerpt: " + (source.snippet || "No excerpt supplied."),
-  ].join("\n")).join("\n\n");
+    "Search publication: " + (source.publishedAt ?? "not reported"),
+    "Search retrieved: " + source.retrievedAt,
+    "Search excerpt (unverified): " + (source.snippet || "No excerpt supplied."),
+    "Page status: " + (source.pageStatus ?? "search-snippet-only"),
+    source.pageTitle ? "Retrieved page title: " + source.pageTitle : "",
+    source.pagePublishedAt ? "Page publication: " + source.pagePublishedAt : "Page publication: not reported",
+    source.pageRetrievedAt ? "Page retrieved: " + source.pageRetrievedAt : "",
+    source.pageExcerpt ? "Retrieved page excerpt (unverified): " + source.pageExcerpt : "",
+  ].filter(Boolean).join("\n")).join("\n\n");
 }
 function attachmentPrompt(attachments: EntityDocumentAnalysis[]): string {
   return attachments.map((file, index) => [
@@ -359,8 +369,12 @@ export function EntityCoreChat() {
     const sourceSection = message.sources?.length
       ? "\n\n## Sources\n\n" + message.sources.map((source, index) =>
           (index + 1) + ". [" + source.title + "](" + source.url + ")"
-            + (source.publishedAt ? " — published " + source.publishedAt : "")
-            + " — retrieved " + source.retrievedAt
+            + (source.publishedAt ? " — search publication " + source.publishedAt : "")
+            + " — search retrieved " + source.retrievedAt
+            + (source.pageTitle ? " — page title " + source.pageTitle : "")
+            + (source.pagePublishedAt ? " — page published " + source.pagePublishedAt : "")
+            + (source.pageRetrievedAt ? " — page retrieved " + source.pageRetrievedAt : "")
+            + " — " + (source.pageStatus ?? "search-snippet-only")
         ).join("\n")
       : "";
     const markdown = [
