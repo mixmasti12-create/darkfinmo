@@ -71,6 +71,10 @@ function firstPartyExperienceIntent(query: string): boolean {
   return /\b(?:review|audit|assess|check)\s+(?:the\s+)?(?:UX|UI|user experience|interface|product flow|accessibility)\b/i.test(query)
     || /\b(?:UX|UI|user experience|interface|product flow)\s+(?:review|audit|assessment)\b/i.test(query);
 }
+function taskTraceReviewIntent(query: string): boolean {
+  return /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:tasks?|activity|task history|activity history)\b/i.test(query)
+    || /\b(?:what have you been working on|what are you working on|show my recent activity)\b/i.test(query);
+}
 function isTickerOnlyQuery(query: string): boolean {
   return /^[A-Z][A-Z0-9.-]{1,11}$/.test(query.trim());
 }
@@ -614,22 +618,31 @@ export function EntityCoreChat() {
     const tickerOnly = isTickerOnlyQuery(userText);
     const pendingExperienceReview = pendingRecord?.capabilityId === "general.first-party-experience-review";
     const experienceReviewRequested = !connectorIntent && (firstPartyExperienceIntent(userText) || pendingExperienceReview);
-    const domain = !connectorIntent && !experienceReviewRequested
+    const taskTraceReviewRequested = !connectorIntent && !experienceReviewRequested && taskTraceReviewIntent(userText);
+    const domain = !connectorIntent && !experienceReviewRequested && !taskTraceReviewRequested
       && (classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news" || tickerOnly)
       ? "finance-news"
       : "general";
     const attachmentsForPrompt = [...files];
-    const shouldResearch = !connectorIntent && !experienceReviewRequested
+    const shouldResearch = !connectorIntent && !experienceReviewRequested && !taskTraceReviewRequested
       && (researchEnabled || searchIntent(userText) || (domain === "finance-news" && financeLookupIntent(userText)));
     const taskCapability: EntityTaskCapabilityId = domain === "finance-news"
       ? "finance-news.commander-handoff"
       : experienceReviewRequested
         ? "general.first-party-experience-review"
-        : attachmentsForPrompt.length
-          ? "general.local-document-analysis"
-          : shouldResearch
-            ? "general.public-web-research"
-            : "general.conversation-assistance";
+        : taskTraceReviewRequested
+          ? "general.local-evidence-memory"
+          : connectorIntent === "github"
+            ? "general.github-readonly"
+            : connectorIntent === "render"
+              ? "general.render-readonly"
+              : connectorIntent === "both"
+                ? "general.connected-app-review"
+                : attachmentsForPrompt.length
+                  ? "general.local-document-analysis"
+                  : shouldResearch
+                    ? "general.public-web-research"
+                    : "general.conversation-assistance";
 
     setBusy(true);
     setStreamingText("");
@@ -757,6 +770,43 @@ export function EntityCoreChat() {
             ...(research.sources.length ? ["The source leads are unverified and need source-level validation."] : []),
           ],
           sources: research.sources,
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
+        return;
+      }
+
+      if (taskTraceReviewRequested) {
+        const recent = (taskState.tasks ?? [])
+          .filter((task) => task.taskId !== trackedTask!.taskId)
+          .slice(-12)
+          .reverse();
+        const traceLines = recent.flatMap((task) => {
+          const events = (taskState!.taskTrace ?? []).filter((event) => event.taskId === task.taskId).slice(-3);
+          const date = new Date(task.updatedAt);
+          const updated = Number.isNaN(date.getTime()) ? task.updatedAt : date.toLocaleString();
+          return [
+            "- " + task.query + " — " + task.status + " · updated " + updated,
+            ...(task.summary ? ["  " + task.summary] : []),
+            ...events.map((event) => "  Trace: " + event.status + " · " + event.summary),
+          ];
+        });
+        const answer = [
+          "Recent Entity Core activity",
+          "",
+          ...(traceLines.length ? traceLines : ["No earlier tasks are recorded in this browser profile."]),
+          "",
+          "This view uses local task records only. It does not include activity from another device or a hosted worker.",
+        ].join("\\n");
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          taskState, trackedTask.taskId, "completed",
+          { summary: "Displayed " + recent.length + " recent local task record(s)." },
+        ));
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: answer,
+          taskId: trackedTask.taskId,
+          taskStatus: "completed",
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
