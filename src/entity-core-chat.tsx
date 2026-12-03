@@ -18,6 +18,7 @@ import {
 import { EntityChatCloud } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
+import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import "./entity-core-chat.css";
 
@@ -63,27 +64,6 @@ function safePublicUrl(value: unknown): string | null {
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
   } catch { return null; }
-}
-function searchIntent(query: string): boolean {
-  return /\b(research|look up|search the web|latest|current|today|recent|news|sources|find out|verify online)\b/i.test(query);
-}
-function firstPartyExperienceIntent(query: string): boolean {
-  return /\b(?:review|audit|assess|check)\s+(?:the\s+)?(?:UX|UI|user experience|interface|product flow|accessibility)\b/i.test(query)
-    || /\b(?:UX|UI|user experience|interface|product flow)\s+(?:review|audit|assessment)\b/i.test(query);
-}
-function taskTraceReviewIntent(query: string): boolean {
-  return /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:tasks?|activity|task history|activity history)\b/i.test(query)
-    || /\b(?:what have you been working on|what are you working on|show my recent activity)\b/i.test(query);
-}
-function isTickerOnlyQuery(query: string): boolean {
-  return /^[A-Z][A-Z0-9.-]{1,11}$/.test(query.trim());
-}
-function financeLookupIntent(query: string): boolean {
-  if (isTickerOnlyQuery(query)) return true;
-  if (/\b(my|mine|personal|salary|income|paycheck|budget|bank account|account number|repayment|borrowed|expenses)\b/i.test(query)) {
-    return false;
-  }
-  return /\b(stock|stocks|share|shares|ticker|equity|market|company|issuer|earnings|results|filing|quarterly|NSE|BSE|NYSE|NASDAQ|ETF|index|indices|RBI|SEBI|central bank)\b/i.test(query);
 }
 function titleFromQuery(query: string): string {
   const cleaned = query.replace(/\s+/g, " ").trim();
@@ -615,34 +595,20 @@ export function EntityCoreChat() {
       connectorIntent = pendingConnectorIntent;
       connectorQuery = pendingRecord!.query + "\nUser clarification: " + userText;
     }
-    const tickerOnly = isTickerOnlyQuery(userText);
-    const pendingExperienceReview = pendingRecord?.capabilityId === "general.first-party-experience-review";
-    const experienceReviewRequested = !connectorIntent && (firstPartyExperienceIntent(userText) || pendingExperienceReview);
-    const taskTraceReviewRequested = !connectorIntent && !experienceReviewRequested && taskTraceReviewIntent(userText);
-    const domain = !connectorIntent && !experienceReviewRequested && !taskTraceReviewRequested
-      && (classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news" || tickerOnly)
-      ? "finance-news"
-      : "general";
     const attachmentsForPrompt = [...files];
-    const shouldResearch = !connectorIntent && !experienceReviewRequested && !taskTraceReviewRequested
-      && (researchEnabled || searchIntent(userText) || (domain === "finance-news" && financeLookupIntent(userText)));
-    const taskCapability: EntityTaskCapabilityId = domain === "finance-news"
-      ? "finance-news.commander-handoff"
-      : experienceReviewRequested
-        ? "general.first-party-experience-review"
-        : taskTraceReviewRequested
-          ? "general.local-evidence-memory"
-          : connectorIntent === "github"
-            ? "general.github-readonly"
-            : connectorIntent === "render"
-              ? "general.render-readonly"
-              : connectorIntent === "both"
-                ? "general.connected-app-review"
-                : attachmentsForPrompt.length
-                  ? "general.local-document-analysis"
-                  : shouldResearch
-                    ? "general.public-web-research"
-                    : "general.conversation-assistance";
+    const executionPlan = planEntityCoreRequest({
+      query: userText,
+      connectorIntent,
+      financeDomain: classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news",
+      hasAttachments: attachmentsForPrompt.length > 0,
+      researchEnabled,
+      pendingCapabilityId: pendingRecord?.capabilityId ?? null,
+    });
+    const domain = executionPlan.domain;
+    const shouldResearch = executionPlan.shouldResearch;
+    const experienceReviewRequested = executionPlan.experienceReviewRequested;
+    const taskTraceReviewRequested = executionPlan.taskTraceReviewRequested;
+    const taskCapability = executionPlan.capabilityId;
 
     setBusy(true);
     setStreamingText("");
@@ -692,6 +658,7 @@ export function EntityCoreChat() {
           query: userText.slice(0, 220),
           domain,
           capabilityId: taskCapability,
+          executionPlan: executionPlan.plan,
         });
         trackedTask = created.task;
         taskState = await persistSharedEntityState(created.state);
@@ -699,6 +666,26 @@ export function EntityCoreChat() {
           taskState, trackedTask.taskId, "running",
           { summary: "Entity Core is processing this user request." },
         ));
+      }
+      if (!pendingTask) {
+        const gateLabel = executionPlan.approvalGate === "commander-human-review"
+          ? "Commander acceptance is required before a Finance mission is created."
+          : executionPlan.approvalGate === "local-model-opt-in"
+            ? "This route uses the browser-local model only after you load it."
+            : "This route is limited to the user-supplied or explicitly selected read-only inputs.";
+        const planMessage = createEntityChatMessage({
+          role: "assistant",
+          content: [
+            "Execution plan · " + executionPlan.route,
+            ...executionPlan.plan.steps.map((step, index) => (index + 1) + ". " + step.instruction),
+            "Approval boundary: " + gateLabel,
+            "These are planned steps, not completed operations.",
+          ].join("\n"),
+          taskId: trackedTask.taskId,
+          taskStatus: "running",
+          status: "running",
+        });
+        working = { ...working, messages: [...working.messages, planMessage].slice(-200) };
       }
       working = {
         ...working,
