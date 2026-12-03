@@ -242,7 +242,11 @@ A limited connector-security foundation is now implemented on the DarkFinMo V2 f
 - **connector-security.mjs** verifies Neon Managed Auth EdDSA JWTs against the server-configured HTTPS JWKS URL, checks issuer, expiry, not-before and issue-time claims, and checks the audience against the configured Auth origin/base URL when an audience claim is present. JWKS keys are cached for five minutes; an unknown key triggers one refresh. Tokens are accepted only from a bounded Authorization: Bearer header.
 - JWKS retrieval has a five-second timeout and fails as a retryable service error when Neon is unavailable. Invalid or expired tokens are rejected. The verifier derives the owner identity only from the verified sub claim.
 - **GET /api/v1/connectors/status** requires that verifier. It returns only a verified/not-verified result, expiry timestamp and sanitized connector states. It does not return a user ID, token, secret, encrypted payload or credentials. Both providers currently return not_configured; all external writes remain disabled.
-- The same module provides a versioned AES-256-GCM vault primitive: a 32-byte key ring, random 96-bit IV, authentication tag, ciphertext-only records, and additional authenticated data bound to the authenticated owner, connector ID, selected resource ID and key version. It can decrypt older records during a controlled key rotation while encrypting new records with the active key. It is not yet connected to database persistence or a credential-entry route.
+- The same module provides a versioned AES-256-GCM vault primitive: a 32-byte key ring, random 96-bit IV, authentication tag, ciphertext-only records, and additional authenticated data bound to the authenticated owner, connector ID, selected resource ID and key version. It can decrypt older records during a controlled key rotation while encrypting new records with the active key.
+- Migration 0013 adds owner-scoped encrypted credential, single-use OAuth-state and selected-repository-grant tables. It creates a NOLOGIN/NOBYPASSRLS service role plus a dedicated login role, and the service role can read the Neon Auth owner context only after a verified subject is set transaction-locally.
+- connector-postgres-store.mjs implements parameterized owner-scoped transactions, OAuth state create/consume, encrypted credential CRUD, repository grant selection/revocation, connector link upsert and append-only audit writes. It enters darkfinmo_connector_service on every transaction and sets request.jwt.claims from the already verified user ID; it never accepts plaintext credentials.
+- Both migrations were applied together and inspected on a disposable Neon branch. Tables, RLS policies, role flags and Neon Auth subject resolution succeeded. That temporary branch was discarded; production main remains unchanged. The application DB URL must use darkfinmo_connector_login, not neondb_owner, and its password must be configured through the Neon console before backend use.
+
 - **connector-security.test.mjs** covers cryptographic session verification, invalid claims/signatures, JWKS outages, encryption/decryption and tamper rejection. **connector-routes.test.mjs** covers the authenticated status gate. Both are included in npm test.
 - **.env.example** documents the server-only Neon Auth variables. No production environment variables, credentials, database tables, provider app registrations or Render service settings have been changed.
 
@@ -250,15 +254,19 @@ A limited connector-security foundation is now implemented on the DarkFinMo V2 f
 - github-app-adapter.mjs and github-app-adapter.test.mjs now implement and exercise a read-only GitHub App user-token repository adapter. The unit suite checks /user identity binding, persistent grant callbacks, repository pull permission, repository/branch/file/PR/check reads, strict path/UTF-8/size limits and fail-closed behavior for expired or mismatched accounts. This is not yet wired to routes, OAuth callbacks, grant persistence or the token vault; it does not change the GitHub skill's unavailable status.
 - The adapter uses the user's GitHub App access token rather than an installation token for user-initiated repository work. This aligns with GitHub's recommendation to use user access tokens when requests are made from user input, because the token is constrained by both the App and the user's own access.
 
+Connector persistence — 3 December 2026: migration 0013 adds a dedicated darkfinmo_connector_login database login and darkfinmo_connector_service NOLOGIN/NOBYPASSRLS role. The app must connect using the dedicated login, then SET ROLE; its password is not created by the migration and must be set securely through Neon Console. The service role reads the Neon Auth user context only after the server sets verified JWT subject claims in a transaction. A disposable-branch test verified the tables, policies, role flags and current_user_id() resolution. The migration has not been applied to production.
+
 This does **not** complete implementation stage A. The endpoint is not yet connected to the UI or a per-user connector registry. No connector tables exist in the live database, and the encrypted vault is not yet wired to storage. GitHub App installation/OAuth and the Render read-only key flow remain disabled. Do not report either provider as connected.
 
 ### Next required implementation sequence
 
-1. Add account-owned connector metadata, encrypted-secret and append-only audit tables with RLS, grants and cross-account isolation tests. Do not expose encrypted secrets to the browser.
-2. Add server-side persistence through the authenticated Neon Data API/RLS path and make the vault the only read/write path for secret rows.
-3. Add a real GitHub App selected-repository installation callback and read-only repository/PR/checks adapter.
-4. Add the Render workspace-scoped read-only key flow only after vault persistence is deployed and tested.
-5. Connect the UI status and skill handlers to these APIs; only then change the skills from unavailable to connected.
+1. Configure the dedicated darkfinmo_connector_login password through Neon Console and set DARKFINMO_CONNECTOR_DATABASE_URL as a private Render environment variable; do not use neondb_owner for application traffic.
+2. Connect the store and AES-256-GCM vault to authenticated OAuth start/callback/disconnect routes; add signed, single-use state, PKCE, token exchange, account identity check, refresh rotation and revoke handling.
+3. Add the persisted selected-repository flow, then connect the read-only adapter to authenticated repository/PR/check routes.
+4. Add cross-account, OAuth state replay, refresh rotation and secret-redaction tests; keep writes disabled.
+5. Add the Render workspace-scoped read-only credential flow only after the vault is commissioned.
+6. Connect UI status and skill handlers to verified APIs; only then change skill availability.
+
 
 The current GitHub Actions failure state remains a separate release gate: both latest workflows failed before any runner steps executed, so no repository test, typecheck, build or browser result has been verified by CI. Keep the PR unmerged and Render production unchanged until that gate is cleared.
 
