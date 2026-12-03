@@ -935,3 +935,47 @@ test("Entity Core task ledger accepts connector and local activity capability id
     assert.equal(created.task.capabilityId, capabilityId);
   }
 });
+
+test("Entity Core stores a versioned plan with the selected task capability", () => {
+  const executionPlan = {
+    version: 1,
+    route: "connected-app-readonly",
+    capabilityId: "general.github-readonly",
+    approvalGate: "user-action",
+    createdAt: "2026-12-04T12:00:00.000Z",
+    steps: [{
+      stepId: "read-selected-resource",
+      instruction: "Read the explicitly selected GitHub repository.",
+      expectedOutcome: "Bounded repository evidence and source links.",
+    }],
+  };
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Inspect the selected GitHub repository finance source code",
+    domain: "general",
+    capabilityId: "general.github-readonly",
+    executionPlan,
+  }, new Date(executionPlan.createdAt));
+  assert.deepEqual(created.task.executionPlan, executionPlan);
+  assert.deepEqual(created.state.tasks[0].executionPlan, executionPlan);
+  assert.throws(() => createEntityTaskRecord(createInitialEntityState(), {
+    query: "Inspect the selected GitHub repository",
+    domain: "general",
+    capabilityId: "general.github-readonly",
+    executionPlan: { ...executionPlan, capabilityId: "general.render-readonly" },
+  }), /execution plan is invalid/);
+});
+
+test("Explicit skill routing can keep a finance-related repository inspection in the general domain", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Inspect the selected GitHub repository finance module",
+    domain: "general",
+    capabilityId: "general.github-readonly",
+  });
+  assert.equal(created.task.domain, "general");
+  assert.equal(created.task.capabilityId, "general.github-readonly");
+  assert.throws(() => createEntityTaskRecord(createInitialEntityState(), {
+    query: "Explain photosynthesis",
+    domain: "general",
+    capabilityId: "finance-news.commander-handoff",
+  }), /execution domain/);
+});
