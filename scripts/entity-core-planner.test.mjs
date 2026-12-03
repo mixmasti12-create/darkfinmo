@@ -134,3 +134,21 @@ test("coding intent outranks UX review wording but not selected repository routi
   assert.equal(activity.route, "local-task-history");
   assert.equal(activity.codeRelated, false);
 });
+
+test("planner recognizes source-code attachments without requiring code keywords", () => {
+  const source = planEntityCoreRequest({
+    query: "Explain this file",
+    hasAttachments: true,
+    containsSourceCode: true,
+  }, fixedNow);
+  assert.equal(source.route, "source-code-review");
+  assert.equal(source.capabilityId, "general.local-document-analysis");
+  assert.equal(source.codeRelated, true);
+  const ux = planEntityCoreRequest({
+    query: "Review the accessibility and mobile UX of these observations",
+    hasAttachments: true,
+    containsSourceCode: true,
+  }, fixedNow);
+  assert.equal(ux.route, "first-party-experience-review");
+  assert.equal(ux.experienceReviewRequested, true);
+});
