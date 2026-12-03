@@ -14,6 +14,7 @@ import {
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
   type EntityChatConversation, type EntityChatMessage, type EntityChatSource,
 } from "./entity-chat-store";
+import { EntityChatCloud } from "./entity-chat-cloud";
 import "./entity-core-chat.css";
 
 const MAX_ATTACHMENTS = 3;
@@ -181,6 +182,15 @@ export function EntityCoreChat() {
       return [next, ...filtered].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     });
   }, []);
+
+  const onCloudRestored = useCallback((conversation: EntityChatConversation) => {
+    setCurrent(conversation);
+    void listEntityChatConversations().then(setConversations).catch((caught) => {
+      setError(caught instanceof Error ? caught.message : "The restored conversation is open, but local history could not be refreshed.");
+    });
+    setDraft("");
+    setFiles([]);
+  }, [setCurrent]);
 
   const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
     entityStateRef.current = next;
@@ -609,6 +619,7 @@ export function EntityCoreChat() {
             ))}
           </section>
         )}
+        <EntityChatCloud activeConversation={active} onRestored={onCloudRestored} />
         <div className="entity-chat-local-note">Local conversation history · this browser only</div>
         <div className="entity-chat-local-note">{taskStorageNotice}</div>
       </aside>
@@ -735,7 +746,7 @@ export function EntityCoreChat() {
           </div>
           <p className="entity-chat-disclosure">
             Local model inference stays on this device. Original files are not uploaded; TXT, Markdown, CSV and supported source/config text files are read-only.
-            Public search is used only when you enable it or ask for current/researched information. Chat history is local to this browser profile.
+            Public search is used only when you enable it or ask for current/researched information. Chat history is local to this browser profile unless you manually save a selected conversation to your account.
           </p>
         </form>
       </div>
