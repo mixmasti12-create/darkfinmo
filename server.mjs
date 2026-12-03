@@ -324,9 +324,9 @@ export function createDarkFinmoServer(options = {}) {
         const session = await authenticateConnectorRequest(req, res);
         if (!session) return;
         const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
-        if (githubOAuthService && origin) {
+        if (githubOAuthService) {
           const configuredOrigin = new URL(githubOAuthService.redirectUrl('connected')).origin;
-          if (origin !== configuredOrigin) {
+          if (!origin || origin !== configuredOrigin) {
             sendJson(res, 403, { error: 'origin_not_allowed', message: 'GitHub connection can only start from the DarkFinMo app origin.' });
             return;
           }
