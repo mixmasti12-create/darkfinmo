@@ -64,10 +64,10 @@ function fileKind(fileName: string): EntityDocumentKind {
   const sourceExtensions = new Set([
     "js", "jsx", "ts", "tsx", "mjs", "cjs", "py", "json",
     "yaml", "yml", "toml", "sql", "sh", "css", "html", "xml",
-    "log", "ini", "conf", "cfg", "properties", "env", "diff", "patch", "mdx", "rst", "jsonl",
+    "log", "ini", "conf", "cfg", "properties", "diff", "patch", "mdx", "rst", "jsonl",
   ]);
   if (extension && sourceExtensions.has(extension)) return "source-code";
-  throw new Error("Entity Core accepts UTF-8 text/source files, .csv/.tsv data, and modern .docx/.xlsx Office files.");
+  throw new Error("Entity Core accepts only UTF-8 text/source files, .csv/.tsv data, and modern .docx/.xlsx Office files.");
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -161,9 +161,38 @@ function buildCsvAnalysis(fileName: string, text: string): {
  * and parser resource limits are checked before content is returned.
  * Nothing is uploaded or persisted by this pure function.
  */
-export async function analyzeEntityDocument(
+function finalizeEntityDocumentAnalysis(
+  fileName: string,
+  kind: EntityDocumentKind,
+  fileSize: number,
+  contentInput: string,
+  warningsInput: string[],
+  csvProfile?: EntityDocumentAnalysis["csvProfile"],
+): EntityDocumentAnalysis {
+  let extracted = contentInput;
+  const warnings = [...warningsInput];
+  const truncated = extracted.length > ENTITY_DOCUMENT_LIMITS.maxContentChars;
+  if (truncated) {
+    extracted = extracted.slice(0, ENTITY_DOCUMENT_LIMITS.maxContentChars);
+    warnings.push("The document analysis context was capped at " + ENTITY_DOCUMENT_LIMITS.maxContentChars.toLocaleString("en-IN") + " characters.");
+  }
+  const chunks = splitIntoChunks(fileName, extracted);
+  if (!chunks.length) throw new Error("The selected file did not contain enough readable content for analysis.");
+  return {
+    fileName,
+    kind,
+    fileSize,
+    preview: extracted.slice(0, 1_400),
+    chunks,
+    warnings,
+    truncated,
+    ...(csvProfile ? { csvProfile } : {}),
+  };
+}
+
+export function analyzeEntityDocument(
   input: { name: string; size: number; bytes: Uint8Array },
-): Promise<EntityDocumentAnalysis> {
+): EntityDocumentAnalysis | Promise<EntityDocumentAnalysis> {
   const fileName = normalizeFileName(input?.name);
   const kind = fileKind(fileName);
   const isOffice = kind === "word" || kind === "spreadsheet";
@@ -177,45 +206,25 @@ export async function analyzeEntityDocument(
     throw new Error("The selected file could not be read consistently.");
   }
 
-  const warnings: string[] = [];
-  let extracted: string;
-  let csvProfile: EntityDocumentAnalysis["csvProfile"];
   if (isOffice) {
-    const office = await analyzeEntityOfficeDocument({ name: fileName, bytes: input.bytes });
-    extracted = office.content;
-    warnings.push(...office.warnings);
-    if (office.csvProfile) csvProfile = office.csvProfile;
-  } else {
-    const decoded = decodeUtf8(input.bytes).replace(/^\uFEFF/, "");
-    if (decoded.includes("\u0000")) throw new Error("The selected file contains binary NUL bytes and is not accepted.");
-    const normalized = decoded.replace(/\r\n?/g, "\n")
-      .replace(/[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ")
-      .trim();
-    if (!normalized) throw new Error("The selected file contains no readable text.");
-    extracted = normalized;
-    if (kind === "csv") {
-      const csv = buildCsvAnalysis(fileName, normalized);
-      extracted = csv.content;
-      csvProfile = csv.csvProfile;
-      warnings.push(...csv.warnings);
-    }
+    return analyzeEntityOfficeDocument({ name: fileName, bytes: input.bytes }).then((office) =>
+      finalizeEntityDocumentAnalysis(fileName, kind, input.size, office.content, office.warnings, office.csvProfile));
   }
 
-  const truncated = extracted.length > ENTITY_DOCUMENT_LIMITS.maxContentChars;
-  if (truncated) {
-    extracted = extracted.slice(0, ENTITY_DOCUMENT_LIMITS.maxContentChars);
-    warnings.push("The document analysis context was capped at " + ENTITY_DOCUMENT_LIMITS.maxContentChars.toLocaleString("en-IN") + " characters.");
+  const warnings: string[] = [];
+  const decoded = decodeUtf8(input.bytes).replace(/^\\uFEFF/, "");
+  if (decoded.includes("\\u0000")) throw new Error("The selected file contains binary NUL bytes and is not accepted.");
+  const normalized = decoded.replace(/\\r\\n?/g, "\\n")
+    .replace(/[\\u0001-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F]/g, " ")
+    .trim();
+  if (!normalized) throw new Error("The selected file contains no readable text.");
+  let extracted = normalized;
+  let csvProfile: EntityDocumentAnalysis["csvProfile"];
+  if (kind === "csv") {
+    const csv = buildCsvAnalysis(fileName, normalized);
+    extracted = csv.content;
+    csvProfile = csv.csvProfile;
+    warnings.push(...csv.warnings);
   }
-  const chunks = splitIntoChunks(fileName, extracted);
-  if (!chunks.length) throw new Error("The selected file did not contain enough readable content for analysis.");
-  return {
-    fileName,
-    kind,
-    fileSize: input.size,
-    preview: extracted.slice(0, 1_400),
-    chunks,
-    warnings,
-    truncated,
-    ...(csvProfile ? { csvProfile } : {}),
-  };
+  return finalizeEntityDocumentAnalysis(fileName, kind, input.size, extracted, warnings, csvProfile);
 }
