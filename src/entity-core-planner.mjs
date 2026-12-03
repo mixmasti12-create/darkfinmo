@@ -10,7 +10,7 @@ const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());
 const financeLookup = q => tickerOnly(q) || (!/\b(my|mine|personal|salary|income|paycheck|budget|bank account|account number|repayment|borrowed|expenses)\b/i.test(q) && /\b(stock|stocks|share|shares|ticker|equity|market|company|issuer|earnings|results|filing|quarterly|NSE|BSE|NYSE|NASDAQ|ETF|index|indices|RBI|SEBI|central bank)\b/i.test(q));
 const experienceIntent = q => /\b(?:review|audit|assess|check)\s+(?:the\s+)?(?:UX|UI|user experience|interface|product flow|accessibility)\b/i.test(q) || /\b(?:UX|UI|user experience|interface|product flow)\s+(?:review|audit|assessment)\b/i.test(q);
 const activityIntent = q => /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:tasks?|activity|task history|activity history)\b/i.test(q) || /\b(?:what have you been working on|what are you working on|show my recent activity)\b/i.test(q);
-const codingIntent = q => /\b(?:code|coding|programming|debug|debugging|refactor|typescript|javascript|python|sql|react|node\\.?js|html|css|stack trace|unit tests?|api endpoint|source code)\b/i.test(q);
+const codingIntent = q => /\b(?:code|coding|programming|debug|debugging|refactor|typescript|javascript|python|sql|react|node\.?js|html|css|stack trace|unit tests?|api endpoint|source code)\b/i.test(q);
 const makeSteps = items => items.map(([stepId, instruction, expectedOutcome]) => ({ stepId, instruction, expectedOutcome }));
 export function planEntityCoreRequest(input, now = new Date()) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Entity Core planner input must be an object.");
@@ -20,7 +20,8 @@ export function planEntityCoreRequest(input, now = new Date()) {
   const hasAttachments = input.hasAttachments === true;
   const experience = !connector && (experienceIntent(query) || input.pendingCapabilityId === C.experience);
   const activity = !connector && !experience && activityIntent(query);
-  const coding = !connector && !experience && !activity && codingIntent(query);
+  const codeRelated = codingIntent(query);
+  const coding = !connector && !experience && !activity && codeRelated;
   const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || tickerOnly(query));
   const domain = finance ? "finance-news" : "general";
   const research = !connector && !experience && !activity && (input.researchEnabled === true || searchIntent(query) || (finance && financeLookup(query)));
@@ -107,7 +108,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
   }
   return {
     version: 1, route, domain, capabilityId, shouldResearch: research,
-    experienceReviewRequested: experience, taskTraceReviewRequested: activity, approvalGate,
+    experienceReviewRequested: experience, taskTraceReviewRequested: activity, codeRelated, approvalGate,
     plan: { version: 1, route, capabilityId, approvalGate, createdAt: now.toISOString(), steps: planSteps },
   };
 }
