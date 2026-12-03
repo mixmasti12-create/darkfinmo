@@ -2,7 +2,7 @@ import type { EntityExecutionPlan, EntityTaskCapabilityId, EntityTaskDomain } fr
 export type EntityPlannerConnectorIntent = "github" | "render" | "both" | null;
 export interface EntityCorePlannerInput {
   query: string; connectorIntent?: EntityPlannerConnectorIntent; financeDomain?: boolean;
-  hasAttachments?: boolean; researchEnabled?: boolean; pendingCapabilityId?: string | null;
+  hasAttachments?: boolean; containsSourceCode?: boolean; researchEnabled?: boolean; pendingCapabilityId?: string | null;
 }
 export interface EntityCorePlannerResult {
   version: 1; route: string; domain: EntityTaskDomain; capabilityId: EntityTaskCapabilityId;
