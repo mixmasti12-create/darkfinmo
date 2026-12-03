@@ -52,7 +52,7 @@ CREATE TABLE public.user_connector_oauth_states (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT public.current_user_id(),
   connector_id text NOT NULL CHECK (connector_id = 'github'),
-  state_hash text NOT NULL CHECK (length(state_hash) = 64 AND state_hash ~ '^[a-f0-9]+'),
+  state_hash text NOT NULL CHECK (length(state_hash) = 64 AND state_hash !~ '[^a-f0-9]'),
   pkce_verifier_record jsonb NOT NULL CHECK (
     jsonb_typeof(pkce_verifier_record) = 'object'
     AND pkce_verifier_record->>'version' = '2'
