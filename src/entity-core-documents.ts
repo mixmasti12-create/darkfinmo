@@ -11,12 +11,21 @@ export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
   maxCsvRows: 1_000,
   maxCsvColumns: 32,
   maxCsvCells: 20_000,
+  maxJsonLinesRows: 1_000,
+  maxJsonLinesColumns: 32,
+  maxJsonLinesCells: 20_000,
 });
 
-export type EntityDocumentKind = "text" | "markdown" | "csv" | "source-code" | "word" | "spreadsheet";
+export type EntityDocumentKind = "text" | "markdown" | "csv" | "jsonl" | "source-code" | "word" | "spreadsheet";
 export interface EntityDocumentChunk {
   title: string;
   content: string;
+}
+export interface EntityJsonLinesProfile {
+  rowCount: number;
+  columnCount: number;
+  missingCellCount: number;
+  fields: Array<{ name: string; types: string[]; missingCount: number }>;
 }
 export interface EntityDocumentAnalysis {
   fileName: string;
@@ -26,6 +35,7 @@ export interface EntityDocumentAnalysis {
   chunks: EntityDocumentChunk[];
   warnings: string[];
   truncated: boolean;
+  jsonlProfile?: EntityJsonLinesProfile;
   csvProfile?: {
     rowCount: number;
     columnCount: number;
@@ -59,6 +69,7 @@ function fileKind(fileName: string): EntityDocumentKind {
   if (extension === "txt") return "text";
   if (extension === "md") return "markdown";
   if (extension === "csv" || extension === "tsv") return "csv";
+  if (extension === "jsonl" || extension === "ndjson") return "jsonl";
   if (extension === "docx") return "word";
   if (extension === "xlsx") return "spreadsheet";
   const sourceExtensions = new Set([
@@ -67,7 +78,7 @@ function fileKind(fileName: string): EntityDocumentKind {
     "log", "ini", "conf", "cfg", "properties", "diff", "patch", "mdx", "rst", "jsonl",
   ]);
   if (extension && sourceExtensions.has(extension)) return "source-code";
-  throw new Error("Entity Core accepts only UTF-8 text/source files, .csv/.tsv data, and modern .docx/.xlsx Office files.");
+  throw new Error("Entity Core accepts only UTF-8 text/source files, .csv/.tsv data, and modern .docx/.xlsx Office files, and .jsonl/.ndjson structured records.");
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -161,6 +172,89 @@ function buildCsvAnalysis(fileName: string, text: string): {
  * and parser resource limits are checked before content is returned.
  * Nothing is uploaded or persisted by this pure function.
  */
+function buildJsonLinesAnalysis(fileName: string, text: string): {
+  content: string;
+  profile: EntityJsonLinesProfile;
+  warnings: string[];
+} {
+  const sourceLines = text.split("\n").map((line) => line.trim()).filter(Boolean);
+  if (!sourceLines.length) throw new Error("The JSON Lines file contains no records.");
+  const warnings: string[] = [];
+  const lines = sourceLines.slice(0, ENTITY_DOCUMENT_LIMITS.maxJsonLinesRows);
+  if (sourceLines.length > lines.length) {
+    warnings.push("Only the first " + lines.length.toLocaleString("en-IN") + " JSON Lines records were profiled.");
+  }
+  const rows: Record<string, unknown>[] = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    let value: unknown;
+    try {
+      value = JSON.parse(lines[index]);
+    } catch {
+      throw new Error("JSON Lines record " + (index + 1) + " is not valid JSON.");
+    }
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
+      throw new Error("JSON Lines record " + (index + 1) + " must be a JSON object.");
+    }
+    rows.push(value as Record<string, unknown>);
+  }
+
+  const fieldCounts = new Map<string, { count: number; types: Set<string> }>();
+  let cellsSeen = 0;
+  for (const row of rows) {
+    const fields = Object.keys(row);
+    for (const key of fields) {
+      if (cellsSeen >= ENTITY_DOCUMENT_LIMITS.maxJsonLinesCells) {
+        warnings.push("Field profiling stopped at the " + ENTITY_DOCUMENT_LIMITS.maxJsonLinesCells.toLocaleString("en-IN") + " cell limit.");
+        break;
+      }
+      if (!fieldCounts.has(key) && fieldCounts.size >= ENTITY_DOCUMENT_LIMITS.maxJsonLinesColumns) {
+        warnings.push("Fields beyond the first " + ENTITY_DOCUMENT_LIMITS.maxJsonLinesColumns + " unique names were omitted from the profile.");
+        continue;
+      }
+      const entry = fieldCounts.get(key) ?? { count: 0, types: new Set<string>() };
+      entry.count += 1;
+      const value = row[key];
+      entry.types.add(value === null ? "null" : Array.isArray(value) ? "array" : typeof value);
+      fieldCounts.set(key, entry);
+      cellsSeen += 1;
+    }
+  }
+  const fields = [...fieldCounts.entries()].map(([name, entry]) => ({
+    name,
+    types: [...entry.types].sort(),
+    missingCount: rows.length - entry.count,
+  }));
+  const sample = rows.slice(0, 8).map((row, rowIndex) => {
+    const values = fields.slice(0, 12).map((field) => {
+      const value = row[field.name];
+      const preview = value === undefined ? "(missing)" : JSON.stringify(value);
+      return field.name + "=" + String(preview ?? "null").slice(0, 140);
+    });
+    return "Record " + (rowIndex + 1) + ": " + values.join(" | ");
+  });
+  const content = [
+    "JSON Lines document: " + fileName,
+    "Records profiled: " + rows.length,
+    "Fields profiled: " + fields.length,
+    "Field profile:",
+    ...fields.map((field) => "- " + field.name + ": type(s)=" + field.types.join("/") + "; missing=" + field.missingCount),
+    "First " + sample.length + " records (preview only):",
+    ...sample,
+    ...warnings.map((warning) => "Parser warning: " + warning),
+    "Nested objects and arrays are summarized as JSON values; no code or embedded expressions were executed.",
+  ].join("\n");
+  return {
+    content,
+    profile: {
+      rowCount: rows.length,
+      columnCount: fields.length,
+      missingCellCount: fields.reduce((sum, field) => sum + field.missingCount, 0),
+      fields,
+    },
+    warnings,
+  };
+}
+
 function finalizeEntityDocumentAnalysis(
   fileName: string,
   kind: EntityDocumentKind,
@@ -168,6 +262,7 @@ function finalizeEntityDocumentAnalysis(
   contentInput: string,
   warningsInput: string[],
   csvProfile?: EntityDocumentAnalysis["csvProfile"],
+  jsonlProfile?: EntityDocumentAnalysis["jsonlProfile"],
 ): EntityDocumentAnalysis {
   let extracted = contentInput;
   const warnings = [...warningsInput];
@@ -187,6 +282,7 @@ function finalizeEntityDocumentAnalysis(
     warnings,
     truncated,
     ...(csvProfile ? { csvProfile } : {}),
+    ...(jsonlProfile ? { jsonlProfile } : {}),
   };
 }
 
@@ -220,11 +316,17 @@ export function analyzeEntityDocument(
   if (!normalized) throw new Error("The selected file contains no readable text.");
   let extracted = normalized;
   let csvProfile: EntityDocumentAnalysis["csvProfile"];
+  let jsonlProfile: EntityDocumentAnalysis["jsonlProfile"];
   if (kind === "csv") {
     const csv = buildCsvAnalysis(fileName, normalized);
     extracted = csv.content;
     csvProfile = csv.csvProfile;
     warnings.push(...csv.warnings);
+  } else if (kind === "jsonl") {
+    const jsonl = buildJsonLinesAnalysis(fileName, normalized);
+    extracted = jsonl.content;
+    jsonlProfile = jsonl.profile;
+    warnings.push(...jsonl.warnings);
   }
-  return finalizeEntityDocumentAnalysis(fileName, kind, input.size, extracted, warnings, csvProfile);
+  return finalizeEntityDocumentAnalysis(fileName, kind, input.size, extracted, warnings, csvProfile, jsonlProfile);
 }
