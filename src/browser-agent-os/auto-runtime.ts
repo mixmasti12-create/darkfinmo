@@ -346,7 +346,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   private async enqueueRiskReviews(api: AgentOSApi, missions: MissionRecord[]): Promise<void> {
     for (const mission of missions) {
       for (const task of mission.tasks ?? []) {
-        if (task.agentId !== "data-scout" || task.status !== "completed" || task.input?.autoDispatch !== true) continue;
+        if (!["data-scout", "ux-intelligence"].includes(task.agentId)
+          || task.status !== "completed"
+          || task.input?.autoDispatch !== true
+          || !["finance_research", "news_research"].includes(task.taskType)) continue;
         const alreadyQueued = mission.tasks.some((candidate) =>
           candidate.agentId === "risk-auditor" &&
           candidate.taskType === "risk_review" &&
@@ -358,7 +361,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           requestedByAgentId: "commander",
           taskType: "risk_review",
           priority: 5,
-          objective: "Independently verify Data Scout's completed research artifact and linked evidence.",
+          objective: "Independently verify " + (task.agentId === "ux-intelligence" ? "News Intelligence's" : "Data Scout's") + " completed research artifact and linked evidence.",
           input: { autoDispatch: true, targetTaskId: task.taskId },
         });
       }
@@ -376,17 +379,22 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     const ready = missions
       .filter((mission) => {
         const tasks = Array.isArray(mission.tasks) ? mission.tasks : [];
-        const dataScoutCompleted = tasks.some((task) =>
-          task.agentId === "data-scout" && task.status === "completed" && task.input?.autoDispatch === true
+        const primaryResearchTasks = tasks.filter((task) =>
+          ["data-scout", "ux-intelligence"].includes(task.agentId)
+          && ["finance_research", "news_research"].includes(task.taskType)
+          && task.status === "completed"
+          && task.input?.autoDispatch === true
         );
-        const riskReviewCompleted = tasks.some((task) =>
-          task.agentId === "risk-auditor" && task.taskType === "risk_review" &&
-          task.status === "completed" && task.input?.autoDispatch === true
+        const completedRiskReviews = tasks.filter((task) =>
+          task.agentId === "risk-auditor" && task.taskType === "risk_review"
+          && task.status === "completed" && task.input?.autoDispatch === true
         );
+        const allPrimaryTasksReviewed = primaryResearchTasks.length > 0
+          && primaryResearchTasks.every((task) => completedRiskReviews.some((review) => review.input?.targetTaskId === task.taskId));
         const allTasksTerminal = tasks.length > 0 && tasks.every((task) =>
           ["completed", "failed", "blocked", "cancelled", "needs_review"].includes(task.status)
         );
-        return dataScoutCompleted && riskReviewCompleted && allTasksTerminal &&
+        return allPrimaryTasksReviewed && allTasksTerminal &&
           !reviewedMissionIds.has(mission.missionId) &&
           now - (this.recentLearningAttempts.get(mission.missionId) ?? 0) >= 10 * 60_000;
       })
