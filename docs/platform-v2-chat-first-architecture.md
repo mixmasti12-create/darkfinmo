@@ -400,3 +400,37 @@ The Entity Core quick-load action now calls the existing browser capability insp
 - The hosted verification path is still blocked before application steps: GitHub Actions jobs have runner ID 0 and no steps/logs; a minimal GitLab shared-runner diagnostic is blocked by account identity verification. No test/typecheck/build result is inferred from these failures.
 
 Do not merge PR #147, apply migrations 0012–0014 to production, enable connector credentials, or deploy until the repository checks execute successfully and the relevant security, migration, connector and browser acceptance gates pass.
+
+
+## 18. Entity Core ↔ Finance handoff, autonomy defaults and browser voice — 4 December 2026
+
+### Correlated Finance & News handoff
+
+- Entity Core now includes its originating task ID on a Finance & News Commander handoff. The coordination record and Entity Core task retain the relationship as explicit IDs; private memory databases remain separate.
+- The Commander inbox exposes an explicit **Accept & create Finance mission** action for correlated handoffs. Acceptance creates a Finance-only mission carrying both the Entity Core task ID and coordination message ID.
+- The coordination record is completed with the created mission ID. Entity Core observes that event and transitions its task from waiting-for-approval to delegated, retaining the mission and message IDs. The status explicitly means that a mission exists; specialist assignment and execution have not started.
+- Mission creation is idempotent per coordination message. IndexedDB schema version 5 adds a unique mission index for sourceCoordinationMessageId; concurrent acceptance attempts return the already-created mission instead of creating duplicates.
+- The coordination store permits mission linking only for a valid Entity Core → Commander handoff with an Entity Core task reference. A completed handoff cannot be relinked to a different mission.
+- Existing schema-4 account snapshots remain accepted by the schema-5 browser runtime. No production database migration is involved; this is a browser-local IndexedDB version upgrade.
+
+### Explicit autonomy default
+
+- Fresh browser profiles start in Assist mode. A stored explicit true preference from an existing browser profile is preserved.
+- If local preference storage is unavailable, automatic execution fails closed and remains paused.
+- Search reports remain available in Assist mode, but do not create auto-dispatched specialist missions until the user explicitly enables auto-run.
+- Autonomous finance execution remains foreground-only and bounded by browser visibility, cross-tab locking, an already-loaded/assigned local model and the existing queued-task rules. It is not a durable hosted worker.
+
+### Browser-native Hindi voice
+
+- Entity Core offers Hindi dictation where the browser exposes SpeechRecognition or its WebKit-prefixed implementation. Dictated text is inserted into the composer for review; it is not sent automatically.
+- Assistant replies have Speak in Hindi, pause, resume and stop controls using browser speech synthesis.
+- Spoken replies are localized into conversational Hindi by the already-loaded browser-local Model Centre before playback. If local translation fails or the model is unavailable, the original answer is spoken with the Hindi speech locale and the UI reports the fallback.
+- Voice support is capability-dependent. Browser support, microphone permission, installed Hindi speech voices, and actual-device acceptance remain to be verified. The ordinary text workflow remains available.
+
+### Verification and release boundary
+
+Regression tests were added for task/message correlation, Commander-only mission linking, idempotent Finance mission intake, schema-4 snapshot compatibility, and browser-native Hindi voice behavior. These tests are included in existing npm test entries; no separate paid service was introduced.
+
+The latest GitHub CI and browser-smoke workflows for the current branch head still fail before executing job steps (steps: null, runner ID 0, no runner name or logs). This is not an application test result. The GitLab alternative remains blocked by the account's identity-verification requirement. No typecheck, full test, build, built-server smoke or device/browser acceptance pass is claimed.
+
+No production Neon migration, credential configuration, paid service, Render setting change, deployment or merge was performed.
