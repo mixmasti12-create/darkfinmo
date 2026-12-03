@@ -34,6 +34,8 @@ export interface EntityCoreCapabilityRuntime {
   localModelLoaded: boolean;
   browserWorkerSupported: boolean;
   fileApiSupported: boolean;
+  githubReadOnlyAvailable?: boolean;
+  renderReadOnlyAvailable?: boolean;
 }
 
 /**
@@ -119,20 +121,20 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       name: "GitHub repository access",
       domain: "general",
       permission: "github.repositories.readonly",
-      executionMode: "not-enabled",
-      description: "GitHub App installation and selected-repository read-only adapter are not configured. Secrets and write permissions remain inaccessible.",
-      status: "not-enabled",
-      statusLabel: "Not connected",
+      executionMode: runtime.githubReadOnlyAvailable ? "read-only" : "not-enabled",
+      description: "User-requested chat inspection of explicitly selected repositories through the authenticated GitHub App reader. No repository writes, secrets, workflow dispatch or merges.",
+      status: runtime.githubReadOnlyAvailable ? "available" : "not-enabled",
+      statusLabel: runtime.githubReadOnlyAvailable ? "Selected repositories · read only" : "Connect and select a repository",
     },
     {
       id: "general.render-readonly",
       name: "Render service access",
       domain: "general",
       permission: "render.resources.readonly",
-      executionMode: "not-enabled",
-      description: "A workspace-scoped read-only Render API key and encrypted server-side credential vault are required before services, deploys or logs can be queried.",
-      status: "not-enabled",
-      statusLabel: "Not connected",
+      executionMode: runtime.renderReadOnlyAvailable ? "read-only" : "not-enabled",
+      description: "User-requested chat diagnostics for explicitly selected Render services through the encrypted server-side read-only API adapter. No environment-secret reads or service changes.",
+      status: runtime.renderReadOnlyAvailable ? "available" : "not-enabled",
+      statusLabel: runtime.renderReadOnlyAvailable ? "Selected services · read only" : "Connect and select a service",
     },
     {
       id: "general.external-app-actions",
