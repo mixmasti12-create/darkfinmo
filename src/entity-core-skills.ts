@@ -89,11 +89,11 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     skillId: "general.local-document-analysis",
     name: "Local document review",
     domain: "general",
-    description: "Read a user-selected UTF-8 TXT, Markdown or CSV file in the browser and save bounded excerpts to local Entity Core memory.",
+    description: "Read a user-selected UTF-8 text/source file or CSV/TSV (256 KiB), or modern DOCX/XLSX Office file (5 MiB), in the browser and save bounded excerpts to local Entity Core memory.",
     capabilityId: "general.local-document-analysis",
     handlerId: "analyzeLocalDocument",
     approvalGate: "user-action",
-    dataBoundary: "One selected file up to 256 KiB; no original upload, no PDF/DOCX/archive parsing.",
+    dataBoundary: "One selected file; text/source/CSV/TSV up to 256 KiB or DOCX/XLSX up to 5 MiB. No original upload; no PDF, legacy Office, OCR, macros or formula calculation.",
   },
   {
     skillId: "general.source-code-review",
