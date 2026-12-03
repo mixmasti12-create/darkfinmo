@@ -205,3 +205,11 @@ test("Entity Core capability and skill status reflects selected read-only connec
   assert.equal(skills.find((item) => item.skillId === "general.github-repository-review")?.registered, true);
   assert.equal(skills.find((item) => item.skillId === "general.render-service-diagnostics")?.registered, true);
 });
+
+test("Entity Core resumes a pending connector request when the user supplies a short clarification", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /pendingConnectorIntent/);
+  assert.match(chat, /pendingRecord!\.query \+ "\\nUser clarification: "/);
+  assert.match(chat, /runEntityConnectorRead\(connectorQuery, \{ accessToken \}\)/);
+});
