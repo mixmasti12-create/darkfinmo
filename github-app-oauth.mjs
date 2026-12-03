@@ -198,6 +198,9 @@ export function createGithubAppOAuthService({
   const safeClientSecret = requiredText(clientSecret, 'GitHub App client secret', 500);
   const safeCallbackUrl = fixedHttpsUrl(callbackUrl, 'GitHub OAuth callback URL');
   const safeAppUrl = fixedHttpsUrl(publicAppUrl, 'DarkFinMo public app URL', true);
+  if (safeCallbackUrl.origin !== safeAppUrl.origin) {
+    fail('GitHub OAuth callback and DarkFinMo public app URL must use the same HTTPS origin.', 503, 'github_oauth_not_configured');
+  }
   if (!Buffer.isBuffer(stateSigningKey) || stateSigningKey.length < 32) {
     fail('GitHub OAuth state signing key must contain at least 32 random bytes.', 503, 'github_oauth_not_configured');
   }
