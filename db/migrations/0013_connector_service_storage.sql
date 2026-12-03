@@ -54,7 +54,18 @@ CREATE TABLE public.user_connector_oauth_states (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT public.current_user_id(),
   connector_id text NOT NULL CHECK (connector_id = 'github'),
-  state_hash text NOT NULL CHECK (state_hash ~ '^[a-f0-9]{64}  expires_at timestamptz NOT NULL,
+  state_hash text NOT NULL CHECK (length(state_hash) = 64 AND state_hash ~ '^[a-f0-9]+'),
+  pkce_verifier_record jsonb NOT NULL CHECK (
+    jsonb_typeof(pkce_verifier_record) = 'object'
+    AND pkce_verifier_record->>'version' = '2'
+    AND pkce_verifier_record->>'algorithm' = 'aes-256-gcm'
+    AND length(pkce_verifier_record->>'keyVersion') BETWEEN 1 AND 32
+    AND length(pkce_verifier_record->>'iv') BETWEEN 1 AND 64
+    AND length(pkce_verifier_record->>'authTag') BETWEEN 1 AND 64
+    AND length(pkce_verifier_record->>'ciphertext') BETWEEN 1 AND 2048
+    AND pg_column_size(pkce_verifier_record) <= 4096
+  ),
+  expires_at timestamptz NOT NULL,
   consumed_at timestamptz,
   CONSTRAINT user_connector_oauth_state_owner_fk
     FOREIGN KEY (user_id) REFERENCES neon_auth."user"(id) ON DELETE CASCADE,
