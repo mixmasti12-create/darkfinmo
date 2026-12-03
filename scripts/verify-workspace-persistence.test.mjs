@@ -44,6 +44,8 @@ test("private account export covers all account-owned public tables without expo
     "trading_paper_orders",
     "trading_research_evidence",
     "trading_strategy_runs",
+    "user_connector_audit_events",
+    "user_connector_links",
     "user_profiles",
     "user_watchlist_items",
     "workspace_records",
