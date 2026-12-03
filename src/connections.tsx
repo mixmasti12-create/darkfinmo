@@ -51,6 +51,8 @@ export function Connections() {
   const [links, setLinks] = useState<UserConnectorLinkRecord[]>([]);
   const [events, setEvents] = useState<UserConnectorAuditEvent[]>([]);
   const [serverAuth, setServerAuth] = useState<ServerAuthStatus>("idle");
+  const [githubOAuthAvailable, setGithubOAuthAvailable] = useState(false);
+  const [connectingGithub, setConnectingGithub] = useState(false);
   const [accountState, setAccountState] = useState<"unknown" | "signed-out" | "signed-in">("unknown");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Sign in to inspect your private connector registry.");
@@ -60,6 +62,7 @@ export function Connections() {
     if (!authConfigured || !neonClient) {
       setAccountState("signed-out");
       setServerAuth("not-configured");
+      setGithubOAuthAvailable(false);
       setLinks([]);
       setEvents([]);
       setMessage("Account authentication and private storage are not configured on this deployment.");
@@ -74,6 +77,7 @@ export function Connections() {
       if (session.error || !session.data?.session || !session.data?.user) {
         setAccountState("signed-out");
         setServerAuth("signed-out");
+        setGithubOAuthAvailable(false);
         setLinks([]);
         setEvents([]);
         setMessage("Sign in to view connection records. Connector records are private to the signed-in account.");
@@ -90,21 +94,27 @@ export function Connections() {
             cache: "no-store",
           });
           if (response.ok) {
-            const status = await response.json() as { authentication?: string };
+            const status = await response.json() as { authentication?: string; githubOAuthAvailable?: boolean };
             setServerAuth(status.authentication === "verified" ? "verified" : "error");
+            setGithubOAuthAvailable(status.githubOAuthAvailable === true);
           } else if (response.status === 503) {
             const body = await response.json().catch(() => ({})) as { error?: string };
             setServerAuth(body.error === "connector_auth_not_configured" ? "not-configured" : "unavailable");
+            setGithubOAuthAvailable(false);
           } else if (response.status === 401) {
             setServerAuth("signed-out");
+            setGithubOAuthAvailable(false);
           } else {
             setServerAuth("error");
+            setGithubOAuthAvailable(false);
           }
         } catch {
           setServerAuth("unavailable");
+          setGithubOAuthAvailable(false);
         }
       } else {
         setServerAuth("error");
+        setGithubOAuthAvailable(false);
       }
 
       const [registry, audit] = await Promise.all([
@@ -131,6 +141,7 @@ export function Connections() {
     const onSignedOut = () => {
       setAccountState("signed-out");
       setServerAuth("signed-out");
+      setGithubOAuthAvailable(false);
       setLinks([]);
       setEvents([]);
       setRefreshedAt(null);
@@ -143,6 +154,62 @@ export function Connections() {
       document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
     };
   }, [refresh]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("connector") !== "github") return;
+    const status = params.get("status");
+    setMessage(status === "connected"
+      ? "GitHub account connected with read-only access. Select repositories before using repository skills."
+      : "GitHub connection did not complete. No repository access was enabled.");
+    void refresh();
+    params.delete("connector");
+    params.delete("status");
+    const query = params.toString();
+    const cleaned = window.location.pathname + (query ? "?" + query : "") + window.location.hash;
+    window.history.replaceState({}, "", cleaned);
+  }, [refresh]);
+
+  const beginGithubConnection = useCallback(async () => {
+    if (!authConfigured || !neonClient || !githubOAuthAvailable || serverAuth !== "verified") {
+      setMessage("GitHub connection is not configured or the DarkFinMo account session is not verified.");
+      return;
+    }
+    setConnectingGithub(true);
+    setMessage("Preparing the secure GitHub authorization flow…");
+    try {
+      const session = await neonClient.auth.getSession();
+      const accessToken = session.data?.session?.access_token;
+      if (session.error || typeof accessToken !== "string" || !accessToken) {
+        setServerAuth("signed-out");
+        setMessage("Sign in again before connecting GitHub.");
+        return;
+      }
+      const response = await fetch("/api/v1/connectors/github/oauth/start", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + accessToken,
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        cache: "no-store",
+        body: "{}",
+      });
+      const body = await response.json().catch(() => ({})) as { authorizationUrl?: string; message?: string };
+      if (!response.ok || typeof body.authorizationUrl !== "string") {
+        throw new Error(typeof body.message === "string" ? body.message : "GitHub authorization could not be started.");
+      }
+      const target = new URL(body.authorizationUrl);
+      if (target.origin !== "https://github.com" || target.pathname !== "/login/oauth/authorize") {
+        throw new Error("The server returned an unsafe GitHub authorization destination.");
+      }
+      window.location.assign(target.toString());
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "GitHub authorization could not be started.");
+    } finally {
+      setConnectingGithub(false);
+    }
+  }, [githubOAuthAvailable, serverAuth]);
 
   const linkFor = (id: "github" | "render") => links.find((link) => link.connector_id === id);
   const connectedCount = links.filter((link) =>
@@ -194,7 +261,15 @@ export function Connections() {
             <div><span>Write access</span><strong>Off · separate approval required</strong></div>
             {linkFor("github")?.provider_label ? <div><span>Connected account</span><strong>{linkFor("github")?.provider_label}</strong></div> : null}
             <p className="connections-notice">The GitHub App installation callback and repository adapter are not configured yet. No personal access token is requested or stored.</p>
-            <button className="btn" type="button" disabled title="GitHub App installation flow is not implemented yet">Connect GitHub · unavailable</button>
+            <button
+              className="btn"
+              type="button"
+              onClick={() => void beginGithubConnection()}
+              disabled={!githubOAuthAvailable || serverAuth !== "verified" || connectingGithub}
+              title={!githubOAuthAvailable ? "GitHub App OAuth, encrypted credential storage and the restricted connector database must be configured on the server." : "Start secure GitHub App user authorization"}
+            >
+              {connectingGithub ? "Opening GitHub…" : githubOAuthAvailable ? "Connect GitHub" : "Connect GitHub · unavailable"}
+            </button>
           </div>
         </article>
 
