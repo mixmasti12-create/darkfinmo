@@ -4,12 +4,12 @@ import test from 'node:test';
 
 const read = (path) => readFile(new URL(path, import.meta.url), 'utf8');
 const [connections, navigation, main, html, store, migration] = await Promise.all([
-  read('../src/connections.tsx'),
-  read('../src/navigation.tsx'),
-  read('../src/main.tsx'),
-  read('../index.html'),
-  read('../src/workspace-store.ts'),
-  read('../db/migrations/0012_user_connector_registry.sql'),
+  read('./src/connections.tsx'),
+  read('./src/navigation.tsx'),
+  read('./src/main.tsx'),
+  read('./index.html'),
+  read('./src/workspace-store.ts'),
+  read('./db/migrations/0012_user_connector_registry.sql'),
 ]);
 
 test('Connections workspace is a first-class lazy-loaded navigation destination', () => {
