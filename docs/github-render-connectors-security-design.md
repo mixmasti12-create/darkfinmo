@@ -108,6 +108,16 @@ GitHub documentation:
 - Authenticating as a GitHub App user: https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user
 - GitHub Apps and OAuth Apps: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps
 
+### OAuth service and authenticated routes added to the feature branch
+
+- `github-app-oauth.mjs` implements the GitHub App web-authorization flow using a fixed HTTPS callback, random state, PKCE S256 and `offline_access`. It requires an authenticated DarkFinMo owner, stores a SHA-256 state digest and AES-256-GCM encrypted PKCE verifier, and sets a signed Secure/HttpOnly/SameSite=Lax cookie scoped to the app host.
+- The callback verifies the signature, owner, state and expiry, consumes the state once, decrypts the verifier server-side, exchanges the code, then checks `GET /user` before storing the access/refresh token pair encrypted with owner/resource-bound AES-GCM AAD.
+- Expiring GitHub user tokens are refreshed server-side when near expiry. The rotated pair is immediately encrypted and persisted; the previous refresh token is not reused. GitHub identity is checked again after refresh.
+- `server.mjs` now exposes authenticated `POST /api/v1/connectors/github/oauth/start` and the fixed `GET /api/v1/connectors/github/oauth/callback`. The status route reads only sanitized connector metadata. A private Postgres pool is created only when `DARKFINMO_CONNECTOR_DATABASE_URL` is configured, and startup rejects any username other than `darkfinmo_connector_login`.
+- The OAuth service and route tests are included in `npm test`. This source branch has not yet passed the full CI suite because GitHub Actions runner initialization remains blocked.
+
+**Still required before enabling the connection:** a registered GitHub App with the four read-only permissions, its client ID/secret, exact callback URL, the separate OAuth state signing key, the AES-256-GCM vault key, and the restricted Neon connector login password/connection URL configured privately on Render. None of these values has been generated or saved by this change. Until supplied through those secure settings, the OAuth endpoint remains unavailable and the GitHub skill remains disabled.
+
 ### Coding skill execution policy
 
 Read-only release:
