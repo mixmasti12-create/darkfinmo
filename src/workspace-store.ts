@@ -244,6 +244,7 @@ export const PRIVATE_ACCOUNT_EXPORT_TABLES = [
   { table: "trading_strategy_runs", sortColumn: "created_at", tieBreakColumn: "id" },
   { table: "user_connector_audit_events", sortColumn: "created_at", tieBreakColumn: "id" },
   { table: "user_connector_links", sortColumn: "updated_at", tieBreakColumn: "id" },
+  { table: "user_entity_chat_conversations", sortColumn: "updated_at", tieBreakColumn: "conversation_id" },
   { table: "user_profiles", sortColumn: "created_at", tieBreakColumn: "user_id" },
   { table: "user_watchlist_items", sortColumn: "added_at", tieBreakColumn: "id" },
   { table: "workspace_records", sortColumn: "created_at", tieBreakColumn: "id" },
