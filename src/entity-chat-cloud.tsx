@@ -99,7 +99,13 @@ function isConversation(value: unknown): value is EntityChatConversation {
           && validHttpsUrl(item.url)
           && typeof item.snippet === "string" && item.snippet.length <= 900
           && (item.publishedAt === null || (typeof item.publishedAt === "string" && item.publishedAt.length <= 100))
-          && validTimestamp(item.retrievedAt);
+          && validTimestamp(item.retrievedAt)
+          && (item.pageTitle === undefined || item.pageTitle === null || (typeof item.pageTitle === "string" && item.pageTitle.length <= 220))
+          && (item.pagePublishedAt === undefined || item.pagePublishedAt === null || (typeof item.pagePublishedAt === "string" && item.pagePublishedAt.length <= 100))
+          && (item.pageRetrievedAt === undefined || item.pageRetrievedAt === null || validTimestamp(item.pageRetrievedAt))
+          && (item.pageExcerpt === undefined || item.pageExcerpt === null || (typeof item.pageExcerpt === "string" && item.pageExcerpt.length <= 2_200))
+          && (item.pageStatus === undefined || item.pageStatus === null
+            || item.pageStatus === "retrieved-unverified" || item.pageStatus === "search-snippet-only");
       });
       if (!validSources) return false;
     }
