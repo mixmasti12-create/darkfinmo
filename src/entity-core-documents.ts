@@ -1,6 +1,6 @@
 import { parseCsv } from "./tabular-csv.js";
 import { profileDataset } from "./dataset-profile.js";
-import { analyzeEntityOfficeDocument } from "./entity-office-parser";
+import { analyzeEntityOfficeDocument } from "./entity-office-parser.ts";
 
 export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
   maxFileBytes: 256 * 1024,
