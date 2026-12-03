@@ -489,7 +489,11 @@ export function createEntityTaskRecord(
     : draft.capabilityId === "general.conversation-assistance"
       || draft.capabilityId === "general.public-web-research"
       || draft.capabilityId === "general.local-document-analysis"
-      || draft.capabilityId === "general.first-party-experience-review";
+      || draft.capabilityId === "general.first-party-experience-review"
+      || draft.capabilityId === "general.local-evidence-memory"
+      || draft.capabilityId === "general.github-readonly"
+      || draft.capabilityId === "general.render-readonly"
+      || draft.capabilityId === "general.connected-app-review";
   if (draft.domain !== domain || !capabilityMatches) {
     throw new Error("Entity Core task capability does not match the classified request domain.");
   }
