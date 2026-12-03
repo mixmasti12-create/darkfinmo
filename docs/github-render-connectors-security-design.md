@@ -67,46 +67,56 @@ Before connector work, add server-side authentication middleware for DarkFinMo's
 
 Neon Data API reference: https://neon.com/docs/data-api/access-control and https://neon.com/docs/auth/authentication-flow
 
-## 4. GitHub — GitHub App, selected repositories, read-only first
+## 4. GitHub — GitHub App user authorization, selected repositories, read-only first
 
-Use a dedicated GitHub App, not a classic personal access token. The installation is selected by the user and limited to the repositories they choose. The App's private key and App ID are server-side configuration only.
+Use a dedicated GitHub App, not a personal access token. DarkFinMo performs user-initiated repository work with a GitHub App user access token, not an installation access token. GitHub's security guidance explains that user access tokens are constrained by both the App's granted permissions and the user's own repository access; installation tokens are constrained by the App installation and can be broader than the signed-in user's access. The user's GitHub identity must therefore be verified for every connection and repository grant.
 
 ### Required App setup
 
-Initial read-only permission proposal:
+Initial read-only permissions:
 - Repository metadata: read.
 - Contents: read.
 - Pull requests: read.
-- Commit statuses/checks and Actions metadata: read only as needed for CI diagnostics.
-- Issues: read only if the user asks to inspect issues or comments.
-- No repository administration, Actions secrets, organization administration, webhook write, workflow write, contents write, pull-request write or merge permission in the initial App grant.
+- Checks: read, only for commit check-run diagnostics.
+- Do not request Actions, Issues, Administration, organization, webhook-write, workflow, repository-write, pull-request-write or merge permissions unless a separately reviewed feature proves they are required.
 
-If a feature does not need a permission, do not request it. The user must explicitly choose the installation scope and selected repositories. Keep organization-wide installation disabled by default where selected-repository installation is available.
+Register a confidential GitHub App with a fixed HTTPS callback URL. Disable device flow and wildcard callback matching. Keep the client secret server-side only. A user must authorize the App and have it installed with access to the repositories they intend to use. The UI must allow explicit repository selection and must not silently use all accessible repositories.
 
-### Backend installation and token flow
+### User authorization and token lifecycle
 
-1. DarkFinMo creates a short-lived, single-use, signed state nonce bound to the authenticated user and browser session.
-2. Browser navigates to the configured GitHub App installation URL. The user selects the account and repositories on GitHub's own site.
-3. GitHub returns an installation ID and signed state to the callback route.
-4. Server verifies the state nonce, active user session and installation identity using a GitHub App JWT. The installation ID is metadata, not a bearer credential.
-5. Store the installation ID, selected repository IDs, connection owner and minimal metadata in a private Neon table protected by RLS. Do not store an installation token.
-6. For each request, server creates a short-lived installation access token and scopes it to the selected repository IDs and only the required permissions. Cache it server-side only for less than its one-hour maximum lifetime; discard on expiry or revocation.
-7. Server enforces the stored selection again before every repository request; model prompts cannot broaden it.
+1. The signed-in DarkFinMo server creates a short-lived, single-use state nonce bound to the authenticated user and browser session. The callback URI is fixed in server configuration; never accept an arbitrary redirect target.
+2. The browser redirects to GitHub's App user-authorization page. The user signs in to GitHub, authorizes the requested read-only App permissions, and selects/installs the App for the intended repositories through GitHub's own interface.
+3. GitHub returns an authorization code and the state value to the fixed HTTPS callback. The server verifies state, expiry, one-time use and the active DarkFinMo session before exchanging the code using the server-held App client secret.
+4. Server calls GET /user with the resulting user access token and stores the GitHub numeric user ID/login alongside the authenticated DarkFinMo owner. A mismatch or missing identity rejects the connection.
+5. Store the access token and refresh token only as authenticated ciphertext in the server-side connector vault. Use the existing AES-256-GCM primitive only after a protected persistence adapter and key management are commissioned. Never store tokens in browser storage, conversation history, model context, URL parameters or ordinary application logs.
+6. Store the selected repository IDs, owner/name and GitHub user ID in an owner-scoped grant. Enforce that grant on every request. The adapter also verifies GET /user, matches the expected GitHub numeric user ID, checks repository identity and requires permissions.pull === true.
+7. The token resolver decrypts the current access token only in server memory for one bounded task. Refresh expired/near-expiry access tokens using the encrypted refresh token; persist the rotated token pair atomically. Never return a token to the browser. Revoke and clear local credentials on disconnect; provide a recovery path for GitHub revocation or expired refresh tokens.
+
+### Read-only adapter implemented in the feature branch
+
+github-app-adapter.mjs now provides a bounded user-token reader for repository metadata, branches, UTF-8 source files, pull requests and commit check runs. Its caller must provide two server-only functions:
+- assertRepositoryGrant({ userId, githubUserId, repositoryId, repositoryFullName }), backed by persistent owner-scoped grant storage;
+- resolveUserAccessToken({ userId, githubUserId }), backed by the encrypted token vault.
+
+The adapter verifies /user before exposing a reader and checks the repository's identity and pull permission before reading repository data. It uses only fixed https://api.github.com GET requests, caps JSON responses at 1 MiB and source files at 256 KiB, rejects path traversal and binary/non-UTF-8 files, and exposes no write methods. Credentials are kept in the short-lived reader closure and are not stored by the adapter.
+
+This is adapter logic only, not a working connection. The OAuth/state callback, secure token persistence/refresh, owner-scoped grant store, authenticated routes, UI connect flow and live App registration are still absent. The GitHub skill must remain unavailable until those pieces are integrated and tested end to end.
 
 GitHub documentation:
+- Choosing permissions for a GitHub App: https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app
+- GitHub App best practices: https://docs.github.com/en/apps/creating-github-apps/about-creating-github-apps/best-practices-for-creating-a-github-app
+- Authenticating as a GitHub App user: https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/authenticating-with-a-github-app-on-behalf-of-a-user
 - GitHub Apps and OAuth Apps: https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps
-- Permission selection: https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app
-- Installation token generation: https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-an-installation-access-token-for-a-github-app
 
 ### Coding skill execution policy
 
 Read-only release:
-- List repositories selected by the user.
-- Inspect branches, tree, README, configuration, source files, pull requests, issue threads and CI checks.
-- Retrieve exact file/line evidence, review diffs, explain failures and propose patches.
-- Never read Actions secrets or repository secrets.
+- List only repositories explicitly selected by the user and authorized for the linked GitHub identity.
+- Inspect branches, tree, README, configuration, source files, pull requests and commit check runs.
+- Retrieve bounded UTF-8 file evidence, review diffs, explain failures and propose patches.
+- Never read Actions secrets, repository secrets or environment values.
 
-Write-enabled later release, only after a separate permission expansion and approval:
+Write-enabled later release, only after separate permission expansion and approval:
 - Create a feature branch.
 - Commit a scoped set of file changes.
 - Open a pull request.
@@ -160,10 +170,11 @@ Render documentation:
 
 ## 6. Required server configuration
 
-GitHub App configuration (server-side secrets only):
-- `DARKFINMO_GITHUB_APP_ID`
+GitHub App user-authorization configuration (server-side only):
+- `DARKFINMO_GITHUB_APP_CLIENT_ID`
+- `DARKFINMO_GITHUB_APP_CLIENT_SECRET`
 - `DARKFINMO_GITHUB_APP_SLUG`
-- `DARKFINMO_GITHUB_APP_PRIVATE_KEY`
+- `DARKFINMO_GITHUB_OAUTH_CALLBACK_URL` — fixed HTTPS callback URI; not a secret
 
 Render credential vault:
 - `DARKFINMO_CONNECTOR_ENCRYPTION_KEY` — a randomly generated 32-byte key, encoded for transport; do not reuse a Render API key.
@@ -193,9 +204,11 @@ All user-owned rows need RLS and correct grants. All changes to a connection's s
 - Tests: missing/invalid/expired JWT; account switch; cross-account read/write denied; CSRF/state replay denied; no secret leakage to client or logs.
 
 ### B. GitHub read-only
-- Register GitHub App, selected-repo install flow, installation verification and token minting.
-- Add repository list and source/PR/checks read adapters.
-- Tests: repository selection cannot be bypassed; token permission and TTL checked; secrets never returned; rate limit and revoked-installation behavior.
+- Register GitHub App with minimal read permissions and fixed HTTPS callback.
+- Add signed state, user authorization-code exchange, GitHub user identity verification and selected-repository owner grants.
+- Persist access/refresh token pairs only through the encrypted vault; refresh and revoke safely.
+- Connect the user-token reader to authenticated repository/PR/check routes.
+- Tests: cross-account isolation; state expiry/replay; user ID mismatch; repository grant bypass; token refresh/rotation; no secret leakage; rate limits and revoked access.
 
 ### C. Render read-only
 - Commission encrypted credential vault; connect one workspace-scoped read-only key.
@@ -232,6 +245,10 @@ A limited connector-security foundation is now implemented on the DarkFinMo V2 f
 - The same module provides a versioned AES-256-GCM vault primitive: a 32-byte key ring, random 96-bit IV, authentication tag, ciphertext-only records, and additional authenticated data bound to the authenticated owner, connector ID, selected resource ID and key version. It can decrypt older records during a controlled key rotation while encrypting new records with the active key. It is not yet connected to database persistence or a credential-entry route.
 - **connector-security.test.mjs** covers cryptographic session verification, invalid claims/signatures, JWKS outages, encryption/decryption and tamper rejection. **connector-routes.test.mjs** covers the authenticated status gate. Both are included in npm test.
 - **.env.example** documents the server-only Neon Auth variables. No production environment variables, credentials, database tables, provider app registrations or Render service settings have been changed.
+
+
+- github-app-adapter.mjs and github-app-adapter.test.mjs now implement and exercise a read-only GitHub App user-token repository adapter. The unit suite checks /user identity binding, persistent grant callbacks, repository pull permission, repository/branch/file/PR/check reads, strict path/UTF-8/size limits and fail-closed behavior for expired or mismatched accounts. This is not yet wired to routes, OAuth callbacks, grant persistence or the token vault; it does not change the GitHub skill's unavailable status.
+- The adapter uses the user's GitHub App access token rather than an installation token for user-initiated repository work. This aligns with GitHub's recommendation to use user access tokens when requests are made from user input, because the token is constrained by both the App and the user's own access.
 
 This does **not** complete implementation stage A. The endpoint is not yet connected to the UI or a per-user connector registry. No connector tables exist in the live database, and the encrypted vault is not yet wired to storage. GitHub App installation/OAuth and the Render read-only key flow remain disabled. Do not report either provider as connected.
 
