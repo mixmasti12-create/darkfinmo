@@ -6,7 +6,7 @@ export interface EntityCorePlannerInput {
 }
 export interface EntityCorePlannerResult {
   version: 1; route: string; domain: EntityTaskDomain; capabilityId: EntityTaskCapabilityId;
-  shouldResearch: boolean; experienceReviewRequested: boolean; taskTraceReviewRequested: boolean;
+  shouldResearch: boolean; experienceReviewRequested: boolean; taskTraceReviewRequested: boolean; codeRelated: boolean;
   approvalGate: "user-action" | "commander-human-review" | "local-model-opt-in"; plan: EntityExecutionPlan;
 }
 export function planEntityCoreRequest(input: EntityCorePlannerInput, now?: Date): EntityCorePlannerResult;
