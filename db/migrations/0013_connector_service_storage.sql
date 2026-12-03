@@ -4,7 +4,7 @@
 CREATE ROLE darkfinmo_connector_service NOLOGIN NOINHERIT NOBYPASSRLS;
 CREATE ROLE darkfinmo_connector_login LOGIN NOINHERIT NOBYPASSRLS;
 GRANT darkfinmo_connector_service TO darkfinmo_connector_login;
--- The owner membership is administrative only; the application must connect as
+-- The owner membership is administrative only. The application must connect as
 -- darkfinmo_connector_login and SET ROLE to the restricted service role.
 GRANT darkfinmo_connector_service TO neondb_owner;
 GRANT CONNECT ON DATABASE neondb TO darkfinmo_connector_login;
