@@ -201,14 +201,16 @@ function buildJsonLinesAnalysis(fileName: string, text: string): {
   const fieldCounts = new Map<string, { count: number; types: Set<string> }>();
   let cellsSeen = 0;
   for (const row of rows) {
+    if (cellsSeen >= ENTITY_DOCUMENT_LIMITS.maxJsonLinesCells) {
+      warnings.push("Field profiling stopped at the " + ENTITY_DOCUMENT_LIMITS.maxJsonLinesCells.toLocaleString("en-IN") + " cell limit.");
+      break;
+    }
     const fields = Object.keys(row);
     for (const key of fields) {
-      if (cellsSeen >= ENTITY_DOCUMENT_LIMITS.maxJsonLinesCells) {
-        warnings.push("Field profiling stopped at the " + ENTITY_DOCUMENT_LIMITS.maxJsonLinesCells.toLocaleString("en-IN") + " cell limit.");
-        break;
-      }
       if (!fieldCounts.has(key) && fieldCounts.size >= ENTITY_DOCUMENT_LIMITS.maxJsonLinesColumns) {
-        warnings.push("Fields beyond the first " + ENTITY_DOCUMENT_LIMITS.maxJsonLinesColumns + " unique names were omitted from the profile.");
+        if (!warnings.some((warning) => warning.startsWith("Fields beyond the first "))) {
+          warnings.push("Fields beyond the first " + ENTITY_DOCUMENT_LIMITS.maxJsonLinesColumns + " unique names were omitted from the profile.");
+        }
         continue;
       }
       const entry = fieldCounts.get(key) ?? { count: 0, types: new Set<string>() };
