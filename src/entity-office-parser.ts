@@ -199,8 +199,11 @@ function findXmlBlocks(xml: string, localName: string): Array<{ attributes: stri
 }
 
 function xmlAttribute(attributes: string, name: string): string | null {
-  const doubleQuoted = attributes.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*\"([^\" ]*)\"", "i"));
-  return match ? decodeXmlText(match[1] ?? match[2] ?? "") : null;
+  const doubleQuoted = attributes.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*\"([^\"]*)\"", "i"));
+  const singleQuoted = attributes.match(new RegExp("(?:^|\\s)" + name + "\\s*=\\s*'([^']*)'", "i"));
+  const match = doubleQuoted ?? singleQuoted;
+  return match ? decodeXmlText(match[1]) : null;
+}
 }
 
 function decodeXmlText(value: string): string {
