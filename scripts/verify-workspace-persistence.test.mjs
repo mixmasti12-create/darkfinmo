@@ -36,16 +36,13 @@ test("private account export covers all account-owned public tables without expo
     "agent_os_job_queue",
     "forecast_outcomes",
     "forecast_snapshots",
-    "paper_accounts",
-    "paper_orders",
     "research_evidence",
     "trading_alerts",
-    "trading_paper_accounts",
-    "trading_paper_orders",
     "trading_research_evidence",
     "trading_strategy_runs",
     "user_connector_audit_events",
     "user_connector_links",
+    "user_entity_chat_conversations",
     "user_profiles",
     "user_watchlist_items",
     "workspace_records",
@@ -62,6 +59,14 @@ test("private account export covers all account-owned public tables without expo
   assert.match(store, /darkfinmo-account-data-export/);
   assert.match(store, /not a Neon database backup/);
   for (const table of tables) assert.match(store, new RegExp('table: "' + table + '"'));
+  const registryStart = store.indexOf("export const PRIVATE_ACCOUNT_EXPORT_TABLES");
+  const registryEnd = store.indexOf("] as const;", registryStart);
+  const exportRegistry = store.slice(registryStart, registryEnd);
+  for (const retired of ["paper_accounts", "paper_orders", "trading_paper_accounts", "trading_paper_orders"]) {
+    assert.ok(!exportRegistry.includes('table: "' + retired + '"'), retired + " must not be exported");
+  }
+  assert.doesNotMatch(accountPanel, /paper-trading/i);
+  assert.match(accountPanel, /retired legacy ledger data/);
   assert.doesNotMatch(store, /\.from\("neon_auth/);
 });
 
