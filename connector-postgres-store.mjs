@@ -73,7 +73,7 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
       if (transactionStarted) {
         try { await client.query("ROLLBACK"); } catch { /* Preserve original error. */ }
       }
-      if (error?.code === "connector_store_invalid_input") throw error;
+      if (error?.code === "connector_store_invalid_input" || error?.code?.startsWith?.("github_oauth_")) throw error;
       const safe = new Error("Connector storage operation failed. Credential values were not returned.");
       safe.code = "connector_store_operation_failed";
       safe.statusCode = 503;
@@ -88,10 +88,57 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
       const key = requireText(resourceId, "Credential lock resource", 160, /^[A-Za-z0-9][A-Za-z0-9._:-]*$/);
       if (typeof action !== "function") throw invalid("A credential operation is required.");
       return withUser(userId, async (client) => {
+        await client.query("SET LOCAL statement_timeout = '20000'");
         await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
           "darkfinmo-credential:" + userId + ":" + key,
         ]);
-        return action();
+        const scopedStore = Object.freeze({
+          async getEncryptedSecret({ connectorId, resourceId, secretKind } = {}) {
+            validateSecretKey(connectorId, resourceId, secretKind);
+            const result = await client.query(
+              "SELECT encrypted_record, expires_at, updated_at FROM public.user_connector_secrets " +
+              "WHERE user_id = public.current_user_id() AND connector_id = $1 AND resource_id = $2 AND secret_kind = $3 LIMIT 1",
+              [connectorId, resourceId, secretKind],
+            );
+            return result.rows[0] ?? null;
+          },
+          async putEncryptedSecret({ connectorId, resourceId, secretKind, encryptedRecord, expiresAt = null } = {}) {
+            validateSecretKey(connectorId, resourceId, secretKind);
+            const recordJson = requireSecretRecord(encryptedRecord);
+            const expiry = expiresAt == null ? null : new Date(expiresAt);
+            if (expiry && Number.isNaN(expiry.getTime())) throw invalid("Credential expiry is invalid.");
+            const sql = [
+              "INSERT INTO public.user_connector_secrets",
+              "(user_id, connector_id, resource_id, secret_kind, encrypted_record, expires_at)",
+              "VALUES (public.current_user_id(), $1, $2, $3, $4::jsonb, $5)",
+              "ON CONFLICT (user_id, connector_id, resource_id, secret_kind)",
+              "DO UPDATE SET encrypted_record = EXCLUDED.encrypted_record, expires_at = EXCLUDED.expires_at, updated_at = now()",
+              "RETURNING id, connector_id, resource_id, secret_kind, expires_at, updated_at",
+            ].join(" ");
+            const result = await client.query(sql, [
+              connectorId, resourceId, secretKind, recordJson, expiry?.toISOString() ?? null,
+            ]);
+            return result.rows[0] ?? null;
+          },
+          async appendAuditEvent({ connectorId, eventType, actionSummary, resourceRefs = [], taskRef = null } = {}) {
+            requireConnector(connectorId);
+            const allowed = new Set(["connect_started", "connect_completed", "connect_failed", "scope_updated",
+              "disconnected", "accessed", "revoked", "credential_rotated", "approval_granted", "approval_used"]);
+            if (!allowed.has(eventType)) throw invalid("Connector audit event type is invalid.");
+            const summary = requireText(actionSummary, "Audit summary", 500);
+            if (!Array.isArray(resourceRefs) || resourceRefs.length > 50) throw invalid("Audit resource references are invalid.");
+            const task = taskRef == null ? null : requireText(taskRef, "Task reference", 160);
+            const refsJson = JSON.stringify(resourceRefs);
+            if (Buffer.byteLength(refsJson) > 8 * 1024) throw invalid("Audit resource references exceed their size limit.");
+            const result = await client.query(
+              "INSERT INTO public.user_connector_audit_events (user_id, connector_id, event_type, action_summary, resource_refs, task_ref) " +
+              "VALUES (public.current_user_id(), $1, $2, $3, $4::jsonb, $5) RETURNING id, created_at",
+              [connectorId, eventType, summary, refsJson, task],
+            );
+            return result.rows[0] ?? null;
+          },
+        });
+        return action(scopedStore);
       });
     },
 
