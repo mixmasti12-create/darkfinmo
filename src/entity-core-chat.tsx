@@ -612,7 +612,8 @@ export function EntityCoreChat() {
       connectorQuery = pendingRecord!.query + "\nUser clarification: " + userText;
     }
     const tickerOnly = isTickerOnlyQuery(userText);
-    const experienceReviewRequested = !connectorIntent && firstPartyExperienceIntent(userText);
+    const pendingExperienceReview = pendingRecord?.capabilityId === "general.first-party-experience-review";
+    const experienceReviewRequested = !connectorIntent && (firstPartyExperienceIntent(userText) || pendingExperienceReview);
     const domain = !connectorIntent && !experienceReviewRequested
       && (classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news" || tickerOnly)
       ? "finance-news"
