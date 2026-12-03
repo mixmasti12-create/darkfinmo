@@ -10,6 +10,25 @@ import "./connections.css";
 
 type ServerAuthStatus = "idle" | "checking" | "verified" | "not-configured" | "unavailable" | "signed-out" | "error";
 
+type GithubRepository = {
+  id: number;
+  owner: string;
+  name: string;
+  fullName: string;
+  private: boolean;
+  defaultBranch: string | null;
+  description: string | null;
+  updatedAt: string | null;
+  url: string | null;
+  installationAccount: string | null;
+};
+
+type GithubRepositoriesResponse = {
+  repositories?: GithubRepository[];
+  selected?: Array<{ id: number; fullName: string }>;
+  truncated?: boolean;
+};
+
 function providerName(id: "github" | "render") {
   return id === "github" ? "GitHub" : "Render";
 }
@@ -53,6 +72,12 @@ export function Connections() {
   const [serverAuth, setServerAuth] = useState<ServerAuthStatus>("idle");
   const [githubOAuthAvailable, setGithubOAuthAvailable] = useState(false);
   const [connectingGithub, setConnectingGithub] = useState(false);
+  const [availableGithubRepos, setAvailableGithubRepos] = useState<GithubRepository[]>([]);
+  const [selectedGithubRepos, setSelectedGithubRepos] = useState<Array<{ id: number; fullName: string }>>([]);
+  const [repositoriesLoading, setRepositoriesLoading] = useState(false);
+  const [repositoryActionId, setRepositoryActionId] = useState<number | null>(null);
+  const [repositoriesTruncated, setRepositoriesTruncated] = useState(false);
+  const [repositoryMessage, setRepositoryMessage] = useState("");
   const [accountState, setAccountState] = useState<"unknown" | "signed-out" | "signed-in">("unknown");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("Sign in to inspect your private connector registry.");
@@ -65,6 +90,9 @@ export function Connections() {
       setGithubOAuthAvailable(false);
       setLinks([]);
       setEvents([]);
+      setAvailableGithubRepos([]);
+      setSelectedGithubRepos([]);
+      setRepositoryMessage("");
       setMessage("Account authentication and private storage are not configured on this deployment.");
       return;
     }
@@ -80,6 +108,9 @@ export function Connections() {
         setGithubOAuthAvailable(false);
         setLinks([]);
         setEvents([]);
+        setAvailableGithubRepos([]);
+        setSelectedGithubRepos([]);
+        setRepositoryMessage("");
         setMessage("Sign in to view connection records. Connector records are private to the signed-in account.");
         return;
       }
@@ -123,12 +154,48 @@ export function Connections() {
       ]);
       setLinks(registry);
       setEvents(audit);
+      const githubConnected = registry.some((link) =>
+        link.connector_id === "github" && link.connection_state === "connected_read_only",
+      );
+      if (githubConnected && typeof accessToken === "string" && accessToken) {
+        setRepositoriesLoading(true);
+        try {
+          const response = await fetch("/api/v1/connectors/github/repositories", {
+            method: "GET",
+            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+            cache: "no-store",
+          });
+          const data = await response.json().catch(() => ({})) as GithubRepositoriesResponse & { message?: string };
+          if (!response.ok) throw new Error(data.message || "GitHub repositories could not be loaded.");
+          setAvailableGithubRepos(Array.isArray(data.repositories) ? data.repositories : []);
+          setSelectedGithubRepos(Array.isArray(data.selected) ? data.selected : []);
+          setRepositoriesTruncated(data.truncated === true);
+          setRepositoryMessage("");
+        } catch (error) {
+          setAvailableGithubRepos([]);
+          setSelectedGithubRepos([]);
+          setRepositoriesTruncated(false);
+          setRepositoryMessage(error instanceof Error ? error.message : "GitHub repository access is unavailable.");
+        } finally {
+          setRepositoriesLoading(false);
+        }
+      } else {
+        setAvailableGithubRepos([]);
+        setSelectedGithubRepos([]);
+        setRepositoriesTruncated(false);
+        setRepositoryMessage("");
+      }
       setMessage("Registry and audit history loaded under the active account session.");
       setRefreshedAt(new Date().toISOString());
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Connection information could not be loaded.");
       setLinks([]);
       setEvents([]);
+      setAvailableGithubRepos([]);
+      setSelectedGithubRepos([]);
+      setRepositoriesTruncated(false);
+      setRepositoryMessage("");
+      setGithubOAuthAvailable(false);
       setServerAuth("error");
     } finally {
       setBusy(false);
@@ -144,6 +211,10 @@ export function Connections() {
       setGithubOAuthAvailable(false);
       setLinks([]);
       setEvents([]);
+      setAvailableGithubRepos([]);
+      setSelectedGithubRepos([]);
+      setRepositoriesTruncated(false);
+      setRepositoryMessage("");
       setRefreshedAt(null);
       setMessage("Signed out. Private connector state has been cleared from this view.");
     };
@@ -211,6 +282,39 @@ export function Connections() {
     }
   }, [githubOAuthAvailable, serverAuth]);
 
+  const updateGithubRepositoryScope = useCallback(async (repositoryId: number, selected: boolean) => {
+    if (!authConfigured || !neonClient || serverAuth !== "verified") return;
+    setRepositoryActionId(repositoryId);
+    setRepositoryMessage(selected ? "Removing repository access…" : "Adding repository to the read-only scope…");
+    try {
+      const session = await neonClient.auth.getSession();
+      const accessToken = session.data?.session?.access_token;
+      if (session.error || typeof accessToken !== "string" || !accessToken) {
+        throw new Error("Sign in again before changing repository access.");
+      }
+      const response = await fetch(selected
+        ? "/api/v1/connectors/github/repositories/revoke"
+        : "/api/v1/connectors/github/repositories/select", {
+        method: "POST",
+        headers: {
+          authorization: "Bearer " + accessToken,
+          accept: "application/json",
+          "content-type": "application/json",
+        },
+        cache: "no-store",
+        body: JSON.stringify({ repositoryId }),
+      });
+      const data = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(data.message || "Repository access could not be updated.");
+      setRepositoryMessage(selected ? "Repository access removed." : "Repository added with read-only access.");
+      await refresh();
+    } catch (error) {
+      setRepositoryMessage(error instanceof Error ? error.message : "Repository access could not be updated.");
+    } finally {
+      setRepositoryActionId(null);
+    }
+  }, [refresh, serverAuth]);
+
   const linkFor = (id: "github" | "render") => links.find((link) => link.connector_id === id);
   const connectedCount = links.filter((link) =>
     link.connection_state === "connected_read_only" || link.connection_state === "connected_write_pending_approval",
@@ -260,7 +364,7 @@ export function Connections() {
             <div><span>Available after setup</span><strong>Files, branches, pull requests and CI checks</strong></div>
             <div><span>Write access</span><strong>Off · separate approval required</strong></div>
             {linkFor("github")?.provider_label ? <div><span>Connected account</span><strong>{linkFor("github")?.provider_label}</strong></div> : null}
-            <p className="connections-notice">The GitHub App installation callback and repository adapter are not configured yet. No personal access token is requested or stored.</p>
+            <p className="connections-notice">Repository inspection is restricted to repositories you explicitly select below. GitHub tokens stay on the server and are never placed in chat or browser storage.</p>
             <button
               className="btn"
               type="button"
@@ -294,6 +398,51 @@ export function Connections() {
           </div>
         </article>
       </div>
+
+      <section className="connections-detail" aria-labelledby="github-repositories-title">
+        <div className="connections-section-heading">
+          <div>
+            <h2 id="github-repositories-title">GitHub repository access</h2>
+            <p>Select only the repositories that the assistant may inspect. Access is read-only.</p>
+          </div>
+          <span>{selectedGithubRepos.length} selected</span>
+        </div>
+        {linkFor("github")?.connection_state === "connected_read_only" ? (
+          <>
+            {repositoriesLoading ? <p className="connections-empty">Loading repositories available to the authorized GitHub App…</p> : null}
+            {repositoryMessage ? <p className="connections-feedback" role="status">{repositoryMessage}</p> : null}
+            {repositoriesTruncated ? <p className="connections-footnote">The list is bounded to the first 20 App installations and 500 repositories. Review GitHub App installations for any additional repositories.</p> : null}
+            {availableGithubRepos.length ? (
+              <div className="connections-registry">
+                {availableGithubRepos.map((repository) => {
+                  const selected = selectedGithubRepos.some((item) => item.id === repository.id);
+                  return (
+                    <div className="connections-registry-row" key={repository.id}>
+                      <div>
+                        <strong>{repository.fullName}</strong>
+                        <small>{repository.private ? "Private" : "Public"}{repository.defaultBranch ? " · " + repository.defaultBranch : ""}{repository.installationAccount ? " · App install " + repository.installationAccount : ""}</small>
+                      </div>
+                      <span>{selected ? "Selected · read only" : "Not selected"}</span>
+                      <button
+                        className="btn"
+                        type="button"
+                        disabled={repositoryActionId !== null || repositoriesLoading}
+                        onClick={() => void updateGithubRepositoryScope(repository.id, selected)}
+                      >
+                        {repositoryActionId === repository.id ? "Updating…" : selected ? "Remove" : "Select"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : !repositoriesLoading ? (
+              <p className="connections-empty">No repositories are available to both this GitHub user and the installed DarkFinMo App. Check the App installation's repository selection.</p>
+            ) : null}
+          </>
+        ) : (
+          <p className="connections-empty">Connect GitHub first. Repository selection appears only after the signed-in GitHub account is verified.</p>
+        )}
+      </section>
 
       <section className="connections-detail">
         <div className="connections-section-heading">
