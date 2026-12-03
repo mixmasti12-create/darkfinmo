@@ -920,3 +920,18 @@ test("accepted Finance handoffs become linked delegated tasks without claiming s
   assert.deepEqual(delegated.taskTrace.map((event) => event.status), ["created", "running", "waiting-for-approval", "delegated"]);
   assert.throws(() => transitionEntityTaskRecord(delegated, created.task.taskId, "created"), /Invalid Entity Core task transition/);
 });
+
+test("Entity Core task ledger accepts connector and local activity capability identities", () => {
+  const cases = [
+    ["Show my recent local task activity", "general.local-evidence-memory"],
+    ["Review the selected GitHub repository source files", "general.github-readonly"],
+    ["Inspect the selected Render service logs", "general.render-readonly"],
+    ["Compare the selected GitHub repository and Render service status", "general.connected-app-review"],
+  ];
+  for (const [query, capabilityId] of cases) {
+    const created = createEntityTaskRecord(createInitialEntityState(), {
+      query, domain: "general", capabilityId,
+    });
+    assert.equal(created.task.capabilityId, capabilityId);
+  }
+});
