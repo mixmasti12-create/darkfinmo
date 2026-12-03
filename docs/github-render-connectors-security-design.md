@@ -100,7 +100,7 @@ github-app-adapter.mjs now provides a bounded user-token reader for repository m
 
 The adapter verifies /user before exposing a reader and checks the repository's identity and pull permission before reading repository data. It uses only fixed https://api.github.com GET requests, caps JSON responses at 1 MiB and source files at 256 KiB, rejects path traversal and binary/non-UTF-8 files, and exposes no write methods. Credentials are kept in the short-lived reader closure and are not stored by the adapter.
 
-This is adapter logic only, not a working connection. The OAuth/state callback, secure token persistence/refresh, owner-scoped grant store, authenticated routes, UI connect flow and live App registration are still absent. The GitHub skill must remain unavailable until those pieces are integrated and tested end to end.
+The adapter itself is deliberately read-only. The OAuth/state callback, encrypted token vault, owner-scoped grants, authenticated routes and Connections UI are implemented later in this feature branch. The live connection remains unavailable until the GitHub App is registered, production secrets and restricted database access are configured, migrations are deliberately applied to the target environment, and end-to-end tests pass.
 
 GitHub documentation:
 - Choosing permissions for a GitHub App: https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app
@@ -264,21 +264,21 @@ A limited connector-security foundation is now implemented on the DarkFinMo V2 f
 - **.env.example** documents the server-only Neon Auth variables. No production environment variables, credentials, database tables, provider app registrations or Render service settings have been changed.
 
 
-- github-app-adapter.mjs and github-app-adapter.test.mjs now implement and exercise a read-only GitHub App user-token repository adapter. The unit suite checks /user identity binding, persistent grant callbacks, repository pull permission, repository/branch/file/PR/check reads, strict path/UTF-8/size limits and fail-closed behavior for expired or mismatched accounts. This is not yet wired to routes, OAuth callbacks, grant persistence or the token vault; it does not change the GitHub skill's unavailable status.
+- github-app-adapter.mjs and github-app-adapter.test.mjs implement a read-only GitHub App user-token repository adapter. `github-app-oauth.mjs`, `connector-postgres-store.mjs`, `server.mjs` and the Connections UI now connect OAuth, the encrypted token vault, exact repository grants and selected-repository metadata/branch/source/PR/check reads. The adapter tests cover user identity, repository pull permission, strict path/UTF-8/size limits and fail-closed account/grant checks. OAuth/repository tests are registered in npm test but have not run successfully under CI.
 - The adapter uses the user's GitHub App access token rather than an installation token for user-initiated repository work. This aligns with GitHub's recommendation to use user access tokens when requests are made from user input, because the token is constrained by both the App and the user's own access.
 
 Connector persistence — 3 December 2026: migration 0013 adds a dedicated darkfinmo_connector_login database login and darkfinmo_connector_service NOLOGIN/NOBYPASSRLS role. The app must connect using the dedicated login, then SET ROLE; its password is not created by the migration and must be set securely through Neon Console. The service role reads the Neon Auth user context only after the server sets verified JWT subject claims in a transaction. A disposable-branch test verified the tables, policies, role flags and current_user_id() resolution. The migration has not been applied to production.
 
-This does **not** complete implementation stage A. The endpoint is not yet connected to the UI or a per-user connector registry. No connector tables exist in the live database, and the encrypted vault is not yet wired to storage. GitHub App installation/OAuth and the Render read-only key flow remain disabled. Do not report either provider as connected.
+The feature branch now contains both provider adapters, authenticated routes, explicit repository/service scopes, encrypted credential storage and audit writes. This is source integration, not production commissioning: production Neon still has no connector migrations applied, the restricted connector database login and vault keys have not been configured on Render, the GitHub App has not been registered, and neither provider has been exercised with a real provider credential. Keep both providers unavailable until those prerequisites and end-to-end verification are complete. Do not apply production migrations or change Render environment variables as part of this feature branch.
 
 ### Next required implementation sequence
 
-1. Configure the dedicated darkfinmo_connector_login password through Neon Console and set DARKFINMO_CONNECTOR_DATABASE_URL as a private Render environment variable; do not use neondb_owner for application traffic.
-2. Connect the store and AES-256-GCM vault to authenticated OAuth start/callback/disconnect routes; add signed, single-use state, PKCE, token exchange, account identity check, refresh rotation and revoke handling.
-3. Add the persisted selected-repository flow, then connect the read-only adapter to authenticated repository/PR/check routes.
-4. Add cross-account, OAuth state replay, refresh rotation and secret-redaction tests; keep writes disabled.
-5. Add the Render workspace-scoped read-only credential flow only after the vault is commissioned.
-6. Connect UI status and skill handlers to verified APIs; only then change skill availability.
+1. Configure the restricted `darkfinmo_connector_login` password through Neon Console and set `DARKFINMO_CONNECTOR_DATABASE_URL` as a private Render environment variable. Also configure the 32-byte AES-256-GCM vault key and key version. Do not use `neondb_owner` for application requests.
+2. Register the GitHub App with only Metadata, Contents, Pull requests and Checks read permissions. Configure its exact HTTPS callback, client ID/secret and an independent 32-byte state-cookie signing key as private Render environment variables. The callback and public app URL must share one origin.
+3. Apply migrations 0012 and 0013 only to a deliberately selected environment after backup/review. The disposable Neon-branch test passed, but production schema is intentionally unchanged.
+4. Run the real GitHub OAuth flow, verify account identity, select one repository, then exercise metadata/branches/source/PR/check reads and disconnect. Confirm cross-account isolation and refresh-token rotation.
+5. Run the Render flow with a custom workspace-scoped key: verify workspace, select one service, exercise metadata/deploy/log reads and disconnect. Review the provider-side permissions manually; the API cannot prove a supplied custom key has no extra privileges.
+6. Fix the GitHub Actions runner initialization issue, then require the complete typecheck, unit tests, build, built-server smoke and browser acceptance suites to pass before merging or enabling Entity Core connector skills. Keep repository writes, Render deploy/restart and all secret-reading operations disabled.
 
 
 The current GitHub Actions failure state remains a separate release gate: both latest workflows failed before any runner steps executed, so no repository test, typecheck, build or browser result has been verified by CI. Keep the PR unmerged and Render production unchanged until that gate is cleared.
