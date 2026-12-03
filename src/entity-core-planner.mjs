@@ -16,6 +16,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
   const query = typeof input.query === "string" ? input.query.trim() : "";
   if (!query || query.length > 4000) throw new Error("Entity Core planner query must contain 1 to 4,000 characters.");
   const connector = ["github", "render", "both"].includes(input.connectorIntent) ? input.connectorIntent : null;
+  const hasAttachments = input.hasAttachments === true;
   const experience = !connector && (experienceIntent(query) || input.pendingCapabilityId === C.experience);
   const activity = !connector && !experience && activityIntent(query);
   const finance = !connector && !experience && !activity && (input.financeDomain === true || tickerOnly(query));
@@ -55,6 +56,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
   } else if (finance) {
     route = "finance-news-commander-handoff"; capabilityId = C.finance; approvalGate = "commander-human-review";
     planSteps = makeSteps([
+      ...(hasAttachments ? [["keep-attachments-local", "Keep attached file contents inside Entity Core; only attachment names are included in the Commander inbox handoff.", "No original file content is shared with the specialist department."]] : []),
       ...(research ? [["search-public-sources", "Search permitted public sources and retain publication and retrieval dates.", "Unverified source leads attached to the task."]] : []),
       ["submit-commander-handoff", "Send the request and task reference to Finance & News Commander.", "Reviewable handoff linked to this Entity Core task."],
       ["await-human-acceptance", "Wait for Commander acceptance before creating a Finance mission; do not run specialists at handoff time.", "Mission creation only after explicit acceptance."],
@@ -66,6 +68,10 @@ export function planEntityCoreRequest(input, now = new Date()) {
       ["validate-selected-files", "Validate formats and apply per-format size and parser limits.", "Only supported bounded files enter analysis."],
       ["extract-local-content", "Read selected file content in this browser without uploading or executing it.", "Bounded excerpts and parser warnings."],
       ["analyze-document-content", "Explain findings and uncertainties supported by extracted content.", "Document analysis tied to supplied content."],
+      ...(research ? [
+        ["search-public-sources", "Search public sources requested alongside the file analysis.", "Additional unverified source leads."],
+        ["preserve-source-provenance", "Keep document-derived findings separate from web-source leads and preserve source timestamps.", "A report that distinguishes supplied-file evidence from public research."],
+      ] : []),
     ]);
   } else if (research) {
     route = "public-web-research"; capabilityId = C.research; approvalGate = "user-action";
