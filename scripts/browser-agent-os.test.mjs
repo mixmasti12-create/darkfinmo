@@ -382,3 +382,21 @@ test("Skill Centre registers connected GitHub and Render comparison as a read-on
   assert.match(capabilities, /runtime\.githubReadOnlyAvailable && runtime\.renderReadOnlyAvailable/);
   assert.match(consoleSource, /readConnectedApps: true/);
 });
+
+test("Entity Core uses the shared versioned planner and persists a visible plan before execution", async () => {
+  const [chat, planner, core] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-core-planner.mjs"),
+    read("src/autonomous-entity-core.ts"),
+  ]);
+  assert.match(chat, /import \{ planEntityCoreRequest \} from "\.\/entity-core-planner\.mjs"/);
+  assert.match(chat, /const executionPlan = planEntityCoreRequest\(/);
+  assert.match(chat, /executionPlan: executionPlan\.plan/);
+  assert.match(chat, /Execution plan · /);
+  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.match(planner, /commander-human-review/);
+  assert.match(planner, /await-human-acceptance/);
+  assert.match(planner, /preserve-source-provenance/);
+  assert.match(core, /executionPlan\?: EntityExecutionPlan \| null/);
+  assert.match(core, /executionPlan,\s*createdAt: timestamp/);
+});
