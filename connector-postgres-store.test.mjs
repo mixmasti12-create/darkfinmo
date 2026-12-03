@@ -110,6 +110,19 @@ test("connector state and audit operations are owner-scoped and use bounded meta
   assert.match(sql, /INSERT INTO public\.user_connector_links/);
 });
 
+
+test("connector status lookup is restricted to the verified account and requested provider", async () => {
+  const db = fakePool({ respond: (sql) => sql.startsWith("SELECT")
+    ? { rows: [{ connector_id: "github", connection_state: "connected_read_only", provider_label: "acme-maintainer" }], rowCount: 1 }
+    : { rows: [], rowCount: 0 } });
+  const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
+  const link = await store.getConnectorLink({ userId, connectorId: "github" });
+  assert.equal(link.connection_state, "connected_read_only");
+  const select = db.calls.find((call) => call.sql.startsWith("SELECT"));
+  assert.match(select.sql, /user_id = public\.current_user_id\(\)/);
+  assert.deepEqual(select.params, ["github"]);
+});
+
 test("database failures are redacted and transactions roll back and release", async () => {
   const db = fakePool({ throwOn: "INSERT INTO public.user_connector_oauth_states" });
   const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
