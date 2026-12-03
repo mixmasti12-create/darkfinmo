@@ -4,6 +4,7 @@
 CREATE ROLE darkfinmo_connector_service NOLOGIN NOINHERIT NOBYPASSRLS;
 GRANT darkfinmo_connector_service TO neondb_owner;
 GRANT USAGE ON SCHEMA public, auth TO darkfinmo_connector_service;
+GRANT SELECT ON public.auth_user_context TO darkfinmo_connector_service;
 GRANT EXECUTE ON FUNCTION public.current_user_id() TO darkfinmo_connector_service;
 GRANT EXECUTE ON FUNCTION auth.user_id() TO darkfinmo_connector_service;
 
