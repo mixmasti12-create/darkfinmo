@@ -172,9 +172,9 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
       }> }>("/missions?limit=200");
       let mission = existing.missions.find((item) => item.sourceCoordinationMessageId === message.messageId);
       if (!mission) {
-        const firstLine = message.body.split(/\\r?\\n/, 1)[0] ?? "";
-        const fromBody = firstLine.replace(/^User request:\\s*/i, "").trim();
-        const fromSubject = message.subject.replace(/^Finance & News request:\\s*/i, "").trim();
+        const firstLine = message.body.split(/\r?\n/, 1)[0] ?? "";
+        const fromBody = firstLine.replace(/^User request:\s*/i, "").trim();
+        const fromSubject = message.subject.replace(/^Finance & News request:\s*/i, "").trim();
         const objective = (fromBody || fromSubject || "Finance & News investigation from Entity Core").slice(0, 500);
         mission = await agentClient.request<{ missionId: string }>("/missions", "POST", {
           objective,
