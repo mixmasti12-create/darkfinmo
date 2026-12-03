@@ -53,7 +53,7 @@ test('Neon verifier rejects bad signatures, unknown kids and non-HTTPS JWKS', as
 });
 
 test('Neon verifier fails closed for unavailable or ambiguous JWKS', async () => {
-  await assert.rejects(verifier(async () => new Response('unavailable', { status: 503 }))(makeToken()), /unavailable/);
+  await assert.rejects(verifier(async () => new Response('unavailable', { status: 503 }))(makeToken()), (error) => /unavailable/.test(error.message) && error.statusCode === 503);
   await assert.rejects(verifier(async () => new Response(JSON.stringify({ keys: [jwk, jwk] }), { status: 200 }))(makeToken()), /Duplicate/);
 });
 
