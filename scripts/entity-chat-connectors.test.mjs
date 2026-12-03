@@ -1,3 +1,5 @@
+import { getEntityCoreCapabilities } from "../src/entity-core-capabilities.ts";
+import { getEntityCoreSkills } from "../src/entity-core-skills.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runEntityConnectorRead, detectEntityConnectorIntent } from "../src/entity-chat-connectors.ts";
@@ -162,4 +164,44 @@ test("requests mentioning both providers ask for one scoped provider at a time",
   assert.equal(detectEntityConnectorIntent("Inspect my GitHub repository and Render service"), "both");
   const result = await runEntityConnectorRead("Inspect GitHub and Render", { accessToken: "signed-in-token" });
   assert.match(result.needsInput?.[0] ?? "", /separate messages/);
+});
+
+
+test("Entity Core capability and skill status reflects selected read-only connectors only", () => {
+  const base = {
+    indexedDbSupported: true,
+    localModelLoaded: true,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+  };
+  const disconnected = getEntityCoreCapabilities(base);
+  const githubOff = disconnected.find((item) => item.id === "general.github-readonly");
+  const renderOff = disconnected.find((item) => item.id === "general.render-readonly");
+  assert.equal(githubOff?.status, "not-enabled");
+  assert.equal(renderOff?.status, "not-enabled");
+
+  const enabled = getEntityCoreCapabilities({
+    ...base,
+    githubReadOnlyAvailable: true,
+    renderReadOnlyAvailable: true,
+  });
+  const githubOn = enabled.find((item) => item.id === "general.github-readonly");
+  const renderOn = enabled.find((item) => item.id === "general.render-readonly");
+  assert.equal(githubOn?.status, "available");
+  assert.equal(renderOn?.status, "available");
+  assert.equal(githubOn?.executionMode, "read-only");
+  assert.equal(renderOn?.executionMode, "read-only");
+
+  const skills = getEntityCoreSkills(enabled, {
+    chatWithLocalModel: true,
+    submitEntityTask: true,
+    analyzeLocalDocument: true,
+    buildLocalResearchBrief: true,
+    renderTaskLedger: true,
+    reviewFirstPartyUX: true,
+    readGithubRepository: true,
+    inspectRenderService: true,
+  });
+  assert.equal(skills.find((item) => item.skillId === "general.github-repository-review")?.registered, true);
+  assert.equal(skills.find((item) => item.skillId === "general.render-service-diagnostics")?.registered, true);
 });
