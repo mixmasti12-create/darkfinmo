@@ -305,7 +305,7 @@ The redesigned platform is considered coherent only when one user can complete t
 - Main remains `8524e8ff26a2464a554fae11fe07c860e9e83596).
 - Latest observed CI and browser workflow attempts on the audited head failed before runner initialization: runner ID 0 and zero executed steps. No typecheck, tests, build or browser pass is inferred from those runs.
 - Render production service `darkfinmo-production` remains on GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is off. The last verified live deploy still points to main snapshot `5fd6d5dc66d85cb2ce3cc2384b34607e96bfeb23`.
-- Existing Entity Core currently mounts an autonomous entity console as its home. The current document handler supports only browser-local UTF-8 TXT, Markdown and CSV; this is not yet the full attachment system described above.
+- Existing Entity Core currently mounts an autonomous entity console as its home. The current document handler supports browser-local UTF-8 text/source/config files, CSV/TSV, and bounded modern DOCX/XLSX extraction. PDF, legacy .doc/.xls, OCR, full document layout preservation, macro execution and spreadsheet formula calculation are not supported.
 - Existing code includes a browser-local model runtime, Entity Core capability/skill registries, task/evidence foundations, Finance & News handoff and many specialist workbenches. These should be audited and reused rather than replaced wholesale.
 - PR #147's original description predates the latest News Intelligence identity work. Treat the branch as an unfinished development line—not an approved release.
 
@@ -354,3 +354,17 @@ The current feature branch remains unmerged. The following checks were performed
 There is currently no verified hosted runner path for this private repository. The next viable no-additional-spend route is to complete the provider's requested identity verification where available, then rerun a minimal runner smoke check before restoring the complete test pipeline. On GitHub, inspect the failed job's top-level annotation and account usage/budget state; the annotation is not exposed by the connected repository API. On GitLab, complete the account verification only through GitLab's own account alert and avoid any paid-plan or additional-minute purchase.
 
 Until at least one runner executes the repository's real checks, the following remain unverified: TypeScript typecheck, full test suite, Vite production build, built-server smoke checks, mobile/browser acceptance, and connector end-to-end tests. No merge, production migration, credential commissioning, or deployment is authorized by this diagnostic.
+
+## 17. Bounded browser-local Office attachments — 4 December 2026
+
+Entity Core's existing attachment flow has been extended rather than replaced:
+
+- TXT, Markdown, CSV/TSV and supported source/config files retain their synchronous, UTF-8, read-only browser-local parser and 256 KiB file limit.
+- Modern `.docx` and `.xlsx` files now use a browser-local ZIP/XML parser. The Office file limit is 5 MiB; archive directory entries, total expanded content, individual XML parts, worksheet count, row count, columns and cell count are all bounded.
+- DOCX intake extracts text runs from paragraphs. It does not preserve page layout, images, charts, comments, headers or footers; image-only files require OCR, which is not enabled.
+- XLSX intake reads saved cell values, including shared strings and cached formula results. Formula calculation, workbook number/date formatting, macros, external links and legacy `.xls` are not supported. Formula cells carry an explicit warning that only cached values are read.
+- DTD/entity declarations, encrypted or multi-disk archives, ZIP64, unsupported compression formats, duplicate paths and path traversal entries are rejected. Archive contents are read in memory only; files are not uploaded or executed.
+- Regression coverage was added for DOCX paragraph extraction, XML entity rejection, XLSX cached values and formula warnings, malformed/legacy file rejection, size limits and archive path traversal.
+- The existing text/CSV API remains synchronous to preserve current call sites and tests. Only DOCX/XLSX parsing returns a Promise, and Entity Core awaits either result through its existing upload flow.
+
+**Verification status:** the parser and its regression tests are committed to PR #147, but GitHub Actions has not yet executed the current head's test suite. The latest prior verification run failed before runner assignment (runner ID 0, no steps, no job log); the new head's run is pending. Do not treat this as a passed typecheck, test or build. Production Render, production Neon, migration state, secrets and deployment settings were not changed.
