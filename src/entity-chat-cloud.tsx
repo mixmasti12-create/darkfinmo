@@ -43,21 +43,75 @@ async function getSignedInAccount() {
   return { client: neonClient, userId };
 }
 
+function validTimestamp(value: unknown): value is string {
+  return typeof value === "string" && value.length <= 64 && Number.isFinite(Date.parse(value));
+}
+
+function validHttpsUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 2_048) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function isConversation(value: unknown): value is EntityChatConversation {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   if (typeof row.conversationId !== "string" || !row.conversationId || row.conversationId.length > 120) return false;
   if (typeof row.title !== "string" || row.title.length > 120) return false;
-  if (typeof row.createdAt !== "string" || typeof row.updatedAt !== "string" || !Array.isArray(row.messages)) return false;
+  if (!validTimestamp(row.createdAt) || !validTimestamp(row.updatedAt) || !Array.isArray(row.messages)) return false;
   if (row.messages.length > 200) return false;
   return row.messages.every((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return false;
     const message = item as Record<string, unknown>;
-    return (message.role === "user" || message.role === "assistant")
-      && typeof message.messageId === "string"
-      && typeof message.createdAt === "string"
-      && typeof message.content === "string"
-      && message.content.length <= 16_000;
+    if ((message.role !== "user" && message.role !== "assistant")
+      || typeof message.messageId !== "string" || !message.messageId || message.messageId.length > 120
+      || !validTimestamp(message.createdAt)
+      || typeof message.content !== "string" || message.content.length > 16_000) return false;
+
+    if (message.attachments !== undefined) {
+      if (!Array.isArray(message.attachments) || message.attachments.length > 3) return false;
+      const validAttachments = message.attachments.every((attachment) => {
+        if (!attachment || typeof attachment !== "object" || Array.isArray(attachment)) return false;
+        const file = attachment as Record<string, unknown>;
+        return typeof file.fileName === "string" && file.fileName.length <= 240
+          && ["text", "markdown", "csv", "source-code"].includes(String(file.kind))
+          && typeof file.fileSize === "number" && Number.isInteger(file.fileSize)
+          && file.fileSize > 0 && file.fileSize <= 256 * 1024
+          && typeof file.preview === "string" && file.preview.length <= 4_000
+          && (file.warnings === undefined || (Array.isArray(file.warnings)
+            && file.warnings.length <= 8
+            && file.warnings.every((warning) => typeof warning === "string" && warning.length <= 500)));
+      });
+      if (!validAttachments) return false;
+    }
+
+    if (message.sources !== undefined) {
+      if (!Array.isArray(message.sources) || message.sources.length > 6) return false;
+      const validSources = message.sources.every((source) => {
+        if (!source || typeof source !== "object" || Array.isArray(source)) return false;
+        const item = source as Record<string, unknown>;
+        return typeof item.title === "string" && item.title.length <= 220
+          && validHttpsUrl(item.url)
+          && typeof item.snippet === "string" && item.snippet.length <= 900
+          && (item.publishedAt === null || (typeof item.publishedAt === "string" && item.publishedAt.length <= 100))
+          && validTimestamp(item.retrievedAt);
+      });
+      if (!validSources) return false;
+    }
+
+    if (message.needs !== undefined
+      && (!Array.isArray(message.needs) || message.needs.length > 5
+        || !message.needs.every((need) => typeof need === "string" && need.length <= 500))) return false;
+    if (message.taskId !== undefined && (typeof message.taskId !== "string" || message.taskId.length > 120)) return false;
+    if (message.modelId !== undefined && message.modelId !== null
+      && (typeof message.modelId !== "string" || message.modelId.length > 160)) return false;
+    if (message.status !== undefined
+      && !["complete", "failed", "needs-input", "waiting-for-approval"].includes(String(message.status))) return false;
+    return true;
   });
 }
 
@@ -72,14 +126,20 @@ export function EntityChatCloud({ activeConversation, onRestored }: {
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
 
   useEffect(() => {
-    const onSignedOut = () => {
+    const clearAccountRows = (notice: string) => {
       setRows([]);
       setSelectedId("");
       setLastCheckedAt(null);
-      setMessage("Signed out. Account conversation records are no longer shown.");
+      setMessage(notice);
     };
+    const onSignedOut = () => clearAccountRows("Signed out. Account conversation records are no longer shown.");
+    const onSignedIn = () => clearAccountRows("Account changed. Refresh to load conversations belonging to the current account.");
     window.addEventListener("darkfinmo:account-signed-out", onSignedOut);
-    return () => window.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+    window.addEventListener("darkfinmo:account-signed-in", onSignedIn);
+    return () => {
+      window.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+      window.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+    };
   }, []);
 
   const refresh = async (quiet = false) => {
