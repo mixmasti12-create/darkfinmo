@@ -23,6 +23,8 @@ type GithubRepository = {
   installationAccount: string | null;
 };
 
+type RenderService = { id: string; name: string; type: string | null; region: string | null; branch: string | null; repo: string | null };
+
 type GithubRepositoriesResponse = {
   repositories?: GithubRepository[];
   selected?: Array<{ id: number; fullName: string }>;
@@ -77,6 +79,14 @@ export function Connections() {
   const [repositoriesLoading, setRepositoriesLoading] = useState(false);
   const [repositoryActionId, setRepositoryActionId] = useState<number | null>(null);
   const [repositoriesTruncated, setRepositoriesTruncated] = useState(false);
+  const [renderConnectorAvailable, setRenderConnectorAvailable] = useState(false);
+  const [renderWorkspaceId, setRenderWorkspaceId] = useState("");
+  const [renderApiKey, setRenderApiKey] = useState("");
+  const [renderServices, setRenderServices] = useState<RenderService[]>([]);
+  const [selectedRenderServices, setSelectedRenderServices] = useState<string[]>([]);
+  const [renderLoading, setRenderLoading] = useState(false);
+  const [renderBusy, setRenderBusy] = useState(false);
+  const [renderMessage, setRenderMessage] = useState("");
   const [repositoryMessage, setRepositoryMessage] = useState("");
   const [accountState, setAccountState] = useState<"unknown" | "signed-out" | "signed-in">("unknown");
   const [busy, setBusy] = useState(false);
@@ -88,6 +98,10 @@ export function Connections() {
       setAccountState("signed-out");
       setServerAuth("not-configured");
       setGithubOAuthAvailable(false);
+      setRenderConnectorAvailable(false);
+      setRenderServices([]);
+      setSelectedRenderServices([]);
+      setRenderMessage("");
       setLinks([]);
       setEvents([]);
       setAvailableGithubRepos([]);
@@ -125,13 +139,17 @@ export function Connections() {
             cache: "no-store",
           });
           if (response.ok) {
-            const status = await response.json() as { authentication?: string; githubOAuthAvailable?: boolean };
+            const status = await response.json() as { authentication?: string; githubOAuthAvailable?: boolean; renderConnectorAvailable?: boolean };
             setServerAuth(status.authentication === "verified" ? "verified" : "error");
             setGithubOAuthAvailable(status.githubOAuthAvailable === true);
+            setRenderConnectorAvailable(status.renderConnectorAvailable === true);
           } else if (response.status === 503) {
             const body = await response.json().catch(() => ({})) as { error?: string };
             setServerAuth(body.error === "connector_auth_not_configured" ? "not-configured" : "unavailable");
             setGithubOAuthAvailable(false);
+            setRenderConnectorAvailable(false);
+            setRenderConnectorAvailable(false);
+            setRenderConnectorAvailable(false);
           } else if (response.status === 401) {
             setServerAuth("signed-out");
             setGithubOAuthAvailable(false);
@@ -146,6 +164,7 @@ export function Connections() {
       } else {
         setServerAuth("error");
         setGithubOAuthAvailable(false);
+        setRenderConnectorAvailable(false);
       }
 
       const [registry, audit] = await Promise.all([
@@ -185,6 +204,34 @@ export function Connections() {
         setRepositoriesTruncated(false);
         setRepositoryMessage("");
       }
+
+      const renderConnected = registry.some((link) =>
+        link.connector_id === "render" && link.connection_state === "connected_read_only",
+      );
+      if (renderConnected && typeof accessToken === "string" && accessToken) {
+        setRenderLoading(true);
+        try {
+          const response = await fetch("/api/v1/connectors/render/services", {
+            method: "GET",
+            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+            cache: "no-store",
+          });
+          const data = await response.json().catch(() => ({})) as { services?: RenderService[]; selected?: string[]; message?: string };
+          if (!response.ok) throw new Error(data.message || "Render services could not be loaded.");
+          setRenderServices(Array.isArray(data.services) ? data.services : []);
+          setSelectedRenderServices(Array.isArray(data.selected) ? data.selected : []);
+          setRenderMessage("");
+        } catch (error) {
+          setRenderServices([]);
+          setSelectedRenderServices([]);
+          setRenderMessage(error instanceof Error ? error.message : "Render service access is unavailable.");
+        } finally {
+          setRenderLoading(false);
+        }
+      } else {
+        setRenderServices([]);
+        setSelectedRenderServices([]);
+      }
       setMessage("Registry and audit history loaded under the active account session.");
       setRefreshedAt(new Date().toISOString());
     } catch (error) {
@@ -209,6 +256,11 @@ export function Connections() {
       setAccountState("signed-out");
       setServerAuth("signed-out");
       setGithubOAuthAvailable(false);
+      setRenderConnectorAvailable(false);
+      setRenderServices([]);
+      setSelectedRenderServices([]);
+      setRenderMessage("");
+      setRenderApiKey("");
       setLinks([]);
       setEvents([]);
       setAvailableGithubRepos([]);
@@ -315,6 +367,87 @@ export function Connections() {
     }
   }, [refresh, serverAuth]);
 
+  const connectRender = useCallback(async () => {
+    if (!authConfigured || !neonClient || !renderConnectorAvailable || serverAuth !== "verified") {
+      setRenderMessage("Render connector storage or account verification is unavailable.");
+      return;
+    }
+    setRenderBusy(true);
+    setRenderMessage("Validating the Render workspace key…");
+    try {
+      const session = await neonClient.auth.getSession();
+      const accessToken = session.data?.session?.access_token;
+      if (session.error || typeof accessToken !== "string" || !accessToken) throw new Error("Sign in again before connecting Render.");
+      const response = await fetch("/api/v1/connectors/render/connect", {
+        method: "POST",
+        headers: { authorization: "Bearer " + accessToken, accept: "application/json", "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ workspaceId: renderWorkspaceId.trim(), apiKey: renderApiKey }),
+      });
+      const data = await response.json().catch(() => ({})) as { message?: string; note?: string };
+      if (!response.ok) throw new Error(data.message || "Render connection could not be validated.");
+      setRenderApiKey("");
+      setRenderMessage(data.note || "Render workspace connected. Select services explicitly.");
+      await refresh();
+    } catch (error) {
+      setRenderMessage(error instanceof Error ? error.message : "Render connection failed.");
+    } finally {
+      setRenderBusy(false);
+    }
+  }, [refresh, renderApiKey, renderConnectorAvailable, renderWorkspaceId, serverAuth]);
+
+  const updateRenderScope = useCallback(async (serviceId: string, selected: boolean) => {
+    if (!authConfigured || !neonClient || serverAuth !== "verified") return;
+    setRenderBusy(true);
+    const next = selected ? selectedRenderServices.filter((id) => id !== serviceId) : [...selectedRenderServices, serviceId];
+    try {
+      const session = await neonClient.auth.getSession();
+      const accessToken = session.data?.session?.access_token;
+      if (session.error || typeof accessToken !== "string" || !accessToken) throw new Error("Sign in again before changing Render service access.");
+      const response = await fetch("/api/v1/connectors/render/services/select", {
+        method: "POST",
+        headers: { authorization: "Bearer " + accessToken, accept: "application/json", "content-type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify({ serviceIds: next }),
+      });
+      const data = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(data.message || "Render service selection could not be updated.");
+      setSelectedRenderServices(next);
+      setRenderMessage("Render service scope updated.");
+    } catch (error) {
+      setRenderMessage(error instanceof Error ? error.message : "Render service scope could not be updated.");
+    } finally {
+      setRenderBusy(false);
+    }
+  }, [selectedRenderServices, serverAuth]);
+
+  const disconnectRender = useCallback(async () => {
+    if (!authConfigured || !neonClient || serverAuth !== "verified") return;
+    setRenderBusy(true);
+    try {
+      const session = await neonClient.auth.getSession();
+      const accessToken = session.data?.session?.access_token;
+      if (session.error || typeof accessToken !== "string" || !accessToken) throw new Error("Sign in again before disconnecting Render.");
+      const response = await fetch("/api/v1/connectors/render/disconnect", {
+        method: "POST",
+        headers: { authorization: "Bearer " + accessToken, accept: "application/json", "content-type": "application/json" },
+        cache: "no-store",
+        body: "{}",
+      });
+      const data = await response.json().catch(() => ({})) as { message?: string };
+      if (!response.ok) throw new Error(data.message || "Render could not be disconnected.");
+      setRenderApiKey("");
+      setRenderServices([]);
+      setSelectedRenderServices([]);
+      setRenderMessage("Render disconnected and the encrypted credential deleted.");
+      await refresh();
+    } catch (error) {
+      setRenderMessage(error instanceof Error ? error.message : "Render could not be disconnected.");
+    } finally {
+      setRenderBusy(false);
+    }
+  }, [refresh, serverAuth]);
+
   const linkFor = (id: "github" | "render") => links.find((link) => link.connector_id === id);
   const connectedCount = links.filter((link) =>
     link.connection_state === "connected_read_only" || link.connection_state === "connected_write_pending_approval",
@@ -393,11 +526,56 @@ export function Connections() {
             <div><span>Available after setup</span><strong>Services, deploy history, logs and health</strong></div>
             <div><span>Write access</span><strong>Off · deploy/restart disabled</strong></div>
             {linkFor("render")?.provider_label ? <div><span>Connected workspace</span><strong>{linkFor("render")?.provider_label}</strong></div> : null}
-            <p className="connections-notice">A dedicated credential-entry endpoint and server-only encrypted storage path are not deployed. Do not paste a Render API key into chat.</p>
-            <button className="btn" type="button" disabled title="Secure Render credential flow is not implemented yet">Connect Render · unavailable</button>
+            <p className="connections-notice">Use a custom Render API key scoped to this workspace. Do not use the broad “Read only” preset: it may expose environment variables and other secrets. Grant only service, deploy and monitoring reads; leave all secret-bearing and write permissions disabled. The key is submitted directly to the secure connector endpoint and never stored in chat or browser storage.</p>
+            {linkFor("render")?.connection_state === "connected_read_only" ? (
+              <button className="btn" type="button" disabled={renderBusy} onClick={() => void disconnectRender()}>
+                {renderBusy ? "Working…" : "Disconnect Render"}
+              </button>
+            ) : (
+              <form className="render-credential-form" onSubmit={(event) => { event.preventDefault(); void connectRender(); }}>
+                <label>Render workspace ID
+                  <input value={renderWorkspaceId} onChange={(event) => setRenderWorkspaceId(event.target.value)} placeholder="tea-…" autoComplete="off" required />
+                </label>
+                <label>Custom read-only API key
+                  <input type="password" value={renderApiKey} onChange={(event) => setRenderApiKey(event.target.value)} placeholder="Paste key here (not in chat)" autoComplete="new-password" required />
+                </label>
+                <button className="btn" type="submit" disabled={!renderConnectorAvailable || serverAuth !== "verified" || renderBusy || !renderWorkspaceId.trim() || !renderApiKey}>
+                  {renderBusy ? "Validating…" : renderConnectorAvailable ? "Connect Render · read only" : "Render connector unavailable"}
+                </button>
+              </form>
+            )}
+            {renderMessage ? <p className="connections-feedback" role="status">{renderMessage}</p> : null}
           </div>
         </article>
       </div>
+
+      <section className="connections-detail" aria-labelledby="render-services-title">
+        <div className="connections-section-heading">
+          <div><h2 id="render-services-title">Render service access</h2><p>Select only the services the assistant may inspect. Diagnostics are read-only.</p></div>
+          <span>{selectedRenderServices.length} selected</span>
+        </div>
+        {linkFor("render")?.connection_state === "connected_read_only" ? (
+          <>
+            {renderLoading ? <p className="connections-empty">Loading services from the selected Render workspace…</p> : null}
+            {renderServices.length ? (
+              <div className="connections-registry">
+                {renderServices.map((service) => {
+                  const selected = selectedRenderServices.includes(service.id);
+                  return (
+                    <div className="connections-registry-row" key={service.id}>
+                      <div><strong>{service.name || service.id}</strong><small>{service.type || "Service"}{service.region ? " · " + service.region : ""}{service.branch ? " · " + service.branch : ""}</small></div>
+                      <span>{selected ? "Selected · read only" : "Not selected"}</span>
+                      <button className="btn" type="button" disabled={renderBusy || renderLoading} onClick={() => void updateRenderScope(service.id, selected)}>
+                        {selected ? "Remove" : "Select"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : !renderLoading ? <p className="connections-empty">No services were returned for this workspace.</p> : null}
+          </>
+        ) : <p className="connections-empty">Connect a Render workspace to select services.</p>}
+      </section>
 
       <section className="connections-detail" aria-labelledby="github-repositories-title">
         <div className="connections-section-heading">
