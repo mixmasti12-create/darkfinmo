@@ -895,3 +895,28 @@ test('queued objectives are executed before another expensive model proposal cal
   assert.equal(proposalCalls, 1);
   assert.equal(second.state.goals.filter((goal) => goal.status === 'queued').length, 0);
 });
+
+test("accepted Finance handoffs become linked delegated tasks without claiming specialist execution", () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: "Summarize the latest RBI policy-rate announcement",
+    domain: "finance-news",
+    capabilityId: "finance-news.commander-handoff",
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, "running");
+  const awaiting = transitionEntityTaskRecord(running, created.task.taskId, "waiting-for-approval", {
+    summary: "Sent to Commander for human review.",
+  });
+  const delegated = transitionEntityTaskRecord(awaiting, created.task.taskId, "delegated", {
+    summary: "Commander accepted as a Finance & News mission. Specialists have not started.",
+    coordinationMessageId: "coord-message-1",
+    linkedMissionId: "finance-mission-1",
+  });
+  const task = delegated.tasks.find((item) => item.taskId === created.task.taskId);
+  assert.equal(task.status, "delegated");
+  assert.equal(task.coordinationMessageId, "coord-message-1");
+  assert.equal(task.linkedMissionId, "finance-mission-1");
+  assert.equal(task.completedAt, null);
+  assert.deepEqual(delegated.taskTrace.map((event) => event.status), ["created", "running", "waiting-for-approval", "delegated"]);
+  assert.throws(() => transitionEntityTaskRecord(delegated, created.task.taskId, "created"), /Invalid Entity Core task transition/);
+});
