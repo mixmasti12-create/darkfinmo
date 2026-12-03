@@ -1,7 +1,10 @@
 import { createServer as nodeCreateServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { createNeonSessionVerifier, readBearerToken } from './connector-security.mjs';
+import { createNeonSessionVerifier, readBearerToken, createConnectorSecretVault, decodeConnectorEncryptionKey } from './connector-security.mjs';
+import { createPostgresConnectorStore } from './connector-postgres-store.mjs';
+import { createGithubAppOAuthService } from './github-app-oauth.mjs';
+import pg from 'pg';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { basename, dirname, extname, join } from 'node:path';
@@ -29,8 +32,8 @@ const SECURITY_HEADERS = Object.freeze({
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Cache-Control': 'no-store'
 });
-function sendJson(res, status, body) {
-  res.writeHead(status, { ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8' });
+function sendJson(res, status, body, extraHeaders = {}) {
+  res.writeHead(status, { ...SECURITY_HEADERS, ...extraHeaders, 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(body));
 }
 async function readJson(req) {
@@ -93,7 +96,89 @@ export function createDarkFinmoServer(options = {}) {
     issuer: (process.env.DARKFINMO_NEON_AUTH_ISSUER || '').trim() || (neonAuthBase ? neonAuthBase.origin : ''),
     expectedAudiences: neonAuthAudience ? [neonAuthAudience] : [],
   });
-  return nodeCreateServer(async (req, res) => {
+
+  const connectorDatabaseUrl = (process.env.DARKFINMO_CONNECTOR_DATABASE_URL || '').trim();
+  let connectorPool = options.connectorPool || null;
+  let ownsConnectorPool = false;
+  if (!connectorPool && connectorDatabaseUrl) {
+    let dbUrl;
+    try { dbUrl = new URL(connectorDatabaseUrl); }
+    catch { throw new Error('DARKFINMO_CONNECTOR_DATABASE_URL must be a valid Postgres connection URL.'); }
+    if (!['postgres:', 'postgresql:'].includes(dbUrl.protocol)
+      || !dbUrl.hostname || decodeURIComponent(dbUrl.username) !== 'darkfinmo_connector_login'
+      || !dbUrl.password) {
+      throw new Error('Connector database URL must use the restricted darkfinmo_connector_login account.');
+    }
+    const Pool = options.Pool || pg.Pool;
+    if (typeof Pool !== 'function') throw new Error('Postgres connector pool is unavailable.');
+    connectorPool = new Pool({
+      connectionString: connectorDatabaseUrl,
+      ssl: { rejectUnauthorized: true },
+      max: 3,
+      connectionTimeoutMillis: 5000,
+      idleTimeoutMillis: 30000,
+      application_name: 'darkfinmo-connector-service',
+    });
+    ownsConnectorPool = true;
+  }
+  const connectorStore = options.connectorStore
+    || (connectorPool ? createPostgresConnectorStore({ pool: connectorPool }) : null);
+  let connectorVault = options.connectorVault || null;
+  const encryptionKeyText = (process.env.DARKFINMO_CONNECTOR_ENCRYPTION_KEY || '').trim();
+  if (!connectorVault && encryptionKeyText) {
+    connectorVault = createConnectorSecretVault({
+      key: decodeConnectorEncryptionKey(encryptionKeyText),
+      keyVersion: (process.env.DARKFINMO_CONNECTOR_KEY_VERSION || 'v1').trim() || 'v1',
+    });
+  }
+  const stateSigningKeyText = (process.env.DARKFINMO_GITHUB_OAUTH_STATE_SIGNING_KEY || '').trim();
+  const githubOAuthService = options.githubOAuthService || (
+    connectorStore && connectorVault
+    && process.env.DARKFINMO_GITHUB_APP_CLIENT_ID
+    && process.env.DARKFINMO_GITHUB_APP_CLIENT_SECRET
+    && process.env.DARKFINMO_GITHUB_OAUTH_CALLBACK_URL
+    && process.env.DARKFINMO_PUBLIC_APP_URL
+    && stateSigningKeyText
+      ? createGithubAppOAuthService({
+          clientId: process.env.DARKFINMO_GITHUB_APP_CLIENT_ID,
+          clientSecret: process.env.DARKFINMO_GITHUB_APP_CLIENT_SECRET,
+          callbackUrl: process.env.DARKFINMO_GITHUB_OAUTH_CALLBACK_URL,
+          publicAppUrl: process.env.DARKFINMO_PUBLIC_APP_URL,
+          stateSigningKey: decodeConnectorEncryptionKey(stateSigningKeyText),
+          store: connectorStore,
+          vault: connectorVault,
+        })
+      : null
+  );
+
+  async function authenticateConnectorRequest(req, res) {
+    const token = readBearerToken(req.headers.authorization);
+    if (!token) {
+      sendJson(res, 401, { error: 'unauthorized', message: 'A signed-in account session is required.' });
+      return null;
+    }
+    if (typeof connectorSessionVerifier !== 'function') {
+      sendJson(res, 503, { error: 'connector_auth_not_configured', message: 'Server-side account verification is not configured.' });
+      return null;
+    }
+    try {
+      const session = await connectorSessionVerifier(token);
+      if (!session || typeof session.userId !== 'string' || !session.userId.trim()) {
+        sendJson(res, 401, { error: 'unauthorized', message: 'The account session is invalid or expired. Sign in again.' });
+        return null;
+      }
+      return session;
+    } catch (error) {
+      if (error?.statusCode === 503) {
+        sendJson(res, 503, { error: 'auth_provider_unavailable', message: 'The account verification service is temporarily unavailable.' });
+      } else {
+        sendJson(res, 401, { error: 'unauthorized', message: 'The account session is invalid or expired. Sign in again.' });
+      }
+      return null;
+    }
+  }
+
+  const server = nodeCreateServer(async (req, res) => {
     const requestUrl = new URL(req.url || '/', 'http://localhost');
     const path = requestUrl.pathname;
     try {
@@ -212,38 +297,75 @@ export function createDarkFinmoServer(options = {}) {
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/connectors/status') {
-        const token = readBearerToken(req.headers.authorization);
-        if (!token) {
-          sendJson(res, 401, { error: 'unauthorized', message: 'A signed-in account session is required.' });
-          return;
-        }
-        if (typeof connectorSessionVerifier !== 'function') {
-          sendJson(res, 503, { error: 'connector_auth_not_configured', message: 'Server-side account verification is not configured.' });
-          return;
-        }
-        let session;
-        try {
-          session = await connectorSessionVerifier(token);
-        } catch (error) {
-          if (error?.statusCode === 503) {
-            sendJson(res, 503, { error: 'auth_provider_unavailable', message: 'The account verification service is temporarily unavailable.' });
-            return;
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        let githubState = 'not_configured';
+        let githubLabel = null;
+        if (connectorStore) {
+          const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'github' });
+          if (link && ['pending_installation', 'connected_read_only', 'revoked', 'error'].includes(link.connection_state)) {
+            githubState = link.connection_state;
+            githubLabel = typeof link.provider_label === 'string' ? link.provider_label : null;
           }
-          session = null;
-        }
-        if (!session || typeof session.userId !== 'string' || !session.userId.trim()) {
-          sendJson(res, 401, { error: 'unauthorized', message: 'The account session is invalid or expired. Sign in again.' });
-          return;
         }
         sendJson(res, 200, {
           authentication: 'verified',
           tokenExpiresAt: Number.isFinite(session.expiresAt) ? new Date(session.expiresAt * 1000).toISOString() : null,
           connectors: {
-            github: { state: 'not_configured', access: 'none' },
+            github: { state: githubState, access: githubState === 'connected_read_only' ? 'read_only' : 'none', label: githubLabel },
             render: { state: 'not_configured', access: 'none' },
           },
+          githubOAuthAvailable: Boolean(githubOAuthService),
           writeOperationsEnabled: false,
         });
+        return;
+      }
+      if (req.method === 'POST' && path === '/api/v1/connectors/github/oauth/start') {
+        const session = await authenticateConnectorRequest(req, res);
+        if (!session) return;
+        const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+        if (githubOAuthService && origin) {
+          const configuredOrigin = new URL(githubOAuthService.redirectUrl('connected')).origin;
+          if (origin !== configuredOrigin) {
+            sendJson(res, 403, { error: 'origin_not_allowed', message: 'GitHub connection can only start from the DarkFinMo app origin.' });
+            return;
+          }
+        }
+        if (!githubOAuthService) {
+          sendJson(res, 503, { error: 'github_connector_not_configured', message: 'GitHub App credentials, vault storage or restricted connector database are not configured.' });
+          return;
+        }
+        const started = await githubOAuthService.start({ userId: session.userId });
+        sendJson(res, 200, {
+          authorizationUrl: started.authorizationUrl,
+          expiresInSeconds: 600,
+          permissions: 'GitHub App permissions selected in the provider registration; no repository write access is used by this flow.',
+        }, { 'Set-Cookie': started.setCookie });
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/connectors/github/oauth/callback') {
+        if (!githubOAuthService) {
+          sendJson(res, 503, { error: 'github_connector_not_configured', message: 'GitHub connection is not configured on this deployment.' });
+          return;
+        }
+        let status = 'error';
+        try {
+          await githubOAuthService.complete({
+            state: requestUrl.searchParams.get('state') || '',
+            code: requestUrl.searchParams.get('code') || '',
+            error: requestUrl.searchParams.get('error') || '',
+            cookieHeader: typeof req.headers.cookie === 'string' ? req.headers.cookie : '',
+          });
+          status = 'connected';
+        } catch {
+          status = 'error';
+        }
+        res.writeHead(303, {
+          ...SECURITY_HEADERS,
+          Location: githubOAuthService.redirectUrl(status),
+          'Set-Cookie': githubOAuthService.clearCookieHeader(),
+        });
+        res.end();
         return;
       }
       if (req.method === 'GET' && path === '/api/v1/instruments') {
@@ -647,6 +769,10 @@ export function createDarkFinmoServer(options = {}) {
       });
     }
   });
+  if (ownsConnectorPool && connectorPool) {
+    server.on('close', () => { void connectorPool.end().catch(() => {}); });
+  }
+  return server;
 }
 const invokedPath = process.argv[1] ? fileURLToPath(import.meta.url) === process.argv[1] : false;
 if (invokedPath) {
