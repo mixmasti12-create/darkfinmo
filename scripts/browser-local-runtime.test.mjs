@@ -260,6 +260,7 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
 test("Universal Entity Core persists task traces and gates source-linked summaries behind explicit local model readiness", async () => {
   const [entityConsole, chat, entityCore, store, runtime, documents, experienceReview, skills] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-store.ts", import.meta.url), "utf8"),
     readFile(new URL("../src/browser-local-runtime.ts", import.meta.url), "utf8"),
