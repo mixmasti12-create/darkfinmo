@@ -23,6 +23,7 @@ export interface EntityDocumentChunk {
 }
 export interface EntityJsonLinesProfile {
   rowCount: number;
+  profiledRowCount: number;
   columnCount: number;
   missingCellCount: number;
   fields: Array<{ name: string; types: string[]; missingCount: number }>;
@@ -200,11 +201,13 @@ function buildJsonLinesAnalysis(fileName: string, text: string): {
 
   const fieldCounts = new Map<string, { count: number; types: Set<string> }>();
   let cellsSeen = 0;
+  let profiledRowCount = 0;
   for (const row of rows) {
     if (cellsSeen >= ENTITY_DOCUMENT_LIMITS.maxJsonLinesCells) {
       warnings.push("Field profiling stopped at the " + ENTITY_DOCUMENT_LIMITS.maxJsonLinesCells.toLocaleString("en-IN") + " cell limit.");
       break;
     }
+    profiledRowCount += 1;
     const fields = Object.keys(row);
     for (const key of fields) {
       if (!fieldCounts.has(key) && fieldCounts.size >= ENTITY_DOCUMENT_LIMITS.maxJsonLinesColumns) {
@@ -224,7 +227,7 @@ function buildJsonLinesAnalysis(fileName: string, text: string): {
   const fields = [...fieldCounts.entries()].map(([name, entry]) => ({
     name,
     types: [...entry.types].sort(),
-    missingCount: rows.length - entry.count,
+    missingCount: profiledRowCount - entry.count,
   }));
   const sample = rows.slice(0, 8).map((row, rowIndex) => {
     const values = fields.slice(0, 12).map((field) => {
@@ -249,6 +252,7 @@ function buildJsonLinesAnalysis(fileName: string, text: string): {
     content,
     profile: {
       rowCount: rows.length,
+      profiledRowCount,
       columnCount: fields.length,
       missingCellCount: fields.reduce((sum, field) => sum + field.missingCount, 0),
       fields,
