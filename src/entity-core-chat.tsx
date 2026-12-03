@@ -797,7 +797,7 @@ export function EntityCoreChat() {
           ...(traceLines.length ? traceLines : ["No earlier tasks are recorded in this browser profile."]),
           "",
           "This view uses local task records only. It does not include activity from another device or a hosted worker.",
-        ].join("\\n");
+        ].join("\n");
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "completed",
           { summary: "Displayed " + recent.length + " recent local task record(s)." },
