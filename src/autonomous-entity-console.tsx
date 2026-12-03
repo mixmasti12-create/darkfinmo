@@ -374,7 +374,7 @@ export function AutonomousEntityConsole() {
   const analyzeLocalDocument = useCallback(async () => {
     const file = documentFile;
     if (!file || documentBusy || taskBusy) return;
-    const officeFile = /\\.(?:docx|xlsx)$/i.test(file.name);
+    const officeFile = /\.(?:docx|xlsx)$/i.test(file.name);
     const fileLimit = officeFile ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
     if (file.size <= 0 || file.size > fileLimit) {
       setTaskError(officeFile
@@ -972,7 +972,7 @@ export function AutonomousEntityConsole() {
         {documentFile ? <p className="entity-muted">Selected: {documentFile.name} · {formatStorageSize(documentFile.size)}</p> : null}
         <div className="entity-file-actions">
           <button type="button" className="btn" onClick={() => void analyzeLocalDocument()}
-            disabled={!documentFile || documentBusy || taskBusy || experienceBusy || documentFile.size > (/\\.(?:docx|xlsx)$/i.test(documentFile.name) ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes)}>
+            disabled={!documentFile || documentBusy || taskBusy || experienceBusy || documentFile.size > (/\.(?:docx|xlsx)$/i.test(documentFile.name) ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes)}>
             {documentBusy ? "Reading locally…" : "Analyse selected file ↗"}
           </button>
           <span className="entity-muted">Text/source/CSV: 256 KiB · DOCX/XLSX: 5 MiB · no PDF, legacy Office or archives</span>
