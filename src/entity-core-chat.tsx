@@ -3,7 +3,7 @@ import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnaly
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, transitionEntityTaskRecord,
-  type EntityState, type EntityTaskCapabilityId, type EntityTaskRecord,
+  type EntityState, type EntityTaskRecord,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
 import { getBrowserModelKernel } from "./browser-model-kernel";
