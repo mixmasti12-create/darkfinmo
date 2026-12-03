@@ -8,7 +8,8 @@ export type EntityCoreCapabilityId =
   | "general.first-party-experience-review"
   | "general.external-app-actions"
   | "general.github-readonly"
-  | "general.render-readonly";
+  | "general.render-readonly"
+  | "general.connected-app-review";
 
 export type EntityCoreCapabilityStatus =
   | "available"
@@ -135,6 +136,16 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       description: "User-requested chat diagnostics for explicitly selected Render services through the encrypted server-side read-only API adapter. No environment-secret reads or service changes.",
       status: runtime.renderReadOnlyAvailable ? "available" : "not-enabled",
       statusLabel: runtime.renderReadOnlyAvailable ? "Selected services · read only" : "Connect and select a service",
+    },
+    {
+      id: "general.connected-app-review",
+      name: "Connected app comparison",
+      domain: "general",
+      permission: "github.render.resources.readonly",
+      executionMode: runtime.githubReadOnlyAvailable && runtime.renderReadOnlyAvailable ? "read-only" : "not-enabled",
+      description: "Compare evidence from explicitly selected GitHub repositories and Render services through their read-only adapters. Both connections and resource selections are required.",
+      status: runtime.githubReadOnlyAvailable && runtime.renderReadOnlyAvailable ? "available" : "not-enabled",
+      statusLabel: runtime.githubReadOnlyAvailable && runtime.renderReadOnlyAvailable ? "GitHub + Render · read only" : "Select both GitHub and Render resources",
     },
     {
       id: "general.external-app-actions",
