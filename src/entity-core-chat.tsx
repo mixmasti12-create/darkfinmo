@@ -112,9 +112,10 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
     throw new Error("Public research returned HTTP " + response.status + ".");
   }
   const data = body as Record<string, unknown>;
-  const searchRetrievedAt = typeof data.retrievedAt === "string" && Number.isFinite(Date.parse(data.retrievedAt))
-    ? new Date(data.retrievedAt).toISOString()
-    : new Date().toISOString();
+  if (typeof data.retrievedAt !== "string" || !Number.isFinite(Date.parse(data.retrievedAt))) {
+    throw new Error("The public search adapter did not return a valid retrieval timestamp; source dates were not invented.");
+  }
+  const searchRetrievedAt = new Date(data.retrievedAt).toISOString();
   const rows = Array.isArray(data.results) ? data.results.slice(0, MAX_RESEARCH_SOURCES) : [];
   const sources: EntityChatSource[] = rows.flatMap((raw): EntityChatSource[] => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
@@ -1348,7 +1349,13 @@ export function EntityCoreChat() {
                       <a href={source.url} target="_blank" rel="noreferrer" key={source.url}>
                         <span>[{index + 1}] {source.title}</span>
                         {source.snippet && <small>{source.snippet}</small>}
-                        <small>Published: {source.publishedAt || "not reported"} · Retrieved: {source.retrievedAt}</small>
+                        <small>Search publication: {source.publishedAt || "not reported"} · Search retrieved: {source.retrievedAt}</small>
+                        {source.pageStatus === "retrieved-unverified" ? (
+                          <>
+                            <small>Page retrieved: {source.pageRetrievedAt} · Page publication: {source.pagePublishedAt || "not reported"}</small>
+                            {source.pageExcerpt ? <small>Extracted page text available · unverified · {source.pageExcerpt.length.toLocaleString()} characters</small> : null}
+                          </>
+                        ) : <small>Search snippet only · page not retrieved</small>}
                       </a>
                     ))}
                   </div>
