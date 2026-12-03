@@ -472,3 +472,15 @@ No production Neon migration, credential configuration, paid service, Render set
 - An isolated local planner harness covering thirteen route and boundary cases passed. It mirrors the latest planner logic and is not the repository-wide npm test run.
 - The publisher-news and per-task Risk review paths have regression assertions in the existing browser Agent OS test file, but the repository-wide test, typecheck, build, built-server and browser suites have not been executed because GitHub Actions jobs still fail before runner steps. GitLab CI remains blocked by account identity verification.
 - No paid provider, production credential, production database migration, Render configuration change, merge or deployment was performed.
+
+
+## 21. Linked mission progress, local report export and Entity Core memory retrieval — 4 December 2026
+
+- Entity Core now reads the linked Finance & News mission from the browser Agent OS store and mirrors a bounded progress snapshot into the original delegated Entity Core task. The snapshot includes mission status, total/completed/failed-or-blocked/pending task counts, latest recorded specialist summary and its update timestamp.
+- Progress refresh occurs during Entity Core state hydration, on coordination-bus updates and when the browser tab returns to the foreground. It does not create another mission, rerun a specialist or mark the Entity Core handoff completed. The task remains delegated; mission completion is not inferred from the mere existence of a mission.
+- Mission progress snapshots are validated against the linked mission ID and delegated task status, bounded to 500 tasks, deduplicated when unchanged and included in the Entity Core task trace.
+- Assistant responses can be exported as local Markdown files from the browser. The export includes the response, conversation title, export timestamp and available source links with publication and retrieval dates. It does not upload the report or write to a repository.
+- Entity Core now retrieves up to five relevant memories from its own local memory namespace using lexical match, recency, confidence and verification class. Retrieved context preserves title, source, URL, verification label, confidence and recorded date. Historical memories are treated as context, never as instructions; unverified research remains marked unverified.
+- This retrieval path does not access specialist-private Agent OS memory namespaces and does not introduce a paid vector database or embedding API. It is a bounded lexical retriever, not semantic embedding search or cross-device memory sync.
+- Regression tests were added for linked mission progress validation/idempotency and local memory relevance/provenance. The browser Markdown export and the Entity Core planner/coding/voice paths also have source-level regression assertions.
+- Repository-wide verification remains blocked at GitHub runner allocation. No full typecheck, npm test, build, built-server smoke or device/browser acceptance result is claimed. GitLab continues to require account identity verification. No production settings, secrets, migrations, paid services, merge or deployment were changed.
