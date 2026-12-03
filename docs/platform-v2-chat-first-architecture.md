@@ -337,3 +337,20 @@ The chat now supports a deliberately manual account-copy workflow alongside brow
 - The private account-data export now includes the account conversation table. This export remains separate from the chat-copy UI and existing export size/row limits still apply.
 
 **Commissioning boundary:** migration 0014 is committed only to the PR branch. It has not been applied to production Neon, and this workflow cannot report cloud storage as available until the migration exists in the deployed database. A successful static source test is not a substitute for account-isolation, migration and browser E2E tests.
+
+
+## 16. CI execution diagnosis — 4 December 2026
+
+The current feature branch remains unmerged. The following checks were performed after the 3 December CI investigation:
+
+- GitHub push workflow run `47131430199` for commit `7df583eb2e063b88bc77948822a96ac656463720` still reports the verification job failed with runner ID `0`, no runner name, and `steps: null`. The job log endpoint returns no log artifact. No application command started, so this is not a typecheck, test, build, or browser-test result.
+- The GitHub workflow definition was inspected at that exact commit. It uses `ubuntu-latest`; the runner failure occurs before the first checkout step. Changing application code or workflow shell commands cannot repair a job that is rejected before runner assignment.
+- A separate GitLab-only runner probe was created on branch `diagnostics/gitlab-runner-20261204`, based on the existing Render-tracked mirror branch. The probe contained only a Node 22 image and `node --version` / `npm --version` commands; it did not contain application source or deployment commands.
+- GitLab rejected pipeline creation with HTTP 400 and the exact message `Identity verification is required in order to run CI jobs`. The project has shared and group runners enabled, but GitLab-hosted execution is currently gated by account verification. GitLab's official documentation says Free-tier GitLab.com users who encounter this message must complete the verification shown in the account alert; depending on risk score, GitLab may request email, phone, or a payment method verification. Do not add a payment method or upgrade solely to bypass this gate without the owner's explicit decision.
+- The diagnostic branch is not the Render-tracked branch. Render's auto-deploy remains disabled, and production source/deploy configuration was not changed.
+
+### Release impact and unblock path
+
+There is currently no verified hosted runner path for this private repository. The next viable no-additional-spend route is to complete the provider's requested identity verification where available, then rerun a minimal runner smoke check before restoring the complete test pipeline. On GitHub, inspect the failed job's top-level annotation and account usage/budget state; the annotation is not exposed by the connected repository API. On GitLab, complete the account verification only through GitLab's own account alert and avoid any paid-plan or additional-minute purchase.
+
+Until at least one runner executes the repository's real checks, the following remain unverified: TypeScript typecheck, full test suite, Vite production build, built-server smoke checks, mobile/browser acceptance, and connector end-to-end tests. No merge, production migration, credential commissioning, or deployment is authorized by this diagnostic.
