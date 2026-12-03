@@ -115,7 +115,7 @@ function enabledFromStorage(): boolean {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     return stored === null ? false : stored === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 
