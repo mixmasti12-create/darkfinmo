@@ -578,7 +578,7 @@ export function createDarkFinmoServer(options = {}) {
         sendJson(res, 200, { disconnected: true });
         return;
       }
-      const renderServiceMatch = path.match(/^\\/api\\/v1\\/connectors\\/render\\/services\\/(srv-[A-Za-z0-9_-]{3,80})\\/(metadata|deploys|logs)$/);
+      const renderServiceMatch = path.match(/^\/api\/v1\/connectors\/render\/services\/(srv-[A-Za-z0-9_-]{3,80})\/(metadata|deploys|logs)$/);
       if (req.method === 'GET' && renderServiceMatch) {
         const session = await authenticateConnectorRequest(req, res);
         if (!session) return;
