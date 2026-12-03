@@ -154,6 +154,7 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   });
   const handlers = {
     chatWithLocalModel: true,
+    generateCodeWithLocalModel: true,
     submitEntityTask: true,
     analyzeLocalDocument: true,
     buildLocalResearchBrief: true,
@@ -161,12 +162,16 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
     reviewFirstPartyUX: true,
     readGithubRepository: true,
     inspectRenderService: true,
+    readConnectedApps: true,
   };
   const skills = getEntityCoreSkills(capabilities, handlers);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 10);
+  assert.equal(skills.length, 12);
   assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
   assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
+  assert.equal(byId.get('general.coding-assistance').status, 'user-opt-in');
+  assert.equal(byId.get('general.coding-assistance').handlerId, 'generateCodeWithLocalModel');
+  assert.equal(byId.get('general.coding-assistance').approvalGate, 'model-opt-in');
   assert.equal(byId.get('general.public-web-research').status, 'available');
   assert.equal(byId.get('general.local-document-analysis').status, 'available');
   assert.equal(byId.get('general.source-linked-synthesis').status, 'user-opt-in');
@@ -181,6 +186,8 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.source-code-review').status, 'available');
   assert.equal(byId.get('general.source-code-review').handlerId, 'analyzeLocalDocument');
   assert.equal(byId.get('general.source-code-review').approvalGate, 'user-action');
+  assert.equal(byId.get('general.connected-app-review').handlerId, 'readConnectedApps');
+  assert.equal(byId.get('general.connected-app-review').registered, true);
   assert.match(byId.get('general.source-code-review').dataBoundary, /no shell, code execution, repository write or deployment/);
   assert.equal(byId.get('general.github-repository-review').status, 'unavailable');
   assert.equal(byId.get('general.github-repository-review').registered, false);
@@ -192,10 +199,12 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   const missingHandlers = getEntityCoreSkills(capabilities, {
     ...handlers,
     analyzeLocalDocument: false,
+    generateCodeWithLocalModel: false,
     renderTaskLedger: false,
     reviewFirstPartyUX: false,
   });
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.local-document-analysis').status, 'unavailable');
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.coding-assistance').status, 'unavailable');
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.source-code-review').status, 'unavailable');
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.task-trace-review').registered, false);
   assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.first-party-experience-review').status, 'unavailable');
@@ -978,4 +987,14 @@ test("Explicit skill routing can keep a finance-related repository inspection in
     domain: "general",
     capabilityId: "finance-news.commander-handoff",
   }), /execution domain/);
+});
+
+test("Entity Core task ledger accepts local coding assistance capability", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Write a Python function that validates an email address",
+    domain: "general",
+    capabilityId: "general.coding-assistance",
+  });
+  assert.equal(created.task.domain, "general");
+  assert.equal(created.task.capabilityId, "general.coding-assistance");
 });
