@@ -214,6 +214,18 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
       });
     },
 
+    async getConnectorLink({ userId, connectorId } = {}) {
+      requireConnector(connectorId);
+      return withUser(userId, async (client) => {
+        const result = await client.query(
+          "SELECT id, connector_id, connection_state, provider_account_id, provider_label, selected_resources, permission_summary, last_verified_at, revoked_at " +
+          "FROM public.user_connector_links WHERE user_id = public.current_user_id() AND connector_id = $1 LIMIT 1",
+          [connectorId],
+        );
+        return result.rows[0] ?? null;
+      });
+    },
+
     async upsertConnectorLink({ userId, connectorId, connectionState, providerAccountId, providerLabel,
       selectedResources = [], permissionSummary = {} } = {}) {
       requireConnector(connectorId);
