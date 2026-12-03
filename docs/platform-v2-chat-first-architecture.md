@@ -322,3 +322,17 @@ The redesigned platform is considered coherent only when one user can complete t
 ---
 
 **Implementation rule:** build the conversation and shared task/evidence spine first. Attachments, research, coding and deployment must plug into that spine as governed skills. Do not build another disconnected dashboard or expose a capability before its handler, permission, tests and approval path exist.
+
+## 15. Account-backed Entity Core conversation copies — 3 December 2026
+
+The chat now supports a deliberately manual account-copy workflow alongside browser-local IndexedDB history.
+
+- New migration `0014_entity_chat_account_copies.sql` adds `user_entity_chat_conversations`, keyed by the authenticated owner and stable conversation ID. Row-level security enforces owner-only SELECT, INSERT, UPDATE and DELETE. Payloads are capped at 900 KB at the database boundary.
+- The Entity Core sidebar exposes **Save current chat to account**, **Refresh account chats**, **Restore selected** and **Delete account copy**. Each save, restore and deletion requires an explicit confirmation; a refresh is read-only.
+- Cloud operations use the current Neon Auth user ID and check the identity again around each request. The UI also verifies returned owner IDs.
+- Application payloads are capped at 800 KB. Restore validates the payload format and message bounds, refuses to overwrite a conversation already in the local browser, and respects the existing 80-conversation local cap.
+- The account copy includes the conversation messages, source excerpts, and attachment names/previews already recorded in chat. Original files are never uploaded by this workflow. Users should not save a chat containing information they do not intend to store in their account.
+- Local chat history remains the default. Account copies are not automatic or continuously synchronized; edits made after a save require another explicit save. Deleting an account copy does not delete the local conversation, and deleting a local conversation does not implicitly delete the account copy.
+- The private account-data export now includes the account conversation table. This export remains separate from the chat-copy UI and existing export size/row limits still apply.
+
+**Commissioning boundary:** migration 0014 is committed only to the PR branch. It has not been applied to production Neon, and this workflow cannot report cloud storage as available until the migration exists in the deployed database. A successful static source test is not a substitute for account-isolation, migration and browser E2E tests.
