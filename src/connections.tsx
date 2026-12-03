@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useState } from "react";
+import { authConfigured, neonClient } from "./auth-client";
+import {
+  listUserConnectorAuditEvents,
+  listUserConnectorLinks,
+  type UserConnectorAuditEvent,
+  type UserConnectorLinkRecord,
+} from "./workspace-store";
+import "./connections.css";
+
+type ServerAuthStatus = "idle" | "checking" | "verified" | "not-configured" | "unavailable" | "signed-out" | "error";
+
+function providerName(id: "github" | "render") {
+  return id === "github" ? "GitHub" : "Render";
+}
+
+function connectionLabel(state: UserConnectorLinkRecord["connection_state"] | "missing") {
+  switch (state) {
+    case "connected_read_only": return "Connected · read only";
+    case "connected_write_pending_approval": return "Connected · approval gated";
+    case "pending_installation": return "Installation pending";
+    case "revoked": return "Revoked";
+    case "error": return "Connection error";
+    case "not_connected":
+    case "missing":
+    default: return "Not connected";
+  }
+}
+
+function authLabel(status: ServerAuthStatus) {
+  switch (status) {
+    case "checking": return "Checking";
+    case "verified": return "Verified";
+    case "not-configured": return "Server not configured";
+    case "unavailable": return "Temporarily unavailable";
+    case "signed-out": return "Sign in required";
+    case "error": return "Could not verify";
+    default: return "Not checked";
+  }
+}
+
+function authTone(status: ServerAuthStatus) {
+  return status === "verified" ? "is-ready"
+    : status === "checking" ? "is-pending"
+    : status === "idle" ? "is-muted"
+    : "is-blocked";
+}
+
+function metadataText(value: unknown) {
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return "";
+}
+
+export function Connections() {
+  const [links, setLinks] = useState<UserConnectorLinkRecord[]>([]);
+  const [events, setEvents] = useState<UserConnectorAuditEvent[]>([]);
+  const [serverAuth, setServerAuth] = useState<ServerAuthStatus>("idle");
+  const [accountState, setAccountState] = useState<"unknown" | "signed-out" | "signed-in">("unknown");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("Sign in to inspect your private connector registry.");
+  const [refreshedAt, setRefreshedAt] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    if (!authConfigured || !neonClient) {
+      setAccountState("signed-out");
+      setServerAuth("not-configured");
+      setLinks([]);
+      setEvents([]);
+      setMessage("Account authentication and private storage are not configured on this deployment.");
+      return;
+    }
+
+    setBusy(true);
+    setServerAuth("checking");
+    setMessage("");
+    try {
+      const session = await neonClient.auth.getSession();
+      if (session.error || !session.data?.session || !session.data?.user) {
+        setAccountState("signed-out");
+        setServerAuth("signed-out");
+        setLinks([]);
+        setEvents([]);
+        setMessage("Sign in to view connection records. Connector records are private to the signed-in account.");
+        return;
+      }
+
+      setAccountState("signed-in");
+      const accessToken = session.data.session.access_token;
+      if (typeof accessToken === "string" && accessToken.length > 0) {
+        try {
+          const response = await fetch("/api/v1/connectors/status", {
+            method: "GET",
+            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+            cache: "no-store",
+          });
+          if (response.ok) {
+            const status = await response.json() as { authentication?: string };
+            setServerAuth(status.authentication === "verified" ? "verified" : "error");
+          } else if (response.status === 503) {
+            const body = await response.json().catch(() => ({})) as { error?: string };
+            setServerAuth(body.error === "connector_auth_not_configured" ? "not-configured" : "unavailable");
+          } else if (response.status === 401) {
+            setServerAuth("signed-out");
+          } else {
+            setServerAuth("error");
+          }
+        } catch {
+          setServerAuth("unavailable");
+        }
+      } else {
+        setServerAuth("error");
+      }
+
+      const [registry, audit] = await Promise.all([
+        listUserConnectorLinks(),
+        listUserConnectorAuditEvents(30),
+      ]);
+      setLinks(registry);
+      setEvents(audit);
+      setMessage("Registry and audit history loaded under the active account session.");
+      setRefreshedAt(new Date().toISOString());
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Connection information could not be loaded.");
+      setLinks([]);
+      setEvents([]);
+      setServerAuth("error");
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const onSignedIn = () => { void refresh(); };
+    const onSignedOut = () => {
+      setAccountState("signed-out");
+      setServerAuth("signed-out");
+      setLinks([]);
+      setEvents([]);
+      setRefreshedAt(null);
+      setMessage("Signed out. Private connector state has been cleared from this view.");
+    };
+    document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
+    document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
+    return () => {
+      document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+      document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+    };
+  }, [refresh]);
+
+  const linkFor = (id: "github" | "render") => links.find((link) => link.connector_id === id);
+  const connectedCount = links.filter((link) =>
+    link.connection_state === "connected_read_only" || link.connection_state === "connected_write_pending_approval",
+  ).length;
+
+  return (
+    <section className="connections-workspace" aria-labelledby="connections-title">
+      <header className="connections-heading">
+        <div>
+          <div className="eyebrow">Entity Core · integrations</div>
+          <h1 id="connections-title">Connections</h1>
+          <p>Connect services to the shared assistant through user-scoped permissions. Provider actions stay unavailable until their secure adapters are commissioned.</p>
+        </div>
+        <button className="btn" type="button" onClick={() => void refresh()} disabled={busy}>
+          {busy ? "Refreshing…" : "Refresh status"}
+        </button>
+      </header>
+
+      <div className="connections-summary" aria-live="polite">
+        <div className="connections-summary-main">
+          <span className={"connections-indicator " + authTone(serverAuth)} />
+          <div>
+            <strong>DarkFinMo server verification</strong>
+            <small>{authLabel(serverAuth)} · {accountState === "signed-in" ? "Account signed in" : accountState === "signed-out" ? "No active account" : "Account status unknown"}</small>
+          </div>
+        </div>
+        <div className="connections-summary-meta">
+          <strong>{connectedCount} connected</strong>
+          <small>{links.length} registry record(s)</small>
+        </div>
+      </div>
+
+      <div className="connections-grid">
+        <article className="connections-provider">
+          <div className="connections-provider-head">
+            <div className="connections-provider-mark" aria-hidden="true">GH</div>
+            <div>
+              <h2>GitHub</h2>
+              <p>Repository review and coding context</p>
+            </div>
+            <span className={"connections-state " + (linkFor("github")?.connection_state === "connected_read_only" ? "is-ready" : "is-blocked")}>
+              {connectionLabel(linkFor("github")?.connection_state ?? "missing")}
+            </span>
+          </div>
+          <div className="connections-provider-body">
+            <div><span>Permission model</span><strong>Selected repositories · read only</strong></div>
+            <div><span>Available after setup</span><strong>Files, branches, pull requests and CI checks</strong></div>
+            <div><span>Write access</span><strong>Off · separate approval required</strong></div>
+            {linkFor("github")?.provider_label ? <div><span>Connected account</span><strong>{linkFor("github")?.provider_label}</strong></div> : null}
+            <p className="connections-notice">The GitHub App installation callback and repository adapter are not configured yet. No personal access token is requested or stored.</p>
+            <button className="btn" type="button" disabled title="GitHub App installation flow is not implemented yet">Connect GitHub · unavailable</button>
+          </div>
+        </article>
+
+        <article className="connections-provider">
+          <div className="connections-provider-head">
+            <div className="connections-provider-mark render-mark" aria-hidden="true">R</div>
+            <div>
+              <h2>Render</h2>
+              <p>Service diagnostics and deployment history</p>
+            </div>
+            <span className={"connections-state " + (linkFor("render")?.connection_state === "connected_read_only" ? "is-ready" : "is-blocked")}>
+              {connectionLabel(linkFor("render")?.connection_state ?? "missing")}
+            </span>
+          </div>
+          <div className="connections-provider-body">
+            <div><span>Permission model</span><strong>One selected workspace · read only</strong></div>
+            <div><span>Available after setup</span><strong>Services, deploy history, logs and health</strong></div>
+            <div><span>Write access</span><strong>Off · deploy/restart disabled</strong></div>
+            {linkFor("render")?.provider_label ? <div><span>Connected workspace</span><strong>{linkFor("render")?.provider_label}</strong></div> : null}
+            <p className="connections-notice">A dedicated credential-entry endpoint and server-only encrypted storage path are not deployed. Do not paste a Render API key into chat.</p>
+            <button className="btn" type="button" disabled title="Secure Render credential flow is not implemented yet">Connect Render · unavailable</button>
+          </div>
+        </article>
+      </div>
+
+      <section className="connections-detail">
+        <div className="connections-section-heading">
+          <div><h2>Account connection registry</h2><p>Metadata only; no access tokens or credential values are stored in this registry.</p></div>
+          <span>{links.length} record(s)</span>
+        </div>
+        {links.length ? (
+          <div className="connections-registry">
+            {links.map((link) => (
+              <div className="connections-registry-row" key={link.id}>
+                <div><strong>{providerName(link.connector_id)}</strong><small>{link.provider_account_id || link.provider_label || "Provider identity not supplied"}</small></div>
+                <span>{connectionLabel(link.connection_state)}</span>
+                <small>{link.last_verified_at ? "Verified " + new Date(link.last_verified_at).toLocaleString() : "Not verified"}</small>
+              </div>
+            ))}
+          </div>
+        ) : <p className="connections-empty">No provider installation records are attached to this account yet.</p>}
+      </section>
+
+      <section className="connections-detail">
+        <div className="connections-section-heading">
+          <div><h2>Recent connector activity</h2><p>Append-only account activity. Secret values and authorization headers are excluded.</p></div>
+          <span>{events.length} event(s)</span>
+        </div>
+        {events.length ? (
+          <div className="connections-audit-list">
+            {events.slice(0, 20).map((event) => (
+              <div className="connections-audit-row" key={event.id}>
+                <div><strong>{providerName(event.connector_id)} · {event.event_type.replaceAll("_", " ")}</strong><small>{event.action_summary}</small></div>
+                <time dateTime={event.created_at}>{new Date(event.created_at).toLocaleString()}</time>
+              </div>
+            ))}
+          </div>
+        ) : <p className="connections-empty">No connection activity recorded.</p>}
+      </section>
+
+      <p className="connections-feedback" role="status" aria-live="polite">{message}{refreshedAt ? " Last refreshed " + new Date(refreshedAt).toLocaleTimeString() + "." : ""}</p>
+      <p className="connections-footnote">Current GitHub CI access and the Render hosting configuration are separate from per-user product connections. Linking a repository or workspace here will not change the production deployment source or deploy a release.</p>
+    </section>
+  );
+}
