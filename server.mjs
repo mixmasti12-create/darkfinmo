@@ -180,7 +180,7 @@ export function createDarkFinmoServer(options = {}) {
 
   function hasRenderAppOrigin(req) {
     const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
-    const configured = (process.env.DARKFINMO_PUBLIC_APP_URL || '').trim();
+    const configured = String(options.publicAppUrl || process.env.DARKFINMO_PUBLIC_APP_URL || '').trim();
     if (!origin || !configured) return false;
     try { return origin === new URL(configured).origin; } catch { return false; }
   }
@@ -407,7 +407,7 @@ export function createDarkFinmoServer(options = {}) {
         if (connectorStore) {
           try {
             const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'render' });
-            if (link && ['connected_read_only', 'revoked', 'error'].includes(link.connection_state)) {
+            if (renderConnectorAvailable && link && ['connected_read_only', 'revoked', 'error'].includes(link.connection_state)) {
               renderState = link.connection_state;
               renderLabel = typeof link.provider_label === 'string' ? link.provider_label : null;
             }
