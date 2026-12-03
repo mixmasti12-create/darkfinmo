@@ -343,3 +343,14 @@ test("Agent OS screens load the heavy model kernel only after a user action", as
   assert.doesNotMatch(statusStore, /@mlc-ai\/web-llm|browser-model-kernel["']/);
   assert.match(kernel, /publishBrowserModelKernelStatus/);
 });
+
+
+test("Entity Core quick-load checks device capability and chooses the compatible shared model", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /import \{ inspectBrowserRuntime \} from "\.\/browser-local-runtime"/);
+  assert.match(chat, /const runtime = await inspectBrowserRuntime\(\)/);
+  assert.match(chat, /if \(!runtime\.supported\)/);
+  assert.match(chat, /runtime\.reason/);
+  assert.match(chat, /load\(runtime\.recommendedModelId\)/);
+  assert.doesNotMatch(chat, /load\(DEFAULT_SHARED_BROWSER_MODEL_ID\)/);
+});
