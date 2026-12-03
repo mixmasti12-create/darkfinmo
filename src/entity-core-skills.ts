@@ -6,6 +6,7 @@ import type {
 
 export type EntityCoreSkillId =
   | "general.conversation-assistance"
+  | "general.coding-assistance"
   | "general.public-web-research"
   | "general.local-document-analysis"
   | "general.source-code-review"
@@ -19,6 +20,7 @@ export type EntityCoreSkillId =
 
 export type EntityCoreSkillHandlerId =
   | "chatWithLocalModel"
+  | "generateCodeWithLocalModel"
   | "submitEntityTask"
   | "analyzeLocalDocument"
   | "buildLocalResearchBrief"
@@ -30,6 +32,7 @@ export type EntityCoreSkillHandlerId =
 
 export interface EntityCoreSkillHandlers {
   chatWithLocalModel: boolean;
+  generateCodeWithLocalModel: boolean;
   submitEntityTask: boolean;
   analyzeLocalDocument: boolean;
   buildLocalResearchBrief: boolean;
@@ -77,6 +80,16 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     handlerId: "chatWithLocalModel",
     approvalGate: "model-opt-in",
     dataBoundary: "Shared local model only; user loads it explicitly; no external account access or actions.",
+  },
+  {
+    skillId: "general.coding-assistance",
+    name: "Code generation and debugging",
+    domain: "general",
+    description: "Designs, generates, explains and debugs code in Entity Core chat; can review uploaded source as read-only text and propose patches and tests.",
+    capabilityId: "general.coding-assistance",
+    handlerId: "generateCodeWithLocalModel",
+    approvalGate: "model-opt-in",
+    dataBoundary: "Uses the user-loaded local model and user-supplied text only. No shell, code execution, repository writes, pull-request creation, deployment or test execution.",
   },
   {
     skillId: "general.public-web-research",
