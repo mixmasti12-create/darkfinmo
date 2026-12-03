@@ -329,11 +329,15 @@ export function EntityCoreChat() {
     const next = [...files];
     for (const file of incoming) {
       if (next.length >= MAX_ATTACHMENTS) throw new Error("Attach up to three files to one message.");
-      if (file.size <= 0 || file.size > ENTITY_DOCUMENT_LIMITS.maxFileBytes) {
-        throw new Error("Each file must be non-empty and no larger than 256 KiB in this first release.");
+      const officeFile = /\.(?:docx|xlsx)$/i.test(file.name);
+      const fileLimit = officeFile ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
+      if (file.size <= 0 || file.size > fileLimit) {
+        throw new Error(officeFile
+          ? "Each .docx or .xlsx file must be non-empty and no larger than 5 MiB."
+          : "Each text or CSV file must be non-empty and no larger than 256 KiB.");
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
-      next.push(analyzeEntityDocument({ name: file.name, size: file.size, bytes }));
+      next.push(await analyzeEntityDocument({ name: file.name, size: file.size, bytes }));
     }
     setFiles(next);
     setError("");
@@ -717,7 +721,7 @@ export function EntityCoreChat() {
           ) : busy ? (
             <div className="entity-chat-working" role="status" aria-live="polite"><span /> Entity Core is working on your request…</div>
           ) : null}
-          {dragging && <div className="entity-chat-drop-overlay">Drop TXT, Markdown or CSV files here</div>}
+          {dragging && <div className="entity-chat-drop-overlay">Drop text, CSV, DOCX or XLSX files here</div>}
           <div ref={transcriptEndRef} />
         </div>
 
@@ -731,7 +735,7 @@ export function EntityCoreChat() {
           </div>
         )}
         <form className="entity-chat-composer" onSubmit={(event) => void submit(event)}>
-          <input ref={fileInputRef} className="entity-chat-file-input" type="file" multiple accept=".txt,.md,.csv,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.json,.yaml,.yml,.toml,.sql,.sh,.css,.html,.xml,text/plain,text/markdown,text/csv,application/json"
+          <input ref={fileInputRef} className="entity-chat-file-input" type="file" multiple accept=".txt,.md,.mdx,.rst,.csv,.tsv,.docx,.xlsx,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.json,.jsonl,.yaml,.yml,.toml,.sql,.sh,.css,.html,.xml,.log,.ini,.conf,.cfg,.properties,.env,.diff,.patch,text/plain,text/markdown,text/csv,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(event) => {
               void addFiles(event.target.files ?? []).catch((caught) => setError(caught instanceof Error ? caught.message : "The file could not be read."));
               event.currentTarget.value = "";
@@ -750,7 +754,7 @@ export function EntityCoreChat() {
             </button>
           </div>
           <p className="entity-chat-disclosure">
-            Local model inference stays on this device. Original files are not uploaded; TXT, Markdown, CSV and supported source/config text files are read-only.
+            Local model inference and file extraction stay on this device. Original files are not uploaded; text/source files, CSV/TSV, DOCX and XLSX are read-only. DOCX layout and images are not retained; XLSX formulas are not calculated, macros are not run, and only bounded cell values are read. PDF and legacy .doc/.xls files are not supported yet.
             Public search is used only when you enable it or ask for current/researched information. Chat history is local to this browser profile unless you manually save a selected conversation to your account.
           </p>
         </form>
