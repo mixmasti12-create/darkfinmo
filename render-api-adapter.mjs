@@ -24,6 +24,13 @@ function boundedInteger(value, fallback, min, max, label) {
   return number;
 }
 
+function redactSensitiveText(value, maxLength) {
+  if (typeof value !== "string") return "";
+  return value.slice(0, maxLength)
+    .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]")
+    .replace(/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|authorization)\s*([:=])\s*["']?[^\s,"';]+["']?/gi, "$1$2[REDACTED]");
+}
+
 function safeService(service, expectedWorkspaceId) {
   if (!service || typeof service !== "object" || Array.isArray(service)
     || !SERVICE_ID.test(service.id || "") || service.ownerId !== expectedWorkspaceId) {
@@ -186,10 +193,10 @@ export function createRenderReadOnlyAdapter({
         logs: payload.logs.slice(0, count).map((entry) => ({
           id: typeof entry.id === "string" ? entry.id : null,
           timestamp: entry.timestamp ?? null,
-          message: typeof entry.message === "string" ? entry.message.slice(0, 4000) : "",
+          message: redactSensitiveText(entry.message, 4000),
           labels: Array.isArray(entry.labels) ? entry.labels.slice(0, 20).map((label) => ({
             name: typeof label?.name === "string" ? label.name : "",
-            value: typeof label?.value === "string" ? label.value.slice(0, 300) : "",
+            value: redactSensitiveText(label?.value, 300),
           })) : [],
         })),
         hasMore: payload.hasMore === true,
