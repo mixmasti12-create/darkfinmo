@@ -1,5 +1,5 @@
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 4;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 5;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -103,7 +103,7 @@ export const BROWSER_AGENT_TOOL_REGISTRY = Object.freeze([
 const STORES = Object.freeze({
   meta: { keyPath: "key", indexes: [] },
   agents: { keyPath: "agentId", indexes: [["status", "status"]] },
-  missions: { keyPath: "missionId", indexes: [["status", "status"], ["createdAt", "createdAt"]] },
+  missions: { keyPath: "missionId", indexes: [["status", "status"], ["createdAt", "createdAt"], ["sourceCoordinationMessageId", "sourceCoordinationMessageId"]] },
   tasks: { keyPath: "taskId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["status", "status"], ["createdAt", "createdAt"]] },
   messages: { keyPath: "messageId", indexes: [["missionId", "missionId"], ["senderAgentId", "senderAgentId"], ["recipientAgentId", "recipientAgentId"], ["status", "status"], ["createdAt", "createdAt"]] },
   memories: { keyPath: "memoryId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"], ["memoryType", "memoryType"], ["missionId", "missionId"], ["taskId", "taskId"]] },
@@ -297,7 +297,11 @@ export class BrowserAgentOSCore {
           ? openRequest.transaction!.objectStore(name)
           : db.createObjectStore(name, { keyPath: definition.keyPath });
         for (const [indexName, keyPath] of definition.indexes) {
-          if (!store.indexNames.contains(indexName)) store.createIndex(indexName, keyPath, { unique: false });
+          if (!store.indexNames.contains(indexName)) {
+            store.createIndex(indexName, keyPath, {
+              unique: name === "missions" && indexName === "sourceCoordinationMessageId",
+            });
+          }
         }
       }
     };
@@ -460,6 +464,11 @@ export class BrowserAgentOSCore {
     if (Boolean(sourceEntityTaskId) !== Boolean(sourceCoordinationMessageId)) {
       throw new Error("Entity Core mission intake requires both its source task and coordination message references.");
     }
+    if (sourceCoordinationMessageId) {
+      const existing = (await this.getAll<Record<string, unknown>>("missions"))
+        .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
+      if (existing) return existing;
+    }
     const mission = {
       missionId: makeId("mis"), objective, scope: BROWSER_AGENT_OS_SCOPE,
       sourceEntityTaskId, sourceCoordinationMessageId,
@@ -470,11 +479,22 @@ export class BrowserAgentOSCore {
     const trace = makeTrace("mission_created", "Commander created finance mission: " + objective, "commander", mission.missionId, {
       sourceEntityTaskId, sourceCoordinationMessageId,
     });
-    await this.write(["missions", "trace"], (tx) => {
-      tx.objectStore("missions").add(mission);
-      tx.objectStore("trace").add(trace);
-    });
-    return mission;
+    try {
+      await this.write(["missions", "trace"], (tx) => {
+        tx.objectStore("missions").add(mission);
+        tx.objectStore("trace").add(trace);
+      });
+      return mission;
+    } catch (error) {
+      // A concurrent Commander acceptance can win the unique source-message index.
+      // Return that committed mission instead of creating a duplicate or failing a retry.
+      if (sourceCoordinationMessageId) {
+        const existing = (await this.getAll<Record<string, unknown>>("missions"))
+          .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
+        if (existing) return existing;
+      }
+      throw error;
+    }
   }
 
   async listMissions(limit = 80): Promise<Array<Record<string, unknown>>> {
