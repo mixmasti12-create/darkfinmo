@@ -442,6 +442,198 @@ export function createGithubAppOAuthService({
       });
     },
 
+    async listAccessibleRepositories({ userId: userIdInput } = {}) {
+      const userId = requireUserId(userIdInput);
+      const link = await store.getConnectorLink({ userId, connectorId: 'github' });
+      const githubUserId = Number(link?.provider_account_id);
+      if (!Number.isSafeInteger(githubUserId) || githubUserId < 1
+        || link?.connection_state !== 'connected_read_only') {
+        fail('Connect GitHub before listing repositories.', 401, 'github_oauth_not_connected');
+      }
+      const token = await service.getValidUserAccessToken({ userId, githubUserId });
+      const headers = {
+        accept: 'application/vnd.github+json',
+        authorization: 'Bearer ' + token.accessToken,
+        'x-github-api-version': API_VERSION,
+      };
+      const installationsData = await githubRequest('https://api.github.com/user/installations?per_page=50', {
+        method: 'GET',
+        headers,
+      });
+      if (!Array.isArray(installationsData.installations)) {
+        fail('GitHub returned an invalid installation list.', 502, 'github_oauth_invalid_upstream_response');
+      }
+      const installations = installationsData.installations.slice(0, 20);
+      const repositories = new Map();
+      for (const installation of installations) {
+        const installationId = Number(installation?.id);
+        if (!Number.isSafeInteger(installationId) || installationId < 1) continue;
+        const data = await githubRequest(
+          'https://api.github.com/user/installations/' + installationId + '/repositories?per_page=100',
+          { method: 'GET', headers },
+        );
+        if (!Array.isArray(data.repositories)) {
+          fail('GitHub returned an invalid installation repository list.', 502, 'github_oauth_invalid_upstream_response');
+        }
+        for (const item of data.repositories.slice(0, 100)) {
+          const id = Number(item?.id);
+          const owner = item?.owner?.login;
+          const name = item?.name;
+          const fullName = item?.full_name;
+          if (!Number.isSafeInteger(id) || id < 1
+            || typeof owner !== 'string' || !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(owner)
+            || typeof name !== 'string' || !/^[A-Za-z0-9_.-]{1,100}$/.test(name)
+            || typeof fullName !== 'string' || fullName.toLowerCase() !== (owner + '/' + name).toLowerCase()
+            || item?.permissions?.pull !== true) continue;
+          repositories.set(id, Object.freeze({
+            id,
+            owner,
+            name,
+            fullName: owner + '/' + name,
+            private: item.private === true,
+            defaultBranch: typeof item.default_branch === 'string' ? item.default_branch : null,
+            description: typeof item.description === 'string' ? item.description.slice(0, 1000) : null,
+            updatedAt: typeof item.updated_at === 'string' ? item.updated_at : null,
+            url: typeof item.html_url === 'string' && item.html_url.startsWith('https://github.com/')
+              ? item.html_url : null,
+            installationId,
+            installationAccount: typeof installation.account?.login === 'string'
+              ? installation.account.login.slice(0, 100) : null,
+          }));
+          if (repositories.size >= 500) break;
+        }
+        if (repositories.size >= 500) break;
+      }
+      return Object.freeze({
+        repositories: [...repositories.values()],
+        truncated: installationsData.installations.length > installations.length || repositories.size >= 500,
+      });
+    },
+
+    async listSelectedRepositories({ userId: userIdInput } = {}) {
+      const userId = requireUserId(userIdInput);
+      return store.listRepositoryGrants({ userId });
+    },
+
+    async selectRepository({ userId: userIdInput, repositoryId: repositoryIdInput } = {}) {
+      const userId = requireUserId(userIdInput);
+      const repositoryId = Number(repositoryIdInput);
+      if (!Number.isSafeInteger(repositoryId) || repositoryId < 1) {
+        fail('Repository selection ID is invalid.', 400, 'github_oauth_invalid_repository');
+      }
+      const available = await this.listAccessibleRepositories({ userId });
+      const repository = available.repositories.find((item) => item.id === repositoryId);
+      if (!repository) {
+        fail('The selected repository is not accessible to both this GitHub user and DarkFinMo App.', 403, 'github_oauth_repository_not_accessible');
+      }
+      const link = await store.getConnectorLink({ userId, connectorId: 'github' });
+      const githubUserId = Number(link?.provider_account_id);
+      const grant = await store.upsertRepositoryGrant({
+        userId,
+        githubUserId,
+        repositoryId: repository.id,
+        owner: repository.owner,
+        name: repository.name,
+        fullName: repository.fullName,
+      });
+      const selected = Array.isArray(link?.selected_resources) ? link.selected_resources : [];
+      const nextSelected = [
+        ...selected.filter((item) => Number(item?.repositoryId ?? item?.id) !== repository.id),
+        { repositoryId: repository.id, fullName: repository.fullName },
+      ].slice(0, 50);
+      const permissionSummary = link?.permission_summary && typeof link.permission_summary === 'object'
+        ? link.permission_summary : {};
+      await store.upsertConnectorLink({
+        userId,
+        connectorId: 'github',
+        connectionState: 'connected_read_only',
+        providerAccountId: String(githubUserId),
+        providerLabel: link?.provider_label ?? null,
+        selectedResources: nextSelected,
+        permissionSummary: { ...permissionSummary, readOnly: true, selectedRepositoryCount: nextSelected.length },
+      });
+      await store.appendAuditEvent({
+        userId,
+        connectorId: 'github',
+        eventType: 'scope_updated',
+        actionSummary: 'Selected repository for read-only assistant access',
+        resourceRefs: [{ repositoryId: repository.id, fullName: repository.fullName }],
+      });
+      return Object.freeze({
+        grantId: grant?.id ?? null,
+        repository: {
+          id: repository.id,
+          owner: repository.owner,
+          name: repository.name,
+          fullName: repository.fullName,
+          private: repository.private,
+          defaultBranch: repository.defaultBranch,
+          url: repository.url,
+        },
+      });
+    },
+
+    async revokeRepositorySelection({ userId: userIdInput, repositoryId: repositoryIdInput } = {}) {
+      const userId = requireUserId(userIdInput);
+      const repositoryId = Number(repositoryIdInput);
+      if (!Number.isSafeInteger(repositoryId) || repositoryId < 1) {
+        fail('Repository selection ID is invalid.', 400, 'github_oauth_invalid_repository');
+      }
+      const link = await store.getConnectorLink({ userId, connectorId: 'github' });
+      const githubUserId = Number(link?.provider_account_id);
+      const grants = await store.listRepositoryGrants({ userId });
+      const selected = grants.find((item) => Number(item.repository_id) === repositoryId);
+      if (!selected) return false;
+      const revoked = await store.revokeRepositoryGrant({ userId, grantId: selected.id });
+      const resources = Array.isArray(link?.selected_resources) ? link.selected_resources : [];
+      const nextSelected = resources.filter((item) => Number(item?.repositoryId ?? item?.id) !== repositoryId);
+      const permissionSummary = link?.permission_summary && typeof link.permission_summary === 'object'
+        ? link.permission_summary : {};
+      await store.upsertConnectorLink({
+        userId,
+        connectorId: 'github',
+        connectionState: 'connected_read_only',
+        providerAccountId: String(githubUserId),
+        providerLabel: link?.provider_label ?? null,
+        selectedResources: nextSelected,
+        permissionSummary: { ...permissionSummary, readOnly: true, selectedRepositoryCount: nextSelected.length },
+      });
+      await store.appendAuditEvent({
+        userId,
+        connectorId: 'github',
+        eventType: 'scope_updated',
+        actionSummary: 'Removed repository from read-only assistant access',
+        resourceRefs: [{ repositoryId, fullName: selected.repository_full_name }],
+      });
+      return revoked;
+    },
+
+    async getSelectedRepository({ userId: userIdInput, repositoryId: repositoryIdInput } = {}) {
+      const userId = requireUserId(userIdInput);
+      const repositoryId = Number(repositoryIdInput);
+      if (!Number.isSafeInteger(repositoryId) || repositoryId < 1) {
+        fail('Repository selection ID is invalid.', 400, 'github_oauth_invalid_repository');
+      }
+      const link = await store.getConnectorLink({ userId, connectorId: 'github' });
+      const githubUserId = Number(link?.provider_account_id);
+      const grants = await store.listRepositoryGrants({ userId });
+      const selected = grants.find((item) => Number(item.repository_id) === repositoryId);
+      if (!selected) fail('This repository has not been selected for DarkFinMo access.', 403, 'github_oauth_repository_not_selected');
+      const allowed = await store.assertRepositoryGrant({
+        userId,
+        githubUserId,
+        repositoryId,
+        repositoryFullName: selected.repository_full_name,
+      });
+      if (!allowed) fail('The repository selection is revoked or belongs to another account.', 403, 'github_oauth_repository_not_selected');
+      return Object.freeze({
+        id: Number(selected.repository_id),
+        owner: selected.repository_owner,
+        name: selected.repository_name,
+        fullName: selected.repository_full_name,
+      });
+    },
+
     async getValidUserAccessToken({ userId: userIdInput, githubUserId: githubUserIdInput } = {}) {
       const userId = requireUserId(userIdInput);
       const githubUserId = Number(githubUserIdInput);
