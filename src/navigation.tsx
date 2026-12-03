@@ -13,7 +13,8 @@ type PageId =
   | "portfolio"
   | "research"
   | "risk"
-  | "settings";
+  | "settings"
+  | "connections";
 
 type NavigationItem = { page: PageId; icon: string; label: string };
 
@@ -36,6 +37,7 @@ const toolItems: NavigationItem[] = [
 const manageItems: NavigationItem[] = [
   { page: "portfolio", icon: "▤", label: "Account Watchlist" },
   { page: "risk", icon: "◈", label: "Risk Calculator" },
+  { page: "connections", icon: "⌘", label: "Connections" },
   { page: "settings", icon: "⚙", label: "Settings" },
 ];
 
