@@ -1,0 +1,92 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { planEntityCoreRequest } from "../src/entity-core-planner.mjs";
+
+const fixedNow = new Date("2026-12-04T12:00:00.000Z");
+
+test("planner chooses a general conversation plan without inventing research", () => {
+  const result = planEntityCoreRequest({ query: "Explain how photosynthesis works" }, fixedNow);
+  assert.equal(result.domain, "general");
+  assert.equal(result.route, "conversation-assistance");
+  assert.equal(result.capabilityId, "general.conversation-assistance");
+  assert.equal(result.shouldResearch, false);
+  assert.equal(result.approvalGate, "local-model-opt-in");
+  assert.ok(result.plan.steps.length >= 1);
+});
+
+test("planner selects public research and records provenance steps for an explicit research request", () => {
+  const result = planEntityCoreRequest({ query: "Research the latest battery recycling developments" }, fixedNow);
+  assert.equal(result.route, "public-web-research");
+  assert.equal(result.shouldResearch, true);
+  assert.ok(result.plan.steps.some((step) => step.stepId === "preserve-provenance"));
+});
+
+test("planner keeps finance research behind a Commander acceptance gate", () => {
+  const result = planEntityCoreRequest({
+    query: "Summarize the latest RBI monetary policy decision",
+    financeDomain: true,
+  }, fixedNow);
+  assert.equal(result.domain, "finance-news");
+  assert.equal(result.route, "finance-news-commander-handoff");
+  assert.equal(result.capabilityId, "finance-news.commander-handoff");
+  assert.equal(result.approvalGate, "commander-human-review");
+  assert.ok(result.shouldResearch);
+  assert.ok(result.plan.steps.some((step) => step.stepId === "await-human-acceptance"));
+  assert.ok(result.plan.steps.some((step) => step.stepId === "specialist-execution-gate"));
+});
+
+test("planner recognizes ticker-only finance inputs without making tickers the platform identity", () => {
+  const result = planEntityCoreRequest({ query: "SBC" }, fixedNow);
+  assert.equal(result.route, "finance-news-commander-handoff");
+  assert.equal(result.domain, "finance-news");
+});
+
+test("planner gives explicit connector reads precedence over financial keywords", () => {
+  const github = planEntityCoreRequest({
+    query: "Inspect the selected repository's finance module and recent pull checks",
+    connectorIntent: "github",
+    financeDomain: true,
+  }, fixedNow);
+  assert.equal(github.domain, "general");
+  assert.equal(github.capabilityId, "general.github-readonly");
+  assert.equal(github.route, "github-readonly");
+  const combined = planEntityCoreRequest({
+    query: "Compare selected GitHub repository and Render service diagnostics",
+    connectorIntent: "both",
+  }, fixedNow);
+  assert.equal(combined.capabilityId, "general.connected-app-review");
+  assert.deepEqual(combined.plan.steps.map((step) => step.stepId), [
+    "resolve-selected-resources", "read-github-evidence", "read-render-evidence", "synthesize-readonly-evidence",
+  ]);
+});
+
+test("planner recognizes local UX and task-history skills and preserves a pending UX task", () => {
+  const ux = planEntityCoreRequest({ query: "Review the accessibility and mobile layout of this interface" }, fixedNow);
+  assert.equal(ux.capabilityId, "general.first-party-experience-review");
+  assert.equal(ux.shouldResearch, false);
+  const resumed = planEntityCoreRequest({
+    query: "Here are the observations from the product flow and error states.",
+    pendingCapabilityId: "general.first-party-experience-review",
+    financeDomain: true,
+    researchEnabled: true,
+  }, fixedNow);
+  assert.equal(resumed.route, "first-party-experience-review");
+  assert.equal(resumed.domain, "general");
+  assert.equal(resumed.shouldResearch, false);
+  const activity = planEntityCoreRequest({ query: "Show my recent task activity" }, fixedNow);
+  assert.equal(activity.capabilityId, "general.local-evidence-memory");
+  assert.equal(activity.route, "local-task-history");
+});
+
+test("planner selects bounded local document analysis when files are attached", () => {
+  const result = planEntityCoreRequest({ query: "Explain these notes", hasAttachments: true }, fixedNow);
+  assert.equal(result.capabilityId, "general.local-document-analysis");
+  assert.equal(result.route, "local-document-analysis");
+  assert.equal(result.approvalGate, "user-action");
+});
+
+test("planner rejects empty and oversized request inputs", () => {
+  assert.throws(() => planEntityCoreRequest({ query: " " }), /1 to 4,000 characters/);
+  assert.throws(() => planEntityCoreRequest({ query: "x".repeat(4001) }), /1 to 4,000 characters/);
+  assert.throws(() => planEntityCoreRequest(null), /must be an object/);
+});
