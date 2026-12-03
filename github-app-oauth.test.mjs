@@ -175,7 +175,10 @@ test('callback exchanges code with PKCE, verifies GitHub identity and stores onl
 test('state mismatch, cookie tampering and replay are rejected without exchanging a code', async () => {
   let requests = 0;
   const { service } = serviceFor({
-    fetchImpl: async () => { requests += 1; return jsonResponse(tokenResponse()); },
+    fetchImpl: async (url) => {
+      requests += 1;
+      return url === 'https://github.com/login/oauth/access_token' ? jsonResponse(tokenResponse()) : jsonResponse(githubUser);
+    },
   });
   const started = await service.start({ userId });
   const state = new URL(started.authorizationUrl).searchParams.get('state');
@@ -184,10 +187,10 @@ test('state mismatch, cookie tampering and replay are rejected without exchangin
     (error) => error.code === 'github_oauth_state_mismatch');
   await assert.rejects(service.complete({ state, code: 'valid-code', cookieHeader: cookie.replace(/.$/, 'x') }),
     (error) => error.code === 'github_oauth_state_mismatch');
-  await service.complete({ state, code: 'valid-code', cookieHeader: cookie }).catch(() => {});
+  await service.complete({ state, code: 'valid-code', cookieHeader: cookie });
   await assert.rejects(service.complete({ state, code: 'valid-code', cookieHeader: cookie }),
     (error) => error.code === 'github_oauth_state_expired');
-  assert.equal(requests, 0, 'mock returns no user response, so no successful exchange should be counted');
+  assert.equal(requests, 2, 'replayed callback must not make additional provider requests');
 });
 
 test('GitHub denial consumes the one-time state and creates no connection', async () => {
