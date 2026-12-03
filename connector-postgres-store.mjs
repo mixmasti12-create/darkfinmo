@@ -84,8 +84,9 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
   }
 
   return Object.freeze({
-    async createOAuthState({ userId, stateHash, expiresAt } = {}) {
+    async createOAuthState({ userId, stateHash, expiresAt, pkceVerifierRecord } = {}) {
       const hash = requireText(stateHash, "OAuth state digest", 64, STATE_HASH);
+      const pkceRecordJson = requireSecretRecord(pkceVerifierRecord);
       const expiry = new Date(expiresAt);
       const current = now();
       if (Number.isNaN(expiry.getTime()) || expiry <= current || expiry.getTime() > current.getTime() + 10 * 60_000) {
@@ -93,9 +94,9 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
       }
       return withUser(userId, async (client) => {
         const result = await client.query(
-          "INSERT INTO public.user_connector_oauth_states (user_id, connector_id, state_hash, expires_at) " +
-          "VALUES (public.current_user_id(), 'github', $1, $2) RETURNING id, expires_at",
-          [hash, expiry.toISOString()],
+          "INSERT INTO public.user_connector_oauth_states (user_id, connector_id, state_hash, pkce_verifier_record, expires_at) " +
+          "VALUES (public.current_user_id(), 'github', $1, $2::jsonb, $3) RETURNING id, expires_at",
+          [hash, pkceRecordJson, expiry.toISOString()],
         );
         return result.rows[0] ?? null;
       });
@@ -107,10 +108,10 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
         const result = await client.query(
           "UPDATE public.user_connector_oauth_states SET consumed_at = now() " +
           "WHERE user_id = public.current_user_id() AND connector_id = 'github' " +
-          "AND state_hash = $1 AND consumed_at IS NULL AND expires_at > now() RETURNING id",
+          "AND state_hash = $1 AND consumed_at IS NULL AND expires_at > now() RETURNING id, pkce_verifier_record",
           [hash],
         );
-        return result.rowCount === 1;
+        return result.rows[0] ?? null;
       });
     },
 
