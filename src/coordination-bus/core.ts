@@ -221,7 +221,17 @@ export class BrowserCoordinationBusCore {
     if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
       throw new Error("Only the addressed recipient may update this message.");
     }
-    const updated: CoordinationMessage = { ...existing, status, updatedAt: nowIso() };
+    if (Object.prototype.hasOwnProperty.call(input, "missionRef") && status !== "completed") {
+      throw new Error("A linked Finance & News mission can be recorded only when completing the accepted handoff.");
+    }
+    const missionRef = typeof input.missionRef === "string" ? input.missionRef.trim() : undefined;
+    if (missionRef !== undefined && missionRef.length > 120) throw new Error("Mission reference exceeds the 120 character limit.");
+    const updated: CoordinationMessage = {
+      ...existing,
+      status,
+      ...(missionRef !== undefined ? { missionRef: missionRef || null } : {}),
+      updatedAt: nowIso(),
+    };
     await this.write(["messages"], (transaction) => {
       transaction.objectStore("messages").put(updated);
     }, "message-updated", messageId);
