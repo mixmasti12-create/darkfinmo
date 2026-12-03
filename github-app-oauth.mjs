@@ -521,7 +521,7 @@ export function createGithubAppOAuthService({
       if (!Number.isSafeInteger(repositoryId) || repositoryId < 1) {
         fail('Repository selection ID is invalid.', 400, 'github_oauth_invalid_repository');
       }
-      const available = await this.listAccessibleRepositories({ userId });
+      const available = await service.listAccessibleRepositories({ userId });
       const repository = available.repositories.find((item) => item.id === repositoryId);
       if (!repository) {
         fail('The selected repository is not accessible to both this GitHub user and DarkFinMo App.', 403, 'github_oauth_repository_not_accessible');
