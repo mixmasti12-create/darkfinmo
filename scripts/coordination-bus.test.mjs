@@ -193,3 +193,34 @@ test("Coordination view controls use accessible pressed buttons instead of an in
   assert.match(panel, /aria-pressed=\{activeView === "knowledge"\}/);
   assert.doesNotMatch(panel, /role="tablist"/);
 });
+
+test("Entity Core task references survive a coordination handoff and remain bounded", () => {
+  const draft = normalizeMessageDraft({
+    ...validEntityMessage,
+    entityTaskRef: "entity-task-123",
+  });
+  assert.equal(draft.entityTaskRef, "entity-task-123");
+  assert.equal(normalizeMessageDraft(validEntityMessage).entityTaskRef, null);
+  assert.throws(() => normalizeMessageDraft({
+    ...validEntityMessage,
+    entityTaskRef: "x".repeat(121),
+  }), /character limit/);
+});
+
+test("Finance handoff acceptance links the original message to one idempotent mission", async () => {
+  const [panel, core, entityChat, entityCore] = await Promise.all([
+    readFile(new URL("../src/coordination-bus/panel.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(panel, /agentIdentity !== "commander"/);
+  assert.match(panel, /sourceCoordinationMessageId === message\.messageId/);
+  assert.match(panel, /sourceEntityTaskId: message\.entityTaskRef/);
+  assert.match(panel, /status: "completed",\s*missionRef: mission\.missionId/);
+  assert.match(core, /intakeSource: sourceEntityTaskId \? "entity-core-handoff" : "commander-created"/);
+  assert.match(core, /Entity Core mission intake requires both its source task and coordination message references/);
+  assert.match(entityChat, /entityTaskRef: trackedTask\.taskId/);
+  assert.match(entityChat, /synchronizeAcceptedFinanceHandoffs/);
+  assert.match(entityCore, /"waiting-for-approval": \["delegated"/);
+});
