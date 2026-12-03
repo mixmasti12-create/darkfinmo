@@ -400,3 +400,24 @@ test("Entity Core uses the shared versioned planner and persists a visible plan 
   assert.match(core, /executionPlan\?: EntityExecutionPlan \| null/);
   assert.match(core, /executionPlan,\s*createdAt: timestamp/);
 });
+
+test("Entity Core code assistance uses the local model without enabling code execution or repository writes", async () => {
+  const [chat, planner, skills, capabilities, consoleSource] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-core-planner.mjs"),
+    read("src/entity-core-skills.ts"),
+    read("src/entity-core-capabilities.ts"),
+    read("src/autonomous-entity-console.tsx"),
+  ]);
+  assert.match(chat, /const CODE_ASSISTANCE_SYSTEM_PROMPT/);
+  assert.match(chat, /Never execute, import, compile, shell out, install packages, modify local files or write to a repository/);
+  assert.match(chat, /const codeAssistanceRequested = executionPlan\.codeRelated/);
+  assert.match(chat, /maxTokens: codeAssistanceRequested \? 768 : 512/);
+  assert.match(planner, /route = "coding-assistance"/);
+  assert.match(planner, /route = "source-code-review"/);
+  assert.match(skills, /skillId: "general\.coding-assistance"/);
+  assert.match(skills, /handlerId: "generateCodeWithLocalModel"/);
+  assert.match(capabilities, /id: "general\.coding-assistance"/);
+  assert.match(capabilities, /runtime\.localModelLoaded/);
+  assert.match(consoleSource, /generateCodeWithLocalModel: true/);
+});
