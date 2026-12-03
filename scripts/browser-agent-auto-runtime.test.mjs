@@ -32,7 +32,8 @@ test("only tasks explicitly marked for automatic dispatch are eligible for the p
   assert.match(runtime, /MAX_AUTO_SOURCES = 3/);
   assert.match(runtime, /sourceLeads\(report\)/);
   assert.match(runtime, /OFFICIAL_FINANCE_HOSTS/);
-  assert.match(runtime, /isOfficialFinanceUrl/);
+  assert.match(runtime, /FINANCIAL_NEWS_PUBLISHER_HOSTS/);
+  assert.match(runtime, /approvedFinanceSource/);
   assert.match(runtime, /Unverified search lead:/);
   assert.match(runtime, /Date.parse\(retrievedAtRaw\)/);
   assert.doesNotMatch(runtime, /const retrievedAtUtc = new Date\(\)\.toISOString\(\)/, "Do not replace source retrieval provenance with browser time.");
@@ -51,6 +52,9 @@ test("financial search results are handed to the autonomous team only after a va
   assert.match(runtime, /darkfinmo:research-report-ready/);
   assert.match(runtime, /\/missions/);
   assert.match(runtime, /data-scout/);
+  assert.match(runtime, /ux-intelligence/);
+  assert.match(runtime, /taskType: "news_research"/);
+  assert.match(runtime, /newsArticles:/);
   assert.match(runtime, /risk-auditor/);
   assert.match(runtime, /targetTaskId: task\.taskId/);
 });
@@ -72,8 +76,9 @@ test("completed auto-dispatched research missions trigger one governed learning 
   const learning = await read("src/browser-agent-os/learning-runtime.ts");
   assert.match(runtime, /runBrowserLearningReview/);
   assert.match(runtime, /\/learning\/reviews\?limit=120/);
-  assert.match(runtime, /dataScoutCompleted/);
-  assert.match(runtime, /riskReviewCompleted/);
+  assert.match(runtime, /primaryResearchTasks/);
+  assert.match(runtime, /allPrimaryTasksReviewed/);
+  assert.match(runtime, /completedRiskReviews/);
   assert.match(runtime, /allTasksTerminal/);
   assert.match(runtime, /recentLearningAttempts/);
   assert.match(runtime, /10 \* 60_000/);
@@ -94,4 +99,20 @@ test("fresh browser profiles remain in Assist mode until auto-run is explicitly 
   assert.match(runtime, /if \(!this\.enabled\) \{\s*this\.setState\("paused", "Assist mode is active\./);
   assert.match(mission, /Assist mode is the default/);
   assert.match(mission, /Assist mode · auto-run paused/);
+});
+
+test("publisher news leads are triaged by News Intelligence and independently reviewed", async () => {
+  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  const execution = await read("src/browser-agent-os/execution-runtime.ts");
+  assert.match(runtime, /"reuters\\.com"/);
+  assert.match(runtime, /"ft\\.com"/);
+  assert.match(runtime, /sourceCategory: approved\.category/);
+  assert.match(runtime, /publisherLeads = leads\.filter\(\(item\) => item\.sourceCategory === "publisher"\)/);
+  assert.match(runtime, /agentId: "ux-intelligence"/);
+  assert.match(runtime, /taskType: "news_research"/);
+  assert.match(runtime, /publisher: item\.sourceName/);
+  assert.match(runtime, /articleCount: evidence\.length/);
+  assert.match(execution, /retrievalMode: "user_supplied_news_import"/);
+  assert.match(execution, /independentCorroborationPerformed: false/);
+  assert.match(runtime, /completedRiskReviews\.some\(\(review\) => review\.input\?\.targetTaskId === task\.taskId\)/);
 });
