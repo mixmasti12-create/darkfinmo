@@ -298,10 +298,10 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(entityConsole, /analyzeEntityDocument/);
   assert.match(entityConsole, /await analyzeEntityDocument/);
   assert.match(entityConsole, /maxOfficeFileBytes/);
-  assert.match(entityConsole, /\\.docx/);
+  assert.ok(entityConsole.includes(".docx"));
   assert.match(chat, /await analyzeEntityDocument/);
   assert.match(chat, /maxOfficeFileBytes/);
-  assert.match(chat, /\\.xlsx/);
+  assert.ok(chat.includes(".xlsx"));
   assert.match(documents, /maxOfficeFileBytes: 5 \* 1024 \* 1024/);
   assert.match(entityConsole, /file\.arrayBuffer\(\)/);
   assert.match(entityConsole, /general\.local-document-analysis/);
