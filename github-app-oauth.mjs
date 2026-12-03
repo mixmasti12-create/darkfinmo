@@ -476,7 +476,7 @@ export function createGithubAppOAuthService({
       // the request succeeds. Persist the new encrypted pair immediately.
       const tokens = await refreshTokens(current.refreshToken);
       const identity = await verifyGithubIdentity(tokens.accessToken);
-      if (identity.id !== githubUserId || identity.login !== current.login) {
+      if (identity.id !== githubUserId || identity.login.toLowerCase() !== current.login.toLowerCase()) {
         fail('Refreshed GitHub token identity changed. Reconnect GitHub.', 403, 'github_oauth_identity_mismatch');
       }
       await persistTokenPair(userId, identity, tokens, 'credential_rotated', 'Rotated GitHub user access and refresh tokens');
