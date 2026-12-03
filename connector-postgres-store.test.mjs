@@ -165,6 +165,24 @@ test("repository grant verification requires owner, linked GitHub account, exact
   assert.deepEqual(query.params, ["24680", 45678, "acme/ledger-app"]);
 });
 
+test("connector readiness requires all credential, OAuth-state and repository-grant tables", async () => {
+  const db = fakePool({ respond: (sql) => sql.startsWith("SELECT to_regclass")
+    ? { rows: [{
+      connector_links: true,
+      audit_events: true,
+      encrypted_secrets: true,
+      oauth_states: false,
+      repository_grants: true,
+    }], rowCount: 1 }
+    : { rows: [], rowCount: 0 } });
+  const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
+  const result = await store.getConnectorReadiness({ userId });
+  assert.equal(result.ready, false);
+  assert.equal(result.encrypted_secrets, true);
+  assert.equal(result.oauth_states, false);
+  assert.equal(db.calls.at(-1).sql, "COMMIT");
+});
+
 test("connector status lookup is restricted to the verified account and requested provider", async () => {
   const db = fakePool({ respond: (sql) => sql.startsWith("SELECT")
     ? { rows: [{ connector_id: "github", connection_state: "connected_read_only", provider_label: "acme-maintainer" }], rowCount: 1 }
