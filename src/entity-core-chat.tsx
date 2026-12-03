@@ -18,6 +18,7 @@ import {
 import { EntityChatCloud } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
+import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import "./entity-core-chat.css";
 
 const MAX_ATTACHMENTS = 3;
@@ -65,6 +66,10 @@ function safePublicUrl(value: unknown): string | null {
 }
 function searchIntent(query: string): boolean {
   return /\b(research|look up|search the web|latest|current|today|recent|news|sources|find out|verify online)\b/i.test(query);
+}
+function firstPartyExperienceIntent(query: string): boolean {
+  return /\b(?:review|audit|assess|check)\s+(?:the\s+)?(?:UX|UI|user experience|interface|product flow|accessibility)\b/i.test(query)
+    || /\b(?:UX|UI|user experience|interface|product flow)\s+(?:review|audit|assessment)\b/i.test(query);
 }
 function isTickerOnlyQuery(query: string): boolean {
   return /^[A-Z][A-Z0-9.-]{1,11}$/.test(query.trim());
@@ -607,18 +612,23 @@ export function EntityCoreChat() {
       connectorQuery = pendingRecord!.query + "\nUser clarification: " + userText;
     }
     const tickerOnly = isTickerOnlyQuery(userText);
-    const domain = !connectorIntent && (classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news" || tickerOnly)
+    const experienceReviewRequested = !connectorIntent && firstPartyExperienceIntent(userText);
+    const domain = !connectorIntent && !experienceReviewRequested
+      && (classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news" || tickerOnly)
       ? "finance-news"
       : "general";
     const attachmentsForPrompt = [...files];
-    const shouldResearch = !connectorIntent && (researchEnabled || searchIntent(userText) || (domain === "finance-news" && financeLookupIntent(userText)));
+    const shouldResearch = !connectorIntent && !experienceReviewRequested
+      && (researchEnabled || searchIntent(userText) || (domain === "finance-news" && financeLookupIntent(userText)));
     const taskCapability: EntityTaskCapabilityId = domain === "finance-news"
       ? "finance-news.commander-handoff"
-      : attachmentsForPrompt.length
-        ? "general.local-document-analysis"
-        : shouldResearch
-          ? "general.public-web-research"
-          : "general.conversation-assistance";
+      : experienceReviewRequested
+        ? "general.first-party-experience-review"
+        : attachmentsForPrompt.length
+          ? "general.local-document-analysis"
+          : shouldResearch
+            ? "general.public-web-research"
+            : "general.conversation-assistance";
 
     setBusy(true);
     setStreamingText("");
@@ -750,6 +760,76 @@ export function EntityCoreChat() {
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
         return;
+      }
+
+      if (experienceReviewRequested) {
+        const observation = [
+          userText,
+          ...attachmentsForPrompt.flatMap((file) => file.chunks.map((chunk) => chunk.content)),
+        ].join("\n\n").slice(0, 5_000);
+        if (observation.trim().length < 60) {
+          const reason = "Please provide at least 60 characters of first-party product-flow or interface observations, or attach a text document containing them. This skill does not inspect a live website, screenshots, telemetry or user accounts.";
+          taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+            taskState, trackedTask.taskId, "waiting-for-input",
+            { summary: reason },
+          ));
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: reason,
+            needs: [reason],
+            taskId: trackedTask.taskId,
+            taskStatus: "waiting-for-input",
+            status: "needs-input",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          return;
+        }
+        try {
+          const review = reviewFirstPartyExperience(observation);
+          const reviewLines = review.dimensions.map((dimension) =>
+            "- " + dimension.label + ": " + dimension.coverage
+              + (dimension.evidenceQuote ? " — “" + dimension.evidenceQuote + "”" : ""),
+          );
+          const answer = [
+            "First-party experience review",
+            "",
+            ...reviewLines,
+            "",
+            "Limitations:",
+            ...review.caveats.map((caveat) => "- " + caveat),
+          ].join("\n");
+          taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+            taskState, trackedTask.taskId, "completed",
+            { summary: "Indexed " + review.dimensions.length + " first-party experience dimensions from user-supplied observations." },
+          ));
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: answer,
+            taskId: trackedTask.taskId,
+            taskStatus: "completed",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          return;
+        } catch (caught) {
+          const reason = caught instanceof Error ? caught.message : "The supplied observations could not be reviewed.";
+          taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+            taskState, trackedTask.taskId, "waiting-for-input",
+            { summary: reason },
+          ));
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: reason + " Remove credentials and personal contact details, then submit the observations again.",
+            needs: [reason + " Remove credentials and personal contact details, then try again."],
+            taskId: trackedTask.taskId,
+            taskStatus: "waiting-for-input",
+            status: "needs-input",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          return;
+        }
       }
 
       let connectorContext = "";
