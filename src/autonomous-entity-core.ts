@@ -59,7 +59,7 @@ export interface EntityTaskBriefDraft {
   uncertainties: readonly string[];
   modelId: string;
 }
-export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved";
+export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved" | "mission_progress";
 export interface EntityTaskTraceEvent {
   eventId: string;
   taskId: string;
@@ -70,6 +70,15 @@ export interface EntityTaskTraceEvent {
   occurredAt: string;
   summary: string;
   evidenceMemoryIds: string[];
+}
+export interface EntityLinkedMissionProgress {
+  missionStatus: string;
+  totalTasks: number;
+  completedTasks: number;
+  failedTasks: number;
+  activeTasks: number;
+  latestSummary: string | null;
+  updatedAt: string;
 }
 export interface EntityTaskRecord {
   taskId: string;
@@ -83,6 +92,7 @@ export interface EntityTaskRecord {
   modelBrief?: EntityTaskBrief | null;
   coordinationMessageId?: string | null;
   linkedMissionId?: string | null;
+  linkedMissionProgress?: EntityLinkedMissionProgress | null;
   executionPlan?: EntityExecutionPlan | null;
   createdAt: string;
   updatedAt: string;
@@ -619,6 +629,60 @@ export function transitionEntityTaskRecord(
       occurredAt: timestamp,
       summary: summary ?? ("Task status changed from " + current.status + " to " + nextStatus + "."),
       evidenceMemoryIds: [...evidenceMemoryIds],
+    },
+  ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  return { ...state, tasks, taskTrace };
+}
+
+export function updateEntityTaskMissionProgress(
+  state: EntityState,
+  taskId: string,
+  missionId: string,
+  draft: Omit<EntityLinkedMissionProgress, "updatedAt"> & { updatedAt: string },
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const tasks = [...(state.tasks ?? [])];
+  const index = tasks.findIndex((task) => task.taskId === taskId);
+  if (index < 0) throw new Error("Entity Core task was not found.");
+  const current = tasks[index];
+  if (current.status !== "delegated" || current.linkedMissionId !== cleanText(missionId, 120)) {
+    throw new Error("Mission progress can update only the matching delegated Entity Core task.");
+  }
+  const count = (value: number, field: string) => {
+    if (!Number.isInteger(value) || value < 0 || value > 500) throw new Error(field + " must be an integer between 0 and 500.");
+    return value;
+  };
+  const totalTasks = count(draft.totalTasks, "Total mission tasks");
+  const completedTasks = count(draft.completedTasks, "Completed mission tasks");
+  const failedTasks = count(draft.failedTasks, "Failed mission tasks");
+  const activeTasks = count(draft.activeTasks, "Active mission tasks");
+  if (completedTasks + failedTasks + activeTasks > totalTasks) {
+    throw new Error("Mission task counts cannot exceed the total number of tasks.");
+  }
+  const updatedAt = cleanText(draft.updatedAt, 80);
+  if (!Number.isFinite(Date.parse(updatedAt))) throw new Error("Mission progress timestamp is invalid.");
+  const latestSummary = draft.latestSummary === null ? null : cleanText(draft.latestSummary, 500);
+  const progress: EntityLinkedMissionProgress = {
+    missionStatus: cleanText(draft.missionStatus, 60),
+    totalTasks, completedTasks, failedTasks, activeTasks,
+    latestSummary, updatedAt: new Date(updatedAt).toISOString(),
+  };
+  if (JSON.stringify(current.linkedMissionProgress ?? null) === JSON.stringify(progress)) return state;
+  tasks[index] = { ...current, linkedMissionProgress: progress };
+  const eventSummary = "Linked Finance & News mission " + progress.missionStatus + " · "
+    + completedTasks + "/" + totalTasks + " completed · " + failedTasks + " failed/blocked · " + activeTasks + " pending/active.";
+  const taskTrace = [
+    ...(state.taskTrace ?? []),
+    {
+      eventId: makeId("task-event"),
+      taskId: current.taskId,
+      traceId: current.traceId,
+      eventType: "mission_progress" as const,
+      fromStatus: current.status,
+      status: current.status,
+      occurredAt: new Date(updatedAt).toISOString(),
+      summary: eventSummary,
+      evidenceMemoryIds: [...current.evidenceMemoryIds],
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return { ...state, tasks, taskTrace };
