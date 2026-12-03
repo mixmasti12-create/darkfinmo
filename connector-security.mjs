@@ -116,33 +116,101 @@ export function decodeConnectorEncryptionKey(value) {
   return key;
 }
 
-export function createConnectorSecretVault({ key, keyVersion = 'v1', randomBytesImpl = randomBytes, now = () => new Date() } = {}) {
-  const secretKey = Buffer.from(key || []);
-  if (secretKey.length !== 32) reject('Vault key must contain exactly 32 bytes.');
-  if (typeof keyVersion !== 'string' || !/^[A-Za-z0-9._-]{1,32}$/.test(keyVersion)) reject('Invalid vault key version.');
-  const aad = Buffer.from('darkfinmo:connector-secret:v1:' + keyVersion, 'utf8');
+function vaultField(value, bytes, maximum) {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) reject('Invalid secret record.');
+  const decoded = Buffer.from(value, 'base64');
+  if (!decoded.length || decoded.length > maximum || decoded.toString('base64') !== value || (bytes && decoded.length !== bytes)) {
+    reject('Invalid secret record.');
+  }
+  return decoded;
+}
+
+function connectorAssociatedData(context, keyVersion) {
+  if (!context || typeof context !== 'object' || Array.isArray(context)) {
+    reject('Connector secret owner and resource context are required.');
+  }
+  const fields = ['ownerId', 'connectorId', 'resourceId'].map((field) => context[field]);
+  if (fields.some((value) => typeof value !== 'string' || !value.trim() || value.length > 256 || value.includes('\0'))) {
+    reject('Connector secret owner and resource context are required.');
+  }
+  return Buffer.from([
+    'darkfinmo:connector-secret:v2',
+    keyVersion,
+    ...fields,
+  ].join('\0'), 'utf8');
+}
+
+/**
+ * AES-256-GCM credential vault.
+ * AAD binds each ciphertext to its authenticated owner, connector and selected
+ * resource. The versioned key ring supports controlled rotation without
+ * rewriting existing records before the old key is retired.
+ */
+export function createConnectorSecretVault({
+  keys,
+  activeKeyVersion,
+  key,
+  keyVersion = 'v1',
+  randomBytesImpl = randomBytes,
+  now = () => new Date(),
+} = {}) {
+  const suppliedKeys = keys || (key ? { [keyVersion]: key } : null);
+  if (!suppliedKeys || typeof suppliedKeys !== 'object' || Array.isArray(suppliedKeys)) {
+    reject('A connector vault key ring is required.');
+  }
+  const activeVersion = activeKeyVersion || keyVersion;
+  if (typeof activeVersion !== 'string' || !/^[A-Za-z0-9._-]{1,32}$/.test(activeVersion)) reject('Invalid active vault key version.');
+  if (typeof randomBytesImpl !== 'function' || typeof now !== 'function') reject('Vault nonce and clock functions are required.');
+
+  const keyring = new Map();
+  for (const [version, suppliedKey] of Object.entries(suppliedKeys)) {
+    if (!/^[A-Za-z0-9._-]{1,32}$/.test(version)) reject('Invalid vault key version.');
+    const bytes = Buffer.isBuffer(suppliedKey)
+      ? Buffer.from(suppliedKey)
+      : decodeConnectorEncryptionKey(suppliedKey);
+    if (bytes.length !== 32) reject('Vault keys must contain exactly 32 bytes.');
+    keyring.set(version, bytes);
+  }
+  if (!keyring.has(activeVersion)) reject('Active vault key version is unavailable.');
+
   return Object.freeze({
-    seal(secret) {
+    seal(secret, context) {
       if (typeof secret !== 'string' || !secret || secret.length > SECRET_LIMIT) reject('Secret empty or too large.');
+      const aad = connectorAssociatedData(context, activeVersion);
       const iv = randomBytesImpl(12);
       if (!Buffer.isBuffer(iv) || iv.length !== 12) reject('Secure nonce unavailable.');
-      const cipher = createCipheriv('aes-256-gcm', secretKey, iv);
+      const cipher = createCipheriv('aes-256-gcm', keyring.get(activeVersion), iv, { authTagLength: 16 });
       cipher.setAAD(aad);
       const ciphertext = Buffer.concat([cipher.update(secret, 'utf8'), cipher.final()]);
-      return Object.freeze({ version: 1, algorithm: 'aes-256-gcm', keyVersion, iv: iv.toString('base64'), authTag: cipher.getAuthTag().toString('base64'), ciphertext: ciphertext.toString('base64'), createdAt: now().toISOString() });
+      return Object.freeze({
+        version: 2,
+        algorithm: 'aes-256-gcm',
+        keyVersion: activeVersion,
+        iv: iv.toString('base64'),
+        authTag: cipher.getAuthTag().toString('base64'),
+        ciphertext: ciphertext.toString('base64'),
+        createdAt: now().toISOString(),
+      });
     },
-    open(record) {
-      if (!record || record.version !== 1 || record.algorithm !== 'aes-256-gcm' || record.keyVersion !== keyVersion) reject('Incompatible secret record.');
-      const iv = Buffer.from(record.iv || '', 'base64');
-      const tag = Buffer.from(record.authTag || '', 'base64');
-      const ciphertext = Buffer.from(record.ciphertext || '', 'base64');
-      if (iv.length !== 12 || tag.length !== 16 || ciphertext.length > SECRET_LIMIT * 4) reject('Invalid secret record.');
+    open(record, context) {
+      if (!record || typeof record !== 'object' || Array.isArray(record) || record.version !== 2 || record.algorithm !== 'aes-256-gcm') {
+        reject('Incompatible secret record.');
+      }
+      const recordKeyVersion = record.keyVersion;
+      const secretKey = keyring.get(recordKeyVersion);
+      if (!secretKey) reject('Unknown vault key version.');
+      const aad = connectorAssociatedData(context, recordKeyVersion);
+      const iv = vaultField(record.iv, 12, 12);
+      const tag = vaultField(record.authTag, 16, 16);
+      const ciphertext = vaultField(record.ciphertext, null, SECRET_LIMIT * 4);
       try {
-        const decipher = createDecipheriv('aes-256-gcm', secretKey, iv);
+        const decipher = createDecipheriv('aes-256-gcm', secretKey, iv, { authTagLength: 16 });
         decipher.setAAD(aad);
         decipher.setAuthTag(tag);
         return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
-      } catch { reject('Secret authentication failed.'); }
+      } catch {
+        reject('Secret authentication failed.');
+      }
     },
   });
 }

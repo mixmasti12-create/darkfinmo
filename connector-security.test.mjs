@@ -64,22 +64,36 @@ test('connector encryption key must be base64-encoded and exactly 32 bytes', () 
   assert.throws(() => decodeConnectorEncryptionKey('@@@'), /base64/);
 });
 
-test('AES-256-GCM vault stores ciphertext only and decrypts with matching versioned key', () => {
-  const vault = createConnectorSecretVault({ key: Buffer.alloc(32, 9), keyVersion: 'v1', now: () => new Date('2026-12-03T12:00:00.000Z') });
+test('AES-256-GCM vault binds ciphertext to owner/resource and supports key rotation', () => {
+  const context = { ownerId: 'user-123', connectorId: 'render', resourceId: 'workspace-456' };
+  const oldVault = createConnectorSecretVault({ key: Buffer.alloc(32, 9), keyVersion: 'v1' });
   const secret = 'render-read-only-test-key';
-  const record = vault.seal(secret);
-  assert.equal(vault.open(record), secret);
-  assert.equal(record.algorithm, 'aes-256-gcm');
-  assert.equal(record.createdAt, '2026-12-03T12:00:00.000Z');
-  assert.equal(JSON.stringify(record).includes(secret), false);
+  const oldRecord = oldVault.seal(secret, context);
+  const rotatedVault = createConnectorSecretVault({
+    keys: { v1: Buffer.alloc(32, 9), v2: Buffer.alloc(32, 10) },
+    activeKeyVersion: 'v2',
+    now: () => new Date('2026-12-03T12:00:00.000Z'),
+  });
+  const newRecord = rotatedVault.seal('github-installation-private-material', {
+    ownerId: 'user-123', connectorId: 'github', resourceId: 'installation-789',
+  });
+  assert.equal(rotatedVault.open(oldRecord, context), secret);
+  assert.equal(newRecord.algorithm, 'aes-256-gcm');
+  assert.equal(newRecord.keyVersion, 'v2');
+  assert.equal(newRecord.createdAt, '2026-12-03T12:00:00.000Z');
+  assert.equal(JSON.stringify(newRecord).includes('github-installation-private-material'), false);
+  assert.throws(() => rotatedVault.open(oldRecord, { ...context, ownerId: 'another-user' }), /authentication failed/);
+  assert.throws(() => rotatedVault.open(oldRecord, { ...context, resourceId: 'another-workspace' }), /authentication failed/);
 });
 
-test('AES-256-GCM vault rejects tampered ciphertext, wrong keys, wrong versions and oversize input', () => {
+test('AES-256-GCM vault rejects tampered ciphertext, wrong keys, missing context and oversize input', () => {
+  const context = { ownerId: 'owner-a', connectorId: 'render', resourceId: 'workspace-a' };
   const vault = createConnectorSecretVault({ key: Buffer.alloc(32, 1), keyVersion: 'k1' });
-  const record = vault.seal('secret-value');
-  assert.throws(() => vault.open({ ...record, ciphertext: Buffer.from('changed').toString('base64') }), /authentication failed/);
-  assert.throws(() => createConnectorSecretVault({ key: Buffer.alloc(32, 2), keyVersion: 'k1' }).open(record), /authentication failed/);
-  assert.throws(() => createConnectorSecretVault({ key: Buffer.alloc(32, 1), keyVersion: 'k2' }).open(record), /Incompatible/);
-  assert.throws(() => vault.seal('s'.repeat(8193)), /too large/);
+  const record = vault.seal('secret-value', context);
+  assert.throws(() => vault.open({ ...record, ciphertext: Buffer.from('changed').toString('base64') }, context), /authentication failed/);
+  assert.throws(() => createConnectorSecretVault({ key: Buffer.alloc(32, 2), keyVersion: 'k1' }).open(record, context), /authentication failed/);
+  assert.throws(() => createConnectorSecretVault({ key: Buffer.alloc(32, 1), keyVersion: 'k2' }).open(record, context), /Unknown vault key version/);
+  assert.throws(() => vault.seal('secret-value'), /context are required/);
+  assert.throws(() => vault.seal('s'.repeat(8193), context), /too large/);
   assert.throws(() => createConnectorSecretVault({ key: Buffer.alloc(31) }), /32 bytes/);
 });

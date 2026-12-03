@@ -116,7 +116,7 @@ Write-enabled later release, only after a separate permission expansion and appr
 
 ## 5. Render — workspace-scoped API key, encrypted server-side
 
-Render requires an API key. Render now supports workspace-scoped keys with resource-level permissions, including a read-only grant. Initial connection must ask the user to create a dedicated read-only key for one selected workspace. Do not ask them to paste it into chat or into a normal text field that is handled by the model.
+Render requires an API key. Fine-grained keys are scoped to a single workspace, but do **not** select the broad `Read only` preset for an AI connector. That preset grants Read access to every applicable resource and can expose service environment variables, secret files, workflow secrets, environment-group secret values, Postgres credentials and backups, and Key Value credentials. Instead, create a custom key: select the exact workspace, choose `Clear all`, then grant only service metadata/configuration read, deployment metadata read, and the minimum Monitoring reads (service events, metrics and logs) needed for the selected service. Leave every secret-bearing permission disabled. If the effective permission set cannot exclude secrets and backups, do not connect the workspace. Do not ask the user to paste the key into chat or a model-visible text field; collect it only through a dedicated server endpoint with secret-safe handling.
 
 ### Credential storage
 
@@ -141,7 +141,12 @@ Read only:
 - Read service health/version endpoints only when the service URL is user-selected/verified.
 
 Explicitly denied:
-- Environment-variable secret reads.
+- Service environment-variable and secret-file reads.
+- Workflow environment-variable and secret-file reads.
+- Environment-group variable and secret-file value reads.
+- Postgres connection credentials, exports and backups.
+- Key Value connection URLs and credentials.
+- Sandbox credential settings and execution access.
 - Deploy, restart, suspend, resume, rollback, resource creation/deletion.
 - Service settings, domains, plan changes and environment writes.
 - Key management, other workspaces and other account resources.
@@ -224,7 +229,7 @@ A limited connector-security foundation is now implemented on the DarkFinMo V2 f
 - **connector-security.mjs** verifies Neon Managed Auth EdDSA JWTs against the server-configured HTTPS JWKS URL, checks issuer, expiry, not-before and issue-time claims, and checks the audience against the configured Auth origin/base URL when an audience claim is present. JWKS keys are cached for five minutes; an unknown key triggers one refresh. Tokens are accepted only from a bounded Authorization: Bearer header.
 - JWKS retrieval has a five-second timeout and fails as a retryable service error when Neon is unavailable. Invalid or expired tokens are rejected. The verifier derives the owner identity only from the verified sub claim.
 - **GET /api/v1/connectors/status** requires that verifier. It returns only a verified/not-verified result, expiry timestamp and sanitized connector states. It does not return a user ID, token, secret, encrypted payload or credentials. Both providers currently return not_configured; all external writes remain disabled.
-- The same module provides a versioned AES-256-GCM vault primitive: 32-byte key, random 96-bit IV, authentication tag, key-version-bound additional authenticated data and ciphertext-only records. It is not yet connected to database persistence or a credential-entry route.
+- The same module provides a versioned AES-256-GCM vault primitive: a 32-byte key ring, random 96-bit IV, authentication tag, ciphertext-only records, and additional authenticated data bound to the authenticated owner, connector ID, selected resource ID and key version. It can decrypt older records during a controlled key rotation while encrypting new records with the active key. It is not yet connected to database persistence or a credential-entry route.
 - **connector-security.test.mjs** covers cryptographic session verification, invalid claims/signatures, JWKS outages, encryption/decryption and tamper rejection. **connector-routes.test.mjs** covers the authenticated status gate. Both are included in npm test.
 - **.env.example** documents the server-only Neon Auth variables. No production environment variables, credentials, database tables, provider app registrations or Render service settings have been changed.
 
