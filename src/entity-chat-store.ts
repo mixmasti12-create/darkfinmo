@@ -10,7 +10,7 @@ export interface EntityChatSource {
 }
 export interface EntityChatAttachment {
   fileName: string;
-  kind: "text" | "markdown" | "csv" | "source-code";
+  kind: "text" | "markdown" | "csv" | "source-code" | "word" | "spreadsheet";
   fileSize: number;
   preview: string;
   chunks: Array<{ title: string; content: string }>;
