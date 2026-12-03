@@ -1,7 +1,7 @@
-import type { EntityChatSource } from "./entity-chat-store.ts";
+import type { EntityChatSource } from "./entity-chat-store";
 
 type JsonObject = Record<string, unknown>;
-type ConnectorKind = "github" | "render";
+type ConnectorKind = "github" | "render" | "both";
 
 export interface EntityConnectorReadResult {
   handled: boolean;
@@ -47,7 +47,7 @@ function makeSource(title: string, url: string | null, snippet: string, retrieve
 export function detectEntityConnectorIntent(query: string): ConnectorKind | null {
   const github = /\b(?:github|git\s*hub|repository|repositories|repo|pull requests?|branches|commit checks|actions checks|workflow runs)\b/i.test(query);
   const render = /\b(?:render(?:\.com)?|render service|render deploy(?:ment)?s?|render logs?)\b/i.test(query);
-  if (github && render) return null;
+  if (github && render) return "both";
   return github ? "github" : render ? "render" : null;
 }
 function githubPath(repositoryId: number, view: string, query: Record<string, string> = {}): string {
@@ -84,18 +84,22 @@ function needsInput(message: string): EntityConnectorReadResult {
 }
 function selectedRepoMatch(query: string, all: Array<{ id: number; fullName: string }>, selected: Array<{ id: number; fullName: string }>) {
   const lowered = query.toLowerCase();
-  const explicitAll = all.filter((item) => lowered.includes(item.fullName.toLowerCase())
-    || lowered.includes(item.fullName.split("/").at(-1)?.toLowerCase() ?? "\u0000"));
-  if (explicitAll.length === 1 && !selected.some((item) => item.id === explicitAll[0].id)) {
-    return { repo: null, reason: "The repository " + explicitAll[0].fullName + " is connected to GitHub but is not selected for DarkFinMo. Open Connections and select it with read-only access." };
+  const explicitFull = all.filter((item) => lowered.includes(item.fullName.toLowerCase()));
+  if (explicitFull.length === 1 && !selected.some((item) => item.id === explicitFull[0].id)) {
+    return { repo: null, reason: "The repository " + explicitFull[0].fullName + " is connected to GitHub but is not selected for DarkFinMo. Open Connections and select it with read-only access." };
   }
-  const matches = selected.filter((item) => lowered.includes(item.fullName.toLowerCase()));
-  if (matches.length === 1) return { repo: matches[0], reason: "" };
-  if (matches.length > 1) return { repo: null, reason: "More than one selected GitHub repository matches that request. Specify the full owner/repository name." };
-  const shortMatches = selected.filter((item) => lowered.includes(item.fullName.split("/").at(-1)?.toLowerCase() ?? "\u0000"));
-  if (shortMatches.length === 1) return { repo: shortMatches[0], reason: "" };
-  if (shortMatches.length > 1) return { repo: null, reason: "More than one selected GitHub repository matches that name. Specify owner/repository." };
-  if (selected.length === 1 && explicitAll.length === 0) return { repo: selected[0], reason: "" };
+  if (explicitFull.length > 1) return { repo: null, reason: "More than one repository matches. Specify the full owner/repository name." };
+  if (explicitFull.length === 1) return { repo: selected.find((item) => item.id === explicitFull[0].id) ?? null, reason: "" };
+  const shortAll = all.filter((item) => {
+    const shortName = item.fullName.split("/").at(-1)?.toLowerCase() ?? "";
+    return shortName.length >= 2 && lowered.includes(shortName);
+  });
+  if (shortAll.length === 1 && !selected.some((item) => item.id === shortAll[0].id)) {
+    return { repo: null, reason: "The repository " + shortAll[0].fullName + " is not selected for DarkFinMo. Open Connections and select it with read-only access." };
+  }
+  if (shortAll.length > 1) return { repo: null, reason: "Several repositories share that name. Specify the full owner/repository name." };
+  if (shortAll.length === 1) return { repo: selected.find((item) => item.id === shortAll[0].id) ?? null, reason: "" };
+  if (selected.length === 1) return { repo: selected[0], reason: "" };
   return { repo: null, reason: "More than one GitHub repository is selected. Specify which one to inspect: " + selected.slice(0, 8).map((item) => item.fullName).join(", ") + "." };
 }
 function explicitFilePath(query: string): string | null {
@@ -309,6 +313,7 @@ async function readRender(query: string, token: string, fetcher: typeof fetch, r
 export async function runEntityConnectorRead(query: string, options: EntityConnectorReadOptions): Promise<EntityConnectorReadResult> {
   const kind = detectEntityConnectorIntent(query);
   if (!kind) return { handled: false, context: "", sources: [] };
+  if (kind === "both") return needsInput("Please inspect GitHub or Render in separate messages so I can keep each provider permission scope and evidence clearly separated.");
   if (!options || typeof options.accessToken !== "string" || !options.accessToken.trim()) {
     return needsInput("Sign in to DarkFinMo before using a private GitHub or Render connection.");
   }
