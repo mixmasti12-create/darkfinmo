@@ -302,10 +302,15 @@ export function createDarkFinmoServer(options = {}) {
         let githubState = 'not_configured';
         let githubLabel = null;
         if (connectorStore) {
-          const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'github' });
-          if (link && ['pending_installation', 'connected_read_only', 'revoked', 'error'].includes(link.connection_state)) {
-            githubState = link.connection_state;
-            githubLabel = typeof link.provider_label === 'string' ? link.provider_label : null;
+          try {
+            const link = await connectorStore.getConnectorLink({ userId: session.userId, connectorId: 'github' });
+            if (link && ['pending_installation', 'connected_read_only', 'revoked', 'error'].includes(link.connection_state)) {
+              githubState = link.connection_state;
+              githubLabel = typeof link.provider_label === 'string' ? link.provider_label : null;
+            }
+          } catch {
+            sendJson(res, 503, { error: 'connector_storage_unavailable', message: 'Private connector storage is temporarily unavailable.' });
+            return;
           }
         }
         sendJson(res, 200, {
