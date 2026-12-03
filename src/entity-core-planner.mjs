@@ -18,10 +18,10 @@ export function planEntityCoreRequest(input, now = new Date()) {
   if (!query || query.length > 4000) throw new Error("Entity Core planner query must contain 1 to 4,000 characters.");
   const connector = ["github", "render", "both"].includes(input.connectorIntent) ? input.connectorIntent : null;
   const hasAttachments = input.hasAttachments === true;
-  const experience = !connector && (experienceIntent(query) || input.pendingCapabilityId === C.experience);
+  const codeIntent = codingIntent(query);
+  const experience = !connector && !codeIntent && (experienceIntent(query) || input.pendingCapabilityId === C.experience);
   const activity = !connector && !experience && activityIntent(query);
-  const codeRelated = codingIntent(query);
-  const coding = !connector && !experience && !activity && codeRelated;
+  const coding = !connector && !experience && !activity && codeIntent;
   const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || tickerOnly(query));
   const domain = finance ? "finance-news" : "general";
   const research = !connector && !experience && !activity && (input.researchEnabled === true || searchIntent(query) || (finance && financeLookup(query)));
@@ -108,7 +108,8 @@ export function planEntityCoreRequest(input, now = new Date()) {
   }
   return {
     version: 1, route, domain, capabilityId, shouldResearch: research,
-    experienceReviewRequested: experience, taskTraceReviewRequested: activity, codeRelated, approvalGate,
+    experienceReviewRequested: experience, taskTraceReviewRequested: activity,
+    codeRelated: coding || Boolean(connector && codeIntent), approvalGate,
     plan: { version: 1, route, capabilityId, approvalGate, createdAt: now.toISOString(), steps: planSteps },
   };
 }
