@@ -114,7 +114,7 @@ test("database failures are redacted and transactions roll back and release", as
   const db = fakePool({ throwOn: "INSERT INTO public.user_connector_oauth_states" });
   const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
   await assert.rejects(
-    store.createOAuthState({ userId, stateHash, expiresAt: "2026-12-03T12:05:00.000Z" }),
+    store.createOAuthState({ userId, stateHash, expiresAt: "2026-12-03T12:05:00.000Z", pkceVerifierRecord: encryptedRecord }),
     (error) => error.code === "connector_store_operation_failed" && !error.message.includes("hidden details"),
   );
   assert.equal(db.calls.at(-1).sql, "ROLLBACK");
