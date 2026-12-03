@@ -1462,9 +1462,11 @@ export class BrowserAgentOSCore {
   async restoreCloudSnapshot(input: unknown, ownerUserIdInput: unknown): Promise<Record<string, unknown>> {
     const snapshot = jsonObject(input, "Agent OS cloud snapshot", CLOUD_SNAPSHOT_MAX_BYTES);
     const ownerUserId = cleanText(ownerUserIdInput, "signed-in account ID", 256);
+    const supportedSnapshotSchema = snapshot.schemaVersion === 4
+      || snapshot.schemaVersion === BROWSER_AGENT_OS_SCHEMA_VERSION;
     if (snapshot.format !== "darkfinmo-agent-os-cloud-snapshot" ||
         snapshot.formatVersion !== 1 ||
-        snapshot.schemaVersion !== BROWSER_AGENT_OS_SCHEMA_VERSION) {
+        !supportedSnapshotSchema) {
       throw new Error("Agent OS cloud snapshot format or schema version is not supported by this browser runtime.");
     }
     const rawStores = jsonObject(snapshot.stores, "Agent OS snapshot stores", CLOUD_SNAPSHOT_MAX_BYTES);
