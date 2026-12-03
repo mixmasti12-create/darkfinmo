@@ -1,45 +1,23 @@
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, verify as cryptoVerify } from 'node:crypto';
 import test from 'node:test';
 import { createGithubAppReadOnlyAdapter } from './github-app-adapter.mjs';
 
-const appId = '12345';
-const installationId = 98765;
+const githubUserId = 24680;
 const repository = { id: 45678, owner: 'acme', name: 'ledger-app', fullName: 'acme/ledger-app' };
 const userId = 'user-123';
 const now = () => Date.parse('2026-12-03T12:00:00.000Z');
-const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const privateKey = pair.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
-const publicKey = pair.publicKey;
-const permissions = { contents: 'read', pull_requests: 'read', checks: 'read', metadata: 'read' };
-const tokenResponse = (overrides = {}) => ({
-  token: 'ghs-read-only-installation-token',
-  expires_at: new Date(now() + 55 * 60_000).toISOString(),
-  permissions,
-  repositories: [{ id: repository.id, full_name: repository.fullName }],
-  ...overrides,
-});
-function decodeJwt(value) {
-  const [header, payload, signature] = value.split('.');
-  return {
-    header: JSON.parse(Buffer.from(header, 'base64url').toString('utf8')),
-    payload: JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')),
-    signature: Buffer.from(signature, 'base64url'),
-    signed: Buffer.from(header + '.' + payload, 'ascii'),
-  };
-}
+const userAccessToken = {
+  accessToken: 'ghu-user-access-token',
+  githubUserId,
+  expiresAt: new Date(now() + 7 * 60 * 60_000).toISOString(),
+};
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
 }
-function makeFetch({ token = tokenResponse(), routes = {}, onTokenRequest } = {}) {
+function makeFetch({ routes = {} } = {}) {
   const calls = [];
   const fetchImpl = async (url, init = {}) => {
     calls.push({ url: String(url), init });
-    if (String(url).endsWith('/access_tokens')) {
-      const body = JSON.parse(init.body);
-      onTokenRequest?.({ url: String(url), init, body });
-      return jsonResponse(token);
-    }
     const route = routes[String(url)];
     if (route instanceof Response) return route;
     if (route !== undefined) return jsonResponse(route);
@@ -48,44 +26,69 @@ function makeFetch({ token = tokenResponse(), routes = {}, onTokenRequest } = {}
   return { fetchImpl, calls };
 }
 function adapter(fetchImpl) {
-  return createGithubAppReadOnlyAdapter({ appId, privateKey, fetchImpl, now });
+  return createGithubAppReadOnlyAdapter({ fetchImpl, now });
 }
-async function readerFor(api, assertRepositoryGrant = async () => {}) {
-  return api.createRepositoryReader({ userId, installationId, repository, assertRepositoryGrant });
-}
-
-test('GitHub App adapter creates a short-lived RS256 app JWT and requests one-repository read-only scope', async () => {
-  let inspected;
-  const { fetchImpl } = makeFetch({
-    routes: { 'https://api.github.com/repos/acme/ledger-app': { id: repository.id, full_name: repository.fullName } },
-    onTokenRequest: (value) => { inspected = value; },
+async function readerFor(api, { assertRepositoryGrant = async () => {}, token = userAccessToken } = {}) {
+  return api.createRepositoryReader({
+    userId,
+    githubUserId,
+    repository,
+    assertRepositoryGrant,
+    resolveUserAccessToken: async (identity) => {
+      assert.deepEqual(identity, { userId, githubUserId });
+      return token;
+    },
   });
+}
+const repoData = (overrides = {}) => ({
+  id: repository.id,
+  full_name: repository.fullName,
+  private: true,
+  visibility: 'private',
+  default_branch: 'main',
+  description: 'Ledger system',
+  language: 'TypeScript',
+  updated_at: '2026-12-02T11:00:00Z',
+  html_url: 'https://github.com/acme/ledger-app',
+  permissions: { pull: true, push: false, admin: false },
+  ...overrides,
+});
+const userData = { id: githubUserId, login: 'acme-maintainer' };
+const authRoutes = {
+  'https://api.github.com/user': userData,
+  'https://api.github.com/repos/acme/ledger-app': repoData(),
+};
+
+test('GitHub reader uses a server-resolved user token and verifies the linked GitHub identity', async () => {
+  const { fetchImpl, calls } = makeFetch({ routes: authRoutes });
   const api = adapter(fetchImpl);
   const reader = await readerFor(api);
-  await reader.getRepository();
-  assert.equal(inspected.url, 'https://api.github.com/app/installations/' + installationId + '/access_tokens');
-  assert.deepEqual(inspected.body, { repository_ids: [repository.id], permissions });
-  assert.equal(inspected.init.method, 'POST');
-  assert.equal(inspected.init.redirect, 'error');
-  const jwt = decodeJwt(inspected.init.headers.authorization.replace(/^Bearer /, ''));
-  assert.deepEqual(jwt.header, { alg: 'RS256', typ: 'JWT' });
-  assert.equal(jwt.payload.iss, appId);
-  assert.ok(jwt.payload.exp - jwt.payload.iat <= 8 * 60);
-  assert.equal(cryptoVerify('RSA-SHA256', jwt.signed, publicKey, jwt.signature), true);
+  assert.equal(typeof reader.getRepository, 'function');
+  assert.deepEqual(calls.map((call) => call.url), ['https://api.github.com/user']);
+  assert.equal(calls[0].init.method, 'GET');
+  assert.equal(calls[0].init.redirect, 'error');
+  assert.equal(calls[0].init.headers.authorization, 'Bearer ghu-user-access-token');
+  assert.equal(JSON.stringify(reader).includes('ghu-user-access-token'), false);
 });
 
-test('Persistent user and selected-repository grant is checked before provider access', async () => {
-  const { fetchImpl, calls } = makeFetch();
+test('Persistent account and repository grant is checked before resolving or using provider credentials', async () => {
+  const { fetchImpl, calls } = makeFetch({ routes: authRoutes });
   const api = adapter(fetchImpl);
   await assert.rejects(
-    readerFor(api, async (grant) => {
-      assert.deepEqual(grant, {
-        userId,
-        installationId,
-        repositoryId: repository.id,
-        repositoryFullName: repository.fullName,
-      });
-      throw new Error('not owned');
+    api.createRepositoryReader({
+      userId,
+      githubUserId,
+      repository,
+      resolveUserAccessToken: async () => { throw new Error('must not be called'); },
+      assertRepositoryGrant: async (grant) => {
+        assert.deepEqual(grant, {
+          userId,
+          githubUserId,
+          repositoryId: repository.id,
+          repositoryFullName: repository.fullName,
+        });
+        throw new Error('not owned');
+      },
     }),
     (error) => error.code === 'github_connector_repository_not_granted' && error.statusCode === 403,
   );
@@ -94,11 +97,7 @@ test('Persistent user and selected-repository grant is checked before provider a
 
 test('Repository reader exposes bounded metadata, branches, pull requests and check runs', async () => {
   const routes = {
-    'https://api.github.com/repos/acme/ledger-app': {
-      id: repository.id, full_name: repository.fullName, private: true, visibility: 'private',
-      default_branch: 'main', description: 'Ledger system', language: 'TypeScript',
-      updated_at: '2026-12-02T11:00:00Z', html_url: 'https://github.com/acme/ledger-app',
-    },
+    ...authRoutes,
     'https://api.github.com/repos/acme/ledger-app/branches?per_page=20': [
       { name: 'main', commit: { sha: 'a'.repeat(40) }, protected: true },
     ],
@@ -125,15 +124,15 @@ test('Repository reader exposes bounded metadata, branches, pull requests and ch
   ]);
   assert.equal((await reader.listPullRequests())[0].number, 7);
   assert.equal((await reader.listCheckRuns({ ref: 'a'.repeat(40) }))[0].conclusion, 'success');
-  assert.equal(calls.filter((call) => call.url.endsWith('/access_tokens')).length, 1,
-    'the short-lived token should be reused only inside this repository reader');
-  assert.ok(calls.slice(1).every((call) => call.init.headers.authorization === 'Bearer ghs-read-only-installation-token'));
+  assert.equal(calls.length, 5, 'one /user request, one repository permission check and three data reads');
+  assert.ok(calls.every((call) => call.init.headers.authorization === 'Bearer ghu-user-access-token'));
 });
 
 test('Repository content is decoded as bounded strict UTF-8 text only', async () => {
   const path = 'src/index.ts';
   const content = 'export const answer = 42;\n';
   const routes = {
+    ...authRoutes,
     'https://api.github.com/repos/acme/ledger-app/contents/src/index.ts?ref=main': {
       type: 'file', encoding: 'base64', content: Buffer.from(content).toString('base64'),
       path, sha: 'c'.repeat(40), size: Buffer.byteLength(content), html_url: 'https://github.com/acme/ledger-app/blob/main/src/index.ts',
@@ -149,6 +148,7 @@ test('Repository content is decoded as bounded strict UTF-8 text only', async ()
 
 test('Repository path traversal, invalid refs and oversized files are rejected', async () => {
   const { fetchImpl, calls } = makeFetch({ routes: {
+    ...authRoutes,
     'https://api.github.com/repos/acme/ledger-app/contents/large.txt?ref=main': {
       type: 'file', encoding: 'base64', content: Buffer.from('too big').toString('base64'), size: 262145,
     },
@@ -162,37 +162,37 @@ test('Repository path traversal, invalid refs and oversized files are rejected',
     'invalid paths are rejected before any provider request');
 });
 
-test('Token permission escalation and repository scope mismatch fail closed', async () => {
-  const elevated = { ...permissions, contents: 'write' };
-  const elevatedReader = await readerFor(adapter(makeFetch({ token: tokenResponse({ permissions: elevated }) }).fetchImpl));
-  await assert.rejects(elevatedReader.getRepository(),
-    (error) => error.code === 'github_connector_permission_escalation');
+test('A mismatched GitHub identity, expired token or repository with no pull permission fails closed', async () => {
+  const { fetchImpl } = makeFetch({ routes: { ...authRoutes, 'https://api.github.com/user': { id: 99999, login: 'wrong-user' } } });
+  await assert.rejects(readerFor(adapter(fetchImpl)),
+    (error) => error.code === 'github_connector_user_identity_mismatch');
 
-  const wrongScope = tokenResponse({ repositories: [{ id: 90001, full_name: 'acme/other-repo' }] });
-  const scopeReader = await readerFor(adapter(makeFetch({ token: wrongScope }).fetchImpl));
-  await assert.rejects(scopeReader.getRepository(),
-    (error) => error.code === 'github_connector_repository_scope_mismatch');
+  const expiredToken = { ...userAccessToken, expiresAt: new Date(now() - 1000).toISOString() };
+  const noCalls = makeFetch({ routes: authRoutes });
+  await assert.rejects(readerFor(adapter(noCalls.fetchImpl), { token: expiredToken }),
+    (error) => error.code === 'github_connector_user_token_expired');
+  assert.equal(noCalls.calls.length, 0);
+
+  const noPermission = makeFetch({ routes: {
+    ...authRoutes,
+    'https://api.github.com/repos/acme/ledger-app': repoData({ permissions: { pull: false, push: false, admin: false } }),
+  } });
+  const reader = await readerFor(adapter(noPermission.fetchImpl));
+  await assert.rejects(reader.getRepository(),
+    (error) => error.code === 'github_connector_repository_access_denied');
 });
 
-test('Repository identity mismatch and missing persisted grant store are rejected', async () => {
+test('Repository identity mismatch and missing persisted grant/token stores are rejected', async () => {
   const badIdentity = makeFetch({ routes: {
-    'https://api.github.com/repos/acme/ledger-app': { id: 99999, full_name: 'acme/other-repo' },
+    ...authRoutes,
+    'https://api.github.com/repos/acme/ledger-app': repoData({ id: 99999, full_name: 'acme/other-repo' }),
   } });
   const reader = await readerFor(adapter(badIdentity.fetchImpl));
   await assert.rejects(reader.getRepository(),
     (error) => error.code === 'github_connector_repository_identity_mismatch');
 
   await assert.rejects(
-    adapter(makeFetch().fetchImpl).createRepositoryReader({ userId, installationId, repository }),
+    adapter(makeFetch().fetchImpl).createRepositoryReader({ userId, githubUserId, repository }),
     (error) => error.code === 'github_connector_grant_store_unavailable' && error.statusCode === 503,
   );
-});
-
-test('Invalid credentials or missing app configuration never fall back to public access', () => {
-  assert.throws(() => createGithubAppReadOnlyAdapter({ appId, privateKey: '' }),
-    (error) => error.code === 'github_connector_not_configured');
-  assert.throws(() => createGithubAppReadOnlyAdapter({ appId, privateKey: 'not a private key' }),
-    (error) => error.code === 'github_connector_not_configured');
-  assert.throws(() => createGithubAppReadOnlyAdapter({ appId: 'not-numeric', privateKey }),
-    (error) => error.code === 'github_connector_not_configured');
 });
