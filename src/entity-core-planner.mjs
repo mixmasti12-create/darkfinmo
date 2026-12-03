@@ -10,6 +10,7 @@ const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());
 const financeLookup = q => tickerOnly(q) || (!/\b(my|mine|personal|salary|income|paycheck|budget|bank account|account number|repayment|borrowed|expenses)\b/i.test(q) && /\b(stock|stocks|share|shares|ticker|equity|market|company|issuer|earnings|results|filing|quarterly|NSE|BSE|NYSE|NASDAQ|ETF|index|indices|RBI|SEBI|central bank)\b/i.test(q));
 const experienceIntent = q => /\b(?:review|audit|assess|check)\s+(?:the\s+)?(?:UX|UI|user experience|interface|product flow|accessibility)\b/i.test(q) || /\b(?:UX|UI|user experience|interface|product flow)\s+(?:review|audit|assessment)\b/i.test(q);
 const activityIntent = q => /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:tasks?|activity|task history|activity history)\b/i.test(q) || /\b(?:what have you been working on|what are you working on|show my recent activity)\b/i.test(q);
+const codingIntent = q => /\b(?:code|coding|programming|debug|debugging|refactor|typescript|javascript|python|sql|react|node\\.?js|html|css|stack trace|unit tests?|api endpoint|source code)\b/i.test(q);
 const makeSteps = items => items.map(([stepId, instruction, expectedOutcome]) => ({ stepId, instruction, expectedOutcome }));
 export function planEntityCoreRequest(input, now = new Date()) {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Entity Core planner input must be an object.");
@@ -19,7 +20,8 @@ export function planEntityCoreRequest(input, now = new Date()) {
   const hasAttachments = input.hasAttachments === true;
   const experience = !connector && (experienceIntent(query) || input.pendingCapabilityId === C.experience);
   const activity = !connector && !experience && activityIntent(query);
-  const finance = !connector && !experience && !activity && (input.financeDomain === true || tickerOnly(query));
+  const coding = !connector && !experience && !activity && codingIntent(query);
+  const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || tickerOnly(query));
   const domain = finance ? "finance-news" : "general";
   const research = !connector && !experience && !activity && (input.researchEnabled === true || searchIntent(query) || (finance && financeLookup(query)));
   let route, capabilityId, approvalGate, planSteps;
@@ -52,6 +54,22 @@ export function planEntityCoreRequest(input, now = new Date()) {
       ["read-local-task-ledger", "Read recent Entity Core tasks from the current browser profile.", "Bounded list of recent local tasks."],
       ["collect-local-traces", "Attach recent trace events and recorded outcomes.", "Task-level event history without external account access."],
       ["summarize-local-activity", "Disclose that hosted or other-device work is excluded.", "Local-only activity report."],
+    ]);
+  } else if (coding && hasAttachments) {
+    route = "source-code-review"; capabilityId = C.documents; approvalGate = "user-action";
+    planSteps = makeSteps([
+      ["validate-source-files", "Validate selected UTF-8 source/config files and enforce size and parser limits.", "Bounded source text; unsupported or binary files remain excluded."],
+      ["inspect-without-execution", "Review structure, control flow, error handling and security boundaries as untrusted text; do not execute or import it.", "Evidence-linked static observations only."],
+      ["propose-patch-and-tests", "Suggest a minimal patch and regression tests, stating assumptions and uncovered cases.", "A proposed diff and test suggestions; nothing is written or run."],
+      ...(research ? [["research-current-docs", "Search free public technical documentation when the request explicitly needs current references.", "Additional unverified technical source leads."]] : []),
+    ]);
+  } else if (coding) {
+    route = "coding-assistance"; capabilityId = "general.coding-assistance"; approvalGate = "local-model-opt-in";
+    planSteps = makeSteps([
+      ["clarify-code-objective", "Identify the programming language, target behavior, inputs and constraints from the request.", "A bounded implementation objective or one essential follow-up."],
+      ["design-and-generate-code", "Produce code with input validation, error handling and maintainable structure.", "A proposed implementation in the chat; no repository is modified."],
+      ["propose-regression-tests", "Provide focused tests and explain the cases they cover.", "Test code and a verification checklist; tests are not claimed as run."],
+      ...(research ? [["research-current-docs", "Search free public technical documentation when current version details are requested.", "Additional unverified technical source leads."]] : []),
     ]);
   } else if (finance) {
     route = "finance-news-commander-handoff"; capabilityId = C.finance; approvalGate = "commander-human-review";
