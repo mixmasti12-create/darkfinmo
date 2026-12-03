@@ -291,6 +291,26 @@ export function createPostgresConnectorStore({ pool, now = () => new Date() } = 
       });
     },
 
+    async getConnectorReadiness({ userId } = {}) {
+      return withUser(userId, async (client) => {
+        const result = await client.query(
+          "SELECT " +
+          "to_regclass('public.user_connector_links') IS NOT NULL AS connector_links, " +
+          "to_regclass('public.user_connector_audit_events') IS NOT NULL AS audit_events, " +
+          "to_regclass('public.user_connector_secrets') IS NOT NULL AS encrypted_secrets, " +
+          "to_regclass('public.user_connector_oauth_states') IS NOT NULL AS oauth_states, " +
+          "to_regclass('public.user_connector_repository_grants') IS NOT NULL AS repository_grants",
+        );
+        const row = result.rows[0] ?? {};
+        return Object.freeze({
+          ready: row.connector_links === true && row.audit_events === true
+            && row.encrypted_secrets === true && row.oauth_states === true
+            && row.repository_grants === true,
+          ...row,
+        });
+      });
+    },
+
     async getConnectorLink({ userId, connectorId } = {}) {
       requireConnector(connectorId);
       return withUser(userId, async (client) => {
