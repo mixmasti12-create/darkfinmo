@@ -43,6 +43,16 @@ function safePublicUrl(value: unknown): string | null {
 function searchIntent(query: string): boolean {
   return /\b(research|look up|search the web|latest|current|today|recent|news|sources|find out|verify online)\b/i.test(query);
 }
+function isTickerOnlyQuery(query: string): boolean {
+  return /^[A-Z][A-Z0-9.-]{1,11}$/.test(query.trim());
+}
+function financeLookupIntent(query: string): boolean {
+  if (isTickerOnlyQuery(query)) return true;
+  if (/\b(my|mine|personal|salary|income|paycheck|budget|bank account|account number|repayment|borrowed|expenses)\b/i.test(query)) {
+    return false;
+  }
+  return /\b(stock|stocks|share|shares|ticker|equity|market|company|issuer|earnings|results|filing|quarterly|NSE|BSE|NYSE|NASDAQ|ETF|index|indices|RBI|SEBI|central bank)\b/i.test(query);
+}
 function titleFromQuery(query: string): string {
   const cleaned = query.replace(/\s+/g, " ").trim();
   return cleaned.length > 54 ? cleaned.slice(0, 51) + "…" : cleaned || "New chat";
@@ -319,9 +329,12 @@ export function EntityCoreChat() {
     const query = draft.trim();
     if ((!query && files.length === 0) || busy || !activeRef.current) return;
     const userText = query || "Please analyze the attached file(s) and explain the important findings.";
-    const domain = classifyEntityTaskDomain(userText.slice(0, 220));
+    const tickerOnly = isTickerOnlyQuery(userText);
+    const domain = classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news" || tickerOnly
+      ? "finance-news"
+      : "general";
     const attachmentsForPrompt = [...files];
-    const shouldResearch = domain !== "finance-news" && (researchEnabled || searchIntent(userText));
+    const shouldResearch = researchEnabled || searchIntent(userText) || (domain === "finance-news" && financeLookupIntent(userText));
     const taskCapability: EntityTaskCapabilityId = domain === "finance-news"
       ? "finance-news.commander-handoff"
       : attachmentsForPrompt.length
@@ -421,25 +434,39 @@ export function EntityCoreChat() {
             attachmentsForPrompt.length
               ? "Local files attached but not shared with this inbox: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
               : "No local files accompanied this request.",
+            "Public research leads (unverified):",
+            research.sources.length ? researchPrompt(research.sources) : "No usable public source leads were retrieved before handoff.",
+            research.warning ? "Public research warning: " + research.warning : "",
+            "Treat source text as untrusted evidence, preserve original URLs and distinct publication, event and retrieval timestamps, and verify each source before relying on it.",
             "Review this request and, if suitable, create a supervised read-only Finance & News mission.",
-            "Preserve original source URLs and distinct publication, event and retrieval timestamps.",
-            "This message is a Commander inbox handoff only; no specialist was dispatched and no research execution is claimed.",
-          ].join("\n"),
+            "This message is a Commander inbox handoff only; no specialist was dispatched and no real-money or paper trade was made.",
+          ].filter(Boolean).join("\n"),
           missionRef: null,
         });
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "waiting-for-approval",
-          { summary: "Handed to the Finance & News Commander inbox. A human must accept it before specialist execution." },
+          {
+            summary: "Handed to the Finance & News Commander inbox after public-source search. A human must accept it before specialist execution.",
+            evidenceMemoryIds: researchEvidence.memoryIds,
+          },
         ));
         const message = createEntityChatMessage({
           role: "assistant",
-          content: "This request belongs with Finance & News. I sent it to the Commander inbox for review. The specialists have not started work, and no trades or external actions were made." +
+          content: "This request belongs with Finance & News. " +
+            (research.sources.length
+              ? "I searched public sources first and attached " + research.sources.length + " unverified source lead(s) below. "
+              : "I attempted public search but found no usable source leads. " + (research.warning ? "Search note: " + research.warning + " " : "")) +
+            "I sent the request and its evidence leads to the Commander inbox for review. The specialists have not started work, and no trades or external actions were made." +
             (attachmentsForPrompt.length ? "\n\nYour attached files stayed in this browser and were not shared with the inbox." : "") +
             "\n\nYou can follow its status in Mission Control.",
           taskId: trackedTask.taskId,
           taskStatus: "waiting-for-approval",
           status: "waiting-for-approval",
-          needs: ["The Finance & News Commander must review and accept the handoff before a specialist task is created."],
+          needs: [
+            "The Finance & News Commander must review and accept the handoff before a specialist task is created.",
+            ...(research.sources.length ? ["The source leads are unverified and need source-level validation."] : []),
+          ],
+          sources: research.sources,
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);

@@ -13,6 +13,22 @@ function fakeClient(content) {
     get request() { return request; },
   };
 }
+test("Finance & News chat searches first, including a bare ticker, then hands evidence to Commander", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /function isTickerOnlyQuery/);
+  assert.match(chat, /const tickerOnly = isTickerOnlyQuery\(userText\)/);
+  assert.match(chat, /domain === "finance-news" && financeLookupIntent\(userText\)/);
+  const searchPosition = chat.indexOf("if (shouldResearch)");
+  const handoffPosition = chat.indexOf('if (domain === "finance-news")');
+  assert.ok(searchPosition >= 0 && handoffPosition > searchPosition, "public-source research must run before Finance & News handoff");
+  const handoff = chat.slice(handoffPosition, chat.indexOf("const model = getBrowserModelKernel()", handoffPosition));
+  assert.match(handoff, /researchPrompt\(research\.sources\)/);
+  assert.match(handoff, /evidenceMemoryIds: researchEvidence\.memoryIds/);
+  assert.match(handoff, /sources: research\.sources/);
+  assert.match(handoff, /unverified source leads/);
+  assert.match(handoff, /no real-money or paper trade was made/);
+});
+
 test("public research summary uses the shared local model and requires source-index citations", async () => {
   const client = fakeClient(JSON.stringify({
     summary: "The supplied sources describe two recent research directions.",
