@@ -11,6 +11,7 @@ export type EntityCoreSkillId =
   | "general.source-code-review"
   | "general.github-repository-review"
   | "general.render-service-diagnostics"
+  | "general.connected-app-review"
   | "general.source-linked-synthesis"
   | "general.task-trace-review"
   | "general.first-party-experience-review"
@@ -24,7 +25,8 @@ export type EntityCoreSkillHandlerId =
   | "renderTaskLedger"
   | "reviewFirstPartyUX"
   | "readGithubRepository"
-  | "inspectRenderService";
+  | "inspectRenderService"
+  | "readConnectedApps";
 
 export interface EntityCoreSkillHandlers {
   chatWithLocalModel: boolean;
@@ -35,6 +37,7 @@ export interface EntityCoreSkillHandlers {
   reviewFirstPartyUX: boolean;
   readGithubRepository: boolean;
   inspectRenderService: boolean;
+  readConnectedApps: boolean;
 }
 
 export interface EntityCoreSkill {
@@ -124,6 +127,16 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     handlerId: "inspectRenderService",
     approvalGate: "user-action",
     dataBoundary: "Selected workspace resources, read-only API key; no environment-secret reads, deploys, restarts, rollbacks or service configuration writes.",
+  },
+  {
+    skillId: "general.connected-app-review",
+    name: "Connected app comparison",
+    domain: "general",
+    description: "Compare an explicitly selected GitHub repository with an explicitly selected Render service using both read-only connectors in one Entity Core task.",
+    capabilityId: "general.connected-app-review",
+    handlerId: "readConnectedApps",
+    approvalGate: "user-action",
+    dataBoundary: "Both user-selected resources must be connected; metadata and diagnostics only; no secret reads, repository writes, deployments or service changes.",
   },
   {
     skillId: "general.source-linked-synthesis",
