@@ -99,6 +99,8 @@ export function Connections() {
       setServerAuth("not-configured");
       setGithubOAuthAvailable(false);
       setRenderConnectorAvailable(false);
+      setRenderWorkspaceId("");
+      setRenderApiKey("");
       setRenderServices([]);
       setSelectedRenderServices([]);
       setRenderMessage("");
@@ -120,6 +122,12 @@ export function Connections() {
         setAccountState("signed-out");
         setServerAuth("signed-out");
         setGithubOAuthAvailable(false);
+        setRenderConnectorAvailable(false);
+        setRenderWorkspaceId("");
+        setRenderApiKey("");
+        setRenderServices([]);
+        setSelectedRenderServices([]);
+        setRenderMessage("");
         setLinks([]);
         setEvents([]);
         setAvailableGithubRepos([]);
@@ -206,7 +214,7 @@ export function Connections() {
         setRepositoryMessage("");
       }
 
-      const renderConnected = registry.some((link) =>
+      const renderConnected = renderConnectorAvailable && registry.some((link) =>
         link.connector_id === "render" && link.connection_state === "connected_read_only",
       );
       if (renderConnected && typeof accessToken === "string" && accessToken) {
@@ -454,11 +462,16 @@ export function Connections() {
 
   const linkFor = (id: "github" | "render") => links.find((link) => link.connector_id === id);
   const githubLink = linkFor("github");
+  const renderLink = linkFor("render");
   const githubConnected = githubOAuthAvailable && githubLink?.connection_state === "connected_read_only";
+  const renderConnected = renderConnectorAvailable && renderLink?.connection_state === "connected_read_only";
   const githubStatusLabel = githubOAuthAvailable
     ? connectionLabel(githubLink?.connection_state ?? "missing")
     : "Not configured";
-  const connectedCount = githubConnected ? 1 : 0;
+  const renderStatusLabel = renderConnectorAvailable
+    ? connectionLabel(renderLink?.connection_state ?? "missing")
+    : "Not configured";
+  const connectedCount = (githubConnected ? 1 : 0) + (renderConnected ? 1 : 0);
 
   return (
     <section className="connections-workspace" aria-labelledby="connections-title">
@@ -524,14 +537,15 @@ export function Connections() {
               <h2>Render</h2>
               <p>Service diagnostics and deployment history</p>
             </div>
-            <span className="connections-state is-blocked">Not configured</span>
+            <span className={"connections-state " + (renderConnected ? "is-ready" : "is-blocked")}>{renderStatusLabel}</span>
           </div>
           <div className="connections-provider-body">
             <div><span>Permission model</span><strong>One selected workspace · read only</strong></div>
             <div><span>Available after setup</span><strong>Services, deploy history, logs and health</strong></div>
             <div><span>Write access</span><strong>Off · deploy/restart disabled</strong></div>
+            {renderConnected && renderLink?.provider_label ? <div><span>Connected workspace</span><strong>{renderLink.provider_label}</strong></div> : null}
             <p className="connections-notice">Use a custom Render API key scoped to this workspace. Do not use the broad “Read only” preset: it may expose environment variables and other secrets. Grant only service, deploy and monitoring reads; leave all secret-bearing and write permissions disabled. The key is submitted directly to the secure connector endpoint and never stored in chat or browser storage.</p>
-            {linkFor("render")?.connection_state === "connected_read_only" ? (
+            {renderConnected ? (
               <button className="btn" type="button" disabled={renderBusy} onClick={() => void disconnectRender()}>
                 {renderBusy ? "Working…" : "Disconnect Render"}
               </button>
@@ -558,7 +572,7 @@ export function Connections() {
           <div><h2 id="render-services-title">Render service access</h2><p>Select only the services the assistant may inspect. Diagnostics are read-only.</p></div>
           <span>{selectedRenderServices.length} selected</span>
         </div>
-        {linkFor("render")?.connection_state === "connected_read_only" ? (
+        {renderConnected ? (
           <>
             {renderLoading ? <p className="connections-empty">Loading services from the selected Render workspace…</p> : null}
             {renderServices.length ? (
