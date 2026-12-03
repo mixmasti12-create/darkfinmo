@@ -6,9 +6,10 @@ const CACHE_MS = 300_000;
 const SKEW_SECONDS = 30;
 const SECRET_LIMIT = 8192;
 
-function reject(message) {
+function reject(message, statusCode = 401) {
   const error = new Error(message);
   error.code = 'connector_security_rejected';
+  error.statusCode = statusCode;
   throw error;
 }
 
@@ -47,7 +48,7 @@ export function readBearerToken(header) {
 export function createNeonSessionVerifier({ jwksUrl, issuer, expectedAudiences = [], fetchImpl = globalThis.fetch, now = () => Date.now() } = {}) {
   if (!jwksUrl || !issuer || typeof fetchImpl !== 'function') return null;
   const keyUrl = httpsUrl(jwksUrl);
-  const expectedIssuer = new URL(issuer).origin;
+  const expectedIssuer = new URL(httpsUrl(issuer)).origin;
   const audiencesAllowed = new Set([expectedIssuer, ...expectedAudiences.filter((value) => typeof value === 'string' && value.trim())]);
   let jwksCache = null;
 
@@ -56,19 +57,19 @@ export function createNeonSessionVerifier({ jwksUrl, issuer, expectedAudiences =
     let response;
     try {
       response = await fetchImpl(keyUrl, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
-    } catch { reject('Neon Auth key service unavailable.'); }
-    if (!response || !response.ok) reject('Neon Auth key service unavailable.');
+    } catch { reject('Neon Auth key service unavailable.', 503); }
+    if (!response || !response.ok) reject('Neon Auth key service unavailable.', 503);
     let document;
     try {
       const raw = await response.text();
-      if (Buffer.byteLength(raw) > JWKS_LIMIT) reject('Neon Auth key response too large.');
+      if (Buffer.byteLength(raw) > JWKS_LIMIT) reject('Neon Auth key response too large.', 503);
       document = JSON.parse(raw);
-    } catch { reject('Invalid Neon Auth key response.'); }
-    if (!document || !Array.isArray(document.keys) || document.keys.length < 1 || document.keys.length > 100) reject('Invalid Neon Auth key response.');
+    } catch { reject('Invalid Neon Auth key response.', 503); }
+    if (!document || !Array.isArray(document.keys) || document.keys.length < 1 || document.keys.length > 100) reject('Invalid Neon Auth key response.', 503);
     const result = new Map();
     for (const key of document.keys) {
       if (!key || typeof key.kid !== 'string' || !key.kid || key.kid.length > 256) continue;
-      if (result.has(key.kid)) reject('Duplicate Neon Auth key identifier.');
+      if (result.has(key.kid)) reject('Duplicate Neon Auth key identifier.', 503);
       result.set(key.kid, key);
     }
     jwksCache = { value: result, until: now() + CACHE_MS };
