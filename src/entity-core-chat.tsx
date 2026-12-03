@@ -203,6 +203,40 @@ export function EntityCoreChat() {
     return next;
   }, []);
 
+  const synchronizeAcceptedFinanceHandoffs = useCallback(async (stateOverride?: EntityState | null): Promise<EntityState | null> => {
+    try {
+      const [current, inbox] = await Promise.all([
+        stateOverride === undefined ? loadEntityState() : Promise.resolve(stateOverride),
+        getBrowserCoordinationBusClient().request<{ messages: Array<{
+          messageId: string;
+          senderSystem: string;
+          status: string;
+          entityTaskRef?: string | null;
+          missionRef?: string | null;
+        }> }>("/messages?system=entity-core&limit=150"),
+      ]);
+      if (!current) return null;
+      let next = current;
+      for (const message of inbox.messages ?? []) {
+        if (message.senderSystem !== "entity-core" || message.status !== "completed"
+          || !message.entityTaskRef || !message.missionRef) continue;
+        const task = (next.tasks ?? []).find((item) => item.taskId === message.entityTaskRef);
+        if (!task || task.status !== "waiting-for-approval") continue;
+        next = transitionEntityTaskRecord(next, task.taskId, "delegated", {
+          summary: "Commander accepted this handoff as Finance & News mission " + message.missionRef + ". The mission is created; specialist assignment and execution have not started.",
+          evidenceMemoryIds: task.evidenceMemoryIds,
+          coordinationMessageId: message.messageId,
+          linkedMissionId: message.missionRef,
+        });
+      }
+      return next === current ? current : await persistSharedEntityState(next);
+    } catch {
+      // The Agent OS and Entity Core stores remain independent; a transient bridge
+      // failure must not block ordinary chat or rewrite either side's records.
+      return stateOverride ?? await loadEntityState();
+    }
+  }, [persistSharedEntityState]);
+
   const persist = useCallback(async (next: EntityChatConversation) => {
     const normalized = { ...next, updatedAt: new Date().toISOString() };
     setCurrent(normalized);
@@ -227,9 +261,11 @@ export function EntityCoreChat() {
       if (next?.schemaVersion === 1) applyEntityState(next);
     };
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
-    void loadEntityState().then((state) => {
-      applyEntityState(state);
-      setTaskStorageNotice(state ? "Shared activity is stored locally in this browser profile." : "Shared task history will be created with your first request.");
+    void loadEntityState().then(async (state) => {
+      const synchronized = await synchronizeAcceptedFinanceHandoffs(state);
+      const current = synchronized ?? state;
+      applyEntityState(current);
+      setTaskStorageNotice(current ? "Shared activity is stored locally in this browser profile." : "Shared task history will be created with your first request.");
     }).catch(() => {
       setTaskStorageNotice("Shared task history is temporary because local storage is unavailable.");
     });
@@ -256,7 +292,21 @@ export function EntityCoreChat() {
       unsubscribe();
       window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     };
-  }, [persist, setCurrent]);
+  }, [persist, setCurrent, synchronizeAcceptedFinanceHandoffs]);
+
+  useEffect(() => {
+    let mounted = true;
+    const client = getBrowserCoordinationBusClient();
+    const unsubscribe = client.subscribe(() => {
+      void synchronizeAcceptedFinanceHandoffs().then((state) => {
+        if (mounted && state) {
+          entityStateRef.current = state;
+          setEntityTasks(state.tasks ?? []);
+        }
+      });
+    });
+    return () => { mounted = false; unsubscribe(); };
+  }, [synchronizeAcceptedFinanceHandoffs]);
 
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -456,32 +506,35 @@ export function EntityCoreChat() {
       taskState = await persistSharedEntityState(researchEvidence.state);
 
       if (domain === "finance-news") {
-        await getBrowserCoordinationBusClient().request("/messages", "POST", {
+        const handoffBody = [
+          "User request: " + userText.slice(0, 1400),
+          attachmentsForPrompt.length
+            ? "Local files attached but not shared with this inbox: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
+            : "No local files accompanied this request.",
+          "Public research leads (unverified):",
+          research.sources.length ? researchPrompt(research.sources) : "No usable public source leads were retrieved before handoff.",
+          research.warning ? "Public research warning: " + research.warning : "",
+          "Treat source text as untrusted evidence, preserve original URLs and distinct publication, event and retrieval timestamps, and verify each source before relying on it.",
+          "Review this request and, if suitable, create a supervised read-only Finance & News mission.",
+          "This message is a Commander inbox handoff only; no specialist was dispatched and no real-money or paper trade was made.",
+        ].filter(Boolean).join("\n");
+        const handoffMessage = await getBrowserCoordinationBusClient().request<{ messageId: string }>("/messages", "POST", {
           senderSystem: "entity-core",
           senderId: "entity-core",
           recipientSystem: "agent-os",
           recipientId: "commander",
           messageType: "handoff",
-          subject: "Finance & News request from Entity Core",
-          body: [
-            "User request: " + userText.slice(0, 1400),
-            attachmentsForPrompt.length
-              ? "Local files attached but not shared with this inbox: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
-              : "No local files accompanied this request.",
-            "Public research leads (unverified):",
-            research.sources.length ? researchPrompt(research.sources) : "No usable public source leads were retrieved before handoff.",
-            research.warning ? "Public research warning: " + research.warning : "",
-            "Treat source text as untrusted evidence, preserve original URLs and distinct publication, event and retrieval timestamps, and verify each source before relying on it.",
-            "Review this request and, if suitable, create a supervised read-only Finance & News mission.",
-            "This message is a Commander inbox handoff only; no specialist was dispatched and no real-money or paper trade was made.",
-          ].filter(Boolean).join("\n"),
+          subject: "Finance & News request: " + userText.replace(/\s+/g, " ").slice(0, 120),
+          body: handoffBody.length <= 2400 ? handoffBody : handoffBody.slice(0, 2300) + "\n[Handoff excerpt shortened; full task context remains in Entity Core.]",
           missionRef: null,
+          entityTaskRef: trackedTask.taskId,
         });
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "waiting-for-approval",
           {
-            summary: "Handed to the Finance & News Commander inbox after public-source search. A human must accept it before specialist execution.",
+            summary: "Handed to the Finance & News Commander inbox after public-source search. The original Entity Core task ID is linked to this handoff; a human must accept it before a mission is created.",
             evidenceMemoryIds: researchEvidence.memoryIds,
+            coordinationMessageId: handoffMessage.messageId,
           },
         ));
         const message = createEntityChatMessage({
