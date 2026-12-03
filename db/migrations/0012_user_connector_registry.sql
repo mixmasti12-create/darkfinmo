@@ -80,6 +80,7 @@ CREATE INDEX IF NOT EXISTS user_connector_audit_owner_created_idx
 
 ALTER TABLE public.user_connector_audit_events ENABLE ROW LEVEL SECURITY;
 REVOKE ALL PRIVILEGES ON TABLE public.user_connector_audit_events FROM PUBLIC, anonymous, authenticated;
+GRANT SELECT ON TABLE public.user_connector_audit_events TO authenticated;
 
 
 DROP POLICY IF EXISTS user_connector_audit_owner_select ON public.user_connector_audit_events;
