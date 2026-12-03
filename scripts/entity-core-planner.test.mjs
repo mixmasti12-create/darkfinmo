@@ -90,3 +90,24 @@ test("planner rejects empty and oversized request inputs", () => {
   assert.throws(() => planEntityCoreRequest({ query: "x".repeat(4001) }), /1 to 4,000 characters/);
   assert.throws(() => planEntityCoreRequest(null), /must be an object/);
 });
+
+test("planner accounts for research requested alongside local attachments", () => {
+  const result = planEntityCoreRequest({
+    query: "Research current information and compare it with these notes",
+    hasAttachments: true,
+    researchEnabled: true,
+  }, fixedNow);
+  assert.equal(result.route, "local-document-analysis");
+  assert.equal(result.shouldResearch, true);
+  assert.ok(result.plan.steps.some((step) => step.stepId === "search-public-sources"));
+  assert.ok(result.plan.steps.some((step) => step.stepId === "preserve-source-provenance"));
+});
+
+test("Finance plan states that attached file content stays in Entity Core", () => {
+  const result = planEntityCoreRequest({
+    query: "Research the latest RBI policy release",
+    financeDomain: true,
+    hasAttachments: true,
+  }, fixedNow);
+  assert.ok(result.plan.steps.some((step) => step.stepId === "keep-attachments-local"));
+});
