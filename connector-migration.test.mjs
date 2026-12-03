@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const migration = await readFile(new URL('../db/migrations/0012_user_connector_registry.sql', import.meta.url), 'utf8');
+const store = await readFile(new URL('../src/workspace-store.ts', import.meta.url), 'utf8');
 
 test('connector metadata belongs to one authenticated account and stores only non-secret identifiers', () => {
   for (const fragment of [
@@ -37,4 +38,21 @@ test('connector metadata migration is additive and safe to reapply', () => {
   assert.equal((migration.match(/CREATE TABLE IF NOT EXISTS/g) ?? []).length, 2);
   assert.equal((migration.match(/CREATE INDEX IF NOT EXISTS/g) ?? []).length, 2);
   assert.doesNotMatch(migration, /DROP TABLE|TRUNCATE|DELETE FROM|ALTER TABLE public\.(?!user_connector)/i);
+});
+
+test('connector registry readers use the signed-in user session and verify owner identity around each request', () => {
+  assert.match(store, /export async function listUserConnectorLinks/);
+  assert.match(store, /export async function listUserConnectorAuditEvents/);
+  for (const name of ['listUserConnectorLinks', 'listUserConnectorAuditEvents']) {
+    const start = store.indexOf('export async function ' + name);
+    const end = store.indexOf('\n}\n', start);
+    const source = store.slice(start, end);
+    assert.match(source, /authenticatedClient\(\)/);
+    assert.match(source, /readAuthenticatedUserId\(client\)/);
+    assert.equal((source.match(/assertAuthenticatedUserId\(client, userId\)/g) ?? []).length, 2);
+    assert.match(source, /row\.user_id !== userId/);
+  }
+  assert.match(store, /table: "user_connector_links"/);
+  assert.match(store, /table: "user_connector_audit_events"/);
+  assert.doesNotMatch(store, /table: "user_connector_secrets"/);
 });
