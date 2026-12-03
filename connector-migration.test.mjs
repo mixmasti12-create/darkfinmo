@@ -15,22 +15,20 @@ test('connector metadata belongs to one authenticated account and stores only no
     'selected_resources jsonb NOT NULL',
     'permission_summary jsonb NOT NULL',
     'ENABLE ROW LEVEL SECURITY',
-    'GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.user_connector_links TO authenticated',
+    'GRANT SELECT ON TABLE public.user_connector_links TO authenticated',
     'USING ((SELECT public.current_user_id()) = user_id)',
     'WITH CHECK ((SELECT public.current_user_id()) = user_id)',
     'CREATE UNIQUE INDEX IF NOT EXISTS user_connector_links_owner_provider_unique',
     'CREATE TABLE IF NOT EXISTS public.user_connector_audit_events',
-    'GRANT SELECT, INSERT ON TABLE public.user_connector_audit_events TO authenticated',
+    'GRANT SELECT ON TABLE public.user_connector_audit_events TO authenticated',
     'CREATE POLICY user_connector_audit_owner_select',
-    'CREATE POLICY user_connector_audit_owner_insert',
   ]) assert.ok(migration.includes(fragment), 'migration must include ' + fragment);
 
-  assert.equal((migration.match(/CREATE POLICY user_connector_links_owner_/g) ?? []).length, 4);
-  assert.equal((migration.match(/CREATE POLICY user_connector_audit_owner_/g) ?? []).length, 2);
-  assert.match(migration, /ON public\.user_connector_audit_events FOR INSERT TO authenticated\s+WITH CHECK/);
-  assert.doesNotMatch(migration, /CREATE POLICY user_connector_audit_owner_(?:update|delete)/);
-  assert.doesNotMatch(migration, /GRANT[^;]*UPDATE[^;]*user_connector_audit_events/i);
-  assert.doesNotMatch(migration, /GRANT[^;]*DELETE[^;]*user_connector_audit_events/i);
+  assert.equal((migration.match(/CREATE POLICY user_connector_links_owner_/g) ?? []).length, 1);
+  assert.equal((migration.match(/CREATE POLICY user_connector_audit_owner_/g) ?? []).length, 1);
+  assert.doesNotMatch(migration, /CREATE POLICY user_connector_links_owner_(?:insert|update|delete)/);
+  assert.doesNotMatch(migration, /CREATE POLICY user_connector_audit_owner_(?:insert|update|delete)/);
+  assert.doesNotMatch(migration, /GRANT[^;]*(?:INSERT|UPDATE|DELETE)[^;]*user_connector_(?:links|audit_events)/i);
   assert.doesNotMatch(migration, /^\s*(?:token|secret|credential|private_key|authorization)[a-z0-9_]*\s+/im);
 });
 
