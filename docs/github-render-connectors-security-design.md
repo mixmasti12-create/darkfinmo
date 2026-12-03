@@ -216,3 +216,27 @@ The current Render service is configured to deploy from a GitLab mirror and has 
 They are different permissions and must not be conflated.
 
 **Release rule:** the GitHub and Render skills remain unavailable until their real server-side handlers, secret handling, authenticated ownership, RLS, audit trail, tests and user-visible approval states exist.
+
+## 10. Implementation checkpoint — 3 December 2026
+
+A limited connector-security foundation is now implemented on the DarkFinMo V2 feature branch:
+
+- **connector-security.mjs** verifies Neon Managed Auth EdDSA JWTs against the server-configured HTTPS JWKS URL, checks issuer, expiry, not-before and issue-time claims, and checks the audience against the configured Auth origin/base URL when an audience claim is present. JWKS keys are cached for five minutes; an unknown key triggers one refresh. Tokens are accepted only from a bounded Authorization: Bearer header.
+- JWKS retrieval has a five-second timeout and fails as a retryable service error when Neon is unavailable. Invalid or expired tokens are rejected. The verifier derives the owner identity only from the verified sub claim.
+- **GET /api/v1/connectors/status** requires that verifier. It returns only a verified/not-verified result, expiry timestamp and sanitized connector states. It does not return a user ID, token, secret, encrypted payload or credentials. Both providers currently return not_configured; all external writes remain disabled.
+- The same module provides a versioned AES-256-GCM vault primitive: 32-byte key, random 96-bit IV, authentication tag, key-version-bound additional authenticated data and ciphertext-only records. It is not yet connected to database persistence or a credential-entry route.
+- **connector-security.test.mjs** covers cryptographic session verification, invalid claims/signatures, JWKS outages, encryption/decryption and tamper rejection. **connector-routes.test.mjs** covers the authenticated status gate. Both are included in npm test.
+- **.env.example** documents the server-only Neon Auth variables. No production environment variables, credentials, database tables, provider app registrations or Render service settings have been changed.
+
+This does **not** complete implementation stage A. The endpoint is not yet connected to the UI or a per-user connector registry. No connector tables exist in the live database, and the encrypted vault is not yet wired to storage. GitHub App installation/OAuth and the Render read-only key flow remain disabled. Do not report either provider as connected.
+
+### Next required implementation sequence
+
+1. Add account-owned connector metadata, encrypted-secret and append-only audit tables with RLS, grants and cross-account isolation tests. Do not expose encrypted secrets to the browser.
+2. Add server-side persistence through the authenticated Neon Data API/RLS path and make the vault the only read/write path for secret rows.
+3. Add a real GitHub App selected-repository installation callback and read-only repository/PR/checks adapter.
+4. Add the Render workspace-scoped read-only key flow only after vault persistence is deployed and tested.
+5. Connect the UI status and skill handlers to these APIs; only then change the skills from unavailable to connected.
+
+The current GitHub Actions failure state remains a separate release gate: both latest workflows failed before any runner steps executed, so no repository test, typecheck, build or browser result has been verified by CI. Keep the PR unmerged and Render production unchanged until that gate is cleared.
+
