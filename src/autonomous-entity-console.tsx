@@ -11,6 +11,7 @@ import {
 import { ENTITY_STATE_CHANGED_EVENT, inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
+import { authConfigured, neonClient } from "./auth-client";
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from "./entity-core-documents";
 import { reviewFirstPartyExperience, type EntityExperienceReview } from "./entity-core-experience-review";
 import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
@@ -200,6 +201,7 @@ function formatDate(value: string | null): string {
 
 export function AutonomousEntityConsole() {
   const [state, setState] = useState<EntityState | null>(null);
+  const [connectorAvailability, setConnectorAvailability] = useState({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
   const [storageMessage, setStorageMessage] = useState("Loading local entity memory…");
   const [browserStatus, setBrowserStatus] = useState<BrowserRuntimeStatus | null>(null);
   const [browserMessage, setBrowserMessage] = useState("Browser-local AI has not been checked.");
@@ -631,6 +633,74 @@ export function AutonomousEntityConsole() {
   }, [browserReady, browserModelId, persist, taskQuery, taskResponse]);
 
   useEffect(() => {
+    let active = true;
+    const inspectConnectors = async () => {
+      try {
+        if (!authConfigured || !neonClient) {
+          if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+          return;
+        }
+        const session = await neonClient.auth.getSession();
+        const accessToken = !session.error ? session.data?.session?.access_token : null;
+        if (!accessToken) {
+          if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+          return;
+        }
+        const statusResponse = await fetch("/api/v1/connectors/status", {
+          method: "GET",
+          headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!statusResponse.ok) throw new Error("Connector status unavailable.");
+        const status = await statusResponse.json() as {
+          authentication?: string;
+          connectors?: {
+            github?: { state?: string; access?: string };
+            render?: { state?: string; access?: string };
+          };
+        };
+        if (status.authentication !== "verified") throw new Error("Account session is not verified.");
+        const githubReady = status.connectors?.github?.state === "connected_read_only"
+          && status.connectors.github.access === "read_only";
+        const renderReady = status.connectors?.render?.state === "connected_read_only"
+          && status.connectors.render.access === "read_only";
+        const [githubSelected, renderSelected] = await Promise.all([
+          githubReady ? fetch("/api/v1/connectors/github/repositories", {
+            method: "GET",
+            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+            cache: "no-store",
+          }).then(async (response) => response.ok ? (await response.json() as { selected?: unknown[] }).selected?.length ?? 0 : 0) : Promise.resolve(0),
+          renderReady ? fetch("/api/v1/connectors/render/services", {
+            method: "GET",
+            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+            cache: "no-store",
+          }).then(async (response) => response.ok ? (await response.json() as { selected?: unknown[] }).selected?.length ?? 0 : 0) : Promise.resolve(0),
+        ]);
+        if (active) setConnectorAvailability({
+          githubReadOnlyAvailable: githubReady && githubSelected > 0,
+          renderReadOnlyAvailable: renderReady && renderSelected > 0,
+        });
+      } catch {
+        if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+      }
+    };
+    const onScopeChanged = () => { void inspectConnectors(); };
+    const onVisibility = () => { if (document.visibilityState === "visible") void inspectConnectors(); };
+    void inspectConnectors();
+    window.addEventListener("darkfinmo:connector-scope-changed", onScopeChanged);
+    window.addEventListener("darkfinmo:account-signed-in", onScopeChanged);
+    window.addEventListener("darkfinmo:account-signed-out", onScopeChanged);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false;
+      window.removeEventListener("darkfinmo:connector-scope-changed", onScopeChanged);
+      window.removeEventListener("darkfinmo:account-signed-in", onScopeChanged);
+      window.removeEventListener("darkfinmo:account-signed-out", onScopeChanged);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  useEffect(() => {
     const client = getBrowserInferenceClient((progress, text) => {
       setBrowserProgress(progress);
       setBrowserMessage(text);
@@ -907,6 +977,7 @@ export function AutonomousEntityConsole() {
     localModelLoaded: browserReady,
     browserWorkerSupported: typeof Worker !== "undefined",
     fileApiSupported: typeof File !== "undefined",
+    ...connectorAvailability,
   });
   const skillRows = getEntityCoreSkills(capabilityRows, {
     chatWithLocalModel: true,
@@ -915,8 +986,8 @@ export function AutonomousEntityConsole() {
     buildLocalResearchBrief: true,
     renderTaskLedger: true,
     reviewFirstPartyUX: true,
-    readGithubRepository: false,
-    inspectRenderService: false,
+    readGithubRepository: true,
+    inspectRenderService: true,
   });
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
   const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
