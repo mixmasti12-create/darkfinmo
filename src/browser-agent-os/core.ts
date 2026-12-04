@@ -1053,16 +1053,12 @@ export class BrowserAgentOSCore {
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Calculation must belong to Quant Strategist's active task.");
     const operation = cleanText(input.operation, "operation", 50);
+    const formula = cleanText(input.formula, "formula", 500);
     const inputs = jsonObject(input.inputs, "calculation inputs", 12_000);
     const result = jsonObject(input.result, "calculation result", 12_000);
     const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
     const inputHash = await sha256Json(inputs);
-    if (idempotencyKey) {
-      const existing = (await this.getAll<Record<string, unknown>>("calculations")).find((item) =>
-        item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
-      );
-      if (existing) return existing;
-    }
+    const resultHash = await sha256Json(result);
     const expected = recalculateStoredCalculation(operation, inputs);
     if (!expected) throw new Error("Calculation operation or inputs are not in the deterministic allowlist.");
     const keys = Object.keys(expected);
@@ -1073,11 +1069,22 @@ export class BrowserAgentOSCore {
       if (Array.isArray(expectedValue)) return JSON.stringify(actualValue) !== JSON.stringify(expectedValue);
       return JSON.stringify(actualValue) !== JSON.stringify(expectedValue);
     })) throw new Error("Calculation output did not match independent deterministic recomputation.");
-    const formula = cleanText(input.formula, "formula", 500);
+    if (idempotencyKey) {
+      const existing = (await this.getAll<Record<string, unknown>>("calculations")).find((item) =>
+        item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
+      );
+      if (existing) {
+        if (existing.operation !== operation || existing.formula !== formula
+          || existing.inputHash !== inputHash || existing.resultHash !== resultHash) {
+          throw new Error("Calculation idempotency key was already used for different calculation content.");
+        }
+        return existing;
+      }
+    }
     const calc = {
       calcId: makeId("calc"), missionId: task.missionId, taskId, agentId,
       operation, formula, inputs, result,
-      inputHash, resultHash: await sha256Json(result), idempotencyKey, createdAt: nowIso(),
+      inputHash, resultHash, idempotencyKey, createdAt: nowIso(),
     };
     const trace = makeTrace("finance_calculation_recorded", "Stored a deterministic finance calculation with reproducible hashes.", agentId, String(task.missionId), { calcId: calc.calcId, operation, inputHash: calc.inputHash, resultHash: calc.resultHash });
     await this.write(["calculations", "trace"], (tx) => {
