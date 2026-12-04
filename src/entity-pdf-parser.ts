@@ -134,7 +134,7 @@ export async function analyzeEntityPdfDocument(
       throw new Error("The PDF does not contain any readable pages.");
     }
     if (document.numPages > limits.maxPages) {
-      throw new Error("This PDF has " + document.numPages + " pages; Entity Core supports up to " + limits.maxPages + " pages per attachment.");
+      throw new Error("This PDF has " + document.numPages + " pages; Entity Core supports up to " + limits.maxPages + (limits.maxPages === 1 ? " page" : " pages") + " per attachment.");
     }
 
     const sections: string[] = [];
