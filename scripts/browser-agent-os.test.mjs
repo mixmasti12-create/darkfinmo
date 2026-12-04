@@ -83,6 +83,9 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   assert.match(core, /canonicalAgentId: "news-intelligence"/);
   assert.match(core, /news-source-triage/);
   assert.match(core, /news-source-triage.*agentIds: \["ux-intelligence"\]/);
+  assert.match(core, /skillId: "ux-experience-review", agentId: "ux-intelligence"/);
+  assert.match(core, /toolId: "ux-experience-review".*permission: "ux.review.readonly"/);
+  assert.match(core, /ux.review.readonly/);
   assert.match(core, /Legacy UX skill retained for history/);
   assert.match(core, /status: "disabled"/);
   assert.match(core, /executionEnabled: agent\.agentId !== "evolution-agent"/);
