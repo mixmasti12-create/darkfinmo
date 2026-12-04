@@ -73,6 +73,23 @@ test("general macro requests use World aggregates and only the bounded default i
   assert.equal(result.series.length, 2);
 });
 
+test("World Bank parser excludes blank and non-numeric observations instead of treating blanks as zero", async () => {
+  const service = createWorldBankDataService({
+    fetchImpl: async (url) => ({
+      status: 200,
+      url,
+      async text() {
+        return JSON.stringify([
+          { page: 1, pages: 1, total: 4 },
+          [{ date: "2025", value: "" }, { date: "2024", value: null }, { date: "2023", value: "not-reported" }, { date: "2022", value: "3.4" }],
+        ]);
+      },
+    }),
+  });
+  const result = await service.research("India GDP growth");
+  assert.deepEqual(result.series[0].observations.map((item) => [item.year, item.value]), [["2022", 3.4]]);
+});
+
 test("World Bank service avoids unsupported financial market requests and personal budget queries", async () => {
   let calls = 0;
   const service = createWorldBankDataService({ fetchImpl: async () => { calls += 1; return response([]); } });
