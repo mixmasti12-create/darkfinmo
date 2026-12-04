@@ -83,7 +83,7 @@ function assertSafeJson(value, depth = 0) {
   }
   if (!isPlainObject(value)) throw new Error("Task data must contain plain JSON objects only.");
   for (const [key, item] of Object.entries(value)) {
-    const normalizedKey = key.replace(/[-\s]/g, "_").toLowerCase();
+    const normalizedKey = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[-\s]/g, "_").toLowerCase();
     if (FORBIDDEN_KEYS.has(normalizedKey)) {
       throw new Error("Task data contains a prohibited execution or credential field: " + key + ".");
     }
