@@ -246,7 +246,7 @@ export async function unloadBrowserInferenceClient(): Promise<void> {
   await getBrowserModelKernel().unload();
 }
 
-function parseObject(content: string, expectedKey: "goals" | "hypotheses"): Record<string, unknown> {
+function parseObject(content: string, expectedKey: "goals" | "hypotheses" | "keyPoints"): Record<string, unknown> {
   const cleaned = content.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
   // Prefer the expected top-level array. This also recovers a model reply that
   // omitted only the outer braces while preserving nested item objects.
