@@ -130,16 +130,12 @@ try {
   await recoveryPanel.waitFor({ state: "visible" });
   await recoveryPanel.getByRole("button", { name: "Resume task", exact: true }).click();
   const recoveryTrace = page.locator('[aria-label="Task execution trace"]');
-  const waitingEventsBeforeResume = await recoveryTrace.locator("li .entity-chat-execution-trace-meta span")
-    .filter({ hasText: "task waiting" }).count();
   await recoveryTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
-  await page.waitForFunction((previousCount) => {
+  await page.waitForFunction(() => {
     const trace = document.querySelector('[aria-label="Task execution trace"]');
-    if (!trace) return false;
-    const waitingEvents = [...trace.querySelectorAll("li .entity-chat-execution-trace-meta span")]
-      .filter((node) => (node.textContent ?? "").includes("task waiting"));
-    return waitingEvents.length > previousCount;
-  }, waitingEventsBeforeResume);
+    const lastEvent = trace?.querySelector("ol > li:last-child .entity-chat-execution-trace-meta span");
+    return (lastEvent?.textContent ?? "").includes("task waiting");
+  });
   await page.locator(".entity-chat-recent-tasks").getByText(/waiting-for-input/i).waitFor({ state: "visible" });
   // Verify through the exact task ID returned by the interruption checkpoint.
   const persistedResume = await page.evaluate(async (taskId) => {
