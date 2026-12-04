@@ -253,7 +253,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.device_runner_devices WHERE device_id=p_device_id AND user_id=v_user_id AND status='active') THEN
    RAISE EXCEPTION 'An active device registered to this account is required.' USING ERRCODE='42501';
  END IF;
- IF p_idempotency_key IS NULL OR p_task_type NOT IN ('research','repository_inspection','code_review','document_processing','data_processing','patch_proposal')
+ IF p_idempotency_key IS NULL OR p_task_type IS NULL OR p_task_type NOT IN ('research','repository_inspection','code_review','document_processing','data_processing','patch_proposal')
    OR NOT public.device_runner_objective_is_safe(p_objective)
    OR jsonb_typeof(v_input)<>'object' OR pg_column_size(v_input)>12000 OR NOT public.device_runner_json_is_safe(v_input,0)
    OR (p_entity_conversation_id IS NOT NULL AND length(p_entity_conversation_id) NOT BETWEEN 1 AND 120)
