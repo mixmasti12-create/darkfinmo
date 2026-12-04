@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+test("primary navigation is Entity Core-first and names the universal Finance & News department", async () => {
+  const navigation = await read("src/navigation.tsx");
+  for (const label of [
+    "Entity Core", "Finance & News", "Tasks & Activity",
+    "Knowledge & Memory", "Skills & Models", "Connections", "Settings",
+  ]) assert.ok(navigation.includes('label: "' + label + '"') || navigation.includes('"' + label + '"'), label + " must be represented in primary navigation.");
+  assert.match(navigation, /useState<PageId>\("entity-core"\)/);
+  assert.match(navigation, /const workspaceItems:[\s\S]*?page: "entity-core"[\s\S]*?page: "research"/);
+});
+
+test("legacy capabilities remain reachable behind a compact More tools disclosure", async () => {
+  const navigation = await read("src/navigation.tsx");
+  assert.match(navigation, /const moreToolsItems:[\s\S]*?page: "markets"/);
+  for (const page of ["markets", "trading", "data-studio", "data-recovery", "portfolio", "risk", "overview"]) {
+    assert.match(navigation, new RegExp('page: "' + page + '"'));
+  }
+  assert.match(navigation, /aria-expanded=\{moreToolsOpen\}/);
+  assert.match(navigation, /setMoreToolsOpen\(\(open\) => !open\)/);
+  assert.match(navigation, /moreToolsOpen \? <NavigationGroup/);
+});
+
+test("Finance & News research intake accepts broader financial and economic questions", async () => {
+  const html = await read("index.html");
+  assert.match(html, /<h1>Finance &amp; News<\/h1>/);
+  assert.match(html, /markets, financial institutions, economic policy and global developments/i);
+  assert.match(html, /Market, institution, economy, policy or news question/);
+  assert.match(html, /Google-first/);
+});
+
+test("application brand uses violet accents in dark and light themes", async () => {
+  const html = await read("index.html");
+  assert.match(html, /<title>DarkFinMo — Autonomous Intelligence Platform<\/title>/);
+  assert.match(html, /--mint:#a78bfa;--mint2:#d0c5ff;--blue:#b7a1ff;/);
+  assert.match(html, /--mint:#6946c4;--mint2:#5633ad;--blue:#7d5ed6;/);
+});
