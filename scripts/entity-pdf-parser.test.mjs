@@ -108,7 +108,7 @@ test("Entity Core caps PDF page count before extracting pages", async () => {
         pdfLimits: { maxPages: 1, maxPageTextItems: 5_000, maxPageChars: 3_000, maxTotalChars: 7_200, timeoutMs: 1_000 },
       },
     ),
-    /supports up to 40 pages/i,
+    /supports up to 1 pages/i,
   );
   assert.equal(fake.state().destroyed, true);
   assert.equal(fake.state().cleanedPages, 0);
@@ -206,7 +206,7 @@ test("Entity Core exposes the PDF size gate and extraction warnings in the pendi
     (await import("node:fs/promises")).readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     (await import("node:fs/promises")).readFile(new URL("../src/entity-core-chat.css", import.meta.url), "utf8"),
   ]);
-  assert.match(chat, /const pdfFile = \/\\.pdf\$\/i\.test\(file\.name\)/);
+  assert.ok(chat.includes("const pdfFile = /\\.pdf$/i.test(file.name)"));
   assert.match(chat, /ENTITY_DOCUMENT_LIMITS\.maxPdfFileBytes/);
   assert.match(chat, /application\/pdf/);
   assert.match(chat, /file\.pdfProfile\.extractedPageCount/);
