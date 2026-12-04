@@ -91,6 +91,41 @@ export interface EntityLinkedMissionProgress {
   latestSummary: string | null;
   updatedAt: string;
 }
+export type EntityCapabilityCheckpointStatus = "started" | "completed" | "waiting" | "failed";
+
+export interface EntityCapabilityCheckpointSource {
+  title: string;
+  url: string;
+  snippet: string;
+  publishedAt: string | null;
+  retrievedAt: string;
+  pageTitle: string | null;
+  pagePublishedAt: string | null;
+  pageRetrievedAt: string | null;
+  pageExcerpt: string | null;
+  pageStatus: "search-snippet-only" | "retrieved-unverified";
+}
+
+export interface EntityCapabilityCheckpointOutput {
+  sources?: EntityCapabilityCheckpointSource[];
+  warning?: string | null;
+  analysis?: string | null;
+}
+
+export interface EntityCapabilityCheckpoint {
+  stageId: string;
+  stageIndex: number;
+  status: EntityCapabilityCheckpointStatus;
+  inputFingerprint: string;
+  agentId: EntityCoreAgentId | null;
+  executorId: string;
+  summary: string;
+  evidenceMemoryIds: string[];
+  output?: EntityCapabilityCheckpointOutput | null;
+  attempt: number;
+  recordedAt: string;
+}
+
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
@@ -110,6 +145,8 @@ export interface EntityTaskRecord {
   lastResumedAt?: string | null;
   executionSessionId?: string | null;
   executionHeartbeatAt?: string | null;
+  capabilityCheckpoints?: EntityCapabilityCheckpoint[];
+  capabilityInputFingerprint?: string | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -615,6 +652,8 @@ export function createEntityTaskRecord(
     lastResumedAt: null,
     executionSessionId: draft.executionSessionId == null ? null : cleanText(draft.executionSessionId, 120),
     executionHeartbeatAt: draft.executionSessionId == null ? null : timestamp,
+    capabilityCheckpoints: [],
+    capabilityInputFingerprint: null,
     createdAt: timestamp,
     updatedAt: timestamp,
     completedAt: null,
@@ -792,6 +831,130 @@ export function resumeInterruptedEntityTask(
     stepId: "resume-interrupted-task",
     toolId: "entity-core-chat",
   }], makeId);
+}
+
+const ENTITY_MAX_CAPABILITY_CHECKPOINTS = 32;
+const ENTITY_MAX_CHECKPOINT_SOURCES = 6;
+
+function sanitizeCapabilityCheckpointOutput(
+  value: EntityCapabilityCheckpointOutput | null | undefined,
+): EntityCapabilityCheckpointOutput | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const sources = Array.isArray(value.sources)
+    ? value.sources.slice(0, ENTITY_MAX_CHECKPOINT_SOURCES).flatMap((item): EntityCapabilityCheckpointSource[] => {
+      if (!item || typeof item !== "object") return [];
+      let url: URL;
+      try { url = new URL(item.url); } catch { return []; }
+      if (url.protocol !== "https:" || url.username || url.password) return [];
+      const pageStatus = item.pageStatus === "retrieved-unverified" ? "retrieved-unverified" : "search-snippet-only";
+      return [{
+        title: cleanText(item.title, 220),
+        url: url.toString().slice(0, 500),
+        snippet: cleanText(item.snippet, 900),
+        publishedAt: item.publishedAt ? cleanText(item.publishedAt, 100) : null,
+        retrievedAt: Number.isFinite(Date.parse(item.retrievedAt)) ? new Date(item.retrievedAt).toISOString() : "",
+        pageTitle: item.pageTitle ? cleanText(item.pageTitle, 220) : null,
+        pagePublishedAt: item.pagePublishedAt ? cleanText(item.pagePublishedAt, 100) : null,
+        pageRetrievedAt: item.pageRetrievedAt && Number.isFinite(Date.parse(item.pageRetrievedAt))
+          ? new Date(item.pageRetrievedAt).toISOString() : null,
+        pageExcerpt: item.pageExcerpt ? cleanText(item.pageExcerpt, 2_200) : null,
+        pageStatus,
+      }].filter((source) => Boolean(source.title && source.retrievedAt));
+    })
+    : [];
+  return {
+    ...(sources.length ? { sources } : {}),
+    ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
+    ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
+  };
+}
+
+/**
+ * Persist a bounded, typed capability checkpoint on the originating task.
+ * Only source metadata/excerpts and evidence references are retained; secrets,
+ * local file contents and unbounded model output are never accepted here.
+ */
+export function recordEntityTaskCapabilityCheckpoint(
+  state: EntityState,
+  taskId: string,
+  input: Omit<EntityCapabilityCheckpoint, "attempt" | "recordedAt">,
+  now = new Date(),
+): EntityState {
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task) throw new Error("Entity Core task was not found for capability checkpoint.");
+  const stageId = cleanText(input.stageId, 80);
+  const executorId = cleanText(input.executorId, 120);
+  const summary = cleanText(input.summary, 500);
+  const fingerprint = cleanText(input.inputFingerprint, 32);
+  if (!/^[a-z0-9][a-z0-9:_-]{0,79}$/i.test(stageId)
+    || !executorId || !summary || !/^[a-f0-9]{8}$/i.test(fingerprint)
+    || !Number.isInteger(input.stageIndex) || input.stageIndex < 0 || input.stageIndex > 200
+    || !["started", "completed", "waiting", "failed"].includes(input.status)) {
+    throw new Error("Capability checkpoint failed schema validation.");
+  }
+  const timestamp = now.toISOString();
+  const inputChanged = Boolean(task.capabilityInputFingerprint && task.capabilityInputFingerprint !== fingerprint);
+  const priorCheckpoints = inputChanged ? [] : [...(task.capabilityCheckpoints ?? [])];
+  const existing = priorCheckpoints.find((item) => item.stageId === stageId && item.inputFingerprint === fingerprint);
+  // A completed stage is immutable within the same input version. Later
+  // progress notifications cannot accidentally downgrade it to 'started'.
+  const status = existing?.status === "completed" && input.status === "started"
+    ? "completed"
+    : input.status;
+  const evidenceMemoryIds = [...new Set([
+    ...(existing?.evidenceMemoryIds ?? []),
+    ...(input.evidenceMemoryIds ?? []).filter((id) => typeof id === "string").map((id) => cleanText(id, 140)).filter(Boolean),
+  ])].slice(0, 40);
+  const output = sanitizeCapabilityCheckpointOutput(input.output);
+  const checkpoint: EntityCapabilityCheckpoint = {
+    stageId,
+    stageIndex: input.stageIndex,
+    status,
+    inputFingerprint: fingerprint,
+    agentId: input.agentId && ENTITY_CORE_AGENT_IDS.includes(input.agentId) ? input.agentId : null,
+    executorId,
+    summary,
+    evidenceMemoryIds,
+    output: output ?? existing?.output ?? null,
+    attempt: existing
+      ? existing.attempt + (input.status === "started" && existing.status !== "completed" ? 1 : 0)
+      : 1,
+    recordedAt: timestamp,
+  };
+  const checkpoints = [
+    ...priorCheckpoints.filter((item) => item.stageId !== stageId),
+    checkpoint,
+  ].sort((left, right) => left.stageIndex - right.stageIndex || left.recordedAt.localeCompare(right.recordedAt))
+    .slice(-ENTITY_MAX_CAPABILITY_CHECKPOINTS);
+  const tasks = (state.tasks ?? []).map((item) => item.taskId === taskId
+    ? {
+      ...item,
+      capabilityInputFingerprint: fingerprint,
+      capabilityCheckpoints: checkpoints,
+      evidenceMemoryIds: [...new Set([
+        ...item.evidenceMemoryIds,
+        ...evidenceMemoryIds,
+      ])].slice(0, 40),
+      updatedAt: new Date(Math.max(Date.parse(item.updatedAt) || 0, now.getTime())).toISOString(),
+      executionHeartbeatAt: item.status === "running"
+        ? new Date(Math.max(Date.parse(item.executionHeartbeatAt ?? "") || 0, now.getTime())).toISOString()
+        : item.executionHeartbeatAt,
+    }
+    : item);
+  return { ...state, tasks };
+}
+
+export function getEntityTaskCapabilityCheckpoint(
+  state: EntityState,
+  taskId: string,
+  stageId: string,
+  inputFingerprint: string,
+): EntityCapabilityCheckpoint | null {
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task || task.capabilityInputFingerprint !== inputFingerprint) return null;
+  return (task.capabilityCheckpoints ?? []).find((item) =>
+    item.stageId === stageId && item.inputFingerprint === inputFingerprint,
+  ) ?? null;
 }
 
 export function appendEntityTaskExecutionEvents(
