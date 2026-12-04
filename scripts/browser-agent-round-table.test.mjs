@@ -23,7 +23,7 @@ test("Round Table performs exactly two browser-local specialist rounds, one Quan
   assert.match(core, /twoRoundsComplete/);
   assert.match(core, /noHighOrCriticalRiskAuditorVeto/);
   assert.match(core, /Only Risk Auditor may create Round Table veto flags/);
-  assert.match(runtime, /News Intelligence/);
+  assert.match(runtime, /UX Intelligence/);
   assert.match(runtime, /publication versus event chronology/);
   assert.doesNotMatch(core, /UX objections must quote an exact excerpt/);
   assert.doesNotMatch(runtime, /UX Intelligence must quote an exact phrase/);
