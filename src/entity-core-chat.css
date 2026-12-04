@@ -118,3 +118,5 @@
 .entity-chat-voice-preferences select:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 .entity-chat-voice-preferences select:disabled{opacity:.55;cursor:not-allowed}
 @media(max-width:680px){.entity-chat-voice-preferences{width:100%}.entity-chat-voice-preferences>label{flex:1 1 130px}.entity-chat-voice-preferences select{max-width:none}}
+
+.entity-chat-file-warning{display:block!important;margin-top:4px;color:var(--amber)!important;font-size:10px!important;line-height:1.45;white-space:normal;overflow-wrap:anywhere}
