@@ -1,0 +1,146 @@
+export type EntityCoreAgentId =
+  | "commander"
+  | "data-scout"
+  | "quant-strategist"
+  | "risk-auditor"
+  | "ux-intelligence"
+  | "evolution-agent";
+
+export type EntityTaskApprovalGate =
+  | "user-action"
+  | "commander-human-review"
+  | "local-model-opt-in";
+
+export interface UniversalEntityExecutionStep {
+  stepId: string;
+  instruction: string;
+  expectedOutcome: string;
+  agentId?: EntityCoreAgentId;
+  executorId?: string;
+  dependsOn?: string[];
+  status?: "pending" | "running" | "completed" | "blocked" | "failed" | "skipped";
+  attempt?: number;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  output?: Record<string, unknown> | null;
+  error?: string | null;
+}
+
+export interface UniversalEntityExecutionPlan {
+  version: 1;
+  route: string;
+  capabilityId: string;
+  approvalGate: EntityTaskApprovalGate;
+  createdAt?: string;
+  selectedAgentIds?: EntityCoreAgentId[];
+  steps: UniversalEntityExecutionStep[];
+}
+
+export interface UniversalEntityTask {
+  schemaVersion: 1;
+  taskId: string;
+  traceId: string;
+  conversationId: string | null;
+  ownerId: string | null;
+  objective: string;
+  route: string;
+  capabilityId: string;
+  approvalGate: EntityTaskApprovalGate;
+  planVersion: 1;
+  status: "planned" | "running" | "waiting_for_input" | "waiting_for_approval" | "blocked" | "completed" | "failed" | "cancelled";
+  eventSequence?: number;
+  selectedAgentIds: EntityCoreAgentId[];
+  steps: UniversalEntityExecutionStep[];
+  evidenceRefs: string[];
+  result: { outputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> } | null;
+  error: string | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+  cancelledAt?: string;
+}
+
+export interface CreateUniversalEntityTaskOptions {
+  now?: () => Date;
+  makeId?: (prefix: string) => string;
+}
+
+export interface CreateUniversalEntityTaskInput {
+  query: string;
+  taskId?: string;
+  traceId?: string;
+  conversationId?: string | null;
+  ownerId?: string | null;
+  executionPlan: UniversalEntityExecutionPlan;
+}
+
+export function createUniversalEntityTask(
+  input: CreateUniversalEntityTaskInput,
+  options?: CreateUniversalEntityTaskOptions,
+): UniversalEntityTask;
+
+export interface UniversalEntityExecutionEvent {
+  eventId: string;
+  taskId: string;
+  traceId: string;
+  sequence?: number;
+  type: string;
+  status: string;
+  occurredAt: string;
+  summary: string;
+  stepId: string | null;
+  agentId: EntityCoreAgentId | null;
+  toolId: string | null;
+  evidenceRefs: string[];
+}
+
+export interface UniversalEntityExecutorInput {
+  task: UniversalEntityTask;
+  step: UniversalEntityExecutionStep;
+  context: Record<string, unknown>;
+  priorOutputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }>;
+}
+
+export type UniversalEntityExecutor = (
+  input: UniversalEntityExecutorInput,
+) => Promise<Record<string, unknown>>;
+
+export interface UniversalEntityOrchestratorOptions {
+  planner: (request: { query: string; [key: string]: unknown }) => UniversalEntityExecutionPlan;
+  executors?: Record<string, UniversalEntityExecutor>;
+  authorize?: (input: {
+    task: UniversalEntityTask;
+    step: UniversalEntityExecutionStep;
+    context: Record<string, unknown>;
+  }) => boolean | Promise<boolean>;
+  onEvent?: (event: UniversalEntityExecutionEvent) => void;
+  now?: () => Date;
+  makeId?: (prefix: string) => string;
+}
+
+export interface UniversalEntityExecutionResult {
+  task: UniversalEntityTask;
+  events: UniversalEntityExecutionEvent[];
+  outputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }>;
+  status: UniversalEntityTask["status"];
+}
+
+export interface UniversalEntityOrchestrator {
+  plan(request: { query: string; [key: string]: unknown }): {
+    task: UniversalEntityTask;
+    executionPlan: UniversalEntityExecutionPlan;
+    events: UniversalEntityExecutionEvent[];
+  };
+  execute(task: UniversalEntityTask, context?: Record<string, unknown>): Promise<UniversalEntityExecutionResult>;
+  resume(task: UniversalEntityTask, context?: Record<string, unknown>): Promise<UniversalEntityExecutionResult>;
+  cancel(task: UniversalEntityTask, reason?: string): UniversalEntityExecutionResult;
+  registerExecutor(executorId: string, executor: UniversalEntityExecutor): string;
+  unregisterExecutor(executorId: string): boolean;
+  getExecutorIds(): string[];
+}
+
+export function createUniversalEntityOrchestrator(
+  options: UniversalEntityOrchestratorOptions,
+): UniversalEntityOrchestrator;
+
+export const ENTITY_CORE_AGENT_IDS: readonly EntityCoreAgentId[];
