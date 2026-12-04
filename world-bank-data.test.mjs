@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createWorldBankDataService } from "../world-bank-data.mjs";
+import { createWorldBankDataService } from "./world-bank-data.mjs";
 
 function response(body, url = "https://api.worldbank.org/v2/mock") {
   return {
