@@ -52,7 +52,7 @@ export interface UniversalEntityTask {
   selectedAgentIds: EntityCoreAgentId[];
   steps: UniversalEntityExecutionStep[];
   evidenceRefs: string[];
-  result: { outputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: Record<string, unknown> }> } | null;
+  result: { outputs: Array<{ stepId: string; agentId?: EntityCoreAgentId; output: UniversalEntityExecutorOutput }> } | null;
   error: string | null;
   createdAt: string;
   updatedAt: string;
@@ -94,6 +94,13 @@ export interface UniversalEntityExecutionEvent {
   evidenceRefs: string[];
 }
 
+export interface UniversalEntityExecutorOutput extends Record<string, unknown> {
+  taskDisposition?: "waiting-for-input" | "waiting-for-approval" | "delegated" | "blocked" | "failed" | "completed";
+  summary?: string;
+  error?: string;
+  evidenceRefs?: string[];
+}
+
 export interface UniversalEntityExecutorInput {
   task: UniversalEntityTask;
   step: UniversalEntityExecutionStep;
@@ -103,7 +110,7 @@ export interface UniversalEntityExecutorInput {
 
 export type UniversalEntityExecutor = (
   input: UniversalEntityExecutorInput,
-) => Promise<Record<string, unknown>>;
+) => Promise<UniversalEntityExecutorOutput>;
 
 export interface UniversalEntityOrchestratorOptions {
   planner: (request: { query: string; [key: string]: unknown }) => UniversalEntityExecutionPlan;
