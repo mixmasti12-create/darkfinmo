@@ -724,7 +724,9 @@ export function appendEntityTaskExecutionEvents(
             ? "interrupted"
             : event.type === "task_blocked"
               ? "waiting-for-input"
-              : "running";
+              : event.type === "capability_progress"
+                ? task.status
+                : "running";
     return [{
       eventId: event.eventId || makeId("task-event"),
       taskId: task.taskId,
