@@ -57,6 +57,39 @@ function selectIndicators(query) {
   return [];
 }
 
+async function readBoundedJsonText(response) {
+  const readerFactory = response?.body?.getReader;
+  if (typeof readerFactory === "function") {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    let text = "";
+    let byteCount = 0;
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        if (!(chunk.value instanceof Uint8Array)) {
+          throw makeError("provider_invalid_response", "The World Bank API returned a malformed response stream.", 502);
+        }
+        byteCount += chunk.value.byteLength;
+        if (byteCount > RESPONSE_LIMIT_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw makeError("provider_response_too_large", "The World Bank response exceeded the configured size limit.", 502);
+        }
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+      return text + decoder.decode();
+    } finally {
+      try { reader.releaseLock(); } catch { /* Some stream implementations release on cancellation. */ }
+    }
+  }
+  const text = await response.text();
+  if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > RESPONSE_LIMIT_BYTES) {
+    throw makeError("provider_response_too_large", "The World Bank response exceeded the configured size limit.", 502);
+  }
+  return text;
+}
+
 function parseObservations(body, country, indicator) {
   if (!Array.isArray(body) || body.length < 2 || !Array.isArray(body[1])) {
     throw makeError("provider_invalid_response", "The World Bank API returned an unexpected response shape.", 502);
@@ -109,10 +142,7 @@ export function createWorldBankDataService(options = {}) {
           throw makeError("unsafe_provider_redirect", "The World Bank API redirected outside its fixed official host.", 502);
         }
       }
-      const text = await response.text();
-      if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > RESPONSE_LIMIT_BYTES) {
-        throw makeError("provider_response_too_large", "The World Bank response exceeded the configured size limit.", 502);
-      }
+      const text = await readBoundedJsonText(response);
       let body;
       try { body = JSON.parse(text); }
       catch { throw makeError("provider_invalid_response", "The World Bank API returned invalid JSON.", 502); }
@@ -172,6 +202,8 @@ export function createWorldBankDataService(options = {}) {
     });
     const result = {
       provider: "World Bank Indicators API v2",
+      authenticationRequired: false,
+      paidProviderRequired: false,
       retrievedAt,
       query,
       series,
