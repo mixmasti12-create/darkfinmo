@@ -99,15 +99,19 @@ final class DeviceCredentialStore {
         }
     }
 
-    synchronized Status getStatus() throws GeneralSecurityException, IOException {
+    synchronized Status getStatus(String activeAccountId) throws GeneralSecurityException, IOException {
         String sessionUser = read(SESSION_USER_ID);
         String deviceUser = read(DEVICE_USER_ID);
+        String deviceId = read(DEVICE_ID);
         boolean hasSession = sessionUser != null && isJwtCurrent(read(SESSION_TOKEN));
-        boolean hasDevice = deviceUser != null && read(DEVICE_ID) != null && read(DEVICE_TOKEN) != null;
+        boolean hasDevice = deviceUser != null && deviceId != null && read(DEVICE_TOKEN) != null;
+        boolean accountMatches = activeAccountId != null && !activeAccountId.isEmpty()
+                && activeAccountId.equals(sessionUser);
         return new Status(
                 hasSession,
                 hasDevice,
-                hasSession && hasDevice && sessionUser.equals(deviceUser)
+                hasDevice && accountMatches && sessionUser.equals(deviceUser),
+                hasDevice ? deviceId : null
         );
     }
 
@@ -211,11 +215,13 @@ final class DeviceCredentialStore {
         final boolean hasSession;
         final boolean hasDevice;
         final boolean deviceOwnerMatches;
+        final String deviceId;
 
-        Status(boolean hasSession, boolean hasDevice, boolean deviceOwnerMatches) {
+        Status(boolean hasSession, boolean hasDevice, boolean deviceOwnerMatches, String deviceId) {
             this.hasSession = hasSession;
             this.hasDevice = hasDevice;
             this.deviceOwnerMatches = deviceOwnerMatches;
+            this.deviceId = deviceId;
         }
     }
 }

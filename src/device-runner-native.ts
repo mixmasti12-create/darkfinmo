@@ -5,6 +5,7 @@ export type NativeDeviceRunnerStatus = {
   sessionStored?: boolean;
   devicePaired?: boolean;
   deviceOwnerMatches?: boolean;
+  deviceId?: string | null;
   backgroundExecutionEnabled?: boolean;
 };
 
@@ -88,21 +89,13 @@ async function sendNativeRequest(
   });
 }
 
-export async function getNativeDeviceRunnerStatus(): Promise<NativeDeviceRunnerStatus> {
-  return await sendNativeRequest("status.get");
-}
-
-/**
- * Stores the current Neon access token in Android Keystore only after an
- * explicit user action calls this function. It is never called automatically.
- */
-export async function storeCurrentSessionOnDevice(): Promise<void> {
+async function currentAccountSession(): Promise<{ accountId: string; accessToken: string }> {
   if (!authConfigured || !neonClient) {
     throw new Error("Account authentication is not configured on this deployment.");
   }
   const result = await neonClient.auth.getSession();
   if (result.error || !result.data?.session || !result.data?.user) {
-    throw new Error("Sign in before saving this account session to the Android companion.");
+    throw new Error("Sign in to DarkFinMo before pairing an Android device.");
   }
   const accessToken = result.data.session.token;
   const expiresAt = Math.floor(result.data.session.expiresAt.getTime() / 1000);
@@ -110,12 +103,98 @@ export async function storeCurrentSessionOnDevice(): Promise<void> {
   if (typeof accessToken !== "string"
     || accessToken.length === 0
     || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(accessToken)
-    || typeof expiresAt !== "number"
     || !Number.isFinite(expiresAt)
     || expiresAt <= Math.floor(Date.now() / 1000) + 30
-    || typeof accountId !== "string") {
-    throw new Error("The active account did not provide a valid, unexpired JWT. No session credential was copied to the device.");
+    || typeof accountId !== "string"
+    || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(accountId)) {
+    throw new Error("The active account did not provide a valid, unexpired JWT and account ID. No pairing was created.");
   }
+  return { accountId, accessToken };
+}
+
+function registrationError(error: unknown): Error {
+  const item = error && typeof error === "object" ? error as { code?: unknown; message?: unknown } : {};
+  const code = typeof item.code === "string" ? item.code : "";
+  const message = typeof item.message === "string" ? item.message : "";
+  if (code === "PGRST202" || code === "42883" || /could not find the function|function .* does not exist|schema cache/i.test(message)) {
+    return new Error("Android device pairing is not installed on this deployment database yet. No device was paired.");
+  }
+  return new Error(message
+    ? "Device pairing failed: " + message.replace(/[\r\n\u0000-\u001f]/g, " ").slice(0, 180)
+    : "Device pairing could not be completed.");
+}
+
+export async function getNativeDeviceRunnerStatus(): Promise<NativeDeviceRunnerStatus> {
+  let accountId = "";
+  if (authConfigured && neonClient) {
+    const result = await neonClient.auth.getSession();
+    if (!result.error && result.data?.session && result.data?.user) accountId = result.data.user.id;
+  }
+  return await sendNativeRequest("status.get", accountId ? { accountId } : {});
+}
+
+/** Explicit user action: register this Android app installation and move its one-time token directly into Keystore. */
+export async function pairNativeDeviceRunner(): Promise<NativeDeviceRunnerStatus> {
+  if (!nativeBridge()) throw new Error("Open DarkFinMo inside the Android companion app to pair this device.");
+  if (!neonClient) throw new Error("Account authentication is not configured on this deployment.");
+  const current = await getNativeDeviceRunnerStatus();
+  if (current.devicePaired) {
+    throw new Error(current.deviceOwnerMatches
+      ? "This Android device is already paired to the signed-in account."
+      : "This device is paired to a different account. Sign in to that account and revoke its pairing before switching accounts.");
+  }
+
+  const { accountId, accessToken } = await currentAccountSession();
+  const deviceId = crypto.randomUUID();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(deviceId)) {
+    throw new Error("Secure device identifiers are unavailable in this browser.");
+  }
+
+  let registrationAttempted = false;
+  try {
+    await sendNativeRequest("session.store", { accountId, accessToken });
+    registrationAttempted = true;
+    const registration = await neonClient.rpc("register_device_runner_device", {
+      p_device_id: deviceId,
+      p_device_name: "DarkFinMo Android companion",
+      p_app_version: "0.1.0",
+    });
+    if (registration.error) throw registrationError(registration.error);
+    const payload = registration.data as { deviceId?: unknown; deviceToken?: unknown; status?: unknown } | null;
+    if (!payload || payload.deviceId !== deviceId || payload.status !== "active"
+      || typeof payload.deviceToken !== "string" || !/^[0-9a-f]{64}$/.test(payload.deviceToken)) {
+      throw new Error("The registration response was incomplete. Device credentials were not retained.");
+    }
+    await sendNativeRequest("device.store", { accountId, deviceId, deviceToken: payload.deviceToken });
+    const verified = await getNativeDeviceRunnerStatus();
+    if (verified.devicePaired !== true || verified.deviceOwnerMatches !== true || verified.deviceId !== deviceId) {
+      throw new Error("Android Keystore did not confirm the new device pairing. The server registration will be revoked.");
+    }
+    return verified;
+  } catch (error) {
+    if (registrationAttempted) {
+      try { await neonClient.rpc("revoke_device_runner_device", { p_device_id: deviceId }); } catch { /* Best-effort cleanup after a failed pairing attempt. */ }
+    }
+    try { await clearNativeDeviceCredentials(); } catch { /* Never expose a partial pairing as successful. */ }
+    throw error instanceof Error ? error : new Error("Android device pairing failed.");
+  }
+}
+
+/** Revocation is performed by the currently signed-in account before the native Keystore entry is erased. */
+export async function revokeNativeDeviceRunner(): Promise<void> {
+  if (!neonClient) throw new Error("Account authentication is not configured on this deployment.");
+  const current = await getNativeDeviceRunnerStatus();
+  if (!current.devicePaired || current.deviceOwnerMatches !== true || typeof current.deviceId !== "string") {
+    throw new Error("Sign in to the account that owns this Android pairing before revoking it.");
+  }
+  const response = await neonClient.rpc("revoke_device_runner_device", { p_device_id: current.deviceId });
+  if (response.error) throw registrationError(response.error);
+  if (response.data !== true) throw new Error("The signed-in account did not confirm device revocation. Local credentials were retained.");
+  await clearNativeDeviceCredentials();
+}
+
+export async function storeCurrentSessionOnDevice(): Promise<void> {
+  const { accountId, accessToken } = await currentAccountSession();
   await sendNativeRequest("session.store", { accountId, accessToken });
 }
 

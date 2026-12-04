@@ -29,3 +29,49 @@
   font-size: 11px;
   white-space: nowrap;
 }
+
+.entity-core-native-copy {
+  min-width: 0;
+}
+
+.entity-core-native-copy p + p {
+  margin-top: 4px;
+}
+
+.entity-core-native-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.entity-core-native-actions .btn {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.entity-core-native-message {
+  color: var(--text-primary, #242432);
+  overflow-wrap: anywhere;
+}
+
+.entity-core-native-blocked {
+  max-width: 170px;
+  font-size: 11px;
+  text-align: right;
+}
+
+@media (max-width: 520px) {
+  .entity-core-native-status {
+    flex-direction: column;
+  }
+
+  .entity-core-native-actions {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}

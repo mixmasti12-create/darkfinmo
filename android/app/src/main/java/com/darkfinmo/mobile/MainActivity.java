@@ -176,11 +176,13 @@ public final class MainActivity extends Activity {
 
             switch (type) {
                 case "status.get":
-                    DeviceCredentialStore.Status status = credentialStore.getStatus();
+                    String activeAccountId = payload.optString("accountId", "");
+                    DeviceCredentialStore.Status status = credentialStore.getStatus(activeAccountId);
                     response.put("bridgeAvailable", true)
                             .put("sessionStored", status.hasSession)
                             .put("devicePaired", status.hasDevice)
                             .put("deviceOwnerMatches", status.deviceOwnerMatches)
+                            .put("deviceId", status.deviceId == null ? JSONObject.NULL : status.deviceId)
                             .put("backgroundExecutionEnabled", false);
                     break;
 

@@ -58,6 +58,8 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(activity, /case "session\.store"/);
   assert.match(activity, /case "device\.store"/);
   assert.match(activity, /backgroundExecutionEnabled", false/);
+  assert.match(activity, /credentialStore\.getStatus\(activeAccountId\)/);
+  assert.match(activity, /"deviceId", status\.deviceId/);
   assert.match(activity, /message\.getType\(\) != WebMessageCompat\.TYPE_STRING/);
   assert.match(activity, /raw\.length\(\) > 16_384/);
   assert.match(nativeApi, /storeCurrentSessionOnDevice/);
@@ -69,14 +71,28 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(vault, /isJwtCurrent\(accessToken\)/);
   assert.match(vault, /claims\.opt\("exp"\)/);
   assert.match(nativeApi, /storeDevicePairingOnDevice/);
+  assert.match(nativeApi, /pairNativeDeviceRunner/);
+  assert.match(nativeApi, /register_device_runner_device/);
+  assert.match(nativeApi, /revoke_device_runner_device/);
+  assert.match(home, /Pair this Android device/);
+  assert.match(home, /Revoke device/);
+  assert.match(home, /Background task execution is not enabled/);
+  assert.match(vault, /activeAccountId\.equals\(sessionUser\)/);
+  assert.match(vault, /deviceId/);
+  assert.match(nativeApi, /registrationAttempted/);
+  assert.match(nativeApi, /Best-effort cleanup after a failed pairing attempt/);
+  assert.match(nativeApi, /No device was paired/);
+  assert.doesNotMatch(nativeApi, /localStorage/);
+  assert.match(home, /Account confirmation required/);
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
   assert.match(home, /getNativeDeviceRunnerStatus/);
-  assert.match(home, /backgroundExecutionEnabled/);
+  assert.match(home, /Background task execution is not enabled in this build/);
   assert.match(main, /ViewCompat\.setOnApplyWindowInsetsListener/);
 });
 
 test("Phase 2 has no worker, service, scheduler or broad file permission", () => {
   assert.doesNotMatch(build, /androidx\.work|foregroundService|FOREGROUND_SERVICE/);
+  assert.match(build, /compileSdk 36/);
   assert.match(build, /minSdk 26/);
   assert.match(build, /targetSdk 36/);
   assert.doesNotMatch(manifest, /FOREGROUND_SERVICE|READ_MEDIA|MANAGE_EXTERNAL_STORAGE/);
@@ -91,6 +107,10 @@ test("Android CI uses pinned actions and builds a debug APK artifact", () => {
     "8da46b539cd8fe6ab27ca75128919a18d757604c",
     "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
   ]) assert.ok(workflow.includes("@" + sha), "workflow must pin action " + sha);
+  assert.match(workflow, /platforms;android-36 build-tools;36\.0\.0/);
+  assert.match(build, /androidx\.core:core:1\.17\.0/);
+  assert.doesNotMatch(build, /androidx\.core:core:1\.19\.1/);
+  assert.doesNotMatch(workflow, /android-37|channel=3/);
   assert.match(workflow, /gradle-version: 9\.3\.1/);
   assert.match(workflow, /working-directory: android/);
   assert.match(workflow, /:app:assembleDebug/);

@@ -16,16 +16,30 @@ Status: native shell and secure bridge scaffold. Background task execution is **
 - No WorkManager job, foreground service, boot receiver, polling loop or background executor.
 - No arbitrary shell, application control, file-system access, repository write, commit, merge, deployment, secret access, broker order or trading.
 - No task is claimed or run by this APK. The status response explicitly reports backgroundExecutionEnabled: false.
-- No app-store signing or Play publication. The workflow is configured to build a debug APK artifact, but no APK has been produced or verified yet because GitHub Actions has failed before assigning a runner.
+- No app-store signing or Play publication. A debug APK has been built and uploaded as a short-retention GitHub Actions artifact; it is not a signed Play release.
 
-The access token is stored only when a future explicit pairing/enable action invokes storeCurrentSessionOnDevice(). It is never called automatically. Both the JavaScript handoff and native vault require a compact three-part JWT and reject an opaque session-cookie identifier. The handoff reads Neon’s Supabase-compatible `session.access_token` and `session.expires_at`; the native vault also parses the JWT `exp` claim and refuses expired or nearly expired tokens. This is an expiring access-token snapshot only; no refresh token is exposed by the current Neon Auth session contract. It is not a durable background authentication mechanism. WorkManager and foreground task execution must remain disabled until native session renewal has a separately reviewed design and test. Device pairing data is accepted only when its account ID matches the stored session owner. A confirmed sign-out event clears the stored session and pairing credentials. The native bridge never sends credential values back to JavaScript.
+The access token is stored only when a future explicit pairing/enable action invokes storeCurrentSessionOnDevice(). It is never called automatically. Both the JavaScript handoff and native vault require a compact three-part JWT and reject an opaque session-cookie identifier. The handoff reads Neon Auth SDK `session.token` and Date-valued `session.expiresAt`; the native vault also parses the JWT `exp` claim and refuses expired or nearly expired tokens. This is an expiring access-token snapshot only; no refresh token is exposed by the current Neon Auth session contract. It is not a durable background authentication mechanism. WorkManager and foreground task execution must remain disabled until native session renewal has a separately reviewed design and test. Device pairing data is accepted only when its account ID matches the stored session owner. A confirmed sign-out event clears the stored session and pairing credentials. The native bridge never sends credential values back to JavaScript.
 
 ## Build
 
-The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, Android API 36 (minimum Android 8.0 / API 26) and AndroidX WebKit 1.18.0. A GitHub Actions workflow is configured to build app-debug.apk and upload it as a short-retention artifact. No APK has been produced: the recent private-repository jobs failed before runner assignment (runner_id 0, zero steps), and the latest branch commit has no associated build run.
+The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, compileSdk 36 with targetSdk 36 (minimum Android 8.0 / API 26), AndroidX Core 1.17.0 and AndroidX WebKit 1.18.0. GitHub Actions run [47433779369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47433779369) passed the seven Android shell security tests, installed the stable API 36 SDK, built `:app:assembleDebug` and uploaded artifact **darkfinmo-android-debug** (2,409,452 bytes; expires 9 December 2026). This verifies the debug build, not a Play-signed release or a physical-device install.
+
+On the same PR head, full GitHub CI (typecheck, all tests, production build, built-server smoke and full browser regression), the expanded Mission Control/Entity Core and authenticated mock-account browser workflow, CircleCI, and the isolated Agent OS Function bundle/standalone-entry test all passed. The Agent OS bundle was published to its dedicated build-artifact branch; this did not activate a worker.
 
 The APK points at the existing isolated release-candidate URL. It does not point at production. The current candidate website has not been redeployed with the feature branch, so the app shell can display the candidate website but its Phase 1 runner protocol is not yet exposed through the hosted UI.
 
+## Phase 3 pairing UI — source implementation added
+
+The Android companion now exposes an account-owned pairing panel inside Entity Core:
+
+- The panel is rendered only when the exact-origin native bridge is present.
+- Pairing is an explicit user action. It reads the current signed-in Neon Auth identity, stores the short-lived access-token snapshot in Android Keystore, calls the owner-scoped register RPC, and transfers the one-time 64-character device token directly into Keystore without browser storage.
+- The native status call compares the active web account ID with the account ID bound to the encrypted device credentials. It returns the non-secret device UUID only to the trusted origin; it never returns the device token.
+- Revocation calls the owner-scoped database RPC first, then clears the local Keystore credentials. Account mismatch blocks both pairing and revocation until the original account signs in.
+- Failed or incomplete pairing attempts best-effort revoke the server record and clear local credentials.
+
+Source CI, Android APK build, and automated browser acceptance have passed. The native debug artifact is built, but the current candidate website has not been redeployed with the Phase 3 web UI, so the APK will continue to load the older hosted UI until a reviewed candidate deployment occurs. The device-runner tables and account-owned RPCs are present on isolated Neon validation branches, but the exact Neon branch currently bound to the Render candidate has not yet been independently confirmed. Pairing must fail closed if its RPCs are missing. No migration has been applied to production.
+
 ## Next phase
 
-Phase 3 should add an account-owned pairing screen that calls register_device_runner_device, stores the one-time device token in Keystore, and shows revocation/status. Only after this is tested should Phase 4 add an allowlisted worker executor and user-visible WorkManager/foreground-session controls.
+Only after Phase 3 is verified against a migrated isolated database and a physical Android device should Phase 4 add allowlisted task executors. WorkManager/foreground-session controls remain separate Phase 5 work. Background execution is still disabled; no task worker, service, scheduler, boot receiver or polling loop is added by Phase 3.

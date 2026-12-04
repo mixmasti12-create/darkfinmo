@@ -1,6 +1,6 @@
 # DarkFinMo Android device-runner protocol
 
-Status: Phase 1 source contract only. No Android runner is active.
+Status: Phase 3 pairing UI and native Keystore bridge are implemented in source. No Android task executor or background runner is active; migration 0016 remains unapplied to live candidate and production databases.
 
 ## Security and execution boundary
 
@@ -41,7 +41,7 @@ All account-facing reads are scoped by \`public.current_user_id()\`. Device and 
 
 ## Next phases
 
-Phase 2: native Android app shell and origin-scoped credential bridge (source implemented; APK not build-verified). Phase 3: account-owned pairing UI, registration, status and revocation. Phase 4: bounded task executors for the allowlisted task types. Phase 5: WorkManager for deferrable work plus a user-started foreground session with persistent notification and stop control. Phase 6: Entity Core chat integration and activity/result rendering.
+Phase 2: native Android app shell and origin-scoped credential bridge (debug APK build verified by workflow 47433779369; physical-device acceptance pending). Phase 3: account-owned pairing UI, registration, account-bound status and revocation (source, CI, browser checks and Android debug build verified; isolated-database and physical-device acceptance pending). Phase 4: bounded task executors for the allowlisted task types. Phase 5: WorkManager for deferrable work plus a user-started foreground session with persistent notification and stop control. Phase 6: Entity Core chat integration and activity/result rendering.
 
 ## Phase 1 database validation
 
@@ -52,5 +52,5 @@ The source migration was executed on two separate, automatically expiring Neon v
 
 All 77 top-level SQL statements completed on both copies. The migration was applied a second time to the fresh-schema copy successfully, validating re-application. Catalog checks confirmed four RLS-enabled tables, 14 indexes, four owner-select policies, 87 constraints and 16 runner functions. Direct authenticated SELECT remained unavailable on device and task tables; anonymous and PUBLIC execution were denied; token-required worker overloads remained the only executor functions. Runtime safety checks accepted safe inputs and rejected API-key fields, nested shell fields, shell objectives and paper-trade objectives. Unauthenticated list, detail and registration calls failed closed.
 
-This validation did not modify the candidate database or production. The only database writes occurred on the separate validation copies, which have automatic expiry. The migration remains source-controlled and unapplied to any live service database.
+This validation did not modify the candidate database or production. The only database writes occurred on the separate validation copies, which have automatic expiry. The migration remains source-controlled and unapplied to any live service database. Phase 3 source UI does not make the candidate database ready: registration/list/revocation calls fail closed until migration 0016 is applied to a separately approved isolated validation branch and the account-owned RPCs pass end-to-end checks.
 
