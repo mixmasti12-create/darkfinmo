@@ -25,7 +25,7 @@ test("Each specialist uses only its fixed task tool and explicit local inputs", 
   assert.match(runtime, /uxObservations/);
   assert.match(runtime, /task.taskType === "ux_audit"/);
   assert.match(runtime, /sourceBoundary: "user_supplied_first_party_ux_observations_only"/);
-  assert.match(runtime, /reviewLimits: \\{ browserDomInspected: false, telemetryQueried: false, customerRecordsAccessed: false \\}/);
+  assert.match(runtime, /reviewLimits: \{ browserDomInspected: false, telemetryQueried: false, customerRecordsAccessed: false \}/);
   assert.match(contract, /exactly one completed task ID/);
   assert.match(runtime, /browserDomInspected: false/);
   assert.doesNotMatch(runtime, /\bfetch\s*\(|https:\/\/api\./i);
@@ -76,7 +76,7 @@ test("Agent task claims are scoped to the selected mission", async () => {
   assert.match(mission, /task\.missionId === selectedMissionId/);
   assert.match(mission, /value="ux_audit">UX review/);
   assert.match(mission, /value="news_research">News research/);
-  assert.match(mission, /uiFindings/);
+  assert.match(mission, /uxObservations/);
 });
 
 test("UX Intelligence preserves each source while adding unverified event and duplicate candidates", async () => {
