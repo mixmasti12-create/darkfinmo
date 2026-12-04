@@ -72,3 +72,21 @@ test("Agent task claims are scoped to the selected mission", async () => {
   assert.match(core, /item\.missionId === missionId/);
   assert.match(mission, /task\.missionId === selectedMissionId/);
 });
+
+test("News Intelligence preserves each source while adding unverified event and duplicate candidates", async () => {
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const identity = await read("src/browser-agent-os/news-event-identity.mjs");
+  const missionControl = await read("src/mission-control.tsx");
+  assert.match(runtime, /buildNewsEventGroups\(articles\)/);
+  assert.match(runtime, /eventIdentity\.sourceAssignments\[index\]/);
+  assert.match(runtime, /publicationDate: record\.publicationDate/);
+  assert.match(runtime, /eventDate: record\.eventDate/);
+  assert.match(runtime, /retrievedAtUtc: record\.retrievedAtUtc/);
+  assert.match(runtime, /relatedEventCandidates: eventIdentity\.relatedCandidates/);
+  assert.match(runtime, /independentCorroborationPerformed: false/);
+  assert.match(identity, /related-candidate-not-merged/);
+  assert.match(identity, /unverified-grouping-candidate/);
+  assert.match(missionControl, /News event identity/);
+  assert.match(missionControl, /claimTextDiffers/);
+  assert.match(missionControl, /Related headline candidates — not merged/);
+});
