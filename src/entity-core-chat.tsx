@@ -65,6 +65,7 @@ type BrowserSpeechRecognition = {
   stop(): void;
 };
 type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
+type EntitySpeechLanguage = "hi-IN" | "en-IN";
 type SpeechCapableWindow = Window & {
   SpeechRecognition?: BrowserSpeechRecognitionConstructor;
   webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
@@ -487,6 +488,9 @@ export function EntityCoreChat() {
   const [speechPaused, setSpeechPaused] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState("");
+  const [speechLanguage, setSpeechLanguage] = useState<EntitySpeechLanguage>("hi-IN");
+  const [speechVoiceName, setSpeechVoiceName] = useState("");
+  const [speechVoices, setSpeechVoices] = useState<SpeechSynthesisVoice[]>([]);
   const speechInputRef = useRef<BrowserSpeechRecognition | null>(null);
   const speechGenerationRef = useRef(0);
   const entityStateRef = useRef<EntityState | null>(null);
@@ -499,11 +503,33 @@ export function EntityCoreChat() {
     && typeof SpeechSynthesisUtterance !== "undefined";
   const speechWindow = typeof window !== "undefined" ? window as SpeechCapableWindow : null;
   const speechInputSupported = Boolean(speechWindow?.SpeechRecognition ?? speechWindow?.webkitSpeechRecognition);
+  const availableSpeechVoices = useMemo(() => speechVoices
+    .filter((voice) => speechLanguage === "hi-IN"
+      ? /^hi(?:-|$)/i.test(voice.lang)
+      : /^en(?:-|$)/i.test(voice.lang))
+    .sort((left, right) => Number(right.lang.toLowerCase() === speechLanguage.toLowerCase())
+      - Number(left.lang.toLowerCase() === speechLanguage.toLowerCase())
+      || left.name.localeCompare(right.name)), [speechLanguage, speechVoices]);
 
-  const speakHindi = useCallback(async (message: EntityChatMessage) => {
+  useEffect(() => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    const synth = window.speechSynthesis;
+    const refreshVoices = () => setSpeechVoices(synth.getVoices());
+    refreshVoices();
+    synth.addEventListener("voiceschanged", refreshVoices);
+    return () => synth.removeEventListener("voiceschanged", refreshVoices);
+  }, []);
+
+  useEffect(() => {
+    if (speechVoiceName && !availableSpeechVoices.some((voice) => voice.name === speechVoiceName)) {
+      setSpeechVoiceName("");
+    }
+  }, [availableSpeechVoices, speechVoiceName]);
+
+  const speakAssistantMessage = useCallback(async (message: EntityChatMessage) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)
       || typeof SpeechSynthesisUtterance === "undefined") {
-      setVoiceNotice("Hindi voice playback is not supported in this browser.");
+      setVoiceNotice("Browser speech playback is not supported on this device.");
       return;
     }
     const generation = ++speechGenerationRef.current;
@@ -511,43 +537,50 @@ export function EntityCoreChat() {
     synth.cancel();
     setSpeakingMessageId(message.messageId);
     setSpeechPaused(false);
-    setVoiceNotice("Preparing a Hindi spoken version on this device…");
+    const wantsHindi = speechLanguage === "hi-IN";
+    setVoiceNotice(wantsHindi
+      ? "Preparing a Hindi spoken version on this device…"
+      : "Preparing the English spoken version on this device…");
 
     let spokenText = message.content;
     let translationUsed = false;
-    try {
-      const kernel = getBrowserModelKernel();
-      if (kernel.getStatus().loaded) {
-        const localized = await kernel.generate([
-          {
-            role: "system",
-            content: [
-              "You prepare spoken Hindi versions of assistant messages.",
-              "Translate the supplied answer into clear, natural, conversational Hindi written in Devanagari.",
-              "Preserve people and company names, technical terms where translation would reduce clarity, all numbers, dates, units, formulas and caveats.",
-              "Do not add facts, recommendations or explanations. Return JSON only with one string key named speechText.",
-            ].join("\n"),
-          },
-          { role: "user", content: message.content.slice(0, 12_000) },
-        ], { temperature: 0.15, maxTokens: 512, system: "entity-core" });
-        const parsed: unknown = JSON.parse(localized.content);
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-          const candidate = (parsed as Record<string, unknown>).speechText;
-          if (typeof candidate === "string" && candidate.trim()) {
-            spokenText = candidate.trim().slice(0, 12_000);
-            translationUsed = true;
+    if (wantsHindi) {
+      try {
+        const kernel = getBrowserModelKernel();
+        if (kernel.getStatus().loaded) {
+          const localized = await kernel.generate([
+            {
+              role: "system",
+              content: [
+                "You prepare spoken Hindi versions of assistant messages.",
+                "Translate the supplied answer into clear, natural, conversational Hindi written in Devanagari.",
+                "Preserve people and company names, technical terms where translation would reduce clarity, all numbers, dates, units, formulas and caveats.",
+                "Do not add facts, recommendations or explanations. Return JSON only with one string key named speechText.",
+              ].join("\n"),
+            },
+            { role: "user", content: message.content.slice(0, 12_000) },
+          ], { temperature: 0.15, maxTokens: 512, system: "entity-core" });
+          const parsed: unknown = JSON.parse(localized.content);
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            const candidate = (parsed as Record<string, unknown>).speechText;
+            if (typeof candidate === "string" && candidate.trim()) {
+              spokenText = candidate.trim().slice(0, 12_000);
+              translationUsed = true;
+            }
           }
         }
+      } catch {
+        // Voice remains usable when local translation is unavailable; the original answer is spoken.
       }
-    } catch {
-      // Voice remains usable when local translation is unavailable; the original answer is spoken.
     }
     if (speechGenerationRef.current !== generation) return;
 
+    const selectedVoice = availableSpeechVoices.find((voice) => voice.name === speechVoiceName)
+      ?? availableSpeechVoices.find((voice) => voice.lang.toLowerCase() === speechLanguage.toLowerCase())
+      ?? availableSpeechVoices[0];
     const utterance = new SpeechSynthesisUtterance(spokenText);
-    const hindiVoice = synth.getVoices().find((voice) => /^hi(?:-|$)/i.test(voice.lang));
-    if (hindiVoice) utterance.voice = hindiVoice;
-    utterance.lang = hindiVoice?.lang || "hi-IN";
+    if (selectedVoice) utterance.voice = selectedVoice;
+    utterance.lang = selectedVoice?.lang || speechLanguage;
     utterance.rate = 1;
     utterance.pitch = 1;
     utterance.onstart = () => {
@@ -564,13 +597,18 @@ export function EntityCoreChat() {
     };
     utterance.onend = finish;
     utterance.onerror = finish;
-    setVoiceNotice(translationUsed
-      ? "Hindi translation generated locally."
-      : "Local Hindi translation was unavailable; reading the original answer with the Hindi speech locale.");
+    setVoiceNotice(wantsHindi
+      ? translationUsed
+        ? "Hindi translation generated locally."
+        : selectedVoice
+          ? "Using an installed Hindi voice; local translation was unavailable, so the original answer will be spoken."
+          : "No Hindi browser voice is listed. The browser will try the Hindi locale with the original answer."
+      : selectedVoice
+        ? "Using the selected English browser voice."
+        : "No English browser voice is listed. The browser will try the English (India) locale.");
     synth.speak(utterance);
-  }, []);
-
-  const toggleHindiSpeechPause = useCallback(() => {
+  }, [availableSpeechVoices, speechLanguage, speechVoiceName]);
+  const toggleSpeechPause = useCallback(() => {
     if (!speechSupported || typeof window === "undefined") return;
     if (speechPaused) {
       window.speechSynthesis.resume();
@@ -581,7 +619,7 @@ export function EntityCoreChat() {
     }
   }, [speechPaused, speechSupported]);
 
-  const stopHindiSpeech = useCallback(() => {
+  const stopSpeech = useCallback(() => {
     speechGenerationRef.current += 1;
     if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
     setSpeakingMessageId(null);
@@ -646,7 +684,7 @@ export function EntityCoreChat() {
     }
     try {
       const recognition = new Recognition();
-      recognition.lang = "hi-IN";
+      recognition.lang = speechLanguage;
       recognition.interimResults = false;
       recognition.maxAlternatives = 1;
       recognition.onresult = (event) => {
@@ -675,7 +713,7 @@ export function EntityCoreChat() {
       setVoiceListening(false);
       setVoiceNotice("Could not start voice input. Check microphone permission and try again.");
     }
-  }, []);
+  }, [speechLanguage]);
 
   const setCurrent = useCallback((next: EntityChatConversation) => {
     activeRef.current = next;
@@ -1558,14 +1596,14 @@ export function EntityCoreChat() {
                 </div>
                 <p>{message.content}</p>
                 {message.role === "assistant" && (
-                  <div className="entity-chat-voice-actions" aria-label="Hindi voice playback">
+                  <div className="entity-chat-voice-actions" aria-label="Browser voice playback">
                     {speakingMessageId === message.messageId ? (
                       <>
-                        <button type="button" onClick={toggleHindiSpeechPause}>{speechPaused ? "Resume Hindi audio" : "Pause Hindi audio"}</button>
-                        <button type="button" onClick={stopHindiSpeech}>Stop audio</button>
+                        <button type="button" onClick={toggleSpeechPause}>{speechPaused ? "Resume audio" : "Pause audio"}</button>
+                        <button type="button" onClick={stopSpeech}>Stop audio</button>
                       </>
                     ) : (
-                      <button type="button" onClick={() => speakHindi(message)} disabled={!speechSupported}>Speak in Hindi</button>
+                      <button type="button" onClick={() => speakAssistantMessage(message)} disabled={!speechSupported}>Speak</button>
                     )}
                     <button type="button" onClick={() => exportAssistantMessage(message)}>Export Markdown</button>
                   </div>
@@ -1643,13 +1681,35 @@ export function EntityCoreChat() {
           <div className="entity-chat-composer-actions">
             <div className="entity-chat-composer-tools">
               <button type="button" onClick={() => fileInputRef.current?.click()} disabled={busy || files.length >= MAX_ATTACHMENTS}>+ Attach</button>
+              <div className="entity-chat-voice-preferences" aria-label="Voice preferences">
+                <label>
+                  <span>Voice language</span>
+                  <select aria-label="Voice language" value={speechLanguage}
+                    onChange={(event) => setSpeechLanguage(event.target.value as EntitySpeechLanguage)}
+                    disabled={voiceListening || speakingMessageId !== null}>
+                    <option value="hi-IN">Hindi</option>
+                    <option value="en-IN">English</option>
+                  </select>
+                </label>
+                <label>
+                  <span>Device voice</span>
+                  <select aria-label="Device voice" value={speechVoiceName}
+                    onChange={(event) => setSpeechVoiceName(event.target.value)}
+                    disabled={!speechSupported || voiceListening || speakingMessageId !== null}>
+                    <option value="">Automatic</option>
+                    {availableSpeechVoices.map((voice) => (
+                      <option key={voice.voiceURI || voice.name} value={voice.name}>{voice.name} · {voice.lang}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
               <button type="button" className="entity-chat-voice-input" onClick={() => voiceListening ? stopVoiceInput() : startVoiceInput()}
                 disabled={busy || loadingHistory || (!voiceListening && !speechInputSupported)}
-                title={speechInputSupported ? "Dictate a message in Hindi" : "Hindi voice input is not available in this browser"}>
-                {voiceListening ? "Stop dictation" : "Speak (Hindi)"}
+                title={speechInputSupported ? "Dictate a message in the selected language" : "Voice input is not available in this browser"}>
+                {voiceListening ? "Stop dictation" : "Speak (" + (speechLanguage === "hi-IN" ? "Hindi" : "English") + ")"}
               </button>
               <label><input type="checkbox" checked={researchEnabled} onChange={(event) => setResearchEnabled(event.target.checked)} disabled={busy} /> Search web</label>
-              <span className="entity-chat-small-note">{voiceNotice || (speechSupported ? "Hindi voice playback available" : "Hindi voice playback unavailable")}</span>
+              <span className="entity-chat-small-note">{voiceNotice || (speechSupported ? "Browser voice playback available" : "Browser voice playback unavailable")}</span>
               <span className="entity-chat-small-note">{storageNotice}</span>
             </div>
             <button type="submit" className="entity-chat-send" disabled={busy || (!draft.trim() && files.length === 0) || loadingHistory}>
