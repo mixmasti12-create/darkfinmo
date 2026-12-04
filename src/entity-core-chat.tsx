@@ -1971,6 +1971,44 @@ export function EntityCoreChat() {
               </div>
             </article>
           ))}
+          {activeInterruptedTasks.length > 0 && (
+            <section className="entity-chat-task-recovery" aria-label="Interrupted task recovery">
+              <div className="entity-chat-execution-trace-head">
+                <strong>Interrupted task recovery</strong>
+                <small>Same conversation · saved evidence retained</small>
+              </div>
+              {activeInterruptedTasks.map(({ task, missingFileNames }) => (
+                <div className="entity-chat-task-recovery-item" key={task.taskId}>
+                  <p>{task.query}</p>
+                  <small>
+                    Previous task {task.taskId.slice(0, 14)} · {task.evidenceMemoryIds.length} saved evidence item(s)
+                    {task.resumeAttempts ? " · resume attempt " + task.resumeAttempts + "/3" : ""}
+                  </small>
+                  {missingFileNames.length > 0 ? (
+                    <small>Reattach the original local file(s) before resuming: {missingFileNames.join(", ")}</small>
+                  ) : (
+                    <small>Read-only stages without a complete checkpoint may be repeated. Existing evidence and trace history remain linked.</small>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void submit(undefined, task.taskId)}
+                    disabled={busy || missingFileNames.length > 0}
+                  >
+                    {busy ? "Working…" : "Resume task"}
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+          {uncertainInterruptedHandoffs.length > 0 && (
+            <section className="entity-chat-task-recovery is-caution" aria-label="Commander handoff needs review">
+              <strong>Commander handoff needs review</strong>
+              <p>
+                A Finance &amp; News handoff was interrupted while recording its outcome. It may already be in the Commander inbox.
+                Automatic replay is disabled to avoid creating duplicate handoffs. Check Mission Control before starting a new request.
+              </p>
+            </section>
+          )}
           {activeTaskTrace.length > 0 && (
             <section className="entity-chat-execution-trace" aria-label="Task execution trace" aria-live="polite">
               <div className="entity-chat-execution-trace-head">
