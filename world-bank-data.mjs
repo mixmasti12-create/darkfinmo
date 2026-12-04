@@ -43,7 +43,7 @@ function safeQuery(value) {
 }
 
 function selectCountries(query) {
-  const selected = COUNTRIES.filter((item) => item.pattern.test(query)).slice(0, 4);
+  const selected = COUNTRIES.filter((item) => item.pattern.test(query)).slice(0, 2);
   return selected.length ? selected : [{ code: "WLD", name: "World" }];
 }
 
@@ -208,7 +208,7 @@ export function createWorldBankDataService(options = {}) {
       query,
       series,
       warnings: warnings.slice(0, 4),
-      note: "Annual macroeconomic/development observations, not intraday market prices. The most recent available observation year can lag the retrieval date. Lending rates are commercial lending-rate observations, not central-bank policy rates. Values are direct API observations and have not been independently audited. Preserve source attribution and review the individual dataset licence before redistribution.",
+      note: "Annual macroeconomic/development observations, not intraday market prices. At most two explicitly identified countries and four indicators are retrieved per query. The most recent available observation year can lag the retrieval date. Lending rates are commercial lending-rate observations, not central-bank policy rates. Values are direct API observations and have not been independently audited. Preserve source attribution and review the individual dataset licence before redistribution.",
       cacheHit: false,
     };
     if (!cache.has(cacheKey) && cache.size >= 80) {
