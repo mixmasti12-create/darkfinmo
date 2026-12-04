@@ -6,7 +6,7 @@ const DEFAULT_END_YEAR = 2025;
 
 const COUNTRIES = Object.freeze([
   { code: "IND", name: "India", pattern: /\bindia\b|\bindian\b|\brbi\b/i },
-  { code: "USA", name: "United States", pattern: /\b(?:united states|u\.s\.|usa|us economy|american economy)\b/i },
+  { code: "USA", name: "United States", pattern: /\b(?:united states|u\.s\.|usa|us economy|us gdp|us inflation|us markets?|american economy|(?:versus|vs\.?)\s+us|(?:and|between|compare)\s+us)\b/i },
   { code: "CHN", name: "China", pattern: /\bchina\b|\bchinese\b/i },
   { code: "JPN", name: "Japan", pattern: /\bjapan\b|\bjapanese\b/i },
   { code: "GBR", name: "United Kingdom", pattern: /\b(?:united kingdom|britain|british|uk economy)\b/i },
@@ -208,7 +208,7 @@ export function createWorldBankDataService(options = {}) {
       query,
       series,
       warnings: warnings.slice(0, 4),
-      note: "Annual macroeconomic/development observations, not intraday market prices. The most recent available observation year can lag the retrieval date. Lending rates are commercial lending-rate observations, not central-bank policy rates. Values are direct API observations and have not been independently audited.",
+      note: "Annual macroeconomic/development observations, not intraday market prices. The most recent available observation year can lag the retrieval date. Lending rates are commercial lending-rate observations, not central-bank policy rates. Values are direct API observations and have not been independently audited. Preserve source attribution and review the individual dataset licence before redistribution.",
       cacheHit: false,
     };
     if (!cache.has(cacheKey) && cache.size >= 80) {
