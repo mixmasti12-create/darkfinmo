@@ -61,9 +61,10 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(activity, /message\.getType\(\) != WebMessageCompat\.TYPE_STRING/);
   assert.match(activity, /raw\.length\(\) > 16_384/);
   assert.match(nativeApi, /storeCurrentSessionOnDevice/);
-  assert.match(nativeApi, /session\.access_token/);
-  assert.doesNotMatch(nativeApi, /session\.token/);
-  assert.match(nativeApi, /session\.expires_at/);
+  assert.match(nativeApi, /session\.token/);
+  assert.doesNotMatch(nativeApi, /session\.access_token/);
+  assert.match(nativeApi, /session\.expiresAt/);
+  assert.doesNotMatch(nativeApi, /session\.expires_at/);
   assert.match(nativeApi, /valid, unexpired JWT/);
   assert.match(vault, /isJwtCurrent\(accessToken\)/);
   assert.match(vault, /claims\.opt\("exp"\)/);
