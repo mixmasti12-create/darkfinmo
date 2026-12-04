@@ -10,7 +10,6 @@ import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { getBrowserAgentAutoRuntimeStatus, setBrowserAgentAutoRuntimeEnabled, subscribeBrowserAgentAutoRuntime, type BrowserAgentAutoStatus } from "./browser-agent-os/auto-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
-import { getBrowserModelKernel } from "./browser-model-kernel";
 import { readBrowserVoicePreferences } from "./browser-voice-preferences";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
@@ -464,7 +463,7 @@ export function MissionControl() {
     let translated = false;
     if (wantsHindi) {
       try {
-        const kernel = getBrowserModelKernel();
+        const kernel = await loadBrowserModelKernel();
         if (kernel.getStatus().loaded) {
           const localized = await kernel.generate([
             {
@@ -514,7 +513,7 @@ export function MissionControl() {
         ? "Reading the original agent result with the selected English device voice."
         : "No English device voice was listed; the browser will try the English locale.");
     synth.speak(utterance);
-  }, []);
+  }, [loadBrowserModelKernel]);
 
   const loadMissionDetails = useCallback(async (missionId: string) => {
     if (!missionId) {
