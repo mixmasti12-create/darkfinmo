@@ -1,3 +1,9 @@
+function isIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + "T00:00:00.000Z");
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 function safePublicUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   try {
@@ -83,9 +89,7 @@ export function summarizeInstrumentIntelligence(data: Record<string, unknown>): 
       if (chart && Array.isArray(chart.points)) {
         const chartRows = chart.points.slice(-48).map((raw) => record(raw))
           .filter((point): point is Record<string, unknown> => Boolean(point
-            && typeof point.date === "string"
-            && /^\d{4}-\d{2}-\d{2}$/.test(point.date)
-            && Number.isFinite(Date.parse(point.date))
+            && isIsoDate(point.date)
             && typeof point.indexedClose === "number"
             && Number.isFinite(point.indexedClose)));
         if (chartRows.length > 1) {

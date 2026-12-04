@@ -145,6 +145,18 @@ test("Entity Core summary omits malformed chart points and unsafe filing links",
   assert.doesNotMatch(summary, /javascript:/);
 });
 
+test("Entity Core summary rejects impossible calendar dates in the weekly trend", () => {
+  const input = structuredClone(baseline);
+  input.marketData.summary.chart.points = [
+    { date: "2026-02-28", indexedClose: 100 },
+    { date: "2026-02-31", indexedClose: 102 },
+    { date: "2026-03-02", indexedClose: 103 }
+  ];
+  const summary = summarizeInstrumentIntelligence(input);
+  assert.match(summary, /2026-02-28 → 2026-03-02/);
+  assert.doesNotMatch(summary, /2026-02-31/);
+});
+
 test("Entity Core finance summary is bounded for oversized/untrusted fields", () => {
   const input = structuredClone(baseline);
   input.nextStep = "N".repeat(2000);
