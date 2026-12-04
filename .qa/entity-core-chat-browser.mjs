@@ -136,6 +136,8 @@ try {
     });
     db.close();
     const task = state?.tasks?.find((item) => item.taskId === taskId);
+    const taskEvents = (state?.taskTrace ?? []).filter((event) => event.taskId === taskId);
+    const orderedSequences = taskEvents.map((event) => event.sequence).filter(Number.isInteger);
     return task ? {
       taskId: task.taskId,
       traceId: task.traceId,
@@ -143,6 +145,8 @@ try {
       status: task.status,
       resumeAttempts: task.resumeAttempts,
       evidenceMemoryIds: task.evidenceMemoryIds,
+      matchingTaskCount: (state?.tasks ?? []).filter((item) => item.taskId === taskId).length,
+      orderedSequences,
     } : null;
   }, interrupted.taskId);
   assert.ok(persistedResume, "The resumed task remains in the local task ledger.");
@@ -151,6 +155,9 @@ try {
   assert.equal(persistedResume.conversationId, interrupted.conversationId, "Recovery stays in the originating conversation.");
   assert.equal(persistedResume.status, "waiting-for-input", "The request parks truthfully again because no local model was loaded.");
   assert.equal(persistedResume.resumeAttempts, 1, "The explicit retry is counted.");
+  assert.equal(persistedResume.matchingTaskCount, 1, "Recovery does not create a duplicate task record.");
+  assert.ok(persistedResume.orderedSequences.every((value, index, all) => index === 0 || value > all[index - 1]),
+    "Execution event sequence remains strictly increasing across recovery.");
   assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
 
   // A new conversation must not display another conversation's execution events.
