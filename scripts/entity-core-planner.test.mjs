@@ -152,3 +152,25 @@ test("planner recognizes source-code attachments without requiring code keywords
   assert.equal(ux.route, "first-party-experience-review");
   assert.equal(ux.experienceReviewRequested, true);
 });
+
+test("Finance & News automatically researches macro and cross-asset questions without requiring research wording", () => {
+  const macro = planEntityCoreRequest({
+    query: "Compare GDP growth and inflation across India and the United States",
+    financeDomain: true,
+  }, fixedNow);
+  assert.equal(macro.domain, "finance-news");
+  assert.equal(macro.route, "finance-news-commander-handoff");
+  assert.equal(macro.shouldResearch, true);
+
+  const commodities = planEntityCoreRequest({
+    query: "Explain the drivers of crude oil and gold prices",
+    financeDomain: true,
+  }, fixedNow);
+  assert.equal(commodities.shouldResearch, true);
+
+  const personal = planEntityCoreRequest({
+    query: "Help me plan my salary, income and monthly budget",
+    financeDomain: true,
+  }, fixedNow);
+  assert.equal(personal.shouldResearch, false, "Personal finance wording must not trigger public financial research automatically.");
+});
