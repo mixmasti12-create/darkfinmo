@@ -1603,7 +1603,7 @@ export function EntityCoreChat() {
           && step.executorId === "entity-core-chat-capability",
         onEvent: (event) => {
           if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
-          else if (event.type === "step_started") setStreamingText("Commander is dispatching the selected capability…");
+          else if (event.type === "step_started") setStreamingText("Entity Core is dispatching the selected capability adapter…");
           else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
         },
       });
