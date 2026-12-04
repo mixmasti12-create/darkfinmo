@@ -228,8 +228,35 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   }
 
   setEnabled(enabled: boolean): void {
+    if (enabled) {
+      // Automatic execution is a privileged mode: do not enable it unless the
+      // browser can persist and read back the user's explicit opt-in.
+      let optInPersisted = false;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, "true");
+        optInPersisted = window.localStorage.getItem(STORAGE_KEY) === "true";
+      } catch {
+        optInPersisted = false;
+      }
+      if (!optInPersisted) {
+        this.enabled = false;
+        if (this.timer !== null) window.clearInterval(this.timer);
+        this.timer = null;
+        this.status = {
+          ...this.status,
+          enabled: false,
+          state: "paused",
+          message: "Auto-run remains paused because this browser could not save your explicit opt-in. Enable site storage and try again.",
+        };
+        this.emit();
+        return;
+      }
+    } else {
+      // Disabling is immediate even when browser storage is unavailable.
+      this.enabled = false;
+      try { window.localStorage.setItem(STORAGE_KEY, "false"); } catch { /* Current-page execution stays paused. */ }
+    }
     this.enabled = enabled;
-    try { window.localStorage.setItem(STORAGE_KEY, String(enabled)); } catch { /* Session still works without local preference storage. */ }
     this.status = {
       ...this.status,
       enabled,
