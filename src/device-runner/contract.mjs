@@ -131,6 +131,10 @@ export function normalizeDeviceRunnerTask(input, options = {}) {
   if (!isPlainObject(input.lease)) throw new Error("A server-issued device lease is required.");
   const leaseOwner = identifier(input.lease.ownerDeviceId, "Lease owner device ID");
   if (leaseOwner !== deviceId) throw new Error("The task lease belongs to a different device.");
+  const leaseToken = input.lease.token;
+  if (typeof leaseToken !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(leaseToken)) {
+    throw new Error("The server-issued device lease token is invalid.");
+  }
   const leaseExpiresAt = timestamp(input.lease.expiresAt, "Lease expiry");
 
   const createdAt = timestamp(input.createdAt, "Creation time");
@@ -169,7 +173,7 @@ export function normalizeDeviceRunnerTask(input, options = {}) {
     input: normalizedInput,
     status,
     approval: Object.freeze({ status: "approved", approvedByAccountId, approvedAt }),
-    lease: Object.freeze({ ownerDeviceId: leaseOwner, expiresAt: leaseExpiresAt }),
+    lease: Object.freeze({ ownerDeviceId: leaseOwner, expiresAt: leaseExpiresAt, token: leaseToken }),
     createdAt,
     expiresAt,
     attempt,
