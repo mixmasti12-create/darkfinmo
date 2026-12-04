@@ -1232,6 +1232,14 @@ test('task session ownership prevents another active tab from being marked inter
     running, created.task.taskId, 'tab-b', new Date('2026-12-05T12:00:45.000Z'),
   );
   assert.equal(rejectedHeartbeat, running, 'a non-owning tab cannot refresh another session lease');
+
+  const waitingForInput = transitionEntityTaskRecord(running, created.task.taskId, 'waiting-for-input');
+  const resumedByOtherTab = transitionEntityTaskRecord(waitingForInput, created.task.taskId, 'running');
+  const claimedByTabB = heartbeatEntityTaskExecution(
+    resumedByOtherTab, created.task.taskId, 'tab-b', new Date('2026-12-05T12:01:00.000Z'), true,
+  );
+  assert.equal(claimedByTabB.tasks[0].executionSessionId, 'tab-b',
+    'an explicit user clarification may transfer a waiting task to the tab that received it');
 });
 
 test('interrupted task recovery preserves task identity, plan, evidence and chronological trace', () => {
