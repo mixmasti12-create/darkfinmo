@@ -41,7 +41,7 @@ test("Hindi localization is optional and local; English playback preserves the o
   const playback = chat.slice(playbackStart, playbackEnd);
   assert.match(playback, /const wantsHindi = speechLanguage === "hi-IN"/);
   assert.match(playback, /if \(wantsHindi\) \{/);
-  assert.match(playback, /getBrowserModelKernel\(\)/);
+  assert.match(playback, /loadEntityBrowserModelKernel\(\)/);
   assert.match(playback, /let spokenText = message\.content/);
   assert.match(playback, /utterance\.lang = selectedVoice\?\.lang \|\| speechLanguage/);
   assert.match(playback, /No Hindi browser voice is listed/);
