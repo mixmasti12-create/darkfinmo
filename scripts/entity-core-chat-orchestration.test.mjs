@@ -1,0 +1,27 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
+  const [chat, taskCore] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /createUniversalEntityTask/);
+  assert.match(chat, /conversationId: existing\.conversationId/);
+  assert.match(chat, /selectedAgentIds: universalTask\.selectedAgentIds/);
+  assert.match(chat, /taskId: universalTask\.taskId/);
+  assert.match(chat, /traceId: universalTask\.traceId/);
+  assert.match(chat, /Planned agent roles:/);
+  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.match(taskCore, /taskId\?: string/);
+  assert.match(taskCore, /traceId\?: string/);
+  assert.match(taskCore, /Entity Core task ID already exists/);
+});
+
+test("the normal chat route still does not claim that planning alone has executed specialists", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /createUniversalEntityTask/);
+  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.match(chat, /Only use the separate Commander inbox when the user explicitly asks/);
+});
