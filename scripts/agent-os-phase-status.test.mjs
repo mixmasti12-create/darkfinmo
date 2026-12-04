@@ -92,7 +92,7 @@ test("Agent OS phase references consistently describe the shared browser kernel"
   assert.ok(phase8.includes("physical Android device remains unverified"));
   assert.ok(missionControl.includes("bounded autonomous coordinator pauses when this tab is hidden or closed"));
   assert.ok(missionControl.includes("Pause auto-run"));
-  assert.ok(scientistLab.includes("shared browser WebLLM model"));
+  assert.ok(scientistLab.includes("StatisticalInferenceLab") && scientistLab.includes("PairedStatisticalInferenceLab"));
   assert.ok(!scientistLab.includes("private local Ollama model"));
   assert.ok(entityConsole.includes("One cycle approximately every five minutes"));
 });
