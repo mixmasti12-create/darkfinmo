@@ -96,6 +96,20 @@ try {
   await page.getByRole("button", { name: "Pause auto-run", exact: true }).waitFor({ state: "visible" });
   await page.getByText("Automatic mode is ready. Load and assign a browser-local model", { exact: false }).waitFor({ state: "visible" });
 
+  const assignmentForm = page.locator(".mc-grid.two section.card").filter({ hasText: "Assign specialist work" }).locator("form");
+  const assignmentSelects = assignmentForm.locator("select");
+  await assignmentSelects.nth(1).selectOption("ux-intelligence");
+  const taskTypeSelect = assignmentSelects.nth(2);
+  assert.equal(await taskTypeSelect.locator('option[value="ux_audit"]').count(), 1,
+    "UX Intelligence must expose a dedicated UX review task type.");
+  assert.equal(await taskTypeSelect.locator('option[value="news_research"]').count(), 1,
+    "UX Intelligence must retain news research as a separate capability.");
+  assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /uiFindings/,
+    "UX review input must request only user-supplied UX observations.");
+  await taskTypeSelect.selectOption("news_research");
+  assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /newsArticles/,
+    "News triage must retain its own article-capture input schema.");
+
   const tabs = ["Mission Control", "Agents", "Agent Workspaces", "Agent Communication", "Model Centre", "Round Table", "Learning & Doctrine", "Execution Ledger", "Commissioning Evidence"];
   for (const tab of tabs) {
     assert.equal(await page.getByRole("tab", { name: tab, exact: true }).count(), 1, "Mission Control tab exists: " + tab);
