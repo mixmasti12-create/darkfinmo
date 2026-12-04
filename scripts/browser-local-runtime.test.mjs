@@ -292,7 +292,7 @@ test("Universal Entity Core persists task traces and gates source-linked summari
   assert.match(skills, /reviewFirstPartyUX/);
   assert.match(experienceReview, /user-supplied-first-party-observation-index/);
   assert.match(experienceReview, /did not inspect the live website/);
-  assert.doesNotMatch(experienceReview, /fetch\\s*\\(|XMLHttpRequest|WebSocket|localStorage|indexedDB/);
+  assert.doesNotMatch(experienceReview, /fetch\s*\(|XMLHttpRequest|WebSocket|localStorage|indexedDB/);
   assert.match(entityConsole, /id="entityLocalDocument"/);
   assert.match(entityConsole, /Analyse selected file/);
   assert.match(entityConsole, /analyzeEntityDocument/);
