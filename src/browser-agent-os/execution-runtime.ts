@@ -257,8 +257,6 @@ async function executeLocalTool(
         claim,
         sourceLocation,
         content: [
-          "Article title: " + title,
-          "Publisher excerpt: " + excerpt,
           eventGroup ? "Event identity candidate: " + eventGroup.eventId : "",
           eventGroup ? "Identity basis: " + eventGroup.identityBasis : "",
           eventGroup ? "Identity status: " + eventGroup.identityStatus : "",
@@ -266,6 +264,8 @@ async function executeLocalTool(
           eventGroup ? "Distinct publisher count: " + eventGroup.distinctPublisherCount : "",
           eventGroup ? "Claim text variants: " + eventGroup.claimVariantCount + (eventGroup.claimTextDiffers ? " (text differs; compare substance)" : " (same wording)") : "",
           "Event grouping status: unverified; this grouping is not independent corroboration.",
+          "Article title: " + title,
+          "Publisher excerpt: " + excerpt,
         ].filter(Boolean).join("\n"),
         retrievedAtUtc,
         ttlSeconds: article.ttlSeconds ?? 3600,
