@@ -358,9 +358,20 @@ export function createAgentOS(options = {}) {
     if (agentId) {
       agentRow(agentId);
       return db.prepare("SELECT t.*,b.enabled AS binding_enabled FROM agent_tools t JOIN agent_tool_bindings b ON b.tool_id=t.tool_id WHERE b.agent_id=? ORDER BY t.tool_id")
-        .all(agentId).map(row => ({ toolId: row.tool_id, name: row.name, description: row.description, inputSchema: json(row.input_schema_json), permissionKey: row.permission_key, domain: row.domain, version: row.version, enabled: Boolean(row.enabled && row.binding_enabled) }));
+        .all(agentId).map(row => ({ toolId: row.tool_id, name: row.name, description: row.description, agentIds: [agentId], inputSchema: json(row.input_schema_json), permissionKey: row.permission_key, domain: row.domain, version: row.version, enabled: Boolean(row.enabled && row.binding_enabled) }));
     }
-    return db.prepare("SELECT * FROM agent_tools ORDER BY tool_id").all().map(row => ({ toolId: row.tool_id, name: row.name, description: row.description, inputSchema: json(row.input_schema_json), permissionKey: row.permission_key, domain: row.domain, version: row.version, enabled: Boolean(row.enabled) }));
+    const agentsByTool = new Map();
+    for (const binding of db.prepare("SELECT agent_id,tool_id FROM agent_tool_bindings ORDER BY agent_id,tool_id").all()) {
+      const agentIds = agentsByTool.get(binding.tool_id) ?? [];
+      agentIds.push(binding.agent_id);
+      agentsByTool.set(binding.tool_id, agentIds);
+    }
+    return db.prepare("SELECT * FROM agent_tools ORDER BY tool_id").all().map(row => ({
+      toolId: row.tool_id, name: row.name, description: row.description,
+      agentIds: agentsByTool.get(row.tool_id) ?? [],
+      inputSchema: json(row.input_schema_json), permissionKey: row.permission_key,
+      domain: row.domain, version: row.version, enabled: Boolean(row.enabled),
+    }));
   }
   function registerTool(input = {}) {
     hasPermission(input.createdByAgentId ?? "commander", "tools.manage");
