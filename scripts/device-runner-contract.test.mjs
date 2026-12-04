@@ -214,9 +214,13 @@ test("checkpoint progress, timestamp and payload are bounded", () => {
 
 test("task state transitions support recovery but terminal states cannot restart", () => {
   assert.equal(canTransitionDeviceRunnerTask("queued", "claimed"), true);
+  assert.equal(canTransitionDeviceRunnerTask("queued", "failed"), true);
+  assert.equal(canTransitionDeviceRunnerTask("claimed", "paused"), true);
+  assert.equal(canTransitionDeviceRunnerTask("claimed", "queued"), false);
   assert.equal(canTransitionDeviceRunnerTask("claimed", "running"), true);
   assert.equal(canTransitionDeviceRunnerTask("running", "paused"), true);
   assert.equal(canTransitionDeviceRunnerTask("paused", "queued"), true);
+  assert.equal(canTransitionDeviceRunnerTask("paused", "failed"), true);
   assert.equal(canTransitionDeviceRunnerTask("completed", "queued"), false);
   assert.equal(canTransitionDeviceRunnerTask("failed", "running"), false);
   assert.equal(canTransitionDeviceRunnerTask("cancelled", "claimed"), false);
