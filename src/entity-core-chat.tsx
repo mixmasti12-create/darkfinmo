@@ -1680,11 +1680,20 @@ export function EntityCoreChat() {
         traceId: trackedTask.traceId,
         conversationId: existing.conversationId,
       });
-      const dispatchResult = await orchestrator.execute(dispatchedTask.task, { userInitiated: true });
       taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
         taskState ?? await loadEntityState() ?? createInitialEntityState(),
         trackedTask.taskId,
-        [...dispatchedTask.events, ...dispatchResult.events],
+        dispatchedTask.events,
+      ));
+      const dispatchResult = await orchestrator.execute(dispatchedTask.task, { userInitiated: true });
+      const terminalEvents = dispatchResult.events.filter((event) =>
+        ["task_completed", "task_waiting", "task_failed", "task_blocked", "step_failed",
+          "step_blocked", "permission_denied", "executor_unavailable"].includes(event.type),
+      );
+      taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
+        taskState ?? await loadEntityState() ?? createInitialEntityState(),
+        trackedTask.taskId,
+        terminalEvents,
       ));
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
