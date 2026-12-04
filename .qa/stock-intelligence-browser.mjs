@@ -49,14 +49,101 @@ const report = {
     searchNode: null,
     retrievedAt: "2026-11-27T12:00:00.000Z",
     publicationDatesVerified: false,
-    results: [],
+    results: [
+      { title: "Apple reports quarterly results", url: "https://investor.apple.com/news/", snippet: "Synthetic source snippet for browser verification.", engine: "Synthetic Search", publishedDate: "2026-10-28", publicationDateStatus: "available", retrievedAt: "2026-11-27T12:00:00.000Z" },
+      { title: "Apple investor relations", url: "https://investor.apple.com/", snippet: "Second synthetic source snippet.", engine: "Synthetic Search", publishedDate: null, publicationDateStatus: "not_provided", retrievedAt: "2026-11-27T12:00:00.000Z" },
+    ],
     error: null,
     warning: "Source-discovery records are synthetic in this browser test.",
   },
   marketData: {
-    status: "disabled_or_unavailable",
-    provider: "No live market provider",
-    summary: null,
+    status: "available",
+    provider: "GetMarketHistory",
+    summary: {
+      provider: "GetMarketHistory",
+      symbol: "AAPL",
+      status: "available",
+      retrievedAt: "2026-11-27T12:00:00.000Z",
+      sample: { barsAnalyzed: 500, windowStart: "2024-11-27T00:00:00.000Z", windowEnd: "2026-11-25T00:00:00.000Z", latestBarAgeHours: 48, freshnessStatus: "delayed" },
+       chart: {
+         type: "indexed_weekly_close",
+         interval: "1w",
+         basis: "first_week_close_100",
+         indexBase: 100,
+         rawPricesReturned: false,
+         points: [
+           { date: "2024-11-25", indexedClose: 100 },
+           { date: "2025-02-24", indexedClose: 104.2 },
+           { date: "2025-05-26", indexedClose: 101.8 },
+           { date: "2025-08-25", indexedClose: 110.5 },
+           { date: "2025-11-24", indexedClose: 108.9 },
+           { date: "2026-02-23", indexedClose: 116.4 },
+           { date: "2026-05-25", indexedClose: 113.8 },
+           { date: "2026-08-24", indexedClose: 121.3 },
+           { date: "2026-11-23", indexedClose: 112.2 }
+         ]
+       },
+      metrics: { windowReturnPct: 12.2, dailyReturnStdDevPct: 1.4, maxDrawdownPct: -9.4, windowRangePct: 25.8, positiveDays: 280, negativeDays: 220, unchangedDays: 0 },
+      forecast: {
+        status: "experimental_available",
+        generated: true,
+        reason: "Historical forward-return distributions are available. They have not passed prospective model validation.",
+        validationStatus: "not_validated",
+        sourceAgeHours: 48,
+        horizonUnit: "trading_sessions",
+        roundTripCostAssumptionBps: 30,
+        horizons: [
+          { horizonBars: 5, generated: true, nonOverlappingSamples: true, sampleCount: 96, probabilityUpPct: 47.9, probabilityDownPct: 32.3, probabilityFlatPct: 19.8, medianReturnPct: 0.31, percentile5ReturnPct: -4.1, percentile95ReturnPct: 5.4, evidenceStrength: "limited" },
+          { horizonBars: 20, generated: true, nonOverlappingSamples: true, sampleCount: 24, probabilityUpPct: 50.0, probabilityDownPct: 29.2, probabilityFlatPct: 20.8, medianReturnPct: 1.1, percentile5ReturnPct: -8.2, percentile95ReturnPct: 10.7, evidenceStrength: "very_limited" },
+        ],
+      },
+      modelResearch: {
+        engine: "DarkFinMo multi-horizon decision research",
+        modelVersion: "regime-analogue-research-v4",
+        status: "blocked_incomplete_trial_inventory",
+        sourceStatus: "provider_unverified",
+        asOf: "2026-11-25T00:00:00.000Z",
+        generatedAt: "2026-11-27T12:00:00.000Z",
+        selectionBiasAuditStatus: "missing_trial_count",
+        directionalDecisionEnabled: false,
+        horizons: [
+          { horizonBars: 1, stance: "ABSTAIN", currentRegime: "trend_up",
+            validationStatus: "candidate_beats_benchmarks", holdoutStatus: "candidate_beats_benchmarks",
+            decisionEligibilityStatus: "blocked_incomplete_trial_inventory",
+            sampleCount: 90, currentClassCounts: { up: 38, down: 30, hold: 22 },
+            probabilityUpPct: 42.2, probabilityDownPct: 34.1, probabilityFlatPct: 23.7,
+            meanNetReturnPct: 0.12, medianNetReturnPct: 0.08, percentile5NetReturnPct: -1.8, percentile95NetReturnPct: 2.1,
+            validationPredictionCount: 72, validationClassCounts: { up: 26, down: 25, hold: 21 },
+            modelBrierScore: 0.211, rollingPriorBrierScore: 0.229, uniformBrierScore: 0.234,
+            modelLogLossScore: 0.91, rollingPriorLogLossScore: 0.97, uniformLogLossScore: 1.01,
+            holdoutPredictionCount: 65, holdoutClassCounts: { up: 22, down: 22, hold: 21 },
+            holdoutModelBrierScore: 0.218, holdoutRollingPriorBrierScore: 0.231, holdoutUniformBrierScore: 0.235,
+            holdoutModelLogLossScore: 0.93, holdoutRollingPriorLogLossScore: 0.98, holdoutUniformLogLossScore: 1.02,
+            minimumSettledOutcomesPerClass: 20, selectionBiasAuditStatus: "missing_trial_count" },
+          { horizonBars: 5, stance: "ABSTAIN", validationStatus: "insufficient_validation",
+            holdoutStatus: "insufficient_holdout_validation", decisionEligibilityStatus: "blocked_validation",
+            sampleCount: 0, currentClassCounts: { up: 0, down: 0, hold: 0 }, minimumSettledOutcomesPerClass: 20 },
+          { horizonBars: 20, stance: "ABSTAIN", validationStatus: "insufficient_training_class_history",
+            holdoutStatus: "insufficient_holdout_training_history", decisionEligibilityStatus: "blocked_validation",
+            sampleCount: 0, currentClassCounts: { up: 0, down: 0, hold: 0 }, minimumSettledOutcomesPerClass: 20 },
+        ],
+        limitations: ["Candidate only; final decisions remain disabled."],
+      },
+      technicalIndicators: {
+        status: "available",
+        method: "SMA20/SMA50 distance, Wilder RSI14 and MACD(12,26,9)",
+        sampleBars: 500,
+        movingAverage20DistancePct: 2.1,
+        movingAverage50DistancePct: 4.8,
+        rsi14: 61.7,
+        rsi14State: "neutral_zone",
+        macdHistogramPctOfClose: 0.12,
+        macdState: "positive_momentum",
+        trendState: "uptrend",
+        rawPricesReturned: false,
+      },
+      disclaimer: "Experimental historical distribution only; raw prices are not returned.",
+    },
     message: "No live market data is configured.",
     rawCandlesReturned: false,
     realTimeQuote: false,
@@ -106,9 +193,25 @@ const report = {
       warnings: ["Synthetic data used for browser verification only."],
     },
   },
-  scenarios: { status: "not_generated", message: "Scenario analysis is not generated by this fixture." },
+  scenarios: {
+    status: "experimental_available",
+    message: "Experimental historical distribution only; not prospectively validated.",
+    horizons: [
+      { horizonBars: 5, generated: true, nonOverlappingSamples: true, sampleCount: 96, probabilityUpPct: 47.9, probabilityDownPct: 32.3, probabilityFlatPct: 19.8, medianReturnPct: 0.31, percentile5ReturnPct: -4.1, percentile95ReturnPct: 5.4 },
+      { horizonBars: 20, generated: true, nonOverlappingSamples: true, sampleCount: 24, probabilityUpPct: 50.0, probabilityDownPct: 29.2, probabilityFlatPct: 20.8, medianReturnPct: 1.1, percentile5ReturnPct: -8.2, percentile95ReturnPct: 10.7 },
+    ],
+  },
   investmentPlan: { status: "not_generated", message: "An investment plan is not generated by this fixture." },
-  forecast: { status: "abstain", generated: false, reason: "No validated forecast model was run." },
+  forecast: {
+    status: "experimental_available",
+    generated: true,
+    validationStatus: "not_validated",
+    reason: "Historical forward-return distributions are available. They have not passed prospective model validation.",
+    horizons: [
+      { horizonBars: 5, generated: true, nonOverlappingSamples: true, sampleCount: 96, probabilityUpPct: 47.9, probabilityDownPct: 32.3, probabilityFlatPct: 19.8, medianReturnPct: 0.31, percentile5ReturnPct: -4.1, percentile95ReturnPct: 5.4 },
+      { horizonBars: 20, generated: true, nonOverlappingSamples: true, sampleCount: 24, probabilityUpPct: 50.0, probabilityDownPct: 29.2, probabilityFlatPct: 20.8, medianReturnPct: 1.1, percentile5ReturnPct: -8.2, percentile95ReturnPct: 10.7 },
+    ],
+  },
   nextStep: "Review the issuer filings.",
   limitations: ["No live market prices or recommendation are produced."],
 };
@@ -130,6 +233,8 @@ const indiaReport = {
       currency: "INR",
     },
   },
+  research: { ...report.research, results: [], error: null },
+  marketData: { ...report.marketData, status: "user_import_required", summary: null },
   fundamentals: {
     status: "issuer_filings_reference_only",
     message: "Automated fundamentals are not connected for this issuer. Use the official exchange documents below.",
@@ -164,7 +269,7 @@ try {
         feature: "stock_intelligence_search_v1",
         apiKeyRequired: false,
         webResearch: { apiKeyRequired: false, metasearchNodesConfigured: 1 },
-        historicalSummary: { provider: "disabled", enabled: false },
+        historicalSummary: { provider: "GetMarketHistory", enabled: true, status: "enabled_historical_daily_summary" },
         companyFundamentals: {
           provider: "SEC EDGAR CompanyFacts",
           enabled: false,
@@ -172,6 +277,21 @@ try {
           coveredExchanges: ["Nasdaq", "NYSE"],
           userAgentContactConfigured: false,
         },
+      }),
+    });
+  });
+  await context.route("**/api/v1/research/page", async (route) => {
+    const requestBody = route.request().postDataJSON();
+    const url = requestBody?.url;
+    const title = url === "https://investor.apple.com/news/" ? "Apple reports quarterly results" : "Apple investor relations";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        title,
+        publishedAt: url === "https://investor.apple.com/news/" ? "2026-10-28" : null,
+        retrievedAt: "2026-11-27T12:00:02.000Z",
+        text: "Synthetic publisher page text. The page content is unverified and shown for source review.",
       }),
     });
   });
@@ -197,6 +317,7 @@ try {
   assert.match(retiredAnalysisText, /One-Click Analysis has moved/);
   const retiredAnalysisCard = (await page.locator("#page-analysis > .card").textContent()) ?? "";
   assert.doesNotMatch(retiredAnalysisCard, /Paper Trading Arena|Simulated order ticket|Run a local demo report/);
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.locator('button[data-page="markets"]').click();
   await page.getByRole("heading", { name: "Stock & Financial Intelligence" }).waitFor();
   const stockPicker = page.locator(".sp-shell");
@@ -226,6 +347,40 @@ try {
   await page.getByRole("button", { name: "Run intelligence search" }).click();
 
   await page.getByRole("heading", { name: "SEC annual fundamentals" }).waitFor();
+  const modelPanel = page.locator(".si-model-research");
+  await modelPanel.getByText("ABSTAIN · research only").waitFor();
+  assert.match(await modelPanel.innerText(), /1-session horizon/);
+  assert.match(await modelPanel.innerText(), /UP 42\.2%/);
+  assert.match(await modelPanel.innerText(), /blocked incomplete trial inventory/i);
+  assert.match(await modelPanel.innerText(), /trial inventory has not been audited/i);
+  const trendChart = page.locator(".si-trend-chart");
+  await trendChart.waitFor();
+  assert.match(await trendChart.innerText(), /Weekly price trend/);
+  assert.match(await trendChart.innerText(), /first week = 100/);
+  assert.equal(await trendChart.locator("svg polyline").count(), 1, "weekly derived price chart should render one SVG trend line");
+
+  const technicalView = page.locator(".si-technical-view");
+  await technicalView.waitFor();
+  assert.match(await technicalView.innerText(), /uptrend/i);
+  assert.match(await technicalView.innerText(), /RSI14/);
+  const evidencePanel = page.locator(".si-research-sources");
+  const retrievedPublisherExcerpts = evidencePanel.getByText(/Synthetic publisher page text/);
+  assert.equal(await retrievedPublisherExcerpts.count(), 2, "both source pages should show their retrieved excerpts");
+  await Promise.all([
+    retrievedPublisherExcerpts.nth(0).waitFor(),
+    retrievedPublisherExcerpts.nth(1).waitFor(),
+  ]);
+  assert.match(await evidencePanel.innerText(), /Page text retrieved · unverified/);
+  assert.match(await evidencePanel.innerText(), /Page retrieved:/);
+  const scenarioPanel = page.locator(".si-scenarios");
+  await scenarioPanel.getByText("Experimental · unvalidated").waitFor();
+  assert.match(await scenarioPanel.innerText(), /5-session horizon/);
+  assert.match(await scenarioPanel.innerText(), /20-session horizon/);
+  assert.match(await scenarioPanel.innerText(), /UP 47\.9%/);
+  assert.match(await scenarioPanel.innerText(), /DOWN 32\.3%/);
+  assert.match(await scenarioPanel.innerText(), /not a buy\/sell signal|system remains in abstain mode/i);
+  assert.equal(await scenarioPanel.locator(".si-probability-track").count(), 2);
+
   const fundamentalsTable = page.locator(".si-fundamentals-table");
   await fundamentalsTable.waitFor();
   const rowText = await fundamentalsTable.locator("tbody tr").first().innerText();

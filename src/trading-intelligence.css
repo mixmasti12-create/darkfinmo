@@ -868,3 +868,78 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+.ti-price-chart {
+  display: grid;
+  gap: 11px;
+  min-width: 0;
+  padding: 14px;
+}
+.ti-price-chart .ti-section-head {
+  align-items: flex-start;
+}
+.ti-price-chart .ti-section-head h2 {
+  margin: 3px 0 4px;
+  font-size: 17px;
+}
+.ti-price-chart .ti-section-head p {
+  max-width: 760px;
+}
+.ti-price-chart-values {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 15px;
+  min-height: 30px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ti-price-chart-values span:first-child {
+  color: var(--text);
+  font-weight: 700;
+}
+.ti-price-chart-values strong {
+  color: var(--text);
+  font-weight: 750;
+}
+.ti-price-chart-canvas {
+  width: 100%;
+  height: 352px;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel);
+}
+.ti-price-chart-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.ti-price-chart-meta a,
+.ti-price-chart-attribution a {
+  color: var(--mint, #8b84e8);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ti-price-chart-attribution {
+  margin: 0;
+  color: var(--muted);
+  font-size: 10px;
+}
+@media (max-width: 640px) {
+  .ti-price-chart {
+    padding: 11px;
+  }
+  .ti-price-chart-canvas {
+    height: 310px;
+  }
+  .ti-price-chart-values {
+    gap: 6px 10px;
+  }
+}

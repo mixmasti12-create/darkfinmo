@@ -45,7 +45,7 @@ try {
   assert.equal(await page.locator("#page-entity-core").getAttribute("class"), "page active");
   assert.equal(await page.locator("#page-overview").getAttribute("class"), "page");
   assert.equal(await page.locator("#page-data-studio").getAttribute("class"), "page");
-  assert.equal(await page.locator('#sidebar .nav button[data-page="entity-core"]').getAttribute("aria-current"), "page");
+  assert.equal(await page.locator('#sidebar .nav button[data-page="entity-core"]').first().getAttribute("aria-current"), "page");
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
   assert.equal(await sidebar.getAttribute("aria-hidden"), "true");
   assert.equal(await sidebar.evaluate((node) => node.inert), true);
@@ -132,6 +132,7 @@ try {
 
   // Selecting a workspace closes the drawer and changes the active workspace.
   await menu.click();
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.locator('#sidebar .nav button[data-page="trading"]').click();
   await page.locator("#page-trading.page.active").waitFor({ state: "visible" });
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
@@ -146,7 +147,7 @@ try {
     document.querySelectorAll(".page").forEach((pageNode) => pageNode.classList.toggle("active", pageNode === node));
   });
   const firstScreenAxe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
-  assert.equal(firstScreenAxe.violations.length, 0, "Mobile Entity Core accessibility violations: " + JSON.stringify(firstScreenAxe.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.length }))));
+  assert.equal(firstScreenAxe.violations.length, 0, "Mobile Entity Core accessibility violations: " + JSON.stringify(firstScreenAxe.violations.map(v => ({ id: v.id, impact: v.impact, nodes: v.nodes.slice(0, 20).map(n => ({ target: n.target, html: n.html.slice(0, 180), summary: n.failureSummary })) }))));
 
   await menu.click();
   const drawerAxe = await new AxeBuilder({ page }).include("#sidebar").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();

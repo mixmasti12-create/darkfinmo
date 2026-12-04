@@ -3,6 +3,7 @@ export type EntityCoreCapabilityId =
   | "general.coding-assistance"
   | "general.public-web-research"
   | "general.local-evidence-memory"
+  | "finance-news.direct-research"
   | "finance-news.commander-handoff"
   | "general.browser-local-inference"
   | "general.local-document-analysis"
@@ -87,6 +88,16 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       description: "Stores task history and source leads in this browser profile; never syncs to another device automatically.",
       status: runtime.indexedDbSupported ? "available" : "session-only",
       statusLabel: runtime.indexedDbSupported ? "Browser-local storage" : "Session only",
+    },
+    {
+      id: "finance-news.direct-research",
+      name: "Finance & News direct research",
+      domain: "finance-news",
+      permission: "finance.research.readonly",
+      executionMode: "read-only",
+      description: "Runs user-initiated public-source discovery and instrument research in the current Entity Core task, returning a direct evidence-linked report. Market-data and forecast coverage remain provider- and licence-gated; experimental scenarios are labelled unvalidated. No broker execution or paper trading.",
+      status: "available",
+      statusLabel: "Direct research · read only",
     },
     {
       id: "finance-news.commander-handoff",

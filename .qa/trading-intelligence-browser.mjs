@@ -48,6 +48,7 @@ try {
     "the trading workspace should remain a lightweight placeholder before navigation",
   );
 
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.getByRole("button", { name: "Forecast Intelligence", exact: true }).click();
   await page.locator("#page-trading").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Forecast Intelligence", exact: true }).waitFor();
@@ -71,6 +72,20 @@ try {
   );
   assert.match(await page.locator(".ti-source-meta").innerText(), /180 bars/);
   assert.match(await page.locator(".ti-source-meta").innerText(), /User-supplied \/ unverified/);
+  const exactChart = page.locator(".ti-price-chart");
+  await exactChart.waitFor();
+  await exactChart.locator(".ti-price-chart-canvas canvas").first().waitFor();
+  assert.match(await exactChart.innerText(), /TREND.*price chart/);
+  assert.match(await exactChart.locator(".ti-price-chart-values").innerText(), /O\s+\d[\s\S]*H\s+\d[\s\S]*L\s+\d[\s\S]*C\s+\d/);
+  assert.match(await exactChart.locator(".ti-price-chart-attribution").innerText(), /TradingView Lightweight Charts/);
+  assert.ok(await exactChart.locator(".ti-price-chart-canvas canvas").count() >= 1,
+    "TradingView Lightweight Charts should render a canvas from the imported OHLCV rows");
+  const expectedClose = Number((100 + 179 * 1.2 + Math.sin(179 / 3) * 0.4).toFixed(4));
+  const expectedCloseLabel = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 6 }).format(expectedClose);
+  assert.ok(
+    (await exactChart.locator(".ti-price-chart-values").innerText()).includes(expectedCloseLabel),
+    "the chart's latest close should match the last source CSV observation exactly",
+  );
 
   await page.getByLabel("Historical file format").selectOption("google-sheets");
   await page.getByLabel("Google Finance ticker").fill("MSFT");
@@ -199,6 +214,12 @@ try {
     "the selected instrument is keyed by both ticker and exchange",
   );
   await page.getByLabel("Data source / publisher").fill("Browser fixture provider");
+  await page.getByLabel("Source URL or document reference").fill("https://provider.example.test/download/market-data");
+  assert.equal(await page.locator(".ti-price-chart-meta a").getAttribute("href"),
+    "https://provider.example.test/download/market-data");
+  await page.getByLabel("Source URL or document reference").fill("javascript:alert(1)");
+  assert.equal(await page.locator(".ti-price-chart-meta a").count(), 0,
+    "non-HTTPS source references must not become clickable chart links");
   await page.getByLabel("Source URL or document reference").fill("https://provider.example.test/download/market-data");
   await page.getByLabel("Your declared usage basis").selectOption("public_display_permission_claimed");
   await page.getByLabel("Agreement or rights-evidence reference").fill("Licence schedule section 3.1");

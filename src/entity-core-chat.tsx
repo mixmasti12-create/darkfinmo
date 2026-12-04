@@ -15,10 +15,11 @@ import {
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
   type EntityChatConversation, type EntityChatMessage, type EntityChatSource,
 } from "./entity-chat-store";
-import { EntityChatCloud } from "./entity-chat-cloud";
+import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
+import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
 import "./entity-core-chat.css";
@@ -40,7 +41,7 @@ const CHAT_SYSTEM_PROMPT = [
   "Do not claim to have browsed, opened a repository, run code, changed a file, sent a message or deployed anything unless the supplied tool results prove it.",
   "Do not fabricate citations, file contents, publication dates, event dates, prices, test results or execution status.",
   "When research results are supplied, use only those sources for current external claims and preserve uncertainty. If the sources do not support a point, say so.",
-  "When the user asks for finance or news work, explain that the Finance & News specialist handoff is review-only and does not place real-money or paper trades.",
+  "For ordinary finance and stock queries, return the direct read-only Finance & News research report using the supplied evidence; do not require a local model or Commander acceptance. Only use the separate Commander inbox when the user explicitly asks to hand the request to Commander or specialists. Never place real-money or paper trades.",
   "Return one JSON object with keys answer (string), needs (array of strings), and followUpQuestion (string or empty). The answer must be ordinary user-facing prose, not JSON embedded in a string.",
 ].join("\n");
 
@@ -203,90 +204,6 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
   };
 }
 
-function summarizeInstrumentIntelligence(data: Record<string, unknown>): string {
-  const record = (value: unknown): Record<string, unknown> | null =>
-    value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
-  const textValue = (value: unknown, max = 240): string =>
-    typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
-  const numberValue = (value: unknown): string =>
-    typeof value === "number" && Number.isFinite(value)
-      ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(value)
-      : "";
-  const resolution = record(data.resolution);
-  const instrument = record(resolution?.instrument);
-  const candidates = Array.isArray(resolution?.candidates) ? resolution.candidates.slice(0, 4) : [];
-  const marketData = record(data.marketData);
-  const marketSummary = record(marketData?.summary);
-  const sample = record(marketSummary?.sample);
-  const metrics = record(marketSummary?.metrics);
-  const fundamentals = record(data.fundamentals);
-  const history = record(data.fiveYearHistory);
-  const forecast = record(data.forecast);
-  const filings = record(data.officialFilings);
-  const scenarios = record(data.scenarios);
-  const investmentPlan = record(data.investmentPlan);
-  const parts: string[] = [];
-
-  if (resolution) {
-    parts.push("Instrument resolution: " + textValue(resolution.status, 80) + " (reference catalogue only; not proof of a current listing).");
-    if (instrument) {
-      parts.push("Resolved instrument: " + [
-        textValue(instrument.symbol, 40),
-        textValue(instrument.name, 120),
-        textValue(instrument.exchange, 50),
-        textValue(instrument.market, 50),
-      ].filter(Boolean).join(" · "));
-    } else if (candidates.length) {
-      parts.push("Instrument candidates (not selected): " + candidates.flatMap((raw) => {
-        const candidate = record(raw);
-        return candidate ? [[textValue(candidate.symbol, 24), textValue(candidate.name, 70), textValue(candidate.exchange, 40)].filter(Boolean).join(" · ")] : [];
-      }).join("; "));
-    }
-  }
-  if (marketData) {
-    parts.push("Historical data: " + textValue(marketData.status, 80) + " · " + textValue(marketData.provider, 80)
-      + " · " + textValue(marketData.message, 220));
-    if (marketSummary) {
-      const metricNames = [
-        ["windowReturnPct", "window return %"],
-        ["dailyReturnStdDevPct", "daily volatility %"],
-        ["maxDrawdownPct", "maximum drawdown %"],
-        ["windowRangePct", "window range %"],
-      ] as const;
-      const metricText = metricNames.flatMap(([key, label]) => {
-        const value = numberValue(metrics?.[key]);
-        return value ? [label + " " + value] : [];
-      });
-      const latestDate = textValue(marketSummary.latestBarDate, 30) || textValue(sample?.windowEnd, 40);
-      const bars = numberValue(sample?.barsAnalyzed);
-      parts.push("Historical summary only: " + [
-        latestDate ? "latest window/date " + latestDate : "",
-        bars ? bars + " bars" : "",
-        ...metricText,
-        "raw candles and real-time quote not returned",
-      ].filter(Boolean).join("; "));
-    }
-  }
-  if (history) parts.push("Five-year raw history: " + textValue(history.status, 80) + " · " + textValue(history.message, 180));
-  if (fundamentals) parts.push("Issuer fundamentals: " + textValue(fundamentals.status, 80) + " · " + textValue(fundamentals.message, 180));
-  if (filings) {
-    parts.push("Official filing guide: " + textValue(filings.status, 80) + " · " + textValue(filings.exchange, 80)
-      + (Array.isArray(filings.links) ? " · " + filings.links.slice(0, 3).flatMap((raw) => {
-        const link = record(raw);
-        const url = safePublicUrl(link?.url);
-        const label = textValue(link?.label, 80);
-        return url && label ? [label + " " + url] : [];
-      }).join("; ") : ""));
-  }
-  if (scenarios) parts.push("Scenario modelling: " + textValue(scenarios.status, 80) + " · " + textValue(scenarios.message, 140));
-  if (investmentPlan) parts.push("Investment plan: " + textValue(investmentPlan.status, 80) + " · " + textValue(investmentPlan.message, 140));
-  if (forecast) parts.push("Forecast: " + textValue(forecast.status, 80) + " · generated=" + String(forecast.generated === true)
-    + " · " + textValue(forecast.reason, 140));
-  const nextStep = textValue(data.nextStep, 220);
-  if (nextStep) parts.push("Recommended next evidence step: " + nextStep);
-  return parts.join("\n").slice(0, 1_500);
-}
-
 async function runStockIntelligenceResearch(query: string): Promise<ResearchResponse> {
   const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
     headers: { Accept: "application/json" },
@@ -348,6 +265,62 @@ function recordForResearch(value: unknown): Record<string, unknown> | null {
 }
 function textValueForResearch(value: unknown, max = 220): string {
   return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
+}
+
+const FINANCE_TICKER_STOP_WORDS = new Set([
+  "US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI",
+  "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"
+]);
+function isInstrumentResearchQuery(query: string): boolean {
+  if (/\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(query)) {
+    return true;
+  }
+  if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query.trim())) return true;
+  return (query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? [])
+    .some((token) => !FINANCE_TICKER_STOP_WORDS.has(token));
+}
+function isWorldBankMacroQuery(query: string): boolean {
+  return /\b(?:gdp|gross domestic product|inflation|consumer prices?|unemployment|employment rate|poverty|population|economic growth|trade balance|current account|public debt|carbon emissions|co2 emissions)\b/i.test(query);
+}
+function requestsCommanderHandoff(query: string): boolean {
+  return /\b(?:send|route|delegate|escalate)\b.{0,48}\b(?:commander|specialists?|agents?|mission)\b/i.test(query)
+    || /\bhand\s+(?:this|it|the\s+request)\s+(?:off\s+)?to\s+(?:the\s+)?(?:commander|specialists?|agents?)\b/i.test(query)
+    || /\b(?:create|open)\s+(?:a\s+)?(?:finance\s+)?mission\s+(?:for|with)\s+(?:the\s+)?(?:commander|specialists?)\b/i.test(query);
+}
+function buildFinanceResearchAnswer(query: string, research: ResearchResponse): string {
+  const sections = [
+    "Finance & News research report",
+    "",
+    "Request: " + query.replace(/\s+/g, " ").trim().slice(0, 220),
+    "",
+    research.analysis
+      ? "Instrument and quantitative status\n" + research.analysis
+      : "Instrument and quantitative status\nNo instrument-level quantitative report was returned for this request.",
+  ];
+  if (research.sources.length) {
+    sections.push("", "Public source leads (not yet independently verified)");
+    for (const [index, source] of research.sources.slice(0, MAX_RESEARCH_SOURCES).entries()) {
+      const url = safePublicUrl(source.url);
+      sections.push(
+        (index + 1) + ". " + source.title.slice(0, 220),
+        "Publisher link: " + (url ?? "unavailable"),
+        source.publishedAt ? "Publication date supplied by source: " + source.publishedAt : "Publication date: not supplied",
+        source.retrievedAt ? "Retrieved: " + source.retrievedAt : "",
+        (source.pageExcerpt || source.snippet || "").slice(0, 520),
+      );
+    }
+  } else {
+    sections.push("", "Public sources", "No usable public source leads were retrieved for this request.");
+  }
+  if (research.warning) sections.push("", "Research warning", research.warning);
+  sections.push(
+    "",
+    "Evidence boundary",
+    "Search titles and excerpts are discovery leads, not verified facts. The report distinguishes source status and market-data availability; unavailable prices, fundamentals or forecasts are not inferred.",
+    "Any historical-distribution scenario is experimental and unvalidated, not a calibrated prediction or personalised investment recommendation.",
+    "No broker order, real-money trade or paper trade was placed."
+  );
+  return sections.filter(Boolean).join("\n").slice(0, 10_000);
 }
 async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
   const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
@@ -873,7 +846,23 @@ export function EntityCoreChat() {
     setCurrent(normalized);
     try {
       await saveEntityChatConversation(normalized);
-      setStorageNotice("Conversation history is saved locally in this browser profile. It is not synced to other devices.");
+      try {
+        const synced = await syncEntityChatConversationIfEnabled(normalized);
+        setStorageNotice(synced
+          ? "Conversation history is saved locally and synced to your signed-in DarkFinMo account."
+          : "Conversation history is saved locally in this browser profile. Account sync is off for this conversation.");
+        if (synced) {
+          window.dispatchEvent(new CustomEvent("darkfinmo:entity-chat-cloud-sync-result", {
+            detail: { conversationId: normalized.conversationId, success: true },
+          }));
+        }
+      } catch (syncError) {
+        const reason = syncError instanceof Error ? syncError.message : "account sync unavailable";
+        setStorageNotice("Conversation is saved locally, but account sync failed: " + reason);
+        window.dispatchEvent(new CustomEvent("darkfinmo:entity-chat-cloud-sync-result", {
+          detail: { conversationId: normalized.conversationId, success: false, error: reason },
+        }));
+      }
     } catch (caught) {
       setStorageNotice("Local history could not be saved: " + (caught instanceof Error ? caught.message : "storage unavailable") + ". Keep this tab open to retain the current conversation.");
     }
@@ -1188,10 +1177,11 @@ export function EntityCoreChat() {
       };
       await persist(working);
 
-      // Finance & News receives public web discovery plus matching official structured macro data.
-      // The specialist mission still waits for Commander acceptance; evidence intake is read-only.
+      // Stock lookups use one instrument-aware search path to avoid duplicate metasearch calls.
+      // Broad finance/news research uses the public search adapter; World Bank is called only for macro series.
       let research: ResearchResponse = { sources: [], warning: null, analysis: null };
-      if (shouldResearch && !connectorIntent) {
+      const instrumentQuery = domain === "finance-news" && !connectorIntent && isInstrumentResearchQuery(userText);
+      if (shouldResearch && !connectorIntent && !instrumentQuery) {
         try {
           research = await runPublicResearch(userText);
         } catch (caught) {
@@ -1199,12 +1189,11 @@ export function EntityCoreChat() {
         }
       }
       if (domain === "finance-news" && !connectorIntent) {
-        const instrumentQuery = /\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(userText);
         if (instrumentQuery) {
           try {
             const instrument = await runStockIntelligenceResearch(userText);
             research = {
-              sources: [...instrument.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+              sources: instrument.sources.slice(0, MAX_RESEARCH_SOURCES),
               warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
               analysis: instrument.analysis ?? research.analysis,
             };
@@ -1213,23 +1202,50 @@ export function EntityCoreChat() {
               .filter(Boolean).join(" ");
           }
         }
-        try {
-          const structured = await runWorldBankResearch(userText);
-          research = {
-            sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
-            warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
-            analysis: research.analysis ?? structured.analysis,
-          };
-        } catch (caught) {
-          research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
-            .filter(Boolean).join(" ");
+        if (isWorldBankMacroQuery(userText)) {
+          try {
+            const structured = await runWorldBankResearch(userText);
+            research = {
+              sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+              warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
+              analysis: research.analysis ?? structured.analysis,
+            };
+          } catch (caught) {
+            research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
+              .filter(Boolean).join(" ");
+          }
         }
       }
 
       const researchEvidence = appendRetrievedSourceEvidence(taskState, research.sources);
       taskState = await persistSharedEntityState(researchEvidence.state);
 
-      if (domain === "finance-news") {
+      const explicitCommanderHandoff = requestsCommanderHandoff(userText);
+      if (domain === "finance-news" && !connectorIntent && !explicitCommanderHandoff) {
+        const answer = buildFinanceResearchAnswer(userText, research);
+        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+          taskState,
+          trackedTask.taskId,
+          "completed",
+          {
+            summary: answer.slice(0, 500),
+            evidenceMemoryIds: researchEvidence.memoryIds,
+          },
+        ));
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: answer,
+          taskId: trackedTask.taskId,
+          taskStatus: "completed",
+          status: "complete",
+          sources: research.sources,
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
+        return;
+      }
+
+      if (domain === "finance-news" && explicitCommanderHandoff) {
         const handoffBody = [
           "User request: " + userText.slice(0, 1400),
           attachmentsForPrompt.length

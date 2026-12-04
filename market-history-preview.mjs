@@ -1,4 +1,7 @@
 import { createMarketRecord, MARKET_RECORD_SCHEMA_VERSION } from "./market-record.mjs";
+import { buildHistoricalDistributionForecast } from "./historical-distribution-forecast.mjs";
+import { calculateHistoricalTechnicalIndicators } from "./market-technical-indicators.mjs";
+import { buildMultiHorizonDecision } from "./src/multi-horizon-decision.js";
 
 const BASE_URL = "https://getmarkethistory.com";
 const FETCH_TIMEOUT_MS = 6_000;
@@ -58,6 +61,87 @@ function timestampMs(raw) {
     value = Date.parse(raw);
   }
   return Number.isFinite(value) && value > 0 ? value : NaN;
+}
+
+function buildResearchCandidate(bars) {
+  const input = Array.isArray(bars) ? bars.map((bar) => ({
+    timestamp: new Date(bar.time).toISOString(),
+    open: bar.open,
+    high: bar.high,
+    low: bar.low,
+    close: bar.close,
+    sourceStatus: "provider_unverified",
+  })) : [];
+  try {
+    const report = buildMultiHorizonDecision(input, {
+      horizons: [1, 5, 20],
+      transactionCostBps: 30,
+      validationFraction: 0.65,
+      holdoutFraction: 0.20,
+      trialInventoryComplete: false,
+      declaredTrialCount: null,
+    });
+    return {
+      engine: report.engine,
+      modelVersion: report.modelVersion,
+      status: report.status,
+      sourceStatus: report.sourceStatus,
+      asOf: report.asOf,
+      generatedAt: report.generatedAt,
+      selectionBiasAuditStatus: report.selectionBiasAudit?.status ?? "unavailable",
+      directionalDecisionEnabled: false,
+      horizons: report.horizons.slice(0, 3).map((item) => ({
+        horizonBars: item.horizonBars,
+        stance: item.stance,
+        currentRegime: item.currentRegime,
+        validationStatus: item.validationStatus,
+        holdoutStatus: item.holdoutStatus,
+        decisionEligibilityStatus: item.decisionEligibilityStatus,
+        sampleCount: item.sampleCount,
+        currentClassCounts: item.currentClassCounts,
+        probabilityUpPct: item.probabilityUpPct,
+        probabilityDownPct: item.probabilityDownPct,
+        probabilityFlatPct: item.probabilityFlatPct,
+        meanNetReturnPct: item.meanNetReturnPct,
+        medianNetReturnPct: item.medianNetReturnPct,
+        percentile5NetReturnPct: item.percentile5NetReturnPct,
+        percentile95NetReturnPct: item.percentile95NetReturnPct,
+        validationPredictionCount: item.validationPredictionCount,
+        validationClassCounts: item.validationClassCounts,
+        modelBrierScore: item.modelBrierScore,
+        rollingPriorBrierScore: item.rollingPriorBrierScore,
+        uniformBrierScore: item.uniformBrierScore,
+        modelLogLossScore: item.modelLogLossScore,
+        rollingPriorLogLossScore: item.rollingPriorLogLossScore,
+        uniformLogLossScore: item.uniformLogLossScore,
+        holdoutPredictionCount: item.holdoutPredictionCount,
+        holdoutClassCounts: item.holdoutClassCounts,
+        holdoutModelBrierScore: item.holdoutModelBrierScore,
+        holdoutRollingPriorBrierScore: item.holdoutRollingPriorBrierScore,
+        holdoutUniformBrierScore: item.holdoutUniformBrierScore,
+        holdoutModelLogLossScore: item.holdoutModelLogLossScore,
+        holdoutRollingPriorLogLossScore: item.holdoutRollingPriorLogLossScore,
+        holdoutUniformLogLossScore: item.holdoutUniformLogLossScore,
+        minimumSettledOutcomesPerClass: item.minimumSettledOutcomesPerClass,
+        selectionBiasAuditStatus: item.selectionBiasAuditStatus,
+      })),
+      limitations: report.limitations.slice(0, 8),
+    };
+  } catch (error) {
+    return {
+      engine: "DarkFinMo multi-horizon decision research",
+      modelVersion: "unavailable",
+      status: "unavailable",
+      sourceStatus: "provider_unverified",
+      asOf: input.at(-1)?.timestamp ?? null,
+      generatedAt: new Date().toISOString(),
+      selectionBiasAuditStatus: "unavailable",
+      directionalDecisionEnabled: false,
+      horizons: [],
+      reason: error instanceof Error ? error.message.slice(0, 220) : "The research candidate could not be evaluated.",
+      limitations: ["The research candidate is not an approved production forecast."],
+    };
+  }
 }
 
 function parseRows(body, expectedSymbol) {
@@ -124,6 +208,33 @@ function round(value) {
   return Number(value.toFixed(4));
 }
 
+function buildWeeklyIndexedTrend(bars) {
+  const buckets = new Map();
+  const dayMs = 24 * 60 * 60 * 1000;
+  for (const bar of bars) {
+    const date = new Date(bar.time);
+    const utcDay = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+    const weekStart = new Date(utcDay - daysSinceMonday * dayMs).toISOString().slice(0, 10);
+    const existing = buckets.get(weekStart);
+    if (existing) existing.close = bar.close;
+    else buckets.set(weekStart, { date: weekStart, close: bar.close });
+  }
+  const weeks = [...buckets.values()].slice(-104);
+  const firstClose = weeks[0]?.close;
+  const points = Number.isFinite(firstClose) && firstClose > 0
+    ? weeks.map((week) => ({ date: week.date, indexedClose: round((week.close / firstClose) * 100) }))
+    : [];
+  return {
+    type: "indexed_weekly_close",
+    interval: "1w",
+    basis: "first_week_close_100",
+    indexBase: 100,
+    points,
+    rawPricesReturned: false
+  };
+}
+
 function summarize(symbol, bars, options) {
   const { nowMs, retrievedAt, cacheHit, cacheAgeSeconds, cacheTtlSeconds } = options;
   const first = bars[0];
@@ -187,16 +298,25 @@ function summarize(symbol, bars, options) {
       "ohlc_payload_validated",
       "not_independently_cross_checked",
       "not_a_live_quote",
+      "derived_weekly_index_chart",
+      "exact_daily_prices_withheld",
       ...(stale ? ["source_data_stale"] : [])
     ]
   });
+
+  const historicalForecast = buildHistoricalDistributionForecast(bars, {
+    nowMs,
+    maxBarAgeHours: MAX_BAR_AGE_HOURS
+  });
+  const technicalIndicators = calculateHistoricalTechnicalIndicators(bars);
+  const modelResearch = buildResearchCandidate(bars);
 
   return {
     provider: "GetMarketHistory",
     symbol,
     dataset: "stocks/us",
     status: stale ? "stale" : "available",
-    dataMode: "historical_daily_derived_summary",
+    dataMode: "historical_daily_derived_summary_with_weekly_indexed_chart",
     interval: "1d",
     currency: "USD",
     sourceVenue: "US consolidated tape",
@@ -209,6 +329,9 @@ function summarize(symbol, bars, options) {
       latestBarAgeHours: round(ageHours),
       freshnessStatus
     },
+    chart: buildWeeklyIndexedTrend(bars),
+    technicalIndicators,
+    modelResearch,
     metrics: {
       windowReturnPct: round((last.close / first.close - 1) * 100),
       dailyReturnStdDevPct: round(standardDeviation(dailyReturns)),
@@ -222,16 +345,18 @@ function summarize(symbol, bars, options) {
     cache: { hit: cacheHit, ageSeconds: cacheAgeSeconds, ttlSeconds: cacheTtlSeconds },
     rawSeriesIncluded: false,
     rawBarsReturnedToClient: false,
-    forecastGenerated: false,
+    forecast: historicalForecast,
+    forecastGenerated: historicalForecast.generated,
     decision: "abstain",
-    disclaimer: "Historical US stocks/ETF daily bars only; the provider guide describes sessions as published at least 48 hours after the session, but its Terms provide no latency guarantee; check the actual latest-bar timestamp and age shown above. Bars are raw/as-traded and not adjusted for splits or dividends. The provider response is schema-checked but not independently cross-checked against a second source. This is not a streaming/live quote, India/NSE/BSE data, broker execution data, investment advice, or a forecast. Only derived statistics are returned; raw bars and exact price levels are withheld."
+    disclaimer: "Historical US stocks/ETF daily bars only; the provider guide describes sessions as published at least 48 hours after the session, but its Terms provide no latency guarantee; check the actual latest-bar timestamp and age shown above. Bars are raw/as-traded and not adjusted for splits or dividends. The provider response is schema-checked but not independently cross-checked against a second source. The displayed weekly chart is a rebased derived index (first week = 100), not exact prices or raw candles. An experimental historical-return distribution may be included when fresh non-overlapping samples are sufficient. A separate regime-analogue candidate may include probabilities and benchmark diagnostics, but directional decisions remain blocked until chronological validation, final holdout, class-coverage and trial-inventory gates all pass. Neither output is a personalised investment recommendation. India/NSE/BSE data and broker execution data are not provided. Raw bars, volume and exact price levels are withheld."
   };
 }
 
 /**
  * Keyless daily US-equity sample. Provider terms permit derived works, not redistribution
- * of raw bars. This adapter keeps bars server-side and returns only non-reconstructable
- * summary metrics. The deployment flag remains off until the live endpoint is probed.
+ * of raw bars. This adapter keeps daily bars server-side and returns derived metrics,
+ * an indexed weekly trend chart and experimental return distributions. Set the deployment
+ * flag to "false" to disable the provider route.
  */
 export function createMarketHistoryPreviewService(options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
@@ -272,19 +397,23 @@ export function createMarketHistoryPreviewService(options = {}) {
       rawRedistributionAllowed: false,
       derivedWorksPermitted: true,
       rightsStatus: "terms_permitted_derived_outputs",
-      forecastGenerated: false,
+      experimentalForecasts: "derived_historical_distribution_when_fresh_sample_floor_met",
+      multiHorizonModelResearch: "walk_forward_and_holdout_candidate_with_trial_inventory_gate",
+      directionalDecisionsEnabled: false,
+      validatedForecasts: false,
+      forecastGenerated: "conditional_on_source_history",
       limitations: [
         "Historical daily bars only; the keyless date-range sample covers up to two years; not streaming, live, intraday, broker or execution prices.",
         "The provider guide describes sessions as published at least 48 hours after the session, but the Terms provide no latency guarantee and warn data may be late or revised; each result exposes the actual latest-bar timestamp and age, and is never labelled a live quote.",
         "The keyless provider endpoint allows at most one request per IP address every 30 seconds; DarkFinMo enforces the same spacing plus a stricter 30-request rolling-hour budget per process. A fresh process waits 30 seconds before its first upstream request so a restart cannot reset the provider-address cooldown.",
         "The limiter is process-local; do not horizontally scale this adapter without replacing it with a shared per-egress-IP limiter.",
         "Indian NSE/BSE datasets are not provided by this adapter; individual US ticker coverage must be confirmed by the provider response.",
-        "Only derived statistics are returned. Raw OHLCV bars, individual closes and volume are not republished.",
+        "Only derived statistics and a weekly index rebased to 100 are returned. Raw OHLCV bars, exact closes and volume are not republished.",
         "Provider bars are raw/as-traded, not split- or dividend-adjusted; corporate-action discontinuities may affect derived returns and drawdown.",
         "The provider response is schema-checked but not independently cross-checked against a second data provider.",
         "Provider terms permit derived works that do not allow recipients to reconstruct the raw bars in bulk; raw data redistribution is prohibited.",
         "Provider availability and freshness can change without notice; there is no service-level agreement.",
-        "No forecast or buy/sell decision is generated."
+        "An experimental distribution of non-overlapping 5- and 20-session historical returns may be generated when enough fresh observations exist; it is not prospectively validated, calibrated or a buy/sell decision."
       ],
       documentation: "https://getmarkethistory.com/docs/quickstart",
       coverageDocumentation: "https://getmarkethistory.com/docs/coverage",

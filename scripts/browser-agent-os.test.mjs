@@ -403,8 +403,9 @@ test("Entity Core uses the shared versioned planner and persists a visible plan 
   assert.match(chat, /executionPlan: executionPlan\.plan/);
   assert.match(chat, /Execution plan · /);
   assert.match(chat, /These are planned steps, not completed operations/);
-  assert.match(planner, /commander-human-review/);
-  assert.match(planner, /await-human-acceptance/);
+  assert.match(planner, /finance-news-direct-research/);
+  assert.match(planner, /produce-analysis-and-scenarios/);
+  assert.doesNotMatch(planner, /await-human-acceptance/);
   assert.match(planner, /preserve-source-provenance/);
   assert.match(core, /executionPlan\?: EntityExecutionPlan \| null/);
   assert.match(core, /executionPlan,\s*createdAt: timestamp/);

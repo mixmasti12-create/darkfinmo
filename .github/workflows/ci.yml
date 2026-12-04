@@ -22,7 +22,15 @@ jobs:
   verify:
     name: Typecheck, tests, build and built-server smoke checks
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.0-noble
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 25
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -31,6 +39,8 @@ jobs:
         with:
           node-version: 22
           package-manager-cache: false
+      - name: Trust the exact mounted Git workspace inside the container
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Report runtime versions
         run: |
           node --version
@@ -61,6 +71,30 @@ jobs:
         run: |
           set -o pipefail
           npm run test:built 2>&1 | tee /tmp/darkfinmo-built-server.log
+      - name: Install browser-test dependencies
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.62.0 @axe-core/playwright@4.10.2
+      - name: Run full browser regression suite
+        run: |
+          set -euo pipefail
+          PORT=4173 node server.mjs > /tmp/darkfinmo-browser-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent --show-error http://127.0.0.1:4173/api/health > /tmp/darkfinmo-browser-health.json; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" -ne 1 ]; then
+            cat /tmp/darkfinmo-browser-server.log
+            exit 1
+          fi
+          DARKFINMO_MOBILE_URL=http://127.0.0.1:4173 node .qa/mobile-navigation-browser.mjs
+          DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-browser.mjs
+          DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/stock-intelligence-browser.mjs
+          DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/trading-intelligence-browser.mjs
       - name: Preserve failure logs for diagnosis
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

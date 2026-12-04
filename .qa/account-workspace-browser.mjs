@@ -14,11 +14,13 @@ const watchlists = new Map();
 const privateExportRows = new Map();
 const privateExportTables = new Set([
   "agent_os_cloud_snapshots", "agent_os_job_events", "agent_os_job_queue",
-  "forecast_outcomes", "forecast_snapshots", "paper_accounts", "paper_orders",
-  "research_evidence", "trading_alerts", "trading_paper_accounts",
-  "trading_paper_orders", "trading_research_evidence", "trading_strategy_runs",
-  "workspace_records",
+  "forecast_outcomes", "forecast_snapshots", "research_evidence", "trading_alerts",
+  "trading_research_evidence", "trading_strategy_runs", "user_connector_audit_events",
+  "user_connector_links", "user_entity_chat_conversations", "workspace_records",
 ]);
+const retiredOrderLedgerTables = [
+  "paper_accounts", "paper_orders", "trading_paper_accounts", "trading_paper_orders",
+];
 let currentUser = null;
 let nextUserNumber = 1;
 
@@ -404,6 +406,7 @@ try {
   }
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
@@ -424,14 +427,16 @@ try {
   const accountAArchive = JSON.parse(await readFile(accountAPath, "utf8"));
   assert.equal(accountAArchive.format, "darkfinmo-account-data-export");
   assert.equal(accountAArchive.formatVersion, 1);
-  assert.equal(Object.keys(accountAArchive.data).length, 16);
+  assert.equal(Object.keys(accountAArchive.data).length, 15);
   assert.equal(accountAArchive.recordCounts.agent_os_cloud_snapshots, 1);
   assert.equal(accountAArchive.recordCounts.agent_os_job_events, 1);
   assert.equal(accountAArchive.recordCounts.agent_os_job_queue, 1);
   assert.equal(accountAArchive.recordCounts.workspace_records, 1);
-  assert.equal(accountAArchive.recordCounts.trading_paper_orders, 1);
-  assert.equal(accountAArchive.data.trading_paper_orders[0].owner_marker, "test-user-1");
   assert.equal(accountAArchive.data.agent_os_cloud_snapshots[0].owner_marker, "test-user-1");
+  for (const table of retiredOrderLedgerTables) {
+    assert.equal(Object.hasOwn(accountAArchive.data, table), false, table + " must not be included in account exports");
+    assert.equal(dataRequests.includes("GET " + table), false, table + " must never be requested by the export");
+  }
   assert.equal(accountAArchive.data.agent_os_job_events[0].owner_marker, "test-user-1");
   assert.equal(accountAArchive.data.agent_os_job_queue[0].owner_marker, "test-user-1");
   for (const rows of Object.values(accountAArchive.data)) {
@@ -476,6 +481,7 @@ try {
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
   // The watchlist remains attached to account A after reload.
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
@@ -505,8 +511,10 @@ try {
   const accountBPath = await accountBDownload.path();
   assert.ok(accountBPath, "Account B export must produce a downloadable file.");
   const accountBArchive = JSON.parse(await readFile(accountBPath, "utf8"));
-  assert.equal(accountBArchive.data.trading_paper_orders[0].owner_marker, "test-user-2");
-  assert.notEqual(accountBArchive.data.trading_paper_orders[0].owner_marker, accountAArchive.data.trading_paper_orders[0].owner_marker, "Account B export must not contain account A's records.");
+  assert.equal(Object.keys(accountBArchive.data).length, 15);
+  for (const table of retiredOrderLedgerTables) {
+    assert.equal(Object.hasOwn(accountBArchive.data, table), false, table + " must not be included in account B exports");
+  }
 
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
   await page.getByText("Your account watchlist is empty.", { exact: true }).waitFor();
@@ -531,7 +539,7 @@ try {
   assert.deepEqual(tokenProblems, [], "every private Data API request must carry the active account's mock JWT");
   assert.deepEqual(pageErrors, [], "the browser should not report uncaught page errors");
 
-  console.log("Mocked account browser flow passed: sign-up, invalid password, sign-in, reload, sign-out, profile, watchlist CRUD, two-account isolation and private data exports.");
+  console.log("Mocked account browser flow passed: sign-up, invalid password, sign-in, reload, sign-out, profile, watchlist CRUD, two-account isolation and private exports excluding retired order ledgers.");
   console.log("No real Neon endpoint, database, identity or credential was used.");
   await context.close();
 } finally {

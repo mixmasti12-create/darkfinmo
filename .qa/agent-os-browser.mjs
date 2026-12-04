@@ -168,7 +168,7 @@ try {
   // Entity Core: the conversation is the default home; specialist tools stay behind an explicit toggle.
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.waitForTimeout(300); // Let the mobile drawer transition return to its desktop layout.
-  await page.locator('#sidebar .nav button[data-page="entity-core"]').evaluate((button) => {
+  await page.locator('#sidebar .nav button[data-page="entity-core"]').first().evaluate((button) => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
   });
   await page.locator("#entityCoreMount .entity-chat").waitFor({ state: "visible" });
@@ -184,7 +184,9 @@ try {
     mimeType: "text/typescript",
     buffer: Buffer.from("export const greeting: string = 'hello';"),
   });
-  assert.equal(await page.getByText("example-review.ts", { exact: true }).count(), 1,
+  const sourceAttachment = page.getByText("example-review.ts", { exact: true });
+  await sourceAttachment.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await sourceAttachment.count(), 1,
     "A bounded source-code attachment should be accepted as local text.");
   assert.match(await page.locator("#entityCoreMount .entity-chat").innerText(), /read in this browser/i);
   await page.getByRole("button", { name: "Remove example-review.ts", exact: true }).click();
@@ -192,7 +194,7 @@ try {
   await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).press("Enter");
   await page.getByText("I have your request, but a generative model is not loaded.", { exact: false }).waitFor({ state: "visible" });
   const chatActivity = await page.locator("#entityCoreMount .entity-chat").innerText();
-  assert.match(chatActivity, /Recent activity/);
+  assert.match(chatActivity, /Recent activity/i);
   assert.match(chatActivity, /waiting-for-input/);
   assert.match(chatActivity, /Task .*waiting-for-input/);
   await assertNoHorizontalOverflow(390);
@@ -203,7 +205,7 @@ try {
   await page.locator("#entityCoreMount .entity-console").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Universal Entity Core", exact: true }).waitFor({ state: "visible" });
   assert.equal(
-    await page.locator('#sidebar .nav button[data-page="entity-core"]').getAttribute("aria-current"),
+    await page.locator('#sidebar .nav button[data-page="entity-core"]').first().getAttribute("aria-current"),
     "page",
     "Entity Core must be the active navigation page.",
   );
@@ -222,8 +224,16 @@ try {
   assert.match(entityText, /Read-only source-code review/);
   assert.match(entityText, /GitHub repository review/);
   assert.match(entityText, /Render service diagnostics/);
-  assert.match(entityText, /Not connected/);
-  assert.match(entityText, /Handler unavailable/);
+  assert.match(entityText, /Connect and select a repository/i,
+    "GitHub repository skill must disclose its connection and resource-selection prerequisite.");
+  assert.match(entityText, /Connect and select a service/i,
+    "Render service skill must disclose its connection and resource-selection prerequisite.");
+  assert.match(entityText, /Select both GitHub and Render resources/i,
+    "Connected-app comparison must disclose that both read-only resources are required.");
+  assert.match(entityText, /13 Handlers Registered/i,
+    "The rendered skill registry must report its actual registered handler count.");
+  assert.doesNotMatch(entityText, /Handler unavailable/i,
+    "Every rendered skill must map to a registered handler.");
   assert.match(entityText, /Evidence-linked synthesis/);
   assert.match(entityText, /Task and trace review/);
   assert.match(entityText, /Finance & News handoff/);
@@ -257,11 +267,16 @@ try {
   });
   await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
   await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
+  const documentTaskRow = page.locator(".entity-task-ledger > ul > li")
+    .filter({ hasText: "Analyse the selected local document" }).first();
+  const documentTrace = documentTaskRow.locator(".entity-task-trace");
+  await documentTrace.waitFor({ state: "visible", timeout: 10_000 });
+  assert.match(await documentTrace.innerText(), /Trace events/i,
+    "The local-document task row must render its own trace events.");
   let documentText = await page.locator("#entityCoreMount").innerText();
   assert.match(documentText, /Browser-local document analysis/);
   assert.match(documentText, /Browser-local note/);
   assert.match(documentText, /Original file not uploaded/);
-  assert.match(documentText, /Trace events/);
   assert.equal(await page.locator("#entityLocalDocument").evaluate(input => input.value), "",
     "The selected File reference must be released after local document processing.");
   assert.equal(await page.getByRole("button", { name: "Download and load starter model", exact: true }).count(), 1,
@@ -285,14 +300,17 @@ try {
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Entity Core");
 
-  await page.getByRole("button", { name: "Connections" }).click();
+  await page.locator("#menuBtn").click();
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
   await page.getByRole("heading", { name: "Connections", exact: true }).waitFor({ state: "visible" });
   const connectionsText = await page.locator("#connectionsMount").innerText();
   assert.match(connectionsText, /GitHub/);
   assert.match(connectionsText, /Render/);
   assert.match(connectionsText, /Connect GitHub · unavailable/);
-  assert.match(connectionsText, /Connect Render · unavailable/);
-  assert.match(connectionsText, /No personal access token is requested or stored/);
+  assert.match(connectionsText, /Render connector unavailable/);
+  assert.match(connectionsText, /GitHub tokens stay on the server and are never placed in chat or browser storage/);
+  assert.match(connectionsText, /metadata only; no access tokens or credential values are stored in this registry/i);
+  assert.match(connectionsText, /The key is submitted directly to the secure connector endpoint and never stored in chat or browser storage/);
   await assertNoHorizontalOverflow(390);
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Connections");

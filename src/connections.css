@@ -61,7 +61,7 @@
 .render-credential-form label {
   display: grid;
   gap: 5px;
-  color: var(--text-secondary, #777);
+  color: var(--muted);
   font-size: 12px;
 }
 .render-credential-form input {

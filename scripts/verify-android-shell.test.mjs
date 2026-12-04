@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+const [activity, vault, manifest, build, nativeApi, home, main, workflow] = await Promise.all([
+  read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
+  read("android/app/src/main/java/com/darkfinmo/mobile/DeviceCredentialStore.java"),
+  read("android/app/src/main/AndroidManifest.xml"),
+  read("android/app/build.gradle"),
+  read("src/device-runner-native.ts"),
+  read("src/entity-core-home.tsx"),
+  read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
+  read(".github/workflows/android-companion.yml"),
+]);
+
+test("Android WebView is pinned to the isolated DarkFinMo candidate origin", () => {
+  assert.match(activity, /darkfinmo-entity-core-release-candidate\.onrender\.com/);
+  assert.match(activity, /Collections\.singleton\(APP_ORIGIN\)/);
+  assert.match(activity, /isMainFrame/);
+  assert.match(activity, /isAppOrigin\(sourceOrigin\)/);
+  assert.match(activity, /APP_HOST\.equalsIgnoreCase\(uri\.getHost\(\)\)/);
+  assert.doesNotMatch(activity, /addJavascriptInterface/);
+  assert.doesNotMatch(activity, /https:\/\/[^\s\"']+\.onrender\.com\/\*/);
+});
+
+test("WebView blocks cleartext, mixed content, file access and invalid TLS", () => {
+  assert.match(activity, /setAllowFileAccess\(false\)/);
+  assert.match(activity, /setAllowContentAccess\(false\)/);
+  assert.match(activity, /MIXED_CONTENT_NEVER_ALLOW/);
+  assert.match(activity, /handler\.cancel\(\)/);
+  assert.match(manifest, /android:usesCleartextTraffic="false"/);
+  assert.match(manifest, /android:allowBackup="false"/);
+  assert.match(manifest, /android\.permission\.INTERNET/);
+  assert.doesNotMatch(manifest, /MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/);
+  assert.doesNotMatch(activity, /file:\/\//);
+});
+
+test("native credentials are encrypted with an Android Keystore AES-GCM key", () => {
+  for (const part of [
+    "AndroidKeyStore",
+    "KeyGenParameterSpec",
+    "KeyProperties.BLOCK_MODE_GCM",
+    "KeyProperties.ENCRYPTION_PADDING_NONE",
+    'Cipher.getInstance("AES/GCM/NoPadding")',
+    "GCMParameterSpec(128",
+    "cipher.updateAAD(associatedData(name))",
+    "Base64.encodeToString",
+  ]) assert.ok(vault.includes(part), "credential vault must include " + part);
+  assert.doesNotMatch(vault, /EncryptedSharedPreferences|Log\.[diew]/);
+  assert.match(vault, /clearDevicePairing\(\)/);
+  assert.match(vault, /sessionUser\.equals\(userId\)/);
+});
+
+test("native bridge does not return credentials or enable background execution", () => {
+  assert.match(activity, /case "status\.get"/);
+  assert.match(activity, /case "session\.store"/);
+  assert.match(activity, /case "device\.store"/);
+  assert.match(activity, /backgroundExecutionEnabled", false/);
+  assert.match(activity, /message\.getType\(\) != WebMessageCompat\.TYPE_STRING/);
+  assert.match(activity, /raw\.length\(\) > 16_384/);
+  assert.match(nativeApi, /storeCurrentSessionOnDevice/);
+  assert.match(nativeApi, /session\.token/);
+  assert.doesNotMatch(nativeApi, /session\.access_token/);
+  assert.match(nativeApi, /session\.expiresAt/);
+  assert.doesNotMatch(nativeApi, /session\.expires_at/);
+  assert.match(nativeApi, /valid, unexpired JWT/);
+  assert.match(vault, /isJwtCurrent\(accessToken\)/);
+  assert.match(vault, /claims\.opt\("exp"\)/);
+  assert.match(nativeApi, /storeDevicePairingOnDevice/);
+  assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
+  assert.match(home, /getNativeDeviceRunnerStatus/);
+  assert.match(home, /backgroundExecutionEnabled/);
+  assert.match(main, /ViewCompat\.setOnApplyWindowInsetsListener/);
+});
+
+test("Phase 2 has no worker, service, scheduler or broad file permission", () => {
+  assert.doesNotMatch(build, /androidx\.work|foregroundService|FOREGROUND_SERVICE/);
+  assert.match(build, /minSdk 26/);
+  assert.match(build, /targetSdk 36/);
+  assert.doesNotMatch(manifest, /FOREGROUND_SERVICE|READ_MEDIA|MANAGE_EXTERNAL_STORAGE/);
+  assert.match(activity, /backgroundExecutionEnabled", false/);
+});
+
+test("Android CI uses pinned actions and builds a debug APK artifact", () => {
+  for (const sha of [
+    "3d3c42e5aac5ba805825da76410c181273ba90b1",
+    "b6effb05e454b25005698d916606bdc6ffcbf961",
+    "be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd",
+    "8da46b539cd8fe6ab27ca75128919a18d757604c",
+    "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
+  ]) assert.ok(workflow.includes("@" + sha), "workflow must pin action " + sha);
+  assert.match(workflow, /gradle-version: 9\.3\.1/);
+  assert.match(workflow, /working-directory: android/);
+  assert.match(workflow, /:app:assembleDebug/);
+  assert.match(workflow, /android\/app\/build\/outputs\/apk\/debug\/app-debug\.apk/);
+});
+
+test("native shell only uses the existing candidate build target", () => {
+  assert.match(build, /darkfinmo-entity-core-release-candidate\.onrender\.com/);
+  assert.doesNotMatch(build, /darkfinmo-production\.onrender\.com/);
+});

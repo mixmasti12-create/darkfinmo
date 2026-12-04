@@ -46,9 +46,13 @@ test("financial search results are handed to the autonomous team only after a va
     read("src/market-history-panel.tsx"),
     read("src/browser-agent-os/auto-runtime.ts"),
   ]);
-  const reportSet = panel.indexOf("setReport(payload)");
+  const validation = panel.indexOf("if (!isIntelligenceReport(payload))");
+  const reportSet = panel.indexOf("setReport(enrichedReport)");
   const dispatch = panel.indexOf("darkfinmo:research-report-ready");
-  assert.ok(reportSet >= 0 && dispatch > reportSet, "Only the validated successful report should trigger the event.");
+  assert.ok(
+    validation >= 0 && reportSet > validation && dispatch > reportSet,
+    "Only a validated, enriched report should be displayed and handed to the autonomous team.",
+  );
   assert.match(runtime, /darkfinmo:research-report-ready/);
   assert.match(runtime, /\/missions/);
   assert.match(runtime, /data-scout/);

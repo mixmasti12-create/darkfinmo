@@ -71,3 +71,14 @@ test("Knowledge & Memory and Skills & Models open the real shared Entity Core co
   assert.match(consoleSource, /id="entity-memory-status"/);
   assert.match(consoleSource, /id="entity-skills-title"/);
 });
+
+
+test("Entity Core exposes real device and website diagnostics", async () => {
+  const home = await read("src/entity-core-home.tsx");
+  const component = await read("src/entity-core-diagnostics.tsx");
+  assert.match(home, /diagnosticsEnabled \? <EntityCoreDiagnostics \/> : null/);
+  assert.match(home, /VITE_ENABLE_DEVICE_DIAGNOSTICS === "true"/);
+  for (const feature of ["Run device check","/api/health","/api/v1/intelligence/search","createEntityChatConversation","saveEntityChatConversation","loadEntityChatConversation","deleteEntityChatConversation","user_entity_chat_conversations","speechRecognition","scrollWidth"]) assert.ok(component.includes(feature), "Diagnostics must exercise " + feature);
+  assert.match(component, /cache:\s*"no-store"/);
+  assert.match(component, /credentials:\s*"same-origin"/);
+});

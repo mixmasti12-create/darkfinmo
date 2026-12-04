@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { createMarketHistoryPreviewService } from "./market-history-preview.mjs";
 
 const NOW = Date.parse("2026-11-26T12:00:00.000Z");
-function sampleBars() {
+function sampleBars(symbol = "AAPL") {
   return [
-    { timestamp: "2026-11-18T14:30:00.000Z", symbol: "AAPL", open: 100, high: 103, low: 99, close: 100, volume: 1000, is_gap: false, gap_fill_method: 0 },
-    { timestamp: "2026-11-19T14:30:00.000Z", symbol: "AAPL", open: 100, high: 104, low: 99, close: 102, volume: 1100, is_gap: false, gap_fill_method: 0 },
-    { timestamp: "2026-11-20T14:30:00.000Z", symbol: "AAPL", open: 102, high: 104, low: 100, close: 101, volume: 1200, is_gap: false, gap_fill_method: 0 },
-    { timestamp: "2026-11-23T14:30:00.000Z", symbol: "AAPL", open: 101, high: 110, low: 101, close: 109, volume: 1300, is_gap: false, gap_fill_method: 0 }
+    { timestamp: "2026-11-18T14:30:00.000Z", symbol, open: 100, high: 103, low: 99, close: 100, volume: 1000, is_gap: false, gap_fill_method: 0 },
+    { timestamp: "2026-11-19T14:30:00.000Z", symbol, open: 100, high: 104, low: 99, close: 102, volume: 1100, is_gap: false, gap_fill_method: 0 },
+    { timestamp: "2026-11-20T14:30:00.000Z", symbol, open: 102, high: 104, low: 100, close: 101, volume: 1200, is_gap: false, gap_fill_method: 0 },
+    { timestamp: "2026-11-23T14:30:00.000Z", symbol, open: 101, high: 110, low: 101, close: 109, volume: 1300, is_gap: false, gap_fill_method: 0 }
   ];
 }
 function response(body, status = 200) {
@@ -25,7 +25,20 @@ function createTestService(options = {}) {
   });
 }
 
-test("delayed history is disabled by default and makes no upstream request", async () => {
+test("the public historical-data adapter is disabled by default and requires explicit operator enablement", () => {
+  const previous = process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED;
+  try {
+    delete process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED;
+    assert.equal(createMarketHistoryPreviewService().getSources().enabled, false);
+    process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED = "true";
+    assert.equal(createMarketHistoryPreviewService().getSources().enabled, true);
+  } finally {
+    if (previous === undefined) delete process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED;
+    else process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED = previous;
+  }
+});
+
+test("explicitly disabled history makes no upstream request", async () => {
   let requests = 0;
   const service = createTestService({
     enabled: false,
@@ -80,7 +93,17 @@ test("fetches the documented keyless daily US-stock sample and returns derived-o
   assert.equal(result.symbol, "AAPL");
   assert.equal(result.dataset, "stocks/us");
   assert.equal(result.status, "available");
-  assert.equal(result.dataMode, "historical_daily_derived_summary");
+  assert.equal(result.dataMode, "historical_daily_derived_summary_with_weekly_indexed_chart");
+  assert.equal(result.chart.type, "indexed_weekly_close");
+  assert.equal(result.chart.interval, "1w");
+  assert.equal(result.chart.indexBase, 100);
+  assert.equal(result.chart.points.length, 2);
+  assert.equal(result.chart.points[0].date, "2026-11-16");
+  assert.equal(result.chart.points[0].indexedClose, 100);
+  assert.equal(result.chart.points[1].date, "2026-11-23");
+  assert.equal(result.chart.points[1].indexedClose, 107.9208);
+  assert.equal(result.chart.rawPricesReturned, false);
+  assert.equal("close" in result.chart.points[0], false);
   assert.equal(result.interval, "1d");
   assert.equal(result.sourceVenue, "US consolidated tape");
   assert.equal(result.retrievedAt, new Date(NOW).toISOString());
@@ -111,6 +134,10 @@ test("fetches the documented keyless daily US-stock sample and returns derived-o
   assert.equal(result.rawBarsReturnedToClient, false);
   assert.equal(result.forecastGenerated, false);
   assert.equal(result.decision, "abstain");
+  assert.equal(result.modelResearch.directionalDecisionEnabled, false);
+  assert.equal(result.modelResearch.selectionBiasAuditStatus, "missing_trial_count");
+  assert.equal(result.modelResearch.horizons.length, 3);
+  assert.ok(result.modelResearch.horizons.every((item) => item.stance === "ABSTAIN"));
   assert.equal("bars" in result, false);
   assert.equal("observations" in result, false);
   assert.equal("close" in result, false);
@@ -156,6 +183,8 @@ test("coalesces concurrent requests for the same ticker", async () => {
 
 test("source registry describes the free dataset, rate limits and derived-only terms", () => {
   const sources = createTestService({ enabled: true }).getSources();
+  assert.equal(sources.directionalDecisionsEnabled, false);
+  assert.match(sources.multiHorizonModelResearch, /walk_forward_and_holdout/);
   assert.equal(sources.apiKeyRequired, false);
   assert.equal(sources.enabled, true);
   assert.equal(sources.status, "enabled_historical_daily_summary");
@@ -314,6 +343,55 @@ test("requests the full documented two-year date range while returning only deri
   assert.equal(result.rawBarsReturnedToClient, false);
   assert.equal(result.forecastGenerated, false);
   assert.equal("bars" in result, false);
+});
+
+test("builds non-price technical indicators and an experimental historical distribution from sufficient US history", async () => {
+  const bars = [];
+  let close = 100;
+  const start = NOW - (504 - 1) * 86_400_000 - 48 * 60 * 60 * 1000;
+  const returns = [0.008, -0.004, 0.003, -0.002, 0.006, -0.009, 0.001];
+  for (let index = 0; index < 504; index += 1) {
+    const open = close;
+    close *= 1 + returns[index % returns.length];
+    bars.push({
+      timestamp: new Date(start + index * 86_400_000).toISOString(),
+      symbol: "AAPL",
+      open,
+      high: Math.max(open, close) * 1.01,
+      low: Math.min(open, close) * 0.99,
+      close,
+      volume: 100_000 + index,
+      is_gap: false,
+      gap_fill_method: 0
+    });
+  }
+  const service = createTestService({
+    enabled: true,
+    now: () => NOW,
+    fetchImpl: async () => response(bars)
+  });
+  const result = await service.getSummary("AAPL");
+  assert.equal(result.forecastGenerated, true);
+  assert.equal(result.forecast.generated, true);
+  assert.equal(result.forecast.validationStatus, "not_validated");
+  assert.equal(result.forecast.status, "experimental_available");
+  assert.equal(result.forecast.horizons.length, 2);
+  assert.ok(result.forecast.horizons.every((item) => item.generated && item.nonOverlappingSamples && item.sampleCount >= 20));
+  assert.equal(result.technicalIndicators.status, "available");
+  assert.ok(result.chart.points.length > 50 && result.chart.points.length <= 104);
+  assert.equal(result.chart.points[0].indexedClose, 100);
+  assert.equal(result.chart.rawPricesReturned, false);
+  assert.equal("close" in result.chart.points[0], false);
+  assert.ok(Number.isFinite(result.technicalIndicators.rsi14));
+  assert.ok(Number.isFinite(result.technicalIndicators.movingAverage20DistancePct));
+  assert.ok(Number.isFinite(result.technicalIndicators.movingAverage50DistancePct));
+  assert.ok(Number.isFinite(result.technicalIndicators.macdHistogramPctOfClose));
+  assert.equal(result.technicalIndicators.rawPricesReturned, false);
+  assert.equal(result.rawBarsReturnedToClient, false);
+  assert.equal(result.rawSeriesIncluded, false);
+  assert.equal(result.decision, "abstain");
+  assert.equal("bars" in result, false);
+  assert.equal("close" in result, false);
 });
 
 test("rejects an upstream response larger than the 600-bar safety cap", async () => {

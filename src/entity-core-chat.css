@@ -97,6 +97,10 @@
 .entity-chat-message-head .entity-chat-task-ref{padding:3px 6px;border:1px solid var(--line);border-radius:5px;background:var(--panel2);font-variant-numeric:tabular-nums}
 
 .entity-chat-cloud{display:grid;gap:7px;padding:10px 9px;border:1px solid var(--line);border-radius:9px;background:var(--panel);min-width:0}
+.entity-chat-cloud-sync-option{display:flex!important;align-items:center;gap:8px;min-width:0;color:var(--text);font-size:10px;line-height:1.4;cursor:pointer}
+.entity-chat-cloud-sync-option input{flex:0 0 auto;width:15px;height:15px;margin:0;accent-color:var(--accent,#8b7cff)}
+.entity-chat-cloud-sync-option span{min-width:0}
+.entity-chat-cloud-sync-option input:disabled{cursor:not-allowed}
 .entity-chat-cloud>strong{color:var(--text);font-size:10px}
 .entity-chat-cloud>p{margin:0;color:var(--muted);font-size:9px;line-height:1.45}
 .entity-chat-cloud>button,.entity-chat-cloud select,.entity-chat-cloud>div button{width:100%;min-width:0;padding:7px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit;font-size:9px;font-weight:650;cursor:pointer}

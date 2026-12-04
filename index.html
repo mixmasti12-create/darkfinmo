@@ -1302,7 +1302,7 @@ async function loadFreeHistorySummary(){
   badge.className="badge amber";
   button.disabled=true;
   button.textContent="Loading…";
-  output.textContent="Requesting historical daily data from the server. The provider does not promise a fixed publication delay; the result will show its actual timestamp and age. No live quote or forecast will be created.";
+  output.textContent="Requesting delayed historical daily data. The result will show its source timestamp and age. There is no live quote; experimental historical scenarios may be shown when sample coverage is sufficient.";
   try{
     const response=await fetch("/api/v1/market/history-summary?symbol="+encodeURIComponent(symbol),{
       method:"GET",cache:"no-store",headers:{accept:"application/json"}
@@ -1314,8 +1314,12 @@ async function loadFreeHistorySummary(){
       output.textContent=String(result.message||"The free delayed US historical route is not available for this ticker right now.")+" No values were fabricated.";
       return;
     }
-    if(result.rawSeriesIncluded!==false||result.rawBarsReturnedToClient!==false||result.forecastGenerated!==false||!result.metrics||!result.sample||!result.provenance){
+    if(result.rawSeriesIncluded!==false||result.rawBarsReturnedToClient!==false||!result.metrics||!result.sample||!result.provenance){
       throw new Error("The historical API returned an unexpected derived-only response contract.");
+    }
+    if(result.forecastGenerated===true&&(!result.forecast||result.forecast.generated!==true||
+      result.forecast.validationStatus!=="not_validated"||!Array.isArray(result.forecast.horizons))){
+      throw new Error("The historical forecast did not meet the experimental output contract.");
     }
     badge.textContent=result.status==="stale"?"Stale history":"Delayed history · not live";
     badge.className=result.status==="stale"?"badge amber":"badge";
@@ -1351,15 +1355,37 @@ async function loadFreeHistorySummary(){
     count.className="history-summary-meta";
     count.textContent=String(result.metrics.positiveDays||0)+" positive days · "+String(result.metrics.negativeDays||0)+" negative days · "+String(result.metrics.unchangedDays||0)+" unchanged days";
     output.appendChild(count);
+    if(result.forecastGenerated===true){
+      const forecastTitle=document.createElement("h4");
+      forecastTitle.textContent="Experimental historical scenarios · not validated";
+      output.appendChild(forecastTitle);
+      for(const horizon of result.forecast.horizons.slice(0,2)){
+        if(!horizon||horizon.generated!==true)continue;
+        const scenario=document.createElement("p");
+        scenario.className="history-summary-meta";
+        const pct=value=>Number.isFinite(value)?Number(value).toFixed(2)+"%":"n/a";
+        scenario.textContent=String(horizon.horizonBars)+" trading sessions · "+String(horizon.sampleCount)+" non-overlapping samples · UP "+pct(horizon.probabilityUpPct)+" / DOWN "+pct(horizon.probabilityDownPct)+" / FLAT "+pct(horizon.probabilityFlatPct)+" · median "+pct(horizon.medianReturnPct)+" · 5th–95th percentile "+pct(horizon.percentile5ReturnPct)+" to "+pct(horizon.percentile95ReturnPct);
+        output.appendChild(scenario);
+      }
+      const validation=document.createElement("p");
+      validation.className="history-summary-meta";
+      validation.textContent="Historical distribution only. It has not passed prospective validation, does not model current news or future catalysts, and is not a buy/sell signal.";
+      output.appendChild(validation);
+    }else{
+      const forecastUnavailable=document.createElement("p");
+      forecastUnavailable.className="history-summary-meta";
+      forecastUnavailable.textContent="Experimental scenarios were not generated: "+String(result.forecast?.reason||"insufficient recent history");
+      output.appendChild(forecastUnavailable);
+    }
     const note=document.createElement("p");
     note.className="history-summary-meta";
     note.style.marginTop="10px";
-    note.textContent="Derived research statistics only; raw candles, exact prices and volume are not returned. Provider bars are raw/as-traded, not split- or dividend-adjusted, and are not independently cross-checked against a second provider. Not a live quote, price path, investment recommendation, broker price, or forecast. "+String(result.disclaimer||"");
+    note.textContent="Derived research statistics only; raw candles, exact prices and volume are not returned. Provider bars are raw/as-traded, not split- or dividend-adjusted, and are not independently cross-checked against a second provider. No live quote or buy/sell instruction is provided. "+String(result.disclaimer||"");
     output.appendChild(note);
   }catch{
     badge.textContent="Unavailable";
     badge.className="badge amber";
-    output.textContent="DarkFinMo could not verify the free delayed-history response. Retry later or use the CSV history import. No raw prices or forecasts were returned.";
+    output.textContent="DarkFinMo could not verify the free delayed-history response. Retry later or use a permitted CSV history import. No raw prices were returned.";
   }finally{
     button.disabled=false;
     button.textContent="Get daily summary";

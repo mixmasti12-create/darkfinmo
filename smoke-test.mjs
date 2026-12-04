@@ -294,6 +294,7 @@ assert.ok(freeWebResearchSource.includes("Search the public web") && html.includ
 
 assert.ok(serverSource.includes("/api/v1/recovery/source.tar.gz"), "Protected source backup endpoint exists");
 assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("RENDER_GIT_BRANCH"), "Health responses expose deployed revision metadata when running on Render");
+assert.ok(serverSource.includes("release-manifest.json") && serverSource.includes("runtimeMatchesBuild"), "Health responses distinguish the immutable build commit from Render runtime metadata");
 assert.ok(html.includes("Deployed revision") && match[1].includes("health.data?.release"), "Source panel displays the actual branch and commit metadata returned by health");
 assert.ok(serverSource.includes("DARKFINMO_SOURCE_BACKUP_TOKEN"), "Source backup uses a server-side token");
 assert.ok(html.includes('id="sourceRecoveryCard"') && html.includes('id="downloadSourceBackup"'), "Source recovery control is visible in Settings");
@@ -302,7 +303,19 @@ assert.ok(marketPanelSource.includes("/api/v1/intelligence/search") && marketPan
 assert.ok(searchSource.includes("Search stocks, companies and financial topics") && marketPanelSource.includes("Run intelligence search"), "Global search and the Markets workspace support stocks, companies and general financial questions");
 assert.ok(marketPanelSource.includes("report.fiveYearHistory.message") && marketPanelSource.includes("report.fundamentals.message"), "The report explicitly displays five-year history and fundamental-data coverage");
 assert.ok(marketPanelSource.includes("report.scenarios.message") && marketPanelSource.includes("report.investmentPlan.message"), "Future scenarios and investment plans are shown only when supported");
-assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("rawCandlesReturned: false"), "The report abstains from unvalidated forecasts and declares raw candles unavailable");
+assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("rawCandlesReturned: false"), "The report keeps validated forecasts and raw candles gated");
+assert.ok(marketPanelSource.includes("si-probability-track") && marketPanelSource.includes("Historical scenarios"), "The report visualizes experimental historical scenario distributions");
+assert.ok(marketPanelSource.includes("Weekly price trend") && marketPanelSource.includes("si-trend-chart-line"), "The report renders a derived weekly trend chart without raw price bars");
+assert.ok(marketHistorySource.includes("buildWeeklyIndexedTrend") && marketHistorySource.includes("rawPricesReturned: false"), "The historical provider builds a weekly rebased chart while withholding exact prices");
+assert.ok(marketPanelSource.includes("technicalIndicators") && marketPanelSource.includes("si-technical-view"), "The report shows derived SMA, RSI and MACD technical context");
+assert.ok(marketPanelSource.includes("modelResearch") && marketPanelSource.includes("si-model-research"), "The report shows walk-forward and holdout model research diagnostics");
+const forecastHandoffSource = await readFile(new URL("./src/forecast-import-handoff.ts", import.meta.url), "utf8");
+const forecastHandoffTradingSource = await readFile(new URL("./src/trading-intelligence.tsx", import.meta.url), "utf8");
+assert.ok(marketPanelSource.includes("queueForecastImportPrefill") && marketPanelSource.includes("openForecastIntelligenceForReport"), "The stock report hands its resolved instrument into Forecast Intelligence");
+assert.ok(forecastHandoffSource.includes("consumeForecastImportPrefill") && forecastHandoffTradingSource.includes("consumeForecastImportPrefill"), "The lazily mounted Forecast Intelligence importer consumes the queued instrument hint");
+assert.ok(forecastHandoffTradingSource.includes('setImportFormat(venue === "NSE" ? "nse-udiff" : venue === "BSE" ? "bse-udiff" : "standard")'), "The import handoff chooses NSE/BSE UDiFF for the matching exchange");
+assert.ok(marketHistorySource.includes("buildMultiHorizonDecision") && marketHistorySource.includes("trialInventoryComplete: false"), "The historical provider evaluates multi-horizon research without bypassing trial-inventory gates");
+assert.ok(marketPanelSource.includes("pageExcerpt") && marketPanelSource.includes("/api/v1/research/page"), "The report retrieves bounded original publisher-page text for source review");
 assert.ok(marketPanelSource.includes("report.resolution.candidates") && marketPanelSource.includes("Research this instrument"), "Ambiguous stock symbols can be disambiguated by exchange");
 assert.ok(marketPanelSource.includes("report.research.results.map") && marketPanelSource.includes("source.url"), "Research results link to original publishers");
 assert.ok(marketPanelSource.includes("DIRECT_SEARCH_PROVIDERS") && marketPanelSource.includes("si-search-fallback-links"), "Stock Intelligence exposes direct search alternatives when metasearch has no results");

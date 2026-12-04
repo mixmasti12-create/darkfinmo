@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import { authConfigured, neonClient } from "./auth-client";
+import {
+  getEntityChatSyncPreference,
+  getEntityChatSyncRuntimeOwner,
+  setEntityChatSyncPreference,
+  setEntityChatSyncRuntimeOwner,
+} from "./entity-chat-sync-preferences.mjs";
 import { assertAuthenticatedUserId, readAuthenticatedUserId } from "./account-session-guard.mjs";
 import {
   listEntityChatConversations,
@@ -122,6 +128,79 @@ function isConversation(value: unknown): value is EntityChatConversation {
   });
 }
 
+
+function safeBrowserStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+async function getOptionalSignedInAccount() {
+  if (!authConfigured || !neonClient) return null;
+  const session = await neonClient.auth.getSession();
+  if (session.error) throw new Error("The signed-in account session could not be checked.");
+  if (!session.data?.session) return null;
+  const userId = await readAuthenticatedUserId(neonClient);
+  await assertAuthenticatedUserId(neonClient, userId);
+  return { client: neonClient, userId };
+}
+
+async function saveEntityChatAccountCopy(client: typeof neonClient, userId: string, conversation: EntityChatConversation) {
+  if (!client || !isConversation(conversation)) {
+    throw new Error("The conversation is not valid for account storage.");
+  }
+  const payload: CloudConversationPayload = {
+    format: "darkfinmo-entity-chat-conversation",
+    formatVersion: 1,
+    savedAt: new Date().toISOString(),
+    conversation,
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
+  if (bytes > MAX_CLOUD_CONVERSATION_BYTES) {
+    throw new Error("This conversation exceeds the 800 KB account-copy limit. No cloud data was changed.");
+  }
+  await assertAuthenticatedUserId(client, userId);
+  const existing = await client.from("user_entity_chat_conversations")
+    .select("conversation_id")
+    .eq("user_id", userId)
+    .eq("conversation_id", conversation.conversationId)
+    .limit(1);
+  await assertAuthenticatedUserId(client, userId);
+  if (existing.error) {
+    throw new Error("The existing account copy could not be checked. " + String(existing.error.message ?? "").slice(0, 160));
+  }
+  const values = {
+    user_id: userId,
+    conversation_id: conversation.conversationId,
+    title: conversation.title.slice(0, 120) || "New chat",
+    payload,
+    updated_at: new Date().toISOString(),
+  };
+  const write = Array.isArray(existing.data) && existing.data.length
+    ? await client.from("user_entity_chat_conversations").update(values)
+      .eq("user_id", userId).eq("conversation_id", conversation.conversationId)
+      .select("conversation_id")
+    : await client.from("user_entity_chat_conversations").insert(values).select("conversation_id");
+  await assertAuthenticatedUserId(client, userId);
+  if (write.error || !Array.isArray(write.data) || !write.data.length) {
+    throw new Error("The account copy was not confirmed. " + String(write.error?.message ?? ""));
+  }
+}
+
+export async function syncEntityChatConversationIfEnabled(conversation: EntityChatConversation): Promise<boolean> {
+  const expectedUserId = getEntityChatSyncRuntimeOwner(conversation.conversationId);
+  if (!expectedUserId) return false;
+  const account = await getSignedInAccount();
+  if (account.userId !== expectedUserId) {
+    setEntityChatSyncRuntimeOwner(conversation.conversationId, null, false);
+    throw new Error("The signed-in account changed. Automatic sync was stopped for this conversation.");
+  }
+  await saveEntityChatAccountCopy(account.client, account.userId, conversation);
+  return true;
+}
+
 export function EntityChatCloud({ activeConversation, onRestored }: {
   activeConversation: EntityChatConversation | null;
   onRestored: (conversation: EntityChatConversation) => void;
@@ -131,6 +210,9 @@ export function EntityChatCloud({ activeConversation, onRestored }: {
   const [selectedId, setSelectedId] = useState("");
   const [message, setMessage] = useState("Account copies are manual and per conversation. Local history remains on this browser unless you save a chat.");
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [syncEnabled, setSyncEnabled] = useState(false);
+  const [accountEpoch, setAccountEpoch] = useState(0);
+  const activeConversationId = activeConversation?.conversationId ?? "";
 
   useEffect(() => {
     const clearAccountRows = (notice: string) => {
@@ -139,15 +221,107 @@ export function EntityChatCloud({ activeConversation, onRestored }: {
       setLastCheckedAt(null);
       setMessage(notice);
     };
-    const onSignedOut = () => clearAccountRows("Signed out. Account conversation records are no longer shown.");
-    const onSignedIn = () => clearAccountRows("Account changed. Refresh to load conversations belonging to the current account.");
+    const onSignedOut = () => {
+      clearAccountRows("Signed out. Account conversation records are no longer shown.");
+      setSyncEnabled(false);
+      setEntityChatSyncRuntimeOwner(activeConversationId, null, false);
+      setAccountEpoch(value => value + 1);
+    };
+    const onSignedIn = () => {
+      clearAccountRows("Account changed. Checking this conversation's sync preference.");
+      setAccountEpoch(value => value + 1);
+    };
     window.addEventListener("darkfinmo:account-signed-out", onSignedOut);
     window.addEventListener("darkfinmo:account-signed-in", onSignedIn);
     return () => {
       window.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
       window.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+      setEntityChatSyncRuntimeOwner(activeConversationId, null, false);
     };
-  }, []);
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    let mounted = true;
+    setSyncEnabled(false);
+    setEntityChatSyncRuntimeOwner(activeConversationId, null, false);
+    if (!activeConversationId) return () => { mounted = false; };
+    void getOptionalSignedInAccount().then(account => {
+      if (!mounted) return;
+      const enabled = Boolean(account && getEntityChatSyncPreference(
+        safeBrowserStorage(), account.userId, activeConversationId,
+      ));
+      setEntityChatSyncRuntimeOwner(activeConversationId, account?.userId ?? null, enabled);
+      setSyncEnabled(enabled);
+    }).catch(() => {
+      if (!mounted) return;
+      setEntityChatSyncRuntimeOwner(activeConversationId, null, false);
+      setSyncEnabled(false);
+    });
+    return () => { mounted = false; };
+  }, [activeConversationId, accountEpoch]);
+
+  useEffect(() => {
+    const onSyncResult = (event: Event) => {
+      const detail = (event as CustomEvent<{ conversationId?: string; success?: boolean; error?: string }>).detail;
+      if (!detail || detail.conversationId !== activeConversationId) return;
+      setMessage(detail.success
+        ? "The latest conversation update was synced to your signed-in account."
+        : "The local conversation is safe, but account sync failed: " + String(detail.error ?? "unknown error"));
+    };
+    window.addEventListener("darkfinmo:entity-chat-cloud-sync-result", onSyncResult);
+    return () => window.removeEventListener("darkfinmo:entity-chat-cloud-sync-result", onSyncResult);
+  }, [activeConversationId]);
+
+  const setAutomaticSync = async (enabled: boolean) => {
+    if (!activeConversation || !activeConversation.messages.length) {
+      setMessage("Start a conversation before enabling account sync.");
+      return;
+    }
+    if (!enabled) {
+      const owner = getEntityChatSyncRuntimeOwner(activeConversation.conversationId);
+      if (owner) setEntityChatSyncPreference(safeBrowserStorage(), owner, activeConversation.conversationId, false);
+      setEntityChatSyncRuntimeOwner(activeConversation.conversationId, null, false);
+      setSyncEnabled(false);
+      setMessage("Automatic account sync is off for this conversation. Its existing account copy is not deleted.");
+      return;
+    }
+    const accepted = window.confirm(
+      "Enable automatic account sync for this conversation? New messages, assistant responses, source excerpts and attachment names/previews will be saved to your signed-in account. Original files are not uploaded. You can turn this off at any time."
+    );
+    if (!accepted) return;
+    setBusy(true);
+    setMessage("Enabling account sync and saving this conversation…");
+    try {
+      const { client, userId } = await getSignedInAccount();
+      if (!setEntityChatSyncPreference(safeBrowserStorage(), userId, activeConversation.conversationId, true)) {
+        throw new Error("This browser could not save the account-sync preference. Nothing was uploaded.");
+      }
+      setEntityChatSyncRuntimeOwner(activeConversation.conversationId, userId, true);
+      try {
+        await saveEntityChatAccountCopy(client, userId, activeConversation);
+      } catch (error) {
+        setEntityChatSyncPreference(safeBrowserStorage(), userId, activeConversation.conversationId, false);
+        setEntityChatSyncRuntimeOwner(activeConversation.conversationId, null, false);
+        throw error;
+      }
+      setSyncEnabled(true);
+      const row: CloudConversationRow = {
+        user_id: userId,
+        conversation_id: activeConversation.conversationId,
+        title: activeConversation.title.slice(0, 120) || "New chat",
+        updated_at: new Date().toISOString(),
+      };
+      setRows(current => [row, ...current.filter(item => item.conversation_id !== row.conversation_id)]
+        .sort((left, right) => Date.parse(right.updated_at) - Date.parse(left.updated_at)));
+      setSelectedId(activeConversation.conversationId);
+      setMessage("Automatic sync is on for this conversation. New messages will be saved to your account. Original files remain on this device.");
+    } catch (error) {
+      setSyncEnabled(false);
+      setMessage(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const refresh = async (quiet = false) => {
     setBusy(true);
@@ -197,40 +371,7 @@ export function EntityChatCloud({ activeConversation, onRestored }: {
     setMessage("Saving this conversation to the account…");
     try {
       const { client, userId } = await getSignedInAccount();
-      const payload: CloudConversationPayload = {
-        format: "darkfinmo-entity-chat-conversation",
-        formatVersion: 1,
-        savedAt: new Date().toISOString(),
-        conversation: activeConversation,
-      };
-      const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength;
-      if (bytes > MAX_CLOUD_CONVERSATION_BYTES) {
-        throw new Error("This conversation exceeds the 800 KB account-copy limit. No cloud data was changed.");
-      }
-      await assertAuthenticatedUserId(client, userId);
-      const existing = await client.from("user_entity_chat_conversations")
-        .select("conversation_id")
-        .eq("user_id", userId)
-        .eq("conversation_id", activeConversation.conversationId)
-        .limit(1);
-      await assertAuthenticatedUserId(client, userId);
-      if (existing.error) throw new Error("The existing account copy could not be checked. " + String(existing.error.message ?? "").slice(0, 160));
-      const values = {
-        user_id: userId,
-        conversation_id: activeConversation.conversationId,
-        title: activeConversation.title.slice(0, 120) || "New chat",
-        payload,
-        updated_at: new Date().toISOString(),
-      };
-      const write = Array.isArray(existing.data) && existing.data.length
-        ? await client.from("user_entity_chat_conversations").update(values)
-          .eq("user_id", userId).eq("conversation_id", activeConversation.conversationId)
-          .select("conversation_id")
-        : await client.from("user_entity_chat_conversations").insert(values).select("conversation_id");
-      await assertAuthenticatedUserId(client, userId);
-      if (write.error || !Array.isArray(write.data) || !write.data.length) {
-        throw new Error("The account copy was not confirmed. " + String(write.error?.message ?? ""));
-      }
+      await saveEntityChatAccountCopy(client, userId, activeConversation);
       await refresh(true);
       setMessage("Saved this conversation to the signed-in account. Original files remain on this device.");
     } catch (error) {
@@ -313,7 +454,17 @@ export function EntityChatCloud({ activeConversation, onRestored }: {
   return (
     <section className="entity-chat-cloud" aria-label="Account conversation copies">
       <strong>Account history</strong>
-      <p>Save one chat at a time to your account for access on another device. Transfers are manual.</p>
+      <p>Conversation history stays in this browser unless you choose to save or sync it to your account.</p>
+      <label className="entity-chat-cloud-sync-option">
+        <input
+          type="checkbox"
+          checked={syncEnabled}
+          onChange={(event) => void setAutomaticSync(event.target.checked)}
+          disabled={busy || !activeConversation?.messages.length || !authConfigured}
+        />
+        <span>Automatically sync this conversation</span>
+      </label>
+      <small>Opt-in per conversation. Message text, assistant responses, source excerpts and attachment names/previews are synced; original files stay on this device.</small>
       <button type="button" onClick={() => void saveCurrent()} disabled={busy || !activeConversation?.messages.length}>
         Save current chat to account
       </button>

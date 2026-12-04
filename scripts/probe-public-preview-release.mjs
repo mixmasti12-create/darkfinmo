@@ -107,7 +107,8 @@ assert.equal(historySources.value.singleInstanceRateLimiter, true);
 assert.equal(historySources.value.rawBarsReturnedToClient, false);
 assert.equal(historySources.value.rawRedistributionAllowed, false);
 assert.equal(historySources.value.derivedWorksPermitted, true);
-assert.equal(historySources.value.forecastGenerated, false);
+assert.equal(historySources.value.validatedForecasts, false);
+assert.match(historySources.value.experimentalForecasts, /derived_historical_distribution/);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 let historySummary = await json("/api/v1/market/history-summary?symbol=AAPL");
@@ -126,8 +127,14 @@ assert.equal(history.interval, "1d");
 assert.equal(history.status, "available");
 assert.equal(history.rawSeriesIncluded, false);
 assert.equal(history.rawBarsReturnedToClient, false);
-assert.equal(history.forecastGenerated, false);
 assert.equal(history.decision, "abstain");
+if (history.forecastGenerated === true) {
+  assert.equal(history.forecast?.generated, true);
+  assert.equal(history.forecast?.validationStatus, "not_validated");
+  assert.ok(history.forecast.horizons.every((item) => item.generated === true && item.nonOverlappingSamples === true));
+} else {
+  assert.equal(history.forecast?.generated, false);
+}
 assert.equal(history.provenance?.source?.rightsStatus, "terms_permitted_derived_outputs");
 assert.equal(history.provenance?.quality?.sourceVerified, false);
 for (const field of ["bars", "observations", "ohlcv", "close", "lastClose", "volume"]) {

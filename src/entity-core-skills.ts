@@ -16,6 +16,7 @@ export type EntityCoreSkillId =
   | "general.source-linked-synthesis"
   | "general.task-trace-review"
   | "general.first-party-experience-review"
+  | "finance-news.direct-research"
   | "finance-news.commander-handoff";
 
 export type EntityCoreSkillHandlerId =
@@ -180,6 +181,16 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     handlerId: "reviewFirstPartyUX",
     approvalGate: "user-action",
     dataBoundary: "User-entered text only, 20–5,000 characters; no live-site inspection, telemetry, screenshots or private account data.",
+  },
+  {
+    skillId: "finance-news.direct-research",
+    name: "Finance & News direct research",
+    domain: "finance-news",
+    description: "Resolve an instrument, search public sources, retrieve enabled permitted market data and return one source-linked report directly in Entity Core. Experimental scenario distributions are not represented as validated predictions.",
+    capabilityId: "finance-news.direct-research",
+    handlerId: "submitEntityTask",
+    approvalGate: "user-action",
+    dataBoundary: "User-initiated read-only public evidence and enabled licensed market-data adapters; no broker orders, paper trading, raw-data redistribution or automatic specialist dispatch.",
   },
   {
     skillId: "finance-news.commander-handoff",
