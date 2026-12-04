@@ -641,7 +641,7 @@ export function AutonomousEntityConsole() {
           return;
         }
         const session = await neonClient.auth.getSession();
-        const accessToken = !session.error ? await neonClient.auth.getJWTToken() : null;
+        const accessToken = !session.error ? session.data?.session?.token : null;
         if (!accessToken) {
           if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
           return;
