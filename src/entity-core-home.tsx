@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+
+const diagnosticsEnabled = import.meta.env.VITE_ENABLE_DEVICE_DIAGNOSTICS === "true";
 import { AutonomousEntityConsole } from "./autonomous-entity-console";
 import { EntityCoreChat } from "./entity-core-chat";
 import { EntityCoreDiagnostics } from "./entity-core-diagnostics";
@@ -41,7 +43,7 @@ export function EntityCoreHome() {
         </button>
       </section>
       {showResearchTools ? <AutonomousEntityConsole /> : null}
-      <EntityCoreDiagnostics />
+      {diagnosticsEnabled ? <EntityCoreDiagnostics /> : null}
     </div>
   );
 }
