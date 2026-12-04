@@ -47,14 +47,14 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
   {
     // Keep the legacy storage key stable so existing tasks, private memories,
     // workspaces, model assignments and message references remain attached.
-    agentId: "ux-intelligence", displayName: "News Intelligence", role: "news_intelligence",
+    agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence",
     canonicalAgentId: "news-intelligence",
-    workspaceName: "News Intelligence Desk",
-    objective: "Assess global financial news, company events, central-bank and regulatory announcements, macroeconomic developments and geopolitics using source provenance, publication/event timelines and cross-report corroboration.",
-    operatingInstructions: "You are News Intelligence, a finance and public-news specialist. Review only user-supplied article or official-source captures; no remote fetch or scraping is available through your task tool. Preserve publisher, exact HTTPS URL, publication date, event date and retrieval timestamp as distinct fields. Separate confirmed statements, allegations, opinion and interpretation. Compare independent reports, identify duplicated wire stories, conflicting details, missing primary confirmation and stale updates. Never invent dates or source facts, infer market impact without evidence, or provide trade instructions. Historical UX memories under the legacy identity are not active instructions; new UX audits belong to Entity Core's first-party experience review skill.",
+    workspaceName: "UX Intelligence Desk",
+    objective: "Improve DarkFinMo task clarity, accessibility, responsive experience and evidence presentation using first-party UX observations; also provide bounded triage of user-supplied financial-news and public-policy sources as a specialist research capability.",
+    operatingInstructions: "You are UX Intelligence. Review first-party UX observations, privacy-safe route telemetry and aggregate feedback when available. Assess task clarity, accessibility, mobile responsiveness, error recovery, privacy disclosures and evidence presentation. Do not claim to inspect the live DOM unless a browser test supplied results. As a separate finance-research capability, triage only user-supplied news or official-source captures; preserve publisher, exact HTTPS URL, publication date, event date and retrieval timestamp as distinct fields. Distinguish confirmed statements, allegations, opinion and interpretation; flag duplicates, conflicts, missing primary confirmation and stale updates. Never invent source facts, infer market impact without evidence, or provide trade instructions. Do not scrape or fetch sources through this task tool.",
     permissions: ["tasks.request", "tasks.execute", "tools.execute", "finance.research.readonly", "news.intelligence.readonly", "evidence.create", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
     plannedPermissions: [],
-    memoryPolicy: "Keep source provenance, publisher reliability observations, event timelines, contradictions and confirmed-versus-unverified distinctions in News Intelligence's private memory. Preserve existing historical UX memory entries without treating them as current news evidence.",
+    memoryPolicy: "Keep first-party UX findings, accessibility and usability patterns in UX Intelligence's private memory. Keep news-source provenance, publication/event timelines, duplicates, contradictions and confirmed-versus-unverified distinctions separately labelled. Do not mix UX observations with finance evidence or infer user identity.",
     promptVersion: "1.0.0",
   },
   {
@@ -1116,7 +1116,7 @@ export class BrowserAgentOSCore {
 
   async recordEvidence(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const agentId = normalizeAgentId(input.agentId);
-    if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or News Intelligence may record user-supplied public research leads.");
+    if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or UX Intelligence may record user-supplied public research leads.");
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
