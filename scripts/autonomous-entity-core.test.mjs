@@ -1242,6 +1242,11 @@ test('interrupted task recovery preserves task identity, plan, evidence and chro
   assert.equal(resumed.taskTrace.at(-1).traceId, created.task.traceId);
   assert.equal(resumed.taskTrace.at(-1).agentId, 'commander');
   assert.equal(resumed.taskTrace.at(-2).status, 'interrupted');
+  assert.throws(() => resumeInterruptedEntityTask(
+    resumed,
+    created.task.taskId,
+    'conversation-owned-1',
+  ), /Only interrupted tasks/);
 });
 
 test('interrupted task recovery rejects another conversation, non-interrupted state and invalid plans', () => {
