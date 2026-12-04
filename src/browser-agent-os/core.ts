@@ -1085,6 +1085,7 @@ export class BrowserAgentOSCore {
     const agentId = normalizeAgentId(input.agentId);
     if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or News Intelligence may record user-supplied public research leads.");
     const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under the active specialist's task.");
     const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
@@ -1092,7 +1093,10 @@ export class BrowserAgentOSCore {
       const existing = (await this.getAll<Record<string, unknown>>("evidence")).find((item) =>
         item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
       );
-      if (existing) return existing;
+      if (existing) {
+        await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
+        return existing;
+      }
     }
     const url = safeFinanceOrNewsSourceUrl(input.sourceLocation);
     const claim = cleanText(input.claim, "claim", 500);
@@ -1120,7 +1124,7 @@ export class BrowserAgentOSCore {
         : "Stored an unverified public finance search lead with provenance.",
       agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname },
     );
-    await this.write(["evidence", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["evidence", "trace"], (tx) => {
       tx.objectStore("evidence").add(fact);
       tx.objectStore("trace").add(trace);
     });
