@@ -33,7 +33,7 @@ test('connector metadata belongs to one authenticated account and stores only no
 
 test('connector metadata migration is additive and safe to reapply', () => {
   assert.equal((migration.match(/CREATE TABLE IF NOT EXISTS/g) ?? []).length, 2);
-  assert.equal((migration.match(/CREATE INDEX IF NOT EXISTS/g) ?? []).length, 3);
+  assert.equal((migration.match(/CREATE (?:UNIQUE )?INDEX IF NOT EXISTS/g) ?? []).length, 3);
   assert.doesNotMatch(migration, /DROP TABLE|TRUNCATE|DELETE FROM|ALTER TABLE public\.(?!user_connector)/i);
 });
 
