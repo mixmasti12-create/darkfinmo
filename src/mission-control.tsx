@@ -1819,8 +1819,8 @@ export function MissionControl() {
                           <p>{typeof item.payload.reason === "string" ? item.payload.reason : "Commander review is required for this task."}</p>
                           <small>Task {shortId(item.payload.taskId)} · attempt {typeof item.payload.attempts === "number" ? item.payload.attempts : "?"}/{typeof item.payload.maximumAttempts === "number" ? item.payload.maximumAttempts : "?"} · previous run {shortId(typeof item.payload.previousRunId === "string" ? item.payload.previousRunId : null)}</small>
                           {item.missionId ? <button className="btn" type="button" onClick={() => {
-                            setSelectedMissionId(item.missionId ?? "");
                             setTab("control");
+                            void selectMission(item.missionId ?? "");
                           }}>Open affected mission</button> : null}
                         </div>
                       ) : <p>{typeof item.payload?.text === "string" ? item.payload.text : JSON.stringify(item.payload)}</p>}
