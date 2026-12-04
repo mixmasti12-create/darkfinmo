@@ -86,6 +86,10 @@ function formatTime(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
+
+function browserSpeechVoiceKey(voice: SpeechSynthesisVoice): string {
+  return voice.voiceURI || voice.name;
+}
 function parseModelReply(raw: string): ModelReply {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -489,7 +493,7 @@ export function EntityCoreChat() {
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState("");
   const [speechLanguage, setSpeechLanguage] = useState<EntitySpeechLanguage>("hi-IN");
-  const [speechVoiceName, setSpeechVoiceName] = useState("");
+  const [speechVoiceId, setSpeechVoiceId] = useState("");
   const [speechVoices, setSpeechVoices] = useState<SpeechSynthesisVoice[]>([]);
   const speechInputRef = useRef<BrowserSpeechRecognition | null>(null);
   const speechGenerationRef = useRef(0);
@@ -521,10 +525,10 @@ export function EntityCoreChat() {
   }, []);
 
   useEffect(() => {
-    if (speechVoiceName && !availableSpeechVoices.some((voice) => voice.name === speechVoiceName)) {
-      setSpeechVoiceName("");
+    if (speechVoiceId && !availableSpeechVoices.some((voice) => browserSpeechVoiceKey(voice) === speechVoiceId)) {
+      setSpeechVoiceId("");
     }
-  }, [availableSpeechVoices, speechVoiceName]);
+  }, [availableSpeechVoices, speechVoiceId]);
 
   const speakAssistantMessage = useCallback(async (message: EntityChatMessage) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)
@@ -575,7 +579,7 @@ export function EntityCoreChat() {
     }
     if (speechGenerationRef.current !== generation) return;
 
-    const selectedVoice = availableSpeechVoices.find((voice) => voice.name === speechVoiceName)
+    const selectedVoice = availableSpeechVoices.find((voice) => browserSpeechVoiceKey(voice) === speechVoiceId)
       ?? availableSpeechVoices.find((voice) => voice.lang.toLowerCase() === speechLanguage.toLowerCase())
       ?? availableSpeechVoices[0];
     const utterance = new SpeechSynthesisUtterance(spokenText);
@@ -607,7 +611,7 @@ export function EntityCoreChat() {
         ? "Using the selected English browser voice."
         : "No English browser voice is listed. The browser will try the English (India) locale.");
     synth.speak(utterance);
-  }, [availableSpeechVoices, speechLanguage, speechVoiceName]);
+  }, [availableSpeechVoices, speechLanguage, speechVoiceId]);
   const toggleSpeechPause = useCallback(() => {
     if (!speechSupported || typeof window === "undefined") return;
     if (speechPaused) {
@@ -1603,7 +1607,7 @@ export function EntityCoreChat() {
                         <button type="button" onClick={stopSpeech}>Stop audio</button>
                       </>
                     ) : (
-                      <button type="button" onClick={() => speakAssistantMessage(message)} disabled={!speechSupported}>Speak</button>
+                      <button type="button" onClick={() => speakAssistantMessage(message)} disabled={!speechSupported}>{"Speak in " + (speechLanguage === "hi-IN" ? "Hindi" : "English")}</button>
                     )}
                     <button type="button" onClick={() => exportAssistantMessage(message)}>Export Markdown</button>
                   </div>
@@ -1693,12 +1697,12 @@ export function EntityCoreChat() {
                 </label>
                 <label>
                   <span>Device voice</span>
-                  <select aria-label="Device voice" value={speechVoiceName}
-                    onChange={(event) => setSpeechVoiceName(event.target.value)}
+                  <select aria-label="Device voice" value={speechVoiceId}
+                    onChange={(event) => setSpeechVoiceId(event.target.value)}
                     disabled={!speechSupported || voiceListening || speakingMessageId !== null}>
                     <option value="">Automatic</option>
                     {availableSpeechVoices.map((voice) => (
-                      <option key={voice.voiceURI || voice.name} value={voice.name}>{voice.name} · {voice.lang}</option>
+                      <option key={browserSpeechVoiceKey(voice)} value={browserSpeechVoiceKey(voice)}>{voice.name} · {voice.lang}</option>
                     ))}
                   </select>
                 </label>
