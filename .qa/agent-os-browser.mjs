@@ -307,7 +307,7 @@ try {
   assert.match(connectionsText, /GitHub/);
   assert.match(connectionsText, /Render/);
   assert.match(connectionsText, /Connect GitHub · unavailable/);
-  assert.match(connectionsText, /Connect Render · unavailable/);
+  assert.match(connectionsText, /Render connector unavailable/);
   assert.match(connectionsText, /No personal access token is requested or stored/);
   await assertNoHorizontalOverflow(390);
   await assertNoHorizontalOverflow(320);
