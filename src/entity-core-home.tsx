@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AutonomousEntityConsole } from "./autonomous-entity-console";
 import { EntityCoreChat } from "./entity-core-chat";
+import { EntityCoreDiagnostics } from "./entity-core-diagnostics";
 
 type EntityCorePanelId = "entity-memory-status" | "entity-skills-title";
 
@@ -40,6 +41,7 @@ export function EntityCoreHome() {
         </button>
       </section>
       {showResearchTools ? <AutonomousEntityConsole /> : null}
+      <EntityCoreDiagnostics />
     </div>
   );
 }
