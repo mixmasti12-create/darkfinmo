@@ -185,6 +185,74 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
       : null,
   };
 }
+async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
+  const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
+    throw new Error("World Bank macro data returned HTTP " + response.status + ".");
+  }
+  const data = body as Record<string, unknown>;
+  if (typeof data.retrievedAt !== "string" || !Number.isFinite(Date.parse(data.retrievedAt))) {
+    throw new Error("World Bank macro data did not include a valid retrieval timestamp.");
+  }
+  const retrievedAt = new Date(data.retrievedAt).toISOString();
+  const rows = Array.isArray(data.series) ? data.series.slice(0, 4) : [];
+  const sources: EntityChatSource[] = rows.flatMap((raw): EntityChatSource[] => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const series = raw as Record<string, unknown>;
+    const country = series.country && typeof series.country === "object" ? series.country as Record<string, unknown> : {};
+    const indicator = series.indicator && typeof series.indicator === "object" ? series.indicator as Record<string, unknown> : {};
+    const url = safePublicUrl(series.sourceUrl);
+    const countryName = typeof country.name === "string" ? country.name.slice(0, 80) : "Unknown country";
+    const indicatorName = typeof indicator.name === "string" ? indicator.name.slice(0, 120) : "World Bank indicator";
+    const observations = Array.isArray(series.observations) ? series.observations.slice(0, 6) : [];
+    if (!url || !observations.length) return [];
+    const excerpt = observations.flatMap((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+      const observation = item as Record<string, unknown>;
+      const year = typeof observation.year === "string" ? observation.year : "";
+      const value = typeof observation.value === "number" && Number.isFinite(observation.value) ? observation.value : null;
+      const unit = typeof observation.unit === "string" ? observation.unit.slice(0, 70) : "";
+      return year && value !== null ? [year + ": " + new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(value) + (unit ? " " + unit : "")] : [];
+    });
+    if (!excerpt.length) return [];
+    return [{
+      title: "World Bank · " + countryName + " · " + indicatorName,
+      url,
+      snippet: "Official World Bank annual indicator observations. Latest available year: " + excerpt[0] + ".",
+      publishedAt: null,
+      retrievedAt,
+      pageTitle: indicatorName + " · " + countryName,
+      pagePublishedAt: null,
+      pageRetrievedAt: retrievedAt,
+      pageExcerpt: [
+        "Provider: World Bank Indicators API v2",
+        "Country: " + countryName,
+        "Indicator: " + indicatorName,
+        "Observations (annual; newest first):",
+        ...excerpt,
+        "These are historical annual observations, not live market prices. The latest observation year may precede the retrieval date.",
+        "Values are returned directly by the official API and are not independently audited by DarkFinMo.",
+      ].join("\n"),
+      pageStatus: "retrieved-unverified",
+    }];
+  });
+  const warnings = Array.isArray(data.warnings)
+    ? data.warnings.filter((item): item is string => typeof item === "string").slice(0, 2)
+    : [];
+  const note = typeof data.note === "string" ? data.note.slice(0, 260) : "";
+  return {
+    sources,
+    warning: [
+      warnings.length ? "World Bank retrieval warnings: " + warnings.join(" ") : "",
+      note && !sources.length ? note : "",
+    ].filter(Boolean).join(" "),
+  };
+}
+
 function appendRetrievedSourceEvidence(state: EntityState, sources: EntityChatSource[]): { state: EntityState; memoryIds: string[] } {
   if (!sources.length) return { state, memoryIds: [] };
   const drafts = sources.map((source) => ({
@@ -893,13 +961,26 @@ export function EntityCoreChat() {
       };
       await persist(working);
 
-      // Finance & News requests go to supervised Commander review, not a parallel search.
+      // Finance & News receives public web discovery plus matching official structured macro data.
+      // The specialist mission still waits for Commander acceptance; evidence intake is read-only.
       let research: ResearchResponse = { sources: [], warning: null };
       if (shouldResearch && !connectorIntent) {
         try {
           research = await runPublicResearch(userText);
         } catch (caught) {
           research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
+        }
+      }
+      if (domain === "finance-news" && !connectorIntent) {
+        try {
+          const structured = await runWorldBankResearch(userText);
+          research = {
+            sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+            warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
+          };
+        } catch (caught) {
+          research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
+            .filter(Boolean).join(" ");
         }
       }
 
