@@ -65,7 +65,7 @@ export interface EntityTaskBriefDraft {
   uncertainties: readonly string[];
   modelId: string;
 }
-export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved" | "mission_progress";
+export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved" | "mission_progress" | "execution_event";
 export interface EntityTaskTraceEvent {
   eventId: string;
   taskId: string;
@@ -76,6 +76,11 @@ export interface EntityTaskTraceEvent {
   occurredAt: string;
   summary: string;
   evidenceMemoryIds: string[];
+  sequence?: number;
+  orchestrationEventType?: string;
+  agentId?: EntityCoreAgentId | null;
+  stepId?: string | null;
+  toolId?: string | null;
 }
 export interface EntityLinkedMissionProgress {
   missionStatus: string;
@@ -680,6 +685,67 @@ export function transitionEntityTaskRecord(
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return { ...state, tasks, taskTrace };
+}
+
+export function appendEntityTaskExecutionEvents(
+  state: EntityState,
+  taskId: string,
+  events: readonly {
+    eventId: string;
+    taskId: string;
+    traceId: string;
+    sequence?: number;
+    type: string;
+    occurredAt: string;
+    summary: string;
+    agentId?: string | null;
+    stepId?: string | null;
+    toolId?: string | null;
+    evidenceRefs?: readonly string[];
+  }[],
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task) throw new Error("Entity Core task was not found for orchestration event persistence.");
+  const existing = new Set((state.taskTrace ?? []).map((item) => item.eventId));
+  const incoming = events.slice(0, 100).flatMap((event): EntityTaskTraceEvent[] => {
+    if (event.taskId !== task.taskId || event.traceId !== task.traceId || existing.has(event.eventId)) return [];
+    if (!Number.isFinite(Date.parse(event.occurredAt)) || !event.summary.trim()) return [];
+    existing.add(event.eventId);
+    const status: EntityTaskStatus = event.type === "task_completed"
+      ? "completed"
+      : event.type === "task_waiting"
+        ? task.status
+        : event.type === "step_failed"
+          ? "failed"
+          : event.type === "task_cancelled"
+            ? "interrupted"
+            : "running";
+    return [{
+      eventId: event.eventId || makeId("task-event"),
+      taskId: task.taskId,
+      traceId: task.traceId,
+      eventType: "execution_event",
+      fromStatus: null,
+      status,
+      occurredAt: new Date(event.occurredAt).toISOString(),
+      summary: cleanText(event.summary, 500),
+      evidenceMemoryIds: Array.isArray(event.evidenceRefs)
+        ? [...new Set(event.evidenceRefs.filter((id): id is string => typeof id === "string").map((id) => cleanText(id, 140)).filter(Boolean))].slice(0, 8)
+        : [],
+      sequence: Number.isInteger(event.sequence) ? event.sequence : undefined,
+      orchestrationEventType: cleanText(event.type, 80),
+      agentId: event.agentId && ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"].includes(event.agentId)
+        ? event.agentId as EntityCoreAgentId : null,
+      stepId: event.stepId ? cleanText(event.stepId, 100) : null,
+      toolId: event.toolId ? cleanText(event.toolId, 120) : null,
+    }];
+  });
+  if (!incoming.length) return state;
+  return {
+    ...state,
+    taskTrace: [...(state.taskTrace ?? []), ...incoming].slice(-ENTITY_MAX_TASK_TRACE_EVENTS),
+  };
 }
 
 export function updateEntityTaskMissionProgress(
