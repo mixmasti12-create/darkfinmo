@@ -330,3 +330,52 @@ test("orchestrator refuses duplicate execution claims and unsafe cancellation of
   await assert.rejects(() => orchestrator.execute(running), /cannot be claimed a second time/);
   assert.throws(() => orchestrator.cancel(running), /active executor cancellation signal/);
 });
+
+
+test("a capability executor can return waiting-for-input without being marked as a completed task", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "general-conversation", capabilityId: "general.conversation-assistance",
+      approvalGate: "user-action",
+      steps: [{ stepId: "dispatch", instruction: "Dispatch the active capability.", expectedOutcome: "Explicit capability disposition.", agentId: "commander", executorId: "capability" }],
+    }),
+    executors: {
+      capability: async () => ({
+        taskDisposition: "waiting-for-input",
+        summary: "The local model must be loaded first.",
+      }),
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Explain a topic." }).task);
+  assert.equal(result.status, "waiting_for_input");
+  assert.equal(result.task.status, "waiting_for_input");
+  assert.equal(result.task.steps[0].status, "completed");
+  assert.equal(result.task.result, null);
+  assert.ok(result.events.some((event) => event.type === "task_waiting"));
+});
+
+test("a capability executor can report a failure disposition without a false successful task result", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "connector-read", capabilityId: "general.github-readonly",
+      approvalGate: "user-action",
+      steps: [{ stepId: "dispatch", instruction: "Read the selected resource.", expectedOutcome: "Explicit capability disposition.", agentId: "commander", executorId: "capability" }],
+    }),
+    executors: {
+      capability: async () => ({
+        taskDisposition: "failed",
+        summary: "The selected connector failed.",
+        error: "HTTP 503",
+      }),
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Inspect my selected resource." }).task);
+  assert.equal(result.status, "failed");
+  assert.equal(result.task.result, null);
+  assert.equal(result.task.error, "HTTP 503");
+  assert.ok(result.events.some((event) => event.type === "task_failed"));
+});
