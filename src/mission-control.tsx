@@ -266,7 +266,7 @@ const AGENTS: Array<{ id: TaskAgentId; name: string; purpose: string }> = [
   { id: "data-scout", name: "Data Scout", purpose: "Finance research and evidence provenance" },
   { id: "quant-strategist", name: "Quant Strategist", purpose: "Deterministic calculations and scenarios" },
   { id: "risk-auditor", name: "Risk Auditor", purpose: "Independent verification and critical vetoes" },
-  { id: "ux-intelligence", name: "News Intelligence", purpose: "Global financial news, policy, company events, source provenance and event timelines" },
+  { id: "ux-intelligence", name: "UX Intelligence", purpose: "Product experience quality plus specialist finance-news source triage" },
 ];
 const ADVISORY_AGENT = { id: "evolution-agent" as const, name: "Evolution Agent" };
 function agentDisplayName(agentId: AgentId): string {
@@ -1242,7 +1242,7 @@ export function MissionControl() {
                               ? '{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
                               : '{"newsArticles":[{"publisher":"Reuters","title":"Article headline","claim":"Specific reported claim to assess","sourceLocation":"https://www.reuters.com/example","publicationDate":"2026-12-02T09:00:00Z","eventDate":"2026-12-02","excerpt":"Paste a user-supplied article excerpt here","retrievedAtUtc":"2026-12-02T09:15:00Z","ttlSeconds":3600}]}'}
                         />
-                        <small>Data Scout and News Intelligence read only source captures you supply. No API, web request, account access or automatic scraping is performed. New UX reviews run in Entity Core.</small>
+                        <small>Data Scout and UX Intelligence read only source captures you supply. No API, web request, account access or automatic scraping is performed. UX experience reviews are available through Entity Core and the UX Intelligence role.</small>
                       </label>
                     )}
                     <button className="btn primary" type="submit" disabled={!selectedMissionId || !taskObjective.trim() || (taskAgentId === "risk-auditor" && !riskTargetTaskId)}>Queue task</button>
