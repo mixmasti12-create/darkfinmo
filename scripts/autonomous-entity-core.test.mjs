@@ -1219,6 +1219,10 @@ test('interrupted task recovery preserves task identity, plan, evidence and chro
     summary: 'Browser session stopped after the source retrieval checkpoint.',
     evidenceMemoryIds: ['saved-evidence-1', 'saved-evidence-2'],
   }, new Date('2026-12-05T12:01:00.000Z'));
+  assert.throws(() => transitionEntityTaskRecord(
+    interrupted, created.task.taskId, 'running', { resume: true },
+  ), /Invalid Entity Core task transition/,
+  'The generic transition function must not expose an interrupted-task resume bypass.');
   const resumed = resumeInterruptedEntityTask(
     interrupted,
     created.task.taskId,
