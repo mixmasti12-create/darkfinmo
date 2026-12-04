@@ -39,3 +39,19 @@ test("application brand uses violet accents in dark and light themes", async () 
   assert.match(html, /--mint:#a78bfa;--mint2:#d0c5ff;--blue:#b7a1ff;/);
   assert.match(html, /--mint:#6946c4;--mint2:#5633ad;--blue:#7d5ed6;/);
 });
+
+test("Knowledge & Memory and Skills & Models open the real shared Entity Core console sections", async () => {
+  const [navigation, home, consoleSource] = await Promise.all([
+    read("src/navigation.tsx"),
+    read("src/entity-core-home.tsx"),
+    read("src/autonomous-entity-console.tsx"),
+  ]);
+  assert.match(navigation, /entityCoreSectionId: "entity-memory-status"/);
+  assert.match(navigation, /entityCoreSectionId: "entity-skills-title"/);
+  assert.match(navigation, /darkfinmo:entity-core-open-section/);
+  assert.match(home, /addEventListener\("darkfinmo:entity-core-open-section", openSection\)/);
+  assert.match(home, /setShowResearchTools\(true\)/);
+  assert.match(home, /scrollIntoView\(\{ behavior: "smooth", block: "center" \}\)/);
+  assert.match(consoleSource, /id="entity-memory-status"/);
+  assert.match(consoleSource, /id="entity-skills-title"/);
+});
