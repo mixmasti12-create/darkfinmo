@@ -43,6 +43,16 @@ test("application brand uses violet accents in dark and light themes", async () 
   assert.match(html, /inset 2px 0 0 #a78bfa/);
 });
 
+test("registered research capability and skill describe public search plus official macro data", async () => {
+  const [capabilities, skills] = await Promise.all([
+    read("src/entity-core-capabilities.ts"),
+    read("src/entity-core-skills.ts"),
+  ]);
+  assert.match(capabilities, /free public web search plus fixed, read-only World Bank annual macro indicators/i);
+  assert.match(skills, /free public search and matching fixed World Bank annual macro indicators/i);
+  assert.match(skills, /observation years and retrieval timestamps/i);
+});
+
 test("Knowledge & Memory and Skills & Models open the real shared Entity Core console sections", async () => {
   const [navigation, home, consoleSource] = await Promise.all([
     read("src/navigation.tsx"),
