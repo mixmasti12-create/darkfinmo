@@ -308,7 +308,9 @@ try {
   assert.match(connectionsText, /Render/);
   assert.match(connectionsText, /Connect GitHub · unavailable/);
   assert.match(connectionsText, /Render connector unavailable/);
-  assert.match(connectionsText, /No personal access token is requested or stored/);
+  assert.match(connectionsText, /GitHub tokens stay on the server and are never placed in chat or browser storage/);
+  assert.match(connectionsText, /metadata only; no access tokens or credential values are stored in this registry/i);
+  assert.match(connectionsText, /The key is submitted directly to the secure connector endpoint and never stored in chat or browser storage/);
   await assertNoHorizontalOverflow(390);
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Connections");
