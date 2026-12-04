@@ -108,7 +108,7 @@ test("Entity Core caps PDF page count before extracting pages", async () => {
         pdfLimits: { maxPages: 1, maxPageTextItems: 5_000, maxPageChars: 3_000, maxTotalChars: 7_200, timeoutMs: 1_000 },
       },
     ),
-    /supports up to 1 pages/i,
+    /supports up to 1 page/i,
   );
   assert.equal(fake.state().destroyed, true);
   assert.equal(fake.state().cleanedPages, 0);
