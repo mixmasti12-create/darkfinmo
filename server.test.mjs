@@ -128,6 +128,29 @@ test.before(async () => {
         };
       },
       status: () => ({ mode: 'free_public_web_metasearch', apiKeyRequired: false, metasearchNodesConfigured: 5, directFallbacks: [{name:'Google',url:'https://www.google.com/search?q='},{name:'DuckDuckGo',url:'https://html.duckduckgo.com/html/?q='}] })
+    },
+    worldBankData: {
+      status: () => ({ provider: 'World Bank Indicators API v2', available: true, authenticationRequired: false, annualSeries: true, maximumConcurrentSeries: 8 }),
+      research: async (query) => {
+        const clean = String(query || '').trim();
+        if (clean.length < 2) {
+          const error = new Error('Macro research queries must contain 2 to 220 characters.');
+          error.code = 'invalid_query'; error.statusCode = 400; throw error;
+        }
+        return {
+          provider: 'World Bank Indicators API v2',
+          retrievedAt: '2026-12-04T08:00:00.000Z',
+          query: clean,
+          series: [{
+            country: { code: 'IND', name: 'India' },
+            indicator: { code: 'NY.GDP.MKTP.KD.ZG', name: 'GDP growth (annual %)', unit: '% annual change' },
+            sourceUrl: 'https://api.worldbank.org/v2/country/IND/indicator/NY.GDP.MKTP.KD.ZG?format=json',
+            observations: [{ year: '2024', value: 6.5, unit: '% annual change' }]
+          }],
+          warnings: [],
+          note: 'Annual observations only.'
+        };
+      }
     }
   });
   await new Promise((resolve, reject) => {
