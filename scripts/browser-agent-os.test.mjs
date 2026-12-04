@@ -79,7 +79,7 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   assert.match(core, /BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser"/);
   assert.match(core, /BROWSER_AGENT_OS_SCOPE = "finance_only"/);
   assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
-  assert.match(core, /agentId: "ux-intelligence", displayName: "News Intelligence", role: "news_intelligence"/);
+  assert.match(core, /agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence"/);
   assert.match(core, /canonicalAgentId: "news-intelligence"/);
   assert.match(core, /news-source-triage/);
   assert.match(core, /news-source-triage.*agentIds: \["ux-intelligence"\]/);
@@ -467,7 +467,7 @@ test("Entity Core retrieves a bounded number of public pages after search and ke
   assert.match(readerTests, /rejects DNS answers in private, loopback, link-local and reserved IPv4 ranges/);
 });
 
-test("News Intelligence event timeline skill is versioned and treats grouping as unverified", async () => {
+test("UX Intelligence news event timeline skill is versioned and treats grouping as unverified", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   assert.match(core, /skillId: "news-event-timeline"/);
   assert.match(core, /version: "2\.1\.0"/);
