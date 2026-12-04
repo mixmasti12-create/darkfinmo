@@ -468,6 +468,11 @@ function attachmentPrompt(attachments: EntityDocumentAnalysis[]): string {
         + file.jsonlProfile.missingCellCount + ". Field types: "
         + file.jsonlProfile.fields.map((field) => field.name + " (" + field.types.join("/") + ")").join(", ")
       : "",
+    file.pdfProfile
+      ? "PDF text extraction: " + file.pdfProfile.extractedPageCount + " of " + file.pdfProfile.pageCount
+        + " pages contained selectable text; " + file.pdfProfile.pagesWithoutSelectableText
+        + " page(s) contained no selectable text; " + file.pdfProfile.truncatedPages + " page(s) were truncated or not fully read."
+      : "",
     ...file.chunks.map((chunk) => chunk.content),
     file.warnings.length ? "Warnings: " + file.warnings.join("; ") : "",
   ].filter(Boolean).join("\n")).join("\n\n");
@@ -1688,7 +1693,7 @@ export function EntityCoreChat() {
         {files.length > 0 && (
           <div className="entity-chat-pending-files">
             {files.map((file) => <div key={file.fileName}>
-              <span><strong>{file.fileName}</strong><small>{file.kind.toUpperCase()} · {Math.ceil(file.fileSize / 1024)} KB · read in this browser</small></span>
+              <span><strong>{file.fileName}</strong><small>{file.kind.toUpperCase()}{file.pdfProfile ? " · " + file.pdfProfile.extractedPageCount + "/" + file.pdfProfile.pageCount + " text pages" : ""} · {Math.ceil(file.fileSize / 1024)} KB · read in this browser</small></span>
               <button type="button" onClick={() => setFiles((current) => current.filter((item) => item.fileName !== file.fileName))} aria-label={"Remove " + file.fileName}>×</button>
             </div>)}
           </div>
