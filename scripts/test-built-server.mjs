@@ -21,7 +21,7 @@ try {
   assert.match(html, /id="entityCoreMount"/, "The Entity Core React mount is present in the compiled document.");
   assert.doesNotMatch(html, /<section class="page active" id="page-overview">/, "The legacy overview must not be the default page.");
   const navigationSource = await readFile(new URL("../src/navigation.tsx", import.meta.url), "utf8");
-  assert.match(navigationSource, /useState<PageId>\\("entity-core"\\)/, "Client navigation also defaults to Entity Core.");
+  assert.match(navigationSource, /useState<PageId>\("entity-core"\)/, "Client navigation also defaults to Entity Core.");
   assert.match(html, /\/assets\/[^" ]+\.js/, "Built HTML references a fingerprinted JavaScript asset");
   assert.match(html, /\/mobile-nav\.mjs/, "Mobile navigation enhancement remains same-origin");
   assert.doesNotMatch(html, /src="\/src\/main\.tsx"/, "Development entry point is not shipped to production");
