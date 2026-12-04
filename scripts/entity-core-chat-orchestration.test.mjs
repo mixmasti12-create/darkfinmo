@@ -15,6 +15,7 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(chat, /appendEntityTaskExecutionEvents/);
   assert.match(chat, /orchestrator\.execute\(dispatchedTask\.task/);
   assert.match(chat, /conversationId: existing\.conversationId/);
+  assert.match(chat, /taskId: universalTask\.taskId,\s*traceId: universalTask\.traceId,\s*conversationId: existing\.conversationId/);
   assert.match(chat, /selectedAgentIds: universalTask\.selectedAgentIds/);
   assert.match(chat, /taskId: universalTask\.taskId/);
   assert.match(chat, /traceId: universalTask\.traceId/);
