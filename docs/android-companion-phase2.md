@@ -26,6 +26,18 @@ The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, Andro
 
 The APK points at the existing isolated release-candidate URL. It does not point at production. The current candidate website has not been redeployed with the feature branch, so the app shell can display the candidate website but its Phase 1 runner protocol is not yet exposed through the hosted UI.
 
+## Phase 3 pairing UI — source implementation added
+
+The Android companion now exposes an account-owned pairing panel inside Entity Core:
+
+- The panel is rendered only when the exact-origin native bridge is present.
+- Pairing is an explicit user action. It reads the current signed-in Neon Auth identity, stores the short-lived access-token snapshot in Android Keystore, calls the owner-scoped register RPC, and transfers the one-time 64-character device token directly into Keystore without browser storage.
+- The native status call compares the active web account ID with the account ID bound to the encrypted device credentials. It returns the non-secret device UUID only to the trusted origin; it never returns the device token.
+- Revocation calls the owner-scoped database RPC first, then clears the local Keystore credentials. Account mismatch blocks both pairing and revocation until the original account signs in.
+- Failed or incomplete pairing attempts best-effort revoke the server record and clear local credentials.
+
+The source still requires GitHub CI, Android APK build and browser acceptance. Migration 0016 remains unapplied to the candidate database, so the candidate UI must report pairing as unavailable until its exact isolated database has been migrated and acceptance-tested. Do not apply migration 0016 to production.
+
 ## Next phase
 
-Phase 3 should add an account-owned pairing screen that calls register_device_runner_device, stores the one-time device token in Keystore, and shows revocation/status. Only after this is tested should Phase 4 add an allowlisted worker executor and user-visible WorkManager/foreground-session controls.
+Only after Phase 3 is verified against a migrated isolated database and a physical Android device should Phase 4 add allowlisted task executors. WorkManager/foreground-session controls remain separate Phase 5 work. Background execution is still disabled; no task worker, service, scheduler, boot receiver or polling loop is added by Phase 3.
