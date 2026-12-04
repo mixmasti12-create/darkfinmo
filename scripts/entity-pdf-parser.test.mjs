@@ -200,3 +200,17 @@ test("the production PDF loader bundles the matching local PDF.js worker and use
   assert.match(parser, /GlobalWorkerOptions\.workerSrc = worker\.default/);
   assert.doesNotMatch(parser, /https?:\/\/|unpkg|jsdelivr|cdnjs/i);
 });
+
+test("Entity Core exposes the PDF size gate and extraction warnings in the pending attachment UI", async () => {
+  const [chat, css] = await Promise.all([
+    (await import("node:fs/promises")).readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    (await import("node:fs/promises")).readFile(new URL("../src/entity-core-chat.css", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /const pdfFile = \/\\.pdf\$\/i\.test\(file\.name\)/);
+  assert.match(chat, /ENTITY_DOCUMENT_LIMITS\.maxPdfFileBytes/);
+  assert.match(chat, /application\/pdf/);
+  assert.match(chat, /file\.pdfProfile\.extractedPageCount/);
+  assert.match(chat, /file\.warnings\.slice\(0, 2\)/);
+  assert.match(chat, /entity-chat-file-warning/);
+  assert.match(css, /\.entity-chat-file-warning/);
+});
