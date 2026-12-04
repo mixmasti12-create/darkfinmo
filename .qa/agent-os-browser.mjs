@@ -267,6 +267,9 @@ try {
   });
   await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
   await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
+  const documentTaskRow = page.locator(".entity-task-ledger li")
+    .filter({ hasText: "Analyse the selected local document" });
+  await documentTaskRow.locator(".entity-task-trace").waitFor({ state: "visible", timeout: 10_000 });
   let documentText = await page.locator("#entityCoreMount").innerText();
   assert.match(documentText, /Browser-local document analysis/);
   assert.match(documentText, /Browser-local note/);
