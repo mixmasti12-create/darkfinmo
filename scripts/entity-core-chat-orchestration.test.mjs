@@ -40,7 +40,7 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
   assert.match(chat, /pendingOrchestrationEvents: UniversalEntityExecutionEvent\[\]/);
   assert.match(chat, /const flushOrchestrationEvents = async/);
   assert.match(chat, /if \(event\.type !== "task_planned"\) pendingOrchestrationEvents\.push\(event\)/);
-  assert.match(chat, /await flushOrchestrationEvents\(\);\s*const eventId/);
+  assert.match(chat, /await flushOrchestrationEvents\(\);\s*if \(!activeState\) return;/);
   assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{ userInitiated: true \}\);\s*await flushOrchestrationEvents\(\);/);
 });
 
