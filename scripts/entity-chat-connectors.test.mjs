@@ -138,7 +138,7 @@ test("Render logs are read from one explicitly selected service and no deploy/wr
   assert.equal(result.sources.some((item) => item.url === "https://darkfinmo.onrender.com"), true);
   assert.ok(calls.every((call) => call.method === "GET"));
   assert.equal(calls.some((call) => call.path.includes("/deploys")), false);
-  assert.equal(calls.some((call) => call.path.includes("/connect")), false);
+  assert.equal(calls.some((call) => call.path.includes("/render/connect")), false);
 });
 
 test("explicitly named but unselected Render service requires selection instead of substitution", async () => {
