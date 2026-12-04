@@ -112,6 +112,17 @@ test("World Bank service bounds response size and refuses a redirected non-offic
   await assert.rejects(() => redirected.research("India GDP"), /redirected outside its fixed official host/);
 });
 
+test("World Bank streaming response reader stops when the byte ceiling is exceeded", async () => {
+  const service = createWorldBankDataService({
+    fetchImpl: async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(160_001));
+      },
+    }), { status: 200, headers: { "content-type": "application/json" } }),
+  });
+  await assert.rejects(() => service.research("India GDP"), /exceeded the configured size limit/);
+});
+
 test("World Bank service caches repeated official requests within its short TTL", async () => {
   let calls = 0;
   let timestamp = "2026-12-04T08:00:00.000Z";
