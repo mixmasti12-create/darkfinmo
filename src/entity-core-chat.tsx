@@ -6,7 +6,6 @@ import {
   type EntityState, type EntityTaskRecord,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
-import { getBrowserModelKernel } from "./browser-model-kernel";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
@@ -28,6 +27,11 @@ const MAX_ATTACHMENTS = 3;
 const MAX_RESEARCH_SOURCES = 6;
 const MAX_RESEARCH_PAGE_FETCHES = 2;
 const MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200;
+
+async function loadEntityBrowserModelKernel() {
+  const module = await import("./browser-model-kernel");
+  return module.getBrowserModelKernel();
+}
 const CHAT_SYSTEM_PROMPT = [
   "You are DarkFinMo Entity Core, one general-purpose assistant for this user's work.",
   "Answer clearly and directly. Ask only for information that is genuinely missing. When a file, repository, integration or permission is required, explain exactly what you need and why.",
@@ -569,7 +573,7 @@ export function EntityCoreChat() {
     let translationUsed = false;
     if (wantsHindi) {
       try {
-        const kernel = getBrowserModelKernel();
+        const kernel = await loadEntityBrowserModelKernel();
         if (kernel.getStatus().loaded) {
           const localized = await kernel.generate([
             {
@@ -1029,7 +1033,8 @@ export function EntityCoreChat() {
       if (!runtime.supported) {
         throw new Error(runtime.reason ?? "This browser or device does not support the local model runtime. Open DarkFinMo in a secure browser with WebGPU enabled.");
       }
-      await getBrowserModelKernel().load(runtime.recommendedModelId);
+      const kernel = await loadEntityBrowserModelKernel();
+      await kernel.load(runtime.recommendedModelId);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "The local model could not be loaded.");
     } finally { setLoadingModel(false); }
@@ -1425,7 +1430,7 @@ export function EntityCoreChat() {
       }
       const responseSources = [...research.sources, ...connectorSources].slice(0, MAX_RESEARCH_SOURCES);
 
-      const model = getBrowserModelKernel();
+      const model = await loadEntityBrowserModelKernel();
       if (!model.getStatus().loaded) {
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "waiting-for-input",
