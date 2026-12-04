@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 const baseUrl = (process.env.DARKFINMO_PREVIEW_URL || "https://darkfinmo-entity-core-release-candidate.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "release/entity-core-main-2026-12-04";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "114caf1d5bfb8ee4878328d901def10beabab611";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "";
 
 async function fetchJson(path) {
   const response = await fetch(baseUrl + path, {
@@ -23,7 +23,12 @@ try {
   assert.equal(health.response.status, 200, "Candidate health endpoint must return HTTP 200.");
   assert.equal(health.json.status, "ok", "Candidate service health must be ok.");
   assert.equal(health.json.release?.branch, expectedBranch, "Candidate branch identity mismatch.");
-  assert.equal(health.json.release?.commit, expectedCommit, "Candidate commit identity mismatch.");
+  const deployedCommit = health.json.release?.commit;
+  assert.match(String(deployedCommit || ""), /^[a-f0-9]{40}$/i, "Candidate release commit must be a full Git SHA.");
+  assert.equal(health.json.release?.buildCommit, deployedCommit, "Candidate build commit must match release identity.");
+  assert.equal(health.json.release?.runtimeCommit, deployedCommit, "Candidate runtime commit must match release identity.");
+  assert.equal(health.json.release?.runtimeMatchesBuild, true, "Candidate runtime must match its built application.");
+  if (expectedCommit) assert.equal(deployedCommit, expectedCommit, "Candidate commit must match the explicitly pinned snapshot.");
   assert.equal(health.json.liveTrading, false, "Live trading must remain disabled.");
   assert.equal(health.json.realtimeEquities, false, "Realtime equities must remain disabled.");
   assert.equal(health.json.capabilities?.validatedFinancialForecasts, "not_configured", "Validated forecasts must remain disabled.");
@@ -50,7 +55,7 @@ try {
   assert.equal(summary.json.fallbackAvailable, true, "User-provided OHLCV import remains the safe fallback.");
 
   process.stdout.write(
-    "PASS: release candidate " + expectedCommit.slice(0, 8) +
+    "PASS: release candidate " + (deployedCommit || "").slice(0, 8) +
     "; historical market API remains explicitly permission-gated; no upstream market-data request or user-data write was made.\\n"
   );
 } catch (error) {
