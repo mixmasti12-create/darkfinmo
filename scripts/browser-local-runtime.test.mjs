@@ -28,9 +28,13 @@ test("Finance & News chat searches first, including a bare ticker, then hands ev
   assert.ok(plannerSource.includes("const financeLookup = q => hasTickerToken(q) || ("));
   assert.ok(chat.includes("const executionPlan = planEntityCoreRequest({"));
   assert.ok(chat.includes("const shouldResearch = executionPlan.shouldResearch;"));
-  const searchPosition = chat.indexOf("if (shouldResearch && !connectorIntent)");
-  const handoffPosition = chat.indexOf('if (domain === "finance-news" && !connectorIntent)');
-  assert.ok(searchPosition >= 0 && handoffPosition > searchPosition, "public-source research must run before Finance & News handoff");
+  const publicSearchPosition = chat.indexOf("if (shouldResearch && !connectorIntent && !instrumentQuery)");
+  const instrumentSearchPosition = chat.indexOf("if (instrumentQuery)", publicSearchPosition);
+  const handoffPosition = chat.indexOf('if (domain === "finance-news" && explicitCommanderHandoff)', instrumentSearchPosition);
+  assert.ok(
+    publicSearchPosition >= 0 && instrumentSearchPosition > publicSearchPosition && handoffPosition > instrumentSearchPosition,
+    "public and instrument research must finish before Finance & News Commander handoff",
+  );
   const handoffEnd = chat.indexOf("if (taskTraceReviewRequested)", handoffPosition);
   const handoff = chat.slice(handoffPosition, handoffEnd);
   assert.ok(handoff.includes("researchPrompt(research.sources)"));
