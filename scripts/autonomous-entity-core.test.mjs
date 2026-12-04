@@ -1176,11 +1176,12 @@ test('universal orchestration events persist against the originating Entity Core
       summary: 'Duplicate must be ignored.',
     },
   ]).taskTrace.length, saved.taskTrace.length);
-  assert.throws(() => appendEntityTaskExecutionEvents(saved, 'task-with-events', [
+  const unchanged = appendEntityTaskExecutionEvents(saved, 'task-with-events', [
     {
       eventId: 'bad-owner-event', taskId: 'other-task', traceId: 'trace-with-events',
       sequence: 3, type: 'step_completed', occurredAt: '2026-12-05T12:00:02.000Z',
       summary: 'Wrong task reference.',
     },
-  ]), undefined);
+  ]);
+  assert.equal(unchanged.taskTrace.length, saved.taskTrace.length, "events from a different task must be ignored");
 });
