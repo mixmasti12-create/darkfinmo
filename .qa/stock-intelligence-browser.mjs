@@ -364,7 +364,9 @@ try {
   assert.match(await technicalView.innerText(), /uptrend/i);
   assert.match(await technicalView.innerText(), /RSI14/);
   const evidencePanel = page.locator(".si-research-sources");
-  await evidencePanel.getByText(/Synthetic publisher page text/).waitFor();
+  const retrievedPublisherExcerpts = evidencePanel.getByText(/Synthetic publisher page text/);
+  assert.equal(await retrievedPublisherExcerpts.count(), 2, "both source pages should show their retrieved excerpts");
+  await retrievedPublisherExcerpts.first().waitFor();
   assert.match(await evidencePanel.innerText(), /Page text retrieved · unverified/);
   assert.match(await evidencePanel.innerText(), /Page retrieved:/);
   const scenarioPanel = page.locator(".si-scenarios");
