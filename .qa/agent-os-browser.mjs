@@ -92,9 +92,19 @@ try {
     "Mission Control must be the active navigation page.",
   );
 
-  await page.getByText("Automatic mode enabled", { exact: true }).waitFor({ state: "visible" });
-  await page.getByRole("button", { name: "Pause auto-run", exact: true }).waitFor({ state: "visible" });
+  // A clean browser profile must start in Assist mode. The browser test then
+  // explicitly opts in only to verify the toggle and no-model waiting state.
+  await page.getByText("Assist mode · auto-run paused", { exact: true }).waitFor({ state: "visible" });
+  const enableAutoRun = page.getByRole("button", { name: "Enable auto-run", exact: true });
+  await enableAutoRun.waitFor({ state: "visible" });
+  await enableAutoRun.click();
+  await page.getByText("Autonomous finance mode enabled", { exact: true }).waitFor({ state: "visible" });
+  const pauseAutoRun = page.getByRole("button", { name: "Pause auto-run", exact: true });
+  await pauseAutoRun.waitFor({ state: "visible" });
   await page.getByText("Automatic mode is ready. Load and assign a browser-local model", { exact: false }).waitFor({ state: "visible" });
+  await pauseAutoRun.click();
+  await page.getByText("Assist mode · auto-run paused", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Enable auto-run", exact: true }).waitFor({ state: "visible" });
 
   const assignmentForm = page.locator(".mc-grid.two section.card").filter({ hasText: "Assign specialist work" }).locator("form");
   const assignmentSelects = assignmentForm.locator("select");
