@@ -1036,11 +1036,18 @@ export function EntityCoreChat() {
     for (const file of incoming) {
       if (next.length >= MAX_ATTACHMENTS) throw new Error("Attach up to three files to one message.");
       const officeFile = /\.(?:docx|xlsx)$/i.test(file.name);
-      const fileLimit = officeFile ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
+      const pdfFile = /\.pdf$/i.test(file.name);
+      const fileLimit = officeFile
+        ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes
+        : pdfFile
+          ? ENTITY_DOCUMENT_LIMITS.maxPdfFileBytes
+          : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
       if (file.size <= 0 || file.size > fileLimit) {
         throw new Error(officeFile
           ? "Each .docx or .xlsx file must be non-empty and no larger than 5 MiB."
-          : "Each text or CSV file must be non-empty and no larger than 256 KiB.");
+          : pdfFile
+            ? "Each PDF file must be non-empty and no larger than 5 MiB."
+            : "Each text or CSV file must be non-empty and no larger than 256 KiB.");
       }
       const bytes = new Uint8Array(await file.arrayBuffer());
       next.push(await analyzeEntityDocument({ name: file.name, size: file.size, bytes }));
@@ -1673,7 +1680,7 @@ export function EntityCoreChat() {
           ) : busy ? (
             <div className="entity-chat-working" role="status" aria-live="polite"><span /> Entity Core is working on your request…</div>
           ) : null}
-          {dragging && <div className="entity-chat-drop-overlay">Drop text, CSV, DOCX or XLSX files here</div>}
+          {dragging && <div className="entity-chat-drop-overlay">Drop text, CSV, DOCX, XLSX or selectable-text PDF files here</div>}
           <div ref={transcriptEndRef} />
         </div>
 
@@ -1687,7 +1694,7 @@ export function EntityCoreChat() {
           </div>
         )}
         <form className="entity-chat-composer" onSubmit={(event) => void submit(event)}>
-          <input ref={fileInputRef} className="entity-chat-file-input" type="file" multiple accept=".txt,.md,.mdx,.rst,.csv,.tsv,.docx,.xlsx,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.json,.jsonl,.yaml,.yml,.toml,.sql,.sh,.css,.html,.xml,.log,.ini,.conf,.cfg,.properties,.diff,.patch,text/plain,text/markdown,text/csv,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          <input ref={fileInputRef} className="entity-chat-file-input" type="file" multiple accept=".txt,.md,.mdx,.rst,.csv,.tsv,.docx,.xlsx,.pdf,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.json,.jsonl,.yaml,.yml,.toml,.sql,.sh,.css,.html,.xml,.log,.ini,.conf,.cfg,.properties,.diff,.patch,text/plain,text/markdown,text/csv,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(event) => {
               void addFiles(event.target.files ?? []).catch((caught) => setError(caught instanceof Error ? caught.message : "The file could not be read."));
               event.currentTarget.value = "";
