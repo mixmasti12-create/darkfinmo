@@ -1206,89 +1206,7 @@ export function EntityCoreChat() {
       if (shouldResearch && !connectorIntent && !instrumentQuery) {
         try {
           research = await runPublicResearch(userText);
-      };
-
-      const dispatcherPlan: EntityExecutionPlan = {
-        version: 1,
-        route: executionPlan.route,
-        capabilityId: taskCapability,
-        approvalGate: "user-action",
-        createdAt: new Date().toISOString(),
-        selectedAgentIds: trackedTask.executionPlan?.selectedAgentIds ?? ["commander"],
-        steps: [{
-          stepId: "dispatch-entity-core-capability",
-          instruction: "Execute the selected Entity Core capability through its registered first-party adapter.",
-          expectedOutcome: "A real capability result or an explicit waiting/blocked/failed state.",
-          agentId: "commander",
-          executorId: "entity-core-chat-capability",
-          dependsOn: [],
-        }],
-      };
-      const orchestratorEvents: Array<{
-        eventId: string;
-        taskId: string;
-        traceId: string;
-        sequence?: number;
-        type: string;
-        status: string;
-        occurredAt: string;
-        summary: string;
-        stepId: string | null;
-        agentId: string | null;
-        toolId: string | null;
-        evidenceRefs: string[];
-      }> = [];
-      const orchestrator = createUniversalEntityOrchestrator({
-        planner: () => dispatcherPlan,
-        executors: {
-          "entity-core-chat-capability": async () => {
-            await executeLegacyCapability();
-            const outcome = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
-            const taskDisposition = outcome?.status === "completed" ? "completed"
-              : outcome?.status === "waiting-for-input" ? "waiting-for-input"
-              : outcome?.status === "waiting-for-approval" ? "waiting-for-approval"
-              : outcome?.status === "delegated" ? "delegated"
-              : outcome?.status === "failed" ? "failed"
-              : "blocked";
-            return {
-              taskDisposition,
-              summary: outcome?.summary ?? "The Entity Core capability handler returned without a terminal task update.",
-              evidenceRefs: outcome?.evidenceMemoryIds ?? [],
-              error: taskDisposition === "blocked" ? "The capability handler did not complete the task." : undefined,
-            };
-          },
-        },
-        authorize: ({ task, step, context }) =>
-          context.userInitiated === true
-          && task.taskId === trackedTask!.taskId
-          && task.traceId === trackedTask!.traceId
-          && task.conversationId === existing.conversationId
-          && task.capabilityId === taskCapability
-          && step.executorId === "entity-core-chat-capability",
-        onEvent: (event) => {
-          orchestratorEvents.push(event);
-          if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
-          else if (event.type === "step_started") setStreamingText("Commander is dispatching the selected capability…");
-          else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
-        },
-      });
-      const dispatchedTask = orchestrator.plan({
-        query: userText,
-        taskId: trackedTask.taskId,
-        traceId: trackedTask.traceId,
-        conversationId: existing.conversationId,
-      });
-      const dispatchResult = await orchestrator.execute(dispatchedTask.task, { userInitiated: true });
-      taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
-        taskState ?? await loadEntityState() ?? createInitialEntityState(),
-        trackedTask.taskId,
-        dispatchResult.events,
-      ));
-      if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
-        throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
-      }
-      setStreamingText("");
-    } catch (caught) {
+        } catch (caught) {
           research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
         }
       }
@@ -1634,6 +1552,78 @@ export function EntityCoreChat() {
       });
       working = { ...working, messages: [...working.messages, assistantMessage].slice(-200) };
       await persist(working);
+      };
+
+      // Transitional universal dispatch: one Core capability executor owns the
+      // current first-party handler pipeline. Its route-specific adapters retain
+      // their own resource and permission checks; specialist execution remains
+      // separate until the six-agent runtime is connected in Phase 3.
+      const dispatcherPlan: EntityExecutionPlan = {
+        version: 1,
+        route: executionPlan.route,
+        capabilityId: taskCapability,
+        approvalGate: "user-action",
+        createdAt: new Date().toISOString(),
+        selectedAgentIds: trackedTask.executionPlan?.selectedAgentIds ?? ["commander"],
+        steps: [{
+          stepId: "dispatch-entity-core-capability",
+          instruction: "Execute the selected Entity Core capability through its registered first-party adapter.",
+          expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
+          agentId: "commander",
+          executorId: "entity-core-chat-capability",
+          dependsOn: [],
+        }],
+      };
+      const orchestrator = createUniversalEntityOrchestrator({
+        planner: () => dispatcherPlan,
+        executors: {
+          "entity-core-chat-capability": async () => {
+            await executeLegacyCapability();
+            const outcome = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
+            const taskDisposition = outcome?.status === "completed" ? "completed"
+              : outcome?.status === "waiting-for-input" ? "waiting-for-input"
+              : outcome?.status === "waiting-for-approval" ? "waiting-for-approval"
+              : outcome?.status === "delegated" ? "delegated"
+              : outcome?.status === "failed" ? "failed"
+              : "blocked";
+            return {
+              taskDisposition,
+              summary: outcome?.summary ?? "The Entity Core capability handler returned without a terminal task update.",
+              evidenceRefs: outcome?.evidenceMemoryIds ?? [],
+              error: taskDisposition === "blocked" ? "The capability handler did not complete the task." : undefined,
+            };
+          },
+        },
+        authorize: ({ task, step, context }) =>
+          context.userInitiated === true
+          && task.taskId === trackedTask!.taskId
+          && task.traceId === trackedTask!.traceId
+          && task.conversationId === existing.conversationId
+          && task.capabilityId === taskCapability
+          && step.executorId === "entity-core-chat-capability",
+        onEvent: (event) => {
+          if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
+          else if (event.type === "step_started") setStreamingText("Commander is dispatching the selected capability…");
+          else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
+        },
+      });
+      const dispatchedTask = orchestrator.plan({
+        query: userText,
+        taskId: trackedTask.taskId,
+        traceId: trackedTask.traceId,
+        conversationId: existing.conversationId,
+      });
+      const dispatchResult = await orchestrator.execute(dispatchedTask.task, { userInitiated: true });
+      taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
+        taskState ?? await loadEntityState() ?? createInitialEntityState(),
+        trackedTask.taskId,
+        dispatchResult.events,
+      ));
+      if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
+        throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
+      }
+      setStreamingText("");
+
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "The assistant request failed.";
       setError(message);
