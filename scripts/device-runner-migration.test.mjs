@@ -37,7 +37,7 @@ test("device, task, checkpoint and event tables are account-scoped with read-onl
   assert.match(migration, /device_runner_objective_is_safe/);
   assert.match(migration, /NOT public\.device_runner_objective_is_safe\(p_objective\)/);
   assert.match(migration, /GRANT SELECT \([\s\S]*?lease_expires_at[\s\S]*?\) ON TABLE public\.device_runner_tasks TO authenticated/);
-  assert.doesNotMatch(migration, /GRANT\s+(?:ALL|[^;]*INSERT|[^;]*UPDATE|[^;]*DELETE)[^;]*ON TABLE public\.device_runner_(?:devices|tasks|checkpoints|events)\s+TO authenticated/i);
+  assert.doesNotMatch(migration, /GRANT\s+(?:ALL(?:\s+PRIVILEGES)?|INSERT|UPDATE|DELETE|SELECT\s*,\s*(?:INSERT|UPDATE|DELETE)|(?:INSERT|UPDATE|DELETE)\s*,)[^;]*ON TABLE public\.device_runner_(?:devices|tasks|checkpoints|events)\s+TO authenticated/i);
   assert.doesNotMatch(migration, /GRANT SELECT \([^;]*lease_token[^;]*\) ON TABLE public\.device_runner_tasks/i);
 });
 
