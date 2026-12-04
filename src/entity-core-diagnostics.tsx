@@ -6,7 +6,7 @@ import { assessAuthenticationHealth, assessBackendHealth, assessPersistenceHealt
 import "./entity-core-diagnostics.css";
 
 type DiagnosticItem = { id: string; label: string; status: DiagnosticStatus; summary: string; details?: string };
-type DiagnosticRun = { finishedAt: string; browser: string; viewport: string; release: string; items: DiagnosticItem };
+type DiagnosticRun = { finishedAt: string; browser: string; viewport: string; release: string; items: DiagnosticItem[] };
 function statusLabel(status: DiagnosticStatus) { return status === "pass" ? "PASS" : status === "fail" ? "FAIL" : status === "warning" ? "WARNING" : "BLOCKED"; }
 function safeBrowserStorage(): Storage | null { try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; } }
 
