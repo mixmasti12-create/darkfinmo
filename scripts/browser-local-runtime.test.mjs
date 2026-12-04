@@ -14,20 +14,31 @@ function fakeClient(content) {
   };
 }
 test("Finance & News chat searches first, including a bare ticker, then hands evidence to Commander", async () => {
-  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
-  assert.match(chat, /function isTickerOnlyQuery/);
-  assert.match(chat, /const tickerOnly = isTickerOnlyQuery\(userText\)/);
-  assert.match(chat, /domain === "finance-news" && financeLookupIntent\(userText\)/);
-  const searchPosition = chat.indexOf("if (shouldResearch)");
-  const handoffPosition = chat.indexOf('if (domain === "finance-news")');
+  const [chat, plannerSource] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-planner.mjs", import.meta.url), "utf8"),
+  ]);
+  const { planEntityCoreRequest } = await import("../src/entity-core-planner.mjs");
+  const tickerPlan = planEntityCoreRequest({ query: "SBC" });
+  assert.equal(tickerPlan.domain, "finance-news");
+  assert.equal(tickerPlan.shouldResearch, true);
+  assert.equal(tickerPlan.capabilityId, "finance-news.commander-handoff");
+  assert.ok(plannerSource.includes("const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());"));
+  assert.ok(plannerSource.includes("const financeLookup = q => tickerOnly(q) || ("));
+  assert.match(chat, /const executionPlan = planEntityCoreRequest\\(/);
+  assert.match(chat, /const shouldResearch = executionPlan\\.shouldResearch/);
+  const searchPosition = chat.indexOf("if (shouldResearch && !connectorIntent)");
+  const handoffPosition = chat.indexOf('if (domain === "finance-news" && !connectorIntent)');
   assert.ok(searchPosition >= 0 && handoffPosition > searchPosition, "public-source research must run before Finance & News handoff");
-  const handoff = chat.slice(handoffPosition, chat.indexOf("const model = getBrowserModelKernel()", handoffPosition));
-  assert.match(handoff, /researchPrompt\(research\.sources\)/);
-  assert.match(handoff, /evidenceMemoryIds: researchEvidence\.memoryIds/);
-  assert.match(handoff, /sources: research\.sources/);
+  const handoffEnd = chat.indexOf("if (taskTraceReviewRequested)", handoffPosition);
+  const handoff = chat.slice(handoffPosition, handoffEnd);
+  assert.match(handoff, /researchPrompt\\(research\\.sources\\)/);
+  assert.match(handoff, /evidenceMemoryIds: researchEvidence\\.memoryIds/);
+  assert.match(handoff, /sources: research\\.sources/);
   assert.match(handoff, /unverified source leads/);
   assert.match(handoff, /no real-money or paper trade was made/);
 });
+
 
 test("public research summary uses the shared local model and requires source-index citations", async () => {
   const client = fakeClient(JSON.stringify({
