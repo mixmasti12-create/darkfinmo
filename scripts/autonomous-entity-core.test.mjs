@@ -1071,3 +1071,70 @@ test("Entity Core memory retrieval ranks relevant local records and preserves ve
   assert.equal(retrieveEntityRelevantMemories(remembered, "marine biology fossils", 5).length, 0);
   assert.ok(retrieveEntityRelevantMemories(remembered, "RBI policy", 50).length <= 12);
 });
+
+
+test('Entity Core persists the universal orchestration task and trace IDs without creating a second identity', () => {
+  const initial = createInitialEntityState();
+  const plan = {
+    version: 1,
+    route: 'finance-news-direct-research',
+    capabilityId: 'finance-news.direct-research',
+    approvalGate: 'user-action',
+    createdAt: '2026-12-05T12:00:00.000Z',
+    selectedAgentIds: ['commander', 'data-scout', 'quant-strategist', 'risk-auditor'],
+    steps: [
+      {
+        stepId: 'collect-sources',
+        instruction: 'Collect current public sources.',
+        expectedOutcome: 'Timestamped source leads.',
+        agentId: 'data-scout',
+        executorId: 'data-scout',
+        dependsOn: [],
+      },
+      {
+        stepId: 'calculate-scenarios',
+        instruction: 'Calculate source-backed scenarios.',
+        expectedOutcome: 'Reproducible calculations.',
+        agentId: 'quant-strategist',
+        executorId: 'quant-strategist',
+        dependsOn: ['collect-sources'],
+      },
+      {
+        stepId: 'audit-evidence',
+        instruction: 'Audit sources and assumptions.',
+        expectedOutcome: 'Independent evidence review.',
+        agentId: 'risk-auditor',
+        executorId: 'risk-auditor',
+        dependsOn: ['calculate-scenarios'],
+      },
+    ],
+  };
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'entity-task-shared-1',
+    traceId: 'entity-trace-shared-1',
+    query: 'Research the latest RBI policy decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    executionPlan: plan,
+  }, new Date('2026-12-05T12:00:00.000Z'), ports().makeId);
+  assert.equal(created.task.taskId, 'entity-task-shared-1');
+  assert.equal(created.task.traceId, 'entity-trace-shared-1');
+  assert.deepEqual(created.task.executionPlan.selectedAgentIds, plan.selectedAgentIds);
+  assert.equal(created.task.executionPlan.steps[1].agentId, 'quant-strategist');
+  assert.deepEqual(created.task.executionPlan.steps[1].dependsOn, ['collect-sources']);
+  assert.equal(created.state.taskTrace.at(-1).taskId, 'entity-task-shared-1');
+  assert.equal(created.state.taskTrace.at(-1).traceId, 'entity-trace-shared-1');
+  assert.throws(() => createEntityTaskRecord(created.state, {
+    taskId: 'entity-task-shared-1',
+    traceId: 'another-trace',
+    query: 'Research the latest RBI policy decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+  }), /task ID already exists/);
+  assert.throws(() => createEntityTaskRecord(initial, {
+    query: 'Research the latest RBI policy decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    executionPlan: { ...plan, selectedAgentIds: ['commander', 'intruder'] },
+  }), /invalid agent assignments/);
+});
