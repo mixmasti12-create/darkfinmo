@@ -61,7 +61,12 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(activity, /message\.getType\(\) != WebMessageCompat\.TYPE_STRING/);
   assert.match(activity, /raw\.length\(\) > 16_384/);
   assert.match(nativeApi, /storeCurrentSessionOnDevice/);
-  assert.match(nativeApi, /No session credential was copied/);
+  assert.match(nativeApi, /session\.access_token/);
+  assert.doesNotMatch(nativeApi, /session\.token/);
+  assert.match(nativeApi, /session\.expires_at/);
+  assert.match(nativeApi, /valid, unexpired JWT/);
+  assert.match(vault, /isJwtCurrent\(accessToken\)/);
+  assert.match(vault, /claims\.opt\("exp"\)/);
   assert.match(nativeApi, /storeDevicePairingOnDevice/);
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
   assert.match(home, /getNativeDeviceRunnerStatus/);
@@ -86,6 +91,7 @@ test("Android CI uses pinned actions and builds a debug APK artifact", () => {
     "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
   ]) assert.ok(workflow.includes("@" + sha), "workflow must pin action " + sha);
   assert.match(workflow, /gradle-version: 9\.3\.1/);
+  assert.match(workflow, /working-directory: android/);
   assert.match(workflow, /:app:assembleDebug/);
   assert.match(workflow, /android\/app\/build\/outputs\/apk\/debug\/app-debug\.apk/);
 });
