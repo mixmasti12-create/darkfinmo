@@ -1047,7 +1047,11 @@ export class BrowserAgentOSCore {
     if (status !== "succeeded" && status !== "failed") throw new Error("Tool invocation status must be succeeded or failed.");
     const tool = BROWSER_AGENT_TOOL_REGISTRY.find((item) => item.toolId === toolId && item.agentIds.includes(agentId));
     if (!tool || tool.executable !== true || tool.status !== "enabled") throw new Error("Tool is not enabled for this agent.");
-    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
+    const [task, agent] = await Promise.all([
+      this.getOne<Record<string, unknown>>("tasks", taskId),
+      this.getOne<Record<string, unknown>>("agents", agentId),
+    ]);
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Tool call must belong to the selected agent's running task.");
     if (!agent || !(agent.permissions as string[]).includes(tool.permission)) throw new Error("Agent permission does not authorize this tool.");
     const args = jsonObject(input.arguments ?? {}, "tool arguments", 12_000);
     const output = jsonObject(input.output ?? {}, "tool output", 24_000);
