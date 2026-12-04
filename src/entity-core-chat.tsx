@@ -1411,7 +1411,7 @@ export function EntityCoreChat() {
         try {
       const recordCapabilityProgress = async (
         stepId: string,
-        agentId: string,
+        agentId: EntityCoreAgentId,
         toolId: string,
         summary: string,
         evidenceRefs: string[] = [],
@@ -1472,13 +1472,31 @@ export function EntityCoreChat() {
       let research: ResearchResponse = { sources: [], warning: null, analysis: null };
       const instrumentQuery = domain === "finance-news" && !connectorIntent && isInstrumentResearchQuery(userText);
       if (shouldResearch && !connectorIntent && !instrumentQuery) {
-        await recordCapabilityProgress("public-search", "data-scout", "public-search", "Data Scout is searching public sources.");
-        try {
-          research = await runPublicResearch(userText);
-          await recordCapabilityProgress("public-search", "data-scout", "public-search", "Data Scout collected " + research.sources.length + " public source lead(s).");
-        } catch (caught) {
-          research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
-          await recordCapabilityProgress("public-search-failed", "data-scout", "public-search", "Public search was unavailable: " + research.warning);
+        const savedSearch = getSavedCheckpoint("public-search");
+        if (savedSearch?.status === "completed" && savedSearch.output?.sources) {
+          research = {
+            sources: savedSearch.output.sources as EntityChatSource[],
+            warning: savedSearch.output.warning ?? null,
+            analysis: savedSearch.output.analysis ?? null,
+          };
+          await recordCapabilityProgress(
+            "public-search", "data-scout", "public-search",
+            "Reused " + research.sources.length + " source lead(s) from the completed checkpoint.",
+            savedSearch.evidenceMemoryIds, "completed", savedSearch.output,
+          );
+        } else {
+          await recordCapabilityProgress("public-search", "data-scout", "public-search", "Data Scout is searching public sources.");
+          try {
+            research = await runPublicResearch(userText);
+            await recordCapabilityProgress(
+              "public-search", "data-scout", "public-search",
+              "Data Scout collected " + research.sources.length + " public source lead(s).",
+              [], "completed", research,
+            );
+          } catch (caught) {
+            research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
+            await recordCapabilityProgress("public-search", "data-scout", "public-search", "Public search was unavailable: " + research.warning, [], "failed");
+          }
         }
       }
       if (domain === "finance-news" && !connectorIntent) {
@@ -1514,15 +1532,30 @@ export function EntityCoreChat() {
         }
       }
 
-      const researchEvidence = appendRetrievedSourceEvidence(activeState, research.sources);
-      activeState = await persistSharedEntityState(researchEvidence.state);
-      await recordCapabilityProgress(
-        "evidence-ledger",
-        "data-scout",
-        "entity-evidence-ledger",
-        "Saved " + researchEvidence.memoryIds.length + " source-linked evidence item(s) to this task.",
-        researchEvidence.memoryIds,
-      );
+      const savedEvidence = getSavedCheckpoint("evidence-ledger");
+      const researchEvidence = savedEvidence?.status === "completed"
+        ? { state: activeState, memoryIds: savedEvidence.evidenceMemoryIds }
+        : appendRetrievedSourceEvidence(activeState, research.sources);
+      if (savedEvidence?.status !== "completed") {
+        activeState = await persistSharedEntityState(researchEvidence.state);
+        await recordCapabilityProgress(
+          "evidence-ledger",
+          "data-scout",
+          "entity-evidence-ledger",
+          "Saved " + researchEvidence.memoryIds.length + " source-linked evidence item(s) to this task.",
+          researchEvidence.memoryIds,
+          "completed",
+        );
+      } else {
+        await recordCapabilityProgress(
+          "evidence-ledger",
+          "data-scout",
+          "entity-evidence-ledger",
+          "Reused " + researchEvidence.memoryIds.length + " previously saved evidence item(s).",
+          researchEvidence.memoryIds,
+          "completed",
+        );
+      }
 
       const explicitCommanderHandoff = requestsCommanderHandoff(userText);
       if (domain === "finance-news" && !connectorIntent && !explicitCommanderHandoff) {
@@ -1547,7 +1580,7 @@ export function EntityCoreChat() {
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
-        await recordCapabilityProgress("finance-report-complete", "commander", "finance-report-builder", "Finance & News report was saved to the originating conversation.", researchEvidence.memoryIds);
+        await recordCapabilityProgress("finance-synthesis", "commander", "finance-report-builder", "Finance & News report was saved to the originating conversation.", researchEvidence.memoryIds, "completed");
         return;
       }
 
