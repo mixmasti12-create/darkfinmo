@@ -675,7 +675,7 @@ BEGIN
     VALUES (v_user_id, p_device_id, p_task_id, v_status,
       jsonb_build_object('failureCode', p_failure_code));
   END IF;
-  RETURN v_updated = 1;
+  RETURN v_status IS NOT NULL;
 END;
 $$;
 
