@@ -95,6 +95,7 @@ export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
   conversationId?: string | null;
+  executionSessionId?: string | null;
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
@@ -108,6 +109,8 @@ export interface EntityTaskRecord {
   executionPlan?: EntityExecutionPlan | null;
   resumeAttempts?: number;
   lastResumedAt?: string | null;
+  executionSessionId?: string | null;
+  executionHeartbeatAt?: string | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -610,6 +613,8 @@ export function createEntityTaskRecord(
     executionPlan,
     resumeAttempts: 0,
     lastResumedAt: null,
+    executionSessionId: draft.executionSessionId == null ? null : cleanText(draft.executionSessionId, 120),
+    executionHeartbeatAt: draft.executionSessionId == null ? null : timestamp,
     createdAt: timestamp,
     updatedAt: timestamp,
     completedAt: null,
@@ -718,6 +723,7 @@ export function resumeInterruptedEntityTask(
   conversationId: string,
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
+  executionSessionId?: string | null,
 ): EntityState {
   const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
   if (!task) throw new Error("Interrupted Entity Core task was not found.");
@@ -754,6 +760,8 @@ export function resumeInterruptedEntityTask(
         summary: resumeSummary,
         resumeAttempts: resumeAttempts + 1,
         lastResumedAt: timestamp,
+        executionSessionId: executionSessionId == null ? item.executionSessionId ?? null : cleanText(executionSessionId, 120),
+        executionHeartbeatAt: timestamp,
         updatedAt: timestamp,
         completedAt: null,
       }
@@ -847,8 +855,22 @@ export function appendEntityTaskExecutionEvents(
     }];
   });
   if (!incoming.length) return state;
+  const latestEventAt = incoming
+    .map((event) => Date.parse(event.occurredAt))
+    .filter(Number.isFinite)
+    .reduce((maximum, value) => Math.max(maximum, value), 0);
+  const tasks = latestEventAt > 0 && task.status === "running"
+    ? (state.tasks ?? []).map((item) => item.taskId === taskId
+      ? {
+        ...item,
+        updatedAt: new Date(Math.max(Date.parse(item.updatedAt) || 0, latestEventAt)).toISOString(),
+        executionHeartbeatAt: new Date(latestEventAt).toISOString(),
+      }
+      : item)
+    : state.tasks;
   return {
     ...state,
+    ...(tasks ? { tasks } : {}),
     taskTrace: [...(state.taskTrace ?? []), ...incoming].slice(-ENTITY_MAX_TASK_TRACE_EVENTS),
   };
 }
@@ -907,12 +929,47 @@ export function updateEntityTaskMissionProgress(
   return { ...state, tasks, taskTrace };
 }
 
+export const ENTITY_TASK_HEARTBEAT_STALE_MS = 120_000;
+
+/**
+ * Mark work left by this tab's previous page instance as interrupted. Work in
+ * another tab keeps its lease while heartbeats are fresh; a stale lease can be
+ * recovered after the owning tab stops updating it.
+ */
+export function heartbeatEntityTaskExecution(
+  state: EntityState,
+  taskId: string,
+  executionSessionId: string,
+  now = new Date(),
+): EntityState {
+  const sessionId = cleanText(executionSessionId, 120);
+  if (!sessionId) throw new Error("Entity Core execution session ID is required.");
+  const current = (state.tasks ?? []).find((task) => task.taskId === taskId);
+  if (!current || current.status !== "running" || current.executionSessionId !== sessionId) return state;
+  const timestamp = now.toISOString();
+  return {
+    ...state,
+    tasks: (state.tasks ?? []).map((task) => task.taskId === taskId
+      ? { ...task, executionHeartbeatAt: timestamp, updatedAt: timestamp }
+      : task),
+  };
+}
+
 export function interruptUnfinishedEntityTasks(
   state: EntityState,
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
+  currentSessionId?: string,
 ): EntityState {
-  const pending = (state.tasks ?? []).filter((task) => task.status === "created" || task.status === "running");
+  const nowMs = now.getTime();
+  const pending = (state.tasks ?? []).filter((task) => {
+    if (task.status !== "created" && task.status !== "running") return false;
+    if (!currentSessionId || !task.executionSessionId || task.executionSessionId === currentSessionId) return true;
+    const heartbeatAt = typeof task.executionHeartbeatAt === "string"
+      ? Date.parse(task.executionHeartbeatAt)
+      : Number.NaN;
+    return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
+  });
   if (!pending.length) return state;
   let next = state;
   for (const task of pending) {
