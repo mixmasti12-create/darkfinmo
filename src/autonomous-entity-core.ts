@@ -941,11 +941,13 @@ export function heartbeatEntityTaskExecution(
   taskId: string,
   executionSessionId: string,
   now = new Date(),
+  allowTakeover = false,
 ): EntityState {
   const sessionId = cleanText(executionSessionId, 120);
   if (!sessionId) throw new Error("Entity Core execution session ID is required.");
   const current = (state.tasks ?? []).find((task) => task.taskId === taskId);
-  if (!current || current.status !== "running" || current.executionSessionId !== sessionId) return state;
+  if (!current || current.status !== "running"
+    || (current.executionSessionId !== sessionId && !allowTakeover)) return state;
   const timestampMs = Math.max(Date.parse(current.executionHeartbeatAt ?? "") || 0, Date.parse(current.updatedAt) || 0, now.getTime());
   const timestamp = new Date(timestampMs).toISOString();
   return {
