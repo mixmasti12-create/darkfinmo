@@ -6,6 +6,9 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
@@ -48,6 +51,9 @@ final class DeviceCredentialStore {
                 || !accessToken.matches("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")) {
             throw new IllegalArgumentException("The account access token must be a compact JWT.");
         }
+        if (!isJwtCurrent(accessToken)) {
+            throw new IllegalArgumentException("The account access token is expired or has no valid expiry claim.");
+        }
 
         String existingUser = read(SESSION_USER_ID);
         String existingDeviceUser = read(DEVICE_USER_ID);
@@ -65,7 +71,7 @@ final class DeviceCredentialStore {
         requireUuid(deviceId, "device identifier");
         String sessionUser = read(SESSION_USER_ID);
         String sessionToken = read(SESSION_TOKEN);
-        if (sessionUser == null || !sessionUser.equals(userId) || sessionToken == null) {
+        if (sessionUser == null || !sessionUser.equals(userId) || !isJwtCurrent(sessionToken)) {
             throw new SecurityException("The paired device must belong to the active native account.");
         }
         if (deviceToken == null || !deviceToken.matches("^[0-9a-f]{64}$")) {
@@ -96,13 +102,34 @@ final class DeviceCredentialStore {
     synchronized Status getStatus() throws GeneralSecurityException, IOException {
         String sessionUser = read(SESSION_USER_ID);
         String deviceUser = read(DEVICE_USER_ID);
-        boolean hasSession = sessionUser != null && read(SESSION_TOKEN) != null;
+        boolean hasSession = sessionUser != null && isJwtCurrent(read(SESSION_TOKEN));
         boolean hasDevice = deviceUser != null && read(DEVICE_ID) != null && read(DEVICE_TOKEN) != null;
         return new Status(
                 hasSession,
                 hasDevice,
                 hasSession && hasDevice && sessionUser.equals(deviceUser)
         );
+    }
+
+    private static boolean isJwtCurrent(String token) {
+        if (token == null) return false;
+        String[] parts = token.split("\\.", -1);
+        if (parts.length != 3 || parts[1].isEmpty()) return false;
+
+        byte[] payload = null;
+        try {
+            payload = Base64.decode(parts[1], Base64.URL_SAFE | Base64.NO_WRAP);
+            JSONObject claims = new JSONObject(new String(payload, StandardCharsets.UTF_8));
+            Object expiresClaim = claims.opt("exp");
+            if (!(expiresClaim instanceof Number)) return false;
+            long expiresAt = ((Number) expiresClaim).longValue();
+            long now = System.currentTimeMillis() / 1000L;
+            return expiresAt > now + 30L;
+        } catch (IllegalArgumentException | JSONException error) {
+            return false;
+        } finally {
+            if (payload != null) Arrays.fill(payload, (byte) 0);
+        }
     }
 
     private void write(String name, String value) throws GeneralSecurityException, IOException {
