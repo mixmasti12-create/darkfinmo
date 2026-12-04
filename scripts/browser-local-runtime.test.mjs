@@ -25,18 +25,18 @@ test("Finance & News chat searches first, including a bare ticker, then hands ev
   assert.equal(tickerPlan.capabilityId, "finance-news.commander-handoff");
   assert.ok(plannerSource.includes("const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());"));
   assert.ok(plannerSource.includes("const financeLookup = q => tickerOnly(q) || ("));
-  assert.match(chat, /const executionPlan = planEntityCoreRequest\\(/);
-  assert.match(chat, /const shouldResearch = executionPlan\\.shouldResearch/);
+  assert.ok(chat.includes("const executionPlan = planEntityCoreRequest({"));
+  assert.ok(chat.includes("const shouldResearch = executionPlan.shouldResearch;"));
   const searchPosition = chat.indexOf("if (shouldResearch && !connectorIntent)");
   const handoffPosition = chat.indexOf('if (domain === "finance-news" && !connectorIntent)');
   assert.ok(searchPosition >= 0 && handoffPosition > searchPosition, "public-source research must run before Finance & News handoff");
   const handoffEnd = chat.indexOf("if (taskTraceReviewRequested)", handoffPosition);
   const handoff = chat.slice(handoffPosition, handoffEnd);
-  assert.match(handoff, /researchPrompt\\(research\\.sources\\)/);
-  assert.match(handoff, /evidenceMemoryIds: researchEvidence\\.memoryIds/);
-  assert.match(handoff, /sources: research\\.sources/);
-  assert.match(handoff, /unverified source leads/);
-  assert.match(handoff, /no real-money or paper trade was made/);
+  assert.ok(handoff.includes("researchPrompt(research.sources)"));
+  assert.ok(handoff.includes("evidenceMemoryIds: researchEvidence.memoryIds"));
+  assert.ok(handoff.includes("sources: research.sources"));
+  assert.ok(handoff.includes("unverified source leads"));
+  assert.ok(handoff.includes("no real-money or paper trade was made"));
 });
 
 
@@ -252,15 +252,16 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
     readFile(new URL("../src/browser-model-kernel.ts", import.meta.url), "utf8"),
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
-  assert.match(entityConsole, /subscribeBrowserModelKernelStatus/);
-  assert.doesNotMatch(entityConsole, /from ["']\\.\\/browser-model-kernel["']/);
-  assert.match(entityConsole, /proposeGoalsWithBrowserModel/);
-  assert.match(entityConsole, /proposeHypothesesWithBrowserModel/);
-  assert.match(entityConsole, /deterministic-fallback/);
+  assert.ok(entityConsole.includes("subscribeBrowserModelKernelStatus"));
+  assert.ok(!entityConsole.includes('from "./browser-model-kernel"'));
+  assert.ok(!entityConsole.includes("from './browser-model-kernel'"));
+  assert.ok(entityConsole.includes("proposeGoalsWithBrowserModel"));
+  assert.ok(entityConsole.includes("proposeHypothesesWithBrowserModel"));
+  assert.ok(entityConsole.includes("deterministic-fallback"));
   assert.doesNotMatch(entityConsole + entityRuntime, /local-ollama-runtime|inspectLocalOllama|proposeGoalsWithOllama|OLLAMA_ORIGINS|Termux/);
-  assert.match(entityCore, /getBrowserModelKernel\\(\\)\\.load\\(runtime\\.recommendedModelId\\)/);
-  assert.match(entityCore, /getBrowserModelKernel\\(\\)\\.generate/);
-  assert.match(kernel, /getBrowserModelKernel/);
+  assert.ok(entityCore.includes("getBrowserModelKernel().load(runtime.recommendedModelId)"));
+  assert.ok(entityCore.includes("getBrowserModelKernel().generate("));
+  assert.ok(kernel.includes("getBrowserModelKernel"));
   const scripts = JSON.parse(packageJson).scripts;
   assert.equal(scripts["agent-os:start"], undefined);
   assert.equal(scripts["agent-os:phone-install"], undefined);
