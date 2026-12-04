@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const migration = await readFile(
-  new URL("../db/migrations/0002_auth_context_and_research_constraints.sql", import.meta.url),
-  "utf8",
-);
+const [migration, retiredLedgerMigration] = await Promise.all([
+  readFile(new URL("../db/migrations/0002_auth_context_and_research_constraints.sql", import.meta.url), "utf8"),
+  readFile(new URL("../db/migrations/0015_retire_legacy_order_ledgers.sql", import.meta.url), "utf8"),
+]);
 
 test("Neon identity is exposed through a least-privilege owner view", () => {
   assert.match(migration, /CREATE OR REPLACE VIEW public\.auth_user_context\s+WITH \(security_invoker = false\)\s+AS SELECT auth\.user_id\(\)::uuid AS user_id;/);
@@ -39,9 +39,17 @@ test("all user-owned tables use the authenticated identity for defaults and RLS"
   assert.ok(migration.includes("WITH CHECK ((SELECT public.current_user_id()) = user_id)"));
 });
 
-test("paper trading remains simulated and research evidence stays unverified", () => {
-  assert.ok(migration.includes("currency = 'INR' AND initial_virtual_cash = 1000 AND demo_only = true"));
-  assert.ok(migration.includes("state = 'simulated' AND demo_only = true"));
+test("historical simulated ledgers are retired without deleting their records", () => {
+  const tables = ["paper_accounts", "paper_orders", "trading_paper_accounts", "trading_paper_orders"];
+  for (const table of tables) {
+    assert.ok(migration.includes("public." + table), table + " remains represented in migration history");
+    assert.ok(retiredLedgerMigration.includes("public." + table), table + " must be included in retirement");
+  }
+  assert.match(retiredLedgerMigration, /REVOKE ALL PRIVILEGES ON TABLE/);
+  assert.match(retiredLedgerMigration, /DROP TRIGGER IF EXISTS trading_paper_order_limits/);
+  assert.match(retiredLedgerMigration, /DROP FUNCTION IF EXISTS public\\.enforce_trading_paper_order_limits/);
+  assert.doesNotMatch(retiredLedgerMigration, /GRANT\\s+(?:SELECT|INSERT|UPDATE|DELETE)/i);
+  assert.doesNotMatch(retiredLedgerMigration, /\\b(?:DROP TABLE|TRUNCATE|DELETE\\s+FROM)\\b/i);
   assert.ok(migration.includes("verification_status = 'user_supplied_unverified'"));
   assert.ok(migration.includes("DROP CONSTRAINT IF EXISTS research_evidence_verification_status_check"));
 });
