@@ -256,10 +256,10 @@ export function normalizeDeviceRunnerCheckpoint(input, task) {
 }
 
 const ALLOWED_TRANSITIONS = Object.freeze({
-  queued: Object.freeze(["claimed", "cancelled"]),
-  claimed: Object.freeze(["running", "queued", "failed", "cancelled"]),
+  queued: Object.freeze(["claimed", "failed", "cancelled"]),
+  claimed: Object.freeze(["running", "paused", "failed", "cancelled"]),
   running: Object.freeze(["paused", "completed", "failed", "cancelled"]),
-  paused: Object.freeze(["queued", "cancelled"]),
+  paused: Object.freeze(["queued", "failed", "cancelled"]),
   completed: Object.freeze([]),
   failed: Object.freeze([]),
   cancelled: Object.freeze([]),
