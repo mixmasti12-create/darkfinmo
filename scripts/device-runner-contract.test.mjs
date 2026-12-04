@@ -7,6 +7,7 @@ import {
   canTransitionDeviceRunnerTask,
   normalizeDeviceRunnerCheckpoint,
   normalizeDeviceRunnerTask,
+  normalizeDeviceRunnerTaskRequest,
 } from "../src/device-runner/contract.mjs";
 
 const NOW = Date.parse("2026-12-04T12:00:00.000Z");
@@ -43,6 +44,42 @@ test("device runner exposes a small, explicit task allowlist", () => {
   assert.equal(Object.hasOwn(DEVICE_RUNNER_TASK_DEFINITIONS, "shell"), false);
   assert.equal(Object.hasOwn(DEVICE_RUNNER_TASK_DEFINITIONS, "deployment"), false);
   assert.equal(Object.hasOwn(DEVICE_RUNNER_TASK_DEFINITIONS, "trading"), false);
+});
+
+test("user-approved task requests accept bounded types and reject dangerous objectives", () => {
+  const request = normalizeDeviceRunnerTaskRequest({
+    taskType: "code_review",
+    objective: "Review the selected source files and report concrete defects.",
+    input: { files: [{ path: "src/app.ts", content: "export const ok = true;" }] },
+  });
+  assert.equal(request.taskType, "code_review");
+  assert.equal(request.objective, "Review the selected source files and report concrete defects.");
+  assert.deepEqual(request.input.files[0].path, "src/app.ts");
+  for (const objective of [
+    "Run a shell command to install the dependency.",
+    "Execute arbitrary code on the phone.",
+    "Read API secrets and credentials.",
+    "Place a live buy order through my broker.",
+    "Create a paper trade for the stock.",
+    "Deploy this change to production.",
+  ]) {
+    assert.throws(() => normalizeDeviceRunnerTaskRequest({
+      taskType: "code_review", objective, input: {},
+    }), /cannot request shell/);
+  }
+  assert.throws(() => normalizeDeviceRunnerTaskRequest({
+    taskType: "terminal", objective: "Inspect source code.", input: {},
+  }), /not enabled/);
+  assert.throws(() => normalizeDeviceRunnerTaskRequest({
+    taskType: "research", objective: "Research official sources.", input: { nested: { apiKey: "secret" } },
+  }), /prohibited execution or credential field/);
+  assert.throws(() => normalizeDeviceRunnerTaskRequest({
+    taskType: "research", objective: "Research official sources.", input: { nested: { commandArguments: ["x"] } },
+  }), /prohibited execution or credential field/);
+});
+
+test("device task protocol versions must match exactly", () => {
+  assert.throws(() => normalizeDeviceRunnerTask(baseTask({ protocolVersion: 2 }), { now: NOW }), /protocol version/);
 });
 
 test("only a server-claimed task with same-account approval and device lease normalizes", () => {
