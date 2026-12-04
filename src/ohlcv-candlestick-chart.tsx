@@ -38,6 +38,16 @@ function displayDate(value: string) {
   return value.replace("T", " ").replace(/\.000Z$/, " UTC").replace(/Z$/, " UTC");
 }
 
+function safeSourceReference(value: string) {
+  try {
+    const url = new URL(value);
+    if (url.protocol === "https:" && !url.username && !url.password) return url.toString();
+  } catch {
+    // A source reference may be a document ID or agreement clause rather than a URL.
+  }
+  return null;
+}
+
 export function OhlcvCandlestickChart({
   bars,
   symbol,
@@ -158,6 +168,7 @@ export function OhlcvCandlestickChart({
   const rightsLabel = rightsClaim === "unknown_unverified"
     ? "Data-use rights not verified"
     : "User-declared rights · not independently verified";
+  const sourceUrl = safeSourceReference(sourceReference);
   const hasChart = series.points.length >= 2 && !series.error;
 
   return (
@@ -197,7 +208,7 @@ export function OhlcvCandlestickChart({
         <span>{rightsLabel}</span>
         <span>{volumeCount.toLocaleString("en-IN")} volume observations</span>
         <span>{series.points.length.toLocaleString("en-IN")} / {series.totalBars.toLocaleString("en-IN")} bars shown</span>
-        {sourceReference ? <a href={sourceReference} target="_blank" rel="noopener noreferrer">Source reference</a> : null}
+        {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noopener noreferrer">Source reference</a> : null}
         {series.truncated ? <span>Large dataset: showing the latest 50,000 chronological bars.</span> : null}
       </div>
       <p className="ti-price-chart-attribution">
