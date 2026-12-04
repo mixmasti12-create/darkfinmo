@@ -1814,7 +1814,16 @@ export function MissionControl() {
                       <span className={"mc-pill " + statusClass(item.status)}>{item.status}</span>
                       <strong>{AGENTS.find(agent => agent.id === item.senderAgentId)?.name ?? item.senderAgentId} → {AGENTS.find(agent => agent.id === item.recipientAgentId)?.name ?? item.recipientAgentId}</strong>
                       <small>{item.messageType.replace(/_/g, " ")} · {shortId(item.missionId)} · {formatDate(item.createdAt)}</small>
-                      <p>{typeof item.payload?.text === "string" ? item.payload.text : JSON.stringify(item.payload)}</p>
+                      {item.messageType === "review_request" && typeof item.payload.taskId === "string" ? (
+                        <div className="mc-review-request">
+                          <p>{typeof item.payload.reason === "string" ? item.payload.reason : "Commander review is required for this task."}</p>
+                          <small>Task {shortId(item.payload.taskId)} · attempt {typeof item.payload.attempts === "number" ? item.payload.attempts : "?"}/{typeof item.payload.maximumAttempts === "number" ? item.payload.maximumAttempts : "?"} · previous run {shortId(typeof item.payload.previousRunId === "string" ? item.payload.previousRunId : null)}</small>
+                          {item.missionId ? <button className="btn" type="button" onClick={() => {
+                            setSelectedMissionId(item.missionId ?? "");
+                            setTab("control");
+                          }}>Open affected mission</button> : null}
+                        </div>
+                      ) : <p>{typeof item.payload?.text === "string" ? item.payload.text : JSON.stringify(item.payload)}</p>}
                       {item.status === "pending" && <button className="btn" type="button" onClick={() => void markAgentMessageRead(item.messageId)}>Mark as read</button>}
                     </div>)}
                   </div>}
