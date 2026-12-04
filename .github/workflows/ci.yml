@@ -62,7 +62,7 @@ jobs:
           set -o pipefail
           npm run test:built 2>&1 | tee /tmp/darkfinmo-built-server.log
       - name: Install Stock Intelligence browser-test dependency
-        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.62.0
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.62.0 @axe-core/playwright@4.10.2
       - name: Install Chromium for Stock Intelligence browser regression
         run: .qa/node_modules/.bin/playwright install --with-deps chromium
       - name: Run Stock Intelligence browser regression
@@ -84,6 +84,7 @@ jobs:
             exit 1
           fi
           DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/stock-intelligence-browser.mjs
+          DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/trading-intelligence-browser.mjs
       - name: Preserve failure logs for diagnosis
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

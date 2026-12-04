@@ -40,6 +40,7 @@ entity-core-quality-and-browser:
       DARKFINMO_MOBILE_URL=http://127.0.0.1:4173 node .qa/mobile-navigation-browser.mjs
       DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-browser.mjs
       DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/stock-intelligence-browser.mjs
+      DARKFINMO_BASE_URL=http://127.0.0.1:4173 node .qa/trading-intelligence-browser.mjs
   artifacts:
     when: on_failure
     expire_in: 3 days
