@@ -840,7 +840,7 @@ export class BrowserAgentOSCore {
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent cannot claim execution tasks.");
     return new Promise((resolve, reject) => {
-      const stores = ["agents", "tasks", "runs", "checkpoints", "trace"];
+      const stores = ["agents", "tasks", "runs", "checkpoints", "trace", "messages"];
       const tx = this.db().transaction(stores, "readwrite");
       const agentRequest = tx.objectStore("agents").get(agentId);
       const taskRequest = tx.objectStore("tasks").getAll();
@@ -871,6 +871,7 @@ export class BrowserAgentOSCore {
           const taskStore = tx.objectStore("tasks");
           const runStore = tx.objectStore("runs");
           const traceStore = tx.objectStore("trace");
+          const messageStore = tx.objectStore("messages");
 
           const recoveredTaskIds = new Set<string>();
           for (const stale of tasks.filter((item) =>
@@ -888,7 +889,10 @@ export class BrowserAgentOSCore {
               updatedAt: now,
               ...(recoveryExhausted ? { recoveryBlockReason: "lease-attempt-limit" } : {}),
             });
-            for (const run of runs.filter((item) => item.taskId === stale.taskId && item.agentId === agentId && item.status === "running")) {
+            const interruptedRuns = runs.filter((item) =>
+              item.taskId === stale.taskId && item.agentId === agentId && item.status === "running"
+            );
+            for (const run of interruptedRuns) {
               runStore.put({
                 ...run, status: "recovered", finishedAt: now,
                 summary: recoveryExhausted
@@ -896,12 +900,41 @@ export class BrowserAgentOSCore {
                   : "Lease expired; task returned to queue.",
               });
             }
+            const reviewMessageId = recoveryExhausted ? makeId("msg") : null;
+            if (reviewMessageId) {
+              const latestInterruptedRun = [...interruptedRuns].sort((left, right) =>
+                String(right.startedAt ?? "").localeCompare(String(left.startedAt ?? ""))
+              )[0];
+              const reason = "Task lease recovery exhausted after " + attempts
+                + " interrupted attempts. Review the task inputs, checkpoints and run history before creating any follow-up work.";
+              messageStore.add({
+                messageId: reviewMessageId,
+                missionId: stale.missionId,
+                senderAgentId: agentId,
+                recipientAgentId: "commander",
+                messageType: "review_request",
+                payload: {
+                  taskId: stale.taskId,
+                  previousRunId: latestInterruptedRun?.runId ?? null,
+                  reason,
+                  attempts,
+                  maximumAttempts: MAX_TASK_LEASE_ATTEMPTS,
+                  recoveryBlockReason: "lease-attempt-limit",
+                },
+                status: "pending",
+                createdAt: now,
+                updatedAt: now,
+              });
+            }
             traceStore.add(makeTrace(
               recoveryExhausted ? "task_lease_recovery_exhausted" : "task_lease_expired",
               recoveryExhausted
-                ? "Task reached the bounded lease attempt limit and was blocked for Commander review."
+                ? "Task reached the bounded lease attempt limit, was blocked and sent to Commander review."
                 : "Expired user-triggered task lease was recovered and returned to the queue.",
-              agentId, String(stale.missionId), { taskId: stale.taskId, attempts, maximumAttempts: MAX_TASK_LEASE_ATTEMPTS },
+              agentId, String(stale.missionId), {
+                taskId: stale.taskId, attempts, maximumAttempts: MAX_TASK_LEASE_ATTEMPTS,
+                reviewMessageId,
+              },
             ));
           }
 
