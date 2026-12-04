@@ -138,7 +138,7 @@ export function Connections() {
       }
 
       setAccountState("signed-in");
-      const accessToken = await neonClient.auth.getJWTToken();
+      const accessToken = session.data?.session?.token;
       if (typeof accessToken === "string" && accessToken.length > 0) {
         try {
           const response = await fetch("/api/v1/connectors/status", {
@@ -314,7 +314,7 @@ export function Connections() {
     setMessage("Preparing the secure GitHub authorization flow…");
     try {
       const session = await neonClient.auth.getSession();
-      const accessToken = !session.error ? await neonClient.auth.getJWTToken() : null;
+      const accessToken = !session.error ? session.data?.session?.token : null;
       if (session.error || typeof accessToken !== "string" || !accessToken) {
         setServerAuth("signed-out");
         setMessage("Sign in again before connecting GitHub.");
@@ -352,7 +352,7 @@ export function Connections() {
     setRepositoryMessage(selected ? "Removing repository access…" : "Adding repository to the read-only scope…");
     try {
       const session = await neonClient.auth.getSession();
-      const accessToken = !session.error ? await neonClient.auth.getJWTToken() : null;
+      const accessToken = !session.error ? session.data?.session?.token : null;
       if (session.error || typeof accessToken !== "string" || !accessToken) {
         throw new Error("Sign in again before changing repository access.");
       }
@@ -389,7 +389,7 @@ export function Connections() {
     setRenderMessage("Validating the Render workspace key…");
     try {
       const session = await neonClient.auth.getSession();
-      const accessToken = !session.error ? await neonClient.auth.getJWTToken() : null;
+      const accessToken = !session.error ? session.data?.session?.token : null;
       if (session.error || typeof accessToken !== "string" || !accessToken) throw new Error("Sign in again before connecting Render.");
       const response = await fetch("/api/v1/connectors/render/connect", {
         method: "POST",
@@ -416,7 +416,7 @@ export function Connections() {
     const next = selected ? selectedRenderServices.filter((id) => id !== serviceId) : [...selectedRenderServices, serviceId];
     try {
       const session = await neonClient.auth.getSession();
-      const accessToken = !session.error ? await neonClient.auth.getJWTToken() : null;
+      const accessToken = !session.error ? session.data?.session?.token : null;
       if (session.error || typeof accessToken !== "string" || !accessToken) throw new Error("Sign in again before changing Render service access.");
       const response = await fetch("/api/v1/connectors/render/services/select", {
         method: "POST",
@@ -441,7 +441,7 @@ export function Connections() {
     setRenderBusy(true);
     try {
       const session = await neonClient.auth.getSession();
-      const accessToken = !session.error ? await neonClient.auth.getJWTToken() : null;
+      const accessToken = !session.error ? session.data?.session?.token : null;
       if (session.error || typeof accessToken !== "string" || !accessToken) throw new Error("Sign in again before disconnecting Render.");
       const response = await fetch("/api/v1/connectors/render/disconnect", {
         method: "POST",
