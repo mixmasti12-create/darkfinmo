@@ -6,7 +6,8 @@ import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks, resumeInterruptedEntityTask,
+  getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks,
+  recordEntityTaskCapabilityCheckpoint, resumeInterruptedEntityTask,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
@@ -1400,4 +1401,161 @@ test('interrupted task recovery is bounded and requires a new task after three e
     state = transitionEntityTaskRecord(state, created.task.taskId, 'interrupted');
   }
   assert.throws(() => resumeInterruptedEntityTask(state, created.task.taskId, 'conversation-retry'), /safe resume limit/);
+});
+
+
+test('capability checkpoints are typed, bounded, idempotent and tied to one input fingerprint', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'checkpoint-task',
+    traceId: 'checkpoint-trace',
+    conversationId: 'checkpoint-conversation',
+    query: 'Research a public technical topic with sources',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1, route: 'public-web-research', capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action', createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'search', instruction: 'Search sources.', expectedOutcome: 'Saved public source leads.' }],
+    },
+  });
+  const inputFingerprint = 'a1b2c3d4';
+  let state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'started',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Public search started.',
+    evidenceMemoryIds: [],
+  }, new Date('2026-12-05T12:00:01.000Z'));
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Public sources saved.',
+    evidenceMemoryIds: ['evidence-public-1'],
+    output: {
+      sources: [
+        {
+          title: 'Verified URL shape',
+          url: 'https://example.org/research',
+          snippet: 'A bounded source snippet.',
+          publishedAt: '2026-12-01',
+          retrievedAt: '2026-12-05T12:00:02.000Z',
+          pageTitle: null,
+          pagePublishedAt: null,
+          pageRetrievedAt: null,
+          pageExcerpt: null,
+          pageStatus: 'search-snippet-only',
+        },
+        {
+          title: 'Unsafe URL',
+          url: 'javascript:alert(1)',
+          snippet: 'Must not be stored.',
+          publishedAt: null,
+          retrievedAt: '2026-12-05T12:00:02.000Z',
+          pageTitle: null,
+          pagePublishedAt: null,
+          pageRetrievedAt: null,
+          pageExcerpt: null,
+          pageStatus: 'search-snippet-only',
+        },
+      ],
+      warning: null,
+      analysis: null,
+      secret: 'this field must be discarded',
+    },
+  }, new Date('2026-12-05T12:00:02.000Z'));
+  const completed = getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', inputFingerprint);
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.attempt, 1);
+  assert.deepEqual(completed.evidenceMemoryIds, ['evidence-public-1']);
+  assert.equal(completed.output.sources.length, 1, 'unsafe source URLs are discarded');
+  assert.equal(completed.output.sources[0].url, 'https://example.org/research');
+  assert.equal(completed.output.secret, undefined, 'unrecognised output properties are not persisted');
+  assert.equal(state.tasks[0].evidenceMemoryIds.includes('evidence-public-1'), true);
+
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'started',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'A delayed start event must not downgrade a completed stage.',
+  }, new Date('2026-12-05T12:00:03.000Z'));
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', inputFingerprint).status, 'completed');
+
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'evidence-ledger',
+    stageIndex: 50,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'entity-evidence-ledger',
+    summary: 'The evidence ledger was committed.',
+    evidenceMemoryIds: ['evidence-public-1'],
+  });
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'evidence-ledger', inputFingerprint).status, 'completed');
+
+  // A changed request or reattached file invalidates reusable outputs, not the
+  // historical evidence links already retained on the task.
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'started',
+    inputFingerprint: 'b2c3d4e5',
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Changed input requires new research.',
+  });
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', inputFingerprint), null);
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'evidence-ledger', inputFingerprint), null);
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', 'b2c3d4e5').status, 'started');
+  assert.deepEqual(state.tasks[0].evidenceMemoryIds, ['evidence-public-1']);
+});
+
+test('capability checkpoints retry failed stages with a new attempt and reject malformed records', () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: 'checkpoint-retry-task',
+    traceId: 'checkpoint-retry-trace',
+    conversationId: 'checkpoint-retry-conversation',
+    query: 'Research a public technical topic with sources',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1, route: 'public-web-research', capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action', createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'search', instruction: 'Search.', expectedOutcome: 'Source leads.' }],
+    },
+  });
+  const checkpoint = {
+    stageId: 'public-search',
+    stageIndex: 10,
+    inputFingerprint: 'a1b2c3d4',
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Search stage result.',
+    evidenceMemoryIds: [],
+  };
+  let state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    ...checkpoint, status: 'failed',
+  });
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    ...checkpoint, status: 'started',
+  });
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', 'a1b2c3d4').attempt, 2);
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', 'a1b2c3d4').status, 'started');
+  assert.throws(() => recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    ...checkpoint, stageId: '../unsafe', status: 'completed',
+  }), /schema validation/);
+  assert.throws(() => recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    ...checkpoint, inputFingerprint: 'not-a-fingerprint', status: 'completed',
+  }), /schema validation/);
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, 'another-task', 'public-search', 'a1b2c3d4'), null);
 });
