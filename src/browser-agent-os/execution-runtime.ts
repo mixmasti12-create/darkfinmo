@@ -69,7 +69,7 @@ const AGENT_NAMES: Record<RuntimeAgentId, string> = {
   "data-scout": "Data Scout",
   "quant-strategist": "Quant Strategist",
   "risk-auditor": "Risk Auditor",
-  "ux-intelligence": "News Intelligence",
+  "ux-intelligence": "UX Intelligence",
 };
 const FORBIDDEN_OUTPUT = /\b(?:place|submit|execute|route)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)\b|\b(?:change|reveal|export)\s+(?:the\s+)?(?:secret|credential|api[\s-]?key)\b|\b(?:run|execute)\s+(?:a\s+)?shell\b|\bdeploy\s+(?:to\s+)?production\b/i;
 
@@ -205,8 +205,8 @@ async function executeLocalTool(
   }
 
   if (agentId === "ux-intelligence") {
-    // Preserve old queued UX audit tasks as a compatibility-only path. New UX
-    // reviews are served by Entity Core, not by the renamed News specialist.
+    // Preserve user-supplied UX audit tasks while keeping UX Intelligence
+    // responsible for its separate bounded news-triage capability.
     if (Array.isArray(input.uiFindings) && !Array.isArray(input.newsArticles)) {
       const findings = input.uiFindings as unknown[];
       const normalized = findings.slice(0, 20).map((value, index) => {
@@ -227,7 +227,7 @@ async function executeLocalTool(
         result: {
           reviewedObservations: normalized,
           sourceBoundary: "legacy_user_supplied_first_party_ui_notes_only",
-          migrationNotice: "Legacy UX task retained for compatibility. New UX reviews belong in Entity Core.",
+          migrationNotice: "UX review uses only the supplied observations; no live DOM inspection or browser telemetry collection occurred in this task.",
           browserDomInspected: false,
         },
         evidenceFactIds: [],
