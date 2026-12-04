@@ -542,7 +542,7 @@ No production Neon migration, credential configuration, paid service, Render set
 
 ## 27. Browser Agent OS checkpoint recovery and calculation idempotency — 4 December 2026
 
-- When a browser task lease expires, the next claim returns the newest checkpoint saved for that task. The specialist runtime now consumes this checkpoint rather than always rerunning the completed local tool.
+- When a browser task lease expires, the next claim recovers the previous run and makes the just-requeued task eligible in that same claim transaction; a second click or timer tick is not required. The claim returns the newest checkpoint saved for that task, and the specialist runtime consumes it rather than always rerunning the completed local tool.
 - Checkpoint reuse is fail-closed. The runtime validates task ID, agent ID, expected tool/checkpoint name, bounded state size, SHA-256 state hash and the presence of every referenced evidence/calculation ID in the current mission context. Risk Auditor checkpoints must also retain a target-task ID matching the included target artifact.
 - A valid checkpoint restores the tool arguments, bounded result, evidence IDs and calculation IDs and proceeds directly to shared-model synthesis. The next run records that it reused a checkpoint and saves a new checkpoint under its own run ID. Invalid, incomplete or out-of-context checkpoints are ignored and the existing allowlisted local tool is run again.
 - New checkpoints preserve the tool arguments and Risk Auditor target task ID in addition to result/evidence/calculation IDs. This keeps the resume state complete without elevating it to trusted instructions; retrieved text and tool output remain untrusted model context.
