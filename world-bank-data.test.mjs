@@ -69,7 +69,7 @@ test("World Bank comparison queries balance indicators across two named economie
   });
   const result = await service.research("Compare GDP growth and inflation in India and US");
   assert.equal(calls.length, 4);
-  assert.deepEqual([...new Set(calls.map((url) => url.pathname.split("/")[4]))], ["IND", "USA"]);
+  assert.deepEqual([...new Set(calls.map((url) => url.pathname.split("/")[3]))], ["IND", "USA"]);
   assert.equal(result.series.length, 4);
 });
 
@@ -137,6 +137,22 @@ test("World Bank streaming response reader stops when the byte ceiling is exceed
   await assert.rejects(() => service.research("India GDP"), /exceeded the configured size limit/);
 });
 
+test("World Bank service retries after a complete provider outage instead of caching it", async () => {
+  let calls = 0;
+  const service = createWorldBankDataService({
+    fetchImpl: async () => {
+      calls += 1;
+      const error = new Error("Temporary provider outage");
+      error.code = "temporary_outage";
+      throw error;
+    },
+  });
+  const first = await service.research("India GDP growth");
+  const second = await service.research("India GDP growth");
+  assert.equal(first.series.length, 0);
+  assert.equal(second.series.length, 0);
+  assert.equal(calls, 2);
+});
 test("World Bank service caches repeated official requests within its short TTL", async () => {
   let calls = 0;
   let timestamp = "2026-12-04T08:00:00.000Z";
