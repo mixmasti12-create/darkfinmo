@@ -140,12 +140,16 @@ test("World Bank service bounds response size and refuses a redirected non-offic
   const tooLarge = createWorldBankDataService({
     fetchImpl: async (url) => ({ status: 200, url, async text() { return "x".repeat(160_001); } }),
   });
-  await assert.rejects(() => tooLarge.research("India GDP"), /exceeded the configured size limit/);
+  const oversizedResult = await tooLarge.research("India GDP");
+  assert.equal(oversizedResult.series.length, 0);
+  assert.match(oversizedResult.warnings[0], /exceeded the configured size limit/);
 
   const redirected = createWorldBankDataService({
     fetchImpl: async () => response([], "https://example.com/redirect"),
   });
-  await assert.rejects(() => redirected.research("India GDP"), /redirected outside its fixed official host/);
+  const redirectResult = await redirected.research("India GDP");
+  assert.equal(redirectResult.series.length, 0);
+  assert.match(redirectResult.warnings[0], /redirected outside its fixed official host/);
 });
 
 test("World Bank streaming response reader stops when the byte ceiling is exceeded", async () => {
@@ -156,7 +160,9 @@ test("World Bank streaming response reader stops when the byte ceiling is exceed
       },
     }), { status: 200, headers: { "content-type": "application/json" } }),
   });
-  await assert.rejects(() => service.research("India GDP"), /exceeded the configured size limit/);
+  const result = await service.research("India GDP");
+  assert.equal(result.series.length, 0);
+  assert.match(result.warnings[0], /exceeded the configured size limit/);
 });
 
 test("World Bank service retries after a complete provider outage instead of caching it", async () => {
