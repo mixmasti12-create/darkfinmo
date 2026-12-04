@@ -975,6 +975,28 @@ export function EntityCoreChat() {
 
   useEffect(() => {
     let mounted = true;
+    const checkStaleExecutionLeases = () => {
+      if (!mounted || document.visibilityState !== "visible") return;
+      void loadEntityState().then((state) => {
+        if (!mounted || !state) return;
+        const next = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, false);
+        if (next !== state) return persistSharedEntityState(next);
+        return undefined;
+      }).catch(() => undefined);
+    };
+    const timer = window.setInterval(checkStaleExecutionLeases, 30_000);
+    window.addEventListener("focus", checkStaleExecutionLeases);
+    document.addEventListener("visibilitychange", checkStaleExecutionLeases);
+    return () => {
+      mounted = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkStaleExecutionLeases);
+      document.removeEventListener("visibilitychange", checkStaleExecutionLeases);
+    };
+  }, [executionSessionId, persistSharedEntityState]);
+
+  useEffect(() => {
+    let mounted = true;
     let refreshing = false;
     let unsubscribe: () => void = () => {};
     const refreshMissionProgress = () => {
