@@ -92,7 +92,7 @@ test("native bridge does not return credentials or enable background execution",
 
 test("Phase 2 has no worker, service, scheduler or broad file permission", () => {
   assert.doesNotMatch(build, /androidx\.work|foregroundService|FOREGROUND_SERVICE/);
-  assert.match(build, /compileSdk 37/);
+  assert.match(build, /compileSdk 36/);
   assert.match(build, /minSdk 26/);
   assert.match(build, /targetSdk 36/);
   assert.doesNotMatch(manifest, /FOREGROUND_SERVICE|READ_MEDIA|MANAGE_EXTERNAL_STORAGE/);
@@ -107,7 +107,10 @@ test("Android CI uses pinned actions and builds a debug APK artifact", () => {
     "8da46b539cd8fe6ab27ca75128919a18d757604c",
     "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
   ]) assert.ok(workflow.includes("@" + sha), "workflow must pin action " + sha);
-  assert.match(workflow, /sdkmanager --channel=3 "platforms;android-37" "build-tools;37\.0\.0"/);
+  assert.match(workflow, /platforms;android-36 build-tools;36\.0\.0/);
+  assert.match(build, /androidx\.core:core:1\.17\.0/);
+  assert.doesNotMatch(build, /androidx\.core:core:1\.19\.1/);
+  assert.doesNotMatch(workflow, /android-37|channel=3/);
   assert.match(workflow, /gradle-version: 9\.3\.1/);
   assert.match(workflow, /working-directory: android/);
   assert.match(workflow, /:app:assembleDebug/);
