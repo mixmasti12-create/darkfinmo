@@ -208,6 +208,33 @@ function round(value) {
   return Number(value.toFixed(4));
 }
 
+function buildWeeklyIndexedTrend(bars) {
+  const buckets = new Map();
+  const dayMs = 24 * 60 * 60 * 1000;
+  for (const bar of bars) {
+    const date = new Date(bar.time);
+    const utcDay = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+    const daysSinceMonday = (date.getUTCDay() + 6) % 7;
+    const weekStart = new Date(utcDay - daysSinceMonday * dayMs).toISOString().slice(0, 10);
+    const existing = buckets.get(weekStart);
+    if (existing) existing.close = bar.close;
+    else buckets.set(weekStart, { date: weekStart, close: bar.close });
+  }
+  const weeks = [...buckets.values()].slice(-104);
+  const firstClose = weeks[0]?.close;
+  const points = Number.isFinite(firstClose) && firstClose > 0
+    ? weeks.map((week) => ({ date: week.date, indexedClose: round((week.close / firstClose) * 100) }))
+    : [];
+  return {
+    type: "indexed_weekly_close",
+    interval: "1w",
+    basis: "first_week_close_100",
+    indexBase: 100,
+    points,
+    rawPricesReturned: false
+  };
+}
+
 function summarize(symbol, bars, options) {
   const { nowMs, retrievedAt, cacheHit, cacheAgeSeconds, cacheTtlSeconds } = options;
   const first = bars[0];
@@ -271,6 +298,8 @@ function summarize(symbol, bars, options) {
       "ohlc_payload_validated",
       "not_independently_cross_checked",
       "not_a_live_quote",
+      "derived_weekly_index_chart",
+      "exact_daily_prices_withheld",
       ...(stale ? ["source_data_stale"] : [])
     ]
   });
@@ -287,7 +316,7 @@ function summarize(symbol, bars, options) {
     symbol,
     dataset: "stocks/us",
     status: stale ? "stale" : "available",
-    dataMode: "historical_daily_derived_summary",
+    dataMode: "historical_daily_derived_summary_with_weekly_indexed_chart",
     interval: "1d",
     currency: "USD",
     sourceVenue: "US consolidated tape",
@@ -300,6 +329,7 @@ function summarize(symbol, bars, options) {
       latestBarAgeHours: round(ageHours),
       freshnessStatus
     },
+    chart: buildWeeklyIndexedTrend(bars),
     technicalIndicators,
     modelResearch,
     metrics: {
@@ -318,23 +348,25 @@ function summarize(symbol, bars, options) {
     forecast: historicalForecast,
     forecastGenerated: historicalForecast.generated,
     decision: "abstain",
-    disclaimer: "Historical US stocks/ETF daily bars only; the provider guide describes sessions as published at least 48 hours after the session, but its Terms provide no latency guarantee; check the actual latest-bar timestamp and age shown above. Bars are raw/as-traded and not adjusted for splits or dividends. The provider response is schema-checked but not independently cross-checked against a second source. An experimental historical-return distribution may be included when fresh non-overlapping samples are sufficient. A separate regime-analogue candidate may include probabilities and benchmark diagnostics, but directional decisions remain blocked until chronological validation, final holdout, class-coverage and trial-inventory gates all pass. Neither output is a personalised investment recommendation. India/NSE/BSE data and broker execution data are not provided. Raw bars, volume and exact price levels are withheld."
+    disclaimer: "Historical US stocks/ETF daily bars only; the provider guide describes sessions as published at least 48 hours after the session, but its Terms provide no latency guarantee; check the actual latest-bar timestamp and age shown above. Bars are raw/as-traded and not adjusted for splits or dividends. The provider response is schema-checked but not independently cross-checked against a second source. The displayed weekly chart is a rebased derived index (first week = 100), not exact prices or raw candles. An experimental historical-return distribution may be included when fresh non-overlapping samples are sufficient. A separate regime-analogue candidate may include probabilities and benchmark diagnostics, but directional decisions remain blocked until chronological validation, final holdout, class-coverage and trial-inventory gates all pass. Neither output is a personalised investment recommendation. India/NSE/BSE data and broker execution data are not provided. Raw bars, volume and exact price levels are withheld."
   };
 }
 
 /**
  * Keyless daily US-equity sample. Provider terms permit derived works, not redistribution
- * of raw bars. This adapter keeps bars server-side and returns only non-reconstructable
- * summary metrics. The deployment flag remains off until the live endpoint is probed.
+ * of raw bars. This adapter keeps daily bars server-side and returns derived metrics,
+ * an indexed weekly trend chart and experimental return distributions. Set the deployment
+ * flag to "false" to disable the provider route.
  */
 export function createMarketHistoryPreviewService(options = {}) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   const now = options.now || (() => Date.now());
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? Math.min(options.timeoutMs, 10_000) : FETCH_TIMEOUT_MS;
   const cacheTtlMs = Number.isFinite(options.cacheTtlMs) && options.cacheTtlMs >= 0 ? options.cacheTtlMs : CACHE_TTL_MS;
+  const configuredEnabled = String(process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED ?? "").trim().toLowerCase();
   const enabled = typeof options.enabled === "boolean"
     ? options.enabled
-    : String(process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED || "").trim().toLowerCase() === "true";
+    : !["false", "0", "off", "disabled"].includes(configuredEnabled);
   const configuredRequestLimit = Number.isInteger(options.requestsPerHour) ? options.requestsPerHour : DEFAULT_REQUESTS_PER_HOUR;
   const requestsPerHour = Math.max(1, Math.min(120, configuredRequestLimit));
   const cache = new Map();
@@ -377,7 +409,7 @@ export function createMarketHistoryPreviewService(options = {}) {
         "The keyless provider endpoint allows at most one request per IP address every 30 seconds; DarkFinMo enforces the same spacing plus a stricter 30-request rolling-hour budget per process. A fresh process waits 30 seconds before its first upstream request so a restart cannot reset the provider-address cooldown.",
         "The limiter is process-local; do not horizontally scale this adapter without replacing it with a shared per-egress-IP limiter.",
         "Indian NSE/BSE datasets are not provided by this adapter; individual US ticker coverage must be confirmed by the provider response.",
-        "Only derived statistics are returned. Raw OHLCV bars, individual closes and volume are not republished.",
+        "Only derived statistics and a weekly index rebased to 100 are returned. Raw OHLCV bars, exact closes and volume are not republished.",
         "Provider bars are raw/as-traded, not split- or dividend-adjusted; corporate-action discontinuities may affect derived returns and drawdown.",
         "The provider response is schema-checked but not independently cross-checked against a second data provider.",
         "Provider terms permit derived works that do not allow recipients to reconstruct the raw bars in bulk; raw data redistribution is prohibited.",

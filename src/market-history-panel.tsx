@@ -124,8 +124,18 @@ type MultiHorizonResearch = {
   limitations?: string[];
 };
 
+type IndexedTrendPoint = { date: string; indexedClose: number };
+
 type MarketSummary = {
   provider?: string;
+  chart?: {
+    type?: string;
+    interval?: string;
+    basis?: string;
+    indexBase?: number;
+    points?: IndexedTrendPoint[];
+    rawPricesReturned?: false;
+  };
   symbol?: string;
   status?: string;
   currency?: string;
@@ -350,6 +360,50 @@ function directSearchHref(base: string, query: string): string {
 
 function capabilityLabel(status: string) {
   return status.replaceAll("_", " ");
+}
+
+function IndexedWeeklyTrend({ points }: { points: IndexedTrendPoint[] }) {
+  const valid = points.filter((point) => typeof point.date === "string"
+    && Number.isFinite(Date.parse(point.date))
+    && typeof point.indexedClose === "number"
+    && Number.isFinite(point.indexedClose)).slice(-104);
+  if (valid.length < 2) return null;
+  const values = valid.map((point) => point.indexedClose);
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = Math.max(0.0001, max - min);
+  const left = 20, right = 740, top = 18, bottom = 150;
+  const coordinates = valid.map((point, index) => ({
+    x: left + (index / (valid.length - 1)) * (right - left),
+    y: bottom - ((point.indexedClose - min) / span) * (bottom - top)
+  }));
+  const linePoints = coordinates.map((point) => point.x.toFixed(1) + "," + point.y.toFixed(1)).join(" ");
+  const last = coordinates[coordinates.length - 1];
+  return (
+    <div className="si-trend-chart">
+      <div className="si-trend-chart-head">
+        <strong>Weekly price trend</strong>
+        <span>Relative index · first week = 100</span>
+      </div>
+      <svg viewBox="0 0 760 170" role="img" aria-label={
+        "Weekly relative-price trend from " + valid[0].date + " to " + valid[valid.length - 1].date +
+        "; first observation 100, latest index " + values[values.length - 1].toFixed(2)
+      }>
+        {[0, 0.5, 1].map((fraction) => {
+          const y = bottom - fraction * (bottom - top);
+          return <line key={fraction} x1={left} y1={y} x2={right} y2={y} className="si-trend-chart-grid" />;
+        })}
+        <polyline points={linePoints} className="si-trend-chart-line" />
+        <circle cx={last.x} cy={last.y} r="4.5" className="si-trend-chart-point" />
+      </svg>
+      <div className="si-trend-chart-foot">
+        <span>{valid[0].date}</span>
+        <span>Index {min.toFixed(1)}–{max.toFixed(1)}</span>
+        <span>{valid[valid.length - 1].date}</span>
+      </div>
+      <p>Derived weekly closes, rebased to 100. Exact daily prices, OHLC candles and volume are not exposed.</p>
+    </div>
+  );
 }
 
 export function MarketHistoryPanel() {
@@ -790,6 +844,9 @@ export function MarketHistoryPanel() {
                   {report.marketData.summary.sample?.freshnessStatus ?? "freshness unknown"}
                 </span>
               </div>
+              {report.marketData.summary.chart?.points ? (
+                <IndexedWeeklyTrend points={report.marketData.summary.chart.points} />
+              ) : null}
               <div className="si-metric-grid">
                 <div className="si-metric"><span>Window return</span><strong>{formatPct(report.marketData.summary.metrics.windowReturnPct)}</strong></div>
                 <div className="si-metric"><span>Daily volatility</span><strong>{formatPct(report.marketData.summary.metrics.dailyReturnStdDevPct)}</strong></div>

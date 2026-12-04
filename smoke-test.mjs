@@ -305,6 +305,8 @@ assert.ok(marketPanelSource.includes("report.fiveYearHistory.message") && market
 assert.ok(marketPanelSource.includes("report.scenarios.message") && marketPanelSource.includes("report.investmentPlan.message"), "Future scenarios and investment plans are shown only when supported");
 assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanelSource.includes("rawCandlesReturned: false"), "The report keeps validated forecasts and raw candles gated");
 assert.ok(marketPanelSource.includes("si-probability-track") && marketPanelSource.includes("Historical scenarios"), "The report visualizes experimental historical scenario distributions");
+assert.ok(marketPanelSource.includes("Weekly price trend") && marketPanelSource.includes("si-trend-chart-line"), "The report renders a derived weekly trend chart without raw price bars");
+assert.ok(marketHistorySource.includes("buildWeeklyIndexedTrend") && marketHistorySource.includes("rawPricesReturned: false"), "The historical provider builds a weekly rebased chart while withholding exact prices");
 assert.ok(marketPanelSource.includes("technicalIndicators") && marketPanelSource.includes("si-technical-view"), "The report shows derived SMA, RSI and MACD technical context");
 assert.ok(marketPanelSource.includes("modelResearch") && marketPanelSource.includes("si-model-research"), "The report shows walk-forward and holdout model research diagnostics");
 const forecastHandoffSource = await readFile(new URL("./src/forecast-import-handoff.ts", import.meta.url), "utf8");

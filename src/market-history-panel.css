@@ -375,3 +375,13 @@
     overflow-wrap:anywhere;
   }
 }
+
+.si-trend-chart{display:grid;gap:7px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
+.si-trend-chart-head,.si-trend-chart-foot{display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
+.si-trend-chart-head strong{font-size:12px}
+.si-trend-chart-head span,.si-trend-chart-foot,.si-trend-chart p{font-size:10px;color:var(--muted)}
+.si-trend-chart svg{display:block;width:100%;height:auto;min-height:116px;overflow:visible}
+.si-trend-chart-grid{stroke:var(--line);stroke-width:1}
+.si-trend-chart-line{fill:none;stroke:var(--accent,#8b7cf7);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.si-trend-chart-point{fill:var(--accent,#8b7cf7);stroke:var(--panel2);stroke-width:3}
+.si-trend-chart p{margin:0;line-height:1.5}

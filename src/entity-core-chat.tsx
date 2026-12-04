@@ -221,6 +221,7 @@ function summarizeInstrumentIntelligence(data: Record<string, unknown>): string 
   const technical = record(marketSummary?.technicalIndicators);
   const modelResearch = record(marketSummary?.modelResearch);
   const metrics = record(marketSummary?.metrics);
+  const chart = record(marketSummary?.chart);
   const fundamentals = record(data.fundamentals);
   const history = record(data.fiveYearHistory);
   const forecast = record(data.forecast);
@@ -275,6 +276,25 @@ function summarizeInstrumentIntelligence(data: Record<string, unknown>): string 
           " · RSI14=" + numberValue(technical.rsi14) + " (" + textValue(technical.rsi14State, 30) + ")" +
           " · MACD histogram/close=" + numberValue(technical.macdHistogramPctOfClose) + "%" +
           " (" + textValue(technical.macdState, 30) + ")");
+      }
+      if (chart && Array.isArray(chart.points)) {
+        const chartRows = chart.points.slice(-48).map((raw) => record(raw))
+          .filter((point): point is Record<string, unknown> => Boolean(point
+            && typeof point.date === "string"
+            && typeof point.indexedClose === "number"
+            && Number.isFinite(point.indexedClose)));
+        if (chartRows.length > 1) {
+          const values = chartRows.map((point) => point.indexedClose as number);
+          const min = Math.min(...values);
+          const max = Math.max(...values);
+          const glyphs = "▁▂▃▄▅▆▇█";
+          const span = Math.max(0.0001, max - min);
+          const sparkline = values.map((value) => glyphs[Math.round(((value - min) / span) * 7)]).join("");
+          parts.push("Weekly relative-price chart (first week rebased to 100): " + sparkline
+            + " · " + textValue(chartRows[0].date, 20) + " → " + textValue(chartRows[chartRows.length - 1].date, 20)
+            + " · latest index " + numberValue(values[values.length - 1])
+            + ". Relative index only; not a current quote or exact price series.");
+        }
       }
       if (modelResearch) {
         parts.push("Regime-analogue model research: " + textValue(modelResearch.status, 60) +

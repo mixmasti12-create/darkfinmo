@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-This adapter adds an optional, no-key **historical daily research summary** for symbols present in GetMarketHistory's `stocks/us` dataset. It may attach an experimental historical forward-return distribution when its freshness and sample floors pass. It is not a live quote feed, not an Indian-market feed, and not a validated forecasting or trading integration.
+This adapter supplies a free, no-key **historical daily research summary** for symbols present in GetMarketHistory's `stocks/us` dataset. It also returns a weekly trend chart rebased to 100 and may attach an experimental historical forward-return distribution when freshness and sample floors pass. The source is enabled by default in this feature branch, with an explicit opt-out. It is not a live quote feed, not an Indian-market feed, and not a validated forecasting or trading integration.
 
 Provider documentation says `stocks/us` contains exchange-listed US stocks and ETFs from the US consolidated tape, with OTC excluded. A no-key request without dates returns the newest 100 daily bars for one ticker. Supplying `start` and `end` allows a one-ticker daily request over the last two years, subject to the provider's 30-second per-address interval. Individual ticker support is still confirmed only by the actual provider response.
 
@@ -19,7 +19,7 @@ The adapter uses:
 
 No API key is required. The free date-range sample is limited to one ticker and a maximum two-year daily window (up to 600 returned bars in DarkFinMo's bounded parser); the provider documents one keyless sample request per address every 30 seconds. Requests without a date range return the newest 100 bars; DarkFinMo uses the documented date-range form.
 
-The provider Terms of Service effective 23 November 2026 grant keyless `/api/v1/` users the same data license as account users. It permits internal research/backtesting/operations and the distribution of derived works (signals, indicators, models, charts, analyses) only where recipients cannot reconstruct raw bar series in bulk. Republishing or redistributing raw data is prohibited. The adapter therefore keeps the OHLCV rows server-side and returns only aggregated percentage statistics and metadata.
+The provider Terms of Service effective 29 November 2026 grant keyless `/api/v1/` users the same data license as account users. They permit internal research/backtesting/operations and distribution of derived works (signals, indicators, models, charts, analyses) only where recipients cannot reconstruct raw bar series in bulk. Republishing or redistributing raw data is prohibited. The adapter keeps daily OHLCV rows server-side and returns aggregated statistics, a weekly close index rebased to 100 at the first weekly observation, and metadata. The chart exposes no exact close levels, daily candles or volume.
 
 The provider's stock-data guide describes sessions as published at least 48 hours after a session. Its Terms also say there is no service-level agreement and data may be late, gapped, revised or wrong. DarkFinMo does not assume a fixed freshness age: it returns the actual latest bar-open timestamp, the server retrieval timestamp and the calculated age. It marks samples stale after seven days and rejects future-dated bars. It never calls this a streaming or live quote.
 
@@ -28,11 +28,11 @@ The provider stores bars raw/as-traded, without split/dividend adjustment. Corpo
 ## API contract
 
 - `GET /api/v1/market/history-sources` reports source coverage, endpoint, license scope, request limits, current deployment flag and limitations.
-- `GET /api/v1/market/history-summary?symbol=AAPL` returns a derived historical summary only when `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=true`.
-- With the flag absent or false, the summary route returns HTTP 503 and does not call the provider.
+- `GET /api/v1/market/history-summary?symbol=AAPL` returns a derived historical summary by default; set `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false` to opt out.
 - Returned metrics: sample window return, daily-return standard deviation, close-based maximum drawdown, high/low window range and positive/negative/unchanged session counts.
+- Returned chart: up to 104 weekly closes indexed to 100 at the first weekly observation. The chart contains only a derived index and week labels; it does not include daily OHLC prices or volume.
 - Returned metadata: symbol, US consolidated source, bar interval, bar count/window, latest source bar time, DarkFinMo retrieval time, actual age, cache age, rights status and provenance.
-- Raw OHLCV bars, exact closes, volume and raw observations are never returned. `rawSeriesIncluded=false`, `rawBarsReturnedToClient=false`, `decision=abstain`, and `sourceVerified=false` remain explicit. A derived forecast object may be returned only when its sample gate passes; it is marked `validationStatus=not_validated`.
+- Raw OHLCV bars, exact closes, volume and raw observations are never returned. `rawSeriesIncluded=false`, `rawBarsReturnedToClient=false`, chart `rawPricesReturned=false`, `decision=abstain`, and `sourceVerified=false` remain explicit. A derived forecast object may be returned only when its sample gate passes; it is marked `validationStatus=not_validated`.
 
 The source response is schema-checked, but not independently cross-checked against a second data provider. The experimental distribution uses 5- and 20-session non-overlapping forward windows, requires at least 20 fully observed windows for each horizon and rejects observations more than seven days old. It reports empirical UP/DOWN/FLAT frequencies, median return and 5th–95th percentile range. It is unconditional, not calibrated, not tested on a prospective holdout and does not model current news/corporate events. The system does not convert it into a buy/sell signal or use it to promote a finance model.
 
@@ -48,7 +48,7 @@ The source response is schema-checked, but not independently cross-checked again
 
 ## Deployment gate
 
-The adapter is disabled by default in `.env.example`. The public Render preview currently has an explicit deployment override with `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=true`; this override applies only to `darkfinmo-preview`, not to new or other environments. The feature remains a historical US daily research summary plus an optional unvalidated historical-return distribution, not a live feed or validated forecast.
+The stock-search release branch enables the adapter by default in code and `.env.example`; set `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false` to opt out. The branch is isolated and has not been deployed to the candidate or production service. The 27 November public-preview probe is historical evidence for that earlier deployment, not a runtime test of this branch. The feature remains a historical US daily summary, derived weekly trend chart and optional unvalidated historical-return distribution—not a live feed or validated forecast.
 
 The provider's no-key endpoint and derived-output terms were reviewed in the implementation work. The public preview release workflow [run 45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396) passed on 2026-11-27 against the actual Render deployment. It verified the exact release identity and public homepage/assets, then fetched the AAPL summary and confirmed:
 - finite derived return, volatility, drawdown and range metrics;
@@ -68,10 +68,10 @@ The successful probe does **not** authorize forecasts, model training, live quot
 
 ## Remaining work
 
-1. Keep the successful derived-summary feature enabled only on the existing preview while monitoring actual provider age, errors and the 30-second per-IP cooldown.
-2. Keep `.env.example` false and require a separate explicit terms/configuration review before enabling any other environment.
-3. Do not interpret a valid historical summary or its experimental distribution as a live quote, validated forecast, training-dataset authorization or permission to redistribute raw data.
-4. Keep validated forecasting, autonomous model promotion, live market feeds and broker execution as separate later phases.
+1. Run TypeScript, unit, build, smoke and browser gates on this branch, then probe the real provider response on an isolated candidate deployment.
+2. Monitor provider age, errors, cache behavior and the 30-second per-IP cooldown; keep the service single-instance until the limiter is shared across instances.
+3. Do not interpret the weekly indexed chart or historical distribution as a live quote, validated forecast, training-dataset authorization or permission to redistribute raw data.
+4. Keep a separately licensed source or permitted user-supplied OHLCV as the route for Indian exchanges and other markets outside `stocks/us`.
 
 
 ## Verified preview override — 2026-11-27
@@ -85,7 +85,7 @@ Do not copy the preview's enabled flag into production, another preview or a mul
 
 The adapter now calculates bounded 5- and 20-session historical forward-return distributions internally when the latest source observation is within seven days and each horizon has at least 20 completed, non-overlapping samples. Derived output includes sample count, empirical UP/DOWN/FLAT frequency (relative to the 30 bps round-trip cost threshold), mean/median and 5th/25th/75th/95th percentile returns. No raw bars, individual closes or volume are returned.
 
-This is a deterministic historical baseline, not a trained model. Its probabilities are not calibrated and have no prospective validation; structural breaks, news, earnings, liquidity and corporate actions can make the distribution unrepresentative. The decision remains `abstain`, and no actionable buy/sell, entry, target or stop is produced. The deployment flag remains gated; this change does not enable it in production or other environments.
+This is a deterministic historical baseline, not a trained model. Its probabilities are not calibrated and have no prospective validation; structural breaks, news, earnings, liquidity and corporate actions can make the distribution unrepresentative. The decision remains `abstain`, and no actionable buy/sell, entry, target or stop is produced. This isolated source branch has not been deployed to production or the current candidate service.
 
 
 ## Regime-analogue model research — 2026-12-04

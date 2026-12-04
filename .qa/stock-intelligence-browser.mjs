@@ -65,6 +65,24 @@ const report = {
       status: "available",
       retrievedAt: "2026-11-27T12:00:00.000Z",
       sample: { barsAnalyzed: 500, windowStart: "2024-11-27T00:00:00.000Z", windowEnd: "2026-11-25T00:00:00.000Z", latestBarAgeHours: 48, freshnessStatus: "delayed" },
+       chart: {
+         type: "indexed_weekly_close",
+         interval: "1w",
+         basis: "first_week_close_100",
+         indexBase: 100,
+         rawPricesReturned: false,
+         points: [
+           { date: "2024-11-25", indexedClose: 100 },
+           { date: "2025-02-24", indexedClose: 104.2 },
+           { date: "2025-05-26", indexedClose: 101.8 },
+           { date: "2025-08-25", indexedClose: 110.5 },
+           { date: "2025-11-24", indexedClose: 108.9 },
+           { date: "2026-02-23", indexedClose: 116.4 },
+           { date: "2026-05-25", indexedClose: 113.8 },
+           { date: "2026-08-24", indexedClose: 121.3 },
+           { date: "2026-11-23", indexedClose: 112.2 }
+         ]
+       },
       metrics: { windowReturnPct: 12.2, dailyReturnStdDevPct: 1.4, maxDrawdownPct: -9.4, windowRangePct: 25.8, positiveDays: 280, negativeDays: 220, unchangedDays: 0 },
       forecast: {
         status: "experimental_available",
@@ -334,6 +352,12 @@ try {
   assert.match(await modelPanel.innerText(), /UP 42\.2%/);
   assert.match(await modelPanel.innerText(), /blocked incomplete trial inventory/i);
   assert.match(await modelPanel.innerText(), /trial inventory has not been audited/i);
+  const trendChart = page.locator(".si-trend-chart");
+  await trendChart.waitFor();
+  assert.match(await trendChart.innerText(), /Weekly price trend/);
+  assert.match(await trendChart.innerText(), /first week = 100/);
+  assert.equal(await trendChart.locator("svg polyline").count(), 1, "weekly derived price chart should render one SVG trend line");
+
   const technicalView = page.locator(".si-technical-view");
   await technicalView.waitFor();
   assert.match(await technicalView.innerText(), /uptrend/i);

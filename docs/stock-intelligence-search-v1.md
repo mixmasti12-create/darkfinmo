@@ -104,6 +104,15 @@ The feature branch changes ordinary Finance & News chat requests from a Commande
 Ticker classification now checks standalone and embedded uppercase symbols so requests such as `AAPL` and `Find the latest news for AAPL` share the same finance task path. These source changes are not deployed. The direct route still exposes the data-source limits above; NSE/BSE forecasts remain unavailable until a compliant source is established or the user supplies permitted OHLCV data.
 
 
+
+## Integrated stock-search repair — 4 December 2026
+
+The current isolated branch is `fix/stock-search-release-2026-12-04`, based on the latest Entity Core feature head. It preserves the newer browser-local NSE/BSE UDiFF handoff and data-aware next-step guidance. The repair adds a derived weekly index chart to supported US daily history and the Stock Intelligence report, plus a text sparkline in the direct Entity Core finance response. The chart is rebased to 100 and never exposes exact prices or raw candles.
+
+The no-key US daily source is enabled by default in this isolated branch with an explicit opt-out. It enforces the provider's 30-second per-address request spacing, including a 30-second cold-start cooldown, and a rolling hourly per-process request budget. Indian stock prices are not fetched by this US-only adapter. The NSE/BSE route remains the existing user-controlled local UDiFF OHLCV importer.
+
+The five- and twenty-session historical distributions remain experimental and unvalidated. The separate 1/5/20-session regime-analogue engine keeps all directional stances at `ABSTAIN` until the full trial inventory and validation gates pass. This branch is not merged or deployed; production and the isolated Render candidate are untouched.
+
 ## Finance & News direct research and model evidence — 2026-12-04
 
 Ordinary Finance & News chat requests now use the direct, read-only research path. Standalone or embedded stock tickers are routed to the instrument-aware workflow; the task stores the research evidence and returns a completed report in the current chat without waiting for Commander acceptance or requiring a local language model. Commander handoff remains separate and is used only when explicitly requested.
@@ -117,4 +126,4 @@ The search-path regime-analogue model is deliberately configured with an incompl
 
 Search results remain unverified source leads until the publisher page and filing are reviewed. The Markets workspace retrieves no more than two public publisher pages per search through the bounded page-reader route, shows publisher link plus separate search/page retrieval timestamps, and labels extracted page text unverified.
 
-This path does not add live quotes, raw price redistribution, broker execution or paper trading. The GetMarketHistory deployment flag remains a separate explicit environment setting and is not enabled by this feature-branch change.
+This path does not add live quotes, raw price redistribution, broker execution or paper trading. In the isolated stock-search release branch, the no-key US derived-history adapter is enabled by default and can be explicitly disabled with `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=false`.

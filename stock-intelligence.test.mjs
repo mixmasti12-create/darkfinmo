@@ -30,6 +30,18 @@ const summary = {
   retrievedAt: "2026-11-27T09:00:00Z",
   checkedAt: "2026-11-27T09:00:00Z",
   sample: { barsAnalyzed: 100, freshnessStatus: "delayed", latestBarAgeHours: 48 },
+  chart: {
+    type: "indexed_weekly_close",
+    interval: "1w",
+    basis: "first_week_close_100",
+    indexBase: 100,
+    rawPricesReturned: false,
+    points: [
+      { date: "2026-10-26", indexedClose: 100 },
+      { date: "2026-11-02", indexedClose: 103.5 },
+      { date: "2026-11-09", indexedClose: 101.2 }
+    ]
+  },
   metrics: { windowReturnPct: 12, dailyReturnStdDevPct: 1.2, maxDrawdownPct: -8, windowRangePct: 22 },
   rawBarsReturnedToClient: false,
   rawSeriesIncluded: false,
@@ -92,6 +104,10 @@ test("resolves exact stock symbol and attaches permitted derived daily summary w
   assert.match(result.nextStep, /actual latest-bar timestamp/);
   assert.match(result.nextStep, /full raw-history chart/);
   assert.equal(result.marketData.summary.metrics.windowReturnPct, 12);
+  assert.equal(result.marketData.summary.chart.type, "indexed_weekly_close");
+  assert.equal(result.marketData.summary.chart.points.length, 3);
+  assert.equal(result.marketData.summary.chart.rawPricesReturned, false);
+  assert.equal("close" in result.marketData.summary.chart.points[0], false);
   assert.equal(result.marketData.rawCandlesReturned, false);
   assert.equal(result.forecast.status, "abstain");
   assert.equal(result.forecast.generated, false);
