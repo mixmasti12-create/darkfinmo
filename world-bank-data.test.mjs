@@ -1,0 +1,121 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createWorldBankDataService } from "../world-bank-data.mjs";
+
+function response(body, url = "https://api.worldbank.org/v2/mock") {
+  return {
+    status: 200,
+    url,
+    async text() { return JSON.stringify(body); },
+  };
+}
+function worldBankRows(values) {
+  return [
+    { page: 1, pages: 1, per_page: 20, total: values.length },
+    values.map(([date, value]) => ({
+      date,
+      value,
+      country: { id: "IND", value: "India" },
+      indicator: { id: "NY.GDP.MKTP.KD.ZG", value: "GDP growth (annual %)" },
+    })),
+  ];
+}
+
+test("World Bank service returns annual GDP growth observations for a named country", async () => {
+  const calls = [];
+  const service = createWorldBankDataService({
+    now: () => new Date("2026-12-04T08:00:00.000Z"),
+    fetchImpl: async (url, options) => {
+      calls.push({ url: new URL(url), options });
+      return response(worldBankRows([["2025", 6.5], ["2024", 6.1], ["2023", 7.2]]), url);
+    },
+  });
+  const result = await service.research("Compare India's GDP growth");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url.hostname, "api.worldbank.org");
+  assert.equal(calls[0].url.pathname, "/v2/country/IND/indicator/NY.GDP.MKTP.KD.ZG");
+  assert.equal(calls[0].url.searchParams.get("format"), "json");
+  assert.equal(calls[0].url.searchParams.get("date"), "2016:2025");
+  assert.equal(calls[0].options.method, "GET");
+  assert.equal(result.provider, "World Bank Indicators API v2");
+  assert.equal(result.series[0].country.name, "India");
+  assert.deepEqual(result.series[0].observations.map((item) => item.year), ["2025", "2024", "2023"]);
+  assert.equal(result.series[0].observations[0].value, 6.5);
+  assert.match(result.note, /not intraday market prices/);
+});
+
+test("World Bank service fetches only matching annual macro indicators", async () => {
+  const calls = [];
+  const service = createWorldBankDataService({
+    fetchImpl: async (url) => {
+      calls.push(new URL(url));
+      return response(worldBankRows([["2024", 5.2]]), url);
+    },
+  });
+  const result = await service.research("India GDP growth and inflation");
+  assert.equal(calls.length, 2);
+  assert.ok(calls.some((url) => url.pathname.endsWith("/NY.GDP.MKTP.KD.ZG")));
+  assert.ok(calls.some((url) => url.pathname.endsWith("/FP.CPI.TOTL.ZG")));
+  assert.equal(result.series.length, 2);
+});
+
+test("general macro requests use World aggregates and only the bounded default indicators", async () => {
+  const calls = [];
+  const service = createWorldBankDataService({
+    fetchImpl: async (url) => {
+      calls.push(new URL(url));
+      return response(worldBankRows([["2024", 3.1]]), url);
+    },
+  });
+  const result = await service.research("Give me a macroeconomic overview");
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every((url) => url.pathname.includes("/country/WLD/")));
+  assert.equal(result.series.length, 2);
+});
+
+test("World Bank service avoids unsupported financial market requests and personal budget queries", async () => {
+  let calls = 0;
+  const service = createWorldBankDataService({ fetchImpl: async () => { calls += 1; return response([]); } });
+  const markets = await service.research("Compare two technology stocks");
+  const personal = await service.research("Help with my monthly budget and salary");
+  assert.equal(markets.series.length, 0);
+  assert.equal(personal.series.length, 0);
+  assert.equal(calls, 0);
+});
+
+test("World Bank service bounds response size and refuses a redirected non-official host", async () => {
+  const tooLarge = createWorldBankDataService({
+    fetchImpl: async (url) => ({ status: 200, url, async text() { return "x".repeat(160_001); } }),
+  });
+  await assert.rejects(() => tooLarge.research("India GDP"), /exceeded the configured size limit/);
+
+  const redirected = createWorldBankDataService({
+    fetchImpl: async () => response([], "https://example.com/redirect"),
+  });
+  await assert.rejects(() => redirected.research("India GDP"), /redirected outside its fixed official host/);
+});
+
+test("World Bank service caches repeated official requests within its short TTL", async () => {
+  let calls = 0;
+  let timestamp = "2026-12-04T08:00:00.000Z";
+  const service = createWorldBankDataService({
+    now: () => new Date(timestamp),
+    fetchImpl: async (url) => { calls += 1; return response(worldBankRows([["2024", 4.2]]), url); },
+  });
+  await service.research("India GDP growth");
+  const cached = await service.research("India GDP growth");
+  assert.equal(calls, 1);
+  assert.equal(cached.cacheHit, true);
+  assert.equal(cached.retrievedAt, timestamp);
+});
+
+test("World Bank status is explicit about public, no-key access", () => {
+  const service = createWorldBankDataService({ fetchImpl: async () => response([]) });
+  assert.deepEqual(service.status(), {
+    provider: "World Bank Indicators API v2",
+    available: true,
+    authenticationRequired: false,
+    annualSeries: true,
+    maximumConcurrentSeries: 8,
+  });
+});
