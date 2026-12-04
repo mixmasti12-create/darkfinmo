@@ -539,7 +539,7 @@ export function createEntityTaskRecord(
     taskId: makeId("task"),
     traceId: makeId("trace"),
     query,
-    domain,
+    domain: draft.domain,
     capabilityId: draft.capabilityId,
     status: "created",
     summary: null,
