@@ -104,6 +104,10 @@ test("checkpoint and result RPCs verify the current lease and enforce bounded sa
   assert.match(migration, /p_sequence <> v_task\.checkpoint_sequence \+ 1/);
   assert.match(migration, /lease_token = p_lease_token/);
   assert.match(migration, /lease_expires_at > now\(\) AND expires_at > now\(\)/);
+  const completeStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.complete_device_runner_task");
+  const completeEnd = migration.indexOf("CREATE OR REPLACE FUNCTION public.release_device_runner_task", completeStart);
+  const complete = migration.slice(completeStart, completeEnd);
+  assert.match(complete, /lease_expires_at > now\(\) AND expires_at > now\(\)/);
   const releaseStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.release_device_runner_task");
   const releaseEnd = migration.indexOf("CREATE OR REPLACE FUNCTION public.resume_device_runner_task", releaseStart);
   const release = migration.slice(releaseStart, releaseEnd);
