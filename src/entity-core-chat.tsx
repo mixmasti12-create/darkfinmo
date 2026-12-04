@@ -1706,6 +1706,7 @@ export function EntityCoreChat() {
                     ))}
                   </select>
                 </label>
+                <small className="entity-chat-small-note">Only installed voices exposed by this browser are listed. DarkFinMo does not download voice packs.</small>
               </div>
               <button type="button" className="entity-chat-voice-input" onClick={() => voiceListening ? stopVoiceInput() : startVoiceInput()}
                 disabled={busy || loadingHistory || (!voiceListening && !speechInputSupported)}
