@@ -144,7 +144,7 @@ test('Entity Core saves local model briefs only with citations inside the task e
     keyPoints: [{ text: 'Unsupported.', sourceMemoryIds: ['memory-valid'] }],
     uncertainties: [],
     modelId: 'local-test-model',
-  }), /completed general research task/);
+  }), /completed general research or local document task/);
 });
 
 test('Entity Core skill registry maps skills to registered handlers and honest capability states', () => {
@@ -339,7 +339,7 @@ test('Entity Core task evidence links source memories including previously dedup
   const withMemory = appendEntityResearchMemories(initial, [source], '2026-12-02T10:00:00.000Z');
   const savedMemoryId = withMemory.memories[0].id;
   const task = createEntityTaskRecord(withMemory, {
-    query: 'Research the central bank policy notice',
+    query: 'Research the user-supplied public notice excerpt',
     domain: 'general',
     capabilityId: 'general.public-web-research',
   });
