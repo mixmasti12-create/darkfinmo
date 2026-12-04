@@ -95,7 +95,6 @@ export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
   conversationId?: string | null;
-  executionSessionId?: string | null;
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
@@ -119,6 +118,7 @@ export interface EntityTaskDraft {
   taskId?: string;
   traceId?: string;
   conversationId?: string | null;
+  executionSessionId?: string | null;
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
