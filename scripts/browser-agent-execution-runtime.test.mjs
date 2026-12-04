@@ -73,7 +73,7 @@ test("Agent task claims are scoped to the selected mission", async () => {
   assert.match(mission, /task\.missionId === selectedMissionId/);
 });
 
-test("News Intelligence preserves each source while adding unverified event and duplicate candidates", async () => {
+test("UX Intelligence preserves each source while adding unverified event and duplicate candidates", async () => {
   const runtime = await read("src/browser-agent-os/execution-runtime.ts");
   const identity = await read("src/browser-agent-os/news-event-identity.mjs");
   const missionControl = await read("src/mission-control.tsx");
