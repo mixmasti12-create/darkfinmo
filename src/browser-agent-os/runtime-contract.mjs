@@ -44,7 +44,7 @@ export function validateTaskInputs(agentId, taskInput, taskType = null) {
   const reviewTargets = typeof taskInput.targetTaskId === "string" ? [taskInput.targetTaskId] : Array.isArray(taskInput.targetTaskIds) ? taskInput.targetTaskIds : [];
   if (agentId === "risk-auditor" && (reviewTargets.length !== 1 || typeof reviewTargets[0] !== "string" || !reviewTargets[0].trim())) throw new Error("Risk Auditor requires exactly one completed task ID in targetTaskId per verification run.");
   if (agentId === "ux-intelligence" && taskType === "ux_audit") {
-    const findings = taskInput.uiFindings;
+    const findings = taskInput.uxObservations ?? taskInput.uiFindings;
     const validFinding = (finding) => typeof finding === "string"
       ? finding.trim().length > 0 && finding.trim().length <= 600
       : Boolean(finding && typeof finding === "object" && !Array.isArray(finding)
