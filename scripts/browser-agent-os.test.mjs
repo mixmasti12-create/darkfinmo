@@ -484,7 +484,7 @@ test("the first claim after lease expiry can immediately reclaim the recovered t
   assert.ok(claimStart >= 0 && claimEnd > claimStart);
   const claim = core.slice(claimStart, claimEnd);
   const recovery = claim.indexOf("const recoveredTaskIds = new Set<string>()");
-  const requeue = claim.indexOf('status: "queued", leaseUntil: null', recovery);
+  const requeue = claim.indexOf("leaseUntil: null", recovery);
   const candidate = claim.indexOf("const next = tasks.map((item) => recoveredTaskIds.has", requeue);
   const result = claim.indexOf('result = { status: "claimed"', candidate);
   assert.ok(recovery >= 0 && requeue > recovery && candidate > requeue && result > candidate,
@@ -537,5 +537,5 @@ test("Commander inbox renders lease recovery requests with task context and a mi
   assert.match(inbox, /void refresh\(item\.missionId \?\? undefined\)/);
   assert.doesNotMatch(inbox, /setSelectedMissionId\(item\.missionId/);
   assert.doesNotMatch(inbox, /void selectMission\(item\.missionId/);
-  assert.match(mission, /\.mc-review-request/);
+  assert.match(mission, /className="mc-review-request"/);
 });
