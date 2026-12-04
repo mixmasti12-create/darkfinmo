@@ -1,10 +1,17 @@
 import { parseCsv } from "./tabular-csv.js";
 import { profileDataset } from "./dataset-profile.js";
 import { analyzeEntityOfficeDocument } from "./entity-office-parser.ts";
+import { analyzeEntityPdfDocument, type EntityPdfProfile, type EntityPdfRuntimeLoader } from "./entity-pdf-parser.ts";
 
 export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
   maxFileBytes: 256 * 1024,
   maxOfficeFileBytes: 5 * 1024 * 1024,
+  maxPdfFileBytes: 5 * 1024 * 1024,
+  maxPdfPages: 40,
+  maxPdfTextItemsPerPage: 5_000,
+  maxPdfPageChars: 3_000,
+  maxPdfTotalChars: 7_200,
+  maxPdfProcessingMs: 15_000,
   maxContentChars: 7_200,
   maxChunkChars: 900,
   maxChunks: 8,
@@ -16,7 +23,7 @@ export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
   maxJsonLinesCells: 20_000,
 });
 
-export type EntityDocumentKind = "text" | "markdown" | "csv" | "jsonl" | "source-code" | "word" | "spreadsheet";
+export type EntityDocumentKind = "text" | "markdown" | "csv" | "jsonl" | "source-code" | "word" | "spreadsheet" | "pdf";
 export interface EntityDocumentChunk {
   title: string;
   content: string;
@@ -37,6 +44,7 @@ export interface EntityDocumentAnalysis {
   warnings: string[];
   truncated: boolean;
   jsonlProfile?: EntityJsonLinesProfile;
+  pdfProfile?: EntityPdfProfile;
   csvProfile?: {
     rowCount: number;
     columnCount: number;
@@ -73,13 +81,14 @@ function fileKind(fileName: string): EntityDocumentKind {
   if (extension === "jsonl" || extension === "ndjson") return "jsonl";
   if (extension === "docx") return "word";
   if (extension === "xlsx") return "spreadsheet";
+  if (extension === "pdf") return "pdf";
   const sourceExtensions = new Set([
     "js", "jsx", "ts", "tsx", "mjs", "cjs", "py", "json",
     "yaml", "yml", "toml", "sql", "sh", "css", "html", "xml",
     "log", "ini", "conf", "cfg", "properties", "diff", "patch", "mdx", "rst", "jsonl",
   ]);
   if (extension && sourceExtensions.has(extension)) return "source-code";
-  throw new Error("Entity Core accepts only UTF-8 text/source files, .csv/.tsv data, and modern .docx/.xlsx Office files, and .jsonl/.ndjson structured records.");
+  throw new Error("Entity Core accepts UTF-8 text/source files, .csv/.tsv data, modern .docx/.xlsx Office files, selectable-text PDF files, and .jsonl/.ndjson structured records.");
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
@@ -269,6 +278,7 @@ function finalizeEntityDocumentAnalysis(
   warningsInput: string[],
   csvProfile?: EntityDocumentAnalysis["csvProfile"],
   jsonlProfile?: EntityDocumentAnalysis["jsonlProfile"],
+  pdfProfile?: EntityPdfProfile,
 ): EntityDocumentAnalysis {
   let extracted = contentInput;
   const warnings = [...warningsInput];
@@ -289,20 +299,29 @@ function finalizeEntityDocumentAnalysis(
     truncated,
     ...(csvProfile ? { csvProfile } : {}),
     ...(jsonlProfile ? { jsonlProfile } : {}),
+    ...(pdfProfile ? { pdfProfile } : {}),
   };
 }
 
 export function analyzeEntityDocument(
   input: { name: string; size: number; bytes: Uint8Array },
+  dependencies: { pdfjsLoader?: EntityPdfRuntimeLoader } = {},
 ): EntityDocumentAnalysis | Promise<EntityDocumentAnalysis> {
   const fileName = normalizeFileName(input?.name);
   const kind = fileKind(fileName);
   const isOffice = kind === "word" || kind === "spreadsheet";
-  const fileLimit = isOffice ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
+  const isPdf = kind === "pdf";
+  const fileLimit = isOffice
+    ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes
+    : isPdf
+      ? ENTITY_DOCUMENT_LIMITS.maxPdfFileBytes
+      : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
   if (!Number.isSafeInteger(input.size) || input.size <= 0 || input.size > fileLimit) {
     throw new Error(isOffice
       ? "Choose a non-empty Office file no larger than 5 MiB."
-      : "Choose a non-empty text or CSV file no larger than 256 KiB.");
+      : isPdf
+        ? "Choose a non-empty PDF no larger than 5 MiB."
+        : "Choose a non-empty text or CSV file no larger than 256 KiB.");
   }
   if (!(input.bytes instanceof Uint8Array) || input.bytes.byteLength !== input.size) {
     throw new Error("The selected file could not be read consistently.");
@@ -311,6 +330,20 @@ export function analyzeEntityDocument(
   if (isOffice) {
     return analyzeEntityOfficeDocument({ name: fileName, bytes: input.bytes }).then((office) =>
       finalizeEntityDocumentAnalysis(fileName, kind, input.size, office.content, office.warnings, office.csvProfile));
+  }
+
+  if (isPdf) {
+    return analyzeEntityPdfDocument({
+      name: fileName,
+      bytes: input.bytes,
+    }, {
+      maxPages: ENTITY_DOCUMENT_LIMITS.maxPdfPages,
+      maxPageTextItems: ENTITY_DOCUMENT_LIMITS.maxPdfTextItemsPerPage,
+      maxPageChars: ENTITY_DOCUMENT_LIMITS.maxPdfPageChars,
+      maxTotalChars: ENTITY_DOCUMENT_LIMITS.maxPdfTotalChars,
+      timeoutMs: ENTITY_DOCUMENT_LIMITS.maxPdfProcessingMs,
+    }, dependencies.pdfjsLoader).then((pdf) =>
+      finalizeEntityDocumentAnalysis(fileName, kind, input.size, pdf.content, pdf.warnings, undefined, undefined, pdf.profile));
   }
 
   const warnings: string[] = [];
