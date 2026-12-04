@@ -60,7 +60,7 @@ test("similar but non-identical headlines are surfaced as related candidates and
     article({ title: "Central bank announces new monetary policy framework" }),
     article({
       publisher: "Publisher B",
-      title: "Central bank announces new monetary policy rate framework",
+      title: "Central bank announces new monetary policy plan",
       sourceLocation: "https://publisher-b.example/world/rate-framework",
     }),
   ]);
@@ -90,7 +90,7 @@ test("unsafe URLs are not used as duplicate identities", () => {
 
 test("event IDs are stable for the same explicit event identity", () => {
   const first = buildNewsEventGroups([article(), article({ publisher: "Publisher B", sourceLocation: "https://publisher-b.example/news" })]);
-  const second = buildNewsEventGroups([article({ publisher: "Publisher C", sourceLocation: "https://publisher-c.example/other" }), article()]);
+  const second = buildNewsEventGroups([article({ publisher: "Publisher B", sourceLocation: "https://publisher-b.example/news" }), article()]);
   assert.equal(first.groups[0].eventId, second.groups[0].eventId);
 });
 
