@@ -114,7 +114,7 @@ test("publisher news leads are triaged by News Intelligence and independently re
   assert.match(runtime, /eventDate\?: unknown/);
   assert.match(runtime, /const eventDate = cleanText\(item\.eventDate, 80\)/);
   assert.match(runtime, /eventDate: eventDate \|\| null/);
-  assert.match(runtime, /articleCount: evidence\.length/);
+  assert.match(runtime, /newsArticles: publisherLeads\.map/);
   assert.match(execution, /retrievalMode: "user_supplied_news_import"/);
   assert.match(execution, /independentCorroborationPerformed: false/);
   assert.match(runtime, /completedRiskReviews\.some\(\(review\) => review\.input\?\.targetTaskId === task\.taskId\)/);
