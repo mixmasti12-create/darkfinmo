@@ -1,4 +1,4 @@
-name: Public preview release verification
+name: DarkFinMo release candidate verification
 
 on:
   push:
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   verify:
-    name: Verify public preview health, built assets and capability gates
+    name: Verify candidate health, assets, research status and capability gates
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -34,9 +34,9 @@ jobs:
       - name: Syntax-check read-only public probe
         run: node --check scripts/probe-public-preview-release.mjs
 
-      - name: Verify deployed public preview
+      - name: Verify isolated release candidate
         run: node scripts/probe-public-preview-release.mjs
         env:
-          DARKFINMO_PREVIEW_URL: https://darkfinmo-preview.onrender.com
-          DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
-          DARKFINMO_EXPECTED_RENDER_COMMIT: 3903baddb4a1af1337ea294b0395f13f6ad1f57b
+          DARKFINMO_PREVIEW_URL: https://darkfinmo-entity-core-release-candidate.onrender.com
+          DARKFINMO_EXPECTED_RENDER_BRANCH: release/entity-core-main-2026-12-04
+          DARKFINMO_EXPECTED_RENDER_COMMIT: 114caf1d5bfb8ee4878328d901def10beabab611
