@@ -125,3 +125,34 @@ test("Quant Strategist calculation retries use one task-scoped idempotency key a
   assert.match(core, /existing\.operation !== operation \|\| existing\.formula !== formula/);
   assert.match(core, /Calculation idempotency key was already used for different calculation content/);
 });
+
+test("expired specialist tasks reuse only hash-validated checkpoints with in-mission evidence references", async () => {
+  const [runtime, core] = await Promise.all([
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/core.ts"),
+  ]);
+  assert.match(runtime, /latestCheckpoint\?: JsonObject \| null/);
+  assert.match(runtime, /restoreToolFromCheckpoint\(claim\.latestCheckpoint, agentId, task, activeContext, selectedToolId\)/);
+  assert.match(runtime, /value\.taskId !== task\.taskId/);
+  assert.match(runtime, /value\.agentId !== agentId/);
+  assert.match(runtime, /value\.checkpointName !== "after-" \+ expectedToolId/);
+  assert.match(runtime, /actualHash !== value\.stateHash/);
+  assert.match(runtime, /context\.evidence\.map\(\(item\) => String\(item\.factId\)\)/);
+  assert.match(runtime, /context\.calculations\.map\(\(item\) => String\(item\.calcId\)\)/);
+  assert.match(runtime, /Reused a validated checkpoint/);
+  assert.match(runtime, /verificationTargetTaskId: tool\.verificationTargetTaskId \?\? null/);
+  assert.match(core, /const latestCheckpoint = checkpoints\[\s*\.\.\.\]/);
+  assert.match(core, /Expired user-triggered task lease was recovered and returned to the queue/);
+});
+
+test("Quant calculation retries are task-idempotent and reject changed calculation content", async () => {
+  const [runtime, core] = await Promise.all([
+    read("src/browser-agent-os/execution-runtime.ts"),
+    read("src/browser-agent-os/core.ts"),
+  ]);
+  assert.match(runtime, /idempotencyKey: task\.taskId \+ ":calculation:result"/);
+  assert.match(core, /existing\.inputHash !== inputHash/);
+  assert.match(core, /existing\.resultHash !== resultHash/);
+  assert.match(core, /existing\.operation !== operation \|\| existing\.formula !== formula/);
+  assert.match(core, /Calculation idempotency key was already used for different calculation content/);
+});
