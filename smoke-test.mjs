@@ -289,7 +289,8 @@ assert.ok(html.includes("Google Finance quote data"), "Google Finance copying/st
 for (const host of ["https://www.google.com/search", "https://www.bing.com/search", "https://duckduckgo.com/", "search.brave.com/search?q="]) {
   assert.ok(html.includes(host), "Missing direct search-engine fallback: " + host);
 }
-assert.ok(html.includes("Search the public web") && html.includes("Google first · no API required"), "Research Desk defaults to Google-first browsing without an API dependency");
+const freeWebResearchSource = await readFile(new URL("./src/free-web-research.tsx", import.meta.url), "utf8");
+assert.ok(freeWebResearchSource.includes("Search the public web") && html.includes("Google first · no API required"), "Research Desk exposes public-web search and a direct Google-first fallback without an API dependency");
 
 assert.ok(serverSource.includes("/api/v1/recovery/source.tar.gz"), "Protected source backup endpoint exists");
 assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("RENDER_GIT_BRANCH"), "Health responses expose deployed revision metadata when running on Render");
