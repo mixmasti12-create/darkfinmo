@@ -1501,33 +1501,75 @@ export function EntityCoreChat() {
       }
       if (domain === "finance-news" && !connectorIntent) {
         if (instrumentQuery) {
-          await recordCapabilityProgress("instrument-research", "quant-strategist", "instrument-intelligence", "Quant Strategist is resolving the instrument and issuer evidence.");
-          try {
-            const instrument = await runStockIntelligenceResearch(userText);
+          const savedInstrument = getSavedCheckpoint("instrument-research");
+          if (savedInstrument?.status === "completed" && savedInstrument.output?.sources) {
             research = {
-              sources: instrument.sources.slice(0, MAX_RESEARCH_SOURCES),
-              warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
-              analysis: instrument.analysis ?? research.analysis,
+              sources: savedInstrument.output.sources as EntityChatSource[],
+              warning: savedInstrument.output.warning ?? null,
+              analysis: savedInstrument.output.analysis ?? null,
             };
-            await recordCapabilityProgress("instrument-research", "quant-strategist", "instrument-intelligence", "Instrument research returned " + instrument.sources.length + " source lead(s).");
-          } catch (caught) {
-            research.warning = [research.warning, caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable."]
-              .filter(Boolean).join(" ");
+            await recordCapabilityProgress(
+              "instrument-research", "quant-strategist", "instrument-intelligence",
+              "Reused saved instrument research and quantitative evidence.",
+              savedInstrument.evidenceMemoryIds, "completed", savedInstrument.output,
+            );
+          } else {
+            await recordCapabilityProgress("instrument-research", "quant-strategist", "instrument-intelligence", "Quant Strategist is resolving the instrument and issuer evidence.");
+            try {
+              const instrument = await runStockIntelligenceResearch(userText);
+              research = {
+                sources: instrument.sources.slice(0, MAX_RESEARCH_SOURCES),
+                warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
+                analysis: instrument.analysis ?? research.analysis,
+              };
+              await recordCapabilityProgress(
+                "instrument-research", "quant-strategist", "instrument-intelligence",
+                "Instrument research returned " + instrument.sources.length + " source lead(s).",
+                [], "completed", {
+                  sources: instrument.sources.slice(0, MAX_RESEARCH_SOURCES),
+                  warning: research.warning,
+                  analysis: research.analysis,
+                },
+              );
+            } catch (caught) {
+              research.warning = [research.warning, caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable."]
+                .filter(Boolean).join(" ");
+              await recordCapabilityProgress("instrument-research", "quant-strategist", "instrument-intelligence", research.warning, [], "failed");
+            }
           }
         }
         if (isWorldBankMacroQuery(userText)) {
-          await recordCapabilityProgress("macro-data", "data-scout", "world-bank-public-api", "Data Scout is retrieving the relevant public macroeconomic series.");
-          try {
-            const structured = await runWorldBankResearch(userText);
+          const savedMacro = getSavedCheckpoint("macro-data");
+          if (savedMacro?.status === "completed" && savedMacro.output?.sources) {
             research = {
-              sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
-              warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
-              analysis: research.analysis ?? structured.analysis,
+              sources: [...savedMacro.output.sources as EntityChatSource[], ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+              warning: [research.warning, savedMacro.output.warning].filter(Boolean).join(" ") || null,
+              analysis: research.analysis ?? savedMacro.output.analysis ?? null,
             };
-            await recordCapabilityProgress("macro-data", "data-scout", "world-bank-public-api", "Retrieved " + structured.sources.length + " structured macro source record(s).");
-          } catch (caught) {
-            research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
-              .filter(Boolean).join(" ");
+            await recordCapabilityProgress(
+              "macro-data", "data-scout", "world-bank-public-api",
+              "Reused saved structured macroeconomic records.",
+              savedMacro.evidenceMemoryIds, "completed", savedMacro.output,
+            );
+          } else {
+            await recordCapabilityProgress("macro-data", "data-scout", "world-bank-public-api", "Data Scout is retrieving the relevant public macroeconomic series.");
+            try {
+              const structured = await runWorldBankResearch(userText);
+              research = {
+                sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+                warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
+                analysis: research.analysis ?? structured.analysis,
+              };
+              await recordCapabilityProgress(
+                "macro-data", "data-scout", "world-bank-public-api",
+                "Retrieved " + structured.sources.length + " structured macro source record(s).",
+                [], "completed", structured,
+              );
+            } catch (caught) {
+              research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
+                .filter(Boolean).join(" ");
+              await recordCapabilityProgress("macro-data", "data-scout", "world-bank-public-api", research.warning, [], "failed");
+            }
           }
         }
       }
