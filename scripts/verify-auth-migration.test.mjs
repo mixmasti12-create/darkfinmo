@@ -49,9 +49,9 @@ test("historical simulated ledgers are retired without deleting their records", 
   }
   assert.match(retiredLedgerMigration, /REVOKE ALL PRIVILEGES ON TABLE/);
   assert.match(retiredLedgerMigration, /DROP TRIGGER IF EXISTS trading_paper_order_limits/);
-  assert.match(retiredLedgerMigration, /DROP FUNCTION IF EXISTS public\\.enforce_trading_paper_order_limits/);
-  assert.doesNotMatch(retiredLedgerMigration, /GRANT\\s+(?:SELECT|INSERT|UPDATE|DELETE)/i);
-  assert.doesNotMatch(retiredLedgerMigration, /\\b(?:DROP TABLE|TRUNCATE|DELETE\\s+FROM)\\b/i);
+  assert.match(retiredLedgerMigration, /DROP FUNCTION IF EXISTS public\.enforce_trading_paper_order_limits/);
+  assert.doesNotMatch(retiredLedgerMigration, /GRANT\s+(?:SELECT|INSERT|UPDATE|DELETE)/i);
+  assert.doesNotMatch(retiredLedgerMigration, /\b(?:DROP TABLE|TRUNCATE|DELETE\s+FROM)\b/i);
   assert.ok(migration.includes("verification_status = 'user_supplied_unverified'"));
   assert.ok(migration.includes("DROP CONSTRAINT IF EXISTS research_evidence_verification_status_check"));
 });
