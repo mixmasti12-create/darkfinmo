@@ -66,3 +66,18 @@ test("voice preference controls have compact responsive styling and visible focu
   assert.match(css, /\.entity-chat-voice-preferences select:focus-visible/);
   assert.match(css, /@media\(max-width:680px\).*entity-chat-voice-preferences/s);
 });
+
+test("voice language and device voice preferences persist locally for use across workspace panels", async () => {
+  const [chat, preferences] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/browser-voice-preferences.ts"),
+  ]);
+  assert.match(preferences, /darkfinmo\.entity-core\.voice-preferences/);
+  assert.match(preferences, /language: "hi-IN"/);
+  assert.match(preferences, /localStorage\.getItem\(STORAGE_KEY\)/);
+  assert.match(preferences, /localStorage\.setItem\(STORAGE_KEY/);
+  assert.match(preferences, /catch \{/);
+  assert.match(chat, /readBrowserVoicePreferences\(\)\.language/);
+  assert.match(chat, /readBrowserVoicePreferences\(\)\.voiceURI/);
+  assert.match(chat, /saveBrowserVoicePreferences\(\{ language: speechLanguage, voiceURI: speechVoiceId \}\)/);
+});
