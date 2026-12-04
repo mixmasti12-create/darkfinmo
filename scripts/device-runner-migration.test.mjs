@@ -34,6 +34,8 @@ test("device, task, checkpoint and event tables are account-scoped with read-onl
   assert.match(migration, /FOREIGN KEY \(user_id\) REFERENCES neon_auth\."user"\(id\) ON DELETE CASCADE/);
   assert.match(migration, /FOREIGN KEY \(user_id, device_id\)[\s\S]*?REFERENCES public\.device_runner_devices\(user_id, device_id\)/);
   assert.match(migration, /UNIQUE \(user_id, idempotency_key\)/);
+  assert.match(migration, /device_runner_objective_is_safe/);
+  assert.match(migration, /NOT public\.device_runner_objective_is_safe\(p_objective\)/);
   assert.match(migration, /GRANT SELECT \([\s\S]*?lease_expires_at[\s\S]*?\) ON TABLE public\.device_runner_tasks TO authenticated/);
   assert.doesNotMatch(migration, /GRANT\s+(?:ALL|[^;]*INSERT|[^;]*UPDATE|[^;]*DELETE)[^;]*ON TABLE public\.device_runner_(?:devices|tasks|checkpoints|events)\s+TO authenticated/i);
   assert.doesNotMatch(migration, /GRANT SELECT \([^;]*lease_token[^;]*\) ON TABLE public\.device_runner_tasks/i);
@@ -75,6 +77,7 @@ test("device task claims are atomic, leased, retry-bounded and device-owned", as
   assert.match(claim, /approvedByAccountId/);
   assert.match(claim, /ownerDeviceId/);
   assert.match(claim, /attempt_count >= max_attempts/);
+  assert.match(claim, /status IN \('queued', 'claimed', 'running', 'paused'\) AND expires_at <= now\(\)/);
 });
 
 test("checkpoint and result RPCs verify the current lease and enforce bounded safe JSON", async () => {
@@ -100,7 +103,12 @@ test("checkpoint and result RPCs verify the current lease and enforce bounded sa
   assert.match(migration, /public\.device_runner_json_is_safe\(v_result, 0\)/);
   assert.match(migration, /p_sequence <> v_task\.checkpoint_sequence \+ 1/);
   assert.match(migration, /lease_token = p_lease_token/);
-  assert.match(migration, /lease_expires_at > now\(\)/);
+  assert.match(migration, /lease_expires_at > now\(\) AND expires_at > now\(\)/);
+  const releaseStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.release_device_runner_task");
+  const releaseEnd = migration.indexOf("CREATE OR REPLACE FUNCTION public.resume_device_runner_task", releaseStart);
+  const release = migration.slice(releaseStart, releaseEnd);
+  assert.match(release, /lease_expires_at > now\(\) AND expires_at > now\(\)/);
+  assert.match(release, /RETURN v_status IS NOT NULL/);
 });
 
 test("device runner JSON validation rejects command and credential fields recursively", async () => {
