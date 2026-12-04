@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace "com.darkfinmo.mobile"
-    compileSdk 37
+    compileSdk 36
 
     defaultConfig {
         applicationId "com.darkfinmo.mobile"
@@ -27,6 +27,6 @@ android {
 }
 
 dependencies {
-    implementation "androidx.core:core:1.19.1"
+    implementation "androidx.core:core:1.17.0"
     implementation "androidx.webkit:webkit:1.18.0"
 }
