@@ -113,7 +113,11 @@ export function createUniversalEntityTask(input, options = {}) {
     approvalGate: plan.approvalGate,
     planVersion: plan.version,
     status: "planned",
-    eventSequence: 1,
+    eventSequence: input.initialEventSequence === undefined
+      ? 0
+      : Number.isInteger(input.initialEventSequence) && input.initialEventSequence >= 0
+        ? input.initialEventSequence
+        : (() => { throw new Error("Initial event sequence must be a non-negative integer."); })(),
     selectedAgentIds: agentIds,
     steps,
     evidenceRefs: [],
@@ -177,7 +181,8 @@ export function createUniversalEntityOrchestrator(options = {}) {
       ownerId: request.ownerId,
       executionPlan,
     }, baseOptions);
-    const event = publish(task, "task_planned", "Universal Entity Core planned the request.", {}, 1);
+    task.eventSequence = (Number.isInteger(task.eventSequence) ? task.eventSequence : 0) + 1;
+    const event = publish(task, "task_planned", "Universal Entity Core planned the request.", {}, task.eventSequence);
     return { task, executionPlan, events: [event] };
   }
 
@@ -193,7 +198,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
     }
     let task = structuredClone(taskInput);
     const events = [];
-    let sequence = Number.isInteger(task.eventSequence) ? task.eventSequence : 1;
+    let sequence = Number.isInteger(task.eventSequence) ? task.eventSequence : 0;
     const addEvent = (type, summary, details = {}) => {
       sequence += 1;
       task.eventSequence = sequence;
