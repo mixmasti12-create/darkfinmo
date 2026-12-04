@@ -117,19 +117,11 @@ export function buildNewsEventGroups(input) {
 
   const consumed = new Set();
   const draftGroups = [];
-  for (const [canonicalUrl, rows] of byUrl) {
-    if (rows.length < 2) continue;
-    rows.forEach((item) => consumed.add(item.index));
-    draftGroups.push({
-      key: "url:" + canonicalUrl,
-      identityBasis: "same-canonical-source-url",
-      eventDate: rows.map((item) => item.eventDate).find(Boolean) ?? null,
-      rows,
-    });
-  }
 
+  // Prefer explicit event identity before URL-level duplicate grouping so
+  // same-event reports from several publishers remain in one review group.
   for (const article of articles) {
-    if (consumed.has(article.index) || !article.eventDate || article.titleKey.length < 24
+    if (!article.eventDate || article.titleKey.length < 24
       || article.titleKey.split(" ").length < 5) continue;
     const key = article.eventDate + "|" + article.titleKey;
     const rows = byTitleAndDate.get(key) ?? [];
@@ -147,6 +139,19 @@ export function buildNewsEventGroups(input) {
     });
   }
 
+  // Group repeated URLs only for reports not already assigned to an explicit
+  // title + event-date candidate.
+  for (const [canonicalUrl, rows] of byUrl) {
+    const remaining = rows.filter((item) => !consumed.has(item.index));
+    if (remaining.length < 2) continue;
+    remaining.forEach((item) => consumed.add(item.index));
+    draftGroups.push({
+      key: "url:" + canonicalUrl,
+      identityBasis: "same-canonical-source-url",
+      eventDate: remaining.map((item) => item.eventDate).find(Boolean) ?? null,
+      rows: remaining,
+    });
+  }
   for (const article of articles) {
     if (consumed.has(article.index)) continue;
     draftGroups.push({
@@ -165,7 +170,8 @@ export function buildNewsEventGroups(input) {
     const claimVariants = setValues(rows.map((item) => item.claim), (value) => normalizedClaim(value));
     const titleVariants = setValues(rows.map((item) => item.title), (value) => normalizedTitle(value));
     const eventId = "event-" + shortStableHash(draft.key);
-    const sameSourceCopies = draft.identityBasis === "same-canonical-source-url" ? Math.max(0, rows.length - uniqueUrls.length) : 0;
+    const validUrlCount = rows.filter((item) => item.canonicalUrl).length;
+    const sameSourceCopies = Math.max(0, validUrlCount - uniqueUrls.length);
     return {
       eventId,
       eventDate: draft.eventDate,
@@ -193,7 +199,7 @@ export function buildNewsEventGroups(input) {
   const relatedCandidates = [];
   for (let leftIndex = 0; leftIndex < groups.length; leftIndex += 1) {
     const left = groups[leftIndex];
-    if (!left.eventDate || left.identityStatus === "single-report") continue;
+    if (!left.eventDate) continue;
     for (let rightIndex = leftIndex + 1; rightIndex < groups.length; rightIndex += 1) {
       const right = groups[rightIndex];
       if (!right.eventDate || left.eventDate !== right.eventDate) continue;
