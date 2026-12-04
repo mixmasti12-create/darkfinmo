@@ -45,7 +45,7 @@ try {
   assert.equal(await page.locator("#page-entity-core").getAttribute("class"), "page active");
   assert.equal(await page.locator("#page-overview").getAttribute("class"), "page");
   assert.equal(await page.locator("#page-data-studio").getAttribute("class"), "page");
-  assert.equal(await page.locator('#sidebar nav[aria-label="Main navigation"] button[data-page="entity-core"]').getAttribute("aria-current"), "page");
+  assert.equal(await page.getByRole("button", { name: "Entity Core", exact: true }).getAttribute("aria-current"), "page");
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
   assert.equal(await sidebar.getAttribute("aria-hidden"), "true");
   assert.equal(await sidebar.evaluate((node) => node.inert), true);
