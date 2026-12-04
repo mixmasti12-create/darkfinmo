@@ -101,6 +101,23 @@ function jsonWithinLimit(value, maxBytes, field) {
 }
 
 /**
+ * Normalize a user-submitted request before it is sent to the authenticated task broker.
+ * Server-side SQL independently repeats all authorization and payload checks.
+ */
+export function normalizeDeviceRunnerTaskRequest(input) {
+  if (!isPlainObject(input)) throw new Error("Device task request must be a JSON object.");
+  const taskType = cleanText(input.taskType, "Task type", 40);
+  if (!Object.hasOwn(DEVICE_RUNNER_TASK_DEFINITIONS, taskType)) {
+    throw new Error("This task type is not enabled for the device runner.");
+  }
+  const objective = cleanText(input.objective, "Task objective", 500);
+  const taskInput = input.input === undefined ? {} : input.input;
+  if (!isPlainObject(taskInput)) throw new Error("Task input must be a JSON object.");
+  const normalizedInput = jsonWithinLimit(taskInput, DEVICE_RUNNER_MAX_INPUT_BYTES, "Task input");
+  return Object.freeze({ taskType, objective, input: normalizedInput });
+}
+
+/**
  * Validate a task returned by the authenticated task broker.
  * Only a server-claimed task with matching account/device approval is executable.
  * This module never executes commands, writes repositories, deploys or trades.
