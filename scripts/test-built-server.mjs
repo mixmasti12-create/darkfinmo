@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { readFile, readdir } from "node:fs/promises";
 import { createDarkFinmoServer } from "../server.mjs";
@@ -84,6 +85,16 @@ try {
   assert.equal(health.capabilities.validatedFinancialForecasts, "not_configured");
   assert.equal(health.capabilities.liveBrokerExecution, "disabled");
   assert.equal(health.liveTrading, false, "Live trading remains disabled");
+  const manifest = JSON.parse(await readFile(new URL("../dist/release-manifest.json", import.meta.url), "utf8"));
+  const checkedOutCommit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  assert.equal(manifest.commit, checkedOutCommit, "Build manifest records the checked-out Git commit.");
+  assert.equal(health.release.buildCommit, checkedOutCommit, "Health reports the build's immutable commit.");
+  assert.equal(health.release.commit, checkedOutCommit, "Canonical release commit comes from the build manifest.");
+  assert.equal(health.release.runtimeCommit, process.env.RENDER_GIT_COMMIT || null, "Render runtime commit is reported separately.");
+  assert.equal(health.release.runtimeMatchesBuild, health.release.runtimeCommit
+    ? health.release.runtimeCommit === checkedOutCommit : null, "Runtime/build commit mismatch is explicit.");
+  assert.equal(health.release.branch, manifest.branch || process.env.RENDER_GIT_BRANCH || null);
+  assert.ok(Number.isFinite(Date.parse(health.release.builtAt)), "Build timestamp is exposed.");
   process.stdout.write("Built-server smoke checks passed.\n");
 } finally {
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

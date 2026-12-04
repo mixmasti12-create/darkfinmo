@@ -69,6 +69,21 @@ async function readJson(req) {
 function unavailable(res, capability, message) {
   sendJson(res, 503, { error: 'capability_not_configured', capability, message, generated: false, liveDataConnected: false });
 }
+async function readBuildReleaseManifest() {
+  try {
+    const parsed = JSON.parse(await readFile(join(HERE, 'dist', 'release-manifest.json'), 'utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+      || typeof parsed.commit !== 'string' || !/^[a-f0-9]{40}$/i.test(parsed.commit)) return null;
+    return {
+      branch: typeof parsed.branch === 'string' && parsed.branch.trim() ? parsed.branch.trim() : null,
+      commit: parsed.commit.toLowerCase(),
+      builtAt: typeof parsed.builtAt === 'string' && Number.isFinite(Date.parse(parsed.builtAt))
+        ? new Date(parsed.builtAt).toISOString() : null,
+    };
+  } catch {
+    return null;
+  }
+}
 export function createDarkFinmoServer(options = {}) {
   const htmlPath = options.htmlPath || join(HERE, 'index.html');
   const marketData = options.marketData || createMarketDataService(options.marketDataOptions);
@@ -359,6 +374,7 @@ export function createDarkFinmoServer(options = {}) {
         return;
       }
       if (req.method === 'GET' && path === '/api/health') {
+        const buildRelease = await readBuildReleaseManifest();
         const marketRegistry = marketData.getMarketDataSources();
         const cryptoDisplayEnabled = marketRegistry?.displayEnabled === true;
         const equityStatus = equityData.getStatus();
@@ -387,7 +403,20 @@ export function createDarkFinmoServer(options = {}) {
           supportedCryptoPairs: cryptoDisplayEnabled ? ['BTC-USD', 'ETH-USD'] : [], forecastEngine: 'not_configured',
           persistence: neonDataApiConfigured ? 'neon_data_api_configured_not_e2e_verified' : 'not_configured', authentication: neonAuthConfigured ? 'neon_auth_configured_not_e2e_verified' : 'not_configured',
           liveTrading: false,
-          release: { branch: process.env.RENDER_GIT_BRANCH || null, commit: process.env.RENDER_GIT_COMMIT || null },
+          release: (() => {
+            const runtimeBranch = process.env.RENDER_GIT_BRANCH || null;
+            const runtimeCommit = process.env.RENDER_GIT_COMMIT || null;
+            const buildCommit = buildRelease?.commit || null;
+            return {
+              branch: buildRelease?.branch || runtimeBranch,
+              commit: buildCommit || runtimeCommit,
+              buildCommit,
+              runtimeBranch,
+              runtimeCommit,
+              runtimeMatchesBuild: buildCommit && runtimeCommit ? buildCommit === runtimeCommit : null,
+              builtAt: buildRelease?.builtAt || null,
+            };
+          })(),
           checkedAt: new Date().toISOString()
         });
         return;
