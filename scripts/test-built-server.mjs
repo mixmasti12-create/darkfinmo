@@ -16,6 +16,12 @@ try {
   const homeResponse = await fetch(origin + "/");
   assert.equal(homeResponse.status, 200, "Built home page responds successfully");
   const html = await homeResponse.text();
+  assert.match(html, /<section class="page active" id="page-entity-core">/, "The production entry point activates the chat-first Entity Core page.");
+  assert.match(html, /<section class="page" id="page-overview">/, "The legacy overview remains inactive in the compiled document.");
+  assert.match(html, /id="entityCoreMount"/, "The Entity Core React mount is present in the compiled document.");
+  assert.doesNotMatch(html, /<section class="page active" id="page-overview">/, "The legacy overview must not be the default page.");
+  const navigationSource = await readFile(new URL("../src/navigation.tsx", import.meta.url), "utf8");
+  assert.match(navigationSource, /useState<PageId>\\("entity-core"\\)/, "Client navigation also defaults to Entity Core.");
   assert.match(html, /\/assets\/[^" ]+\.js/, "Built HTML references a fingerprinted JavaScript asset");
   assert.match(html, /\/mobile-nav\.mjs/, "Mobile navigation enhancement remains same-origin");
   assert.doesNotMatch(html, /src="\/src\/main\.tsx"/, "Development entry point is not shipped to production");
@@ -28,6 +34,12 @@ try {
     assert.ok((await response.text()).length > 0, "Compiled JavaScript is not empty");
   }
   const assetNames = await readdir(new URL("../dist/assets/", import.meta.url));
+  const entityCoreHomeChunk = assetNames.find((name) => name.startsWith("entity-core-home-") && name.endsWith(".js"));
+  assert.ok(entityCoreHomeChunk, "The lazy-loaded Entity Core application bundle is included in the production build.");
+  const entityCoreHomeResponse = await fetch(origin + "/assets/" + entityCoreHomeChunk);
+  assert.equal(entityCoreHomeResponse.status, 200, "The Entity Core application bundle is served by the built server.");
+  assert.match(entityCoreHomeResponse.headers.get("content-type") || "", /javascript/, "The Entity Core bundle has a script-compatible MIME type.");
+  assert.ok((await entityCoreHomeResponse.text()).length > 10_000, "The Entity Core application bundle is not truncated or empty.");
   const inferenceWorker = assetNames.find((name) => name.startsWith("browser-local-inference.worker-") && name.endsWith(".js"));
   assert.ok(inferenceWorker, "Bundled browser inference worker exists");
   const workerResponse = await fetch(origin + "/assets/" + inferenceWorker);
