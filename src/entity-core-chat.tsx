@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, resumeInterruptedEntityTask, retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
+  createInitialEntityState, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks, resumeInterruptedEntityTask,
+  retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
@@ -26,6 +27,25 @@ import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.t
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
 import "./entity-core-chat.css";
+
+const ENTITY_CHAT_EXECUTION_SESSION_KEY = "darkfinmo.entity-core.execution-session.v1";
+let fallbackEntityChatExecutionSessionId: string | null = null;
+
+function getEntityChatExecutionSessionId(): string {
+  if (typeof window === "undefined") return "entity-core-server";
+  try {
+    const stored = window.sessionStorage.getItem(ENTITY_CHAT_EXECUTION_SESSION_KEY);
+    if (stored && stored.length <= 120) return stored;
+    const generated = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : "entity-session-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+    window.sessionStorage.setItem(ENTITY_CHAT_EXECUTION_SESSION_KEY, generated);
+    return generated;
+  } catch {
+    fallbackEntityChatExecutionSessionId ??= "entity-session-memory-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+    return fallbackEntityChatExecutionSessionId;
+  }
+}
 
 const MAX_ATTACHMENTS = 3;
 const MAX_RESEARCH_SOURCES = 6;
@@ -476,6 +496,7 @@ export function EntityCoreChat() {
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
   const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
+  const executionSessionId = useMemo(() => getEntityChatExecutionSessionId(), []);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [speechPaused, setSpeechPaused] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
@@ -915,8 +936,13 @@ export function EntityCoreChat() {
     };
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     void loadEntityState().then(async (state) => {
-      const synchronized = await synchronizeAcceptedFinanceHandoffs(state);
-      const current = synchronized ?? state;
+      let recovered = state;
+      if (state) {
+        const interrupted = interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId);
+        if (interrupted !== state) recovered = await persistSharedEntityState(interrupted);
+      }
+      const synchronized = await synchronizeAcceptedFinanceHandoffs(recovered);
+      const current = synchronized ?? recovered;
       applyEntityState(current);
       setTaskStorageNotice(current ? "Shared activity is stored locally in this browser profile." : "Shared task history will be created with your first request.");
     }).catch(() => {
@@ -945,7 +971,7 @@ export function EntityCoreChat() {
       unsubscribe();
       window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onEntityStateChanged);
     };
-  }, [persist, setCurrent, synchronizeAcceptedFinanceHandoffs]);
+  }, [executionSessionId, persist, persistSharedEntityState, setCurrent, synchronizeAcceptedFinanceHandoffs]);
 
   useEffect(() => {
     let mounted = true;
@@ -1187,6 +1213,7 @@ export function EntityCoreChat() {
 
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
+    let heartbeatTimer: number | null = null;
     try {
       const loadedState = await loadEntityState();
       const initialState = loadedState ?? entityStateRef.current ?? createInitialEntityState();
@@ -1210,6 +1237,9 @@ export function EntityCoreChat() {
           initialState,
           interruptedTask.taskId,
           existing.conversationId,
+          new Date(),
+          undefined,
+          executionSessionId,
         ));
         trackedTask = (taskState.tasks ?? []).find((task) => task.taskId === interruptedTask.taskId) ?? null;
         if (!trackedTask) throw new Error("The recovered task could not be loaded from the local ledger.");
@@ -1220,6 +1250,9 @@ export function EntityCoreChat() {
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           initialState, pendingTask.taskId, "running",
           { summary: "Resumed after the user supplied additional input." },
+        ));
+        taskState = await persistSharedEntityState(heartbeatEntityTaskExecution(
+          taskState, pendingTask.taskId, executionSessionId,
         ));
       } else {
         const universalTask = createUniversalEntityTask({
@@ -1243,6 +1276,7 @@ export function EntityCoreChat() {
           taskId: universalTask.taskId,
           traceId: universalTask.traceId,
           conversationId: existing.conversationId,
+          executionSessionId,
           query: userText.slice(0, 220),
           domain,
           capabilityId: taskCapability,
@@ -1255,6 +1289,17 @@ export function EntityCoreChat() {
           { summary: "Entity Core is processing this user request." },
         ));
       }
+      heartbeatTimer = typeof window !== "undefined" ? window.setInterval(() => {
+        const activeTaskId = trackedTask?.taskId;
+        if (!activeTaskId) return;
+        void loadEntityState().then((state) => {
+          if (!state) return;
+          const next = heartbeatEntityTaskExecution(state, activeTaskId, executionSessionId);
+          if (next !== state) return persistSharedEntityState(next);
+          return undefined;
+        }).catch(() => undefined);
+      }, 15_000) : null;
+
       if (!pendingTask && !resumeTaskId) {
         const gateLabel = executionPlan.approvalGate === "commander-human-review"
           ? "Commander acceptance is required before a Finance mission is created."
@@ -1814,11 +1859,12 @@ export function EntityCoreChat() {
       working = { ...working, messages: [...working.messages, failed].slice(-200) };
       await persist(working);
     } finally {
+      if (heartbeatTimer !== null && typeof window !== "undefined") window.clearInterval(heartbeatTimer);
       setStreamingText("");
       setBusy(false);
       setResearchEnabled(false);
     }
-  }, [busy, draft, files, persist, persistSharedEntityState, researchEnabled]);
+  }, [busy, draft, executionSessionId, files, persist, persistSharedEntityState, researchEnabled]);
   const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
