@@ -1393,7 +1393,7 @@ export function EntityCoreChat() {
         try {
           if (authConfigured && neonClient) {
             const session = await neonClient.auth.getSession();
-            const token = !session.error ? await neonClient.auth.getJWTToken() : null;
+            const token = !session.error ? session.data?.session?.token : null;
             if (!session.error && typeof token === "string" && token) accessToken = token;
           }
         } catch {
