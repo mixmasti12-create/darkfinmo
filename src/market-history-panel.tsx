@@ -329,7 +329,7 @@ function isIntelligenceReport(value: unknown): value is IntelligenceReport {
 function formatDate(value?: string | null) {
   if (!value) return "Not supplied";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
 }
 
 function formatPct(value?: number | null) {
