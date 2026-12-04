@@ -80,7 +80,7 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   assert.match(core, /BROWSER_AGENT_OS_SCOPE = "finance_only"/);
   assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
   assert.match(core, /agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence"/);
-  assert.match(core, /canonicalAgentId: "news-intelligence"/);
+  assert.match(core, /canonicalAgentId: "ux-intelligence"/);
   assert.match(core, /news-source-triage/);
   assert.match(core, /news-source-triage.*agentIds: \["ux-intelligence"\]/);
   assert.match(core, /skillId: "ux-experience-review", agentId: "ux-intelligence"/);
@@ -222,7 +222,7 @@ test("Phase 3 creates six private workspaces, including the governed Evolution w
   assert.match(core, /Canonical role instructions and permissions migrate while user-selected status and timestamps survive/);
   assert.match(core, /workspaceStore\.put\(\{/);
   assert.match(core, /name: workspace\.name/);
-  assert.match(core, /canonicalAgentId: "news-intelligence"/);
+  assert.match(core, /canonicalAgentId: "ux-intelligence"/);
   assert.match(core, /news-source-triage/);
   assert.match(core, /Legacy UX skill retained for history/);
   assert.match(core, /status: "disabled"/);
