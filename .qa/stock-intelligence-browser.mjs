@@ -317,6 +317,7 @@ try {
   assert.match(retiredAnalysisText, /One-Click Analysis has moved/);
   const retiredAnalysisCard = (await page.locator("#page-analysis > .card").textContent()) ?? "";
   assert.doesNotMatch(retiredAnalysisCard, /Paper Trading Arena|Simulated order ticket|Run a local demo report/);
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.locator('button[data-page="markets"]').click();
   await page.getByRole("heading", { name: "Stock & Financial Intelligence" }).waitFor();
   const stockPicker = page.locator(".sp-shell");
