@@ -5,7 +5,7 @@ import { reviewFirstPartyExperience } from '../src/entity-core-experience-review
 import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
-  appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks,
+  appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks, resumeInterruptedEntityTask,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
@@ -1184,4 +1184,150 @@ test('universal orchestration events persist against the originating Entity Core
     },
   ]);
   assert.equal(unchanged.taskTrace.length, saved.taskTrace.length, "events from a different task must be ignored");
+});
+
+
+test('interrupted task recovery preserves task identity, plan, evidence and chronological trace', () => {
+  const initial = createInitialEntityState();
+  const plan = {
+    version: 1,
+    route: 'public-web-research',
+    capabilityId: 'general.public-web-research',
+    approvalGate: 'user-action',
+    createdAt: '2026-12-05T12:00:00.000Z',
+    selectedAgentIds: ['commander', 'data-scout'],
+    steps: [{
+      stepId: 'collect-sources',
+      instruction: 'Collect public source evidence.',
+      expectedOutcome: 'Timestamped source leads.',
+      agentId: 'data-scout',
+      executorId: 'public-search',
+      dependsOn: [],
+    }],
+  };
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'recoverable-task-1',
+    traceId: 'recoverable-trace-1',
+    conversationId: 'conversation-owned-1',
+    query: 'Research a public technology topic',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: plan,
+  }, new Date('2026-12-05T12:00:00.000Z'), ports().makeId);
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const interrupted = transitionEntityTaskRecord(running, created.task.taskId, 'interrupted', {
+    summary: 'Browser session stopped after the source retrieval checkpoint.',
+    evidenceMemoryIds: ['saved-evidence-1', 'saved-evidence-2'],
+  }, new Date('2026-12-05T12:01:00.000Z'));
+  const resumed = resumeInterruptedEntityTask(
+    interrupted,
+    created.task.taskId,
+    'conversation-owned-1',
+    new Date('2026-12-05T12:02:00.000Z'),
+    ports().makeId,
+  );
+  const recovered = resumed.tasks.find((task) => task.taskId === created.task.taskId);
+  assert.equal(recovered.status, 'running');
+  assert.equal(recovered.taskId, created.task.taskId);
+  assert.equal(recovered.traceId, created.task.traceId);
+  assert.equal(recovered.conversationId, 'conversation-owned-1');
+  assert.equal(recovered.resumeAttempts, 1);
+  assert.equal(recovered.lastResumedAt, '2026-12-05T12:02:00.000Z');
+  assert.equal(recovered.completedAt, null);
+  assert.deepEqual(recovered.evidenceMemoryIds, ['saved-evidence-1', 'saved-evidence-2']);
+  assert.deepEqual(recovered.executionPlan, plan);
+  assert.equal(resumed.taskTrace.at(-1).eventType, 'execution_event');
+  assert.equal(resumed.taskTrace.at(-1).orchestrationEventType, 'task_resumed');
+  assert.equal(resumed.taskTrace.at(-1).taskId, created.task.taskId);
+  assert.equal(resumed.taskTrace.at(-1).traceId, created.task.traceId);
+  assert.equal(resumed.taskTrace.at(-1).agentId, 'commander');
+  assert.equal(resumed.taskTrace.at(-2).status, 'interrupted');
+});
+
+test('interrupted task recovery rejects another conversation, non-interrupted state and invalid plans', () => {
+  const initial = createInitialEntityState();
+  const plan = {
+    version: 1, route: 'conversation-assistance',
+    capabilityId: 'general.conversation-assistance', approvalGate: 'local-model-opt-in',
+    createdAt: '2026-12-05T12:00:00.000Z',
+    steps: [{ stepId: 'answer', instruction: 'Answer.', expectedOutcome: 'Response.' }],
+  };
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'conversation-bound-task',
+    traceId: 'conversation-bound-trace',
+    conversationId: 'conversation-a',
+    query: 'Explain the purpose of a semaphore',
+    domain: 'general',
+    capabilityId: 'general.conversation-assistance',
+    executionPlan: plan,
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const interrupted = transitionEntityTaskRecord(running, created.task.taskId, 'interrupted');
+  assert.throws(() => resumeInterruptedEntityTask(interrupted, created.task.taskId, 'conversation-b'), /originating conversation/);
+  assert.throws(() => resumeInterruptedEntityTask(running, created.task.taskId, 'conversation-a'), /Only interrupted tasks/);
+
+  const noPlan = createEntityTaskRecord(initial, {
+    taskId: 'legacy-no-plan-task',
+    traceId: 'legacy-no-plan-trace',
+    conversationId: 'conversation-a',
+    query: 'Explain a simple concept',
+    domain: 'general',
+    capabilityId: 'general.conversation-assistance',
+  });
+  const noPlanInterrupted = transitionEntityTaskRecord(
+    transitionEntityTaskRecord(noPlan.state, noPlan.task.taskId, 'running'),
+    noPlan.task.taskId,
+    'interrupted',
+  );
+  assert.throws(() => resumeInterruptedEntityTask(noPlanInterrupted, noPlan.task.taskId, 'conversation-a'), /no validated execution plan/);
+});
+
+test('interrupted Commander handoffs cannot be automatically replayed because the send outcome may be uncertain', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'commander-handoff-task',
+    traceId: 'commander-handoff-trace',
+    conversationId: 'conversation-finance',
+    query: 'Send this finance research to the Commander for review',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.commander-handoff',
+    executionPlan: {
+      version: 1, route: 'finance-news-commander-handoff',
+      capabilityId: 'finance-news.commander-handoff',
+      approvalGate: 'commander-human-review',
+      createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'handoff', instruction: 'Send a supervised handoff.', expectedOutcome: 'Commander inbox item.' }],
+    },
+  });
+  const interrupted = transitionEntityTaskRecord(
+    transitionEntityTaskRecord(created.state, created.task.taskId, 'running'),
+    created.task.taskId,
+    'interrupted',
+  );
+  assert.throws(() => resumeInterruptedEntityTask(interrupted, created.task.taskId, 'conversation-finance'), /may already have reached the Commander inbox/);
+});
+
+test('interrupted task recovery is bounded and requires a new task after three explicit retries', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'retry-bounded-task',
+    traceId: 'retry-bounded-trace',
+    conversationId: 'conversation-retry',
+    query: 'Research a free public documentation topic',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1, route: 'public-web-research', capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action', createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'search', instruction: 'Search public sources.', expectedOutcome: 'Source leads.' }],
+    },
+  });
+  let state = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  state = transitionEntityTaskRecord(state, created.task.taskId, 'interrupted');
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    state = resumeInterruptedEntityTask(state, created.task.taskId, 'conversation-retry');
+    assert.equal(state.tasks[0].resumeAttempts, attempt);
+    if (attempt < 3) state = transitionEntityTaskRecord(state, created.task.taskId, 'interrupted');
+  }
+  assert.throws(() => resumeInterruptedEntityTask(state, created.task.taskId, 'conversation-retry'), /safe resume limit/);
 });
