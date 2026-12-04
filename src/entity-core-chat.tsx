@@ -526,10 +526,13 @@ export function EntityCoreChat() {
   }, []);
 
   useEffect(() => {
-    if (speechVoiceId && !availableSpeechVoices.some((voice) => browserSpeechVoiceKey(voice) === speechVoiceId)) {
+    // Some browsers populate voices asynchronously after the first render.
+    // Preserve a saved voice URI until the browser has reported its voice list.
+    if (speechVoiceId && speechVoices.length > 0
+      && !availableSpeechVoices.some((voice) => browserSpeechVoiceKey(voice) === speechVoiceId)) {
       setSpeechVoiceId("");
     }
-  }, [availableSpeechVoices, speechVoiceId]);
+  }, [availableSpeechVoices, speechVoiceId, speechVoices.length]);
   
   useEffect(() => {
     saveBrowserVoicePreferences({ language: speechLanguage, voiceURI: speechVoiceId });
