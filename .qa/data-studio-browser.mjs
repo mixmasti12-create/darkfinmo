@@ -334,16 +334,7 @@ try {
   await page.getByRole("heading", { name: "Reproducibility Auditor" }).waitFor();
   await page.getByRole("heading", { name: "Skeptical Evidence Reviewer" }).waitFor();
   await page.getByText("deterministic-local", { exact: true }).waitFor();
-  await page.getByRole("heading", { name: "Independent Entity Core" }).waitFor();
-  await page.getByRole("heading", { name: "Operational learning loop" }).waitFor();
-  await page.getByRole("heading", { name: "Provisional world model" }).waitFor();
-  assert.equal((await page.getByText("Paused", { exact: true }).textContent())?.trim(), "Paused");
-  await page.getByRole("button", { name: "Start independent operation" }).click();
-  await page.getByText(/Completed: Refresh platform audit after environment change/).waitFor({ timeout: 15000 });
-  assert.equal((await page.locator(".entity-metrics > div").nth(0).locator("strong").textContent())?.trim(), "1");
-  assert.equal((await page.locator(".entity-metrics > div").nth(1).locator("strong").textContent())?.trim(), "1");
-  await page.getByRole("button", { name: "Pause autonomy" }).click();
-  await page.getByText("Autonomy paused. Existing memory is retained.", { exact: true }).waitFor();
+
   await page.getByRole("heading", { name: "Local AI runtime readiness" }).waitFor();
   await page.getByRole("button", { name: "Check device readiness" }).click();
   await page.getByText("Device capability check completed. No model was downloaded or started.", { exact: true }).waitFor({ timeout: 15000 });
@@ -406,6 +397,20 @@ try {
   await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(bundlePath);
   await page.getByText("Bundle check: verified", { exact: true }).waitFor({ timeout: 10000 });
   assert.ok(await page.getByText(/Bundle hash: verified · Loaded dataset: match/).count() > 0);
+
+  await page.getByRole("button", { name: "Entity Core", exact: true }).click();
+  await page.locator("#page-entity-core").waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Open tools", exact: true }).click();
+  await page.getByRole("heading", { name: "Universal Entity Core", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "Operational learning loop" }).waitFor();
+  await page.getByRole("heading", { name: "Provisional world model" }).waitFor();
+  assert.equal((await page.getByText("Paused", { exact: true }).textContent())?.trim(), "Paused");
+  await page.getByRole("button", { name: "Start independent operation" }).click();
+  await page.getByText(/Completed: Refresh platform audit after environment change/).waitFor({ timeout: 15000 });
+  assert.equal((await page.locator(".entity-metrics > div").nth(0).locator("strong").textContent())?.trim(), "1");
+  assert.equal((await page.locator(".entity-metrics > div").nth(1).locator("strong").textContent())?.trim(), "1");
+  await page.getByRole("button", { name: "Pause autonomy" }).click();
+  await page.getByText("Autonomy paused. Existing memory is retained.", { exact: true }).waitFor();
 
 
   await page.route("**/api/v1/research/scholarly**", async (route) => {
