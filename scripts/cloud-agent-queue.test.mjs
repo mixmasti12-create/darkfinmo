@@ -111,7 +111,13 @@ test("cloud queue client pins every write/read to the verified signed-in account
   assert.ok(store.includes('.from("agent_os_job_queue")'));
   assert.ok(store.includes('.from("agent_os_job_events")'));
   assert.ok(store.includes('.rpc("cancel_agent_os_job"'));
-  assert.ok(!store.includes("user_id:"), "the owner id is derived from the verified Neon Auth JWT");
+  const enqueueStart = store.indexOf("export async function enqueueAgentOSCloudJob(");
+  const enqueueEnd = store.indexOf("\nexport async function listAgentOSCloudJobs(", enqueueStart);
+  assert.ok(enqueueStart >= 0 && enqueueEnd > enqueueStart, "the authenticated cloud enqueue function exists");
+  const enqueue = store.slice(enqueueStart, enqueueEnd);
+  assert.match(enqueue, /const userId = await readAuthenticatedUserId\\(client\\)/);
+  assert.match(enqueue, /assertAuthenticatedUserId\\(client, userId\\)/);
+  assert.doesNotMatch(enqueue, /user_id\\s*:/, "the owner id is derived from the verified Neon Auth JWT, not supplied in the insert payload");
   assert.ok(store.includes("execution_policy: normalized.executionPolicy"));
   assert.ok(store.includes("assertAuthenticatedUserId(client, userId)"));
   assert.ok(store.includes('"agent_os_job_queue"'));
