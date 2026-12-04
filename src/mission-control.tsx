@@ -1740,11 +1740,40 @@ export function MissionControl() {
               <section className="card">
                 <div className="cardhead"><div><h2>Result artifacts</h2><p className="tiny muted">{missionLabel}</p></div><span className="badge">{artifacts.length}</span></div>
                 {artifacts.length === 0 ? <Empty text="No result artifact exists for the selected mission."/> :
-                  <div className="mc-ledger">{artifacts.map(item => <div key={item.artifactId}>
-                    <span className="eyebrow">{item.artifactType}</span><strong>{String(item.content.summary ?? "Agent result")}</strong>
-                    <small>{shortId(item.taskId)} · {shortId(item.artifactId)} · {formatDate(item.createdAt)}</small>
-                    <code>{item.contentHash}</code>
-                  </div>)}</div>}
+                  <div className="mc-ledger">{artifacts.map(item => {
+                    const toolOutput = isObject(item.content.toolOutput) ? item.content.toolOutput : {};
+                    const eventGroups = asArray<JsonObject>(toolOutput.eventGroups).slice(0, 3);
+                    const relatedCandidates = asArray<JsonObject>(toolOutput.relatedEventCandidates).slice(0, 3);
+                    return <div key={item.artifactId}>
+                      <span className="eyebrow">{item.artifactType}</span><strong>{String(item.content.summary ?? "Agent result")}</strong>
+                      <small>{shortId(item.taskId)} · {shortId(item.artifactId)} · {formatDate(item.createdAt)}</small>
+                      <code>{item.contentHash}</code>
+                      {eventGroups.length ? <section className="mc-news-event-groups" aria-label="News event identity candidates">
+                        <div className="mc-news-event-heading">
+                          <strong>News event identity</strong>
+                          <span>{eventGroups.length} group(s) · unverified candidates</span>
+                        </div>
+                        {eventGroups.map((group) => (
+                          <article className="mc-news-event-group" key={String(group.eventId)}>
+                            <div><strong>{String(group.title ?? "Untitled report group")}</strong><span>{String(group.identityStatus ?? "unresolved").replace(/-/g, " ")}</span></div>
+                            <small>{String(group.eventDate ?? "Event date not supplied")} · {String(group.sourceCount ?? 1)} report(s) · {String(group.distinctPublisherCount ?? 0)} publisher(s)</small>
+                            {group.duplicateSourceCopies ? <small>{String(group.duplicateSourceCopies)} duplicate source copy/copies detected</small> : null}
+                            {group.claimTextDiffers === true ? <small className="mc-news-event-warning">Claim text differs; compare the substance of each report</small> : null}
+                            <small>Basis: {String(group.identityBasis ?? "not available")} · {String(group.eventId ?? "")}</small>
+                          </article>
+                        ))}
+                        {relatedCandidates.length ? <div className="mc-news-related-candidates">
+                          <strong>Related headline candidates — not merged</strong>
+                          {relatedCandidates.map((candidate, index) => (
+                            <small key={String(candidate.leftEventId) + "-" + String(candidate.rightEventId) + "-" + index}>
+                              {String(candidate.leftEventId)} ↔ {String(candidate.rightEventId)} · similarity {String(candidate.headlineSimilarity ?? "not reported")}
+                            </small>
+                          ))}
+                        </div> : null}
+                        <small className="mc-news-event-footnote">{String(toolOutput.eventIdentityNote ?? "Grouping candidates do not establish corroboration.")}</small>
+                      </section> : null}
+                    </div>;
+                  })}</div>}
               </section>
             </div>
           )}
