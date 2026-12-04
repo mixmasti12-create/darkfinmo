@@ -327,8 +327,8 @@ export function isAllowedEntityUserQuery(value: unknown): value is string {
 
 export function classifyEntityTaskDomain(value: unknown): EntityTaskDomain {
   const query = cleanText(value, 220);
-  const explicitRepositoryReview = /\\b(?:repository|repositories|repo|codebase|source code|software module|pull request|branch)\\b/i.test(query)
-    && /\\b(?:inspect|review|analy[sz]e|understand|read|audit|debug)\\b/i.test(query);
+  const explicitRepositoryReview = /\b(?:repository|repositories|repo|codebase|source code|software module|pull request|branch)\b/i.test(query)
+    && /\b(?:inspect|review|analy[sz]e|understand|read|audit|debug)\b/i.test(query);
   if (explicitRepositoryReview) return "general";
   return FINANCE_NEWS_QUERY_TERMS.test(query) ? "finance-news" : "general";
 }
@@ -586,7 +586,7 @@ const ENTITY_TASK_TRANSITIONS: Readonly<Record<EntityTaskStatus, readonly Entity
   created: ["running", "waiting-for-input", "failed", "interrupted"],
   running: ["waiting-for-input", "waiting-for-approval", "completed", "failed", "interrupted"],
   "waiting-for-input": ["running", "failed", "interrupted"],
-  "waiting-for-approval": ["delegated", "running", "completed", "failed", "interrupted"],
+  "waiting-for-approval": ["delegated", "running", "failed", "interrupted"],
   delegated: ["running", "completed", "failed", "interrupted"],
   completed: [],
   failed: [],
