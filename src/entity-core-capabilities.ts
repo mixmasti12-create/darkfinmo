@@ -74,7 +74,7 @@ export function getEntityCoreCapabilities(runtime: EntityCoreCapabilityRuntime):
       domain: "general",
       permission: "public.research.readonly",
       executionMode: "read-only",
-      description: "User-initiated search through the existing free public-search adapter. Results remain unverified source leads.",
+      description: "User-initiated free public web search plus fixed, read-only World Bank annual macro indicators when the query matches supported series. Search leads and raw provider observations remain unverified and source-linked.",
       status: "available",
       statusLabel: "Available",
     },
