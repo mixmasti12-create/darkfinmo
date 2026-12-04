@@ -1214,7 +1214,7 @@ export class BrowserAgentOSCore {
     const updatedTask = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
     const updatedRun = { ...run, status: "completed", finishedAt: timestamp, summary };
     const trace = makeTrace("task_completed", summary, agentId, String(task.missionId), { taskId, runId, outputHash, artifactId: artifact.artifactId });
-    await this.write(["tasks", "runs", "artifacts", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["artifacts", "trace"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("artifacts").add(artifact);
@@ -1243,7 +1243,7 @@ export class BrowserAgentOSCore {
     const updatedTask = { ...task, status: "blocked", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "needs_review", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_review_requested", reason, agentId, String(task.missionId), { taskId, runId, messageId: message.messageId, handoff: "commander_review" });
-    await this.write(["tasks", "runs", "messages", "trace", "missions"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["messages", "trace", "missions"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("messages").add(message);
@@ -1267,7 +1267,7 @@ export class BrowserAgentOSCore {
     const updatedTask = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "failed", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_failed", reason, agentId, String(task.missionId), { taskId, runId });
-    await this.write(["tasks", "runs", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["trace"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("trace").add(trace);
