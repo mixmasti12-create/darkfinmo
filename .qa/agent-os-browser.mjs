@@ -104,7 +104,7 @@ try {
     "UX Intelligence must expose a dedicated UX review task type.");
   assert.equal(await taskTypeSelect.locator('option[value="news_research"]').count(), 1,
     "UX Intelligence must retain news research as a separate capability.");
-  assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /uiFindings/,
+  assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /uxObservations/,
     "UX review input must request only user-supplied UX observations.");
   await taskTypeSelect.selectOption("news_research");
   assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /newsArticles/,
