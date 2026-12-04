@@ -138,6 +138,7 @@ async function executeLocalTool(
   api: AgentOSApi,
   agentId: Exclude<RuntimeAgentId, "commander">,
   task: TaskRecord,
+  runId: string,
   context: RuntimeContext,
 ): Promise<{ toolId: string; arguments: JsonObject; result: JsonObject; evidenceFactIds: string[]; calculationIds: string[]; verificationTargetTaskId?: string }> {
   const input = asObject(task.input ?? {}, "Task input");
@@ -156,7 +157,7 @@ async function executeLocalTool(
         throw new Error("Source " + (index + 1) + " must contain a user-supplied text excerpt between 1 and 3,500 characters.");
       }
       const record = await api<JsonObject>("/runtime/evidence", "POST", {
-        agentId, taskId: task.taskId, idempotencyKey: task.taskId + ":source:" + index,
+        agentId, taskId: task.taskId, runId, idempotencyKey: task.taskId + ":source:" + index,
         sourceName: source.sourceName, publicationDate: source.publicationDate, eventDate: source.eventDate,
         claim, sourceLocation, content: source.content, retrievedAtUtc, ttlSeconds: source.ttlSeconds ?? 3600,
       });
@@ -187,6 +188,7 @@ async function executeLocalTool(
     const record = await api<JsonObject>("/runtime/calculations", "POST", {
       agentId,
       taskId: task.taskId,
+      runId,
       operation: calculation.operation,
       formula: calculation.formula,
       inputs: calculation.inputs,
@@ -251,6 +253,7 @@ async function executeLocalTool(
       const record = await api<JsonObject>("/runtime/evidence", "POST", {
         agentId,
         taskId: task.taskId,
+        runId,
         idempotencyKey: task.taskId + ":news:" + index,
         sourceName: publisher,
         publicationDate: typeof article.publicationDate === "string" ? article.publicationDate.slice(0, 80) : null,
@@ -542,7 +545,7 @@ export async function runBrowserAgentTask(
       onStage?.("Resuming from a validated tool checkpoint");
     } else {
       onStage?.(claim.latestCheckpoint ? "Checkpoint was not valid for this task; re-running its bounded local tool" : "Running bounded local tool");
-      tool = await executeLocalTool(api, agentId, task, activeContext);
+      tool = await executeLocalTool(api, agentId, task, runId, activeContext);
     }
     toolArguments = tool.arguments;
     const durationMs = Math.min(120_000, Math.max(0, performance.now() - startedAt));
