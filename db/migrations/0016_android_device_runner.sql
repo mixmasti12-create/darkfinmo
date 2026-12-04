@@ -419,11 +419,16 @@ BEGIN
   END IF;
 
   UPDATE public.device_runner_tasks
-     SET status = 'failed', failure_code = 'task_expired',
+     SET status = 'failed',
+         failure_code = CASE WHEN expires_at <= now() THEN 'task_expired' ELSE 'lease_expired' END,
          finished_at = now(), updated_at = now(),
          lease_token = NULL, lease_expires_at = NULL
    WHERE user_id = v_user_id AND device_id = p_device_id
-     AND status IN ('queued', 'claimed', 'running') AND expires_at <= now();
+     AND (
+       (status IN ('queued', 'claimed', 'running') AND expires_at <= now())
+       OR (status IN ('claimed', 'running') AND lease_expires_at <= now()
+           AND attempt_count >= max_attempts)
+     );
 
   WITH candidate AS (
     SELECT task_id
@@ -545,8 +550,8 @@ BEGIN
   ) THEN
     RETURN false;
   END IF;
-  IF p_sequence <> v_task.checkpoint_sequence + 1
-     OR p_progress NOT BETWEEN 0 AND 100
+  IF p_sequence IS NULL OR p_sequence <> v_task.checkpoint_sequence + 1
+     OR p_progress IS NULL OR p_progress NOT BETWEEN 0 AND 100
      OR p_stage IS NULL OR length(trim(p_stage)) NOT BETWEEN 1 AND 120
      OR jsonb_typeof(v_data) <> 'object' OR pg_column_size(v_data) > 8000
      OR NOT public.device_runner_json_is_safe(v_data, 0) THEN
