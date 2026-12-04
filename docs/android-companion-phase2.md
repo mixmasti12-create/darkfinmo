@@ -16,13 +16,15 @@ Status: native shell and secure bridge scaffold. Background task execution is **
 - No WorkManager job, foreground service, boot receiver, polling loop or background executor.
 - No arbitrary shell, application control, file-system access, repository write, commit, merge, deployment, secret access, broker order or trading.
 - No task is claimed or run by this APK. The status response explicitly reports backgroundExecutionEnabled: false.
-- No app-store signing or Play publication. The workflow is configured to build a debug APK artifact, but no APK has been produced or verified yet because GitHub Actions has failed before assigning a runner.
+- No app-store signing or Play publication. A debug APK has been built and uploaded as a short-retention GitHub Actions artifact; it is not a signed Play release.
 
 The access token is stored only when a future explicit pairing/enable action invokes storeCurrentSessionOnDevice(). It is never called automatically. Both the JavaScript handoff and native vault require a compact three-part JWT and reject an opaque session-cookie identifier. The handoff reads Neon’s Supabase-compatible `session.access_token` and `session.expires_at`; the native vault also parses the JWT `exp` claim and refuses expired or nearly expired tokens. This is an expiring access-token snapshot only; no refresh token is exposed by the current Neon Auth session contract. It is not a durable background authentication mechanism. WorkManager and foreground task execution must remain disabled until native session renewal has a separately reviewed design and test. Device pairing data is accepted only when its account ID matches the stored session owner. A confirmed sign-out event clears the stored session and pairing credentials. The native bridge never sends credential values back to JavaScript.
 
 ## Build
 
-The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, compileSdk 36 with targetSdk 36 (minimum Android 8.0 / API 26) and AndroidX WebKit 1.18.0. A GitHub Actions workflow is configured to build app-debug.apk and upload it as a short-retention artifact. No APK has been produced: the recent private-repository jobs failed before runner assignment (runner_id 0, zero steps), and the latest branch commit has no associated build run.
+The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, compileSdk 36 with targetSdk 36 (minimum Android 8.0 / API 26), AndroidX Core 1.17.0 and AndroidX WebKit 1.18.0. GitHub Actions run [47433779369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47433779369) passed the seven Android shell security tests, installed the stable API 36 SDK, built `:app:assembleDebug` and uploaded artifact **darkfinmo-android-debug** (2,409,452 bytes; expires 9 December 2026). This verifies the debug build, not a Play-signed release or a physical-device install.
+
+On the same PR head, full GitHub CI (typecheck, all tests, production build, built-server smoke and full browser regression), the expanded Mission Control/Entity Core and authenticated mock-account browser workflow, CircleCI, and the isolated Agent OS Function bundle/standalone-entry test all passed. The Agent OS bundle was published to its dedicated build-artifact branch; this did not activate a worker.
 
 The APK points at the existing isolated release-candidate URL. It does not point at production. The current candidate website has not been redeployed with the feature branch, so the app shell can display the candidate website but its Phase 1 runner protocol is not yet exposed through the hosted UI.
 
@@ -36,7 +38,7 @@ The Android companion now exposes an account-owned pairing panel inside Entity C
 - Revocation calls the owner-scoped database RPC first, then clears the local Keystore credentials. Account mismatch blocks both pairing and revocation until the original account signs in.
 - Failed or incomplete pairing attempts best-effort revoke the server record and clear local credentials.
 
-The source still requires GitHub CI, Android APK build and browser acceptance. Migration 0016 remains unapplied to the candidate database, so the candidate UI must report pairing as unavailable until its exact isolated database has been migrated and acceptance-tested. Do not apply migration 0016 to production.
+Source CI, Android APK build, and automated browser acceptance have passed. The native debug artifact is built, but the current candidate website has not been redeployed with the Phase 3 web UI, so the APK will continue to load the older hosted UI until a reviewed candidate deployment occurs. Migration 0016 remains unapplied to the candidate database, so pairing must remain unavailable until its exact isolated database has been migrated and account-owned RPCs have passed acceptance. No migration has been applied to production.
 
 ## Next phase
 
