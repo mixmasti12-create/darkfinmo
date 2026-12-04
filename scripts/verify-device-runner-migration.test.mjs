@@ -70,6 +70,7 @@ test('task listing uses bounded keyset pagination and owner filtering', () => {
 
 test('enqueue records explicit approval and optional Entity Core linkage', () => {
   assert.match(migration, /approved_by_user_id,approved_at,entity_conversation_id,entity_task_id/);
+  assert.ok(migration.includes('p_task_type IS NULL'));
   assert.match(migration, /v_user_id,now\(\),p_entity_conversation_id,p_entity_task_id/);
   assert.match(migration, /paper\[\[:space:\]\]\+trade/);
   assert.match(migration, /repository_write/);
