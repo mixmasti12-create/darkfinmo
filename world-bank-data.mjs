@@ -63,8 +63,9 @@ function parseObservations(body, country, indicator) {
   }
   return body[1].flatMap((row) => {
     if (!row || typeof row !== "object" || typeof row.date !== "string") return [];
-    const value = row.value === null ? null : Number(row.value);
-    if (value === null || !Number.isFinite(value)) return [];
+    if (row.value === null || row.value === undefined || row.value === "") return [];
+    const value = Number(row.value);
+    if (!Number.isFinite(value)) return [];
     return [{
       year: row.date.slice(0, 4),
       value,
@@ -109,7 +110,7 @@ export function createWorldBankDataService(options = {}) {
         }
       }
       const text = await response.text();
-      if (typeof text !== "string" || text.length > RESPONSE_LIMIT_BYTES) {
+      if (typeof text !== "string" || Buffer.byteLength(text, "utf8") > RESPONSE_LIMIT_BYTES) {
         throw makeError("provider_response_too_large", "The World Bank response exceeded the configured size limit.", 502);
       }
       let body;
@@ -146,7 +147,8 @@ export function createWorldBankDataService(options = {}) {
     const endYear = Number.isInteger(options.endYear) ? Math.max(startYear, Math.min(2035, options.endYear)) : DEFAULT_END_YEAR;
     const cacheKey = JSON.stringify([countries.map((item) => item.code), indicators.map((item) => item.code), startYear, endYear]);
     const cached = cache.get(cacheKey);
-    if (cached && Date.parse(retrievedAt) - cached.cachedAt < cacheTtlMs) {
+    const cacheAge = cached ? Date.parse(retrievedAt) - cached.cachedAt : Number.POSITIVE_INFINITY;
+    if (cached && cacheAge >= 0 && cacheAge < cacheTtlMs) {
       return { ...cached.result, retrievedAt, cacheHit: true };
     }
     const tasks = countries.flatMap((country) => indicators.map((indicator) => ({ country, indicator })));
@@ -177,6 +179,10 @@ export function createWorldBankDataService(options = {}) {
       note: "Annual macroeconomic/development observations, not intraday market prices. The most recent available observation year can lag the retrieval date. Lending rates are commercial lending-rate observations, not central-bank policy rates. Values are direct API observations and have not been independently audited.",
       cacheHit: false,
     };
+    if (!cache.has(cacheKey) && cache.size >= 80) {
+      const oldestKey = cache.keys().next().value;
+      if (oldestKey !== undefined) cache.delete(oldestKey);
+    }
     cache.set(cacheKey, { cachedAt: Date.parse(retrievedAt), result });
     return result;
   }
