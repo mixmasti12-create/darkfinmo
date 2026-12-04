@@ -179,7 +179,7 @@ export function buildNewsEventGroups(input) {
       publishers,
       canonicalSourceUrls: uniqueUrls,
       duplicateSourceCopies: sameSourceCopies,
-      claimWordingVaries: claimVariants.length > 1,
+      claimTextDiffers: claimVariants.length > 1,
       claimVariantCount: claimVariants.length,
       titleVariantCount: titleVariants.length,
       requiresReview: true,
