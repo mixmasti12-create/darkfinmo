@@ -141,7 +141,7 @@ test("expired specialist tasks reuse only hash-validated checkpoints with in-mis
   assert.match(runtime, /context\.calculations\.map\(\(item\) => String\(item\.calcId\)\)/);
   assert.match(runtime, /Reused a validated checkpoint/);
   assert.match(runtime, /verificationTargetTaskId: tool\.verificationTargetTaskId \?\? null/);
-  assert.match(core, /const latestCheckpoint = checkpoints\[\s*\.\.\.\]/);
+  assert.match(core, /const latestCheckpoint = checkpoints\s*\.filter/);
   assert.match(core, /Expired user-triggered task lease was recovered and returned to the queue/);
 });
 
