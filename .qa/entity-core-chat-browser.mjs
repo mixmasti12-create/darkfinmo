@@ -83,22 +83,14 @@ try {
     });
     const task = state?.tasks?.slice().reverse().find((item) => item.status === "waiting-for-input");
     if (!task) throw new Error("Could not find the waiting task to simulate interruption.");
-    task.status = "interrupted";
-    task.completedAt = new Date().toISOString();
-    task.updatedAt = task.completedAt;
+    // Model a hard page interruption while the task is running. The same tab
+    // session ID survives reload, so Entity Core must mark this run interrupted.
+    task.status = "running";
+    task.completedAt = null;
+    task.updatedAt = new Date().toISOString();
+    task.executionHeartbeatAt = task.updatedAt;
     task.summary = "Browser session stopped after a saved checkpoint.";
     task.resumeAttempts = task.resumeAttempts ?? 0;
-    state.taskTrace.push({
-      eventId: "e2e-interruption-" + Date.now(),
-      taskId: task.taskId,
-      traceId: task.traceId,
-      eventType: "status_changed",
-      fromStatus: "waiting-for-input",
-      status: "interrupted",
-      occurredAt: task.updatedAt,
-      summary: "Browser session stopped after a saved checkpoint.",
-      evidenceMemoryIds: [...(task.evidenceMemoryIds ?? [])],
-    });
     await new Promise((resolve, reject) => {
       const transaction = db.transaction("entity-state", "readwrite");
       transaction.objectStore("entity-state").put({ key: "primary", state });
