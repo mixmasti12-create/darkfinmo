@@ -51,7 +51,7 @@ async function modelJson(
   ], { temperature: 0.1, maxTokens, system: "agent-os" });
   return safeModelObject(result.content, NAMES[agentId] + " output");
 }
-function normaliseReview(agentId: SpecialistId, raw: JsonObject, round: number, proposalText: string, allowedFactIds: string[], allowedCalcIds: string[]) {
+function normaliseReview(agentId: SpecialistId, raw: JsonObject, round: number, allowedFactIds: string[], allowedCalcIds: string[]) {
   const summary = text(raw.summary, NAMES[agentId] + " summary", 700);
   const objectionsRaw = Array.isArray(raw.objections) ? raw.objections.slice(0, 6) : [];
   const objections = objectionsRaw.map((item, index) => {
@@ -172,7 +172,7 @@ export async function runBrowserRoundTable(
       "Return JSON only with keys summary, objections, vetoFlags. objections is an array with severity, statement, evidenceFactIds, calculationIds, proposalQuote. vetoFlags must be empty unless you are Risk Auditor; Risk Auditor may issue only evidence-backed high or critical flags.",
       "Use only the selected IDs from the payload. Do not invent missing facts, calculations, sources, prices or dates. No trade instruction, live action, hidden chain-of-thought or production action.",
     ].join("\n"), { ...context, round: 1, priorRoundReviews: [] });
-    round1.push(normaliseReview(agentId, raw, 1, proposalContent, evidenceFactIds, calculationIds));
+    round1.push(normaliseReview(agentId, raw, 1, evidenceFactIds, calculationIds));
   }
   onStage?.("Quant Strategist · one bounded revision");
   const round1Objections = round1.flatMap((item) => item.objections);
@@ -205,7 +205,7 @@ export async function runBrowserRoundTable(
       ...context, revisedProposal: revisedContent, round: 2,
       round1Reviews: round1, quantRevision,
     });
-    round2.push(normaliseReview(agentId, raw, 2, revisedContent, evidenceFactIds, calculationIds));
+    round2.push(normaliseReview(agentId, raw, 2, evidenceFactIds, calculationIds));
   }
   onStage?.("Commander · final staging decision");
   const decisionRaw = await modelJson(kernel, "commander", [
