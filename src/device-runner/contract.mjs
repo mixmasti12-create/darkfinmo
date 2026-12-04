@@ -39,7 +39,7 @@ const FORBIDDEN_KEYS = new Set([
   "deployment", "merge", "commit", "trade", "trading", "order", "broker",
 ]);
 const FORBIDDEN_KEY_PATTERN = /(^|_)(?:password|secret|secrets|api_key|apikey|access_token|refresh_token|authorization|credentials|private_key|service_role|shell|command|cmd|exec|execution|execute|eval|script|run_command|file_write|write_file|repository_write|deploy|deployment|merge|commit|trade|trading|order|broker)(_|$)/;
-const FORBIDDEN_OBJECTIVE = /\b(?:shell|terminal|run\s+(?:a\s+)?command|execute\s+arbitrary\s+code|arbitrary\s+code\s+execution|production\s+deploy(?:ment)?|deploy\s+to\s+production|live\s+trade|paper\s+trade|place\s+(?:a\s+)?(?:live\s+)?(?:buy|sell)\s+order|broker\s+order|read\s+(?:api\s+)?secrets?)\b/i;
+const FORBIDDEN_OBJECTIVE = /\b(?:shell|terminal|run\s+(?:a\s+)?command|execute\s+arbitrary\s+code|arbitrary\s+code\s+execution|production\s+deploy(?:ment)?|deploy\s+to\s+production|deploy(?:ment)?\b.{0,80}\bproduction\b|live\s+trade|paper\s+trade|place\s+(?:a\s+)?(?:live\s+)?(?:buy|sell)\s+order|broker\s+order|read\s+(?:api\s+)?secrets?)\b/i;
 
 function isPlainObject(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
