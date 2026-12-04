@@ -74,6 +74,9 @@ test("Agent task claims are scoped to the selected mission", async () => {
   assert.match(core, /claimNextTask\(agentIdInput: string, missionIdInput\?: string \| null\)/);
   assert.match(core, /item\.missionId === missionId/);
   assert.match(mission, /task\.missionId === selectedMissionId/);
+  assert.match(mission, /value="ux_audit">UX review/);
+  assert.match(mission, /value="news_research">News research/);
+  assert.match(mission, /uiFindings/);
 });
 
 test("UX Intelligence preserves each source while adding unverified event and duplicate candidates", async () => {
