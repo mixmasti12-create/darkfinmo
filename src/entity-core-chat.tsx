@@ -1193,7 +1193,24 @@ export function EntityCoreChat() {
       const pendingTask = pendingTaskId
         ? initialState.tasks?.find((task) => task.taskId === pendingTaskId && task.status === "waiting-for-input")
         : undefined;
-      if (pendingTask) {
+      const interruptedTask = resumeTaskId
+        ? initialState.tasks?.find((task) => task.taskId === resumeTaskId)
+        : undefined;
+      if (resumeTaskId) {
+        if (!interruptedTask
+          || interruptedTask.status !== "interrupted"
+          || interruptedTask.conversationId !== existing.conversationId
+          || interruptedTask.capabilityId !== taskCapability) {
+          throw new Error("The interrupted task changed or no longer matches this conversation. Review its history and start a new request.");
+        }
+        taskState = await persistSharedEntityState(resumeInterruptedEntityTask(
+          initialState,
+          interruptedTask.taskId,
+          existing.conversationId,
+        ));
+        trackedTask = taskState.tasks.find((task) => task.taskId === interruptedTask.taskId) ?? null;
+        if (!trackedTask) throw new Error("The recovered task could not be loaded from the local ledger.");
+      } else if (pendingTask) {
         // A new user turn satisfies the outstanding input request in this chat.
         // Reuse the task ID and original capability; do not fork a duplicate task.
         trackedTask = pendingTask;
@@ -1235,7 +1252,7 @@ export function EntityCoreChat() {
           { summary: "Entity Core is processing this user request." },
         ));
       }
-      if (!pendingTask) {
+      if (!pendingTask && !resumeTaskId) {
         const gateLabel = executionPlan.approvalGate === "commander-human-review"
           ? "Commander acceptance is required before a Finance mission is created."
           : executionPlan.approvalGate === "local-model-opt-in"
@@ -1255,6 +1272,15 @@ export function EntityCoreChat() {
           status: "running",
         });
         working = { ...working, messages: [...working.messages, planMessage].slice(-200) };
+      } else if (resumeTaskId) {
+        const resumeMessage = createEntityChatMessage({
+          role: "assistant",
+          content: "Resuming this interrupted request with the same task and trace IDs. Earlier saved evidence is retained. Read-only stages without a complete checkpoint may be repeated; any original local files had to be reattached before resuming.",
+          taskId: trackedTask!.taskId,
+          taskStatus: "running",
+          status: "running",
+        });
+        working = { ...working, messages: [...working.messages, resumeMessage].slice(-200) };
       }
       working = {
         ...working,
@@ -1740,11 +1766,14 @@ export function EntityCoreChat() {
           else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
         },
       });
+      const lastOrchestrationSequence = (taskState?.taskTrace ?? []).reduce((maximum, item) =>
+        item.taskId === trackedTask!.taskId ? Math.max(maximum, item.sequence ?? 0) : maximum, 0);
       const dispatchedTask = orchestrator.plan({
         query: userText,
         taskId: trackedTask.taskId,
         traceId: trackedTask.traceId,
         conversationId: existing.conversationId,
+        initialEventSequence: lastOrchestrationSequence,
       });
       taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
         taskState ?? await loadEntityState() ?? createInitialEntityState(),
