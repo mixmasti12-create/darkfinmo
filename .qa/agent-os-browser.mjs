@@ -168,7 +168,7 @@ try {
   // Entity Core: the conversation is the default home; specialist tools stay behind an explicit toggle.
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.waitForTimeout(300); // Let the mobile drawer transition return to its desktop layout.
-  await page.locator('#sidebar .nav button[data-page="entity-core"]').evaluate((button) => {
+  await page.locator('#sidebar .nav button[data-page="entity-core"]').first().evaluate((button) => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
   });
   await page.locator("#entityCoreMount .entity-chat").waitFor({ state: "visible" });
