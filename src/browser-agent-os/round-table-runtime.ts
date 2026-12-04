@@ -10,13 +10,13 @@ const NAMES: Record<SpecialistId | "commander", string> = {
   "data-scout": "Data Scout",
   "quant-strategist": "Quant Strategist",
   "risk-auditor": "Risk Auditor",
-  "ux-intelligence": "News Intelligence",
+  "ux-intelligence": "UX Intelligence",
 };
 const ROLE_BRIEF: Record<SpecialistId, string> = {
   "data-scout": "Audit source provenance, publication/event dates, data freshness, source/claim fit and missing primary evidence. Do not invent a source or assert that user-supplied material was independently fetched.",
   "quant-strategist": "Challenge formulas, units, assumptions, deterministic calculation references and whether conclusions follow from supplied calculations. Never invent arithmetic or prices.",
   "risk-auditor": "Independently attempt to falsify material claims. Identify downside, uncertainty, unsupported assumptions and policy/safety issues. Only you may issue evidence-backed high or critical veto flags.",
-  "ux-intelligence": "Assess financial and public-news source quality, publisher provenance, publication versus event chronology, duplicated reporting, contradictions, missing primary confirmation and whether claims are represented as confirmed, alleged or opinion. Do not assume market impact or provide trade instructions.",
+  "ux-intelligence": "Assess user-supplied UX observations for task clarity, accessibility, responsive behavior and evidence presentation. When finance-news captures are included, also assess publisher provenance, publication versus event chronology, duplicated reporting, contradictions and confirmed-versus-alleged-versus-opinion status. Keep UX observations separate from finance evidence; do not infer market impact or provide trade instructions.",
 };
 function object(value: unknown, label: string): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(label + " must be a JSON object.");
