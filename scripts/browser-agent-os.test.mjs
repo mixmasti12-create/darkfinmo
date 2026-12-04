@@ -73,8 +73,9 @@ test("Browser Agent OS declares six identities, five executable finance roles an
   }
   assert.match(core, /indexedDB\.open\(BROWSER_AGENT_OS_DB_NAME/);
   const entityConsole = await read("src/autonomous-entity-console.tsx");
-  assert.match(entityConsole, /readGithubRepository: false/);
-  assert.match(entityConsole, /inspectRenderService: false/);
+  assert.match(entityConsole, /setConnectorAvailability\(\{ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false \}\)/);
+  assert.match(entityConsole, /githubReadOnlyAvailable: githubReady && githubSelected > 0/);
+  assert.match(entityConsole, /renderReadOnlyAvailable: renderReady && renderSelected > 0/);
   assert.match(core, /BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser"/);
   assert.match(core, /BROWSER_AGENT_OS_SCOPE = "finance_only"/);
   assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
@@ -322,17 +323,17 @@ test("Entity Core mission intake is idempotent per coordination message", async 
 test("Entity Core offers browser-native Hindi speech and review-before-send dictation", async () => {
   const chat = await read("src/entity-core-chat.tsx");
   const css = await read("src/entity-core-chat.css");
-  assert.match(chat, /utterance\.lang = hindiVoice\?\.lang \|\| "hi-IN"/);
+  assert.match(chat, /utterance\.lang = selectedVoice\?\.lang \|\| speechLanguage/);
   assert.match(chat, /kernel\.generate\(\[/);
   assert.match(chat, /speechText/);
   assert.match(chat, /Hindi translation generated locally/);
-  assert.match(chat, /recognition\.lang = "hi-IN"/);
+  assert.match(chat, /recognition\.lang = speechLanguage/);
   assert.match(chat, /setDraft\(\(current\) => current\.trim\(\) \? current\.trimEnd\(\) \+ " " \+ transcript : transcript\)/);
-  assert.match(chat, /Speak in Hindi/);
-  assert.match(chat, /Pause Hindi audio/);
-  assert.match(chat, /Resume Hindi audio/);
+  assert.match(chat, /Speak in /);
+  assert.match(chat, /Pause audio/);
+  assert.match(chat, /Resume audio/);
   assert.match(chat, /Stop audio/);
-  assert.match(chat, /Hindi dictation added to the message\. Review it before sending\./);
+  assert.match(chat, /dictation added to the message\. Review it before sending\./i);
   assert.match(chat, /recognition\.start\(\)/);
   assert.match(chat, /speechSynthesis\.cancel\(\)/);
   assert.match(chat, /entity-chat-voice-actions/);
