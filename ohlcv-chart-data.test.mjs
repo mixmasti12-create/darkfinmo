@@ -37,6 +37,12 @@ test("rejects duplicate source timestamps instead of collapsing candles", () => 
   assert.throws(() => buildOhlcvChartSeries([bar("2026-12-03"), bar("2026-12-03")]), /duplicate timestamps/);
 });
 
+test("rejects distinct observations that collide at chart second precision", () => {
+  const first = bar("2026-12-03T10:00:00.100Z", { timestamp: "2026-12-03T10:00:00.100Z", time: Date.parse("2026-12-03T10:00:00.100Z") });
+  const second = bar("2026-12-03T10:00:00.900Z", { timestamp: "2026-12-03T10:00:00.900Z", time: Date.parse("2026-12-03T10:00:00.900Z") });
+  assert.throws(() => buildOhlcvChartSeries([first, second]), /within one chart timestamp second/);
+});
+
 test("rejects impossible or inconsistent OHLC rows", () => {
   assert.throws(() => buildOhlcvChartSeries([bar("2026-12-03", { high: 99 })]), /inconsistent high\/low/);
   assert.throws(() => buildOhlcvChartSeries([bar("2026-12-03", { low: 110 })]), /inconsistent high\/low/);

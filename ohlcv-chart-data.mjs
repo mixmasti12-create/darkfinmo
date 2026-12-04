@@ -45,6 +45,9 @@ export function buildOhlcvChartSeries(bars, options = {}) {
     if (normalized[index].time === normalized[index - 1].time) {
       fail("The selected OHLCV rows contain duplicate timestamps.");
     }
+    if (Math.floor(normalized[index].time / 1000) === Math.floor(normalized[index - 1].time / 1000)) {
+      fail("The selected OHLCV rows contain multiple observations within one chart timestamp second. A second-resolution chart cannot represent them without losing their time identity.");
+    }
   }
   const points = normalized.length > maxBars ? normalized.slice(-maxBars) : normalized;
   return {

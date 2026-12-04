@@ -38,6 +38,15 @@ function displayDate(value: string) {
   return value.replace("T", " ").replace(/\.000Z$/, " UTC").replace(/Z$/, " UTC");
 }
 
+function sourceAxisLabel(value: string, interval: string) {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/);
+  if (!match) return value.slice(0, 19).replace("T", " ");
+  const dailyOrSlower = /^(?:\d+)?(?:d|day|days|w|wk|week|weeks|mo|month|months|y|year|years)$/i.test(interval.trim());
+  if (dailyOrSlower) return match[1];
+  return match[1] + " " + match[2] + " " + match[3];
+}
+
 function safeSourceReference(value: string) {
   try {
     const url = new URL(value);
@@ -91,6 +100,9 @@ export function OhlcvCandlestickChart({
     const grid = css("--line", "#2b3241");
     const up = "#35ad91";
     const down = "#df737e";
+    const sourceTimeLabels = new Map<number, string>(
+      points.map((bar) => [Math.floor(bar.time / 1000), sourceAxisLabel(bar.timestamp, interval)])
+    );
     const decimals = Math.min(8, Math.max(2, ...points.map((bar) => {
       const value = String(bar.close);
       return value.includes(".") ? value.split(".")[1].length : 0;
@@ -110,7 +122,13 @@ export function OhlcvCandlestickChart({
       },
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderColor: grid, scaleMargins: { top: 0.08, bottom: 0.22 } },
-      timeScale: { borderColor: grid, timeVisible: true, secondsVisible: false, rightOffset: 3 },
+      timeScale: {
+        borderColor: grid,
+        timeVisible: !/^(?:\d+)?(?:d|day|days|w|wk|week|weeks|mo|month|months|y|year|years)$/i.test(interval.trim()),
+        secondsVisible: false,
+        rightOffset: 3,
+        tickMarkFormatter: (time) => typeof time === "number" ? sourceTimeLabels.get(time) ?? "" : "",
+      },
       localization: {
         priceFormatter: (price: number) => numberLabel(price, decimals),
       },
@@ -207,6 +225,7 @@ export function OhlcvCandlestickChart({
         <span>Corporate actions: {hasAppliedCorporateActions ? "user-supplied adjustments applied" : adjustmentTreatment.replaceAll("_", " ")}</span>
         <span>{rightsLabel}</span>
         <span>{volumeCount.toLocaleString("en-IN")} volume observations</span>
+        <span>{series.points[0] ? displayDate(series.points[0].timestamp) : "—"} → {latestBar ? displayDate(latestBar.timestamp) : "—"}</span>
         <span>{series.points.length.toLocaleString("en-IN")} / {series.totalBars.toLocaleString("en-IN")} bars shown</span>
         {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noopener noreferrer">Source reference</a> : null}
         {series.truncated ? <span>Large dataset: showing the latest 50,000 chronological bars.</span> : null}
