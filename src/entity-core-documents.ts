@@ -88,7 +88,7 @@ function fileKind(fileName: string): EntityDocumentKind {
     "log", "ini", "conf", "cfg", "properties", "diff", "patch", "mdx", "rst", "jsonl",
   ]);
   if (extension && sourceExtensions.has(extension)) return "source-code";
-  throw new Error("Entity Core accepts UTF-8 text/source files, .csv/.tsv data, modern .docx/.xlsx Office files, selectable-text PDF files, and .jsonl/.ndjson structured records.");
+  throw new Error("Entity Core accepts only UTF-8 text/source files, .csv/.tsv data, modern .docx/.xlsx Office files, selectable-text PDF files, and .jsonl/.ndjson structured records.");
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
