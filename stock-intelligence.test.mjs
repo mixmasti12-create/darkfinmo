@@ -37,7 +37,7 @@ const summary = {
   decision: "abstain",
 };
 
-function createDeps({ rows, searchResult, sourceInfo, historyError } = {}) {
+function createDeps({ rows, searchResult, sourceInfo, historyError, historyForecast, historyModelResearch } = {})
   const calls = { lookup: [], search: [], history: [] };
   const service = createStockIntelligenceService({
     instrumentLookup: (options) => {
@@ -62,7 +62,11 @@ function createDeps({ rows, searchResult, sourceInfo, historyError } = {}) {
       getSummary: async (symbol) => {
         calls.history.push(symbol);
         if (historyError) throw historyError;
-        return summary;
+        return {
+          ...summary,
+          ...(historyForecast ? { forecast: historyForecast, forecastGenerated: true } : {}),
+          ...(historyModelResearch ? { modelResearch: historyModelResearch } : {}),
+        };
       },
     },
     now: () => Date.parse("2026-11-27T09:02:00Z"),
@@ -93,6 +97,57 @@ test("resolves exact stock symbol and attaches permitted derived daily summary w
   assert.equal(calls.history.length, 1);
   assert.equal(calls.search.length, 1);
   assert.match(calls.search[0].query, /AAPL/);
+});
+
+test("passes experimental unvalidated historical distributions into scenarios and forecast fields", async () => {
+  const historyForecast = {
+    status: "experimental_available",
+    generated: true,
+    validationStatus: "not_validated",
+    reason: "Historical distribution only; not prospectively validated.",
+    horizons: [
+      { horizonBars: 5, generated: true, nonOverlappingSamples: true, sampleCount: 40,
+        probabilityUpPct: 45, probabilityDownPct: 35, probabilityFlatPct: 20,
+        medianReturnPct: 0.4, percentile5ReturnPct: -4.2, percentile95ReturnPct: 5.8 },
+      { horizonBars: 20, generated: true, nonOverlappingSamples: true, sampleCount: 24,
+        probabilityUpPct: 50, probabilityDownPct: 30, probabilityFlatPct: 20,
+        medianReturnPct: 1.2, percentile5ReturnPct: -8.1, percentile95ReturnPct: 10.4 },
+    ],
+  };
+  const { service } = createDeps({
+    rows: [instrument("AAPL", "Apple Inc.")],
+    historyForecast,
+  });
+  const result = await service.research("AAPL");
+  assert.equal(result.forecast.generated, true);
+  assert.equal(result.forecast.status, "experimental_available");
+  assert.equal(result.forecast.validationStatus, "not_validated");
+  assert.equal(result.scenarios.status, "experimental_available");
+  assert.equal(result.scenarios.horizons.length, 2);
+  assert.equal(result.forecast.horizons[0].nonOverlappingSamples, true);
+  assert.equal(result.investmentPlan.status, "not_generated");
+  assert.match(service.status().multiHorizonModelResearch, /directional_decisions_gated/);
+});
+
+test("passes through multi-horizon model research without promoting its ABSTAIN outputs", async () => {
+  const modelResearch = {
+    modelVersion: "regime-analogue-research-v4",
+    status: "blocked_incomplete_trial_inventory",
+    directionalDecisionEnabled: false,
+    selectionBiasAuditStatus: "missing_trial_count",
+    horizons: [
+      { horizonBars: 1, stance: "ABSTAIN", validationStatus: "candidate_beats_benchmarks",
+        holdoutStatus: "candidate_beats_benchmarks", decisionEligibilityStatus: "blocked_incomplete_trial_inventory",
+        probabilityUpPct: 42, probabilityDownPct: 36, probabilityFlatPct: 22, sampleCount: 90 },
+    ],
+  };
+  const { service } = createDeps({ rows: [instrument("AAPL", "Apple Inc.")], historyModelResearch: modelResearch });
+  const result = await service.research("AAPL");
+  assert.equal(result.marketData.summary.modelResearch.status, "blocked_incomplete_trial_inventory");
+  assert.equal(result.marketData.summary.modelResearch.directionalDecisionEnabled, false);
+  assert.equal(result.marketData.summary.modelResearch.horizons[0].stance, "ABSTAIN");
+  assert.equal(result.forecast.generated, false);
+  assert.equal(result.investmentPlan.status, "not_generated");
 });
 
 test("company name exact match resolves to the instrument and retains original company name", async () => {

@@ -83,6 +83,10 @@ test('universal Entity Core intake separates general tasks from Finance & News',
   assert.equal(classifyEntityTaskDomain('Compare global bond yields and inflation'), 'finance-news');
   assert.equal(classifyEntityTaskDomain('Explain the latest movement in gold prices'), 'finance-news');
   assert.equal(classifyEntityTaskDomain('Analyze crude oil and natural gas markets'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('AAPL'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('Find the latest news for AAPL'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('US'), 'general');
+  assert.equal(classifyEntityTaskDomain('AI'), 'general');
   assert.equal(isAllowedEntityResearchQuery('Summarize the latest RBI policy-rate announcement'), false);
 });
 
@@ -168,7 +172,7 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   };
   const skills = getEntityCoreSkills(capabilities, handlers);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 12);
+  assert.equal(skills.length, 13);
   assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
   assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
   assert.equal(byId.get('general.coding-assistance').status, 'user-opt-in');
@@ -181,6 +185,9 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.first-party-experience-review').status, 'available');
   assert.equal(byId.get('general.first-party-experience-review').handlerId, 'reviewFirstPartyUX');
   assert.equal(byId.get('general.first-party-experience-review').approvalGate, 'user-action');
+  assert.equal(byId.get('finance-news.direct-research').status, 'available');
+  assert.equal(byId.get('finance-news.direct-research').approvalGate, 'user-action');
+  assert.equal(byId.get('finance-news.direct-research').handlerId, 'submitEntityTask');
   assert.equal(byId.get('finance-news.commander-handoff').status, 'inbox-handoff');
   assert.equal(byId.get('finance-news.commander-handoff').approvalGate, 'commander-human-review');
   assert.equal(byId.get('finance-news.commander-handoff').handlerId, 'submitEntityTask');

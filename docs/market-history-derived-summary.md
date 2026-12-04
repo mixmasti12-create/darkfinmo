@@ -2,7 +2,7 @@
 
 ## Purpose and scope
 
-This adapter adds an optional, no-key **historical daily research summary** for symbols present in GetMarketHistory's `stocks/us` dataset. It is not a live quote feed, not an Indian-market feed, and not a forecasting or trading integration.
+This adapter adds an optional, no-key **historical daily research summary** for symbols present in GetMarketHistory's `stocks/us` dataset. It may attach an experimental historical forward-return distribution when its freshness and sample floors pass. It is not a live quote feed, not an Indian-market feed, and not a validated forecasting or trading integration.
 
 Provider documentation says `stocks/us` contains exchange-listed US stocks and ETFs from the US consolidated tape, with OTC excluded. A no-key request without dates returns the newest 100 daily bars for one ticker. Supplying `start` and `end` allows a one-ticker daily request over the last two years, subject to the provider's 30-second per-address interval. Individual ticker support is still confirmed only by the actual provider response.
 
@@ -32,9 +32,9 @@ The provider stores bars raw/as-traded, without split/dividend adjustment. Corpo
 - With the flag absent or false, the summary route returns HTTP 503 and does not call the provider.
 - Returned metrics: sample window return, daily-return standard deviation, close-based maximum drawdown, high/low window range and positive/negative/unchanged session counts.
 - Returned metadata: symbol, US consolidated source, bar interval, bar count/window, latest source bar time, DarkFinMo retrieval time, actual age, cache age, rights status and provenance.
-- Raw OHLCV bars, exact closes, volume, raw observations and forecast values are never returned. `rawSeriesIncluded=false`, `rawBarsReturnedToClient=false`, `forecastGenerated=false`, `decision=abstain`, and `sourceVerified=false` are explicit.
+- Raw OHLCV bars, exact closes, volume and raw observations are never returned. `rawSeriesIncluded=false`, `rawBarsReturnedToClient=false`, `decision=abstain`, and `sourceVerified=false` remain explicit. A derived forecast object may be returned only when its sample gate passes; it is marked `validationStatus=not_validated`.
 
-The source response is schema-checked, but not independently cross-checked against a second data provider. The system does not convert this source into a buy/sell signal or train/promote a finance model from it.
+The source response is schema-checked, but not independently cross-checked against a second data provider. The experimental distribution uses 5- and 20-session non-overlapping forward windows, requires at least 20 fully observed windows for each horizon and rejects observations more than seven days old. It reports empirical UP/DOWN/FLAT frequencies, median return and 5th–95th percentile range. It is unconditional, not calibrated, not tested on a prospective holdout and does not model current news/corporate events. The system does not convert it into a buy/sell signal or use it to promote a finance model.
 
 ## Rate, cache and runtime controls
 
@@ -48,13 +48,13 @@ The source response is schema-checked, but not independently cross-checked again
 
 ## Deployment gate
 
-The adapter is disabled by default in `.env.example`. The public Render preview currently has an explicit deployment override with `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=true`; this override applies only to `darkfinmo-preview`, not to new or other environments. The feature remains a historical US daily research summary, not a live feed or forecast.
+The adapter is disabled by default in `.env.example`. The public Render preview currently has an explicit deployment override with `DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED=true`; this override applies only to `darkfinmo-preview`, not to new or other environments. The feature remains a historical US daily research summary plus an optional unvalidated historical-return distribution, not a live feed or validated forecast.
 
 The provider's no-key endpoint and derived-output terms were reviewed in the implementation work. The public preview release workflow [run 45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396) passed on 2026-11-27 against the actual Render deployment. It verified the exact release identity and public homepage/assets, then fetched the AAPL summary and confirmed:
 - finite derived return, volatility, drawdown and range metrics;
 - source bar timestamp, provider retrieval time and actual latest-bar age;
 - `terms_permitted_derived_outputs` provenance and `sourceVerified=false`;
-- no raw OHLCV, exact close prices, volume, forecast or buy/sell decision in the response;
+- no raw OHLCV, exact close prices or volume in the response; optional non-price technical indicators and experimental historical-return distributions are derived server-side only, with the decision remaining `abstain`;
 - the provider address cooldown and single-instance rate-limit metadata.
 
 The successful probe does **not** authorize forecasts, model training, live quotes, redistribution of raw data or any use on NSE/BSE. New deployments must keep the environment default false until their own terms, provider and public-response review is complete.
@@ -70,7 +70,7 @@ The successful probe does **not** authorize forecasts, model training, live quot
 
 1. Keep the successful derived-summary feature enabled only on the existing preview while monitoring actual provider age, errors and the 30-second per-IP cooldown.
 2. Keep `.env.example` false and require a separate explicit terms/configuration review before enabling any other environment.
-3. Do not interpret a valid historical summary as a live quote, forecast, training dataset authorization or permission to redistribute raw data.
+3. Do not interpret a valid historical summary or its experimental distribution as a live quote, validated forecast, training-dataset authorization or permission to redistribute raw data.
 4. Keep validated forecasting, autonomous model promotion, live market feeds and broker execution as separate later phases.
 
 
@@ -79,3 +79,19 @@ The successful probe does **not** authorize forecasts, model training, live quot
 The live preview's deployment flag is true, despite the global `.env.example` default remaining false. This was verified by the public API in hosted workflow [45972372396](https://github.com/mixmasti12-create/darkfinmo/actions/runs/45972372396). The workflow fetched AAPL's current summary and passed all derived-only response, provenance, timestamp and freshness assertions. It printed no raw prices and made no user/database writes. No Render environment variable was changed during that verification; the preview override pre-existed.
 
 Do not copy the preview's enabled flag into production, another preview or a multi-instance service without a separate provider-terms and rate-limit review. The limiter is process-local and the provider permits only one keyless request per egress IP every 30 seconds.
+
+
+## Experimental historical distribution — 2026-12-04
+
+The adapter now calculates bounded 5- and 20-session historical forward-return distributions internally when the latest source observation is within seven days and each horizon has at least 20 completed, non-overlapping samples. Derived output includes sample count, empirical UP/DOWN/FLAT frequency (relative to the 30 bps round-trip cost threshold), mean/median and 5th/25th/75th/95th percentile returns. No raw bars, individual closes or volume are returned.
+
+This is a deterministic historical baseline, not a trained model. Its probabilities are not calibrated and have no prospective validation; structural breaks, news, earnings, liquidity and corporate actions can make the distribution unrepresentative. The decision remains `abstain`, and no actionable buy/sell, entry, target or stop is produced. The deployment flag remains gated; this change does not enable it in production or other environments.
+
+
+## Regime-analogue model research — 2026-12-04
+
+The optional historical adapter now also runs the existing `buildMultiHorizonDecision` engine over server-held daily bars, using 1-, 5- and 20-session horizons, a 30 bps round-trip cost assumption, chronological walk-forward validation and a separate final holdout. It returns derived candidate probabilities and diagnostic counts/scores only; raw bars and prices remain server-side.
+
+The search adapter explicitly passes `trialInventoryComplete: false` and `declaredTrialCount: null`. Therefore the engine's selection-bias gate prevents any directional research stance. The response carries `directionalDecisionEnabled: false`; every horizon remains `ABSTAIN` while the model/strategy trial inventory is incomplete. These figures, when sample-supported, are candidate research evidence rather than validated predictions or buy/sell signals. No attempt is made to infer or fabricate the missing trial count.
+
+The Markets report displays the current-regime class support, candidate probabilities when available, walk-forward validation state, holdout state, decision eligibility and Brier comparisons against prior/uniform baselines. The chat summary includes the same high-level diagnostics. This change does not enable the deployment flag, live quotes, raw-data access or broker trading.

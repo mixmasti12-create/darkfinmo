@@ -22,7 +22,7 @@ test("Finance & News chat searches first, including a bare ticker, then hands ev
   const tickerPlan = planEntityCoreRequest({ query: "SBC" });
   assert.equal(tickerPlan.domain, "finance-news");
   assert.equal(tickerPlan.shouldResearch, true);
-  assert.equal(tickerPlan.capabilityId, "finance-news.commander-handoff");
+  assert.equal(tickerPlan.capabilityId, "finance-news.direct-research");
   assert.ok(plannerSource.includes("const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());"));
   assert.ok(plannerSource.includes("const financeLookup = q => tickerOnly(q) || ("));
   assert.ok(chat.includes("const executionPlan = planEntityCoreRequest({"));

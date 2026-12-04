@@ -290,6 +290,20 @@ export function createStockIntelligenceService(options = {}) {
           : "financial_or_market_topic";
     const timestamp = new Date(now()).toISOString();
     const officialFilings = resolved ? getOfficialFilingGuide(resolved.instrument, timestamp) : null;
+    const historicalForecast = historical.data?.forecast && typeof historical.data.forecast === "object"
+      ? historical.data.forecast
+      : null;
+    const forecastGenerated = historicalForecast?.generated === true;
+    const forecastReason = typeof historicalForecast?.reason === "string"
+      ? historicalForecast.reason
+      : "No historical distribution forecast was generated from this instrument's available source data.";
+    const scenarioCapability = forecastGenerated
+      ? {
+          status: historicalForecast.status ?? "experimental_historical_distribution",
+          message: "Experimental historical return distributions only; these are not prospectively validated, calibrated or a buy/sell signal.",
+          horizons: Array.isArray(historicalForecast.horizons) ? historicalForecast.horizons : []
+        }
+      : capability("not_generated", forecastReason);
     const result = {
       schemaVersion: 1,
       query,
@@ -328,19 +342,19 @@ export function createStockIntelligenceService(options = {}) {
       ),
       fundamentals,
       officialFilings,
-      scenarios: capability(
-        "not_generated",
-        "Bull, base and bear scenarios require a verified historical dataset, corporate-action treatment and validated model outputs. Search snippets and derived summary metrics are not sufficient."
-      ),
+      scenarios: scenarioCapability,
       investmentPlan: capability(
         "not_generated",
         "A numerical entry, target, stop-loss or expected-profit plan is not generated without validated price history, risk inputs and a model that passes its evaluation gates."
       ),
-      forecast: {
-        status: "abstain",
-        generated: false,
-        reason: "No validated forecast model was run by this search workflow."
-      },
+      forecast: historicalForecast
+        ? { ...historicalForecast, generated: forecastGenerated, reason: forecastReason }
+        : {
+            status: "abstain",
+            generated: false,
+            validationStatus: "not_validated",
+            reason: forecastReason
+          },
       nextStep: resolved
         ? "Open Forecast Intelligence and import a permitted timestamped OHLCV dataset with its source and corporate-action declarations for quantitative analysis."
         : resolutionStatus === "ambiguous"
@@ -353,7 +367,7 @@ export function createStockIntelligenceService(options = {}) {
         "Web search does not provide a verified price feed and does not replace publisher or exchange data.",
         "This workflow does not scrape Google results, bypass provider access controls or treat snippets as facts.",
         "Market-history summary availability is limited to the enabled provider's declared scope and does not provide five-year raw candles.",
-        "No forecast or personalised investment recommendation is produced by this workflow."
+        "An optional historical distribution may be produced only from fresh US daily data with the required non-overlapping sample floor; it is not calibrated, prospectively validated or a personalised investment recommendation."
       ],
     };
     return result;
@@ -371,6 +385,8 @@ export function createStockIntelligenceService(options = {}) {
       historicalSummary: marketStatus,
       companyFundamentals: fundamentalsProvider?.status?.() ?? { enabled: false, provider: "not_configured", apiKeyRequired: false },
       rawCandleHistory: "not_connected",
+      experimentalDistributionForecasts: "available_when_historical_source_enabled_and_sample_floor_met",
+      multiHorizonModelResearch: "available_when_historical_source_enabled;directional_decisions_gated",
       validatedForecasts: "not_generated",
       liveQuotes: "not_connected",
       investmentRecommendations: "not_generated",

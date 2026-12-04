@@ -111,6 +111,10 @@ test("fetches the documented keyless daily US-stock sample and returns derived-o
   assert.equal(result.rawBarsReturnedToClient, false);
   assert.equal(result.forecastGenerated, false);
   assert.equal(result.decision, "abstain");
+  assert.equal(result.modelResearch.directionalDecisionEnabled, false);
+  assert.equal(result.modelResearch.selectionBiasAuditStatus, "missing_trial_count");
+  assert.equal(result.modelResearch.horizons.length, 3);
+  assert.ok(result.modelResearch.horizons.every((item) => item.stance === "ABSTAIN"));
   assert.equal("bars" in result, false);
   assert.equal("observations" in result, false);
   assert.equal("close" in result, false);
@@ -156,6 +160,8 @@ test("coalesces concurrent requests for the same ticker", async () => {
 
 test("source registry describes the free dataset, rate limits and derived-only terms", () => {
   const sources = createTestService({ enabled: true }).getSources();
+  assert.equal(sources.directionalDecisionsEnabled, false);
+  assert.match(sources.multiHorizonModelResearch, /walk_forward_and_holdout/);
   assert.equal(sources.apiKeyRequired, false);
   assert.equal(sources.enabled, true);
   assert.equal(sources.status, "enabled_historical_daily_summary");
@@ -314,6 +320,51 @@ test("requests the full documented two-year date range while returning only deri
   assert.equal(result.rawBarsReturnedToClient, false);
   assert.equal(result.forecastGenerated, false);
   assert.equal("bars" in result, false);
+});
+
+test("builds non-price technical indicators and an experimental historical distribution from sufficient US history", async () => {
+  const bars = [];
+  let close = 100;
+  const start = NOW - (504 - 1) * 86_400_000 - 48 * 60 * 60 * 1000;
+  const returns = [0.008, -0.004, 0.003, -0.002, 0.006, -0.009, 0.001];
+  for (let index = 0; index < 504; index += 1) {
+    const open = close;
+    close *= 1 + returns[index % returns.length];
+    bars.push({
+      timestamp: new Date(start + index * 86_400_000).toISOString(),
+      symbol: "AAPL",
+      open,
+      high: Math.max(open, close) * 1.01,
+      low: Math.min(open, close) * 0.99,
+      close,
+      volume: 100_000 + index,
+      is_gap: false,
+      gap_fill_method: 0
+    });
+  }
+  const service = createTestService({
+    enabled: true,
+    now: () => NOW,
+    fetchImpl: async () => response(bars)
+  });
+  const result = await service.getSummary("AAPL");
+  assert.equal(result.forecastGenerated, true);
+  assert.equal(result.forecast.generated, true);
+  assert.equal(result.forecast.validationStatus, "not_validated");
+  assert.equal(result.forecast.status, "experimental_available");
+  assert.equal(result.forecast.horizons.length, 2);
+  assert.ok(result.forecast.horizons.every((item) => item.generated && item.nonOverlappingSamples && item.sampleCount >= 20));
+  assert.equal(result.technicalIndicators.status, "available");
+  assert.ok(Number.isFinite(result.technicalIndicators.rsi14));
+  assert.ok(Number.isFinite(result.technicalIndicators.movingAverage20DistancePct));
+  assert.ok(Number.isFinite(result.technicalIndicators.movingAverage50DistancePct));
+  assert.ok(Number.isFinite(result.technicalIndicators.macdHistogramPctOfClose));
+  assert.equal(result.technicalIndicators.rawPricesReturned, false);
+  assert.equal(result.rawBarsReturnedToClient, false);
+  assert.equal(result.rawSeriesIncluded, false);
+  assert.equal(result.decision, "abstain");
+  assert.equal("bars" in result, false);
+  assert.equal("close" in result, false);
 });
 
 test("rejects an upstream response larger than the 600-bar safety cap", async () => {

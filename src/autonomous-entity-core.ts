@@ -31,6 +31,7 @@ export type EntityTaskCapabilityId =
   | "general.github-readonly"
   | "general.render-readonly"
   | "general.connected-app-review"
+  | "finance-news.direct-research"
   | "finance-news.commander-handoff";
 export type EntityExecutionApprovalGate = "user-action" | "commander-human-review" | "local-model-opt-in";
 export interface EntityExecutionPlanStep {
@@ -259,6 +260,16 @@ const ALLOWED_ACTIONS = new Set<EntityGoalAction>([
 const AI_RESEARCH_TERMS = /\b(ai|artificial intelligence|agent|autonom|memory|reasoning|learning|planning|cognition|world model|knowledge|evaluation|safety|alignment|neural|language model|llm|continual learning|self-directed)\b/i;
 const DISALLOWED_QUERY_TERMS = /\b(password|secret|api key|credential|account number|personal data|private data|user data|trade|trades|trading|buy|sell|stock|stocks|crypto|investment|portfolio)\b/i;
 const FINANCE_NEWS_QUERY_TERMS = /\b(financ(?:e|ial)|markets?|equities?|stocks?|shares?|tickers?|indices|index funds|etfs?|bonds?|yields?|interest rates?|forex|foreign exchange|currenc(?:y|ies)|commodit(?:y|ies)|crypto(?:currency)?|bitcoin|ethereum|options?|futures?|derivatives?|earnings|revenue|profit|inflation|gdp|central banks?|reserve banks?|rbi|federal reserve|the fed|monetary policy|economic(?:s| data)?|economy|macroeconomic|macro|gold prices?|silver prices?|crude oil|oil prices?|natural gas|copper prices?|energy markets?|banking|banks?|companies|company|corporate|business|businesses|institutions?|issuer|securities|regulators?|regulation|filings?|dividends?|mergers?|acquisitions?|m\s*&\s*a|fiscal|budget deficit|geopolitic(?:al)?|news|headlines?|breaking|press releases?|market outlook)\b/i;
+const FINANCE_TICKER_TOKEN_STOP_WORDS = new Set([
+  "US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI",
+  "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"
+]);
+function containsFinanceTickerToken(query: string): boolean {
+  if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return !FINANCE_TICKER_TOKEN_STOP_WORDS.has(query);
+  return (query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? [])
+    .some((token) => !FINANCE_TICKER_TOKEN_STOP_WORDS.has(token));
+}
+
 const DISALLOWED_USER_QUERY_TERMS = /\b(passwords?|passphrases?|api[ -]?keys?|credentials?|account numbers?|personal data|private data|user data|aadhaar|pan numbers?|(?:run|execute)\s+(?:a\s+)?shell|(?:place|submit|execute|route)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|deploy\s+(?:to\s+)?production)\b/i;
 
 function defaultId(prefix: string): string {
@@ -330,7 +341,7 @@ export function classifyEntityTaskDomain(value: unknown): EntityTaskDomain {
   const explicitRepositoryReview = /\b(?:repository|repositories|repo|codebase|source code|software module|pull request|branch)\b/i.test(query)
     && /\b(?:inspect|review|analy[sz]e|understand|read|audit|debug)\b/i.test(query);
   if (explicitRepositoryReview) return "general";
-  return FINANCE_NEWS_QUERY_TERMS.test(query) ? "finance-news" : "general";
+  return FINANCE_NEWS_QUERY_TERMS.test(query) || containsFinanceTickerToken(query) ? "finance-news" : "general";
 }
 
 export function validateEntityGoalProposals(
@@ -524,8 +535,8 @@ export function createEntityTaskRecord(
     throw new Error("Entity Core task domain does not match the query's Finance & News classification.");
   }
   const capabilityMatches = draft.domain === "finance-news"
-    ? draft.capabilityId === "finance-news.commander-handoff"
-    : draft.capabilityId !== "finance-news.commander-handoff" && [
+    ? ["finance-news.direct-research", "finance-news.commander-handoff"].includes(draft.capabilityId)
+    : !["finance-news.direct-research", "finance-news.commander-handoff"].includes(draft.capabilityId) && [
         "general.conversation-assistance", "general.coding-assistance", "general.public-web-research", "general.local-document-analysis",
         "general.first-party-experience-review", "general.local-evidence-memory", "general.github-readonly",
         "general.render-readonly", "general.connected-app-review",

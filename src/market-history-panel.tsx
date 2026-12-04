@@ -38,6 +38,89 @@ type ResearchSource = {
   publishedDate?: string | null;
   publicationDateStatus?: string;
   retrievedAt?: string;
+  pageTitle?: string | null;
+  pagePublishedAt?: string | null;
+  pageRetrievedAt?: string | null;
+  pageExcerpt?: string | null;
+  pageStatus?: "retrieved-unverified" | "search-snippet-only" | null;
+};
+
+type HistoricalDistributionHorizon = {
+  horizonBars: number;
+  generated: boolean;
+  status?: string;
+  sampleCount?: number;
+  minimumSampleCount?: number;
+  nonOverlappingSamples?: boolean;
+  probabilityUpPct?: number;
+  probabilityDownPct?: number;
+  probabilityFlatPct?: number;
+  medianReturnPct?: number;
+  percentile5ReturnPct?: number;
+  percentile95ReturnPct?: number;
+  evidenceStrength?: string;
+};
+type HistoricalDistributionForecast = {
+  status: string;
+  generated: boolean;
+  reason: string;
+  validationStatus?: string;
+  asOf?: string | null;
+  generatedAt?: string;
+  sourceAgeHours?: number | null;
+  horizonUnit?: string;
+  roundTripCostAssumptionBps?: number;
+  horizons?: HistoricalDistributionHorizon[];
+  limitations?: string[];
+};
+
+type MultiHorizonResearchResult = {
+  horizonBars: number;
+  stance: "ABSTAIN" | "BUY" | "SELL" | "HOLD";
+  currentRegime?: string;
+  validationStatus?: string;
+  holdoutStatus?: string;
+  decisionEligibilityStatus?: string;
+  sampleCount?: number;
+  currentClassCounts?: { up: number; down: number; hold: number };
+  probabilityUpPct?: number | null;
+  probabilityDownPct?: number | null;
+  probabilityFlatPct?: number | null;
+  meanNetReturnPct?: number | null;
+  medianNetReturnPct?: number | null;
+  percentile5NetReturnPct?: number | null;
+  percentile95NetReturnPct?: number | null;
+  validationPredictionCount?: number;
+  validationClassCounts?: { up: number; down: number; hold: number };
+  modelBrierScore?: number | null;
+  rollingPriorBrierScore?: number | null;
+  uniformBrierScore?: number | null;
+  modelLogLossScore?: number | null;
+  rollingPriorLogLossScore?: number | null;
+  uniformLogLossScore?: number | null;
+  holdoutPredictionCount?: number;
+  holdoutClassCounts?: { up: number; down: number; hold: number };
+  holdoutModelBrierScore?: number | null;
+  holdoutRollingPriorBrierScore?: number | null;
+  holdoutUniformBrierScore?: number | null;
+  holdoutModelLogLossScore?: number | null;
+  holdoutRollingPriorLogLossScore?: number | null;
+  holdoutUniformLogLossScore?: number | null;
+  minimumSettledOutcomesPerClass?: number;
+  selectionBiasAuditStatus?: string;
+};
+type MultiHorizonResearch = {
+  engine: string;
+  modelVersion: string;
+  status: string;
+  sourceStatus: string;
+  asOf: string | null;
+  generatedAt: string;
+  selectionBiasAuditStatus: string;
+  directionalDecisionEnabled: false;
+  horizons: MultiHorizonResearchResult[];
+  reason?: string;
+  limitations?: string[];
 };
 
 type MarketSummary = {
@@ -54,6 +137,22 @@ type MarketSummary = {
     windowEnd?: string;
     latestBarAgeHours?: number;
     freshnessStatus?: string;
+  };
+  forecast?: HistoricalDistributionForecast;
+  modelResearch?: MultiHorizonResearch;
+  technicalIndicators?: {
+    status: string;
+    reason?: string;
+    sampleBars?: number;
+    movingAverage20DistancePct?: number | null;
+    movingAverage50DistancePct?: number | null;
+    rsi14?: number | null;
+    rsi14State?: string;
+    macdHistogramPctOfClose?: number | null;
+    macdState?: string;
+    trendState?: string;
+    rawPricesReturned?: false;
+    limitations?: string[];
   };
   metrics?: {
     windowReturnPct?: number;
@@ -194,9 +293,9 @@ type IntelligenceReport = {
     data: SecCompanyFactsData | null;
     errorCode?: string;
   };
-  scenarios: { status: string; message: string };
+  scenarios: { status: string; message: string; horizons?: HistoricalDistributionHorizon[] };
   investmentPlan: { status: string; message: string };
-  forecast: { status: string; generated: false; reason: string };
+  forecast: HistoricalDistributionForecast;
   nextStep: string;
   limitations: string[];
 };
@@ -225,6 +324,14 @@ function formatDate(value?: string | null) {
 function formatPct(value?: number) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "Unavailable";
   return (value > 0 ? "+" : "") + value.toFixed(2) + "%";
+}
+function probabilityWidth(value?: number): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "0%";
+  return Math.max(0, Math.min(100, value)) + "%";
+}
+function formatProbability(value?: number): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return value.toFixed(1) + "%";
 }
 
 const DIRECT_SEARCH_PROVIDERS = [
@@ -337,8 +444,43 @@ export function MarketHistoryPanel() {
       if (!isIntelligenceReport(payload)) {
         throw new Error("The research service returned an unsupported report format.");
       }
-      setReport(payload);
-      document.dispatchEvent(new CustomEvent("darkfinmo:research-report-ready", { detail: { report: payload } }));
+      const sourceRows = payload.research.results ?? [];
+      const enrichedRows = await Promise.all(sourceRows.map(async (source, index) => {
+        if (index >= 2) return { ...source, pageStatus: "search-snippet-only" as const };
+        try {
+          const pageResponse = await fetch("/api/v1/research/page", {
+            method: "POST",
+            headers: { accept: "application/json", "content-type": "application/json" },
+            cache: "no-store",
+            signal: AbortSignal.timeout(9_000),
+            body: JSON.stringify({ url: source.url }),
+          });
+          const page = await pageResponse.json().catch(() => null) as Record<string, unknown> | null;
+          const pageText = typeof page?.text === "string" ? page.text.trim() : "";
+          const pageRetrievedAt = typeof page?.retrievedAt === "string" && Number.isFinite(Date.parse(page.retrievedAt))
+            ? new Date(page.retrievedAt).toISOString()
+            : null;
+          if (!pageResponse.ok || !pageText || !pageRetrievedAt) {
+            return { ...source, pageStatus: "search-snippet-only" as const };
+          }
+          return {
+            ...source,
+            pageTitle: typeof page?.title === "string" ? page.title.slice(0, 220) : source.title,
+            pagePublishedAt: typeof page?.publishedAt === "string" ? page.publishedAt.slice(0, 100) : null,
+            pageRetrievedAt,
+            pageExcerpt: pageText.slice(0, 1_600),
+            pageStatus: "retrieved-unverified" as const,
+          };
+        } catch {
+          return { ...source, pageStatus: "search-snippet-only" as const };
+        }
+      }));
+      const enrichedReport: IntelligenceReport = {
+        ...payload,
+        research: { ...payload.research, results: enrichedRows },
+      };
+      setReport(enrichedReport);
+      document.dispatchEvent(new CustomEvent("darkfinmo:research-report-ready", { detail: { report: enrichedReport } }));
       setStatus("Research run completed. Review source coverage and limitations alongside the results. The Agent OS will check whether any returned sources qualify for follow-up.");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Financial research failed.");
@@ -434,6 +576,7 @@ export function MarketHistoryPanel() {
         <div className="si-capability-line">
           <span>Web discovery: {searchStatus?.webResearch ? "configured · community nodes" : "checking"}</span>
           <span>Raw live quotes: not connected</span>
+          <span>Model outlook: walk-forward research · ABSTAIN until validation and trial gates pass</span>
           <span>Validated forecasts: not enabled</span>
         </div>
       </section>
@@ -514,9 +657,9 @@ export function MarketHistoryPanel() {
               <p>{report.fundamentals.message}</p>
             </article>
             <article className="card si-capability">
-              <span>Forecast</span>
-              <strong>{report.forecast.generated ? "Generated" : "Abstain"}</strong>
-              <p>{report.forecast.reason}</p>
+              <span>Forecast evidence</span>
+              <strong>{report.forecast.generated ? "Experimental distribution" : "Not generated"}</strong>
+              <p>{report.forecast.generated ? "Not prospectively validated or calibrated. No actionable signal." : report.forecast.reason}</p>
             </article>
           </div>
 
@@ -640,17 +783,158 @@ export function MarketHistoryPanel() {
                 <div className="si-metric"><span>Maximum drawdown</span><strong>{formatPct(report.marketData.summary.metrics.maxDrawdownPct)}</strong></div>
                 <div className="si-metric"><span>Window range</span><strong>{formatPct(report.marketData.summary.metrics.windowRangePct)}</strong></div>
               </div>
-              <p className="tiny muted">Provider retrieval: {formatDate(report.marketData.summary.retrievedAt)}. These are derived historical statistics, not live prices, raw candles or a future forecast. {report.marketData.summary.disclaimer ?? ""}</p>
+              {report.marketData.summary.modelResearch ? (
+                <section className="si-model-research" aria-label="Regime analogue model research">
+                  <div className="si-model-heading">
+                    <div>
+                      <strong>Multi-horizon model research</strong>
+                      <p>Regime-conditioned probabilities, chronological validation and a separate final holdout.</p>
+                    </div>
+                    <span className="badge amber">ABSTAIN · research only</span>
+                  </div>
+                  <div className="si-model-summary">
+                    <span>Engine {report.marketData.summary.modelResearch.modelVersion}</span>
+                    <span>As of {formatDate(report.marketData.summary.modelResearch.asOf)}</span>
+                    <span>State: {capabilityLabel(report.marketData.summary.modelResearch.status)}</span>
+                    <span>Trial inventory: {capabilityLabel(report.marketData.summary.modelResearch.selectionBiasAuditStatus)}</span>
+                  </div>
+                  {report.marketData.summary.modelResearch.reason ? (
+                    <p className="tiny muted">{report.marketData.summary.modelResearch.reason}</p>
+                  ) : null}
+                  <div className="si-model-horizons">
+                    {report.marketData.summary.modelResearch.horizons.map((horizon) => {
+                      const hasProbabilities = [horizon.probabilityUpPct, horizon.probabilityDownPct, horizon.probabilityFlatPct]
+                        .every((value) => typeof value === "number" && Number.isFinite(value));
+                      return (
+                        <article className="si-model-horizon" key={horizon.horizonBars}>
+                          <div className="si-model-horizon-head">
+                            <strong>{horizon.horizonBars}-session horizon</strong>
+                            <span>{horizon.sampleCount ?? 0} current-regime analogue samples</span>
+                          </div>
+                          {hasProbabilities ? (
+                            <>
+                              <div className="si-probability-track" role="img" aria-label={
+                                horizon.horizonBars + "-session model research probabilities: UP " + formatProbability(horizon.probabilityUpPct) +
+                                ", DOWN " + formatProbability(horizon.probabilityDownPct) +
+                                ", HOLD " + formatProbability(horizon.probabilityFlatPct)
+                              }>
+                                <span className="si-probability-up" style={{ width: probabilityWidth(horizon.probabilityUpPct) }} />
+                                <span className="si-probability-flat" style={{ width: probabilityWidth(horizon.probabilityFlatPct) }} />
+                                <span className="si-probability-down" style={{ width: probabilityWidth(horizon.probabilityDownPct) }} />
+                              </div>
+                              <div className="si-probability-legend">
+                                <span><i className="si-dot si-probability-up" />UP {formatProbability(horizon.probabilityUpPct)}</span>
+                                <span><i className="si-dot si-probability-flat" />HOLD {formatProbability(horizon.probabilityFlatPct)}</span>
+                                <span><i className="si-dot si-probability-down" />DOWN {formatProbability(horizon.probabilityDownPct)}</span>
+                              </div>
+                              <div className="si-model-return-stats">
+                                <span>Median net analogue return {formatPct(horizon.medianNetReturnPct)}</span>
+                                <span>5th–95th percentile {formatPct(horizon.percentile5NetReturnPct)} to {formatPct(horizon.percentile95NetReturnPct)}</span>
+                              </div>
+                            </>
+                          ) : (
+                            <p className="tiny muted">No supported probability estimate. Current-regime counts: UP {horizon.currentClassCounts?.up ?? 0}, DOWN {horizon.currentClassCounts?.down ?? 0}, HOLD {horizon.currentClassCounts?.hold ?? 0}; at least {horizon.minimumSettledOutcomesPerClass ?? 20} settled samples per class are required.</p>
+                          )}
+                          <div className="si-model-gates">
+                            <span>Stance: {horizon.stance}</span>
+                            <span>Validation: {capabilityLabel(horizon.validationStatus ?? "unavailable")}</span>
+                            <span>Holdout: {capabilityLabel(horizon.holdoutStatus ?? "unavailable")}</span>
+                            <span>Eligibility: {capabilityLabel(horizon.decisionEligibilityStatus ?? "unavailable")}</span>
+                            <span>Validation predictions: {horizon.validationPredictionCount ?? 0}</span>
+                            <span>Holdout predictions: {horizon.holdoutPredictionCount ?? 0}</span>
+                          </div>
+                          {typeof horizon.modelBrierScore === "number" && typeof horizon.rollingPriorBrierScore === "number" &&
+                          typeof horizon.uniformBrierScore === "number" ? (
+                            <p className="tiny muted">Walk-forward Brier: model {horizon.modelBrierScore.toFixed(4)} · rolling prior {horizon.rollingPriorBrierScore.toFixed(4)} · uniform {horizon.uniformBrierScore.toFixed(4)}</p>
+                          ) : null}
+                          {typeof horizon.holdoutModelBrierScore === "number" && typeof horizon.holdoutRollingPriorBrierScore === "number" &&
+                          typeof horizon.holdoutUniformBrierScore === "number" ? (
+                            <p className="tiny muted">Untouched holdout Brier: model {horizon.holdoutModelBrierScore.toFixed(4)} · rolling prior {horizon.holdoutRollingPriorBrierScore.toFixed(4)} · uniform {horizon.holdoutUniformBrierScore.toFixed(4)}</p>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+                  </div>
+                  <p className="si-model-warning">
+                    The search path intentionally forces ABSTAIN because the complete model/strategy trial inventory has not been audited. Candidate probabilities, when present, are research evidence—not a validated production forecast, personalised advice or a buy/sell instruction. No paper or live trade is made.
+                  </p>
+                </section>
+              ) : null}
+              {report.marketData.summary.technicalIndicators ? (
+                <div className="si-technical-view" aria-label="Historical technical indicators">
+                  <div className="si-technical-heading">
+                    <strong>Historical technical view</strong>
+                    <span>{report.marketData.summary.technicalIndicators.status === "available" ? report.marketData.summary.technicalIndicators.sampleBars + " observations" : "Insufficient history"}</span>
+                  </div>
+                  {report.marketData.summary.technicalIndicators.status === "available" ? (
+                    <>
+                      <div className="si-technical-grid">
+                        <div><span>Trend structure</span><strong>{capabilityLabel(report.marketData.summary.technicalIndicators.trendState ?? "unavailable")}</strong></div>
+                        <div><span>Price vs SMA20</span><strong>{formatPct(report.marketData.summary.technicalIndicators.movingAverage20DistancePct)}</strong></div>
+                        <div><span>Price vs SMA50</span><strong>{formatPct(report.marketData.summary.technicalIndicators.movingAverage50DistancePct)}</strong></div>
+                        <div><span>RSI14</span><strong>{report.marketData.summary.technicalIndicators.rsi14?.toFixed(1) ?? "Unavailable"} · {capabilityLabel(report.marketData.summary.technicalIndicators.rsi14State ?? "unavailable")}</strong></div>
+                        <div><span>MACD histogram / close</span><strong>{formatPct(report.marketData.summary.technicalIndicators.macdHistogramPctOfClose)}</strong></div>
+                        <div><span>Momentum</span><strong>{capabilityLabel(report.marketData.summary.technicalIndicators.macdState ?? "unavailable")}</strong></div>
+                      </div>
+                      <p className="tiny muted">Indicators use provider daily closes internally; exact prices and candles are not returned. They are descriptive, not buy/sell instructions.</p>
+                    </>
+                  ) : (
+                    <p className="tiny muted">{report.marketData.summary.technicalIndicators.reason ?? "At least 50 observations are required for this view."}</p>
+                  )}
+                </div>
+              ) : null}
+              <p className="tiny muted">Provider retrieval: {formatDate(report.marketData.summary.retrievedAt)}. These are delayed historical statistics, not live prices or raw candles. {report.marketData.summary.disclaimer ?? ""}</p>
             </section>
           ) : null}
 
           <section className="card si-scenarios">
             <div className="cardhead">
-              <div><h3>Future scenarios & investment plan</h3><p className="tiny muted">Only generated after the required historical dataset and model evidence are available.</p></div>
-              <span className="badge amber">Not yet generated</span>
+              <div>
+                <h3>Historical scenarios & risk context</h3>
+                <p className="tiny muted">Empirical forward-return distributions, when sufficient recent history is available. Not a calibrated forecast.</p>
+              </div>
+              <span className={"badge " + (report.forecast.generated ? "amber" : "amber")}>
+                {report.forecast.generated ? "Experimental · unvalidated" : "Insufficient evidence"}
+              </span>
             </div>
+            {report.forecast.generated ? (
+              <div className="si-forecast-horizons">
+                {(report.forecast.horizons ?? []).filter((horizon) => horizon.generated).slice(0, 2).map((horizon) => (
+                  <article className="si-forecast-horizon" key={horizon.horizonBars}>
+                    <div className="si-forecast-horizon-head">
+                      <strong>{horizon.horizonBars}-session horizon</strong>
+                      <span>{horizon.sampleCount ?? "—"} non-overlapping samples</span>
+                    </div>
+                    <div className="si-probability-track" role="img" aria-label={
+                      horizon.horizonBars + "-session historical outcomes: up " + formatProbability(horizon.probabilityUpPct) +
+                      ", down " + formatProbability(horizon.probabilityDownPct) +
+                      ", flat " + formatProbability(horizon.probabilityFlatPct)
+                    }>
+                      <span className="si-probability-up" style={{ width: probabilityWidth(horizon.probabilityUpPct) }} />
+                      <span className="si-probability-flat" style={{ width: probabilityWidth(horizon.probabilityFlatPct) }} />
+                      <span className="si-probability-down" style={{ width: probabilityWidth(horizon.probabilityDownPct) }} />
+                    </div>
+                    <div className="si-probability-legend">
+                      <span><i className="si-dot si-probability-up" />UP {formatProbability(horizon.probabilityUpPct)}</span>
+                      <span><i className="si-dot si-probability-flat" />FLAT {formatProbability(horizon.probabilityFlatPct)}</span>
+                      <span><i className="si-dot si-probability-down" />DOWN {formatProbability(horizon.probabilityDownPct)}</span>
+                    </div>
+                    <div className="si-forecast-stat-grid">
+                      <div><span>Median historical return</span><strong>{formatPct(horizon.medianReturnPct)}</strong></div>
+                      <div><span>Historical 5th–95th percentile</span><strong>{formatPct(horizon.percentile5ReturnPct)} to {formatPct(horizon.percentile95ReturnPct)}</strong></div>
+                    </div>
+                  </article>
+                ))}
+                <p className="si-forecast-warning">
+                  These percentages describe past non-overlapping windows, not the probability that this stock will rise or fall next. The baseline is unconditional, single-source and unvalidated; it does not incorporate current news, earnings, corporate actions, taxes or liquidity. The system remains in abstain mode.
+                </p>
+              </div>
+            ) : (
+              <div className="si-not-generated-grid">
+                <div><strong>Scenario analysis</strong><p>{report.scenarios.message || report.forecast.reason}</p></div>
+              </div>
+            )}
             <div className="si-not-generated-grid">
-              <div><strong>Scenario analysis</strong><p>{report.scenarios.message}</p></div>
               <div><strong>Investment plan</strong><p>{report.investmentPlan.message}</p></div>
             </div>
             <div className="si-next-step">
@@ -673,8 +957,14 @@ export function MarketHistoryPanel() {
                       <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title}</a>
                       <span>{source.engine ?? "Web search"}</span>
                     </div>
-                    {source.snippet ? <p>{source.snippet}</p> : null}
-                    <small>Published: {source.publicationDateStatus === "available" ? formatDate(source.publishedDate) : "Not supplied / unverified"} · Retrieved: {formatDate(source.retrievedAt)}</small>
+                    {source.pageTitle ? <strong className="si-source-page-title">{source.pageTitle}</strong> : null}
+                    {source.pageExcerpt ? <p>{source.pageExcerpt}</p> : source.snippet ? <p>{source.snippet}</p> : null}
+                    <small>
+                      Publisher date: {source.publicationDateStatus === "available" ? formatDate(source.publishedDate) : source.pagePublishedAt ? formatDate(source.pagePublishedAt) + " · unverified page metadata" : "Not supplied / unverified"}
+                      {" · "}Search retrieved: {formatDate(source.retrievedAt)}
+                      {source.pageRetrievedAt ? " · Page retrieved: " + formatDate(source.pageRetrievedAt) : ""}
+                      {" · "}{source.pageStatus === "retrieved-unverified" ? "Page text retrieved · unverified" : "Search snippet only"}
+                    </small>
                   </article>
                 ))}
               </div>
@@ -834,7 +1124,7 @@ export function MarketHistoryPanel() {
       </section>
 
       <section className="mh-next card">
-        <div><h2>Run quantitative analysis on permitted price data</h2><p className="tiny muted">For NSE/BSE, intraday, crypto or other markets without an enabled history source, import a permitted timestamped OHLCV dataset into Forecast Intelligence. Declare its source, interval and corporate-action treatment.</p></div>
+        <div><h2>Complete quantitative analysis with your market file</h2><p className="tiny muted">For NSE/BSE, intraday, crypto or other markets without an enabled licensed history source, download an official timestamped OHLCV file and import it in Forecast Intelligence. NSE CM UDiFF and BSE Equity UDiFF CSV formats are supported. Files are processed in this browser; declare the source, interval, adjustment treatment and data rights.</p></div>
         <button className="btn" type="button" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "trading" }))}>Open Forecast Intelligence</button>
       </section>
     </div>

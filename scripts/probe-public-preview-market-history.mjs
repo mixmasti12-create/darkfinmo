@@ -48,7 +48,8 @@ try {
   assert(sources.json.rawBarsReturnedToClient === false, "raw bars must never be returned to clients");
   assert(sources.json.rawRedistributionAllowed === false, "raw redistribution must remain prohibited");
   assert(sources.json.derivedWorksPermitted === true, "derived-output license status is missing");
-  assert(sources.json.forecastGenerated === false, "source registry must not claim to generate forecasts");
+  assert.equal(sources.json.validatedForecasts, false, "source registry must keep validated forecasts disabled");
+  assert.match(sources.json.experimentalForecasts, /derived_historical_distribution/);
 
   let summary = await fetchJson("/api/v1/market/history-summary?symbol=AAPL");
   if (summary.response.status === 429 && summary.json.error === "local_request_interval") {
@@ -63,7 +64,14 @@ try {
   assert(data.dataMode === "historical_daily_derived_summary" && data.interval === "1d", "response is not daily historical summary data");
   assert(data.status === "available", "AAPL historical sample is not currently fresh enough to use: " + String(data.status));
   assert(data.rawSeriesIncluded === false && data.rawBarsReturnedToClient === false, "response contains or advertises raw market bars");
-  assert(data.forecastGenerated === false && data.decision === "abstain", "historical statistics must not be represented as a forecast or signal");
+  assert(data.decision === "abstain", "historical distribution must never be promoted to an actionable decision");
+  if (data.forecastGenerated === true) {
+    assert(data.forecast?.generated === true, "forecast flag must match the embedded experimental report");
+    assert(data.forecast.validationStatus === "not_validated", "experimental distribution must remain unvalidated");
+    assert(data.forecast.horizons.every((item) => item.generated === true && item.nonOverlappingSamples === true), "only non-overlapping historical distributions may be surfaced");
+  } else {
+    assert(data.forecast?.generated === false, "missing forecast must be explicit");
+  }
   assert(data.provenance?.source?.rightsStatus === "terms_permitted_derived_outputs", "derived-output provenance is missing");
   assert(data.provenance?.quality?.sourceVerified === false, "single-source provider data must not be claimed as independently verified");
 

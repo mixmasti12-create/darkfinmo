@@ -3,11 +3,13 @@ const C = {
   documents: "general.local-document-analysis", experience: "general.first-party-experience-review",
   activity: "general.local-evidence-memory", github: "general.github-readonly",
   render: "general.render-readonly", connected: "general.connected-app-review",
-  finance: "finance-news.commander-handoff",
+  finance: "finance-news.direct-research",
 };
 const searchIntent = q => /\b(research|look up|search the web|latest|current|today|recent|news|sources|find out|verify online)\b/i.test(q);
-const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());
-const financeLookup = q => tickerOnly(q) || (
+const TICKER_STOP_WORDS = new Set(["US","USA","USD","INR","EUR","GBP","GDP","CPI","PCE","RBI","SEBI","NSE","BSE","NYSE","NASDAQ","ETF","CEO","IPO","API","AI"]);
+const tickerOnly = q => /^[A-Z][A-Z0-9.^-]{1,11}$/.test(q.trim()) && !TICKER_STOP_WORDS.has(q.trim());
+const hasTickerToken = q => tickerOnly(q) || (q.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? []).some(token => !TICKER_STOP_WORDS.has(token));
+const financeLookup = q => hasTickerToken(q) || (
   !/\b(my|mine|personal|salary|income|paycheck|budget|bank account|account number|repayment|borrowed|expenses)\b/i.test(q)
   && /\b(stock|stocks|share|shares|ticker|equity|market|company|issuer|earnings|results|filing|quarterly|NSE|BSE|NYSE|NASDAQ|ETF|index|indices|RBI|SEBI|central banks?|finance|financial|economy|economic|economics|GDP|inflation|CPI|PCE|macroeconomic|macroeconomics|macro|interest rates?|yields?|bonds?|forex|foreign exchange|currenc(?:y|ies)|commodit(?:y|ies)|gold prices?|silver prices?|crude oil|oil prices?|natural gas|copper prices?|energy markets?|crypto(?:currency)?|bitcoin|ethereum|monetary policy|fiscal policy|financial institutions?|regulators?|regulation|geopolitic(?:al)?)\b/i.test(q)
 );
@@ -26,7 +28,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
   const experience = !connector && explicitExperienceIntent && !codingIntent(query);
   const activity = !connector && !experience && activityIntent(query);
   const coding = !connector && !experience && !activity && codeIntent;
-  const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || tickerOnly(query));
+  const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || hasTickerToken(query));
   const domain = finance ? "finance-news" : "general";
   const research = !connector && !experience && !activity && (input.researchEnabled === true || searchIntent(query) || (finance && financeLookup(query)));
   let route, capabilityId, approvalGate, planSteps;
@@ -77,13 +79,14 @@ export function planEntityCoreRequest(input, now = new Date()) {
       ...(research ? [["research-current-docs", "Search free public technical documentation when current version details are requested.", "Additional unverified technical source leads."]] : []),
     ]);
   } else if (finance) {
-    route = "finance-news-commander-handoff"; capabilityId = C.finance; approvalGate = "commander-human-review";
+    route = "finance-news-direct-research"; capabilityId = C.finance; approvalGate = "user-action";
     planSteps = makeSteps([
-      ...(hasAttachments ? [["keep-attachments-local", "Keep attached file contents inside Entity Core; only attachment names are included in the Commander inbox handoff.", "No original file content is shared with the specialist department."]] : []),
-      ...(research ? [["search-public-sources", "Search permitted public sources and retain publication and retrieval dates.", "Unverified source leads attached to the task."]] : []),
-      ["submit-commander-handoff", "Send the request and task reference to Finance & News Commander.", "Reviewable handoff linked to this Entity Core task."],
-      ["await-human-acceptance", "Wait for Commander acceptance before creating a Finance mission; do not run specialists at handoff time.", "Mission creation only after explicit acceptance."],
-      ["specialist-execution-gate", "Keep specialist assignment and execution separate from intake.", "No execution claim until actual runs are recorded."],
+      ...(hasAttachments ? [["keep-attachments-local", "Keep attached file contents inside Entity Core unless the user explicitly selects a separate sharing action.", "Original file contents remain within this chat."]] : []),
+      ...(research ? [["search-public-sources", "Search public sources for relevant company, market and news evidence; preserve publisher, publication and retrieval timestamps.", "Unverified source leads with original URLs."]] : []),
+      ["resolve-instrument", "Resolve a ticker or company name to an exact instrument and exchange; present candidates instead of guessing when ambiguous.", "A reference match or explicit ambiguity status."],
+      ["retrieve-permitted-market-data", "Retrieve only an enabled, permitted market-data source and disclose freshness, exchange, currency and coverage limits.", "Timestamped source metrics or an explicit unavailable status."],
+      ["produce-analysis-and-scenarios", "Return the available company/news evidence and quantitative scenario estimates, clearly separating experimental distributions from validated forecasts.", "One direct report with citations, uncertainty and evidence gaps."],
+      ["preserve-evidence-and-task-state", "Attach retrieved evidence to the Entity Core task and record completion or a specific blocked reason.", "A completed task with source-linked output, or a truthful blocker."],
     ]);
   } else if (input.hasAttachments === true) {
     route = "local-document-analysis"; capabilityId = C.documents; approvalGate = "user-action";

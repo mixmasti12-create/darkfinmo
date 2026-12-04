@@ -24,7 +24,7 @@ The same workflow also handles general money questions such as rates, inflation,
 - Optional `time_range=day|month|year` is passed to web research.
 - Optional `exchange=<exchangeId>` disambiguates a ticker. It is validated against a bounded identifier pattern and filters the reference matches before market history is requested.
 
-The response contains the search query, resolution status and candidate instruments, source results with retrieval time, market-history availability, a five-year-history capability state, fundamentals status, scenario status, investment-plan status, forecast abstention and a list of explicit limitations.
+The response contains the search query, resolution status and candidate instruments, source results with publication and retrieval timestamps, market-history availability, a five-year-history capability state, fundamentals status, scenario status, investment-plan status and explicit limitations. When the permitted US historical source is enabled and meets its freshness/sample floor, it may also include an experimental 5- and 20-session historical forward-return distribution.
 
 ## Data and forecast boundaries
 
@@ -34,12 +34,12 @@ The response contains the search query, resolution status and candidate instrume
 - The Alpha Vantage adapter remains separately gated by its operator-configured key and documented data-use rights.
 - NSE/BSE, intraday, crypto and other unsupported histories require a permitted timestamped OHLCV import or a separately reviewed data provider.
 - The SEC EDGAR CompanyFacts adapter is merged through PR #79 and included in Render deployment `dep-dc4oram1egvs7399gg9g` (mirror commit `24718c746b497797767d29be4bfd37843943a767`). It extracts up to five annual periods of revenue, net income, operating cash flow and total assets for exact, name-checked Nasdaq/NYSE operating-company matches. It records source tags, accession numbers, filing dates, fiscal periods and reported currency; it ignores quarterly records and does not mix facts reported in another currency. It does not cover Indian issuers, ETFs or other asset classes. Automated SEC requests are disabled unless `DARKFINMO_SEC_USER_AGENT` contains the product identity and a monitored contact email required by SEC developer guidance.
-- Bull/base/bear scenarios, validated forecast probabilities, buy/sell signals, stop-loss, targets and numerical investment plans are **not generated** by this search workflow. It returns an abstention until the required verified history, corporate-action handling, risk inputs and validated model output exist.
+- The US daily-summary adapter can now attach an **experimental historical-return distribution** for 5- and 20-session horizons, using non-overlapping completed windows, at least 20 samples per horizon and a source no older than seven days. It reports UP/DOWN/FLAT frequencies, median return and 5th–95th percentile ranges. This is an unconditional historical baseline, not a trained, calibrated or prospectively validated forecast; it does not model current news or issuer catalysts. It never becomes a buy/sell signal.
 - No brokerage execution or real-money trading is introduced.
 
 ## UI
 
-The global search accepts general financial language instead of only a US ticker. The Stock Intelligence workspace presents instrument identity, exchange/currency reference metadata, source links, timestamps, a derived market summary when available, coverage cards for five-year candles/fundamentals/forecast, and explicit reasons when scenarios or an investment plan cannot yet be produced.
+The global search accepts general financial language instead of only a US ticker. The Stock Intelligence workspace presents instrument identity, exchange/currency reference metadata, source links, publisher page excerpts when the bounded page reader succeeds, timestamps, a derived market summary and technical view when available, and experimental historical scenario distributions when their source/sample gates pass. It keeps five-year candles, live quotes, validated forecasts and numerical investment plans unavailable until their separate evidence/permission gates pass.
 
 Ambiguous candidates expose a **Research this instrument** action. The user-selected exchange is passed to the same endpoint before instrument-specific history is fetched.
 
@@ -76,7 +76,7 @@ The public overview now routes users to Stock Intelligence, Research Desk, Data 
 
 When public metasearch returns no records, the Stock Intelligence evidence panel provides direct Google, Bing, DuckDuckGo and Brave Search links for the current query. These links open external search pages; they are not API-backed results and do not make snippets verified evidence. Users must open the publisher or exchange source and review the original material.
 
-The homepage labels live quotes, validated forecasts and broker execution as unavailable until those capabilities are independently configured and verified. Forecast Learning remains an outcome-evaluation journal rather than an automatic model-weight training service.
+The homepage labels live quotes, validated forecasts and broker execution as unavailable until those capabilities are independently configured and verified. The separate historical distribution is explicitly labelled experimental and unvalidated. Forecast Learning remains an outcome-evaluation journal rather than an automatic model-weight training service.
 
 ## Default research workspace landing page
 
@@ -95,3 +95,26 @@ Validation is intentionally conservative. The parser rejects XML DTD/custom enti
 This version supports XBRL instance XML and a DarkFinMo normalized facts CSV only. Inline XBRL HTML, ZIP filing packages, PDF extraction and arbitrary exchange-export CSV formats are explicitly unsupported; use the official portal to select the XBRL instance attachment or manually transform figures into the documented template while preserving the original filing link. The importer is a review/export path, not verified fundamentals ingestion, and it does not establish listing identity, filing authenticity, audit status, data-use rights or accounting comparability.
 
 The importer currently creates a downloadable review bundle only. Persistent private filing storage, taxonomy mappings, cross-period reconciliation and model ingestion are separate future tasks and must not be enabled until they receive their own provenance and evaluation tests.
+
+
+## Entity Core direct Finance & News search — isolated feature branch
+
+The feature branch changes ordinary Finance & News chat requests from a Commander inbox-only handoff to a direct, read-only research report in the same chat. Instrument requests use the instrument-aware search path once; broad macro questions use public research and call World Bank only for supported macro indicators. The result is attached to the Entity Core task and marked completed without requiring a browser-local model. Commander handoff remains available only when the user explicitly asks to delegate or route the request.
+
+Ticker classification now checks standalone and embedded uppercase symbols so requests such as `AAPL` and `Find the latest news for AAPL` share the same finance task path. These source changes are not deployed. The direct route still exposes the data-source limits above; NSE/BSE forecasts remain unavailable until a compliant source is established or the user supplies permitted OHLCV data.
+
+
+## Finance & News direct research and model evidence — 2026-12-04
+
+Ordinary Finance & News chat requests now use the direct, read-only research path. Standalone or embedded stock tickers are routed to the instrument-aware workflow; the task stores the research evidence and returns a completed report in the current chat without waiting for Commander acceptance or requiring a local language model. Commander handoff remains separate and is used only when explicitly requested.
+
+When the deployment has the permitted US historical-data adapter enabled and a fresh history response is available, the report may include:
+- Historical daily summary and bounded technical indicators: SMA20/SMA50 distance, Wilder RSI14 and MACD(12,26,9), as percentages/oscillator values rather than raw prices.
+- Experimental unconditional historical-return distributions for 5- and 20-session horizons. Each horizon requires at least 20 non-overlapping completed observations and the source must be no older than seven days. These statistics are not calibrated or prospectively validated and do not model current news or company-specific catalysts.
+- Regime-analogue multi-horizon model research for 1-, 5- and 20-session horizons, including current-regime class support, chronological walk-forward validation, final untouched holdout and Brier/log-loss comparisons against rolling-prior and uniform baselines.
+
+The search-path regime-analogue model is deliberately configured with an incomplete trial inventory and directional decisions disabled. It may show candidate probabilities only where class support allows, but all stances remain `ABSTAIN` until the complete model/strategy trial inventory and required validation gates are independently reviewed. This is research evidence, not a validated future prediction, investment recommendation, entry/target/stop, or trading signal. Investment plans remain unavailable.
+
+Search results remain unverified source leads until the publisher page and filing are reviewed. The Markets workspace retrieves no more than two public publisher pages per search through the bounded page-reader route, shows publisher link plus separate search/page retrieval timestamps, and labels extracted page text unverified.
+
+This path does not add live quotes, raw price redistribution, broker execution or paper trading. The GetMarketHistory deployment flag remains a separate explicit environment setting and is not enabled by this feature-branch change.

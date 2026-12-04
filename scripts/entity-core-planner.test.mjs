@@ -21,23 +21,24 @@ test("planner selects public research and records provenance steps for an explic
   assert.ok(result.plan.steps.some((step) => step.stepId === "preserve-provenance"));
 });
 
-test("planner keeps finance research behind a Commander acceptance gate", () => {
+test("planner runs Finance & News research directly instead of waiting for an unstarted Commander mission", () => {
   const result = planEntityCoreRequest({
     query: "Summarize the latest RBI monetary policy decision",
     financeDomain: true,
   }, fixedNow);
   assert.equal(result.domain, "finance-news");
-  assert.equal(result.route, "finance-news-commander-handoff");
-  assert.equal(result.capabilityId, "finance-news.commander-handoff");
-  assert.equal(result.approvalGate, "commander-human-review");
+  assert.equal(result.route, "finance-news-direct-research");
+  assert.equal(result.capabilityId, "finance-news.direct-research");
+  assert.equal(result.approvalGate, "user-action");
   assert.ok(result.shouldResearch);
-  assert.ok(result.plan.steps.some((step) => step.stepId === "await-human-acceptance"));
-  assert.ok(result.plan.steps.some((step) => step.stepId === "specialist-execution-gate"));
+  assert.ok(result.plan.steps.some((step) => step.stepId === "resolve-instrument"));
+  assert.ok(result.plan.steps.some((step) => step.stepId === "produce-analysis-and-scenarios"));
+  assert.equal(result.plan.steps.some((step) => step.stepId === "await-human-acceptance"), false);
 });
 
 test("planner recognizes ticker-only finance inputs without making tickers the platform identity", () => {
   const result = planEntityCoreRequest({ query: "SBC" }, fixedNow);
-  assert.equal(result.route, "finance-news-commander-handoff");
+  assert.equal(result.route, "finance-news-direct-research");
   assert.equal(result.domain, "finance-news");
 });
 
@@ -159,7 +160,7 @@ test("Finance & News automatically researches macro and cross-asset questions wi
     financeDomain: true,
   }, fixedNow);
   assert.equal(macro.domain, "finance-news");
-  assert.equal(macro.route, "finance-news-commander-handoff");
+  assert.equal(macro.route, "finance-news-direct-research");
   assert.equal(macro.shouldResearch, true);
 
   const commodities = planEntityCoreRequest({
@@ -173,4 +174,23 @@ test("Finance & News automatically researches macro and cross-asset questions wi
     financeDomain: true,
   }, fixedNow);
   assert.equal(personal.shouldResearch, false, "Personal finance wording must not trigger public financial research automatically.");
+});
+
+test("planner detects tickers embedded in natural-language research questions", () => {
+  const result = planEntityCoreRequest({ query: "Find the latest company news and analysis for AAPL" }, fixedNow);
+  assert.equal(result.domain, "finance-news");
+  assert.equal(result.route, "finance-news-direct-research");
+  assert.equal(result.shouldResearch, true);
+});
+test("planner routes a ticker embedded in a research sentence through Finance & News", () => {
+  const result = planEntityCoreRequest({ query: "Find the latest company news and analysis for AAPL" }, fixedNow);
+  assert.equal(result.domain, "finance-news");
+  assert.equal(result.capabilityId, "finance-news.direct-research");
+  assert.equal(result.route, "finance-news-direct-research");
+  assert.equal(result.shouldResearch, true);
+  assert.equal(result.approvalGate, "user-action");
+});
+test("planner does not misclassify common all-caps finance stop words as stock symbols", () => {
+  const result = planEntityCoreRequest({ query: "US" }, fixedNow);
+  assert.equal(result.domain, "general");
 });
