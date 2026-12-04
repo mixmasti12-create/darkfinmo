@@ -653,7 +653,7 @@ export function transitionEntityTaskRecord(
   state: EntityState,
   taskId: string,
   nextStatus: EntityTaskStatus,
-  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null; resume?: boolean } = {},
+  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null } = {},
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
 ): EntityState {
@@ -665,10 +665,7 @@ export function transitionEntityTaskRecord(
     && current.domain === "finance-news"
     && current.capabilityId === "finance-news.commander-handoff"
     && nextStatus === "waiting-for-approval";
-  const explicitInterruptedResume = current.status === "interrupted"
-    && nextStatus === "running"
-    && updates.resume === true;
-  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval && !explicitInterruptedResume) {
+  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval) {
     throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
   }
   const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted";
@@ -747,27 +744,36 @@ export function resumeInterruptedEntityTask(
   }
 
   const timestamp = now.toISOString();
-  const transitioned = transitionEntityTaskRecord(
-    state,
-    taskId,
-    "running",
-    {
-      resume: true,
-      summary: "Resumed explicitly by the user from saved task history. Earlier evidence and trace events were retained.",
-    },
-    now,
-    makeId,
-  );
-  const updatedTasks = (transitioned.tasks ?? []).map((item) => item.taskId === taskId
-    ? {
-      ...item,
-      resumeAttempts: resumeAttempts + 1,
-      lastResumedAt: timestamp,
-      completedAt: null,
-    }
-    : item);
-  const withResumeMetadata = { ...transitioned, tasks: updatedTasks };
-  return appendEntityTaskExecutionEvents(withResumeMetadata, taskId, [{
+  const resumeSummary = "Resumed explicitly by the user from saved task history. Earlier evidence and trace events were retained.";
+  const resumedState: EntityState = {
+    ...state,
+    tasks: (state.tasks ?? []).map((item) => item.taskId === taskId
+      ? {
+        ...item,
+        status: "running" as const,
+        summary: resumeSummary,
+        resumeAttempts: resumeAttempts + 1,
+        lastResumedAt: timestamp,
+        updatedAt: timestamp,
+        completedAt: null,
+      }
+      : item),
+    taskTrace: [
+      ...(state.taskTrace ?? []),
+      {
+        eventId: makeId("task-event"),
+        taskId: task.taskId,
+        traceId: task.traceId,
+        eventType: "status_changed" as const,
+        fromStatus: "interrupted" as const,
+        status: "running" as const,
+        occurredAt: timestamp,
+        summary: resumeSummary,
+        evidenceMemoryIds: [...task.evidenceMemoryIds],
+      },
+    ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS),
+  };
+  return appendEntityTaskExecutionEvents(resumedState, taskId, [{
     eventId: makeId("task-event"),
     taskId: task.taskId,
     traceId: task.traceId,
