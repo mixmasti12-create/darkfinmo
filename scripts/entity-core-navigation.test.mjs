@@ -48,6 +48,9 @@ test("Knowledge & Memory and Skills & Models open the real shared Entity Core co
   ]);
   assert.match(navigation, /entityCoreSectionId: "entity-memory-status"/);
   assert.match(navigation, /entityCoreSectionId: "entity-skills-title"/);
+  assert.match(navigation, /key=\{item\.entityCoreSectionId \?\? item\.page\}/);
+  assert.match(navigation, /activeSectionId === item\.entityCoreSectionId/);
+  assert.match(navigation, /setActiveSectionId\(null\)/);
   assert.match(navigation, /darkfinmo:entity-core-open-section/);
   assert.match(home, /addEventListener\("darkfinmo:entity-core-open-section", openSection\)/);
   assert.match(home, /setShowResearchTools\(true\)/);
