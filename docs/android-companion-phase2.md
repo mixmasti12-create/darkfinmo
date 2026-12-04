@@ -22,11 +22,11 @@ The access token is stored only when a future explicit pairing/enable action inv
 
 ## Build
 
-The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, compileSdk 36 with targetSdk 36 (minimum Android 8.0 / API 26), AndroidX Core 1.17.0 and AndroidX WebKit 1.18.0. GitHub Actions run [47433779369](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47433779369) passed the seven Android shell security tests, installed the stable API 36 SDK, built `:app:assembleDebug` and uploaded artifact **darkfinmo-android-debug** (2,409,452 bytes; expires 9 December 2026). This verifies the debug build, not a Play-signed release or a physical-device install.
+The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, compileSdk 36 with targetSdk 36 (minimum Android 8.0 / API 26), AndroidX Core 1.17.0 and AndroidX WebKit 1.18.0. GitHub Actions run [47434461630](https://github.com/mixmasti12-create/darkfinmo/actions/runs/47434461630) passed the seven Android shell security tests, installed the stable API 36 SDK, built `:app:assembleDebug` and uploaded artifact **darkfinmo-android-debug** (2,409,445 bytes; expires 9 December 2026). This verifies the debug build, not a Play-signed release or a physical-device install.
 
 On the same PR head, full GitHub CI (typecheck, all tests, production build, built-server smoke and full browser regression), the expanded Mission Control/Entity Core and authenticated mock-account browser workflow, CircleCI, and the isolated Agent OS Function bundle/standalone-entry test all passed. The Agent OS bundle was published to its dedicated build-artifact branch; this did not activate a worker.
 
-The APK points at the existing isolated release-candidate URL. It does not point at production. The current candidate website has not been redeployed with the feature branch, so the app shell can display the candidate website but its Phase 1 runner protocol is not yet exposed through the hosted UI.
+The APK points at the isolated release-candidate URL, not production. The Render candidate is live on `release/entity-core-main-2026-12-04` at commit `422269c523395522d547980768c8d03441788ae8`. Its health endpoint confirms `runtimeMatchesBuild: true`, and the candidate release tree matches merged GitHub main across all 475 file blobs. The hosted candidate therefore includes the Phase 3 pairing UI. Physical-device pairing and the exact Neon branch binding still require acceptance.
 
 ## Phase 3 pairing UI — source implementation added
 
@@ -38,7 +38,7 @@ The Android companion now exposes an account-owned pairing panel inside Entity C
 - Revocation calls the owner-scoped database RPC first, then clears the local Keystore credentials. Account mismatch blocks both pairing and revocation until the original account signs in.
 - Failed or incomplete pairing attempts best-effort revoke the server record and clear local credentials.
 
-Source CI, Android APK build, and automated browser acceptance have passed. The native debug artifact is built, but the current candidate website has not been redeployed with the Phase 3 web UI, so the APK will continue to load the older hosted UI until a reviewed candidate deployment occurs. The device-runner tables and account-owned RPCs are present on isolated Neon validation branches, but the exact Neon branch currently bound to the Render candidate has not yet been independently confirmed. Pairing must fail closed if its RPCs are missing. No migration has been applied to production.
+Source CI, Android APK build and automated browser acceptance have passed. The latest debug APK artifact was uploaded by workflow run `47434461630` (2,409,445 bytes; expires 9 December 2026). The candidate website is already live with the Phase 3 source tree, and Render reports matching build/runtime commits. Device-runner tables and account-owned RPCs are present on isolated Neon validation branches, but the exact Neon branch bound to the Render candidate is not independently confirmed. Pairing must fail closed if its RPCs are missing. No migration has been applied to production.
 
 ## Next phase
 
