@@ -220,8 +220,9 @@ export function createWorldBankDataService(options = {}) {
       const oldestKey = cache.keys().next().value;
       if (oldestKey !== undefined) cache.delete(oldestKey);
     }
-    // Do not cache a complete provider outage; the next user request should be able to retry.
-    if (series.length > 0 && cacheTtlMs > 0) {
+    // Cache only complete responses. A partial outage must be retried so a missing
+    // country/indicator series is not silently hidden for the full cache window.
+    if (series.length > 0 && warnings.length === 0 && cacheTtlMs > 0) {
       cache.set(cacheKey, { cachedAt: Date.parse(retrievedAt), result });
     }
     return result;
@@ -232,6 +233,7 @@ export function createWorldBankDataService(options = {}) {
       return {
         provider: "World Bank Indicators API v2",
         available: true,
+        providerConnectivityChecked: false,
         authenticationRequired: false,
         annualSeries: true,
         maximumConcurrentSeries: 8,
