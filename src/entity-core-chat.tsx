@@ -679,7 +679,7 @@ export function EntityCoreChat() {
     const host = window as SpeechCapableWindow;
     const Recognition = host.SpeechRecognition ?? host.webkitSpeechRecognition;
     if (!Recognition) {
-      setVoiceNotice("Hindi voice input is not supported in this browser. You can still type a message.");
+      setVoiceNotice((speechLanguage === "hi-IN" ? "Hindi" : "English") + " voice input is not supported in this browser. You can still type a message.");
       return;
     }
     try {
@@ -694,7 +694,7 @@ export function EntityCoreChat() {
           .trim();
         if (transcript) {
           setDraft((current) => current.trim() ? current.trimEnd() + " " + transcript : transcript);
-          setVoiceNotice("Hindi dictation added to the message. Review it before sending.");
+          setVoiceNotice((speechLanguage === "hi-IN" ? "Hindi" : "English") + " dictation added to the message. Review it before sending.");
         }
       };
       recognition.onerror = () => {
@@ -706,7 +706,7 @@ export function EntityCoreChat() {
       };
       speechInputRef.current = recognition;
       setVoiceListening(true);
-      setVoiceNotice("Listening in Hindi…");
+      setVoiceNotice("Listening in " + (speechLanguage === "hi-IN" ? "Hindi" : "English") + "…");
       recognition.start();
     } catch {
       speechInputRef.current = null;
@@ -1705,11 +1705,11 @@ export function EntityCoreChat() {
               </div>
               <button type="button" className="entity-chat-voice-input" onClick={() => voiceListening ? stopVoiceInput() : startVoiceInput()}
                 disabled={busy || loadingHistory || (!voiceListening && !speechInputSupported)}
-                title={speechInputSupported ? "Dictate a message in the selected language" : "Voice input is not available in this browser"}>
+                title={speechInputSupported ? "Dictate a message in " + (speechLanguage === "hi-IN" ? "Hindi" : "English") : "Voice input is not available in this browser"}>
                 {voiceListening ? "Stop dictation" : "Speak (" + (speechLanguage === "hi-IN" ? "Hindi" : "English") + ")"}
               </button>
               <label><input type="checkbox" checked={researchEnabled} onChange={(event) => setResearchEnabled(event.target.checked)} disabled={busy} /> Search web</label>
-              <span className="entity-chat-small-note">{voiceNotice || (speechSupported ? "Browser voice playback available" : "Browser voice playback unavailable")}</span>
+              <span className="entity-chat-small-note">{voiceNotice || (speechSupported ? (speechLanguage === "hi-IN" ? "Hindi" : "English") + " browser voice playback available" : "Browser voice playback unavailable")}</span>
               <span className="entity-chat-small-note">{storageNotice}</span>
             </div>
             <button type="submit" className="entity-chat-send" disabled={busy || (!draft.trim() && files.length === 0) || loadingHistory}>
