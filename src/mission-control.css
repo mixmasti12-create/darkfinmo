@@ -226,3 +226,5 @@
 .mc-agent-speech-actions .btn{padding:5px 9px!important;font-size:10px!important}
 .mc-agent-speech-actions .btn:disabled{cursor:not-allowed;opacity:.5}
 .mc-agent-speech-notice{display:block;margin:0 0 10px;color:var(--muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+
+.mc-task-recovery-note{margin:4px 0!important;padding:8px 10px;border-left:2px solid var(--amber);border-radius:0 7px 7px 0;background:var(--panel2);color:var(--muted);font-size:10px;line-height:1.5}
