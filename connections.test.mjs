@@ -32,15 +32,16 @@ test('Connections page obtains the active session JWT in memory and calls the pr
   assert.doesNotMatch(connections, /console\.(?:log|debug|info|error).*token/i);
 });
 
-test('Connections page keeps GitHub and Render unconfigured until their adapters exist', () => {
-  assert.match(connections, /Connect GitHub · unavailable/);
-  assert.match(connections, /Connect Render · unavailable/);
-  assert.match(connections, /disabled title=/);
-  assert.match(connections, /GitHub App installation callback and repository adapter are not configured yet/);
-  assert.match(connections, /credential-entry endpoint and server-only encrypted storage path are not deployed/);
+test('GitHub and Render connector actions fail closed until server readiness and account verification are confirmed', () => {
+  assert.match(connections, /const \[githubOAuthAvailable, setGithubOAuthAvailable\] = useState\(false\)/);
+  assert.match(connections, /const \[renderConnectorAvailable, setRenderConnectorAvailable\] = useState\(false\)/);
+  assert.match(connections, /setGithubOAuthAvailable\(status\.githubOAuthAvailable === true\)/);
+  assert.match(connections, /setRenderConnectorAvailable\(status\.renderConnectorAvailable === true\)/);
+  assert.match(connections, /disabled=\{!githubOAuthAvailable \|\| serverAuth !== "verified" \|\| connectingGithub\}/);
+  assert.match(connections, /disabled=\{!renderConnectorAvailable \|\| serverAuth !== "verified"/);
   assert.match(connections, /No personal access token is requested or stored/);
   assert.match(connections, /Do not paste a Render API key into chat/);
-  assert.match(connections, /write access/);
+  assert.match(connections, /deploy\/restart disabled/);
 });
 
 test('Connection registry and audit readers pin each request to the active account', () => {
