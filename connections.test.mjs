@@ -41,7 +41,7 @@ test('GitHub and Render connector actions fail closed until server readiness and
   assert.match(connections, /disabled=\{!renderConnectorAvailable \|\| serverAuth !== "verified"/);
   assert.match(connections, /GitHub tokens stay on the server/);
   assert.match(connections, /never placed in chat or browser storage/);
-  assert.match(connections, /Do not paste a Render API key into chat/);
+  assert.match(connections, /Use a custom Render API key scoped to this workspace/);
   assert.match(connections, /deploy\/restart disabled/);
 });
 
