@@ -280,10 +280,32 @@ export function createUniversalEntityOrchestrator(options = {}) {
         step.completedAt = now().toISOString();
         outputs.push({ stepId: step.stepId, agentId: step.agentId, output });
         task.updatedAt = step.completedAt;
-        addEvent("step_completed", "Assigned agent completed its task step.", {
+        addEvent("step_completed", "Assigned executor completed its task step.", {
           stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
           evidenceRefs: Array.isArray(output.evidenceRefs) ? output.evidenceRefs : [],
         });
+        const requestedDisposition = output.taskDisposition;
+        const dispositionMap = {
+          "waiting-for-input": "waiting_for_input",
+          "waiting-for-approval": "waiting_for_approval",
+          delegated: "waiting_for_approval",
+          blocked: "blocked",
+          failed: "failed",
+          completed: "completed",
+        };
+        if (typeof requestedDisposition === "string" && dispositionMap[requestedDisposition]) {
+          const mapped = dispositionMap[requestedDisposition];
+          if (mapped !== "completed") {
+            task.status = mapped;
+            task.error = typeof output.error === "string" ? output.error.slice(0, 500) : null;
+            task.updatedAt = now().toISOString();
+            addEvent("task_waiting", typeof output.summary === "string" ? output.summary : "The capability handler returned a non-terminal task state.", {
+              stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+              evidenceRefs: Array.isArray(output.evidenceRefs) ? output.evidenceRefs : [],
+            });
+            break;
+          }
+        }
       } catch (error) {
         step.status = "failed";
         step.error = error instanceof Error ? error.message.slice(0, 500) : "Executor failed.";
