@@ -23,6 +23,8 @@ test("voice choices come only from the browser speech synthesis voice registry",
   assert.match(chat, /availableSpeechVoices\.map\(\(voice\)/);
   assert.match(chat, /utterance\.voice = selectedVoice/);
   assert.match(chat, /function browserSpeechVoiceKey\(voice: SpeechSynthesisVoice\)/);
+  assert.match(chat, /speechVoices\.length > 0/);
+  assert.match(chat, /speechVoices\.length\]\);/);
   assert.match(chat, /voice\.voiceURI \|\| voice\.name/);
 });
 
