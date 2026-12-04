@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const [migration, exchangeMigration, readOnlyMigration, fullyRetiredMigration, store, engine, declarations] = await Promise.all([
+const [migration, exchangeMigration, readOnlyMigration, fullyRetiredMigration, store, engine, declarations, indexHtml, navigation, workspaceStore, accountBrowserQa] = await Promise.all([
   readFile(new URL("../db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8"),
   readFile(new URL("../db/migrations/0005_paper_ledger_exchange_identity.sql", import.meta.url), "utf8"),
   readFile(new URL("../db/migrations/0007_legacy_paper_ledger_read_only.sql", import.meta.url), "utf8"),
@@ -10,6 +10,10 @@ const [migration, exchangeMigration, readOnlyMigration, fullyRetiredMigration, s
   readFile(new URL("../src/trading-store.ts", import.meta.url), "utf8"),
   readFile(new URL("../src/trading-engine.js", import.meta.url), "utf8"),
   readFile(new URL("../src/trading-engine.d.ts", import.meta.url), "utf8"),
+  readFile(new URL("../index.html", import.meta.url), "utf8"),
+  readFile(new URL("../src/navigation.tsx", import.meta.url), "utf8"),
+  readFile(new URL("../src/workspace-store.ts", import.meta.url), "utf8"),
+  readFile(new URL("../.qa/account-workspace-browser.mjs", import.meta.url), "utf8"),
 ]);
 
 test("existing private-ledger migrations are retained without destructive data changes", () => {
@@ -23,6 +27,30 @@ test("application runtime exposes no paper account, paper order or fill-manageme
   assert.doesNotMatch(store, /TradingAccountRecord|TradingOrderRecord|listTradingAccounts|createTradingAccount|listTradingOrders|saveTradingOrder|trading_paper_(?:accounts|orders)/);
   assert.doesNotMatch(engine, /simulatePaperFill|calculatePaperPortfolio|legacyPaperMode/);
   assert.doesNotMatch(declarations, /PaperFill|PaperOrder|PaperPortfolio|simulatePaperFill|calculatePaperPortfolio/);
+});
+
+test("public UI and account exports contain no legacy paper-trading path", () => {
+  assert.doesNotMatch(indexHtml, /id=["']page-paper["']|id=["']paperForm["']|renderPaper|paperForm/);
+  assert.doesNotMatch(navigation, /page:\s*["']paper["']/);
+  assert.doesNotMatch(store, /TradingAccountRecord|TradingOrderRecord|listTradingAccounts|createTradingAccount|listTradingOrders|saveTradingOrder|trading_paper_(?:accounts|orders)/);
+  assert.doesNotMatch(engine, /simulatePaperFill|calculatePaperPortfolio|legacyPaperMode/);
+  assert.doesNotMatch(declarations, /PaperFill|PaperOrder|PaperPortfolio|simulatePaperFill|calculatePaperPortfolio/);
+
+  const exportStart = workspaceStore.indexOf("export const PRIVATE_ACCOUNT_EXPORT_TABLES");
+  const exportEnd = workspaceStore.indexOf("] as const;", exportStart);
+  assert.ok(exportStart >= 0 && exportEnd > exportStart, "private export table registry must exist");
+  const exportRegistry = workspaceStore.slice(exportStart, exportEnd);
+  const retired = ["paper_accounts", "paper_orders", "trading_paper_accounts", "trading_paper_orders"];
+  for (const table of retired) {
+    assert.doesNotMatch(exportRegistry, new RegExp('table: "' + table + '"'));
+  }
+
+  const mockStart = accountBrowserQa.indexOf("const privateExportTables = new Set([");
+  const mockEnd = accountBrowserQa.indexOf("]);", mockStart);
+  assert.ok(mockStart >= 0 && mockEnd > mockStart, "browser account-export fixtures must exist");
+  const exportMock = accountBrowserQa.slice(mockStart, mockEnd);
+  for (const table of retired) assert.equal(exportMock.includes('"' + table + '"'), false, table + " must not be mocked as exportable");
+  assert.match(accountBrowserQa, /retiredOrderLedgerTables/);
 });
 
 test("non-execution research storage remains available", () => {
