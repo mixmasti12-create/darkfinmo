@@ -156,3 +156,27 @@ test("Quant calculation retries are task-idempotent and reject changed calculati
   assert.match(core, /existing\.operation !== operation \|\| existing\.formula !== formula/);
   assert.match(core, /Calculation idempotency key was already used for different calculation content/);
 });
+
+test("a recovered older browser run cannot save a checkpoint or finish after a newer run claims its task", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const checkpointStart = core.indexOf("async saveCheckpoint(");
+  const checkpointEnd = core.indexOf("\n  async recordToolInvocation", checkpointStart);
+  const completeStart = core.indexOf("async completeTask(");
+  const completeEnd = core.indexOf("\n  async blockTaskForReview", completeStart);
+  const failStart = core.indexOf("async failTask(");
+  const failEnd = core.indexOf("\n  async verifyTask", failStart);
+  assert.ok(checkpointStart >= 0 && checkpointEnd > checkpointStart);
+  assert.ok(completeStart >= 0 && completeEnd > completeStart);
+  assert.ok(failStart >= 0 && failEnd > failStart);
+  const checkpoint = core.slice(checkpointStart, checkpointEnd);
+  const complete = core.slice(completeStart, completeEnd);
+  const fail = core.slice(failStart, failEnd);
+  for (const method of [checkpoint, complete, fail]) {
+    assert.match(method, /run\.taskId !== taskId/);
+    assert.match(method, /run\.agentId !== agentId/);
+    assert.match(method, /run\.status !== "running"/);
+  }
+  assert.match(checkpoint, /task\.status !== "running"/);
+  assert.match(complete, /task\.status !== "running"/);
+  assert.match(fail, /task\.status !== "running"/);
+});
