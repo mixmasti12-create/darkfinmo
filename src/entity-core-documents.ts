@@ -1,7 +1,7 @@
 import { parseCsv } from "./tabular-csv.js";
 import { profileDataset } from "./dataset-profile.js";
 import { analyzeEntityOfficeDocument } from "./entity-office-parser.ts";
-import { analyzeEntityPdfDocument, type EntityPdfProfile, type EntityPdfRuntimeLoader } from "./entity-pdf-parser.ts";
+import { analyzeEntityPdfDocument, type EntityPdfParserLimits, type EntityPdfProfile, type EntityPdfRuntimeLoader } from "./entity-pdf-parser.ts";
 
 export const ENTITY_DOCUMENT_LIMITS = Object.freeze({
   maxFileBytes: 256 * 1024,
@@ -305,7 +305,7 @@ function finalizeEntityDocumentAnalysis(
 
 export function analyzeEntityDocument(
   input: { name: string; size: number; bytes: Uint8Array },
-  dependencies: { pdfjsLoader?: EntityPdfRuntimeLoader } = {},
+  dependencies: { pdfjsLoader?: EntityPdfRuntimeLoader; pdfLimits?: Partial<EntityPdfParserLimits> } = {},
 ): EntityDocumentAnalysis | Promise<EntityDocumentAnalysis> {
   const fileName = normalizeFileName(input?.name);
   const kind = fileKind(fileName);
@@ -337,11 +337,11 @@ export function analyzeEntityDocument(
       name: fileName,
       bytes: input.bytes,
     }, {
-      maxPages: ENTITY_DOCUMENT_LIMITS.maxPdfPages,
-      maxPageTextItems: ENTITY_DOCUMENT_LIMITS.maxPdfTextItemsPerPage,
-      maxPageChars: ENTITY_DOCUMENT_LIMITS.maxPdfPageChars,
-      maxTotalChars: ENTITY_DOCUMENT_LIMITS.maxPdfTotalChars,
-      timeoutMs: ENTITY_DOCUMENT_LIMITS.maxPdfProcessingMs,
+      maxPages: dependencies.pdfLimits?.maxPages ?? ENTITY_DOCUMENT_LIMITS.maxPdfPages,
+      maxPageTextItems: dependencies.pdfLimits?.maxPageTextItems ?? ENTITY_DOCUMENT_LIMITS.maxPdfTextItemsPerPage,
+      maxPageChars: dependencies.pdfLimits?.maxPageChars ?? ENTITY_DOCUMENT_LIMITS.maxPdfPageChars,
+      maxTotalChars: dependencies.pdfLimits?.maxTotalChars ?? ENTITY_DOCUMENT_LIMITS.maxPdfTotalChars,
+      timeoutMs: dependencies.pdfLimits?.timeoutMs ?? ENTITY_DOCUMENT_LIMITS.maxPdfProcessingMs,
     }, dependencies.pdfjsLoader).then((pdf) =>
       finalizeEntityDocumentAnalysis(fileName, kind, input.size, pdf.content, pdf.warnings, undefined, undefined, pdf.profile));
   }
