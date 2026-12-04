@@ -437,7 +437,7 @@ export function createTrustedToolExecutors(options = {}) {
     },
     "news.source.triage": async (input, context) => {
       validMissionContext(context);
-      if (context.agentId !== "ux-intelligence") throw fail("news_intelligence_only", "Only News Intelligence can triage finance-news captures.", 403);
+      if (context.agentId !== "ux-intelligence") throw fail("news_intelligence_only", "Only UX Intelligence can use the finance-news triage capability.", 403);
       const rawSources = Array.isArray(input.sources) ? input.sources
         : Array.isArray(input.newsArticles) ? input.newsArticles : [];
       if (!rawSources.length || rawSources.length > 5) {
