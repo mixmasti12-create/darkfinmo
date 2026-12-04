@@ -22,7 +22,7 @@ test("Each specialist uses only its fixed task tool and explicit local inputs", 
   assert.match(runtime, /user_supplied_local_import/);
   assert.match(runtime, /networkRequests: 0/);
   assert.match(runtime, /calculateFinance/);
-  assert.match(runtime, /uiFindings/);
+  assert.match(runtime, /uxObservations/);
   assert.match(runtime, /task.taskType === "ux_audit"/);
   assert.match(runtime, /sourceBoundary: "user_supplied_first_party_ux_observations_only"/);
   assert.match(runtime, /reviewLimits: \\{ browserDomInspected: false, telemetryQueried: false, customerRecordsAccessed: false \\}/);
