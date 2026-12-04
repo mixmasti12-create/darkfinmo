@@ -5,6 +5,7 @@ import {
   CrosshairMode,
   HistogramSeries,
   createChart,
+  type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
 import { buildOhlcvChartSeries, type OhlcvChartBar } from "../ohlcv-chart-data.mjs";
@@ -132,7 +133,7 @@ export function OhlcvCandlestickChart({
         timeVisible: !isDailyOrSlowerInterval(interval),
         secondsVisible: false,
         rightOffset: 3,
-        tickMarkFormatter: (time) => {
+        tickMarkFormatter: (time: Time) => {
           if (typeof time !== "number") return "";
           const sourceLabel = sourceTimeLabels.get(time);
           if (sourceLabel) return sourceLabel;
