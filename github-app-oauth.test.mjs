@@ -464,7 +464,7 @@ test('GitHub identity mismatch prevents credentials from being stored', async ()
   const state = new URL(started.authorizationUrl).searchParams.get('state');
   await assert.rejects(service.complete({
     state, code: 'valid-code', cookieHeader: extractCookie(started.setCookie),
-  }), (error) => error.code === 'github_oauth_identity_verification_failed');
+  }), (error) => error.code === 'github_oauth_identity_mismatch');
   assert.equal(store.secrets.size, 0);
   assert.equal(store.links.has('github'), false);
 });
