@@ -1020,18 +1020,15 @@ export class BrowserAgentOSCore {
     const runId = cleanText(input.runId, "runId", 120);
     const checkpointName = cleanText(input.checkpointName, "checkpointName", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
-    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
-    const run = await this.getOne<Record<string, unknown>>("runs", runId);
-    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can checkpoint its running task.");
-    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Checkpoint must refer to this agent's active run.");
     const state = jsonObject(input.state ?? {}, "checkpoint state", 48_000);
     const stateHash = await sha256Json(state);
     const timestamp = nowIso();
+    const leaseUntil = new Date(Date.now() + 10 * 60_000).toISOString();
     const checkpoint = { checkpointId: makeId("ckpt"), taskId, runId, agentId, checkpointName, state, stateHash, createdAt: timestamp };
-    const updatedTask = { ...task, leaseUntil: new Date(Date.now() + 10 * 60_000).toISOString(), updatedAt: timestamp };
-    const updatedRun = { ...run, leaseUntil: updatedTask.leaseUntil };
-    const trace = makeTrace("task_checkpoint_saved", "Saved a bounded task checkpoint after a completed tool step.", agentId, String(task.missionId), { checkpointId: checkpoint.checkpointId, runId, taskId, checkpointName, stateHash });
-    await this.write(["tasks", "runs", "checkpoints", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["checkpoints", "trace"], (tx, task, run) => {
+      const updatedTask = { ...task, leaseUntil, updatedAt: timestamp };
+      const updatedRun = { ...run, leaseUntil };
+      const trace = makeTrace("task_checkpoint_saved", "Saved a bounded task checkpoint after a completed tool step.", agentId, String(task.missionId), { checkpointId: checkpoint.checkpointId, runId, taskId, checkpointName, stateHash });
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("checkpoints").add(checkpoint);
@@ -1050,13 +1047,7 @@ export class BrowserAgentOSCore {
     if (status !== "succeeded" && status !== "failed") throw new Error("Tool invocation status must be succeeded or failed.");
     const tool = BROWSER_AGENT_TOOL_REGISTRY.find((item) => item.toolId === toolId && item.agentIds.includes(agentId));
     if (!tool || tool.executable !== true || tool.status !== "enabled") throw new Error("Tool is not enabled for this agent.");
-    const [task, run, agent] = await Promise.all([
-      this.getOne<Record<string, unknown>>("tasks", taskId),
-      this.getOne<Record<string, unknown>>("runs", runId),
-      this.getOne<Record<string, unknown>>("agents", agentId),
-    ]);
-    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Tool call must belong to the selected agent's running task.");
-    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Tool call must belong to an active run.");
+    const agent = await this.getOne<Record<string, unknown>>("agents", agentId);
     if (!agent || !(agent.permissions as string[]).includes(tool.permission)) throw new Error("Agent permission does not authorize this tool.");
     const args = jsonObject(input.arguments ?? {}, "tool arguments", 12_000);
     const output = jsonObject(input.output ?? {}, "tool output", 24_000);
@@ -1065,7 +1056,10 @@ export class BrowserAgentOSCore {
       const existing = (await this.getAll<Record<string, unknown>>("toolInvocations")).find((item) =>
         item.runId === runId && item.agentId === agentId && item.idempotencyKey === idempotencyKey && item.status === "succeeded"
       );
-      if (existing) return existing;
+      if (existing) {
+        await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
+        return existing;
+      }
     }
     const invocation = {
       invocationId: makeId("inv"), runId, taskId, missionId: task.missionId, agentId, toolId,
@@ -1075,8 +1069,8 @@ export class BrowserAgentOSCore {
       durationMs: Number.isFinite(Number(input.durationMs)) ? Math.max(0, Math.min(120_000, Number(input.durationMs))) : null,
       createdAt: nowIso(),
     };
-    const trace = makeTrace("tool_invocation_" + status, invocation.summary, agentId, String(task.missionId), { invocationId: invocation.invocationId, taskId, runId, toolId, inputHash: invocation.inputHash, outputHash: invocation.outputHash });
-    await this.write(["toolInvocations", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["toolInvocations", "trace"], (tx, task) => {
+      const trace = makeTrace("tool_invocation_" + status, invocation.summary, agentId, String(task.missionId), { invocationId: invocation.invocationId, taskId, runId, toolId, inputHash: invocation.inputHash, outputHash: invocation.outputHash });
       tx.objectStore("toolInvocations").add(invocation);
       tx.objectStore("trace").add(trace);
     });
