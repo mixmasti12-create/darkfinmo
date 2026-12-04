@@ -4,7 +4,7 @@ DarkFinMo is now being developed as a **chat-first Autonomous Intelligence Platf
 
 - Candidate URL: https://darkfinmo-entity-core-release-candidate.onrender.com
 - Candidate branch: `release/entity-core-main-2026-12-04`
-- Current source checkpoint: `9d0756ca27ddd7d8432b59489a2af76306bf4324` (validation build pending)
+- Current source checkpoint: latest head of `release/entity-core-main-2026-12-04` (candidate-only validation)
 - Latest completed remote validation before this documentation-only update: 980 tests passed, TypeScript passed, Vite build passed and built-server smoke passed.
 - The candidate’s paper-trading UI, simulated order-entry runtime and account-export access are retired. Historical ledger tables and records are preserved on the isolated branch but app-role access, policies, trigger and enforcement function are revoked. Do not re-enable them. Quantitative historical backtests and scenario analysis are distinct research tools and remain available.
 - Production remains on its older GitLab snapshot branch. No production merge, deployment, migration, secret update or production-data change has occurred.
