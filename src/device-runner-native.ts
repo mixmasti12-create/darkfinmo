@@ -150,9 +150,9 @@ export async function pairNativeDeviceRunner(): Promise<NativeDeviceRunnerStatus
     throw new Error("Secure device identifiers are unavailable in this browser.");
   }
 
-  await sendNativeRequest("session.store", { accountId, accessToken });
   let registrationAttempted = false;
   try {
+    await sendNativeRequest("session.store", { accountId, accessToken });
     registrationAttempted = true;
     const registration = await neonClient.rpc("register_device_runner_device", {
       p_device_id: deviceId,
