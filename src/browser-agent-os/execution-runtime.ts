@@ -266,7 +266,7 @@ async function executeLocalTool(
           eventGroup ? "Distinct publisher count: " + eventGroup.distinctPublisherCount : "",
           eventGroup ? "Claim text variants: " + eventGroup.claimVariantCount + (eventGroup.claimTextDiffers ? " (text differs; compare substance)" : " (same wording)") : "",
           "Event grouping status: unverified; this grouping is not independent corroboration.",
-        ].filter(Boolean).join("\\n"),
+        ].filter(Boolean).join("\n"),
         retrievedAtUtc,
         ttlSeconds: article.ttlSeconds ?? 3600,
       });
