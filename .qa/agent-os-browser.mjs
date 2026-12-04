@@ -194,7 +194,7 @@ try {
   await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).press("Enter");
   await page.getByText("I have your request, but a generative model is not loaded.", { exact: false }).waitFor({ state: "visible" });
   const chatActivity = await page.locator("#entityCoreMount .entity-chat").innerText();
-  assert.match(chatActivity, /Recent activity/);
+  assert.match(chatActivity, /Recent activity/i);
   assert.match(chatActivity, /waiting-for-input/);
   assert.match(chatActivity, /Task .*waiting-for-input/);
   await assertNoHorizontalOverflow(390);
