@@ -83,3 +83,19 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.match(core, /Only interrupted tasks can be resumed through recovery/);
   assert.match(core, /This task can only be resumed from its originating conversation/);
 });
+
+
+test("the chat reuses completed public search and evidence checkpoints for an unchanged request", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const core = await readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8");
+  assert.match(chat, /fingerprintEntityCapabilityInput\(userText, attachmentsForPrompt\)/);
+  assert.match(chat, /getSavedCheckpoint\("public-search"\)/);
+  assert.match(chat, /savedSearch\?\.status === "completed" && savedSearch\.output\?\.sources/);
+  assert.match(chat, /Reused .* source lead\(s\) from the completed checkpoint/);
+  assert.match(chat, /getSavedCheckpoint\("evidence-ledger"\)/);
+  assert.match(chat, /savedEvidence\?\.status === "completed"/);
+  assert.match(chat, /Reused .* previously saved evidence item\(s\)/);
+  assert.match(core, /recordEntityTaskCapabilityCheckpoint/);
+  assert.match(core, /getEntityTaskCapabilityCheckpoint/);
+  assert.match(core, /inputChanged = Boolean\(task\.capabilityInputFingerprint/);
+});
