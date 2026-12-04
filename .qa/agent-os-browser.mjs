@@ -184,7 +184,9 @@ try {
     mimeType: "text/typescript",
     buffer: Buffer.from("export const greeting: string = 'hello';"),
   });
-  assert.equal(await page.getByText("example-review.ts", { exact: true }).count(), 1,
+  const sourceAttachment = page.getByText("example-review.ts", { exact: true });
+  await sourceAttachment.waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal(await sourceAttachment.count(), 1,
     "A bounded source-code attachment should be accepted as local text.");
   assert.match(await page.locator("#entityCoreMount .entity-chat").innerText(), /read in this browser/i);
   await page.getByRole("button", { name: "Remove example-review.ts", exact: true }).click();
