@@ -13,6 +13,9 @@ export type EntityGoalStatus = "queued" | "in-progress" | "completed" | "blocked
 export type EntityMemoryKind = "observation" | "research" | "reflection";
 export type EntityTaskDomain = "general" | "finance-news";
 export type EntityCoreAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
+const ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS: ReadonlySet<EntityCoreAgentId> = new Set([
+  "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
+]);
 export interface EntityResearchMemoryDraft {
   title: string;
   content: string;
@@ -911,7 +914,7 @@ export function recordEntityTaskCapabilityCheckpoint(
     stageIndex: input.stageIndex,
     status,
     inputFingerprint: fingerprint,
-    agentId: input.agentId && ENTITY_CORE_AGENT_IDS.includes(input.agentId) ? input.agentId : null,
+    agentId: input.agentId && ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(input.agentId) ? input.agentId : null,
     executorId,
     summary,
     evidenceMemoryIds,
