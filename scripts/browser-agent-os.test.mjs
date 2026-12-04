@@ -39,7 +39,7 @@ test("Entity Core default chat uses local conversation history, bounded file par
   const entityStore = await read("src/autonomous-entity-store.ts");
   assert.match(entityStore, /dispatchEvent\(new CustomEvent<EntityState>\(ENTITY_STATE_CHANGED_EVENT/);
   assert.match(chat, /The specialists have not started work/);
-  assert.match(chat, /GitHub and Render application connectors are not yet enabled/);
+  assert.match(chat, /selected-resource read-only connector supplies the evidence/);
   assert.match(chat, /original files are not uploaded/i);
   assert.match(chat, /Search web/);
   assert.match(chat, /What I need from you/);
