@@ -680,7 +680,7 @@ BEGIN
          updated_at = now()
    WHERE task_id = p_task_id AND user_id = v_user_id AND device_id = p_device_id
      AND status IN ('claimed', 'running') AND lease_token = p_lease_token
-     AND lease_expires_at > now()
+     AND lease_expires_at > now() AND expires_at > now()
      AND EXISTS (SELECT 1 FROM public.device_runner_devices d
        WHERE d.device_id = p_device_id AND d.user_id = v_user_id AND d.status = 'active')
   RETURNING status INTO v_status;
