@@ -3,7 +3,7 @@ import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnaly
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
-  type EntityState, type EntityTaskRecord,
+  type EntityState, type EntityTaskRecord, type EntityExecutionPlan,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
@@ -19,6 +19,7 @@ import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-c
 import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
+import { createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
@@ -1136,11 +1137,30 @@ export function EntityCoreChat() {
           { summary: "Resumed after the user supplied additional input." },
         ));
       } else {
+        const universalTask = createUniversalEntityTask({
+          query: userText,
+          conversationId: existing.conversationId,
+          executionPlan: executionPlan.plan,
+        });
+        const coordinatedPlan: EntityExecutionPlan = {
+          ...executionPlan.plan,
+          selectedAgentIds: universalTask.selectedAgentIds as EntityExecutionPlan["selectedAgentIds"],
+          steps: universalTask.steps.map((step) => ({
+            stepId: step.stepId,
+            instruction: step.instruction,
+            expectedOutcome: step.expectedOutcome,
+            agentId: step.agentId as EntityExecutionPlan["steps"][number]["agentId"],
+            executorId: step.executorId,
+            dependsOn: step.dependsOn,
+          })),
+        };
         const created = createEntityTaskRecord(initialState, {
+          taskId: universalTask.taskId,
+          traceId: universalTask.traceId,
           query: userText.slice(0, 220),
           domain,
           capabilityId: taskCapability,
-          executionPlan: executionPlan.plan,
+          executionPlan: coordinatedPlan,
         });
         trackedTask = created.task;
         taskState = await persistSharedEntityState(created.state);
@@ -1159,7 +1179,8 @@ export function EntityCoreChat() {
           role: "assistant",
           content: [
             "Execution plan · " + executionPlan.route,
-            ...executionPlan.plan.steps.map((step, index) => (index + 1) + ". " + step.instruction),
+            "Planned agent roles: " + (trackedTask.executionPlan?.selectedAgentIds ?? ["commander"]).join(", "),
+            ...((trackedTask.executionPlan?.steps ?? executionPlan.plan.steps).map((step, index) => (index + 1) + ". [" + (step.agentId ?? "commander") + "] " + step.instruction)),
             "Approval boundary: " + gateLabel,
             "These are planned steps, not completed operations.",
           ].join("\n"),
