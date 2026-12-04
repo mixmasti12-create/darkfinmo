@@ -108,6 +108,7 @@ export function createUniversalEntityTask(input, options = {}) {
     approvalGate: plan.approvalGate,
     planVersion: plan.version,
     status: "planned",
+    eventSequence: 1,
     selectedAgentIds: agentIds,
     steps,
     evidenceRefs: [],
@@ -181,9 +182,10 @@ export function createUniversalEntityOrchestrator(options = {}) {
     if (TERMINAL_TASK_STATES.has(taskInput.status)) throw new Error("A terminal task cannot be executed again.");
     let task = structuredClone(taskInput);
     const events = [];
-    let sequence = 0;
+    let sequence = Number.isInteger(task.eventSequence) ? task.eventSequence : 1;
     const addEvent = (type, summary, details = {}) => {
       sequence += 1;
+      task.eventSequence = sequence;
       events.push(publish(task, type, summary, details, sequence));
     };
 
