@@ -136,7 +136,7 @@ test("Entity Core profiles bounded JSON Lines records without executing content"
   assert.equal(analysis.jsonlProfile?.profiledRowCount, 3);
   assert.equal(analysis.jsonlProfile?.columnCount, 4);
   assert.ok(analysis.jsonlProfile?.missingCellCount > 0);
-  assert.match(analysis.preview, /Records read: 3/);
+  assert.match(analysis.preview, /Records profiled: 3/);
   assert.match(analysis.preview, /ABC/);
   assert.match(analysis.preview, /Nested objects and arrays.*no code.*executed/i);
   assert.equal(analysis.warnings.length, 0);
@@ -144,9 +144,9 @@ test("Entity Core profiles bounded JSON Lines records without executing content"
 
 test("JSON Lines intake rejects malformed or non-object records", async () => {
   const malformed = encoder.encode('{"valid":true}\n{"broken":');
-  await assert.rejects(() => analyzeEntityDocument({ name: "broken.ndjson", size: malformed.length, bytes: malformed }), /record 2 is not valid JSON/);
+  assert.throws(() => analyzeEntityDocument({ name: "broken.ndjson", size: malformed.length, bytes: malformed }), /record 2 is not valid JSON/);
   const scalar = encoder.encode('{"valid":true}\n42');
-  await assert.rejects(() => analyzeEntityDocument({ name: "scalar.jsonl", size: scalar.length, bytes: scalar }), /must be a JSON object/);
+  assert.throws(() => analyzeEntityDocument({ name: "scalar.jsonl", size: scalar.length, bytes: scalar }), /must be a JSON object/);
 });
 
 test("JSON Lines profiling caps rows, fields and cells and reports truncated profiling", async () => {
