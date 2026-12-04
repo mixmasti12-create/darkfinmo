@@ -94,6 +94,19 @@ test("event IDs are stable for the same explicit event identity", () => {
   assert.equal(first.groups[0].eventId, second.groups[0].eventId);
 });
 
+test("explicit event calendar date is preserved when a timestamp includes a timezone offset", () => {
+  const result = buildNewsEventGroups([
+    article({ eventDate: "2026-12-04T00:30:00+05:30" }),
+    article({
+      eventDate: "2026-12-04",
+      publisher: "Publisher B",
+      sourceLocation: "https://publisher-b.example/event",
+    }),
+  ]);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].eventDate, "2026-12-04");
+});
+
 test("invalid event dates are not normalized into invented dates", () => {
   const result = buildNewsEventGroups([
     article({ eventDate: "2026-02-31" }),
