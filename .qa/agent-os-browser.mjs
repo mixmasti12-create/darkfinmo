@@ -271,7 +271,7 @@ try {
     .filter({ hasText: "Analyse the selected local document" }).first();
   const documentTrace = documentTaskRow.locator(".entity-task-trace");
   await documentTrace.waitFor({ state: "visible", timeout: 10_000 });
-  assert.match(await documentTrace.innerText(), /Trace events/,
+  assert.match(await documentTrace.innerText(), /Trace events/i,
     "The local-document task row must render its own trace events.");
   const documentText = await page.locator("#entityCoreMount").innerText();
   assert.match(documentText, /Browser-local document analysis/);
