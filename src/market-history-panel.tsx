@@ -336,11 +336,11 @@ function formatPct(value?: number | null) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "Unavailable";
   return (value > 0 ? "+" : "") + value.toFixed(2) + "%";
 }
-function probabilityWidth(value?: number): string {
+function probabilityWidth(value?: number | null): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "0%";
   return Math.max(0, Math.min(100, value)) + "%";
 }
-function formatProbability(value?: number): string {
+function formatProbability(value?: number | null): string {
   if (typeof value !== "number" || !Number.isFinite(value)) return "—";
   return value.toFixed(1) + "%";
 }
