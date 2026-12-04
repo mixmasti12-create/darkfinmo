@@ -158,7 +158,7 @@ test("repository grant verification requires owner, linked GitHub account, exact
   assert.equal(await store.assertRepositoryGrant({
     userId, githubUserId: 24680, repositoryId: 45678, repositoryFullName: "acme/ledger-app",
   }), true);
-  const query = db.calls.find((call) => call.sql.startsWith("SELECT"));
+  const query = db.calls.find((call) => call.sql.includes("FROM public.user_connector_repository_grants"));
   assert.match(query.sql, /provider_account_id = \$1/);
   assert.match(query.sql, /repository_id = \$2/);
   assert.match(query.sql, /revoked_at IS NULL/);
@@ -190,7 +190,7 @@ test("connector status lookup is restricted to the verified account and requeste
   const store = createPostgresConnectorStore({ pool: db.pool, now: fixedNow });
   const link = await store.getConnectorLink({ userId, connectorId: "github" });
   assert.equal(link.connection_state, "connected_read_only");
-  const select = db.calls.find((call) => call.sql.startsWith("SELECT"));
+  const select = db.calls.find((call) => call.sql.includes("FROM public.user_connector_links"));
   assert.match(select.sql, /user_id = public\.current_user_id\(\)/);
   assert.deepEqual(select.params, ["github"]);
 });
