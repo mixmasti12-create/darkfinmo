@@ -187,6 +187,10 @@ export function createUniversalEntityOrchestrator(options = {}) {
     }
     if (TERMINAL_TASK_STATES.has(taskInput.status)) throw new Error("A terminal task cannot be executed again.");
     if (taskInput.status === "running") throw new Error("A running task cannot be claimed a second time.");
+    if (taskInput.status === "waiting_for_approval"
+      && taskInput.steps.every((step) => step.status === "completed")) {
+      throw new Error("The completed handoff is waiting for an external approval outcome; attach an approved continuation step before resuming.");
+    }
     let task = structuredClone(taskInput);
     const events = [];
     let sequence = Number.isInteger(task.eventSequence) ? task.eventSequence : 1;
@@ -303,6 +307,13 @@ export function createUniversalEntityOrchestrator(options = {}) {
           if (mapped !== "completed") {
             task.status = mapped;
             task.error = typeof output.error === "string" ? output.error.slice(0, 500) : null;
+            if (mapped === "waiting_for_input" || mapped === "blocked") {
+              step.status = "blocked";
+              step.error = task.error ?? (typeof output.summary === "string" ? output.summary : "Additional input or permission is required.");
+            } else if (mapped === "failed") {
+              step.status = "failed";
+              step.error = task.error ?? "The capability executor reported failure.";
+            }
             task.updatedAt = now().toISOString();
             const dispositionEvent = mapped === "failed" ? "task_failed" : mapped === "blocked" ? "task_blocked" : "task_waiting";
             addEvent(dispositionEvent, typeof output.summary === "string" ? output.summary : "The capability handler returned a non-terminal task state.", {
