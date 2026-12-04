@@ -55,7 +55,7 @@ async function analyzePdf(pages, options = {}) {
   const fake = makeRuntime(pages, options);
   const result = await analyzeEntityDocument(
     { name: options.name ?? "local-report.pdf", size: bytes.length, bytes },
-    { pdfjsLoader: async () => fake.runtime },
+    { pdfjsLoader: async () => fake.runtime, pdfLimits: options.pdfLimits },
   );
   return { result, fake };
 }
@@ -103,7 +103,10 @@ test("Entity Core caps PDF page count before extracting pages", async () => {
   await assert.rejects(
     () => analyzeEntityDocument(
       { name: "long.pdf", size: bytes.length, bytes },
-      { pdfjsLoader: async () => fake.runtime },
+      {
+        pdfjsLoader: async () => fake.runtime,
+        pdfLimits: { maxPages: 1, maxPageTextItems: 5_000, maxPageChars: 3_000, maxTotalChars: 7_200, timeoutMs: 1_000 },
+      },
     ),
     /supports up to 40 pages/i,
   );
