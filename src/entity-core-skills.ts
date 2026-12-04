@@ -95,7 +95,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     skillId: "general.public-web-research",
     name: "Public research intake",
     domain: "general",
-    description: "Submit a general research question through the free public-search adapter; present publisher links and unverified excerpts.",
+    description: "Submit a general research question through free public search and matching fixed World Bank annual macro indicators; preserve source links, observation years and retrieval timestamps.",
     capabilityId: "general.public-web-research",
     handlerId: "submitEntityTask",
     approvalGate: "user-action",
