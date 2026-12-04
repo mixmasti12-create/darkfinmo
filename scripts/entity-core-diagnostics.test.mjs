@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assessAuthenticationHealth, assessBackendHealth, assessPersistenceHealth, assessResearchResponse, assessVoiceSupport } from "../src/entity-core-diagnostics.mjs";
+import { assessAuthenticationHealth, assessBackendHealth, assessPersistenceHealth, assessResearchResponse, assessVoiceSupport } from "../src/entity-core-diagnostics-utils.mjs";
 test("application health requires an ok status and records release identity",()=>{assert.equal(assessBackendHealth({status:"ok",release:{branch:"release/test",commit:"abc123"}}).status,"pass");assert.equal(assessBackendHealth({status:"failed"}).status,"fail");assert.equal(assessBackendHealth(null).status,"fail");});
 test("authentication and persistence are blocked when unconfigured",()=>{const health={authentication:"not_configured",persistence:"not_configured"};assert.equal(assessAuthenticationHealth(health).status,"blocked");assert.equal(assessPersistenceHealth(health).status,"blocked");});
 test("configured authentication and persistence require explicit health markers",()=>{const health={authentication:"neon_auth_configured",persistence:"neon_data_api_configured"};assert.equal(assessAuthenticationHealth(health).status,"pass");assert.equal(assessPersistenceHealth(health).status,"pass");});
