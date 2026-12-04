@@ -1,0 +1,31 @@
+.entity-core-native-status {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border, #dedee8);
+  border-radius: 12px;
+  color: var(--text-secondary, #5e6070);
+  background: var(--surface, #ffffff);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.entity-core-native-status strong {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--text-primary, #242432);
+  font-size: 12px;
+}
+
+.entity-core-native-status p {
+  margin: 0;
+}
+
+.entity-core-native-status span {
+  flex: 0 0 auto;
+  font-size: 11px;
+  white-space: nowrap;
+}
