@@ -94,8 +94,8 @@ test("reports without an explicit event date are not merged merely because headl
 
 test("unsafe URLs are not used as duplicate identities", () => {
   const result = buildNewsEventGroups([
-    article({ sourceLocation: "http://publisher.example/news" }),
-    article({ sourceLocation: "http://publisher.example/news", publisher: "Publisher B" }),
+    article({ title: "First unsupported example article about a policy", sourceLocation: "http://publisher.example/news" }),
+    article({ title: "Second unsupported article about a separate matter", sourceLocation: "http://publisher.example/news", publisher: "Publisher B" }),
   ]);
   assert.equal(result.groups.length, 2);
   assert.ok(result.groups.every((group) => group.identityBasis === "single-report-no-safe-match"));
