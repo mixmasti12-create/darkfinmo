@@ -409,7 +409,8 @@ async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
     warning: [
       warnings.length ? "World Bank retrieval warnings: " + warnings.join(" ") : "",
       note && !sources.length ? note : "",
-    ].filter(Boolean).join(" "),
+    ].filter(Boolean).join(" ") || null,
+    analysis: null,
   };
 }
 
@@ -923,7 +924,7 @@ export function EntityCoreChat() {
   useEffect(() => {
     let mounted = true;
     let refreshing = false;
-    let unsubscribe = () => undefined;
+    let unsubscribe: () => void = () => {};
     const refreshMissionProgress = () => {
       if (!mounted || refreshing || document.visibilityState !== "visible") return;
       refreshing = true;
@@ -1184,7 +1185,7 @@ export function EntityCoreChat() {
 
       // Finance & News receives public web discovery plus matching official structured macro data.
       // The specialist mission still waits for Commander acceptance; evidence intake is read-only.
-      let research: ResearchResponse = { sources: [], warning: null };
+      let research: ResearchResponse = { sources: [], warning: null, analysis: null };
       if (shouldResearch && !connectorIntent) {
         try {
           research = await runPublicResearch(userText);
@@ -1193,11 +1194,26 @@ export function EntityCoreChat() {
         }
       }
       if (domain === "finance-news" && !connectorIntent) {
+        const instrumentQuery = /\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(userText);
+        if (instrumentQuery) {
+          try {
+            const instrument = await runStockIntelligenceResearch(userText);
+            research = {
+              sources: [...instrument.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+              warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
+              analysis: instrument.analysis ?? research.analysis,
+            };
+          } catch (caught) {
+            research.warning = [research.warning, caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable."]
+              .filter(Boolean).join(" ");
+          }
+        }
         try {
           const structured = await runWorldBankResearch(userText);
           research = {
             sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
             warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
+            analysis: research.analysis ?? structured.analysis,
           };
         } catch (caught) {
           research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
@@ -1377,7 +1393,7 @@ export function EntityCoreChat() {
         try {
           if (authConfigured && neonClient) {
             const session = await neonClient.auth.getSession();
-            const token = session.data?.session?.access_token;
+            const token = !session.error ? await neonClient.auth.getJWTToken() : null;
             if (!session.error && typeof token === "string" && token) accessToken = token;
           }
         } catch {
