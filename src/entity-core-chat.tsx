@@ -522,7 +522,7 @@ export function EntityCoreChat() {
       const requiredFileNames = (originalMessage?.attachments ?? []).map((file) => file.fileName);
       const attachedFileNames = new Set(files.map((file) => file.fileName));
       const missingFileNames = requiredFileNames.filter((fileName) => !attachedFileNames.has(fileName));
-      return { task, missingFileNames };
+      return { task, missingFileNames, missingOriginalRequest: !originalMessage };
     }), [active, entityTasks, files]);
   const uncertainInterruptedHandoffs = useMemo(() => entityTasks
     .filter((task) => task.status === "interrupted"
@@ -1112,9 +1112,12 @@ export function EntityCoreChat() {
     const resumeOriginalMessage = resumeCandidate
       ? [...existing.messages].reverse().find((message) => message.role === "user" && message.taskId === resumeCandidate.taskId)
       : undefined;
-    const resumeText = resumeOriginalMessage?.content.split("\n\nAttached locally:")[0]?.trim()
-      || resumeCandidate?.query;
-    const userText = resumeCandidate ? (resumeText || resumeCandidate.query) : query || "Please analyze the attached file(s) and explain the important findings.";
+    if (resumeCandidate && !resumeOriginalMessage) {
+      setError("The original user request is missing from this conversation. Start a new task instead of retrying a truncated task summary.");
+      return;
+    }
+    const resumeText = resumeOriginalMessage?.content.split("\n\nAttached locally:")[0]?.trim() ?? "";
+    const userText = resumeCandidate ? resumeText : query || "Please analyze the attached file(s) and explain the important findings.";
     if (!resumeCandidate && !query && files.length === 0) return;
     const originalFileNames = (resumeOriginalMessage?.attachments ?? []).map((file) => file.fileName);
     const attachedFileNames = new Set(files.map((file) => file.fileName));
@@ -1984,7 +1987,9 @@ export function EntityCoreChat() {
                     Previous task {task.taskId.slice(0, 14)} · {task.evidenceMemoryIds.length} saved evidence item(s)
                     {task.resumeAttempts ? " · resume attempt " + task.resumeAttempts + "/3" : ""}
                   </small>
-                  {missingFileNames.length > 0 ? (
+                  {missingOriginalRequest ? (
+                    <small>The original user message is missing. Start a new request rather than resume a truncated task summary.</small>
+                  ) : missingFileNames.length > 0 ? (
                     <small>Reattach the original local file(s) before resuming: {missingFileNames.join(", ")}</small>
                   ) : (
                     <small>Read-only stages without a complete checkpoint may be repeated. Existing evidence and trace history remain linked.</small>
@@ -1992,7 +1997,7 @@ export function EntityCoreChat() {
                   <button
                     type="button"
                     onClick={() => void submit(undefined, task.taskId)}
-                    disabled={busy || missingFileNames.length > 0}
+                    disabled={busy || missingOriginalRequest || missingFileNames.length > 0}
                   >
                     {busy ? "Working…" : "Resume task"}
                   </button>
