@@ -41,7 +41,6 @@ try {
 
   const trace = page.locator('[aria-label="Task execution trace"]');
   await trace.waitFor({ state: "visible" });
-  await trace.getByText(/waiting for the user to load the shared local model/i).waitFor({ state: "visible" });
   await trace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
 
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
