@@ -1617,7 +1617,7 @@ export function EntityCoreChat() {
       taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
         taskState ?? await loadEntityState() ?? createInitialEntityState(),
         trackedTask.taskId,
-        dispatchResult.events,
+        [...dispatchedTask.events, ...dispatchResult.events],
       ));
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
