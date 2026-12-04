@@ -1274,7 +1274,7 @@ export function EntityCoreChat() {
           { summary: "Resumed after the user supplied additional input." },
         ));
         taskState = await persistSharedEntityState(heartbeatEntityTaskExecution(
-          taskState, pendingTask.taskId, executionSessionId,
+          taskState, pendingTask.taskId, executionSessionId, new Date(), true,
         ));
       } else {
         const universalTask = createUniversalEntityTask({
