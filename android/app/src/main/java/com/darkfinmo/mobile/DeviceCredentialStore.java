@@ -48,7 +48,9 @@ final class DeviceCredentialStore {
         }
 
         String existingUser = read(SESSION_USER_ID);
-        if (existingUser != null && !existingUser.equals(userId)) {
+        String existingDeviceUser = read(DEVICE_USER_ID);
+        if ((existingUser != null && !existingUser.equals(userId))
+                || (existingDeviceUser != null && !existingDeviceUser.equals(userId))) {
             clearDevicePairing();
         }
         write(SESSION_USER_ID, userId);
