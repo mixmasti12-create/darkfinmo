@@ -273,7 +273,7 @@ try {
   await documentTrace.waitFor({ state: "visible", timeout: 10_000 });
   assert.match(await documentTrace.innerText(), /Trace events/i,
     "The local-document task row must render its own trace events.");
-  const documentText = await page.locator("#entityCoreMount").innerText();
+  let documentText = await page.locator("#entityCoreMount").innerText();
   assert.match(documentText, /Browser-local document analysis/);
   assert.match(documentText, /Browser-local note/);
   assert.match(documentText, /Original file not uploaded/);
