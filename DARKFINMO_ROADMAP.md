@@ -31,6 +31,8 @@ See [the 2 December Mission Control release note](docs/agent-os-mission-control-
 
 The browser-first Agent OS/research track (Phases 1–11) is implemented on `ui/product-redesign-2026-11` and deployed to the isolated DarkFinMo preview. Its current phase-by-phase status, test evidence and explicit boundaries are recorded in [the 1 December phase status report](docs/agent-os-and-trading-phase-status-2026-12-01.md).
 
+The 1 December snapshot does **not** mean the wider Trading Intelligence v2 roadmap is complete; that execution-oriented roadmap is historical and superseded by the current chat-first Autonomous Intelligence Platform. Its former paper-ledger feature is retired, not a pending release phase.
+
 The historical implementation uses separate Entity Core and Agent OS storage/memory with one shared page-level WebLLM kernel. Specialist execution, Round Table, manual dispatch, learning doctrine and model commissioning are user-triggered/manual. Automatic workers and broker connectivity remain disabled. Paper order-entry is retired in the current release candidate.
 
 This does **not** mean the wider Finance & News Intelligence roadmap is complete. Data-source verification, multi-instrument analysis, forecast calibration, account recovery, approved feeds, comprehensive source/data-rights controls, backup/restore and compliance gates remain. The former paper-ledger feature is retired rather than an outstanding product phase.
