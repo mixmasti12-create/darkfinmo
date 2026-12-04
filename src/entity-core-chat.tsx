@@ -21,6 +21,7 @@ import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
+import { readBrowserVoicePreferences, saveBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
 import "./entity-core-chat.css";
 
 const MAX_ATTACHMENTS = 3;
@@ -65,7 +66,7 @@ type BrowserSpeechRecognition = {
   stop(): void;
 };
 type BrowserSpeechRecognitionConstructor = new () => BrowserSpeechRecognition;
-type EntitySpeechLanguage = "hi-IN" | "en-IN";
+type EntitySpeechLanguage = BrowserVoiceLanguage;
 type SpeechCapableWindow = Window & {
   SpeechRecognition?: BrowserSpeechRecognitionConstructor;
   webkitSpeechRecognition?: BrowserSpeechRecognitionConstructor;
@@ -492,8 +493,8 @@ export function EntityCoreChat() {
   const [speechPaused, setSpeechPaused] = useState(false);
   const [voiceListening, setVoiceListening] = useState(false);
   const [voiceNotice, setVoiceNotice] = useState("");
-  const [speechLanguage, setSpeechLanguage] = useState<EntitySpeechLanguage>("hi-IN");
-  const [speechVoiceId, setSpeechVoiceId] = useState("");
+  const [speechLanguage, setSpeechLanguage] = useState<EntitySpeechLanguage>(() => readBrowserVoicePreferences().language);
+  const [speechVoiceId, setSpeechVoiceId] = useState(() => readBrowserVoicePreferences().voiceURI);
   const [speechVoices, setSpeechVoices] = useState<SpeechSynthesisVoice[]>([]);
   const speechInputRef = useRef<BrowserSpeechRecognition | null>(null);
   const speechGenerationRef = useRef(0);
@@ -529,6 +530,10 @@ export function EntityCoreChat() {
       setSpeechVoiceId("");
     }
   }, [availableSpeechVoices, speechVoiceId]);
+  
+  useEffect(() => {
+    saveBrowserVoicePreferences({ language: speechLanguage, voiceURI: speechVoiceId });
+  }, [speechLanguage, speechVoiceId]);
 
   const speakAssistantMessage = useCallback(async (message: EntityChatMessage) => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)
