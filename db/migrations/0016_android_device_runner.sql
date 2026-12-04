@@ -27,10 +27,10 @@ BEGIN
         IF v_normalized_key = ANY (ARRAY[
           'password', 'secret', 'secrets', 'api_key', 'apikey', 'access_token',
           'refresh_token', 'authorization', 'credentials', 'private_key',
-          'service_role', 'shell', 'command', 'cmd', 'exec', 'execute', 'eval',
+          'service_role', 'shell', 'command', 'cmd', 'exec', 'execution', 'execute', 'eval',
           'script', 'run_command', 'file_write', 'write_file', 'repository_write',
           'deploy', 'deployment', 'merge', 'commit', 'trade', 'trading', 'order', 'broker'
-        ]) THEN
+        ]) OR v_normalized_key ~ '(^|_)(password|secret|secrets|api_key|apikey|access_token|refresh_token|authorization|credentials|private_key|service_role|shell|command|cmd|exec|execution|execute|eval|script|run_command|file_write|write_file|repository_write|deploy|deployment|merge|commit|trade|trading|order|broker)(_|$)' THEN
           RETURN false;
         END IF;
         IF NOT public.device_runner_json_is_safe(v_item, p_depth + 1) THEN
@@ -313,11 +313,17 @@ BEGIN
   GET DIAGNOSTICS v_updated = ROW_COUNT;
 
   IF v_updated = 1 THEN
-    UPDATE public.device_runner_tasks
-       SET status = 'cancelled', lease_token = NULL, lease_expires_at = NULL,
-           finished_at = now(), updated_at = now()
-     WHERE device_id = p_device_id AND user_id = v_user_id
-       AND status IN ('queued', 'claimed', 'running', 'paused');
+    WITH cancelled AS (
+      UPDATE public.device_runner_tasks
+         SET status = 'cancelled', lease_token = NULL, lease_expires_at = NULL,
+             finished_at = now(), stage = 'cancelled', updated_at = now()
+       WHERE device_id = p_device_id AND user_id = v_user_id
+         AND status IN ('queued', 'claimed', 'running', 'paused')
+      RETURNING task_id
+    )
+    INSERT INTO public.device_runner_events (user_id, device_id, task_id, event_type, details_json)
+    SELECT v_user_id, p_device_id, task_id, 'cancelled', jsonb_build_object('reason', 'device_revoked')
+      FROM cancelled;
 
     INSERT INTO public.device_runner_events (user_id, device_id, event_type, details_json)
     VALUES (v_user_id, p_device_id, 'device_revoked', '{}'::jsonb);
@@ -352,7 +358,7 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'An active device registered to this account is required.' USING ERRCODE = '42501';
   END IF;
-  IF p_idempotency_key IS NULL
+  IF p_idempotency_key IS NULL OR p_task_type IS NULL
      OR p_task_type NOT IN ('research', 'repository_inspection', 'code_review',
        'document_processing', 'data_processing', 'patch_proposal')
      OR p_objective IS NULL OR length(trim(p_objective)) NOT BETWEEN 1 AND 500
@@ -418,17 +424,24 @@ BEGIN
     RAISE EXCEPTION 'The device is not active for this account.' USING ERRCODE = '42501';
   END IF;
 
-  UPDATE public.device_runner_tasks
-     SET status = 'failed',
-         failure_code = CASE WHEN expires_at <= now() THEN 'task_expired' ELSE 'lease_expired' END,
-         finished_at = now(), updated_at = now(),
-         lease_token = NULL, lease_expires_at = NULL
-   WHERE user_id = v_user_id AND device_id = p_device_id
-     AND (
-       (status IN ('queued', 'claimed', 'running') AND expires_at <= now())
-       OR (status IN ('claimed', 'running') AND lease_expires_at <= now()
-           AND attempt_count >= max_attempts)
-     );
+  WITH expired AS (
+    UPDATE public.device_runner_tasks
+       SET status = 'failed',
+           failure_code = CASE WHEN expires_at <= now() THEN 'task_expired' ELSE 'lease_expired' END,
+           finished_at = now(), updated_at = now(), stage = 'failed',
+           lease_token = NULL, lease_expires_at = NULL
+     WHERE user_id = v_user_id AND device_id = p_device_id
+       AND (
+         (status IN ('queued', 'claimed', 'running') AND expires_at <= now())
+         OR (status IN ('claimed', 'running') AND lease_expires_at <= now()
+             AND attempt_count >= max_attempts)
+       )
+    RETURNING task_id, failure_code
+  )
+  INSERT INTO public.device_runner_events (user_id, device_id, task_id, event_type, details_json)
+  SELECT v_user_id, p_device_id, task_id, 'failed',
+         jsonb_build_object('failureCode', failure_code)
+    FROM expired;
 
   WITH candidate AS (
     SELECT task_id
@@ -640,17 +653,24 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'The device failure code is not supported.' USING ERRCODE = '22023';
   END IF;
-  v_status := CASE WHEN p_failure_code IS NULL THEN 'paused' ELSE 'failed' END;
-
   UPDATE public.device_runner_tasks
-     SET status = v_status, failure_code = p_failure_code,
-         finished_at = CASE WHEN v_status = 'failed' THEN now() ELSE NULL END,
+     SET status = CASE WHEN p_failure_code IS NOT NULL OR attempt_count >= max_attempts THEN 'failed' ELSE 'paused' END,
+         failure_code = CASE
+           WHEN p_failure_code IS NOT NULL THEN p_failure_code
+           WHEN attempt_count >= max_attempts THEN 'lease_expired'
+           ELSE NULL
+         END,
+         finished_at = CASE WHEN p_failure_code IS NOT NULL OR attempt_count >= max_attempts THEN now() ELSE NULL END,
          lease_token = NULL, lease_expires_at = NULL,
-         stage = v_status, updated_at = now()
+         stage = CASE WHEN p_failure_code IS NOT NULL OR attempt_count >= max_attempts THEN 'failed' ELSE 'paused' END,
+         updated_at = now()
    WHERE task_id = p_task_id AND user_id = v_user_id AND device_id = p_device_id
-     AND status IN ('claimed', 'running') AND lease_token = p_lease_token;
-  GET DIAGNOSTICS v_updated = ROW_COUNT;
-  IF v_updated = 1 THEN
+     AND status IN ('claimed', 'running') AND lease_token = p_lease_token
+     AND lease_expires_at > now()
+     AND EXISTS (SELECT 1 FROM public.device_runner_devices d
+       WHERE d.device_id = p_device_id AND d.user_id = v_user_id AND d.status = 'active')
+  RETURNING status INTO v_status;
+  IF FOUND THEN
     INSERT INTO public.device_runner_events (user_id, device_id, task_id, event_type, details_json)
     VALUES (v_user_id, p_device_id, p_task_id, v_status,
       jsonb_build_object('failureCode', p_failure_code));
