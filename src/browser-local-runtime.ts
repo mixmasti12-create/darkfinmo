@@ -248,21 +248,38 @@ export async function unloadBrowserInferenceClient(): Promise<void> {
 
 function parseObject(content: string, expectedKey: "goals" | "hypotheses" | "keyPoints"): Record<string, unknown> {
   const cleaned = content.trim().replace(/^\x60{3}(?:json)?\s*/i, "").replace(/\s*\x60{3}$/i, "").trim();
-  // Prefer the expected top-level array. This also recovers a model reply that
-  // omitted only the outer braces while preserving nested item objects.
-  const fragment = cleaned.match(new RegExp('"' + expectedKey + '"\\s*:\\s*\\[[\\s\\S]*\\]'));
-  const first = cleaned.indexOf("{");
-  const last = cleaned.lastIndexOf("}");
-  const candidate = fragment
-    ? "{" + fragment[0] + "}"
-    : first >= 0 && last > first ? cleaned.slice(first, last + 1) : "";
-  if (!candidate) {
-    const preview = cleaned.replace(/\s+/g, " ").slice(0, 100);
-    throw new Error("The local model did not return a JSON object. Output preview: " + (preview || "(empty response)"));
-  }
   let parsed: unknown;
-  try { parsed = JSON.parse(candidate); }
-  catch { throw new Error("The local model returned invalid JSON. Output preview: " + candidate.slice(0, 100)); }
+  try {
+    // Parse a complete model object first so summary fields and other top-level
+    // metadata are preserved along with the expected array.
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const first = cleaned.indexOf("{");
+    const last = cleaned.lastIndexOf("}");
+    let candidate = first >= 0 && last > first
+      ? cleaned.slice(first, last + 1)
+      : cleaned.includes('"' + expectedKey + '"')
+        ? "{" + cleaned + "}"
+        : "";
+    if (!candidate) {
+      const fragment = cleaned.match(new RegExp('"' + expectedKey + '"\\s*:\\s*\\[[\\s\\S]*\\]'));
+      candidate = fragment ? "{" + fragment[0] + "}" : "";
+    }
+    if (!candidate) {
+      const preview = cleaned.replace(/\s+/g, " ").slice(0, 100);
+      throw new Error("The local model did not return a JSON object. Output preview: " + (preview || "(empty response)"));
+    }
+    try {
+      parsed = JSON.parse(candidate);
+    } catch {
+      // Last-resort recovery is limited to the expected top-level list. It is
+      // used only when the model omitted or corrupted the outer object shape.
+      const fragment = cleaned.match(new RegExp('"' + expectedKey + '"\\s*:\\s*\\[[\\s\\S]*\\]'));
+      if (!fragment) throw new Error("The local model returned invalid JSON. Output preview: " + candidate.slice(0, 100));
+      try { parsed = JSON.parse("{" + fragment[0] + "}"); }
+      catch { throw new Error("The local model returned invalid JSON. Output preview: " + candidate.slice(0, 100)); }
+    }
+  }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The local model response is not an object.");
   return parsed as Record<string, unknown>;
 }
