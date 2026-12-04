@@ -55,6 +55,19 @@ test("exact headline and explicit event date form a cross-publisher event candid
   assert.equal(result.groups[0].requiresReview, true);
 });
 
+test("explicit event grouping includes repeated source copies and reports from other publishers", () => {
+  const result = buildNewsEventGroups([
+    article(),
+    article({ title: "Central bank announces new monetary policy framework", sourceLocation: "https://publisher-a.example/news/policy/?utm_campaign=mail" }),
+    article({ publisher: "Publisher B", sourceLocation: "https://publisher-b.example/world/policy" }),
+  ]);
+  assert.equal(result.groups.length, 1);
+  assert.equal(result.groups[0].sourceCount, 3);
+  assert.equal(result.groups[0].distinctPublisherCount, 2);
+  assert.equal(result.groups[0].duplicateSourceCopies, 1);
+  assert.equal(result.groups[0].identityBasis, "exact-normalized-title-and-event-date");
+});
+
 test("similar but non-identical headlines are surfaced as related candidates and never auto-merged", () => {
   const result = buildNewsEventGroups([
     article({ title: "Central bank announces new monetary policy framework" }),
