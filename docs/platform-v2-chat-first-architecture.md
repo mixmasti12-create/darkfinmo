@@ -121,7 +121,7 @@ The assistant selects skills based on the request. The initial skill catalogue s
 | QA & Security | Review diffs, tests, permissions, data boundaries and release readiness | No production or credential changes |
 | Evolution review | Diagnose failures and propose measurable skill/model improvements | Advisory only; never self-activates changes |
 
-The six specialist identities remain Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. News-source triage and event-timeline grouping are registered research capabilities under UX Intelligence; Entity Core also exposes a first-party experience-review skill. Do not create one independent model instance per agent. All roles use a shared Model Centre and common evidence/task formats.
+The six specialist identities remain Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. UX Intelligence owns a first-party UX observation-review skill and a separate user-supplied financial-news/event-timeline research capability. Entity Core also exposes first-party experience-review affordances. Do not create one independent model instance per agent. All roles use a shared Model Centre and common evidence/task formats.
 
 A skill is not “available” merely because it appears in a menu. Each skill must declare a handler, input schema, capability, permissions, execution mode, approval rule, data boundary, tests and version. Missing handlers remain unavailable.
 
@@ -566,3 +566,12 @@ No production Neon migration, credential configuration, paid service, Render set
 - Ten PDF parser regression tests cover selectable text, page numbering, no-text/scanned rejection, page count, per-page item and character ceilings, total context ceiling, file size, processing timeout, encrypted files, worker destruction, local worker bundling/no-CDN constraints and pre-send attachment warning visibility. They are registered in the standard `npm test` script.
 - The dependency and lockfile constrain Node to `>=22.13.0 <23 || >=24`, matching PDF.js's supported Node 22 and 24+ lines while avoiding the unsupported Node 23 gap. The lockfile entries for PDF.js and its optional native canvas packages were added to keep the `npm ci` deployment path deterministic, but a fresh `npm ci`, typecheck, Vite build and real-browser worker smoke test have not yet been verified because hosted CI jobs still fail before runner allocation. The exact lock should be regenerated/checked by npm once an executable runner is restored.
 - This feature does not include OCR, PDF page rendering, password entry, document upload to a remote parser or any paid provider. OCR remains a separate future capability with its own privacy and resource controls.
+
+
+## 29. UX Intelligence task-specific UX review and news research — 4 December 2026
+
+- Mission Control now exposes two distinct UX Intelligence task types: `ux_audit` and `news_research`. Selecting UX Intelligence defaults to the UX review task; news research remains available as a separate option.
+- `ux_audit` invokes the dedicated read-only `ux-experience-review` tool with its own `ux.review.readonly` permission. It accepts 1–20 bounded `uxObservations` supplied by the user and stores the normalized review as a task artifact. Older queued `uiFindings` payloads remain accepted for compatibility.
+- UX observations are not written into the finance evidence ledger. The result states that browser DOM inspection, telemetry queries and customer-record access did not occur. No remote fetch, scraping or external provider is involved.
+- `news_research` continues to invoke `news-source-triage` with the separate `news.intelligence.readonly` permission and its existing 1–3 user-supplied article schema. Publication, event and retrieval dates remain distinct; unverified event identity candidates are preserved.
+- Regression tests cover task-type-to-tool routing, input bounds, dedicated permissions, Mission Control task selection and the Playwright acceptance assertions. Full Render revalidation is pending for this commit; the prior 968-test result does not yet include these new changes.
