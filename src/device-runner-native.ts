@@ -49,8 +49,9 @@ async function sendNativeRequest(
 
   return await new Promise<NativeResponse>((resolve, reject) => {
     let settled = false;
+    let timeout: number | null = null;
     const cleanup = () => {
-      window.clearTimeout(timeout);
+      if (timeout !== null) window.clearTimeout(timeout);
       bridge.removeEventListener("message", onMessage);
     };
     const finish = (action: () => void) => {
@@ -74,7 +75,7 @@ async function sendNativeRequest(
       }
       finish(() => resolve(response));
     };
-    const timeout = window.setTimeout(() => {
+    timeout = window.setTimeout(() => {
       finish(() => reject(new Error("The Android companion did not respond.")));
     }, 8_000);
 
