@@ -418,7 +418,7 @@ test("Entity Core uses the shared versioned planner and persists a visible plan 
   assert.doesNotMatch(planner, /await-human-acceptance/);
   assert.match(planner, /preserve-source-provenance/);
   assert.match(core, /executionPlan\?: EntityExecutionPlan \| null/);
-  assert.match(core, /executionPlan,\s*resumeAttempts: 0,\s*lastResumedAt: null,\s*createdAt: timestamp/);
+  assert.match(core, /executionPlan,\s*resumeAttempts: 0,\s*lastResumedAt: null,\s*executionSessionId: draft\.executionSessionId/);
 });
 
 test("Entity Core code assistance uses the local model without enabling code execution or repository writes", async () => {
