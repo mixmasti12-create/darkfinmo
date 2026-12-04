@@ -332,7 +332,7 @@ function formatDate(value?: string | null) {
   return Number.isNaN(date.getTime()) ? "Unavailable" : date.toLocaleString();
 }
 
-function formatPct(value?: number) {
+function formatPct(value?: number | null) {
   if (typeof value !== "number" || !Number.isFinite(value)) return "Unavailable";
   return (value > 0 ? "+" : "") + value.toFixed(2) + "%";
 }
