@@ -221,3 +221,8 @@
 .mc-news-related-candidates{display:grid;gap:4px;padding:8px 10px;border-left:2px solid var(--amber);background:var(--panel2)}
 .mc-news-event-footnote{margin:0}
 @media(max-width:600px){.mc-news-event-heading{align-items:flex-start;flex-direction:column}}
+
+.mc-agent-speech-actions{display:flex;align-items:center;gap:7px;margin:7px 0}
+.mc-agent-speech-actions .btn{padding:5px 9px!important;font-size:10px!important}
+.mc-agent-speech-actions .btn:disabled{cursor:not-allowed;opacity:.5}
+.mc-agent-speech-notice{display:block;margin:0 0 10px;color:var(--muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
