@@ -487,3 +487,14 @@ test("the first claim after lease expiry can immediately reclaim the recovered t
   assert.match(claim, /leaseUntil: null, updatedAt: now/);
   assert.match(claim, /latestCheckpoint/);
 });
+
+test("repeated expired browser task leases stop after the bounded attempt limit", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /MAX_TASK_LEASE_ATTEMPTS = 3/);
+  assert.match(core, /const recoveryExhausted = attempts >= MAX_TASK_LEASE_ATTEMPTS/);
+  assert.match(core, /status: recoveryExhausted \? "blocked" : "queued"/);
+  assert.match(core, /recoveryBlockReason: "lease-attempt-limit"/);
+  assert.match(core, /task_lease_recovery_exhausted/);
+  assert.match(core, /blocked for Commander review/);
+  assert.match(core, /if \(!recoveryExhausted\) recoveredTaskIds\.add\(staleTaskId\)/);
+});
