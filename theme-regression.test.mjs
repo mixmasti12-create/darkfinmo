@@ -130,14 +130,10 @@ test("Midnight Cobalt CSS functions and named colors do not reintroduce green or
   assert.deepEqual(violations, [], "Use cobalt for interface accents instead of green/teal CSS colors");
 });
 
-test("dark and light navigation accents remain cobalt", () => {
-  assert.match(html, /--mint:#74a0e3/i, "dark-mode primary accent should remain cobalt blue");
-  assert.match(html, /\.light\{[^}]*--mint:#08377d/i, "light-mode primary accent should remain deep cobalt");
-  assert.match(html, /\.nav button\.active\{[^}]*border-color:#385a91/i, "dark active navigation border should remain cobalt");
-  assert.match(
-    html,
-    /\.nav button\.active \.ico\s*\{\s*color:#87b0ee !important;background:#243a5e !important;/i,
-    "dark active navigation icon should use the cobalt surface",
-  );
-  assert.match(html, /\.light \.nav button\.active \{[^}]*border-color:#b7c7df/i, "light active navigation should retain its blue border");
+test("dark and light navigation accents remain violet", () => {
+  assert.match(html, /--mint:#a78bfa;--mint2:#d0c5ff;--blue:#b7a1ff;/i, "dark-mode primary accent should remain violet");
+  assert.match(html, /--mint:#6946c4;--mint2:#5633ad;--blue:#7d5ed6;/i, "light-mode primary accent should remain violet");
+  assert.match(html, /<style id="darkfinmo-violet-identity">/i, "the current violet identity overrides should remain present");
+  assert.match(html, /body\\.light \\.nav-more-toggle/);
+  assert.match(html, /inset 2px 0 0 #a78bfa/i, "dark active navigation accent should use violet");
 });
