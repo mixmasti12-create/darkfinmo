@@ -351,7 +351,8 @@ test("a capability executor can return waiting-for-input without being marked as
   const result = await orchestrator.execute(orchestrator.plan({ query: "Explain a topic." }).task);
   assert.equal(result.status, "waiting_for_input");
   assert.equal(result.task.status, "waiting_for_input");
-  assert.equal(result.task.steps[0].status, "completed");
+  assert.equal(result.task.steps[0].status, "blocked");
+  assert.match(result.task.steps[0].error, /local model must be loaded/i);
   assert.equal(result.task.result, null);
   assert.ok(result.events.some((event) => event.type === "task_waiting"));
 });
