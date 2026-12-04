@@ -66,6 +66,8 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.match(chat, /resumeCandidate\.conversationId !== existing\.conversationId/);
   assert.match(chat, /resumeCandidate\.status !== "interrupted"/);
   assert.match(chat, /Reattach the original local file\(s\) before resuming this task/);
+  assert.match(chat, /The original user request is missing from this conversation/);
+  assert.match(chat, /missingOriginalRequest \|\| missingFileNames\.length > 0/);
   assert.match(chat, /aria-label="Interrupted task recovery"/);
   assert.match(chat, /onClick=\{\(\) => void submit\(undefined, task\.taskId\)\}/);
   assert.match(chat, /Automatic replay is disabled to avoid creating duplicate handoffs/);
