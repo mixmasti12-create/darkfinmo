@@ -7,6 +7,12 @@ on:
     paths:
       - "scripts/probe-public-preview-release.mjs"
       - ".github/workflows/probe-public-preview-release.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/probe-public-preview-release.mjs"
+      - ".github/workflows/probe-public-preview-release.yml"
   workflow_dispatch:
 
 permissions:
