@@ -76,7 +76,7 @@ try {
   await exactChart.waitFor();
   await exactChart.locator(".ti-price-chart-canvas canvas").first().waitFor();
   assert.match(await exactChart.innerText(), /TREND.*price chart/);
-  assert.match(await exactChart.locator(".ti-price-chart-values").innerText(), /O\s+\d.*H\s+\d.*L\s+\d.*C\s+\d/);
+  assert.match(await exactChart.locator(".ti-price-chart-values").innerText(), /O\s+\d[\s\S]*H\s+\d[\s\S]*L\s+\d[\s\S]*C\s+\d/);
   assert.match(await exactChart.locator(".ti-price-chart-attribution").innerText(), /TradingView Lightweight Charts/);
   assert.ok(await exactChart.locator(".ti-price-chart-canvas canvas").count() >= 1,
     "TradingView Lightweight Charts should render a canvas from the imported OHLCV rows");
