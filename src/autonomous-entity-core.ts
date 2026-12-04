@@ -730,13 +730,13 @@ export function resumeInterruptedEntityTask(
     || task.executionPlan.capabilityId !== task.capabilityId) {
     throw new Error("This task has no validated execution plan to resume.");
   }
-  if (!ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES.has(task.capabilityId)) {
-    throw new Error("This capability is not approved for automatic recovery.");
-  }
   if (task.capabilityId === "finance-news.commander-handoff"
     || task.coordinationMessageId
     || task.linkedMissionId) {
     throw new Error("This handoff may already have reached the Commander inbox. Review Mission Control before taking another action.");
+  }
+  if (!ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES.has(task.capabilityId)) {
+    throw new Error("This capability is not approved for automatic recovery.");
   }
   const resumeAttempts = Number.isInteger(task.resumeAttempts) ? task.resumeAttempts! : 0;
   if (resumeAttempts >= ENTITY_MAX_TASK_RESUMES) {
