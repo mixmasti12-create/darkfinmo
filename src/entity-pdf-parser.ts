@@ -208,8 +208,8 @@ export async function analyzeEntityPdfDocument(
 
         if (itemLimitReached || pageLimitReached) {
           warnings.push("Page " + pageNumber + " text was capped by the per-page extraction limit.");
-          if (pageLimitReached && pageNumber < document.numPages) {
-            truncatedPages = Math.max(truncatedPages, document.numPages - pageNumber);
+          if (pageLimitReached || itemLimitReached) {
+            truncatedPages = Math.max(truncatedPages, document.numPages - pageNumber + 1);
           }
         }
       } finally {
