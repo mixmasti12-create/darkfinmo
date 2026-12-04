@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
+  createInitialEntityState, resumeInterruptedEntityTask, retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
@@ -508,6 +508,27 @@ export function EntityCoreChat() {
   const activeTaskTrace = useMemo(() => entityTaskTrace
     .filter((event) => activeTaskIds.has(event.taskId))
     .slice(-16), [activeTaskIds, entityTaskTrace]);
+  const activeInterruptedTasks = useMemo(() => entityTasks
+    .filter((task) => task.status === "interrupted"
+      && task.conversationId === active?.conversationId
+      && Boolean(task.executionPlan)
+      && task.capabilityId !== "finance-news.commander-handoff"
+      && !task.coordinationMessageId
+      && !task.linkedMissionId
+      && (task.resumeAttempts ?? 0) < 3)
+    .map((task) => {
+      const originalMessage = [...(active?.messages ?? [])].reverse().find((message) =>
+        message.role === "user" && message.taskId === task.taskId);
+      const requiredFileNames = (originalMessage?.attachments ?? []).map((file) => file.fileName);
+      const attachedFileNames = new Set(files.map((file) => file.fileName));
+      const missingFileNames = requiredFileNames.filter((fileName) => !attachedFileNames.has(fileName));
+      return { task, missingFileNames };
+    }), [active, entityTasks, files]);
+  const uncertainInterruptedHandoffs = useMemo(() => entityTasks
+    .filter((task) => task.status === "interrupted"
+      && task.conversationId === active?.conversationId
+      && task.capabilityId === "finance-news.commander-handoff"),
+    [active?.conversationId, entityTasks]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -1069,24 +1090,52 @@ export function EntityCoreChat() {
     setError("");
   }, [files]);
 
-  const submit = useCallback(async (event?: FormEvent<HTMLFormElement>) => {
+  const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string) => {
     event?.preventDefault();
     const query = draft.trim();
     const existing = activeRef.current;
-    if ((!query && files.length === 0) || busy || !existing) return;
-    const userText = query || "Please analyze the attached file(s) and explain the important findings.";
+    if (busy || !existing) return;
+    const resumeCandidate = resumeTaskId
+      ? entityStateRef.current?.tasks?.find((task) => task.taskId === resumeTaskId)
+      : undefined;
+    if (resumeTaskId && (!resumeCandidate
+      || resumeCandidate.status !== "interrupted"
+      || resumeCandidate.conversationId !== existing.conversationId
+      || !resumeCandidate.executionPlan
+      || resumeCandidate.capabilityId === "finance-news.commander-handoff"
+      || resumeCandidate.coordinationMessageId
+      || resumeCandidate.linkedMissionId
+      || (resumeCandidate.resumeAttempts ?? 0) >= 3)) {
+      setError("This task is not eligible for automatic recovery. Review its saved activity and any Commander handoff before starting a new request.");
+      return;
+    }
+    const resumeOriginalMessage = resumeCandidate
+      ? [...existing.messages].reverse().find((message) => message.role === "user" && message.taskId === resumeCandidate.taskId)
+      : undefined;
+    const resumeText = resumeOriginalMessage?.content.split("\n\nAttached locally:")[0]?.trim()
+      || resumeCandidate?.query;
+    const userText = resumeCandidate ? (resumeText || resumeCandidate.query) : query || "Please analyze the attached file(s) and explain the important findings.";
+    if (!resumeCandidate && !query && files.length === 0) return;
+    const originalFileNames = (resumeOriginalMessage?.attachments ?? []).map((file) => file.fileName);
+    const attachedFileNames = new Set(files.map((file) => file.fileName));
+    const missingResumeFiles = originalFileNames.filter((fileName) => !attachedFileNames.has(fileName));
+    if (resumeCandidate && missingResumeFiles.length) {
+      setError("Reattach the original local file(s) before resuming this task: " + missingResumeFiles.join(", ") + ". File contents are not retained after the browser session ends.");
+      return;
+    }
     const pendingMessage = [...existing.messages].reverse().find((message) =>
       message.role === "assistant" && message.taskId && message.taskStatus === "waiting-for-input"
     );
     const pendingRecord = pendingMessage?.taskId
       ? entityStateRef.current?.tasks?.find((task) => task.taskId === pendingMessage.taskId && task.status === "waiting-for-input")
       : undefined;
-    const pendingConnectorIntent = pendingRecord ? detectEntityConnectorIntent(pendingRecord.query) : null;
+    const priorRecord = pendingRecord ?? resumeCandidate;
+    const pendingConnectorIntent = priorRecord ? detectEntityConnectorIntent(priorRecord.query) : null;
     let connectorIntent = detectEntityConnectorIntent(userText);
     let connectorQuery = userText;
     if (pendingConnectorIntent && pendingConnectorIntent !== "both" && (!connectorIntent || connectorIntent === pendingConnectorIntent)) {
       connectorIntent = pendingConnectorIntent;
-      connectorQuery = pendingRecord!.query + "\nUser clarification: " + userText;
+      connectorQuery = priorRecord!.query + "\nUser clarification: " + userText;
     }
     const attachmentsForPrompt = [...files];
     const executionPlan = planEntityCoreRequest({
@@ -1095,9 +1144,13 @@ export function EntityCoreChat() {
       financeDomain: classifyEntityTaskDomain(userText.slice(0, 220)) === "finance-news",
       hasAttachments: attachmentsForPrompt.length > 0,
       containsSourceCode: attachmentsForPrompt.some((file) => file.kind === "source-code"),
-      researchEnabled,
-      pendingCapabilityId: pendingRecord?.capabilityId ?? null,
+      researchEnabled: researchEnabled || resumeCandidate?.capabilityId === "general.public-web-research",
+      pendingCapabilityId: pendingRecord?.capabilityId ?? resumeCandidate?.capabilityId ?? null,
     });
+    if (resumeCandidate && executionPlan.capabilityId !== resumeCandidate.capabilityId) {
+      setError("The original capability could not be reconstructed from the saved request and reattached inputs. Start a new task instead of resuming an altered plan.");
+      return;
+    }
     const domain = executionPlan.domain;
     const shouldResearch = executionPlan.shouldResearch;
     const experienceReviewRequested = executionPlan.experienceReviewRequested;
