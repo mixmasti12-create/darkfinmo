@@ -43,10 +43,12 @@ const moreToolsItems: NavigationItem[] = [
   { page: "risk", icon: "◈", label: "Risk Calculator" },
 ];
 
-function NavigationGroup({ title, items, activePage }: {
+function NavigationGroup({ title, items, activePage, activeSectionId, onSectionSelect }: {
   title: string;
   items: NavigationItem[];
   activePage: PageId;
+  activeSectionId: NavigationItem["entityCoreSectionId"] | null;
+  onSectionSelect: (sectionId: NavigationItem["entityCoreSectionId"] | null) => void;
 }) {
   return (
     <div className="navgroup">
@@ -54,12 +56,17 @@ function NavigationGroup({ title, items, activePage }: {
       <nav className="nav" aria-label={title === "Workspace" ? "Main navigation" : title + " navigation"}>
         {items.map((item) => (
           <button
-            key={item.page}
+            key={item.entityCoreSectionId ?? item.page}
             type="button"
-            className={activePage === item.page && !item.entityCoreSectionId ? "active" : undefined}
+            className={activePage === item.page
+              && (item.entityCoreSectionId ? activeSectionId === item.entityCoreSectionId : activeSectionId === null)
+              ? "active" : undefined}
             data-page={item.page}
-            aria-current={activePage === item.page && !item.entityCoreSectionId ? "page" : undefined}
+            aria-current={activePage === item.page
+              && (item.entityCoreSectionId ? activeSectionId === item.entityCoreSectionId : activeSectionId === null)
+              ? "page" : undefined}
             onClick={() => {
+              onSectionSelect(item.entityCoreSectionId ?? null);
               document.dispatchEvent(new CustomEvent<string>("darkfinmo:navigate", { detail: item.page }));
               if (item.entityCoreSectionId) {
                 document.dispatchEvent(new CustomEvent<string>("darkfinmo:entity-core-open-section", { detail: item.entityCoreSectionId }));
@@ -77,6 +84,7 @@ function NavigationGroup({ title, items, activePage }: {
 
 export function Navigation() {
   const [activePage, setActivePage] = useState<PageId>("entity-core");
+  const [activeSectionId, setActiveSectionId] = useState<NavigationItem["entityCoreSectionId"] | null>(null);
   const [moreToolsOpen, setMoreToolsOpen] = useState(false);
 
   useEffect(() => {
@@ -85,6 +93,7 @@ export function Navigation() {
       const allItems = [...workspaceItems, ...manageItems, ...moreToolsItems];
       if (typeof page === "string" && allItems.some((item) => item.page === page)) {
         setActivePage(page as PageId);
+        setActiveSectionId(null);
         if (moreToolsItems.some((item) => item.page === page)) setMoreToolsOpen(true);
       }
     };
@@ -101,7 +110,8 @@ export function Navigation() {
           <div className="brandtag">Autonomous intelligence</div>
         </div>
       </div>
-      <NavigationGroup title="Workspace" items={workspaceItems} activePage={activePage} />
+      <NavigationGroup title="Workspace" items={workspaceItems} activePage={activePage}
+        activeSectionId={activeSectionId} onSectionSelect={setActiveSectionId} />
       <div className="navgroup">
         <button
           type="button"
@@ -112,9 +122,11 @@ export function Navigation() {
           <span>{moreToolsOpen ? "Hide more tools" : "More tools"}</span>
           <span aria-hidden="true">{moreToolsOpen ? "⌃" : "⌄"}</span>
         </button>
-        {moreToolsOpen ? <NavigationGroup title="Additional tools" items={moreToolsItems} activePage={activePage} /> : null}
+        {moreToolsOpen ? <NavigationGroup title="Additional tools" items={moreToolsItems} activePage={activePage}
+          activeSectionId={activeSectionId} onSectionSelect={setActiveSectionId} /> : null}
       </div>
-      <NavigationGroup title="Manage" items={manageItems} activePage={activePage} />
+      <NavigationGroup title="Manage" items={manageItems} activePage={activePage}
+        activeSectionId={activeSectionId} onSectionSelect={setActiveSectionId} />
       <div className="sidefoot">
         <div className="health">
           <div className="healthtop"><span className="dot" />Platform status</div>
