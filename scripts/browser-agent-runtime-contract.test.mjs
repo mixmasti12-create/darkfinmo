@@ -13,6 +13,8 @@ test("Each specialist is bound to one tool and Commander stays coordinator-only"
   assert.equal(expectedToolForAgent("quant-strategist"), "finance-calculator");
   assert.equal(expectedToolForAgent("risk-auditor"), "evidence-validator");
   assert.equal(expectedToolForAgent("ux-intelligence"), "news-source-triage");
+  assert.equal(expectedToolForAgent("ux-intelligence", "news_research"), "news-source-triage");
+  assert.equal(expectedToolForAgent("ux-intelligence", "ux_audit"), "ux-experience-review");
   assert.throws(() => expectedToolForAgent("commander"), /coordinates missions/);
 });
 
@@ -71,6 +73,8 @@ test("Each agent task requires its own explicitly supplied input", () => {
   };
   assert.deepEqual(validateTaskInputs("ux-intelligence", { newsArticles: [article] }), { toolId: "news-source-triage" });
   assert.throws(() => validateTaskInputs("ux-intelligence", { newsArticles: [article, article, article, article] }), /1–3 user-supplied/);
-  assert.deepEqual(validateTaskInputs("ux-intelligence", { uiFindings: [{ observation: "Old queued UX review" }] }), { toolId: "news-source-triage" });
+  assert.deepEqual(validateTaskInputs("ux-intelligence", { uiFindings: [{ observation: "The primary navigation label is unclear.", severity: "medium", viewport: "390px" }] }, "ux_audit"), { toolId: "ux-experience-review" });
+  assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [] }, "ux_audit"), /1–20 bounded user-supplied UX observations/);
+  assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [{ area: "navigation" }] }, "ux_audit"), /observation field/);
   assert.deepEqual(validateTaskInputs("quant-strategist", { calculation: { operation: "percent_change", fromValue: 2, toValue: 3 } }), { toolId: "finance-calculator" });
 });
