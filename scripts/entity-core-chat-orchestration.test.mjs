@@ -9,6 +9,8 @@ test("every new Entity Core chat task is planned through the universal envelope 
   ]);
   assert.match(chat, /createUniversalEntityTask/);
   assert.match(chat, /createUniversalEntityOrchestrator/);
+  assert.match(chat, /createEntityCoreCapabilityDispatchPlan/);
+  assert.match(chat, /createEntityCoreCapabilityExecutor/);
   assert.match(chat, /entity-core-chat-capability/);
   assert.match(chat, /appendEntityTaskExecutionEvents/);
   assert.match(chat, /orchestrator\.execute\(dispatchedTask\.task/);
@@ -18,7 +20,7 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(chat, /traceId: universalTask\.traceId/);
   assert.match(chat, /Planned agent roles:/);
   assert.match(chat, /These are planned steps, not completed operations/);
-  assert.match(chat, /taskDisposition/);
+  assert.match(chat, /createEntityCoreCapabilityExecutor/);
   assert.match(taskCore, /taskId\?: string/);
   assert.match(taskCore, /traceId\?: string/);
   assert.match(taskCore, /Entity Core task ID already exists/);
