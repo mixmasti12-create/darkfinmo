@@ -470,3 +470,20 @@ test("News Intelligence event timeline skill is versioned and treats grouping as
   assert.match(core, /similar headlines are related candidates and remain separate/);
   assert.match(core, /never treat multiple grouped reports as independent corroboration/);
 });
+
+test("the first claim after lease expiry can immediately reclaim the recovered task", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const claimStart = core.indexOf("async claimNextTask(");
+  const claimEnd = core.indexOf("\n  async getTaskContext", claimStart);
+  assert.ok(claimStart >= 0 && claimEnd > claimStart);
+  const claim = core.slice(claimStart, claimEnd);
+  const recovery = claim.indexOf("const recoveredTaskIds = new Set<string>()");
+  const requeue = claim.indexOf('status: "queued", leaseUntil: null', recovery);
+  const candidate = claim.indexOf("const next = tasks.map((item) => recoveredTaskIds.has", requeue);
+  const result = claim.indexOf('result = { status: "claimed"', candidate);
+  assert.ok(recovery >= 0 && requeue > recovery && candidate > requeue && result > candidate,
+    "Recovered task IDs must be reintroduced into the candidate list before returning idle.");
+  assert.match(claim, /Expired user-triggered task lease was recovered and returned to the queue/);
+  assert.match(claim, /leaseUntil: null, updatedAt: now/);
+  assert.match(claim, /latestCheckpoint/);
+});
