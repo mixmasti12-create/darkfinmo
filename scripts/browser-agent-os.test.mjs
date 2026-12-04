@@ -496,6 +496,12 @@ test("repeated expired browser task leases stop after the bounded attempt limit"
   assert.match(core, /recoveryBlockReason: "lease-attempt-limit"/);
   assert.match(core, /task_lease_recovery_exhausted/);
   assert.match(core, /blocked for Commander review/);
+  assert.match(core, /const stores = \["agents", "tasks", "runs", "checkpoints", "trace", "messages"\]/);
+  assert.match(core, /recipientAgentId: "commander"/);
+  assert.match(core, /messageType: "review_request"/);
+  assert.match(core, /recoveryBlockReason: "lease-attempt-limit"/);
+  assert.match(core, /messageStore\.add\(/);
+  assert.match(core, /reviewMessageId/);
   assert.match(core, /if \(!recoveryExhausted\) recoveredTaskIds\.add\(staleTaskId\)/);
 });
 
