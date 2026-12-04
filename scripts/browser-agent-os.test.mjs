@@ -460,3 +460,13 @@ test("Entity Core retrieves a bounded number of public pages after search and ke
   assert.match(readerTests, /validates every redirect hop/);
   assert.match(readerTests, /rejects DNS answers in private, loopback, link-local and reserved IPv4 ranges/);
 });
+
+test("News Intelligence event timeline skill is versioned and treats grouping as unverified", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /skillId: "news-event-timeline"/);
+  assert.match(core, /version: "2\.1\.0"/);
+  assert.match(core, /repeated canonical URLs are duplicate-source candidates/);
+  assert.match(core, /exact normalized headline plus explicit event date is a same-event candidate/);
+  assert.match(core, /similar headlines are related candidates and remain separate/);
+  assert.match(core, /never treat multiple grouped reports as independent corroboration/);
+});
