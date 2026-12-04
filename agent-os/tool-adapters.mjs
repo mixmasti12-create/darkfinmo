@@ -438,7 +438,8 @@ export function createTrustedToolExecutors(options = {}) {
     "news.source.triage": async (input, context) => {
       validMissionContext(context);
       if (context.agentId !== "ux-intelligence") throw fail("news_intelligence_only", "Only News Intelligence can triage finance-news captures.", 403);
-      const rawSources = Array.isArray(input.sources) ? input.sources : [];
+      const rawSources = Array.isArray(input.sources) ? input.sources
+        : Array.isArray(input.newsArticles) ? input.newsArticles : [];
       if (!rawSources.length || rawSources.length > 5) {
         throw fail("invalid_news_sources", "Provide between one and five user-supplied news or official-source captures.");
       }
@@ -451,16 +452,26 @@ export function createTrustedToolExecutors(options = {}) {
         const title = record(raw.title, "source_title", 240);
         const approved = allowedFinanceNewsUrl(raw.sourceLocation ?? raw.url);
         const excerpt = record(raw.content ?? raw.excerpt, "source_excerpt", 3500);
+        const claim = typeof raw.claim === "string" && raw.claim.trim()
+          ? record(raw.claim, "source_claim", 500) : "Unverified user-supplied news capture: " + title;
         const publicationDate = typeof raw.publicationDate === "string" && raw.publicationDate.trim()
           ? record(raw.publicationDate, "publication_date", 80) : null;
         const eventDate = typeof raw.eventDate === "string" && raw.eventDate.trim()
           ? record(raw.eventDate, "event_date", 80) : null;
-        const retrievedAtUtc = now().toISOString();
+        const retrievedInput = record(raw.retrievedAtUtc, "retrieved_at_utc", 64);
+        if (!/Z$/.test(retrievedInput) || !Number.isFinite(Date.parse(retrievedInput))) {
+          throw fail("invalid_news_retrieval_time", "News capture retrieval time must be an explicit valid UTC timestamp ending in Z.");
+        }
+        const retrievedAtUtc = new Date(retrievedInput).toISOString();
+        const ttlSeconds = raw.ttlSeconds === undefined ? 3600 : raw.ttlSeconds;
+        if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 86400) {
+          throw fail("invalid_news_ttl", "News evidence TTL must be an integer from 60 to 86,400 seconds.");
+        }
         const evidence = storeEvidence(core, context, {
-          claim: "Unverified user-supplied news capture: " + title,
+          claim,
           sourceLocation: approved.url,
           retrievedAtUtc,
-          ttlSeconds: 3600,
+          ttlSeconds,
           content: JSON.stringify({
             sourceName, sourceCategory: approved.category, title, excerpt,
             publicationDate, eventDate, retrievedAtUtc,
@@ -469,7 +480,7 @@ export function createTrustedToolExecutors(options = {}) {
           }),
         });
         captured.push({
-          sourceName, sourceCategory: approved.category, title, sourceLocation: approved.url,
+          sourceName, sourceCategory: approved.category, title, claim, sourceLocation: approved.url,
           publicationDate, eventDate, retrievedAtUtc, evidenceFactId: evidence.factId,
           verificationStatus: "unverified_user_supplied_capture",
         });
@@ -477,7 +488,8 @@ export function createTrustedToolExecutors(options = {}) {
       return {
         summary: "Triaged " + captured.length + " user-supplied financial news capture(s). Publisher provenance and publication, event and ingestion timestamps were preserved; no remote fetch or independent corroboration was performed.",
         result: {
-          status: "captured_unverified",
+          status: "triaged",
+          verificationStatus: "unverified_user_supplied_capture",
           sourceCount: captured.length,
           sources: captured,
           independentCorroborationPerformed: false,
