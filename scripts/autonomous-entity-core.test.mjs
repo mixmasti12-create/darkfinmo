@@ -81,6 +81,8 @@ test('universal Entity Core intake separates general tasks from Finance & News',
   assert.equal(classifyEntityTaskDomain('Explain how photosynthesis works'), 'general');
   assert.equal(classifyEntityTaskDomain('Summarize the latest RBI policy-rate announcement'), 'finance-news');
   assert.equal(classifyEntityTaskDomain('Compare global bond yields and inflation'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('Explain the latest movement in gold prices'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('Analyze crude oil and natural gas markets'), 'finance-news');
   assert.equal(isAllowedEntityResearchQuery('Summarize the latest RBI policy-rate announcement'), false);
 });
 
