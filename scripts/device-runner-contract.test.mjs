@@ -26,6 +26,7 @@ const baseTask = (overrides = {}) => ({
   lease: {
     ownerDeviceId: "device_000001",
     expiresAt: "2026-12-04T12:05:00.000Z",
+    token: "12345678-1234-4234-8234-123456789012",
   },
   createdAt: "2026-12-04T11:58:00.000Z",
   expiresAt: "2026-12-04T12:10:00.000Z",
@@ -53,6 +54,7 @@ test("only a server-claimed task with same-account approval and device lease nor
   assert.equal(task.executionPolicy.deployment, false);
   assert.equal(task.executionPolicy.credentialAccess, false);
   assert.equal(task.executionPolicy.brokerExecution, false);
+  assert.equal(task.lease.token, "12345678-1234-4234-8234-123456789012");
 });
 
 test("task must have explicit approval from its owning account", () => {
@@ -73,8 +75,11 @@ test("device lease must belong to the registered device and remain live", () => 
     lease: { ownerDeviceId: "device_000002", expiresAt: "2026-12-04T12:05:00Z" },
   }), { now: NOW }), /different device/);
   assert.throws(() => normalizeDeviceRunnerTask(baseTask({
-    lease: { ownerDeviceId: "device_000001", expiresAt: "2026-12-04T11:59:00Z" },
+    lease: { ownerDeviceId: "device_000001", expiresAt: "2026-12-04T11:59:00Z", token: "12345678-1234-4234-8234-123456789012" },
   }), { now: NOW }), /lease is expired/);
+  assert.throws(() => normalizeDeviceRunnerTask(baseTask({
+    lease: { ownerDeviceId: "device_000001", expiresAt: "2026-12-04T12:05:00Z", token: "not-a-token" },
+  }), { now: NOW }), /lease token is invalid/);
 });
 
 test("expired tasks and invalid lifetime windows are rejected", () => {
