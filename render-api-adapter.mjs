@@ -27,8 +27,10 @@ function boundedInteger(value, fallback, min, max, label) {
 function redactSensitiveText(value, maxLength) {
   if (typeof value !== "string") return "";
   return value.slice(0, maxLength)
+    .replace(/\b(authorization)\s*([:=])\s*(Bearer\s+[A-Za-z0-9._~+\/-]+=*|Basic\s+[A-Za-z0-9+/=]+|[^\s,"';]+)/gi,
+      (_match, key, separator, credential) => key + separator + (/^Bearer\s/i.test(credential) ? "Bearer [REDACTED]" : /^Basic\s/i.test(credential) ? "Basic [REDACTED]" : "[REDACTED]"))
     .replace(/\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, "Bearer [REDACTED]")
-    .replace(/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|authorization)\s*([:=])\s*["']?[^\s,"';]+["']?/gi, "$1$2[REDACTED]");
+    .replace(/\b(api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret)\s*([:=])\s*["']?[^\s,"';]+["']?/gi, "$1$2[REDACTED]");
 }
 
 function safeService(service, expectedWorkspaceId) {
