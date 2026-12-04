@@ -20,6 +20,7 @@ import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
+import type { UniversalEntityExecutionEvent } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutor } from "./entity-core-capability-dispatch.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
@@ -1199,6 +1200,18 @@ export function EntityCoreChat() {
       };
       await persist(working);
 
+      const pendingOrchestrationEvents: UniversalEntityExecutionEvent[] = [];
+      const flushOrchestrationEvents = async () => {
+        if (!pendingOrchestrationEvents.length || !trackedTask) return;
+        const batch = pendingOrchestrationEvents.splice(0, 100);
+        const currentState = taskState ?? await loadEntityState() ?? createInitialEntityState();
+        taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
+          currentState,
+          trackedTask.taskId,
+          batch,
+        ));
+      };
+
       const executeLegacyCapability = async () => {
       const recordCapabilityProgress = async (
         stepId: string,
@@ -1208,6 +1221,7 @@ export function EntityCoreChat() {
         evidenceRefs: string[] = [],
       ) => {
         if (!taskState || !trackedTask) return;
+        await flushOrchestrationEvents();
         const eventId = typeof crypto !== "undefined" && "randomUUID" in crypto
           ? crypto.randomUUID()
           : "capability-progress-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
@@ -1647,6 +1661,7 @@ export function EntityCoreChat() {
           && task.capabilityId === taskCapability
           && step.executorId === "entity-core-chat-capability",
         onEvent: (event) => {
+          if (event.type !== "task_planned") pendingOrchestrationEvents.push(event);
           if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
           else if (event.type === "step_started") setStreamingText("Entity Core is dispatching the selected capability adapter…");
           else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
@@ -1664,15 +1679,7 @@ export function EntityCoreChat() {
         dispatchedTask.events,
       ));
       const dispatchResult = await orchestrator.execute(dispatchedTask.task, { userInitiated: true });
-      const terminalEvents = dispatchResult.events.filter((event) =>
-        ["task_completed", "task_waiting", "task_failed", "task_blocked", "step_failed",
-          "step_blocked", "permission_denied", "executor_unavailable"].includes(event.type),
-      );
-      taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
-        taskState ?? await loadEntityState() ?? createInitialEntityState(),
-        trackedTask.taskId,
-        terminalEvents,
-      ));
+      await flushOrchestrationEvents();
       if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
         throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
       }
