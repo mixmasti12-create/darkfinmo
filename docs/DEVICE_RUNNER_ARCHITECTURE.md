@@ -64,6 +64,7 @@ Not enabled in the first version: shell or terminal access, arbitrary code execu
 The first protocol is implemented in `src/device-runner/contract.mjs`. Authenticated account operations are wrapped by `src/device-runner/store.ts`; they use the existing Neon session and re-check the account identity before and after requests.
 
 The account-scoped database contract is source-controlled in `db/migrations/0016_android_device_runner.sql`. It creates a separate device registry, task queue, checkpoint ledger and event log. It does not alter `agent_os_job_queue` or the existing finance-only task types. The migration has not been applied to production. No Neon schema change was executed as part of this work.
+Device authentication is extended by `db/migrations/0017_device_runner_credentials.sql`. Pairing issues a random 64-character device token exactly once and stores only its SHA-256 hash. Task claim, start, checkpoint, completion and release RPCs require that token as well as the signed-in Neon account and the short-lived task lease. Tokenless execution RPC signatures are revoked. Device-list reads cannot return the token hash. The current web store validates and passes the token but does not persist it; the native Android bridge must store it in Android Keystore before pairing is enabled in the app. Neither migration has been applied to production or a shared database.
 
 A device will accept only a task that is:
 - from a signed-in account that owns the paired device;
@@ -88,12 +89,12 @@ This client-side validation is defense in depth, not a replacement for server-si
 
 ## Acceptance sequence
 
-1. Protocol, migration and authenticated store tests pass in the free validation build.
-2. Review and explicitly approve migration 0016 before applying it to any shared database.
+1. Protocol, migrations 0016/0017 and authenticated store tests pass in the free validation build.
+2. Verify both migrations on an isolated Neon branch before any shared-database use; do not apply them to production without explicit review and approval.
 3. Add the Capacitor Android app shell using the existing compatible Node 22 toolchain.
-4. Add native secure storage, explicit device pairing UI and account-session lifecycle handling.
+4. Add native Android Keystore storage, one-time token receipt, explicit device pairing UI and account-session lifecycle handling.
 5. Add the Kotlin foreground service and WorkManager adapters.
-6. Verify authenticated pairing, revocation, atomic claims, checkpoints and recovery against an isolated test account/database.
+6. Verify authenticated pairing, token rotation/revocation, atomic single-task claims, checkpoints and recovery against an isolated test account/database.
 7. Verify persistent notifications, process death, reboot, battery use, memory pressure and OEM behaviour on the user's device.
 8. Full Linux/Chromium/Playwright validation remains on a supported remote runner; the Android phone does not pretend to be a GitHub Actions Linux host.
 
