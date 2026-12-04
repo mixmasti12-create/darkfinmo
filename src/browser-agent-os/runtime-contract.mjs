@@ -5,9 +5,10 @@ export function parseAgentJson(value) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Model output must be one JSON object.");
   return parsed;
 }
-export function expectedToolForAgent(agentId) {
+export function expectedToolForAgent(agentId, taskType = null) {
   const tools = { "data-scout":"public-web-search", "quant-strategist":"finance-calculator", "risk-auditor":"evidence-validator", "ux-intelligence":"news-source-triage" };
   if (!tools[agentId]) throw new Error("Commander coordinates missions and does not claim specialist tasks.");
+  if (agentId === "ux-intelligence" && taskType === "ux_audit") return "ux-experience-review";
   return tools[agentId];
 }
 export function normalizeAgentResponse(input) {
@@ -35,14 +36,24 @@ export function normalizeAgentResponse(input) {
     reviewReason: typeof input.reviewReason === "string" ? input.reviewReason.slice(0,500) : "",
   };
 }
-export function validateTaskInputs(agentId, taskInput) {
+export function validateTaskInputs(agentId, taskInput, taskType = null) {
   if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) throw new Error("Task input must be an object.");
-  const toolId = expectedToolForAgent(agentId);
+  const toolId = expectedToolForAgent(agentId, taskType);
   if (agentId === "data-scout" && (!Array.isArray(taskInput.sources) || taskInput.sources.length < 1 || taskInput.sources.length > 3)) throw new Error("Data Scout requires 1–3 user-supplied official source records; no network search is performed.");
   if (agentId === "quant-strategist" && (!taskInput.calculation || typeof taskInput.calculation !== "object")) throw new Error("Quant Strategist requires a calculation object.");
   const reviewTargets = typeof taskInput.targetTaskId === "string" ? [taskInput.targetTaskId] : Array.isArray(taskInput.targetTaskIds) ? taskInput.targetTaskIds : [];
   if (agentId === "risk-auditor" && (reviewTargets.length !== 1 || typeof reviewTargets[0] !== "string" || !reviewTargets[0].trim())) throw new Error("Risk Auditor requires exactly one completed task ID in targetTaskId per verification run.");
-  if (agentId === "ux-intelligence") {
+  if (agentId === "ux-intelligence" && taskType === "ux_audit") {
+    const findings = taskInput.uiFindings;
+    const validFinding = (finding) => typeof finding === "string"
+      ? finding.trim().length > 0 && finding.trim().length <= 600
+      : Boolean(finding && typeof finding === "object" && !Array.isArray(finding)
+        && typeof finding.observation === "string" && finding.observation.trim().length > 0
+        && finding.observation.trim().length <= 600);
+    if (!Array.isArray(findings) || findings.length < 1 || findings.length > 20 || !findings.every(validFinding)) {
+      throw new Error("UX Intelligence requires 1–20 bounded user-supplied UX observations with a non-empty observation field.");
+    }
+  } else if (agentId === "ux-intelligence") {
     const articles = taskInput.newsArticles;
     const isNewsInput = Array.isArray(articles) && articles.length >= 1 && articles.length <= 3
       && articles.every((article) => article && typeof article === "object" && !Array.isArray(article)
@@ -51,9 +62,7 @@ export function validateTaskInputs(agentId, taskInput) {
         && typeof article.claim === "string" && article.claim.trim().length > 0
         && typeof article.sourceLocation === "string" && article.sourceLocation.trim().length > 0
         && typeof article.excerpt === "string" && article.excerpt.trim().length > 0);
-    // Old queued UX tasks can still be drained through the compatibility handler.
-    const isLegacyUxInput = Array.isArray(taskInput.uiFindings) && taskInput.uiFindings.length >= 1 && taskInput.uiFindings.length <= 20;
-    if (!isNewsInput && !isLegacyUxInput) {
+    if (!isNewsInput) {
       throw new Error("UX Intelligence news triage requires 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
     }
   }
