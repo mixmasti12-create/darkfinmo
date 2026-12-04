@@ -94,6 +94,7 @@ export interface EntityLinkedMissionProgress {
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
+  conversationId?: string | null;
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
@@ -112,6 +113,7 @@ export interface EntityTaskRecord {
 export interface EntityTaskDraft {
   taskId?: string;
   traceId?: string;
+  conversationId?: string | null;
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
@@ -582,6 +584,7 @@ export function createEntityTaskRecord(
   const task: EntityTaskRecord = {
     taskId,
     traceId,
+    conversationId: draft.conversationId == null ? null : cleanText(draft.conversationId, 160),
     query,
     domain: draft.domain,
     capabilityId: draft.capabilityId,
