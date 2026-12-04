@@ -107,6 +107,8 @@ interface AgentTask {
   status: string;
   verificationStatus: string;
   outputHash?: string | null;
+  attempts?: number;
+  recoveryBlockReason?: string | null;
   createdAt: string;
   completedAt?: string | null;
 }
@@ -1908,7 +1910,15 @@ function TaskList({ tasks }: { tasks: AgentTask[] }) {
     <span className={"mc-pill " + statusClass(task.status)}>{task.status}</span>
     <strong>{AGENTS.find(agent => agent.id === task.agentId)?.name ?? task.agentId}</strong>
     <p>{task.objective}</p>
-    <small>{shortId(task.taskId)} · {task.taskType} · verification: {task.verificationStatus}</small>
+    <small>{shortId(task.taskId)} · {task.taskType} · attempt {Number(task.attempts ?? 0)} · verification: {task.verificationStatus}</small>
+    {task.recoveryBlockReason === "lease-attempt-limit" ? (
+      <p className="mc-task-recovery-note" role="note">
+        The task was interrupted {Number(task.attempts ?? 0)} times and reached the lease-recovery limit.
+        It is paused for Commander review; it will not be requeued automatically.
+      </p>
+    ) : task.status === "blocked" ? (
+      <p className="mc-task-recovery-note" role="note">Blocked for review. Check the task evidence and run history before assigning follow-up work.</p>
+    ) : null}
     {task.outputHash && <code>{task.outputHash}</code>}
   </div>)}</div>;
 }
