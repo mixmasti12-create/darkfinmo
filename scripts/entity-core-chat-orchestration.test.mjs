@@ -42,3 +42,16 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
   assert.match(chat, /await flushOrchestrationEvents\(\);\s*const eventId/);
   assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{ userInitiated: true \}\);\s*await flushOrchestrationEvents\(\);/);
 });
+
+
+test("the originating chat renders its own persisted execution trace", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /const \[entityTaskTrace, setEntityTaskTrace\]/);
+  assert.match(chat, /setEntityTaskTrace\(next\.taskTrace \?\? \[\]\)/);
+  assert.match(chat, /setEntityTaskTrace\(state\?\.taskTrace \?\? \[\]\)/);
+  assert.match(chat, /activeTaskIds = useMemo/);
+  assert.match(chat, /entityTaskTrace\s*\.filter\(\(event\) => activeTaskIds\.has\(event\.taskId\)\)/);
+  assert.match(chat, /aria-label="Task execution trace"/);
+  assert.match(chat, /event\.orchestrationEventType \?\? event\.eventType/);
+  assert.match(chat, /event\.agentId, event\.stepId, event\.toolId/);
+});
