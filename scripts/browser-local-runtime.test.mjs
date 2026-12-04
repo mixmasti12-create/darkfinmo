@@ -35,7 +35,7 @@ test("Finance & News chat searches first, including a bare ticker, then hands ev
   assert.ok(handoff.includes("researchPrompt(research.sources)"));
   assert.ok(handoff.includes("evidenceMemoryIds: researchEvidence.memoryIds"));
   assert.ok(handoff.includes("sources: research.sources"));
-  assert.ok(handoff.includes("unverified source leads"));
+  assert.ok(handoff.includes("Public research leads (unverified):"));
   assert.ok(handoff.includes("no real-money or paper trade was made"));
 });
 
@@ -259,8 +259,11 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
   assert.ok(entityConsole.includes("proposeHypothesesWithBrowserModel"));
   assert.ok(entityConsole.includes("deterministic-fallback"));
   assert.doesNotMatch(entityConsole + entityRuntime, /local-ollama-runtime|inspectLocalOllama|proposeGoalsWithOllama|OLLAMA_ORIGINS|Termux/);
-  assert.ok(entityCore.includes("getBrowserModelKernel().load(runtime.recommendedModelId)"));
-  assert.ok(entityCore.includes("getBrowserModelKernel().generate("));
+  assert.ok(entityCore.includes("await import(\"./browser-model-kernel\")"));
+  assert.ok(entityCore.includes("const kernel = await loadEntityBrowserModelKernel();"));
+  assert.ok(entityCore.includes("await kernel.load(runtime.recommendedModelId)"));
+  assert.ok(entityCore.includes("const model = await loadEntityBrowserModelKernel();"));
+  assert.ok(entityCore.includes("model.generate("));
   assert.ok(kernel.includes("getBrowserModelKernel"));
   const scripts = JSON.parse(packageJson).scripts;
   assert.equal(scripts["agent-os:start"], undefined);
