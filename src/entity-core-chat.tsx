@@ -15,7 +15,7 @@ import {
   listEntityChatConversations, loadEntityChatConversation, saveEntityChatConversation,
   type EntityChatConversation, type EntityChatMessage, type EntityChatSource,
 } from "./entity-chat-store";
-import { EntityChatCloud } from "./entity-chat-cloud";
+import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
@@ -873,7 +873,23 @@ export function EntityCoreChat() {
     setCurrent(normalized);
     try {
       await saveEntityChatConversation(normalized);
-      setStorageNotice("Conversation history is saved locally in this browser profile. It is not synced to other devices.");
+      try {
+        const synced = await syncEntityChatConversationIfEnabled(normalized);
+        setStorageNotice(synced
+          ? "Conversation history is saved locally and synced to your signed-in DarkFinMo account."
+          : "Conversation history is saved locally in this browser profile. Account sync is off for this conversation.");
+        if (synced) {
+          window.dispatchEvent(new CustomEvent("darkfinmo:entity-chat-cloud-sync-result", {
+            detail: { conversationId: normalized.conversationId, success: true },
+          }));
+        }
+      } catch (syncError) {
+        const reason = syncError instanceof Error ? syncError.message : "account sync unavailable";
+        setStorageNotice("Conversation is saved locally, but account sync failed: " + reason);
+        window.dispatchEvent(new CustomEvent("darkfinmo:entity-chat-cloud-sync-result", {
+          detail: { conversationId: normalized.conversationId, success: false, error: reason },
+        }));
+      }
     } catch (caught) {
       setStorageNotice("Local history could not be saved: " + (caught instanceof Error ? caught.message : "storage unavailable") + ". Keep this tab open to retain the current conversation.");
     }
