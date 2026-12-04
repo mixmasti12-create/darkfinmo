@@ -300,7 +300,8 @@ try {
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Entity Core");
 
-  await page.getByRole("button", { name: "Connections" }).click();
+  await page.locator("#menuBtn").click();
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
   await page.getByRole("heading", { name: "Connections", exact: true }).waitFor({ state: "visible" });
   const connectionsText = await page.locator("#connectionsMount").innerText();
   assert.match(connectionsText, /GitHub/);
