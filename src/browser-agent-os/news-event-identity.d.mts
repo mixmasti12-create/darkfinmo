@@ -10,7 +10,7 @@ export interface NewsEventGroup {
   publishers: string[];
   canonicalSourceUrls: string[];
   duplicateSourceCopies: number;
-  claimWordingVaries: boolean;
+  claimTextDiffers: boolean;
   claimVariantCount: number;
   titleVariantCount: number;
   requiresReview: true;
