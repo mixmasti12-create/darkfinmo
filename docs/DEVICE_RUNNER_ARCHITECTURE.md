@@ -1,6 +1,6 @@
 # DarkFinMo Device Runner architecture
 
-Status: protocol foundation in progress  
+Status: Phase 1 protocol, account-scoped database contract and authenticated web store implemented in this feature branch; Android app shell and native runner remain pending  
 Scope: Android companion app and user-controlled local execution device  
 Baseline repository: Node.js 22, React/Vite web client, existing browser Agent OS
 
@@ -18,6 +18,7 @@ The Android app must continue useful work after the web tab is backgrounded or c
 - The current persistent cloud queue is a manual-only finance task inbox. It is not a coding task execution engine.
 - The existing cloud queue contract intentionally limits finance jobs to finance research, calculation and review.
 - The Android Device Runner therefore has a distinct protocol and queue. It must not silently broaden the existing finance queue.
+- The Device Runner uses the same signed-in Neon Auth account. It does not introduce a second account system or send provider credentials to the phone.
 
 ## Proposed application shell
 
@@ -60,7 +61,9 @@ Not enabled in the first version: shell or terminal access, arbitrary code execu
 
 ## Protocol contract
 
-The first protocol is implemented in `src/device-runner/contract.mjs`.
+The first protocol is implemented in `src/device-runner/contract.mjs`. Authenticated account operations are wrapped by `src/device-runner/store.ts`; they use the existing Neon session and re-check the account identity before and after requests.
+
+The account-scoped database contract is source-controlled in `db/migrations/0016_android_device_runner.sql`. It creates a separate device registry, task queue, checkpoint ledger and event log. It does not alter `agent_os_job_queue` or the existing finance-only task types. The migration has not been applied to production. No Neon schema change was executed as part of this work.
 
 A device will accept only a task that is:
 - from a signed-in account that owns the paired device;
@@ -70,13 +73,13 @@ A device will accept only a task that is:
 - in the allowlisted task type set;
 - bounded by JSON depth, array count and payload byte limits.
 
-Checkpoint records are bound to the same task, account and device. Task states support explicit pause and retry recovery; terminal states cannot restart.
+Checkpoint records are bound to the same task, account and device. Task states support explicit pause and retry recovery; terminal states cannot restart. Server RPCs use short five-minute leases, three bounded attempts, atomic `FOR UPDATE SKIP LOCKED` claims, idempotent enqueue, revocation and expiry checks. Client table grants are read-only; mutations are restricted to named authenticated RPCs. Lease tokens are returned only by the claim RPC and are not available through task-list queries.
 
 This client-side validation is defense in depth, not a replacement for server-side authorization. The backend must independently validate every claim, lease, ownership check, state transition and write.
 
 ## Security boundaries
 
-- Device private credentials remain in Android Keystore, never localStorage or a bundled configuration file.
+- Device private credentials and task lease tokens must remain in Android Keystore, never localStorage or a bundled configuration file. The native secure-storage bridge is a required part of the Android implementation and is not yet present.
 - Server connector credentials remain server-side. The device receives task-scoped data only.
 - Task text, files, search results and repository contents are untrusted evidence, not executable instructions.
 - A task may produce a proposed patch but cannot apply it.
@@ -85,13 +88,13 @@ This client-side validation is defense in depth, not a replacement for server-si
 
 ## Acceptance sequence
 
-1. Protocol validation and unit tests pass.
-2. Authenticated pairing and device revocation work.
-3. Device claims only its own approved tasks and records a lease.
-4. A bounded task can be paused, interrupted, resumed and cancelled without duplicate execution.
-5. The Android app displays a persistent notification during user-visible work.
-6. The app recovers after network loss, process termination and device restart where Android permits.
-7. Mobile acceptance verifies actual screen-off execution, battery use, memory pressure and OEM behaviour on the user's device.
+1. Protocol, migration and authenticated store tests pass in the free validation build.
+2. Review and explicitly approve migration 0016 before applying it to any shared database.
+3. Add the Capacitor Android app shell using the existing compatible Node 22 toolchain.
+4. Add native secure storage, explicit device pairing UI and account-session lifecycle handling.
+5. Add the Kotlin foreground service and WorkManager adapters.
+6. Verify authenticated pairing, revocation, atomic claims, checkpoints and recovery against an isolated test account/database.
+7. Verify persistent notifications, process death, reboot, battery use, memory pressure and OEM behaviour on the user's device.
 8. Full Linux/Chromium/Playwright validation remains on a supported remote runner; the Android phone does not pretend to be a GitHub Actions Linux host.
 
 ## Official platform references
