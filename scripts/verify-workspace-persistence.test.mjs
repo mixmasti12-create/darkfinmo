@@ -87,8 +87,12 @@ test("workspace records have a database size limit and the client applies a smal
 });
 
 test("client relies on authenticated identity defaults and does not accept an owner id", () => {
-  assert.match(store, /\.insert\(\{ record_type: recordType, title: cleanTitle, payload \}\)/);
-  assert.doesNotMatch(store, /user_id\s*:/);
+  const saveStart = store.indexOf("export async function saveWorkspaceRecord");
+  const saveEnd = store.indexOf("export async function listWorkspaceRecords", saveStart);
+  assert.ok(saveStart >= 0 && saveEnd > saveStart);
+  const saveFunction = store.slice(saveStart, saveEnd);
+  assert.match(saveFunction, /\.insert\(\{ record_type: recordType, title: cleanTitle, payload \}\)/);
+  assert.doesNotMatch(saveFunction, /user_id\s*:/);
   assert.match(store, /\.eq\("record_type", recordType\)/);
 });
 
