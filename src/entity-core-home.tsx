@@ -33,7 +33,7 @@ function NativeCompanionStatus() {
     <section className="entity-core-native-status" aria-label="Android companion status">
       <div>
         <strong>DarkFinMo Android companion connected</strong>
-        <p>Secure native bridge is ready. {deviceState}. Background execution is not enabled in this build.</p>
+        <p>Secure native bridge is ready. {deviceState}. {status.backgroundExecutionEnabled === true ? "Background execution enabled." : "Background execution is not enabled in this build."}</p>
       </div>
       <span>Foreground only</span>
     </section>
