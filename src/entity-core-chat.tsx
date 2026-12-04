@@ -20,6 +20,7 @@ import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
+import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutor } from "./entity-core-capability-dispatch.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
@@ -1625,41 +1626,18 @@ export function EntityCoreChat() {
       // current first-party handler pipeline. Its route-specific adapters retain
       // their own resource and permission checks; specialist execution remains
       // separate until the six-agent runtime is connected in Phase 3.
-      const dispatcherPlan: EntityExecutionPlan = {
-        version: 1,
+      const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
-        approvalGate: "user-action",
-        createdAt: new Date().toISOString(),
         selectedAgentIds: trackedTask.executionPlan?.selectedAgentIds ?? ["commander"],
-        steps: [{
-          stepId: "dispatch-entity-core-capability",
-          instruction: "Execute the selected Entity Core capability through its registered first-party adapter.",
-          expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
-          agentId: "commander",
-          executorId: "entity-core-chat-capability",
-          dependsOn: [],
-        }],
-      };
+      });
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
         executors: {
-          "entity-core-chat-capability": async () => {
-            await executeLegacyCapability();
-            const outcome = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
-            const taskDisposition = outcome?.status === "completed" ? "completed"
-              : outcome?.status === "waiting-for-input" ? "waiting-for-input"
-              : outcome?.status === "waiting-for-approval" ? "waiting-for-approval"
-              : outcome?.status === "delegated" ? "delegated"
-              : outcome?.status === "failed" ? "failed"
-              : "blocked";
-            return {
-              taskDisposition,
-              summary: outcome?.summary ?? "The Entity Core capability handler returned without a terminal task update.",
-              evidenceRefs: outcome?.evidenceMemoryIds ?? [],
-              error: taskDisposition === "blocked" ? "The capability handler did not complete the task." : undefined,
-            };
-          },
+          "entity-core-chat-capability": createEntityCoreCapabilityExecutor({
+            executeCapability: executeLegacyCapability,
+            readOutcome: () => taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId),
+          }),
         },
         authorize: ({ task, step, context }) =>
           context.userInitiated === true
