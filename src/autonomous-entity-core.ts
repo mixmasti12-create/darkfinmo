@@ -712,8 +712,10 @@ export function appendEntityTaskExecutionEvents(
     if (event.taskId !== task.taskId || event.traceId !== task.traceId || existing.has(event.eventId)) return [];
     if (!Number.isFinite(Date.parse(event.occurredAt)) || !event.summary.trim()) return [];
     existing.add(event.eventId);
-    const status: EntityTaskStatus = event.type === "task_completed"
-      ? "completed"
+    const status: EntityTaskStatus = event.type === "task_planned"
+      ? "created"
+      : event.type === "task_completed"
+        ? "completed"
       : event.type === "task_waiting"
         ? task.status
         : event.type === "step_failed" || event.type === "task_failed"
