@@ -215,7 +215,10 @@ export function createWorldBankDataService(options = {}) {
       const oldestKey = cache.keys().next().value;
       if (oldestKey !== undefined) cache.delete(oldestKey);
     }
-    cache.set(cacheKey, { cachedAt: Date.parse(retrievedAt), result });
+    // Do not cache a complete provider outage; the next user request should be able to retry.
+    if (series.length > 0 && cacheTtlMs > 0) {
+      cache.set(cacheKey, { cachedAt: Date.parse(retrievedAt), result });
+    }
     return result;
   }
 
