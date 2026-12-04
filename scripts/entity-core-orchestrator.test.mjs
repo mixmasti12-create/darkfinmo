@@ -379,3 +379,51 @@ test("a capability executor can report a failure disposition without a false suc
   assert.equal(result.task.error, "HTTP 503");
   assert.ok(result.events.some((event) => event.type === "task_failed"));
 });
+
+
+test("waiting-for-input disposition keeps the capability step resumable after new input", async () => {
+  let calls = 0;
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "local-model-chat", capabilityId: "general.conversation-assistance",
+      approvalGate: "user-action",
+      steps: [{ stepId: "respond", instruction: "Generate an answer.", expectedOutcome: "A response.", agentId: "commander", executorId: "capability" }],
+    }),
+    executors: {
+      capability: async () => {
+        calls += 1;
+        return calls === 1
+          ? { taskDisposition: "waiting-for-input", summary: "Load a local model first." }
+          : { taskDisposition: "completed", summary: "Response generated.", answer: "Done." };
+      },
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const planned = orchestrator.plan({ query: "Explain this concept." });
+  const waiting = await orchestrator.execute(planned.task);
+  assert.equal(waiting.status, "waiting_for_input");
+  assert.equal(waiting.task.steps[0].status, "blocked");
+  const resumed = await orchestrator.resume(waiting.task, { modelReady: true });
+  assert.equal(resumed.status, "completed");
+  assert.equal(calls, 2);
+});
+
+test("waiting-for-approval handoff cannot be silently completed by a generic resume", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "commander-handoff", capabilityId: "finance-news.commander-handoff",
+      approvalGate: "user-action",
+      steps: [{ stepId: "send-handoff", instruction: "Send a review handoff.", expectedOutcome: "Commander inbox entry.", agentId: "commander", executorId: "handoff" }],
+    }),
+    executors: {
+      handoff: async () => ({ taskDisposition: "waiting-for-approval", summary: "Waiting for Commander review." }),
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const waiting = await orchestrator.execute(orchestrator.plan({ query: "Please send this for review." }).task);
+  assert.equal(waiting.status, "waiting_for_approval");
+  assert.equal(waiting.task.steps[0].status, "completed");
+  await assert.rejects(() => orchestrator.resume(waiting.task, { approvalGranted: true }), /approved continuation step/);
+});
