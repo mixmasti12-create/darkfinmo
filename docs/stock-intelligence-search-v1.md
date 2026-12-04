@@ -113,6 +113,15 @@ The no-key US daily source remains disabled by default in this isolated branch. 
 
 Entity Core chat now uses the extracted pure summariser in `src/entity-core-finance-summary.ts`, with focused tests in `scripts/entity-core-finance-summary.test.mjs`. The summary prioritises experimental 5/20-session historical distributions before compact regime diagnostics so they remain inside the 2,200-character cap. The six focused Node tests were executed locally against the committed summary module and passed (6 passed, 0 failed), including strict rejection of impossible calendar dates. This is a focused component-level run, not a full project typecheck/build/browser run; GitHub Actions and GitLab CI still fail before a runner/job starts. This is not a full project typecheck/build/browser run; GitHub Actions and GitLab CI still fail before a runner/job starts.
 
+
+### Browser-local exact OHLCV candlestick chart — 4 December 2026
+
+Trading Intelligence now renders a TradingView Lightweight Charts candlestick and volume view for the active instrument using the exact chronological OHLCV rows already imported in the browser (standard CSV, manually exported Google Sheets CSV, NSE CM UDiFF or BSE Equity UDiFF). This path does not request a market feed, upload the file, interpolate missing observations or modify the source OHLC values. The crosshair reports the selected imported candle's date/time, open, high, low, close and volume when provided.
+
+Chart preparation validates source timestamps, their agreement with epoch values, positive and internally consistent OHLC values, non-negative volume, and duplicate timestamps. It sorts a copy chronologically and caps rendered data at the latest 50,000 bars without resampling; the original analysis dataset is unchanged. The chart identifies the user-declared source, file, interval, adjustment treatment and rights status. These declarations remain unverified and do not grant public display or redistribution permission. TradingView's required copyright/link attribution is shown beneath the chart.
+
+This is an exact chart of the imported dataset, not independent verification of that dataset and not a live quote feed. It does not enable Google Search scraping, Alpha Vantage third-party display, or the disabled GetMarketHistory raw-price path.
+
 The five- and twenty-session historical distributions remain experimental and unvalidated. The separate 1/5/20-session regime-analogue engine keeps all directional stances at `ABSTAIN` until the full trial inventory and validation gates pass. This branch is not merged or deployed; production and the isolated Render candidate are untouched.
 
 ## Finance & News direct research and model evidence — 2026-12-04

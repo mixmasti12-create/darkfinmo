@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { neonClient } from "./auth-client";
 import { consumeForecastImportPrefill } from "./forecast-import-handoff";
+import { OhlcvCandlestickChart } from "./ohlcv-candlestick-chart";
 import { createMarketDatasetManifest } from "../market-dataset.mjs";
 import { normalizeExchangeBhavcopyFiles, type ExchangeBhavcopyVenue } from "../exchange-bhavcopy-import.mjs";
 import {
@@ -1226,6 +1227,21 @@ export function TradingIntelligence() {
           <p>Import a valid OHLCV CSV to activate the scanner, strategy evaluator, scenario analysis, investment planner and forecast-learning journal.</p>
           <p>For initial tests, use synthetic or historical data that you are permitted to use. The app will not silently request unapproved market feeds.</p>
         </div>
+      ) : null}
+
+      {data && selectedBars.length ? (
+        <OhlcvCandlestickChart
+          bars={selectedBars}
+          symbol={activeSymbol}
+          exchange={activeExchange}
+          sourceName={sourceName}
+          sourceReference={sourceReference}
+          fileName={fileName}
+          interval={barInterval}
+          adjustmentTreatment={adjustmentTreatment}
+          rightsClaim={rightsClaim}
+          hasAppliedCorporateActions={Boolean(appliedCorporateActions)}
+        />
       ) : null}
 
       {tab === "scanner" ? (

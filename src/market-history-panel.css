@@ -385,3 +385,23 @@
 .si-trend-chart-line{fill:none;stroke:var(--accent,#8b7cf7);stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .si-trend-chart-point{fill:var(--accent,#8b7cf7);stroke:var(--panel2);stroke-width:3}
 .si-trend-chart p{margin:0;line-height:1.5}
+
+
+.si-google-verification-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  margin: 10px 0 4px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.si-google-verification-links a {
+  color: var(--accent, #8b84e8);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.si-google-verification-links span {
+  flex: 1 1 100%;
+}

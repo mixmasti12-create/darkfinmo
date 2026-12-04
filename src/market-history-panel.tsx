@@ -683,6 +683,31 @@ export function MarketHistoryPanel() {
                 <span>Reference metadata · unverified</span>
               </div>
             ) : null}
+            {report.resolution.instrument ? (
+              <div className="si-google-verification-links" aria-label="External Google stock research links">
+                <a
+                  href={"https://www.google.com/search?q=" + encodeURIComponent(
+                    report.query + " " + report.resolution.instrument.symbol + " " +
+                    report.resolution.instrument.exchange + " stock price quote"
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Check stock and requested date/time in Google Search
+                </a>
+                <a
+                  href={"https://www.google.com/search?q=" + encodeURIComponent(
+                    report.resolution.instrument.symbol + " " + report.resolution.instrument.exchange +
+                    " historical stock price " + report.query
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Find historical price sources
+                </a>
+                <span>Manual source verification only. Search results are not captured as DarkFinMo price data.</span>
+              </div>
+            ) : null}
             {report.resolution.warning ? <p className="tiny muted">{report.resolution.warning}</p> : null}
             {report.resolution.candidates.length && !report.resolution.instrument ? (
               <div className="si-candidates">
