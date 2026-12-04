@@ -142,6 +142,7 @@ export function OhlcvCandlestickChart({
         },
       },
       localization: {
+        locale: "en-IN",
         priceFormatter: (price: number) => numberLabel(price, decimals),
       },
     });
