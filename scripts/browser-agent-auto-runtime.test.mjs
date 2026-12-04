@@ -101,7 +101,7 @@ test("fresh browser profiles remain in Assist mode until auto-run is explicitly 
   assert.match(mission, /Assist mode · auto-run paused/);
 });
 
-test("publisher news leads are triaged by News Intelligence and independently reviewed", async () => {
+test("publisher news leads are triaged by UX Intelligence and independently reviewed", async () => {
   const runtime = await read("src/browser-agent-os/auto-runtime.ts");
   const execution = await read("src/browser-agent-os/execution-runtime.ts");
   assert.match(runtime, /"reuters\.com"/);
