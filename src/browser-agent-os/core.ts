@@ -816,10 +816,13 @@ export class BrowserAgentOSCore {
           const runStore = tx.objectStore("runs");
           const traceStore = tx.objectStore("trace");
 
+          const recoveredTaskIds = new Set<string>();
           for (const stale of tasks.filter((item) =>
             item.agentId === agentId && item.status === "running" &&
             typeof item.leaseUntil === "string" && item.leaseUntil <= now
           )) {
+            const staleTaskId = String(stale.taskId);
+            recoveredTaskIds.add(staleTaskId);
             taskStore.put({ ...stale, status: "queued", leaseUntil: null, updatedAt: now });
             for (const run of runs.filter((item) => item.taskId === stale.taskId && item.agentId === agentId && item.status === "running")) {
               runStore.put({ ...run, status: "recovered", finishedAt: now, summary: "Lease expired; task returned to queue." });
@@ -835,7 +838,12 @@ export class BrowserAgentOSCore {
             result = { status: "busy", agentId, taskId: active.taskId, reason: "This agent already has a non-expired run. Wait for it to finish or its lease to expire." };
             return;
           }
-          const next = tasks.filter((item) => item.agentId === agentId && item.status === "queued" && (!missionId || item.missionId === missionId))
+          // Include tasks requeued earlier in this same transaction. Otherwise
+          // the first claim after lease expiry reports idle until another click/tick.
+          const next = tasks.map((item) => recoveredTaskIds.has(String(item.taskId))
+            ? { ...item, status: "queued", leaseUntil: null, updatedAt: now }
+            : item)
+            .filter((item) => item.agentId === agentId && item.status === "queued" && (!missionId || item.missionId === missionId))
             .sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)))[0];
           if (!next) {
             result = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
