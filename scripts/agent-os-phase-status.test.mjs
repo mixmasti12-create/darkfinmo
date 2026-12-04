@@ -93,8 +93,8 @@ test("Agent OS phase references consistently describe the shared browser kernel"
   assert.ok(phase8.includes("physical Android device remains unverified"));
   assert.ok(autoRuntime.includes('document.addEventListener("visibilitychange", this.onVisibilityChange)'));
   assert.ok(autoRuntime.includes('document.visibilityState !== "visible"'));
-  assert.ok(missionControl.includes("Pause autonomy"));
-  assert.ok(missionControl.includes("One cycle approximately every five minutes while the page is visible."));
+  assert.ok(missionControl.includes("Pause auto-run"));
+  assert.ok(missionControl.includes("One specialist runs at a time"));
   assert.ok(scientistLab.includes("The Scientist Council is deterministic and evidence-linked"));
   assert.ok(scientistLab.includes("local model remains opt-in"));
   assert.ok(!scientistLab.includes("single shared WebLLM browser kernel"));
