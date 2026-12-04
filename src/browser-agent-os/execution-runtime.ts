@@ -207,8 +207,8 @@ async function executeLocalTool(
   if (agentId === "ux-intelligence") {
     // Preserve user-supplied UX audit tasks while keeping UX Intelligence
     // responsible for its separate bounded news-triage capability.
-    if (task.taskType === "ux_audit" && Array.isArray(input.uiFindings)) {
-      const findings = input.uiFindings as unknown[];
+    if (task.taskType === "ux_audit" && (Array.isArray(input.uxObservations) || Array.isArray(input.uiFindings))) {
+      const findings = (input.uxObservations ?? input.uiFindings) as unknown[];
       const normalized = findings.slice(0, 20).map((value, index) => {
         if (typeof value === "string") return { observationId: "ui-" + (index + 1), observation: safeSummary(value, "UX observation", 600), severity: "unspecified", viewport: "not supplied" };
         const finding = asObject(value, "UX finding " + (index + 1));
@@ -223,7 +223,7 @@ async function executeLocalTool(
       });
       return {
         toolId,
-        arguments: { legacyUxObservationCount: normalized.length },
+        arguments: { observationCount: normalized.length },
         result: {
           reviewedObservations: normalized,
           sourceBoundary: "user_supplied_first_party_ux_observations_only",
