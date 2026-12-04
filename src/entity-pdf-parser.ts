@@ -105,6 +105,7 @@ export async function analyzeEntityPdfDocument(
   let timeoutReached = false;
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   let destroyPromise: Promise<void> | undefined;
+  let loadedDocument: PdfJsDocument | undefined;
   const destroy = () => {
     destroyPromise ??= loadingTask.destroy().catch(() => undefined);
     return destroyPromise;
@@ -128,6 +129,7 @@ export async function analyzeEntityPdfDocument(
   const withinDeadline = <T,>(promise: Promise<T>): Promise<T> => Promise.race([promise, timeoutPromise]);
   try {
     const document = await withinDeadline(loadingTask.promise);
+    loadedDocument = document;
     if (!Number.isSafeInteger(document.numPages) || document.numPages < 1) {
       throw new Error("The PDF does not contain any readable pages.");
     }
@@ -253,6 +255,7 @@ export async function analyzeEntityPdfDocument(
     throw new Error("Entity Core could not safely read this PDF. It may be corrupt, encrypted or use an unsupported feature.");
   } finally {
     if (timeoutHandle) clearTimeout(timeoutHandle);
+    try { await loadedDocument?.cleanup?.(); } catch { /* Release document resources before destroying the worker. */ }
     try { await destroy(); } catch { /* Worker teardown is best-effort after failed parsing. */ }
   }
 }
