@@ -23,8 +23,9 @@ test("Finance & News chat searches first, including a bare ticker, then hands ev
   assert.equal(tickerPlan.domain, "finance-news");
   assert.equal(tickerPlan.shouldResearch, true);
   assert.equal(tickerPlan.capabilityId, "finance-news.direct-research");
-  assert.ok(plannerSource.includes("const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());"));
-  assert.ok(plannerSource.includes("const financeLookup = q => tickerOnly(q) || ("));
+  assert.ok(plannerSource.includes('const tickerOnly = q => /^[A-Z][A-Z0-9.^-]{1,11}$/.test(q.trim()) && !TICKER_STOP_WORDS.has(q.trim());'));
+  assert.ok(plannerSource.includes("const hasTickerToken = q => tickerOnly(q) ||"));
+  assert.ok(plannerSource.includes("const financeLookup = q => hasTickerToken(q) || ("));
   assert.ok(chat.includes("const executionPlan = planEntityCoreRequest({"));
   assert.ok(chat.includes("const shouldResearch = executionPlan.shouldResearch;"));
   const searchPosition = chat.indexOf("if (shouldResearch && !connectorIntent)");
