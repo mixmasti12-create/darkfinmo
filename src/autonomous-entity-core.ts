@@ -106,6 +106,8 @@ export interface EntityTaskRecord {
   linkedMissionId?: string | null;
   linkedMissionProgress?: EntityLinkedMissionProgress | null;
   executionPlan?: EntityExecutionPlan | null;
+  resumeAttempts?: number;
+  lastResumedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -535,6 +537,7 @@ export function createInitialEntityState(): EntityState {
 }
 export const ENTITY_MAX_TASKS = 80;
 export const ENTITY_MAX_TASK_TRACE_EVENTS = 400;
+export const ENTITY_MAX_TASK_RESUMES = 3;
 
 export function createEntityTaskRecord(
   state: EntityState,
@@ -593,6 +596,8 @@ export function createEntityTaskRecord(
     evidenceMemoryIds: [],
     modelBrief: null,
     executionPlan,
+    resumeAttempts: 0,
+    lastResumedAt: null,
     createdAt: timestamp,
     updatedAt: timestamp,
     completedAt: null,
@@ -636,7 +641,7 @@ export function transitionEntityTaskRecord(
   state: EntityState,
   taskId: string,
   nextStatus: EntityTaskStatus,
-  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null } = {},
+  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null; resume?: boolean } = {},
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
 ): EntityState {
@@ -648,7 +653,10 @@ export function transitionEntityTaskRecord(
     && current.domain === "finance-news"
     && current.capabilityId === "finance-news.commander-handoff"
     && nextStatus === "waiting-for-approval";
-  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval) {
+  const explicitInterruptedResume = current.status === "interrupted"
+    && nextStatus === "running"
+    && updates.resume === true;
+  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval && !explicitInterruptedResume) {
     throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
   }
   const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted";
@@ -671,7 +679,7 @@ export function transitionEntityTaskRecord(
       ? current.linkedMissionId
       : updates.linkedMissionId === null ? null : cleanText(updates.linkedMissionId, 120),
     updatedAt: timestamp,
-    completedAt: terminal ? timestamp : current.completedAt,
+    completedAt: terminal ? timestamp : nextStatus === "running" ? null : current.completedAt,
   };
   const taskTrace = [
     ...(state.taskTrace ?? []),
@@ -688,6 +696,73 @@ export function transitionEntityTaskRecord(
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return { ...state, tasks, taskTrace };
+}
+
+/**
+ * Resume an interrupted task only from its originating conversation and only
+ * for capabilities whose execution is read-only or local. A Commander handoff
+ * is deliberately excluded because the POST outcome may be uncertain.
+ */
+export function resumeInterruptedEntityTask(
+  state: EntityState,
+  taskId: string,
+  conversationId: string,
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task) throw new Error("Interrupted Entity Core task was not found.");
+  if (task.status !== "interrupted") throw new Error("Only interrupted tasks can be resumed through recovery.");
+  const ownerConversationId = cleanText(conversationId, 160);
+  if (!task.conversationId || task.conversationId !== ownerConversationId) {
+    throw new Error("This task can only be resumed from its originating conversation.");
+  }
+  if (!task.executionPlan || task.executionPlan.version !== 1
+    || task.executionPlan.capabilityId !== task.capabilityId) {
+    throw new Error("This task has no validated execution plan to resume.");
+  }
+  if (task.capabilityId === "finance-news.commander-handoff"
+    || task.coordinationMessageId
+    || task.linkedMissionId) {
+    throw new Error("This handoff may already have reached the Commander inbox. Review Mission Control before taking another action.");
+  }
+  const resumeAttempts = Number.isInteger(task.resumeAttempts) ? task.resumeAttempts! : 0;
+  if (resumeAttempts >= ENTITY_MAX_TASK_RESUMES) {
+    throw new Error("This task reached its safe resume limit. Start a new task after reviewing its saved evidence.");
+  }
+
+  const timestamp = now.toISOString();
+  const transitioned = transitionEntityTaskRecord(
+    state,
+    taskId,
+    "running",
+    {
+      resume: true,
+      summary: "Resumed explicitly by the user from saved task history. Earlier evidence and trace events were retained.",
+    },
+    now,
+    makeId,
+  );
+  const updatedTasks = (transitioned.tasks ?? []).map((item) => item.taskId === taskId
+    ? {
+      ...item,
+      resumeAttempts: resumeAttempts + 1,
+      lastResumedAt: timestamp,
+      completedAt: null,
+    }
+    : item);
+  const withResumeMetadata = { ...transitioned, tasks: updatedTasks };
+  return appendEntityTaskExecutionEvents(withResumeMetadata, taskId, [{
+    eventId: makeId("task-event"),
+    taskId: task.taskId,
+    traceId: task.traceId,
+    type: "task_resumed",
+    occurredAt: timestamp,
+    summary: "User explicitly resumed this interrupted task from its saved conversation and evidence history.",
+    agentId: "commander",
+    stepId: "resume-interrupted-task",
+    toolId: "entity-core-chat",
+  }], makeId);
 }
 
 export function appendEntityTaskExecutionEvents(
