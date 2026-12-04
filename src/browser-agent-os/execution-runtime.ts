@@ -5,6 +5,7 @@ import {
   parseAgentJson,
   validateTaskInputs,
 } from "./runtime-contract.mjs";
+import { buildNewsEventGroups } from "./news-event-identity.mjs";
 
 export type RuntimeAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
 type HttpMethod = "GET" | "POST";
@@ -47,6 +48,7 @@ type RunClaim = {
   taskId?: string;
   runId?: string;
   leaseUntil?: string;
+  latestCheckpoint?: JsonObject | null;
   reason?: string;
 };
 type RuntimeContext = JsonObject & {
@@ -98,9 +100,9 @@ function requireUtc(value: unknown, field: string): string {
   }
   return new Date(value).toISOString();
 }
-function getToolId(agentId: RuntimeAgentId): string {
+function getToolId(agentId: RuntimeAgentId, taskType: string): string {
   if (agentId === "commander") throw new Error("Commander coordinates work and does not claim specialist execution tasks.");
-  return expectedToolForAgent(agentId);
+  return expectedToolForAgent(agentId, taskType);
 }
 function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelKernel): void {
   const status = kernel.getStatus();
@@ -136,10 +138,11 @@ async function executeLocalTool(
   api: AgentOSApi,
   agentId: Exclude<RuntimeAgentId, "commander">,
   task: TaskRecord,
+  runId: string,
   context: RuntimeContext,
 ): Promise<{ toolId: string; arguments: JsonObject; result: JsonObject; evidenceFactIds: string[]; calculationIds: string[]; verificationTargetTaskId?: string }> {
   const input = asObject(task.input ?? {}, "Task input");
-  const checked = validateTaskInputs(agentId, input);
+  const checked = validateTaskInputs(agentId, input, task.taskType);
   const toolId = checked.toolId;
 
   if (agentId === "data-scout") {
@@ -154,7 +157,7 @@ async function executeLocalTool(
         throw new Error("Source " + (index + 1) + " must contain a user-supplied text excerpt between 1 and 3,500 characters.");
       }
       const record = await api<JsonObject>("/runtime/evidence", "POST", {
-        agentId, taskId: task.taskId, idempotencyKey: task.taskId + ":source:" + index,
+        agentId, taskId: task.taskId, runId, idempotencyKey: task.taskId + ":source:" + index,
         sourceName: source.sourceName, publicationDate: source.publicationDate, eventDate: source.eventDate,
         claim, sourceLocation, content: source.content, retrievedAtUtc, ttlSeconds: source.ttlSeconds ?? 3600,
       });
@@ -185,11 +188,12 @@ async function executeLocalTool(
     const record = await api<JsonObject>("/runtime/calculations", "POST", {
       agentId,
       taskId: task.taskId,
+      runId,
       operation: calculation.operation,
       formula: calculation.formula,
       inputs: calculation.inputs,
       result: calculation.result,
-      idempotencyKey: task.taskId + ":calculation:" + String(task.attempts ?? 1),
+      idempotencyKey: task.taskId + ":calculation:result",
     });
     return {
       toolId,
@@ -201,24 +205,118 @@ async function executeLocalTool(
   }
 
   if (agentId === "ux-intelligence") {
-    const findings = input.uiFindings as unknown[];
-    const normalized = findings.slice(0, 20).map((value, index) => {
-      if (typeof value === "string") return { observationId: "ui-" + (index + 1), observation: safeSummary(value, "UI observation", 600), severity: "unspecified", viewport: "not supplied" };
-      const finding = asObject(value, "UI finding " + (index + 1));
+    // Preserve user-supplied UX audit tasks while keeping UX Intelligence
+    // responsible for its separate bounded news-triage capability.
+    if (task.taskType === "ux_audit" && (Array.isArray(input.uxObservations) || Array.isArray(input.uiFindings))) {
+      const findings = (input.uxObservations ?? input.uiFindings) as unknown[];
+      const normalized = findings.slice(0, 20).map((value, index) => {
+        if (typeof value === "string") return { observationId: "ui-" + (index + 1), observation: safeSummary(value, "UX observation", 600), severity: "unspecified", viewport: "not supplied" };
+        const finding = asObject(value, "UX finding " + (index + 1));
+        return {
+          observationId: typeof finding.observationId === "string" ? finding.observationId.slice(0, 80) : "ui-" + (index + 1),
+          area: typeof finding.area === "string" ? finding.area.slice(0, 120) : "unspecified",
+          observation: safeSummary(finding.observation, "UX observation", 600),
+          severity: typeof finding.severity === "string" ? finding.severity.slice(0, 30) : "unspecified",
+          viewport: typeof finding.viewport === "string" ? finding.viewport.slice(0, 80) : "not supplied",
+          reproduction: typeof finding.reproduction === "string" ? finding.reproduction.slice(0, 400) : "",
+        };
+      });
       return {
-        observationId: typeof finding.observationId === "string" ? finding.observationId.slice(0, 80) : "ui-" + (index + 1),
-        area: typeof finding.area === "string" ? finding.area.slice(0, 120) : "unspecified",
-        observation: safeSummary(finding.observation, "UI observation", 600),
-        severity: typeof finding.severity === "string" ? finding.severity.slice(0, 30) : "unspecified",
-        viewport: typeof finding.viewport === "string" ? finding.viewport.slice(0, 80) : "not supplied",
-        reproduction: typeof finding.reproduction === "string" ? finding.reproduction.slice(0, 400) : "",
+        toolId,
+        arguments: { observationCount: normalized.length },
+        result: {
+          reviewedObservations: normalized,
+          sourceBoundary: "user_supplied_first_party_ux_observations_only",
+          reviewLimits: { browserDomInspected: false, telemetryQueried: false, customerRecordsAccessed: false },
+          browserDomInspected: false,
+        },
+        evidenceFactIds: [],
+        calculationIds: [],
       };
-    });
+    }
+
+    const articles = input.newsArticles as unknown[];
+    const eventIdentity = buildNewsEventGroups(articles);
+    const evidence: JsonObject[] = [];
+    for (const [index, value] of articles.entries()) {
+      const assignment = eventIdentity.sourceAssignments[index];
+      const eventGroup = assignment
+        ? eventIdentity.groups.find((item) => item.eventId === assignment.eventId) ?? null
+        : null;
+      const article = asObject(value, "News article " + (index + 1));
+      const publisher = safeSummary(article.publisher, "Publisher", 160);
+      const title = safeSummary(article.title, "Article title", 220);
+      const claim = safeSummary(article.claim, "Reported claim", 500);
+      const sourceLocation = safeSummary(article.sourceLocation, "News source URL", 2048);
+      const excerpt = safeSummary(article.excerpt, "Article excerpt", 3500);
+      const retrievedAtUtc = requireUtc(article.retrievedAtUtc, "News retrieval timestamp");
+      const record = await api<JsonObject>("/runtime/evidence", "POST", {
+        agentId,
+        taskId: task.taskId,
+        runId,
+        idempotencyKey: task.taskId + ":news:" + index,
+        sourceName: publisher,
+        publicationDate: typeof article.publicationDate === "string" ? article.publicationDate.slice(0, 80) : null,
+        eventDate: typeof article.eventDate === "string" ? article.eventDate.slice(0, 80) : null,
+        claim,
+        sourceLocation,
+        content: [
+          eventGroup ? "Event identity candidate: " + eventGroup.eventId : "",
+          eventGroup ? "Identity basis: " + eventGroup.identityBasis : "",
+          eventGroup ? "Identity status: " + eventGroup.identityStatus : "",
+          eventGroup ? "Reports in candidate group: " + eventGroup.sourceCount : "",
+          eventGroup ? "Distinct publisher count: " + eventGroup.distinctPublisherCount : "",
+          eventGroup ? "Claim text variants: " + eventGroup.claimVariantCount + (eventGroup.claimTextDiffers ? " (text differs; compare substance)" : " (same wording)") : "",
+          "Event grouping status: unverified; this grouping is not independent corroboration.",
+          "Article title: " + title,
+          "Publisher excerpt: " + excerpt,
+        ].filter(Boolean).join("\n"),
+        retrievedAtUtc,
+        ttlSeconds: article.ttlSeconds ?? 3600,
+      });
+      evidence.push({
+        factId: record.factId,
+        publisher: record.sourceName,
+        title,
+        publicationDate: record.publicationDate,
+        eventDate: record.eventDate,
+        claim: record.claim,
+        sourceLocation: record.sourceLocation,
+        retrievedAtUtc: record.retrievedAtUtc,
+        freshness: record.freshness,
+        excerpt: String(record.content ?? "").slice(0, 650),
+        verificationStatus: record.verificationStatus ?? "unverified_news_lead",
+        eventId: eventGroup?.eventId ?? null,
+        eventIdentityBasis: eventGroup?.identityBasis ?? "unresolved",
+        eventIdentityStatus: eventGroup?.identityStatus ?? "unresolved",
+        eventGroupSourceCount: eventGroup?.sourceCount ?? 1,
+        eventGroupPublisherCount: eventGroup?.distinctPublisherCount ?? 1,
+        eventGroupClaimTextDiffers: eventGroup?.claimTextDiffers ?? false,
+      });
+    }
     return {
       toolId,
-      arguments: { findingCount: normalized.length, findingAreas: normalized.map((item) => item.area ?? "unspecified") },
-      result: { reviewedObservations: normalized, sourceBoundary: "user_supplied_first_party_ui_notes_only", browserDomInspected: false },
-      evidenceFactIds: [],
+      arguments: {
+        articleCount: evidence.length,
+        publishers: evidence.map((item) => item.publisher),
+        publicationDates: evidence.map((item) => item.publicationDate),
+        eventDates: evidence.map((item) => item.eventDate),
+        eventGroupCount: eventIdentity.groups.length,
+        relatedEventCandidateCount: eventIdentity.relatedCandidates.length,
+        duplicateSourceCopies: eventIdentity.groups.reduce((total, group) => total + group.duplicateSourceCopies, 0),
+      },
+      result: {
+        articleCount: evidence.length,
+        evidence,
+        eventGroups: eventIdentity.groups,
+        relatedEventCandidates: eventIdentity.relatedCandidates,
+        eventIdentityNote: eventIdentity.note,
+        retrievalMode: "user_supplied_news_import",
+        networkRequests: 0,
+        dateFieldsAreDistinct: true,
+        independentCorroborationPerformed: false,
+      },
+      evidenceFactIds: evidence.map((item) => String(item.factId)),
       calculationIds: [],
     };
   }
@@ -265,6 +363,70 @@ async function executeLocalTool(
     evidenceFactIds: evidenceRefs,
     calculationIds: calculationRefs,
     verificationTargetTaskId: targetTaskId,
+  };
+}
+
+type LocalToolResult = Awaited<ReturnType<typeof executeLocalTool>>;
+
+async function restoreToolFromCheckpoint(
+  value: unknown,
+  agentId: Exclude<RuntimeAgentId, "commander">,
+  task: TaskRecord,
+  context: RuntimeContext,
+  expectedToolId: string,
+): Promise<LocalToolResult | null> {
+  if (!isObject(value)
+    || value.taskId !== task.taskId
+    || value.agentId !== agentId
+    || value.checkpointName !== "after-" + expectedToolId
+    || !isObject(value.state)
+    || typeof value.stateHash !== "string"
+    || !globalThis.crypto?.subtle) return null;
+
+  const state = value.state;
+  if (state.toolId !== expectedToolId || !isObject(state.arguments) || !isObject(state.result)) return null;
+  let encoded: string;
+  try {
+    encoded = JSON.stringify(state);
+  } catch {
+    return null;
+  }
+  if (encoded.length > 48_000) return null;
+
+  try {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded));
+    const actualHash = "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    if (actualHash !== value.stateHash) return null;
+  } catch {
+    return null;
+  }
+
+  if (!Array.isArray(state.evidenceFactIds) || !state.evidenceFactIds.every((id) => typeof id === "string")
+    || !Array.isArray(state.calculationIds) || !state.calculationIds.every((id) => typeof id === "string")) return null;
+  const evidenceFactIds = listStrings(state.evidenceFactIds);
+  const calculationIds = listStrings(state.calculationIds);
+  const availableEvidence = new Set(context.evidence.map((item) => String(item.factId)));
+  const availableCalculations = new Set(context.calculations.map((item) => String(item.calcId)));
+  if (evidenceFactIds.some((id) => !availableEvidence.has(id))
+    || calculationIds.some((id) => !availableCalculations.has(id))) return null;
+
+  const verificationTargetTaskId = typeof state.verificationTargetTaskId === "string"
+    ? state.verificationTargetTaskId
+    : undefined;
+  if (agentId === "risk-auditor") {
+    const targetTask = isObject(state.result.targetTask) ? state.result.targetTask : null;
+    if (!verificationTargetTaskId
+      || targetTask?.taskId !== verificationTargetTaskId
+      || !context.priorArtifacts.some((artifact) => artifact.taskId === verificationTargetTaskId)) return null;
+  }
+
+  return {
+    toolId: expectedToolId,
+    arguments: state.arguments,
+    result: state.result,
+    evidenceFactIds,
+    calculationIds,
+    ...(verificationTargetTaskId ? { verificationTargetTaskId } : {}),
   };
 }
 
@@ -360,29 +522,43 @@ export async function runBrowserAgentTask(
     onStage?.("Loading private agent context");
     const activeContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
     currentAssignmentMatches(activeContext, modelKernel);
-    const expectedTaskType: Record<Exclude<RuntimeAgentId, "commander">, string> = {
-      "data-scout": "finance_research",
-      "quant-strategist": "finance_calculation",
-      "risk-auditor": "risk_review",
-      "ux-intelligence": "ux_audit",
+    const expectedTaskTypes: Record<Exclude<RuntimeAgentId, "commander">, readonly string[]> = {
+      "data-scout": ["finance_research"],
+      "quant-strategist": ["finance_calculation"],
+      "risk-auditor": ["risk_review"],
+      "ux-intelligence": ["news_research", "ux_audit"],
     };
-    if (task.taskType !== expectedTaskType[agentId]) {
-      throw new Error(AGENT_NAMES[agentId] + " requires task type " + expectedTaskType[agentId] + ".");
+    if (!expectedTaskTypes[agentId].includes(task.taskType)) {
+      throw new Error(AGENT_NAMES[agentId] + " requires one of task types " + expectedTaskTypes[agentId].join(", ") + ".");
     }
-    selectedToolId = getToolId(agentId);
+    selectedToolId = getToolId(agentId, task.taskType);
     const toolDefinition = activeContext.allowedTools.find((item) => item.toolId === selectedToolId);
     if (!toolDefinition || toolDefinition.executable !== true || toolDefinition.status !== "enabled" || !activeContext.agent.permissions.includes("tools.execute") || !activeContext.agent.permissions.includes(toolDefinition.permission)) {
       throw new Error("The selected specialist does not have the active permission and enabled tool required for this task.");
     }
 
-    onStage?.("Running bounded local tool");
-    const tool = await executeLocalTool(api, agentId, task, activeContext);
+    const restoredTool = await restoreToolFromCheckpoint(claim.latestCheckpoint, agentId, task, activeContext, selectedToolId);
+    let tool: LocalToolResult;
+    if (restoredTool) {
+      tool = restoredTool;
+      onStage?.("Resuming from a validated tool checkpoint");
+    } else {
+      onStage?.(claim.latestCheckpoint ? "Checkpoint was not valid for this task; re-running its bounded local tool" : "Running bounded local tool");
+      tool = await executeLocalTool(api, agentId, task, runId, activeContext);
+    }
     toolArguments = tool.arguments;
     const durationMs = Math.min(120_000, Math.max(0, performance.now() - startedAt));
     if (agentId !== "risk-auditor") {
       await api("/runtime/invocations", "POST", {
         agentId, taskId: task.taskId, runId, toolId: tool.toolId, status: "succeeded",
-        arguments: tool.arguments, output: tool.result, summary: "Executed " + tool.toolId + " within its local allowlist.", durationMs,
+        arguments: restoredTool
+          ? { ...tool.arguments, resumedFromCheckpointId: claim.latestCheckpoint?.checkpointId ?? null }
+          : tool.arguments,
+        output: tool.result,
+        summary: restoredTool
+          ? "Reused a validated checkpoint for " + tool.toolId + "; the local tool was not repeated."
+          : "Executed " + tool.toolId + " within its local allowlist.",
+        durationMs: restoredTool ? 0 : durationMs,
       });
       toolInvocationSaved = true;
     }
@@ -390,7 +566,14 @@ export async function runBrowserAgentTask(
     onStage?.("Saving task checkpoint");
     await api("/runtime/checkpoint", "POST", {
       agentId, taskId: task.taskId, runId, checkpointName: "after-" + tool.toolId,
-      state: { toolId: tool.toolId, result: tool.result, evidenceFactIds: tool.evidenceFactIds, calculationIds: tool.calculationIds },
+      state: {
+        toolId: tool.toolId,
+        arguments: tool.arguments,
+        result: tool.result,
+        evidenceFactIds: tool.evidenceFactIds,
+        calculationIds: tool.calculationIds,
+        verificationTargetTaskId: tool.verificationTargetTaskId ?? null,
+      },
     });
 
     onStage?.("Running the shared local model");

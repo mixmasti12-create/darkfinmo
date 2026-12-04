@@ -26,6 +26,23 @@ test("Entity Core can send a bounded handoff to one Agent OS identity", () => {
   assert.equal(draft.missionRef, null);
 });
 
+test("The canonical News Intelligence identity maps to its legacy persisted message key", () => {
+  const incoming = normalizeMessageDraft({
+    ...validEntityMessage,
+    recipientId: "news-intelligence",
+  });
+  assert.equal(incoming.recipientId, "ux-intelligence");
+  const outgoing = normalizeMessageDraft({
+    senderSystem: "agent-os",
+    senderId: "news-intelligence",
+    recipientSystem: "entity-core",
+    recipientId: "entity-core",
+    subject: "News source review",
+    body: "The publication and event dates are different; review both.",
+  });
+  assert.equal(outgoing.senderId, "ux-intelligence");
+});
+
 test("Agent OS can send a message back to Entity Core", () => {
   const draft = normalizeMessageDraft({
     senderSystem: "agent-os",
@@ -175,4 +192,44 @@ test("Coordination view controls use accessible pressed buttons instead of an in
   assert.match(panel, /aria-pressed=\{activeView === "messages"\}/);
   assert.match(panel, /aria-pressed=\{activeView === "knowledge"\}/);
   assert.doesNotMatch(panel, /role="tablist"/);
+});
+
+test("Entity Core task references survive a coordination handoff and remain bounded", () => {
+  const draft = normalizeMessageDraft({
+    ...validEntityMessage,
+    entityTaskRef: "entity-task-123",
+  });
+  assert.equal(draft.entityTaskRef, "entity-task-123");
+  assert.equal(normalizeMessageDraft(validEntityMessage).entityTaskRef, null);
+  assert.throws(() => normalizeMessageDraft({
+    ...validEntityMessage,
+    entityTaskRef: "x".repeat(121),
+  }), /character limit/);
+});
+
+test("Finance handoff acceptance links the original message to one idempotent mission", async () => {
+  const [panel, core, entityChat, entityCore] = await Promise.all([
+    readFile(new URL("../src/coordination-bus/panel.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/browser-agent-os/core.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(panel, /agentIdentity !== "commander"/);
+  assert.match(panel, /sourceCoordinationMessageId === message\.messageId/);
+  assert.match(panel, /sourceEntityTaskId: message\.entityTaskRef/);
+  assert.match(panel, /status: "completed",\s*missionRef: mission\.missionId/);
+  assert.match(core, /intakeSource: sourceEntityTaskId \? "entity-core-handoff" : "commander-created"/);
+  assert.match(core, /Entity Core mission intake requires both its source task and coordination message references/);
+  assert.match(entityChat, /entityTaskRef: trackedTask\.taskId/);
+  assert.match(entityChat, /synchronizeAcceptedFinanceHandoffs/);
+  assert.match(entityCore, /"waiting-for-approval": \["delegated"/);
+});
+
+test("Only a Commander can attach a Finance mission to a correlated Entity Core handoff", async () => {
+  const core = await readFile(new URL("../src/coordination-bus/core.ts", import.meta.url), "utf8");
+  assert.match(core, /Only Commander can link a Finance & News mission to an Entity Core handoff/);
+  assert.match(core, /existing\.senderSystem !== "entity-core"/);
+  assert.match(core, /existing\.recipientId !== "commander"/);
+  assert.match(core, /!existing\.entityTaskRef/);
+  assert.match(core, /A completed handoff cannot be relinked to a different Finance & News mission/);
 });

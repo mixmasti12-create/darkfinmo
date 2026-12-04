@@ -36,14 +36,13 @@ test("private account export covers all account-owned public tables without expo
     "agent_os_job_queue",
     "forecast_outcomes",
     "forecast_snapshots",
-    "paper_accounts",
-    "paper_orders",
     "research_evidence",
     "trading_alerts",
-    "trading_paper_accounts",
-    "trading_paper_orders",
     "trading_research_evidence",
     "trading_strategy_runs",
+    "user_connector_audit_events",
+    "user_connector_links",
+    "user_entity_chat_conversations",
     "user_profiles",
     "user_watchlist_items",
     "workspace_records",
@@ -60,6 +59,14 @@ test("private account export covers all account-owned public tables without expo
   assert.match(store, /darkfinmo-account-data-export/);
   assert.match(store, /not a Neon database backup/);
   for (const table of tables) assert.match(store, new RegExp('table: "' + table + '"'));
+  const registryStart = store.indexOf("export const PRIVATE_ACCOUNT_EXPORT_TABLES");
+  const registryEnd = store.indexOf("] as const;", registryStart);
+  const exportRegistry = store.slice(registryStart, registryEnd);
+  for (const retired of ["paper_accounts", "paper_orders", "trading_paper_accounts", "trading_paper_orders"]) {
+    assert.ok(!exportRegistry.includes('table: "' + retired + '"'), retired + " must not be exported");
+  }
+  assert.doesNotMatch(accountPanel, /paper-trading/i);
+  assert.match(accountPanel, /retired legacy ledger data/);
   assert.doesNotMatch(store, /\.from\("neon_auth/);
 });
 
@@ -80,8 +87,12 @@ test("workspace records have a database size limit and the client applies a smal
 });
 
 test("client relies on authenticated identity defaults and does not accept an owner id", () => {
-  assert.match(store, /\.insert\(\{ record_type: recordType, title: cleanTitle, payload \}\)/);
-  assert.doesNotMatch(store, /user_id\s*:/);
+  const saveStart = store.indexOf("export async function saveWorkspaceRecord");
+  const saveEnd = store.indexOf("export async function listWorkspaceRecords", saveStart);
+  assert.ok(saveStart >= 0 && saveEnd > saveStart);
+  const saveFunction = store.slice(saveStart, saveEnd);
+  assert.match(saveFunction, /\.insert\(\{ record_type: recordType, title: cleanTitle, payload \}\)/);
+  assert.doesNotMatch(saveFunction, /user_id\s*:/);
   assert.match(store, /\.eq\("record_type", recordType\)/);
 });
 
@@ -111,7 +122,12 @@ test("account watchlist uses authenticated row-level storage without a client-su
   assert.match(store, /\.insert\(\{ symbol \}\)/);
   assert.match(store, /\.delete\(\)/);
   assert.match(store, /\.eq\("id", id\)/);
-  assert.doesNotMatch(store, /user_id\s*:/);
+  const addStart = store.indexOf("export async function addAccountWatchlistItem");
+  const addEnd = store.indexOf("export async function removeAccountWatchlistItem", addStart);
+  assert.ok(addStart >= 0 && addEnd > addStart);
+  const addFunction = store.slice(addStart, addEnd);
+  assert.match(addFunction, /\.insert\(\{ symbol \}\)/);
+  assert.doesNotMatch(addFunction, /user_id\s*:/);
   assert.match(baseMigration, /ALTER TABLE public\.user_watchlist_items ENABLE ROW LEVEL SECURITY/);
   assert.match(baseMigration, /CREATE POLICY watchlist_owner_all ON public\.user_watchlist_items/);
 });
@@ -211,7 +227,9 @@ test("Agent OS snapshots export only user state and enforce a bounded, consisten
 test("Agent OS restore never overwrites local work and disarms restored execution", () => {
   const restore = agentCore.slice(agentCore.indexOf("async restoreCloudSnapshot"), agentCore.indexOf("async snapshot()"));
   for (const fragment of [
-    "schemaVersion !== BROWSER_AGENT_OS_SCHEMA_VERSION",
+    "snapshot.schemaVersion === 4",
+    "snapshot.schemaVersion === BROWSER_AGENT_OS_SCHEMA_VERSION",
+    "!supportedSnapshotSchema",
     "transaction.objectStore(name).count()",
     "clean browser Agent OS profile",
     "autoDispatch: false",

@@ -22,6 +22,11 @@ const OFFICIAL_FINANCE_HOSTS = Object.freeze([
 const FINANCE_TERMS = /\b(financ\w*|market|stock|equity|share|bank|monetary|policy|interest|rate|bond|yield|inflation|currency|exchange|crypto|bitcoin|ethereum|derivative|option|future|futures|nse|bse|sec|sebi|rbi|central bank|etf|commodit\w*|loan|credit|debt|earnings|revenue|profit|cash flow|capital|treasury)\b/i;
 const MAX_SOURCE_BYTES = 1_000_000;
 const MAX_SOURCE_TEXT = 16_000;
+const FINANCIAL_NEWS_PUBLISHER_HOSTS = Object.freeze([
+  "reuters.com", "apnews.com", "bloomberg.com", "cnbc.com", "bbc.com", "bbc.co.uk",
+  "ft.com", "wsj.com", "nytimes.com", "theguardian.com", "aljazeera.com",
+  "economictimes.indiatimes.com", "moneycontrol.com", "livemint.com", "thehindu.com", "indianexpress.com",
+]);
 
 function fail(code, message, statusCode = 400) {
   const error = new Error(message);
@@ -64,6 +69,20 @@ function financeScope(context, query) {
 function isAllowedOfficialUrl(raw) {
   try { allowedOfficialUrl(raw); return true; }
   catch { return false; }
+}
+function allowedFinanceNewsUrl(raw) {
+  if (typeof raw !== "string" || raw.length > 2048) throw fail("invalid_source_url", "The source URL is invalid.");
+  let url;
+  try { url = new URL(raw); } catch { throw fail("invalid_source_url", "The source URL is invalid."); }
+  const hostname = url.hostname.toLowerCase().replace(/\.$/, "");
+  const matches = (domains) => domains.some((domain) => hostname === domain || hostname.endsWith("." + domain));
+  const category = matches(OFFICIAL_FINANCE_HOSTS) ? "official"
+    : matches(FINANCIAL_NEWS_PUBLISHER_HOSTS) ? "publisher" : null;
+  if (url.protocol !== "https:" || !category || url.username || url.password || (url.port && url.port !== "443")) {
+    throw fail("source_domain_not_allowlisted", "News captures must use HTTPS on an approved financial publisher or official finance-source domain.");
+  }
+  url.hash = "";
+  return { url: url.toString(), category };
 }
 function allowedOfficialUrl(raw) {
   if (typeof raw !== "string" || raw.length > 2048) throw fail("invalid_source_url", "Provide a valid official-source URL.");
@@ -414,6 +433,68 @@ export function createTrustedToolExecutors(options = {}) {
         summary: "Assigned a bounded task to the selected specialist. The specialist must be run independently and its output remains unverified until reviewed.",
         result: { taskId: task.taskId, missionId: task.missionId, agentId: task.agentId, objective: task.objective, status: task.status },
         evidenceFactIds: [],
+      };
+    },
+    "news.source.triage": async (input, context) => {
+      validMissionContext(context);
+      if (context.agentId !== "ux-intelligence") throw fail("news_intelligence_only", "Only UX Intelligence can use the finance-news triage capability.", 403);
+      const rawSources = Array.isArray(input.sources) ? input.sources
+        : Array.isArray(input.newsArticles) ? input.newsArticles : [];
+      if (!rawSources.length || rawSources.length > 5) {
+        throw fail("invalid_news_sources", "Provide between one and five user-supplied news or official-source captures.");
+      }
+      const captured = [];
+      for (const [index, raw] of rawSources.entries()) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+          throw fail("invalid_news_source", "News source " + (index + 1) + " must be an object.");
+        }
+        const sourceName = record(raw.sourceName ?? raw.publisher, "publisher", 120);
+        const title = record(raw.title, "source_title", 240);
+        const approved = allowedFinanceNewsUrl(raw.sourceLocation ?? raw.url);
+        const excerpt = record(raw.content ?? raw.excerpt, "source_excerpt", 3500);
+        const claim = typeof raw.claim === "string" && raw.claim.trim()
+          ? record(raw.claim, "source_claim", 500) : "Unverified user-supplied news capture: " + title;
+        const publicationDate = typeof raw.publicationDate === "string" && raw.publicationDate.trim()
+          ? record(raw.publicationDate, "publication_date", 80) : null;
+        const eventDate = typeof raw.eventDate === "string" && raw.eventDate.trim()
+          ? record(raw.eventDate, "event_date", 80) : null;
+        const retrievedInput = record(raw.retrievedAtUtc, "retrieved_at_utc", 64);
+        if (!/Z$/.test(retrievedInput) || !Number.isFinite(Date.parse(retrievedInput))) {
+          throw fail("invalid_news_retrieval_time", "News capture retrieval time must be an explicit valid UTC timestamp ending in Z.");
+        }
+        const retrievedAtUtc = new Date(retrievedInput).toISOString();
+        const ttlSeconds = raw.ttlSeconds === undefined ? 3600 : raw.ttlSeconds;
+        if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 86400) {
+          throw fail("invalid_news_ttl", "News evidence TTL must be an integer from 60 to 86,400 seconds.");
+        }
+        const evidence = storeEvidence(core, context, {
+          claim,
+          sourceLocation: approved.url,
+          retrievedAtUtc,
+          ttlSeconds,
+          content: JSON.stringify({
+            sourceName, sourceCategory: approved.category, title, excerpt,
+            publicationDate, eventDate, retrievedAtUtc,
+            verificationStatus: "unverified_user_supplied_capture",
+            independentCorroborationPerformed: false,
+          }),
+        });
+        captured.push({
+          sourceName, sourceCategory: approved.category, title, claim, sourceLocation: approved.url,
+          publicationDate, eventDate, retrievedAtUtc, evidenceFactId: evidence.factId,
+          verificationStatus: "unverified_user_supplied_capture",
+        });
+      }
+      return {
+        summary: "Triaged " + captured.length + " user-supplied financial news capture(s). Publisher provenance and publication, event and ingestion timestamps were preserved; no remote fetch or independent corroboration was performed.",
+        result: {
+          status: "triaged",
+          verificationStatus: "unverified_user_supplied_capture",
+          sourceCount: captured.length,
+          sources: captured,
+          independentCorroborationPerformed: false,
+        },
+        evidenceFactIds: captured.map((item) => item.evidenceFactId),
       };
     },
     "ux.telemetry.read": async (input, context) => {

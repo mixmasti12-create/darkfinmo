@@ -10,7 +10,7 @@ export interface NormalizedAgentResponse {
   reviewReason: string;
 }
 export function parseAgentJson(value: string): Record<string, unknown>;
-export function expectedToolForAgent(agentId: string): string;
+export function expectedToolForAgent(agentId: string, taskType?: string | null): string;
 export function normalizeAgentResponse(input: unknown): NormalizedAgentResponse;
-export function validateTaskInputs(agentId: string, taskInput: Record<string, unknown>): { toolId: string };
+export function validateTaskInputs(agentId: string, taskInput: Record<string, unknown>, taskType?: string | null): { toolId: string };
 export function calculateFinance(input: Record<string, unknown>): Record<string, unknown>;

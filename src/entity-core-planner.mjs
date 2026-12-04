@@ -1,0 +1,119 @@
+const C = {
+  conversation: "general.conversation-assistance", research: "general.public-web-research",
+  documents: "general.local-document-analysis", experience: "general.first-party-experience-review",
+  activity: "general.local-evidence-memory", github: "general.github-readonly",
+  render: "general.render-readonly", connected: "general.connected-app-review",
+  finance: "finance-news.commander-handoff",
+};
+const searchIntent = q => /\b(research|look up|search the web|latest|current|today|recent|news|sources|find out|verify online)\b/i.test(q);
+const tickerOnly = q => /^[A-Z][A-Z0-9.-]{1,11}$/.test(q.trim());
+const financeLookup = q => tickerOnly(q) || (
+  !/\b(my|mine|personal|salary|income|paycheck|budget|bank account|account number|repayment|borrowed|expenses)\b/i.test(q)
+  && /\b(stock|stocks|share|shares|ticker|equity|market|company|issuer|earnings|results|filing|quarterly|NSE|BSE|NYSE|NASDAQ|ETF|index|indices|RBI|SEBI|central banks?|finance|financial|economy|economic|economics|GDP|inflation|CPI|PCE|macroeconomic|macroeconomics|macro|interest rates?|yields?|bonds?|forex|foreign exchange|currenc(?:y|ies)|commodit(?:y|ies)|gold prices?|silver prices?|crude oil|oil prices?|natural gas|copper prices?|energy markets?|crypto(?:currency)?|bitcoin|ethereum|monetary policy|fiscal policy|financial institutions?|regulators?|regulation|geopolitic(?:al)?)\b/i.test(q)
+);
+const experienceIntent = q => /\b(?:review|audit|assess|check)\s+(?:the\s+)?(?:UX|UI|user experience|interface|product flow|accessibility)\b/i.test(q) || /\b(?:UX|UI|user experience|interface|product flow)\s+(?:review|audit|assessment)\b/i.test(q);
+const activityIntent = q => /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:tasks?|activity|task history|activity history)\b/i.test(q) || /\b(?:show|list|review|summarize)\s+(?:my\s+)?(?:recent\s+)?(?:\w+\s+){1,2}(?:task activity|task history|activity history)\b/i.test(q) || /\b(?:what have you been working on|what are you working on|show my recent activity)\b/i.test(q);
+const codingIntent = q => /\b(?:code|coding|programming|debug|debugging|refactor|typescript|javascript|python|sql|react|node\.?js|html|css|stack trace|unit tests?|api endpoint|source code)\b/i.test(q);
+const makeSteps = items => items.map(([stepId, instruction, expectedOutcome]) => ({ stepId, instruction, expectedOutcome }));
+export function planEntityCoreRequest(input, now = new Date()) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Entity Core planner input must be an object.");
+  const query = typeof input.query === "string" ? input.query.trim() : "";
+  if (!query || query.length > 4000) throw new Error("Entity Core planner query must contain 1 to 4,000 characters.");
+  const connector = ["github", "render", "both"].includes(input.connectorIntent) ? input.connectorIntent : null;
+  const hasAttachments = input.hasAttachments === true;
+  const explicitExperienceIntent = experienceIntent(query) || input.pendingCapabilityId === C.experience;
+  const codeIntent = codingIntent(query) || input.containsSourceCode === true;
+  const experience = !connector && explicitExperienceIntent && !codingIntent(query);
+  const activity = !connector && !experience && activityIntent(query);
+  const coding = !connector && !experience && !activity && codeIntent;
+  const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || tickerOnly(query));
+  const domain = finance ? "finance-news" : "general";
+  const research = !connector && !experience && !activity && (input.researchEnabled === true || searchIntent(query) || (finance && financeLookup(query)));
+  let route, capabilityId, approvalGate, planSteps;
+  if (connector) {
+    route = connector === "github" ? "github-readonly" : connector === "render" ? "render-readonly" : "connected-app-readonly";
+    capabilityId = connector === "github" ? C.github : connector === "render" ? C.render : C.connected;
+    approvalGate = "user-action";
+    planSteps = connector === "both"
+      ? makeSteps([
+          ["resolve-selected-resources", "Confirm one explicitly selected GitHub repository and one selected Render service.", "Both selections are explicit and authorized."],
+          ["read-github-evidence", "Read selected repository metadata, files, pulls or checks relevant to the request.", "Bounded GitHub evidence and source links."],
+          ["read-render-evidence", "Read selected service metadata, deploy history or bounded logs relevant to the request.", "Bounded Render evidence without secret-bearing fields."],
+          ["synthesize-readonly-evidence", "Compare both read-only result sets and disclose gaps or contradictions.", "One answer linked to both evidence sets."],
+        ])
+      : makeSteps([
+          ["resolve-selected-resource", "Resolve the explicitly selected resource and confirm its read-only grant.", "One authorized resource is identified."],
+          ["read-selected-resource", "Retrieve only requested metadata, source, pull/check or service/deploy/log records.", "Bounded read-only evidence and source links."],
+          ["synthesize-readonly-evidence", "Summarize supported findings and identify gaps.", "One answer with provenance and limitations."],
+        ]);
+  } else if (experience) {
+    route = "first-party-experience-review"; capabilityId = C.experience; approvalGate = "user-action";
+    planSteps = makeSteps([
+      ["collect-user-observations", "Use only product-flow or interface observations and files supplied by the user.", "Bounded observation set with sensitive details rejected."],
+      ["index-experience-dimensions", "Index task clarity, accessibility, mobile layout, error/loading, privacy/consent and evidence/risk disclosure.", "Six dimension records with matching excerpts."],
+      ["report-review-limitations", "Explain that mentioned topics are not conformance passes and no live site or telemetry was inspected.", "Transparent first-party observation review."],
+    ]);
+  } else if (activity) {
+    route = "local-task-history"; capabilityId = C.activity; approvalGate = "user-action";
+    planSteps = makeSteps([
+      ["read-local-task-ledger", "Read recent Entity Core tasks from the current browser profile.", "Bounded list of recent local tasks."],
+      ["collect-local-traces", "Attach recent trace events and recorded outcomes.", "Task-level event history without external account access."],
+      ["summarize-local-activity", "Disclose that hosted or other-device work is excluded.", "Local-only activity report."],
+    ]);
+  } else if (coding && hasAttachments) {
+    route = "source-code-review"; capabilityId = C.documents; approvalGate = "user-action";
+    planSteps = makeSteps([
+      ["validate-source-files", "Validate selected UTF-8 source/config files and enforce size and parser limits.", "Bounded source text; unsupported or binary files remain excluded."],
+      ["inspect-without-execution", "Review structure, control flow, error handling and security boundaries as untrusted text; do not execute or import it.", "Evidence-linked static observations only."],
+      ["propose-patch-and-tests", "Suggest a minimal patch and regression tests, stating assumptions and uncovered cases.", "A proposed diff and test suggestions; nothing is written or run."],
+      ...(research ? [["research-current-docs", "Search free public technical documentation when the request explicitly needs current references.", "Additional unverified technical source leads."]] : []),
+    ]);
+  } else if (coding) {
+    route = "coding-assistance"; capabilityId = "general.coding-assistance"; approvalGate = "local-model-opt-in";
+    planSteps = makeSteps([
+      ["clarify-code-objective", "Identify the programming language, target behavior, inputs and constraints from the request.", "A bounded implementation objective or one essential follow-up."],
+      ["design-and-generate-code", "Produce code with input validation, error handling and maintainable structure.", "A proposed implementation in the chat; no repository is modified."],
+      ["propose-regression-tests", "Provide focused tests and explain the cases they cover.", "Test code and a verification checklist; tests are not claimed as run."],
+      ...(research ? [["research-current-docs", "Search free public technical documentation when current version details are requested.", "Additional unverified technical source leads."]] : []),
+    ]);
+  } else if (finance) {
+    route = "finance-news-commander-handoff"; capabilityId = C.finance; approvalGate = "commander-human-review";
+    planSteps = makeSteps([
+      ...(hasAttachments ? [["keep-attachments-local", "Keep attached file contents inside Entity Core; only attachment names are included in the Commander inbox handoff.", "No original file content is shared with the specialist department."]] : []),
+      ...(research ? [["search-public-sources", "Search permitted public sources and retain publication and retrieval dates.", "Unverified source leads attached to the task."]] : []),
+      ["submit-commander-handoff", "Send the request and task reference to Finance & News Commander.", "Reviewable handoff linked to this Entity Core task."],
+      ["await-human-acceptance", "Wait for Commander acceptance before creating a Finance mission; do not run specialists at handoff time.", "Mission creation only after explicit acceptance."],
+      ["specialist-execution-gate", "Keep specialist assignment and execution separate from intake.", "No execution claim until actual runs are recorded."],
+    ]);
+  } else if (input.hasAttachments === true) {
+    route = "local-document-analysis"; capabilityId = C.documents; approvalGate = "user-action";
+    planSteps = makeSteps([
+      ["validate-selected-files", "Validate formats and apply per-format size and parser limits.", "Only supported bounded files enter analysis."],
+      ["extract-local-content", "Read selected file content in this browser without uploading or executing it.", "Bounded excerpts and parser warnings."],
+      ["analyze-document-content", "Explain findings and uncertainties supported by extracted content.", "Document analysis tied to supplied content."],
+      ...(research ? [
+        ["search-public-sources", "Search public sources requested alongside the file analysis.", "Additional unverified source leads."],
+        ["preserve-source-provenance", "Keep document-derived findings separate from web-source leads and preserve source timestamps.", "A report that distinguishes supplied-file evidence from public research."],
+      ] : []),
+    ]);
+  } else if (research) {
+    route = "public-web-research"; capabilityId = C.research; approvalGate = "user-action";
+    planSteps = makeSteps([
+      ["search-public-sources", "Use the available free public-search adapter for relevant source leads.", "Timestamped HTTPS source leads."],
+      ["preserve-provenance", "Keep publisher links, publication dates when supplied and retrieval timestamps distinct.", "Task-linked unverified evidence records."],
+      ["synthesize-with-caveats", "Use retrieved evidence for current claims and disclose missing corroboration.", "Cited explanation with uncertainty disclosed."],
+    ]);
+  } else {
+    route = "conversation-assistance"; capabilityId = C.conversation; approvalGate = "local-model-opt-in";
+    planSteps = makeSteps([
+      ["understand-request", "Interpret the request and identify genuinely missing inputs.", "Bounded response objective."],
+      ["respond-with-local-model", "Use the user-loaded local model; do not claim external research or tool actions.", "Conversational answer with limitations."],
+    ]);
+  }
+  return {
+    version: 1, route, domain, capabilityId, shouldResearch: research,
+    experienceReviewRequested: experience, taskTraceReviewRequested: activity,
+    codeRelated: coding || Boolean(connector && codeIntent), approvalGate,
+    plan: { version: 1, route, capabilityId, approvalGate, createdAt: now.toISOString(), steps: planSteps },
+  };
+}

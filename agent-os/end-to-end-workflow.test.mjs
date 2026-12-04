@@ -128,14 +128,14 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
         } else if (agentId === "ux-intelligence") {
           if (step === 1) {
             output = runtimeAction("call_tool", {
-              actionSummary: "Inspect first-party telemetry availability for the loan calculator route without inventing metrics.",
-              toolId: "ux.telemetry.read",
-              toolInput: { route: "/loan-emi" },
+              actionSummary: "Triage one user-supplied financial news capture while preserving publisher provenance and separate publication, event and ingestion dates.",
+              toolId: "news.source.triage",
+              toolInput: { sources: payload.task?.input?.sources ?? [] },
             });
           } else {
             output = runtimeAction("complete", {
-              actionSummary: "Reported telemetry availability and did not fabricate latency, LCP, INP or customer counts.",
-              resultSummary: "The local environment has no first-party telemetry reader configured; no performance measurement or customer-feedback claim was made.",
+              actionSummary: "Completed bounded news source triage and retained the source as unverified evidence.",
+              resultSummary: "The user-supplied news capture was stored with publisher provenance and distinct publication, event and ingestion timestamps. No remote fetch or independent corroboration was performed.",
             });
           }
         } else {
@@ -341,15 +341,35 @@ test("full local Ollama HTTP workflow runs four independent agents, deterministi
   assert.equal(riskCheck.checks.independentRecalculationsPass, true);
   assert.equal(companion.core.getMission(mission.missionId).tasks.find(task => task.taskId === quantTask.taskId).verificationStatus, "passed");
 
+  const retrievalTime = new Date().toISOString();
   const uxTask = await api("/missions/" + mission.missionId + "/tasks", "POST", {
-    agentId: "ux-intelligence", requestedByAgentId: "commander", taskType: "ux_audit",
-    objective: "Check whether first-party loan calculator telemetry is configured and report unavailable metrics honestly.",
+    agentId: "ux-intelligence", requestedByAgentId: "commander", taskType: "news_research",
+    objective: "Triage a user-supplied financial news capture, preserve source provenance and distinguish publication, event and ingestion timestamps.",
+    input: {
+      sources: [{
+        sourceName: "Reuters",
+        title: "Synthetic DarkFinMo integration fixture",
+        claim: "Synthetic test capture only; not a real-world event.",
+        sourceLocation: "https://www.reuters.com/world/asia-pacific/darkfinmo-integration-fixture/",
+        publicationDate: "2026-12-03",
+        eventDate: "2026-12-02",
+        retrievedAtUtc: retrievalTime,
+        ttlSeconds: 3600,
+        content: "Synthetic test text used only to validate source provenance. It is not a real article and makes no factual claim about markets or policy.",
+      }],
+    },
   });
   const uxResult = await api("/agents/ux-intelligence/run-next", "POST", {});
   assert.equal(uxResult.status, "completed");
   assert.equal(uxResult.taskId, uxTask.taskId);
-  assert.equal(uxResult.artifact.toolResults[0].result.status, "not_configured");
-  assert.equal(uxResult.artifact.toolResults[0].result.available, false);
+  assert.equal(uxResult.artifact.toolResults[0].toolId, "news.source.triage");
+  assert.equal(uxResult.artifact.toolResults[0].result.status, "triaged");
+  assert.equal(uxResult.artifact.toolResults[0].result.sourceCount, 1);
+  assert.equal(uxResult.artifact.toolResults[0].result.independentCorroborationPerformed, false);
+  assert.equal(uxResult.artifact.toolResults[0].result.sources[0].publicationDate, "2026-12-03");
+  assert.equal(uxResult.artifact.toolResults[0].result.sources[0].eventDate, "2026-12-02");
+  assert.equal(uxResult.artifact.toolResults[0].result.sources[0].retrievedAtUtc, retrievalTime);
+  assert.ok(uxResult.artifact.evidenceFactIds.length >= 1);
 
   const debate = await api("/round-table/debate", "POST", {
     missionId: mission.missionId,

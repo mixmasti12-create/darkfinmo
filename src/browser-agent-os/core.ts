@@ -1,5 +1,6 @@
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
-export const BROWSER_AGENT_OS_SCHEMA_VERSION = 4;
+export const MAX_TASK_LEASE_ATTEMPTS = 3;
+export const BROWSER_AGENT_OS_SCHEMA_VERSION = 5;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
 export const BROWSER_AGENT_PROFILES = Object.freeze([
@@ -44,13 +45,16 @@ export const BROWSER_AGENT_PROFILES = Object.freeze([
     promptVersion: "1.0.0",
   },
   {
-    agentId: "ux-intelligence", displayName: "UX Intelligence", role: "website_experience",
-    workspaceName: "Experience Studio",
-    objective: "Evaluate finance workflows for clarity, accessibility, mobile usability, disclosure quality and safe user decisions.",
-    operatingInstructions: "You are UX Intelligence, a finance-product experience reviewer. Inspect task flows, information hierarchy, error states, responsive layouts, accessibility and plain-language risk disclosures. Make evidence-backed UX proposals and distinguish observed defects from hypotheses. Do not infer private financial data or change production on your own.",
-    permissions: ["tasks.request", "tasks.execute", "tools.execute", "telemetry.readonly", "ux.propose", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
+    // Keep the legacy storage key stable so existing tasks, private memories,
+    // workspaces, model assignments and message references remain attached.
+    agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence",
+    canonicalAgentId: "ux-intelligence",
+    workspaceName: "UX Intelligence Desk",
+    objective: "Improve DarkFinMo task clarity, accessibility, responsive experience and evidence presentation using first-party UX observations; also provide bounded triage of user-supplied financial-news and public-policy sources as a specialist research capability.",
+    operatingInstructions: "You are UX Intelligence. Assess task clarity, accessibility, mobile responsiveness, error recovery, privacy disclosures and evidence presentation. In this browser runtime, UX review consumes only user-supplied first-party observations; do not inspect the live DOM, query telemetry or access customer records. Use privacy-safe route telemetry or aggregate feedback only when an authorized tool explicitly supplies those results. As a separate finance-research capability, triage only user-supplied news or official-source captures; preserve publisher, exact HTTPS URL, publication date, event date and retrieval timestamp as distinct fields. Distinguish confirmed statements, allegations, opinion and interpretation; flag duplicates, conflicts, missing primary confirmation and stale updates. Never invent source facts, infer market impact without evidence, or provide trade instructions. Do not scrape or fetch sources through this task tool.",
+    permissions: ["tasks.request", "tasks.execute", "tools.execute", "finance.research.readonly", "news.intelligence.readonly", "ux.review.readonly", "evidence.create", "messages.send", "memory.write", "workspace.write", "skills.read", "tools.read"],
     plannedPermissions: [],
-    memoryPolicy: "Keep reusable usability findings, tested interaction patterns, accessibility observations and user-approved preferences in UX Intelligence's private memory.",
+    memoryPolicy: "Keep first-party UX findings, accessibility and usability patterns in UX Intelligence's private memory. Keep news-source provenance, publication/event timelines, duplicates, contradictions and confirmed-versus-unverified distinctions separately labelled. Do not mix UX observations with finance evidence or infer user identity.",
     promptVersion: "1.0.0",
   },
   {
@@ -84,8 +88,9 @@ export const BROWSER_AGENT_SKILLS = Object.freeze([
   { skillId: "quant-sensitivity", agentId: "quant-strategist", name: "Scenario sensitivity analysis", category: "quantitative", description: "Compare bounded assumptions and show sensitivity of outcomes.", instructions: "Label scenarios as hypothetical and never present them as observed returns.", permittedToolIds: ["finance-calculator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "risk-independent-review", agentId: "risk-auditor", name: "Independent risk review", category: "risk", description: "Challenge material claims, assumptions, uncertainty and downside exposure.", instructions: "Preserve independent objections and critical vetoes until verified resolution.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
   { skillId: "risk-source-audit", agentId: "risk-auditor", name: "Source and assumption audit", category: "risk", description: "Check provenance, freshness, completeness and calculation reproducibility.", instructions: "Trace material conclusions to evidence IDs and deterministic calculation records.", permittedToolIds: ["evidence-validator"], status: "registered", executable: false, version: "1.0.0" },
-  { skillId: "ux-finance-journey", agentId: "ux-intelligence", name: "Finance journey review", category: "experience", description: "Review finance workflows for clarity, accessibility and risk disclosures.", instructions: "Report observed defects separately from design hypotheses; never change production.", permittedToolIds: ["ux-heuristic-review"], status: "registered", executable: false, version: "1.0.0" },
-  { skillId: "ux-accessibility", agentId: "ux-intelligence", name: "Mobile and accessibility review", category: "experience", description: "Check responsive layouts, keyboard/screen-reader semantics and mobile interaction states.", instructions: "Use concrete reproduction steps and measurable acceptance criteria.", permittedToolIds: ["ux-heuristic-review"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "ux-experience-review", agentId: "ux-intelligence", name: "First-party UX observation review", category: "user_experience", description: "Review a bounded set of user-supplied first-party product observations for task clarity, accessibility, mobile responsiveness, error recovery and disclosure quality.", instructions: "Use only the supplied UX observations. Separate observed behavior from interpretation, identify reproducible impact and affected viewport, rank severity, and propose testable improvements. Do not claim to inspect the DOM, query telemetry, access customer records, or collect raw user data unless those results are explicitly supplied.", permittedToolIds: ["ux-experience-review"], status: "registered", executable: false, version: "1.0.0" },
+  { skillId: "news-source-triage", agentId: "ux-intelligence", name: "News source triage", category: "research", description: "Review 1–3 user-supplied news or official-source captures and preserve separate publisher, publication, event and retrieval dates.", instructions: "Distinguish reported statements from confirmed facts, allegations and opinion. Compare exact sources, flag duplicates and conflicts, and cite recorded evidence IDs. Do not scrape or independently claim remote verification.", permittedToolIds: ["news-source-triage"], status: "registered", executable: false, version: "2.0.0" },
+  { skillId: "news-event-timeline", agentId: "ux-intelligence", name: "Event identity, timeline and corroboration review", category: "research", description: "Build dated timelines from user-supplied reports, preserve distinct publication/event/retrieval dates, group exact duplicate-source and same-headline/event-date candidates, and surface related headlines without merging them.", instructions: "Retain explicit source timestamps and never derive an event date from publication or retrieval time. Inspect deterministic event groups as unverified identity candidates only: repeated canonical URLs are duplicate-source candidates; exact normalized headline plus explicit event date is a same-event candidate; similar headlines are related candidates and remain separate. Compare claim text and publisher details, preserve disagreements, seek primary confirmation and never treat multiple grouped reports as independent corroboration. No scraping or remote fetching is available through this skill.", permittedToolIds: ["news-source-triage"], status: "registered", executable: false, version: "2.1.0" },
   { skillId: "evolution-evidence-review", agentId: "evolution-agent", name: "Evidence-linked process improvement", category: "meta_learning", description: "Identify recurring mission failures and propose narrow, evidence-linked improvements for governed review.", instructions: "Propose process rules only. Cite existing mission records. Never request tools, permissions, code, deployments, trading or model-weight changes.", permittedToolIds: [], status: "registered", executable: false, version: "1.0.0" },
 ]);
 
@@ -94,13 +99,14 @@ export const BROWSER_AGENT_TOOL_REGISTRY = Object.freeze([
   { toolId: "public-web-search", name: "Local source review", description: "Review user-supplied public finance source excerpts and store them locally. No network search or external API request is performed.", agentIds: ["data-scout"], permission: "finance.research.readonly", mode: "read_only", scope: "user_supplied_sources", status: "enabled", executable: true, executionPhase: 4 },
   { toolId: "finance-calculator", name: "Deterministic finance calculator", description: "Run allowlisted deterministic calculations using supplied inputs only.", agentIds: ["quant-strategist"], permission: "finance.calculate", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
   { toolId: "evidence-validator", name: "Independent evidence and calculation validator", description: "Validate another agent's completed artifact hashes, evidence links and deterministic calculation records; issue an open veto on critical integrity failure.", agentIds: ["risk-auditor"], permission: "audit.verify", mode: "deterministic", scope: "finance_only", status: "enabled", executable: true, executionPhase: 4 },
-  { toolId: "ux-heuristic-review", name: "UX observation review", description: "Evaluate only user-supplied first-party page observations against a fixed mobile finance UX checklist.", agentIds: ["ux-intelligence"], permission: "ux.propose", mode: "read_only", scope: "first_party_ui", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "ux-experience-review", name: "First-party UX observation review", description: "Normalize and review bounded UX observations supplied by the user. No DOM inspection, telemetry query, customer-data access or network request is performed.", agentIds: ["ux-intelligence"], permission: "ux.review.readonly", mode: "read_only", scope: "user_supplied_ux_observations", status: "enabled", executable: true, executionPhase: 4 },
+  { toolId: "news-source-triage", name: "News source triage", description: "Record bounded user-supplied financial news and public-policy article captures with publisher and distinct publication, event and retrieval timestamps. No web requests or scraping are performed.", agentIds: ["ux-intelligence"], permission: "news.intelligence.readonly", mode: "read_only", scope: "user_supplied_news_sources", status: "enabled", executable: true, executionPhase: 4 },
 ]);
 
 const STORES = Object.freeze({
   meta: { keyPath: "key", indexes: [] },
   agents: { keyPath: "agentId", indexes: [["status", "status"]] },
-  missions: { keyPath: "missionId", indexes: [["status", "status"], ["createdAt", "createdAt"]] },
+  missions: { keyPath: "missionId", indexes: [["status", "status"], ["createdAt", "createdAt"], ["sourceCoordinationMessageId", "sourceCoordinationMessageId"]] },
   tasks: { keyPath: "taskId", indexes: [["missionId", "missionId"], ["agentId", "agentId"], ["status", "status"], ["createdAt", "createdAt"]] },
   messages: { keyPath: "messageId", indexes: [["missionId", "missionId"], ["senderAgentId", "senderAgentId"], ["recipientAgentId", "recipientAgentId"], ["status", "status"], ["createdAt", "createdAt"]] },
   memories: { keyPath: "memoryId", indexes: [["agentId", "agentId"], ["createdAt", "createdAt"], ["memoryType", "memoryType"], ["missionId", "missionId"], ["taskId", "taskId"]] },
@@ -138,7 +144,7 @@ const CLOUD_SNAPSHOT_STORE_NAMES = [
 ] as const satisfies readonly (keyof typeof STORES)[];
 const CLOUD_SNAPSHOT_MAX_BYTES = 800_000;
 
-const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "ux_audit", "analysis"]);
+const SAFE_TASK_TYPES = new Set(["finance_research", "finance_calculation", "risk_review", "news_research", "ux_audit", "analysis"]);
 const SAFE_AGENT_IDS = new Set(BROWSER_AGENT_PROFILES.map((agent) => agent.agentId));
 const MESSAGE_TYPES = new Set(["evidence_request", "task_request", "review_request", "status", "objection", "result"]);
 const FORBIDDEN_TEXT = /\b(?:place|execute|submit|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?)\b/i;
@@ -154,6 +160,15 @@ function cleanText(value: unknown, field: string, max = 1000): string {
   if (!text || text.length > max) throw new Error(field + " must contain 1 to " + max + " characters.");
   return text;
 }
+const CANONICAL_AGENT_ID_ALIASES: Readonly<Record<string, string>> = Object.freeze({
+  "news-intelligence": "ux-intelligence",
+});
+
+function normalizeAgentId(value: unknown, field = "agentId"): string {
+  const requestedId = cleanText(value, field, 40);
+  return CANONICAL_AGENT_ID_ALIASES[requestedId] ?? requestedId;
+}
+
 function jsonObject(value: unknown, field: string, maxBytes = 48_000): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(field + " must be a JSON object.");
   const encoded = JSON.stringify(value);
@@ -188,15 +203,23 @@ async function sha256Json(value: unknown): Promise<string> {
   return "sha256:" + hex;
 }
 
-function safeOfficialFinanceUrl(raw: unknown): URL {
+function safeFinanceOrNewsSourceUrl(raw: unknown): URL {
   if (typeof raw !== "string" || raw.length > 2048) throw new Error("Source URL is invalid or too long.");
   let url: URL;
   try { url = new URL(raw); } catch { throw new Error("Source URL is invalid."); }
-  const hosts = ["rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov", "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org", "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu", "iosco.org"];
+  const hosts = [
+    "rbi.org.in", "sebi.gov.in", "nseindia.com", "bseindia.com", "sec.gov",
+    "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org",
+    "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu",
+    "iosco.org", "reuters.com", "apnews.com", "bloomberg.com", "cnbc.com",
+    "bbc.com", "bbc.co.uk", "ft.com", "wsj.com", "nytimes.com",
+    "theguardian.com", "aljazeera.com", "economictimes.indiatimes.com",
+    "moneycontrol.com", "livemint.com", "thehindu.com", "indianexpress.com",
+  ];
   const host = url.hostname.toLowerCase().replace(/\.$/, "");
   const allowed = hosts.some((domain) => host === domain || host.endsWith("." + domain));
   if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) {
-    throw new Error("Only HTTPS sources on the official finance-source allowlist can be recorded as agent search leads.");
+    throw new Error("Only HTTPS URLs on the official finance or approved news publisher allowlist can be recorded.");
   }
   return url;
 }
@@ -277,7 +300,11 @@ export class BrowserAgentOSCore {
           ? openRequest.transaction!.objectStore(name)
           : db.createObjectStore(name, { keyPath: definition.keyPath });
         for (const [indexName, keyPath] of definition.indexes) {
-          if (!store.indexNames.contains(indexName)) store.createIndex(indexName, keyPath, { unique: false });
+          if (!store.indexNames.contains(indexName)) {
+            store.createIndex(indexName, keyPath, {
+              unique: name === "missions" && indexName === "sourceCoordinationMessageId",
+            });
+          }
         }
       }
     };
@@ -310,7 +337,17 @@ export class BrowserAgentOSCore {
       if (workspace) {
         const saved = workspaceStore.get(agent.agentId);
         saved.onsuccess = () => {
-          if (!saved.result) workspaceStore.add({ ...workspace, createdAt: nowIso(), updatedAt: nowIso() });
+          if (!saved.result) {
+            workspaceStore.add({ ...workspace, createdAt: nowIso(), updatedAt: nowIso() });
+          } else if (agent.agentId === "ux-intelligence") {
+            // Update the visible role metadata, but preserve the same private workspace key and all entries.
+            workspaceStore.put({
+              ...saved.result,
+              name: workspace.name,
+              description: workspace.description,
+              updatedAt: nowIso(),
+            });
+          }
         };
       }
     }
@@ -325,6 +362,22 @@ export class BrowserAgentOSCore {
           createdAt: typeof prior?.createdAt === "string" ? prior.createdAt : timestamp,
           updatedAt: timestamp,
         });
+      };
+    }
+    // Retain the former UX skill records and their history, but stop presenting
+    // the old tools as current Agent OS skills now that UX review lives in Entity Core.
+    for (const legacySkillId of ["ux-finance-journey", "ux-accessibility"]) {
+      const legacy = skillStore.get(legacySkillId);
+      legacy.onsuccess = () => {
+        const prior = legacy.result as Record<string, unknown> | undefined;
+        if (prior && prior.agentId === "ux-intelligence") {
+          skillStore.put({
+            ...prior,
+            status: "disabled",
+            migrationNotice: "Legacy UX skill retained for history. New UX reviews run in Entity Core's first-party experience review skill.",
+            updatedAt: nowIso(),
+          });
+        }
       };
     }
     const oldMemories = memoryStore.getAll();
@@ -381,12 +434,67 @@ export class BrowserAgentOSCore {
     await transactionDone(tx);
   }
 
+  private async writeForActiveRun(
+    agentId: string,
+    taskId: string,
+    runId: string,
+    additionalStores: Array<keyof typeof STORES>,
+    operation: (transaction: IDBTransaction, task: Record<string, unknown>, run: Record<string, unknown>) => void,
+  ): Promise<void> {
+    const stores = [...new Set<keyof typeof STORES>(["tasks", "runs", ...additionalStores])];
+    let tx: IDBTransaction;
+    try {
+      tx = this.db().transaction(stores, "readwrite", { durability: "strict" });
+    } catch {
+      tx = this.db().transaction(stores, "readwrite");
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let taskReady = false;
+      let runReady = false;
+      let task: Record<string, unknown> | undefined;
+      let run: Record<string, unknown> | undefined;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* The transaction may already be inactive. */ }
+        reject(error instanceof Error ? error : new Error("The active task run could not be verified."));
+      };
+      const apply = () => {
+        if (settled || !taskReady || !runReady) return;
+        if (!task || task.taskId !== taskId || task.agentId !== agentId || task.status !== "running") {
+          fail(new Error("The task is no longer running for this agent; stale run writes are rejected."));
+          return;
+        }
+        if (!run || run.runId !== runId || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") {
+          fail(new Error("The run is no longer active for this task; stale run writes are rejected."));
+          return;
+        }
+        try {
+          operation(tx, task, run);
+        } catch (error) {
+          fail(error);
+        }
+      };
+      const taskRequest = tx.objectStore("tasks").get(taskId);
+      const runRequest = tx.objectStore("runs").get(runId);
+      taskRequest.onsuccess = () => { task = taskRequest.result as Record<string, unknown> | undefined; taskReady = true; apply(); };
+      runRequest.onsuccess = () => { run = runRequest.result as Record<string, unknown> | undefined; runReady = true; apply(); };
+      taskRequest.onerror = () => fail(taskRequest.error ?? new Error("Active task read failed."));
+      runRequest.onerror = () => fail(runRequest.error ?? new Error("Active run read failed."));
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Active run write transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Active run write transaction was aborted.")); } };
+    });
+  }
+
   async listAgents(): Promise<Array<Record<string, unknown>>> {
     return (await this.getAll<Record<string, unknown>>("agents")).sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)));
   }
 
   async setAgentStatus(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const status = input.status;
     if (status !== "registered" && status !== "active" && status !== "paused") throw new Error("Agent status must be registered, active or paused.");
@@ -405,17 +513,46 @@ export class BrowserAgentOSCore {
     const priority = Number(input.priority ?? 3);
     if (!Number.isInteger(priority) || priority < 1 || priority > 5) throw new Error("Mission priority must be between 1 and 5.");
     if (input.scope !== undefined && input.scope !== BROWSER_AGENT_OS_SCOPE) throw new Error("Browser Agent OS accepts finance-only missions.");
+    const sourceEntityTaskId = typeof input.sourceEntityTaskId === "string" && input.sourceEntityTaskId.trim()
+      ? cleanText(input.sourceEntityTaskId, "Entity Core source task reference", 120)
+      : null;
+    const sourceCoordinationMessageId = typeof input.sourceCoordinationMessageId === "string" && input.sourceCoordinationMessageId.trim()
+      ? cleanText(input.sourceCoordinationMessageId, "Coordination message reference", 120)
+      : null;
+    if (Boolean(sourceEntityTaskId) !== Boolean(sourceCoordinationMessageId)) {
+      throw new Error("Entity Core mission intake requires both its source task and coordination message references.");
+    }
+    if (sourceCoordinationMessageId) {
+      const existing = (await this.getAll<Record<string, unknown>>("missions"))
+        .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
+      if (existing) return existing;
+    }
     const mission = {
       missionId: makeId("mis"), objective, scope: BROWSER_AGENT_OS_SCOPE,
+      sourceEntityTaskId, sourceCoordinationMessageId,
+      intakeSource: sourceEntityTaskId ? "entity-core-handoff" : "commander-created",
       status: "queued", priority, createdByAgentId: "commander",
       createdAt: nowIso(), updatedAt: nowIso(), tasks: [],
     };
-    const trace = makeTrace("mission_created", "Commander created finance mission: " + objective, "commander", mission.missionId);
-    await this.write(["missions", "trace"], (tx) => {
-      tx.objectStore("missions").add(mission);
-      tx.objectStore("trace").add(trace);
+    const trace = makeTrace("mission_created", "Commander created finance mission: " + objective, "commander", mission.missionId, {
+      sourceEntityTaskId, sourceCoordinationMessageId,
     });
-    return mission;
+    try {
+      await this.write(["missions", "trace"], (tx) => {
+        tx.objectStore("missions").add(mission);
+        tx.objectStore("trace").add(trace);
+      });
+      return mission;
+    } catch (error) {
+      // A concurrent Commander acceptance can win the unique source-message index.
+      // Return that committed mission instead of creating a duplicate or failing a retry.
+      if (sourceCoordinationMessageId) {
+        const existing = (await this.getAll<Record<string, unknown>>("missions"))
+          .find((item) => item.sourceCoordinationMessageId === sourceCoordinationMessageId);
+        if (existing) return existing;
+      }
+      throw error;
+    }
   }
 
   async listMissions(limit = 80): Promise<Array<Record<string, unknown>>> {
@@ -438,7 +575,7 @@ export class BrowserAgentOSCore {
 
   async enqueueTask(missionIdInput: string, input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const missionId = cleanText(missionIdInput, "missionId", 100);
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Tasks must be assigned to a registered agent.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent is advisory-only and can participate only in the governed learning review.");
     if (agentId === "commander" && input.taskType !== "analysis") throw new Error("Commander may receive only bounded mission-analysis tasks.");
@@ -452,7 +589,7 @@ export class BrowserAgentOSCore {
     if (FORBIDDEN_TEXT.test(objective)) throw new Error("This task requests a prohibited action.");
     const taskInput = jsonObject(input.input ?? {}, "task input", 16_000);
     if (FORBIDDEN_TEXT.test(JSON.stringify(taskInput))) throw new Error("Task input contains a prohibited execution or privileged-access request.");
-    const requestedByAgentId = cleanText(input.requestedByAgentId ?? "commander", "requestedByAgentId", 40);
+    const requestedByAgentId = normalizeAgentId(input.requestedByAgentId ?? "commander", "requestedByAgentId");
     if (!SAFE_AGENT_IDS.has(requestedByAgentId)) throw new Error("Unknown requesting agent.");
     const task = {
       taskId: makeId("tsk"), missionId, agentId, requestedByAgentId, taskType, objective,
@@ -470,8 +607,8 @@ export class BrowserAgentOSCore {
   }
 
   async sendMessage(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const senderAgentId = cleanText(input.senderAgentId, "senderAgentId", 40);
-    const recipientAgentId = cleanText(input.recipientAgentId, "recipientAgentId", 40);
+    const senderAgentId = normalizeAgentId(input.senderAgentId, "senderAgentId");
+    const recipientAgentId = normalizeAgentId(input.recipientAgentId, "recipientAgentId");
     if (!SAFE_AGENT_IDS.has(senderAgentId) || !SAFE_AGENT_IDS.has(recipientAgentId)) throw new Error("Message sender and recipient must be registered agents.");
     if (senderAgentId === recipientAgentId) throw new Error("Agents cannot send messages to themselves.");
     const messageType = cleanText(input.messageType ?? "status", "messageType", 40);
@@ -500,8 +637,9 @@ export class BrowserAgentOSCore {
 
   async listMessages(input: { agentId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const messages = await this.getAll<Record<string, unknown>>("messages");
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(messages.filter((message) =>
-      (!input.agentId || message.recipientAgentId === input.agentId || message.senderAgentId === input.agentId) &&
+      (!agentId || message.recipientAgentId === agentId || message.senderAgentId === agentId) &&
       (!input.missionId || message.missionId === input.missionId)
     ), input.limit ?? 100);
   }
@@ -518,7 +656,7 @@ export class BrowserAgentOSCore {
   }
 
   async recordMemory(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const memoryType = cleanText(input.memoryType ?? "working", "memoryType", 50);
     const allowedTypes = new Set(["working", "episodic", "semantic", "procedural", "preference", "lesson", "decision", "research_note"]);
@@ -561,7 +699,7 @@ export class BrowserAgentOSCore {
   }
 
   async listMemory(agentIdInput?: string | null, limit = 50, memoryTypeInput?: string | null): Promise<Array<Record<string, unknown>>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Private memory access requires one registered agent identity.");
     const all = await this.getAll<Record<string, unknown>>("memories");
     return sortedNewest(all.filter((item) =>
@@ -570,7 +708,7 @@ export class BrowserAgentOSCore {
   }
 
   async searchMemory(agentIdInput: string, queryInput: string, limit = 30, memoryTypeInput?: string | null): Promise<Array<Record<string, unknown>>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Private memory search requires one registered agent identity.");
     const query = typeof queryInput === "string" ? queryInput.toLowerCase().slice(0, 300).trim() : "";
     const terms = [...new Set(query.split(/[^a-z0-9₹$%.-]+/i).filter((term) => term.length > 1))].slice(0, 10);
@@ -589,15 +727,17 @@ export class BrowserAgentOSCore {
   }
 
   async listSkills(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
-    if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
+    const agentId = agentIdInput ? normalizeAgentId(agentIdInput) : null;
+    if (agentId && !SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const skills = await this.getAll<Record<string, unknown>>("skills");
-    return skills.filter((skill) => !agentIdInput || skill.agentId === agentIdInput)
+    return skills.filter((skill) => !agentId || skill.agentId === agentId)
       .sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)) || String(a.name).localeCompare(String(b.name)));
   }
 
   async listTools(agentIdInput?: string | null): Promise<Array<Record<string, unknown>>> {
-    if (agentIdInput && !SAFE_AGENT_IDS.has(agentIdInput)) throw new Error("Unknown agent identity.");
-    return BROWSER_AGENT_TOOL_REGISTRY.filter((tool) => !agentIdInput || tool.agentIds.includes(agentIdInput)).map((tool) => ({
+    const agentId = agentIdInput ? normalizeAgentId(agentIdInput) : null;
+    if (agentId && !SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
+    return BROWSER_AGENT_TOOL_REGISTRY.filter((tool) => !agentId || tool.agentIds.includes(agentId)).map((tool) => ({
       ...tool,
       executable: tool.executable === true && tool.status === "enabled",
       runtimeStatus: tool.executable === true && tool.status === "enabled" ? "manual_user_triggered" : "not_commissioned",
@@ -625,7 +765,7 @@ export class BrowserAgentOSCore {
   }
 
   async getWorkspace(agentIdInput: string, limit = 40): Promise<Record<string, unknown>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent workspace.");
     const [workspace, agent, entries, memories, skills, tools, assignment] = await Promise.all([
       this.getOne<Record<string, unknown>>("workspaces", agentId),
@@ -647,12 +787,12 @@ export class BrowserAgentOSCore {
   }
 
   async createWorkspaceEntry(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent workspace.");
     const workspace = await this.getOne<Record<string, unknown>>("workspaces", agentId);
     if (!workspace) throw new Error("Agent workspace has not been initialized.");
     const entryType = cleanText(input.entryType ?? "note", "entryType", 40);
-    const allowedTypes = new Set(["note", "plan", "decision", "research_brief", "calculation_plan", "audit_checklist", "ux_review"]);
+    const allowedTypes = new Set(["note", "plan", "decision", "research_brief", "calculation_plan", "audit_checklist"]);
     if (!allowedTypes.has(entryType)) throw new Error("Unsupported workspace entry type.");
     const title = cleanText(input.title, "workspace entry title", 180);
     const content = cleanText(input.content, "workspace entry content", 6000);
@@ -674,32 +814,35 @@ export class BrowserAgentOSCore {
 
   async listRuns(input: { agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>("runs");
-    return sortedNewest(all.filter((item) => !input.agentId || item.agentId === input.agentId), input.limit ?? 100);
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
+    return sortedNewest(all.filter((item) => !agentId || item.agentId === agentId), input.limit ?? 100);
   }
 
   async listTrace(input: { agentId?: string | null; missionId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>("trace");
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(all.filter((item) =>
-      (!input.agentId || item.agentId === input.agentId) && (!input.missionId || item.missionId === input.missionId)
+      (!agentId || item.agentId === agentId) && (!input.missionId || item.missionId === input.missionId)
     ), input.limit ?? 120);
   }
 
   async listStored(storeName: "evidence" | "calculations" | "artifacts" | "debates" | "learningReviews" | "doctrine" | "skills" | "schedules" | "checkpoints" | "verifications" | "riskVetoes" | "toolInvocations" | "workerTicks" | "benchmarks" | "commissioningReports", input: { missionId?: string | null; taskId?: string | null; agentId?: string | null; limit?: number } = {}): Promise<Array<Record<string, unknown>>> {
     const all = await this.getAll<Record<string, unknown>>(storeName);
+    const agentId = input.agentId ? normalizeAgentId(input.agentId) : null;
     return sortedNewest(all.filter((item) =>
       (!input.missionId || item.missionId === input.missionId) &&
       (!input.taskId || item.taskId === input.taskId) &&
-      (!input.agentId || item.agentId === input.agentId)
+      (!agentId || item.agentId === agentId)
     ), input.limit ?? 100);
   }
 
   async claimNextTask(agentIdInput: string, missionIdInput?: string | null): Promise<Record<string, unknown>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     const missionId = missionIdInput ? cleanText(missionIdInput, "missionId", 100) : null;
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent cannot claim execution tasks.");
     return new Promise((resolve, reject) => {
-      const stores = ["agents", "tasks", "runs", "checkpoints", "trace"];
+      const stores = ["agents", "tasks", "runs", "checkpoints", "trace", "messages"];
       const tx = this.db().transaction(stores, "readwrite");
       const agentRequest = tx.objectStore("agents").get(agentId);
       const taskRequest = tx.objectStore("tasks").getAll();
@@ -730,16 +873,71 @@ export class BrowserAgentOSCore {
           const taskStore = tx.objectStore("tasks");
           const runStore = tx.objectStore("runs");
           const traceStore = tx.objectStore("trace");
+          const messageStore = tx.objectStore("messages");
 
+          const recoveredTaskIds = new Set<string>();
           for (const stale of tasks.filter((item) =>
             item.agentId === agentId && item.status === "running" &&
             typeof item.leaseUntil === "string" && item.leaseUntil <= now
           )) {
-            taskStore.put({ ...stale, status: "queued", leaseUntil: null, updatedAt: now });
-            for (const run of runs.filter((item) => item.taskId === stale.taskId && item.agentId === agentId && item.status === "running")) {
-              runStore.put({ ...run, status: "recovered", finishedAt: now, summary: "Lease expired; task returned to queue." });
+            const staleTaskId = String(stale.taskId);
+            const attempts = Number(stale.attempts ?? 0);
+            const recoveryExhausted = attempts >= MAX_TASK_LEASE_ATTEMPTS;
+            if (!recoveryExhausted) recoveredTaskIds.add(staleTaskId);
+            taskStore.put({
+              ...stale,
+              status: recoveryExhausted ? "blocked" : "queued",
+              leaseUntil: null,
+              updatedAt: now,
+              ...(recoveryExhausted ? { recoveryBlockReason: "lease-attempt-limit" } : {}),
+            });
+            const interruptedRuns = runs.filter((item) =>
+              item.taskId === stale.taskId && item.agentId === agentId && item.status === "running"
+            );
+            for (const run of interruptedRuns) {
+              runStore.put({
+                ...run, status: "recovered", finishedAt: now,
+                summary: recoveryExhausted
+                  ? "Lease expired at the maximum attempt count; task blocked for Commander review."
+                  : "Lease expired; task returned to queue.",
+              });
             }
-            traceStore.add(makeTrace("task_lease_expired", "Expired user-triggered task lease was recovered and returned to the queue.", agentId, String(stale.missionId), { taskId: stale.taskId }));
+            const reviewMessageId = recoveryExhausted ? makeId("msg") : null;
+            if (reviewMessageId) {
+              const latestInterruptedRun = [...interruptedRuns].sort((left, right) =>
+                String(right.startedAt ?? "").localeCompare(String(left.startedAt ?? ""))
+              )[0];
+              const reason = "Task lease recovery exhausted after " + attempts
+                + " interrupted attempts. Review the task inputs, checkpoints and run history before creating any follow-up work.";
+              messageStore.add({
+                messageId: reviewMessageId,
+                missionId: stale.missionId,
+                senderAgentId: agentId,
+                recipientAgentId: "commander",
+                messageType: "review_request",
+                payload: {
+                  taskId: stale.taskId,
+                  previousRunId: latestInterruptedRun?.runId ?? null,
+                  reason,
+                  attempts,
+                  maximumAttempts: MAX_TASK_LEASE_ATTEMPTS,
+                  recoveryBlockReason: "lease-attempt-limit",
+                },
+                status: "pending",
+                createdAt: now,
+                updatedAt: now,
+              });
+            }
+            traceStore.add(makeTrace(
+              recoveryExhausted ? "task_lease_recovery_exhausted" : "task_lease_expired",
+              recoveryExhausted
+                ? "Task reached the bounded lease attempt limit, was blocked and sent to Commander review."
+                : "Expired user-triggered task lease was recovered and returned to the queue.",
+              agentId, String(stale.missionId), {
+                taskId: stale.taskId, attempts, maximumAttempts: MAX_TASK_LEASE_ATTEMPTS,
+                reviewMessageId,
+              },
+            ));
           }
 
           const active = tasks.find((item) =>
@@ -750,7 +948,12 @@ export class BrowserAgentOSCore {
             result = { status: "busy", agentId, taskId: active.taskId, reason: "This agent already has a non-expired run. Wait for it to finish or its lease to expire." };
             return;
           }
-          const next = tasks.filter((item) => item.agentId === agentId && item.status === "queued" && (!missionId || item.missionId === missionId))
+          // Include tasks requeued earlier in this same transaction. Otherwise
+          // the first claim after lease expiry reports idle until another click/tick.
+          const next = tasks.map((item) => recoveredTaskIds.has(String(item.taskId))
+            ? { ...item, status: "queued", leaseUntil: null, updatedAt: now }
+            : item)
+            .filter((item) => item.agentId === agentId && item.status === "queued" && (!missionId || item.missionId === missionId))
             .sort((a, b) => Number(b.priority ?? 0) - Number(a.priority ?? 0) || String(a.createdAt).localeCompare(String(b.createdAt)))[0];
           if (!next) {
             result = { status: "idle", agentId, task: null, runId: null, latestCheckpoint: null };
@@ -792,7 +995,7 @@ export class BrowserAgentOSCore {
   }
 
   async getTaskContext(agentIdInput: string, taskIdInput: string): Promise<Record<string, unknown>> {
-    const agentId = cleanText(agentIdInput, "agentId", 40);
+    const agentId = normalizeAgentId(agentIdInput);
     const taskId = cleanText(taskIdInput, "taskId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     if (agentId === "evolution-agent") throw new Error("Evolution Agent does not receive task execution context.");
@@ -847,23 +1050,20 @@ export class BrowserAgentOSCore {
   }
 
   async saveCheckpoint(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const checkpointName = cleanText(input.checkpointName, "checkpointName", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
-    const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
-    const run = await this.getOne<Record<string, unknown>>("runs", runId);
-    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Only the assigned agent can checkpoint its running task.");
-    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Checkpoint must refer to this agent's active run.");
     const state = jsonObject(input.state ?? {}, "checkpoint state", 48_000);
     const stateHash = await sha256Json(state);
     const timestamp = nowIso();
+    const leaseUntil = new Date(Date.now() + 10 * 60_000).toISOString();
     const checkpoint = { checkpointId: makeId("ckpt"), taskId, runId, agentId, checkpointName, state, stateHash, createdAt: timestamp };
-    const updatedTask = { ...task, leaseUntil: new Date(Date.now() + 10 * 60_000).toISOString(), updatedAt: timestamp };
-    const updatedRun = { ...run, leaseUntil: updatedTask.leaseUntil };
-    const trace = makeTrace("task_checkpoint_saved", "Saved a bounded task checkpoint after a completed tool step.", agentId, String(task.missionId), { checkpointId: checkpoint.checkpointId, runId, taskId, checkpointName, stateHash });
-    await this.write(["tasks", "runs", "checkpoints", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["checkpoints", "trace"], (tx, task, run) => {
+      const updatedTask = { ...task, leaseUntil, updatedAt: timestamp };
+      const updatedRun = { ...run, leaseUntil };
+      const trace = makeTrace("task_checkpoint_saved", "Saved a bounded task checkpoint after a completed tool step.", agentId, String(task.missionId), { checkpointId: checkpoint.checkpointId, runId, taskId, checkpointName, stateHash });
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("checkpoints").add(checkpoint);
@@ -873,7 +1073,7 @@ export class BrowserAgentOSCore {
   }
 
   async recordToolInvocation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const toolId = cleanText(input.toolId, "toolId", 80);
@@ -882,13 +1082,11 @@ export class BrowserAgentOSCore {
     if (status !== "succeeded" && status !== "failed") throw new Error("Tool invocation status must be succeeded or failed.");
     const tool = BROWSER_AGENT_TOOL_REGISTRY.find((item) => item.toolId === toolId && item.agentIds.includes(agentId));
     if (!tool || tool.executable !== true || tool.status !== "enabled") throw new Error("Tool is not enabled for this agent.");
-    const [task, run, agent] = await Promise.all([
+    const [task, agent] = await Promise.all([
       this.getOne<Record<string, unknown>>("tasks", taskId),
-      this.getOne<Record<string, unknown>>("runs", runId),
       this.getOne<Record<string, unknown>>("agents", agentId),
     ]);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Tool call must belong to the selected agent's running task.");
-    if (!run || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") throw new Error("Tool call must belong to an active run.");
     if (!agent || !(agent.permissions as string[]).includes(tool.permission)) throw new Error("Agent permission does not authorize this tool.");
     const args = jsonObject(input.arguments ?? {}, "tool arguments", 12_000);
     const output = jsonObject(input.output ?? {}, "tool output", 24_000);
@@ -897,7 +1095,10 @@ export class BrowserAgentOSCore {
       const existing = (await this.getAll<Record<string, unknown>>("toolInvocations")).find((item) =>
         item.runId === runId && item.agentId === agentId && item.idempotencyKey === idempotencyKey && item.status === "succeeded"
       );
-      if (existing) return existing;
+      if (existing) {
+        await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
+        return existing;
+      }
     }
     const invocation = {
       invocationId: makeId("inv"), runId, taskId, missionId: task.missionId, agentId, toolId,
@@ -907,8 +1108,8 @@ export class BrowserAgentOSCore {
       durationMs: Number.isFinite(Number(input.durationMs)) ? Math.max(0, Math.min(120_000, Number(input.durationMs))) : null,
       createdAt: nowIso(),
     };
-    const trace = makeTrace("tool_invocation_" + status, invocation.summary, agentId, String(task.missionId), { invocationId: invocation.invocationId, taskId, runId, toolId, inputHash: invocation.inputHash, outputHash: invocation.outputHash });
-    await this.write(["toolInvocations", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["toolInvocations", "trace"], (tx, task) => {
+      const trace = makeTrace("tool_invocation_" + status, invocation.summary, agentId, String(task.missionId), { invocationId: invocation.invocationId, taskId, runId, toolId, inputHash: invocation.inputHash, outputHash: invocation.outputHash });
       tx.objectStore("toolInvocations").add(invocation);
       tx.objectStore("trace").add(trace);
     });
@@ -916,19 +1117,23 @@ export class BrowserAgentOSCore {
   }
 
   async recordEvidence(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
-    if (agentId !== "data-scout") throw new Error("Only Data Scout may record public research leads.");
+    const agentId = normalizeAgentId(input.agentId);
+    if (agentId !== "data-scout" && agentId !== "ux-intelligence") throw new Error("Only Data Scout or UX Intelligence may record user-supplied public research leads.");
     const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
-    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under Data Scout's active task.");
+    if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Evidence must be recorded under the active specialist's task.");
     const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
     if (idempotencyKey) {
       const existing = (await this.getAll<Record<string, unknown>>("evidence")).find((item) =>
         item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
       );
-      if (existing) return existing;
+      if (existing) {
+        await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
+        return existing;
+      }
     }
-    const url = safeOfficialFinanceUrl(input.sourceLocation);
+    const url = safeFinanceOrNewsSourceUrl(input.sourceLocation);
     const claim = cleanText(input.claim, "claim", 500);
     const content = cleanText(input.content, "content", 8000);
     const sourceName = typeof input.sourceName === "string" ? input.sourceName.trim().slice(0, 160) : null;
@@ -944,10 +1149,17 @@ export class BrowserAgentOSCore {
       domain: url.hostname, sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc,
       freshness: { status: Date.now() <= Date.parse(expiresAt) ? "fresh" : "stale", expiresAt, ageSeconds: Math.max(0, Math.round((Date.now() - Date.parse(retrievedAtUtc)) / 1000)) },
       content, contentSha256: await sha256Json({ sourceName, publicationDate, eventDate, claim, sourceLocation: url.toString(), retrievedAtUtc, content }),
-      verificationStatus: "unverified_search_lead", idempotencyKey, createdAt: timestamp,
+      verificationStatus: agentId === "ux-intelligence" ? "unverified_news_lead" : "unverified_search_lead",
+      idempotencyKey, createdAt: timestamp,
     };
-    const trace = makeTrace("finance_research_lead_recorded", "Stored an unverified public finance search lead with provenance.", agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname });
-    await this.write(["evidence", "trace"], (tx) => {
+    const trace = makeTrace(
+      agentId === "ux-intelligence" ? "news_source_lead_recorded" : "finance_research_lead_recorded",
+      agentId === "ux-intelligence"
+        ? "Stored an unverified user-supplied news source with separate publication, event and retrieval dates."
+        : "Stored an unverified public finance search lead with provenance.",
+      agentId, String(task.missionId), { factId: fact.factId, sourceHost: url.hostname },
+    );
+    await this.writeForActiveRun(agentId, taskId, runId, ["evidence", "trace"], (tx) => {
       tx.objectStore("evidence").add(fact);
       tx.objectStore("trace").add(trace);
     });
@@ -955,22 +1167,19 @@ export class BrowserAgentOSCore {
   }
 
   async recordCalculation(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (agentId !== "quant-strategist") throw new Error("Only Quant Strategist may create deterministic calculations.");
     const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Calculation must belong to Quant Strategist's active task.");
     const operation = cleanText(input.operation, "operation", 50);
+    const formula = cleanText(input.formula, "formula", 500);
     const inputs = jsonObject(input.inputs, "calculation inputs", 12_000);
     const result = jsonObject(input.result, "calculation result", 12_000);
     const idempotencyKey = typeof input.idempotencyKey === "string" ? cleanText(input.idempotencyKey, "idempotencyKey", 180) : null;
     const inputHash = await sha256Json(inputs);
-    if (idempotencyKey) {
-      const existing = (await this.getAll<Record<string, unknown>>("calculations")).find((item) =>
-        item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
-      );
-      if (existing) return existing;
-    }
+    const resultHash = await sha256Json(result);
     const expected = recalculateStoredCalculation(operation, inputs);
     if (!expected) throw new Error("Calculation operation or inputs are not in the deterministic allowlist.");
     const keys = Object.keys(expected);
@@ -981,14 +1190,26 @@ export class BrowserAgentOSCore {
       if (Array.isArray(expectedValue)) return JSON.stringify(actualValue) !== JSON.stringify(expectedValue);
       return JSON.stringify(actualValue) !== JSON.stringify(expectedValue);
     })) throw new Error("Calculation output did not match independent deterministic recomputation.");
-    const formula = cleanText(input.formula, "formula", 500);
+    if (idempotencyKey) {
+      const existing = (await this.getAll<Record<string, unknown>>("calculations")).find((item) =>
+        item.taskId === taskId && item.agentId === agentId && item.idempotencyKey === idempotencyKey
+      );
+      if (existing) {
+        if (existing.operation !== operation || existing.formula !== formula
+          || existing.inputHash !== inputHash || existing.resultHash !== resultHash) {
+          throw new Error("Calculation idempotency key was already used for different calculation content.");
+        }
+        await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
+        return existing;
+      }
+    }
     const calc = {
       calcId: makeId("calc"), missionId: task.missionId, taskId, agentId,
       operation, formula, inputs, result,
-      inputHash, resultHash: await sha256Json(result), idempotencyKey, createdAt: nowIso(),
+      inputHash, resultHash, idempotencyKey, createdAt: nowIso(),
     };
     const trace = makeTrace("finance_calculation_recorded", "Stored a deterministic finance calculation with reproducible hashes.", agentId, String(task.missionId), { calcId: calc.calcId, operation, inputHash: calc.inputHash, resultHash: calc.resultHash });
-    await this.write(["calculations", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["calculations", "trace"], (tx) => {
       tx.objectStore("calculations").add(calc);
       tx.objectStore("trace").add(trace);
     });
@@ -996,7 +1217,7 @@ export class BrowserAgentOSCore {
   }
 
   async completeTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
@@ -1028,7 +1249,7 @@ export class BrowserAgentOSCore {
     const updatedTask = { ...task, status: "completed", output, outputHash, leaseUntil: null, updatedAt: timestamp, completedAt: timestamp };
     const updatedRun = { ...run, status: "completed", finishedAt: timestamp, summary };
     const trace = makeTrace("task_completed", summary, agentId, String(task.missionId), { taskId, runId, outputHash, artifactId: artifact.artifactId });
-    await this.write(["tasks", "runs", "artifacts", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["artifacts", "trace"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("artifacts").add(artifact);
@@ -1038,7 +1259,7 @@ export class BrowserAgentOSCore {
   }
 
   async blockTaskForReview(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const reason = cleanText(input.reason, "review reason", 700);
@@ -1057,7 +1278,7 @@ export class BrowserAgentOSCore {
     const updatedTask = { ...task, status: "blocked", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "needs_review", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_review_requested", reason, agentId, String(task.missionId), { taskId, runId, messageId: message.messageId, handoff: "commander_review" });
-    await this.write(["tasks", "runs", "messages", "trace", "missions"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["messages", "trace", "missions"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("messages").add(message);
@@ -1067,7 +1288,7 @@ export class BrowserAgentOSCore {
   }
 
   async failTask(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     const taskId = cleanText(input.taskId, "taskId", 120);
     const runId = cleanText(input.runId, "runId", 120);
     const reason = cleanText(input.reason, "failure reason", 700);
@@ -1081,7 +1302,7 @@ export class BrowserAgentOSCore {
     const updatedTask = { ...task, status: "failed", leaseUntil: null, updatedAt: timestamp };
     const updatedRun = { ...run, status: "failed", finishedAt: timestamp, summary: reason };
     const trace = makeTrace("task_failed", reason, agentId, String(task.missionId), { taskId, runId });
-    await this.write(["tasks", "runs", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["trace"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("runs").put(updatedRun);
       tx.objectStore("trace").add(trace);
@@ -1199,7 +1420,7 @@ export class BrowserAgentOSCore {
       summary: "Risk Auditor independently verified task " + targetTaskId + (passed ? ": passed." : ": failed integrity review."),
       durationMs: null, createdAt: timestamp,
     };
-    await this.write(["tasks", "runs", "artifacts", "verifications", "riskVetoes", "toolInvocations", "trace"], (tx) => {
+    await this.writeForActiveRun("risk-auditor", reviewerTaskId, reviewerRunId, ["artifacts", "verifications", "riskVetoes", "toolInvocations", "trace"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("tasks").put(reviewerUpdatedTask);
       tx.objectStore("runs").put(reviewerUpdatedRun);
@@ -1273,7 +1494,7 @@ export class BrowserAgentOSCore {
   }
 
   async assignModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const agentId = cleanText(input.agentId, "agentId", 40);
+    const agentId = normalizeAgentId(input.agentId);
     if (!SAFE_AGENT_IDS.has(agentId)) throw new Error("Unknown agent identity.");
     const modelName = cleanText(input.modelName, "modelName", 160);
     const model = await this.getOne<Record<string, unknown>>("models", modelName);
@@ -1370,9 +1591,11 @@ export class BrowserAgentOSCore {
   async restoreCloudSnapshot(input: unknown, ownerUserIdInput: unknown): Promise<Record<string, unknown>> {
     const snapshot = jsonObject(input, "Agent OS cloud snapshot", CLOUD_SNAPSHOT_MAX_BYTES);
     const ownerUserId = cleanText(ownerUserIdInput, "signed-in account ID", 256);
+    const supportedSnapshotSchema = snapshot.schemaVersion === 4
+      || snapshot.schemaVersion === BROWSER_AGENT_OS_SCHEMA_VERSION;
     if (snapshot.format !== "darkfinmo-agent-os-cloud-snapshot" ||
         snapshot.formatVersion !== 1 ||
-        snapshot.schemaVersion !== BROWSER_AGENT_OS_SCHEMA_VERSION) {
+        !supportedSnapshotSchema) {
       throw new Error("Agent OS cloud snapshot format or schema version is not supported by this browser runtime.");
     }
     const rawStores = jsonObject(snapshot.stores, "Agent OS snapshot stores", CLOUD_SNAPSHOT_MAX_BYTES);
@@ -1596,7 +1819,7 @@ export class BrowserAgentOSCore {
       const seen = new Set<string>();
       return value.map((raw) => {
         const review = jsonObject(raw, "Round " + round + " specialist review", 12_000);
-        const agentId = cleanText(review.agentId, "review agentId", 40);
+        const agentId = normalizeAgentId(review.agentId, "review agentId");
         if (!expectedAgents.includes(agentId) || seen.has(agentId)) throw new Error("Each Round Table specialist must review exactly once per round.");
         seen.add(agentId);
         const summary = cleanText(review.summary, "review summary", 900);
@@ -1614,17 +1837,13 @@ export class BrowserAgentOSCore {
             throw new Error("A Round Table objection references an unselected or unknown record.");
           }
           const proposalQuote = typeof objection.proposalQuote === "string" ? objection.proposalQuote.slice(0, 500) : "";
-          if (agentId === "ux-intelligence") {
-            if (!proposalQuote || !originalContent.includes(proposalQuote) && !revisedContent.includes(proposalQuote)) {
-              throw new Error("UX objections must quote an exact excerpt from the proposal.");
-            }
-          } else if (!factIds.length && !calcIds.length) {
+          if (!factIds.length && !calcIds.length) {
             // Unsupported factual objections remain visible in the transcript but cannot block staging.
           }
           return {
             objectionId: "r" + round + "-" + agentId + "-" + (objectionIndex + 1),
             severity, statement, evidenceFactIds: factIds, calculationIds: calcIds,
-            proposalQuote, evidenceSupported: factIds.length > 0 || calcIds.length > 0 || agentId === "ux-intelligence",
+            proposalQuote, evidenceSupported: factIds.length > 0 || calcIds.length > 0,
           };
         });
         const vetoRaw = Array.isArray(review.vetoFlags) ? review.vetoFlags.slice(0, 4) : [];
@@ -1738,7 +1957,7 @@ export class BrowserAgentOSCore {
     const seen = new Set<string>();
     const results = input.results.map((raw) => {
       const item = jsonObject(raw, "Manual dispatch result", 2_000);
-      const agentId = cleanText(item.agentId, "agentId", 40);
+      const agentId = normalizeAgentId(item.agentId);
       if (!["data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"].includes(agentId) || seen.has(agentId)) {
         throw new Error("A foreground cycle may attempt each specialist at most once.");
       }

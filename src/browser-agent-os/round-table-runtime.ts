@@ -16,7 +16,7 @@ const ROLE_BRIEF: Record<SpecialistId, string> = {
   "data-scout": "Audit source provenance, publication/event dates, data freshness, source/claim fit and missing primary evidence. Do not invent a source or assert that user-supplied material was independently fetched.",
   "quant-strategist": "Challenge formulas, units, assumptions, deterministic calculation references and whether conclusions follow from supplied calculations. Never invent arithmetic or prices.",
   "risk-auditor": "Independently attempt to falsify material claims. Identify downside, uncertainty, unsupported assumptions and policy/safety issues. Only you may issue evidence-backed high or critical veto flags.",
-  "ux-intelligence": "Assess user-facing clarity, safe interpretation, accessibility and confusing claims. Each UX objection must quote an exact phrase from the proposal.",
+  "ux-intelligence": "Assess user-supplied UX observations for task clarity, accessibility, responsive behavior and evidence presentation. When finance-news captures are included, also assess publisher provenance, publication versus event chronology, duplicated reporting, contradictions and confirmed-versus-alleged-versus-opinion status. Keep UX observations separate from finance evidence; do not infer market impact or provide trade instructions.",
 };
 function object(value: unknown, label: string): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(label + " must be a JSON object.");
@@ -51,7 +51,7 @@ async function modelJson(
   ], { temperature: 0.1, maxTokens, system: "agent-os" });
   return safeModelObject(result.content, NAMES[agentId] + " output");
 }
-function normaliseReview(agentId: SpecialistId, raw: JsonObject, round: number, proposalText: string, allowedFactIds: string[], allowedCalcIds: string[]) {
+function normaliseReview(agentId: SpecialistId, raw: JsonObject, round: number, allowedFactIds: string[], allowedCalcIds: string[]) {
   const summary = text(raw.summary, NAMES[agentId] + " summary", 700);
   const objectionsRaw = Array.isArray(raw.objections) ? raw.objections.slice(0, 6) : [];
   const objections = objectionsRaw.map((item, index) => {
@@ -65,16 +65,15 @@ function normaliseReview(agentId: SpecialistId, raw: JsonObject, round: number, 
       throw new Error(NAMES[agentId] + " referenced evidence outside the selected mission records.");
     }
     const proposalQuote = typeof value.proposalQuote === "string" ? value.proposalQuote.slice(0, 400) : "";
-    if (agentId === "ux-intelligence" && (!proposalQuote || (!proposalText.includes(proposalQuote)))) {
-      throw new Error("UX Intelligence must quote an exact phrase from the proposal.");
-    }
+    // Objections from every reviewer use the same source/calc evidence boundary.
+    // A proposal quote is supplementary context, never a substitute for evidence.
     return {
       severity,
       statement,
       evidenceFactIds,
       calculationIds,
       proposalQuote,
-      evidenceSupported: evidenceFactIds.length > 0 || calculationIds.length > 0 || agentId === "ux-intelligence",
+      evidenceSupported: evidenceFactIds.length > 0 || calculationIds.length > 0,
       objectionId: "r" + round + "-" + agentId + "-" + (index + 1),
     };
   });
@@ -173,7 +172,7 @@ export async function runBrowserRoundTable(
       "Return JSON only with keys summary, objections, vetoFlags. objections is an array with severity, statement, evidenceFactIds, calculationIds, proposalQuote. vetoFlags must be empty unless you are Risk Auditor; Risk Auditor may issue only evidence-backed high or critical flags.",
       "Use only the selected IDs from the payload. Do not invent missing facts, calculations, sources, prices or dates. No trade instruction, live action, hidden chain-of-thought or production action.",
     ].join("\n"), { ...context, round: 1, priorRoundReviews: [] });
-    round1.push(normaliseReview(agentId, raw, 1, proposalContent, evidenceFactIds, calculationIds));
+    round1.push(normaliseReview(agentId, raw, 1, evidenceFactIds, calculationIds));
   }
   onStage?.("Quant Strategist · one bounded revision");
   const round1Objections = round1.flatMap((item) => item.objections);
@@ -206,7 +205,7 @@ export async function runBrowserRoundTable(
       ...context, revisedProposal: revisedContent, round: 2,
       round1Reviews: round1, quantRevision,
     });
-    round2.push(normaliseReview(agentId, raw, 2, revisedContent, evidenceFactIds, calculationIds));
+    round2.push(normaliseReview(agentId, raw, 2, evidenceFactIds, calculationIds));
   }
   onStage?.("Commander · final staging decision");
   const decisionRaw = await modelJson(kernel, "commander", [

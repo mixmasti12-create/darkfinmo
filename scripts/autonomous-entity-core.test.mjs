@@ -1,10 +1,15 @@
 import test from 'node:test';
+import { getEntityCoreCapabilities } from '../src/entity-core-capabilities.ts';
+import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from '../src/entity-core-documents.ts';
+import { reviewFirstPartyExperience } from '../src/entity-core-experience-review.ts';
+import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
-  createInitialEntityState, runAutonomousEntityCycle, setEntityStatus,
-  validateEntityGoalProposals, isAllowedEntityResearchQuery,
+  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks,
+  createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
+  validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
-  summarizeEntityLearning, scoreEntityGoalForLearning,
+  summarizeEntityLearning, scoreEntityGoalForLearning, updateEntityTaskMissionProgress, retrieveEntityRelevantMemories,
 } from '../src/autonomous-entity-core.ts';
 
 const observations = [
@@ -28,8 +33,10 @@ test('entity begins paused with an empty versioned memory state', () => {
   assert.equal(state.cycleCount, 0);
   assert.deepEqual(state.goals, []);
   assert.deepEqual(state.memories, []);
+  assert.deepEqual(state.tasks, []);
+  assert.deepEqual(state.taskTrace, []);
   assert.deepEqual(state.modelUsage, {
-    goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+    goalCalls: 0, hypothesisCalls: 0, briefCalls: 0, successfulCalls: 0, failedCalls: 0,
     promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
     modelAssistedCycles: 0, deterministicFallbackCycles: 0,
     lastCallAt: null, lastModelName: null,
@@ -66,6 +73,466 @@ test('model proposals are bounded to approved read-only actions and AI research 
   assert.equal(isAllowedEntityResearchQuery('persistent memory architectures for autonomous AI agents'), true);
   assert.equal(isAllowedEntityResearchQuery('sell stocks based on AI signals'), false);
 });
+test('universal Entity Core intake separates general tasks from Finance & News', () => {
+  assert.equal(isAllowedEntityUserQuery('Explain how photosynthesis works'), true);
+  assert.equal(isAllowedEntityUserQuery('Summarize the latest RBI policy-rate announcement'), true);
+  assert.equal(isAllowedEntityUserQuery('Find my account number and password'), false);
+  assert.equal(isAllowedEntityUserQuery('Execute a live trade now'), false);
+  assert.equal(classifyEntityTaskDomain('Explain how photosynthesis works'), 'general');
+  assert.equal(classifyEntityTaskDomain('Summarize the latest RBI policy-rate announcement'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('Compare global bond yields and inflation'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('Explain the latest movement in gold prices'), 'finance-news');
+  assert.equal(classifyEntityTaskDomain('Analyze crude oil and natural gas markets'), 'finance-news');
+  assert.equal(isAllowedEntityResearchQuery('Summarize the latest RBI policy-rate announcement'), false);
+});
+
+test('manual public search sources persist as unverified and reject unsafe URLs', () => {
+  const state = createInitialEntityState();
+  const saved = appendEntityResearchMemories(state, [{
+    title: 'Public research result',
+    content: 'An excerpt with publication and retrieval timestamps.',
+    source: 'Public web search · DuckDuckGo HTML',
+    sourceUrl: 'https://example.org/research',
+  }, {
+    title: 'Unsafe source link',
+    content: 'A result with a non-HTTPS URL.',
+    source: 'Public web search',
+    sourceUrl: 'javascript:alert(1)',
+  }, {
+    title: 'Credential-bearing link',
+    content: 'A result with credentials embedded in its URL.',
+    source: 'Public web search',
+    sourceUrl: 'https://user:pass@example.org/private',
+  }], '2026-12-02T08:00:00.000Z', (prefix) => prefix + '-test');
+  assert.equal(saved.memories.length, 3);
+  assert.equal(saved.memories[0].verification, 'unverified-source');
+  assert.equal(saved.memories[0].confidence, 0.3);
+  assert.equal(saved.memories[0].sourceUrl, 'https://example.org/research');
+  assert.equal(saved.memories[1].sourceUrl, null);
+  assert.equal(saved.memories[2].sourceUrl, null);
+  assert.equal(saved.memories[0].recordedAt, '2026-12-02T08:00:00.000Z');
+});
+
+test('Entity Core saves local model briefs only with citations inside the task evidence boundary', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain a recent technology research result',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const completed = transitionEntityTaskRecord(running, created.task.taskId, 'completed', {
+    summary: 'Retrieved one unverified source lead.',
+    evidenceMemoryIds: ['memory-valid'],
+  });
+  const saved = saveEntityTaskBrief(completed, created.task.taskId, {
+    summary: 'A local model-generated summary.',
+    keyPoints: [
+      { text: 'A source-supported point.', sourceMemoryIds: ['memory-valid'] },
+      { text: 'A point citing an unknown memory.', sourceMemoryIds: ['memory-injected'] },
+    ],
+    uncertainties: ['The excerpt does not establish causality.'],
+    modelId: 'local-test-model',
+  }, new Date('2026-12-02T12:30:00.000Z'));
+  assert.equal(saved.tasks[0].modelBrief.summary, 'A local model-generated summary.');
+  assert.deepEqual(saved.tasks[0].modelBrief.keyPoints.map((item) => item.sourceMemoryIds), [['memory-valid']]);
+  assert.equal(saved.tasks[0].modelBrief.modelId, 'local-test-model');
+  assert.equal(saved.taskTrace.at(-1).eventType, 'brief_saved');
+  assert.deepEqual(saved.taskTrace.at(-1).evidenceMemoryIds, ['memory-valid']);
+  assert.throws(() => saveEntityTaskBrief(created.state, created.task.taskId, {
+    summary: 'Should not be saved.',
+    keyPoints: [{ text: 'Unsupported.', sourceMemoryIds: ['memory-valid'] }],
+    uncertainties: [],
+    modelId: 'local-test-model',
+  }), /completed general research or local document task/);
+});
+
+test('Entity Core skill registry maps skills to registered handlers and honest capability states', () => {
+  const capabilities = getEntityCoreCapabilities({
+    indexedDbSupported: false,
+    localModelLoaded: false,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+  });
+  const handlers = {
+    chatWithLocalModel: true,
+    generateCodeWithLocalModel: true,
+    submitEntityTask: true,
+    analyzeLocalDocument: true,
+    buildLocalResearchBrief: true,
+    renderTaskLedger: true,
+    reviewFirstPartyUX: true,
+    readGithubRepository: true,
+    inspectRenderService: true,
+    readConnectedApps: true,
+  };
+  const skills = getEntityCoreSkills(capabilities, handlers);
+  const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
+  assert.equal(skills.length, 12);
+  assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
+  assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
+  assert.equal(byId.get('general.coding-assistance').status, 'user-opt-in');
+  assert.equal(byId.get('general.coding-assistance').handlerId, 'generateCodeWithLocalModel');
+  assert.equal(byId.get('general.coding-assistance').approvalGate, 'model-opt-in');
+  assert.equal(byId.get('general.public-web-research').status, 'available');
+  assert.equal(byId.get('general.local-document-analysis').status, 'available');
+  assert.equal(byId.get('general.source-linked-synthesis').status, 'user-opt-in');
+  assert.equal(byId.get('general.task-trace-review').status, 'session-only');
+  assert.equal(byId.get('general.first-party-experience-review').status, 'available');
+  assert.equal(byId.get('general.first-party-experience-review').handlerId, 'reviewFirstPartyUX');
+  assert.equal(byId.get('general.first-party-experience-review').approvalGate, 'user-action');
+  assert.equal(byId.get('finance-news.commander-handoff').status, 'inbox-handoff');
+  assert.equal(byId.get('finance-news.commander-handoff').approvalGate, 'commander-human-review');
+  assert.equal(byId.get('finance-news.commander-handoff').handlerId, 'submitEntityTask');
+  assert.equal(byId.get('general.local-document-analysis').handlerId, 'analyzeLocalDocument');
+  assert.equal(byId.get('general.source-code-review').status, 'available');
+  assert.equal(byId.get('general.source-code-review').handlerId, 'analyzeLocalDocument');
+  assert.equal(byId.get('general.source-code-review').approvalGate, 'user-action');
+  assert.equal(byId.get('general.connected-app-review').handlerId, 'readConnectedApps');
+  assert.equal(byId.get('general.connected-app-review').registered, true);
+  assert.match(byId.get('general.source-code-review').dataBoundary, /no shell, code execution, repository write or deployment/);
+  assert.equal(byId.get('general.github-repository-review').status, 'not-enabled');
+  assert.equal(byId.get('general.github-repository-review').registered, true);
+  assert.equal(byId.get('general.render-service-diagnostics').status, 'not-enabled');
+  assert.equal(byId.get('general.render-service-diagnostics').registered, true);
+  assert.equal(byId.get('general.github-repository-review').statusLabel, 'Connect and select a repository');
+  assert.equal(byId.get('general.render-service-diagnostics').statusLabel, 'Connect and select a service');
+
+  const missingHandlers = getEntityCoreSkills(capabilities, {
+    ...handlers,
+    analyzeLocalDocument: false,
+    generateCodeWithLocalModel: false,
+    renderTaskLedger: false,
+    reviewFirstPartyUX: false,
+  });
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.local-document-analysis').status, 'unavailable');
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.coding-assistance').status, 'unavailable');
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.source-code-review').status, 'unavailable');
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.task-trace-review').registered, false);
+  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.first-party-experience-review').status, 'unavailable');
+  assert.ok(missingHandlers.every((skill) => skill.approvalGate !== 'none'));
+});
+
+test('Entity Core indexes user-supplied UX observations without scoring or persisting raw input', () => {
+  const observations = [
+    "The primary action button label is unclear.",
+    "Keyboard focus and screen reader text are missing.",
+    "On mobile the responsive layout overflows.",
+    "The loading state has no retry after an error.",
+    "Privacy consent and data retention are not explained.",
+    "The source timestamp is stale and risk disclosure is missing.",
+  ].join(" ");
+  const review = reviewFirstPartyExperience(observations, new Date("2026-12-02T12:00:00.000Z"));
+  assert.equal(review.reviewType, 'user-supplied-first-party-observation-index');
+  assert.equal(review.dimensions.length, 6);
+  assert.ok(review.dimensions.every((dimension) => dimension.coverage === 'mentioned'));
+  assert.ok(review.dimensions.every((dimension) => dimension.evidenceQuote && observations.includes(dimension.evidenceQuote)));
+  assert.equal(review.generatedAt, '2026-12-02T12:00:00.000Z');
+  assert.ok(review.caveats.some((item) => /not a WCAG conformance result/.test(item)));
+  assert.ok(review.caveats.some((item) => /not saved to Entity Core memory/.test(item)));
+});
+
+test('Entity Core UX review marks missing topics as not-mentioned and rejects personal data or credentials', () => {
+  const review = reviewFirstPartyExperience("The navigation opens a page with a labelled overview and a primary action.");
+  assert.equal(review.dimensions.find((item) => item.id === 'task-clarity').coverage, 'mentioned');
+  assert.equal(review.dimensions.find((item) => item.id === 'accessibility').coverage, 'not-mentioned');
+  assert.equal(review.dimensions.find((item) => item.id === 'mobile-layout').coverage, 'not-mentioned');
+  assert.throws(() => reviewFirstPartyExperience("The flow has an email contact person user@example.com and no other detail."), /Remove credentials, contact details/);
+  assert.throws(() => reviewFirstPartyExperience("The flow exposes a password secret and should not be shown."), /Remove credentials/);
+  assert.throws(() => reviewFirstPartyExperience("Customer phone number 9876543210 is displayed in the user profile."), /Remove credentials/);
+  assert.throws(() => reviewFirstPartyExperience("Too short."), /20 to 5,000 characters/);
+});
+
+test('Entity Core safely analyses user-selected TXT and Markdown files locally', () => {
+  const encoder = new TextEncoder();
+  const text = "# Research note\n\nEvidence stays in this browser.\nSecond paragraph.";
+  const result = analyzeEntityDocument({
+    name: "research-note.md",
+    size: encoder.encode(text).byteLength,
+    bytes: encoder.encode(text),
+  });
+  assert.equal(result.kind, 'markdown');
+  assert.equal(result.fileName, 'research-note.md');
+  assert.match(result.preview, /Evidence stays in this browser/);
+  assert.equal(result.truncated, false);
+  assert.equal(result.chunks.length, 1);
+  assert.match(result.chunks[0].content, /User-selected local file/);
+  assert.equal(analyzeEntityDocument({
+    name: "notes.txt",
+    size: 4,
+    bytes: encoder.encode("note"),
+  }).kind, 'text');
+  const source = analyzeEntityDocument({
+    name: "agent.ts",
+    size: encoder.encode("export const answer: number = 42;").byteLength,
+    bytes: encoder.encode("export const answer: number = 42;"),
+  });
+  assert.equal(source.kind, "source-code");
+  assert.match(source.chunks[0].content, /export const answer/);
+  assert.throws(() => analyzeEntityDocument({
+    name: ".env",
+    size: encoder.encode("API_KEY=do-not-read").byteLength,
+    bytes: encoder.encode("API_KEY=do-not-read"),
+  }), /only/);
+});
+
+test('Entity Core file analysis rejects unsupported extensions, oversize, invalid UTF-8 and binary NUL', () => {
+  const encoder = new TextEncoder();
+  assert.throws(() => analyzeEntityDocument({ name: "program.exe", size: 1, bytes: new Uint8Array([1]) }), /only UTF-8/);
+  assert.throws(() => analyzeEntityDocument({ name: "empty.txt", size: 0, bytes: new Uint8Array() }), /non-empty/);
+  assert.throws(() => analyzeEntityDocument({
+    name: "large.txt", size: ENTITY_DOCUMENT_LIMITS.maxFileBytes + 1,
+    bytes: new Uint8Array(ENTITY_DOCUMENT_LIMITS.maxFileBytes + 1),
+  }), /256 KiB/);
+  assert.throws(() => analyzeEntityDocument({ name: "bad.txt", size: 2, bytes: new Uint8Array([0xff, 0xfe]) }), /not valid UTF-8/);
+  const binary = encoder.encode("a\u0000b");
+  assert.throws(() => analyzeEntityDocument({ name: "binary.txt", size: binary.length, bytes: binary }), /binary NUL/);
+});
+
+test('Entity Core CSV document analysis reuses bounded CSV parsing and reports a profile', () => {
+  const encoder = new TextEncoder();
+  const csv = "date,value,group\n2026-01-01,10,A\n2026-01-02,20,A\n2026-01-03,30,B";
+  const bytes = encoder.encode(csv);
+  const result = analyzeEntityDocument({ name: "observations.csv", size: bytes.length, bytes });
+  assert.equal(result.kind, 'csv');
+  assert.equal(result.csvProfile.rowCount, 3);
+  assert.equal(result.csvProfile.columnCount, 3);
+  assert.equal(result.csvProfile.columns.find((column) => column.name === 'value').type, 'number');
+  assert.match(result.preview, /Missing cells: 0/);
+  assert.match(result.preview, /First 3 data rows/);
+  const tooWide = encoder.encode("c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19,c20,c21,c22,c23,c24,c25,c26,c27,c28,c29,c30,c31,c32\n0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32");
+  assert.throws(() => analyzeEntityDocument({
+    name: "too-many-columns.csv",
+    size: tooWide.length,
+    bytes: tooWide,
+  }), /32 column limit/);
+});
+
+test('Entity Core tracks ordinary conversation requests with a shared task and input gate', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain how a software function works',
+    domain: 'general',
+    capabilityId: 'general.conversation-assistance',
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const waiting = transitionEntityTaskRecord(running, created.task.taskId, 'waiting-for-input', {
+    summary: 'The shared local model must be loaded before an answer can be generated.',
+  });
+  assert.equal(waiting.tasks[0].status, 'waiting-for-input');
+  const resumed = transitionEntityTaskRecord(waiting, created.task.taskId, 'running');
+  const completed = transitionEntityTaskRecord(resumed, created.task.taskId, 'completed', {
+    summary: 'The assistant returned a grounded response.',
+  });
+  assert.equal(completed.tasks[0].status, 'completed');
+  assert.throws(() => transitionEntityTaskRecord(completed, created.task.taskId, 'running'), /Invalid Entity Core task transition/);
+});
+
+test('Entity Core task evidence links source memories including previously deduplicated evidence', () => {
+  const initial = createInitialEntityState();
+  const source = {
+    title: 'Central bank policy notice',
+    content: 'The policy rate was held. Publication: 2026-12-02. Retrieved: 2026-12-02T10:00:00.000Z',
+    source: 'centralbank.example',
+    sourceUrl: 'https://centralbank.example/policy',
+  };
+  const withMemory = appendEntityResearchMemories(initial, [source], '2026-12-02T10:00:00.000Z');
+  const savedMemoryId = withMemory.memories[0].id;
+  const task = createEntityTaskRecord(withMemory, {
+    query: 'Research the user-supplied public notice excerpt',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  });
+  const completed = transitionEntityTaskRecord(
+    transitionEntityTaskRecord(task.state, task.task.taskId, 'running'),
+    task.task.taskId,
+    'completed',
+    { summary: 'Source reviewed.', evidenceMemoryIds: [savedMemoryId] },
+  );
+  assert.deepEqual(completed.tasks[0].evidenceMemoryIds, [savedMemoryId]);
+  const duplicate = appendEntityResearchMemories(completed, [source], '2026-12-02T11:00:00.000Z');
+  assert.equal(duplicate.memories.length, 1);
+  assert.equal(duplicate.memories[0].id, savedMemoryId);
+});
+
+test('A waiting-for-input Entity Core task can be resumed without changing its original identity', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain the uploaded source file',
+    domain: 'general',
+    capabilityId: 'general.local-document-analysis',
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const waiting = transitionEntityTaskRecord(running, created.task.taskId, 'waiting-for-input', {
+    summary: 'Waiting for the user to upload the missing source file.',
+  });
+  const resumed = transitionEntityTaskRecord(waiting, created.task.taskId, 'running', {
+    summary: 'Resumed after the user supplied additional input.',
+  });
+  assert.equal(resumed.tasks.length, 1);
+  assert.equal(resumed.tasks[0].taskId, created.task.taskId);
+  assert.equal(resumed.tasks[0].capabilityId, 'general.local-document-analysis');
+  assert.equal(resumed.tasks[0].status, 'running');
+});
+
+test('Entity Core creates a local-document task without confusing it with Finance & News', () => {
+  const initial = createInitialEntityState();
+  const task = createEntityTaskRecord(initial, {
+    query: 'Analyse the selected local document',
+    domain: 'general',
+    capabilityId: 'general.local-document-analysis',
+  });
+  assert.equal(task.task.capabilityId, 'general.local-document-analysis');
+  assert.throws(() => createEntityTaskRecord(initial, {
+    query: 'Summarize the RBI policy rate decision',
+    domain: 'general',
+    capabilityId: 'general.local-document-analysis',
+  }), /does not match/);
+  const completed = transitionEntityTaskRecord(
+    transitionEntityTaskRecord(task.state, task.task.taskId, 'running'),
+    task.task.taskId,
+    'completed',
+    { summary: 'Stored local document excerpts.', evidenceMemoryIds: ['file-memory-1'] },
+  );
+  const withBrief = saveEntityTaskBrief(completed, task.task.taskId, {
+    summary: 'A source-linked summary of the selected file.',
+    keyPoints: [{ text: 'The file contains a research note.', sourceMemoryIds: ['file-memory-1'] }],
+    uncertainties: ['The original publisher was not independently verified.'],
+    modelId: 'local-browser-model',
+  });
+  assert.equal(withBrief.tasks[0].modelBrief.keyPoints[0].sourceMemoryIds[0], 'file-memory-1');
+});
+
+test('Entity Core capability registry reports actual readiness and disabled integrations', () => {
+  const unloaded = getEntityCoreCapabilities({
+    indexedDbSupported: false,
+    localModelLoaded: false,
+    browserWorkerSupported: true,
+    fileApiSupported: true,
+  });
+  const byId = new Map(unloaded.map((item) => [item.id, item]));
+  assert.equal(byId.get('general.public-web-research').status, 'available');
+  assert.equal(byId.get('general.local-evidence-memory').status, 'session-only');
+  assert.equal(byId.get('finance-news.commander-handoff').status, 'inbox-handoff');
+  assert.equal(byId.get('general.browser-local-inference').status, 'user-opt-in');
+  assert.equal(byId.get('general.local-document-analysis').status, 'available');
+  assert.equal(byId.get('general.external-app-actions').status, 'not-enabled');
+  assert.equal(byId.get('general.local-document-analysis').executionMode, 'local-file-read');
+
+  const ready = getEntityCoreCapabilities({
+    indexedDbSupported: true,
+    localModelLoaded: true,
+    browserWorkerSupported: false,
+    fileApiSupported: false,
+  });
+  const readyById = new Map(ready.map((item) => [item.id, item]));
+  assert.equal(readyById.get('general.local-evidence-memory').status, 'available');
+  assert.equal(readyById.get('general.browser-local-inference').status, 'available');
+  assert.equal(readyById.get('finance-news.commander-handoff').status, 'unavailable');
+  assert.equal(readyById.get('general.local-document-analysis').status, 'unavailable');
+});
+
+test('Entity Core creates traceable tasks and enforces the lifecycle', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain how solar panels generate electricity',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  }, new Date('2026-12-02T09:00:00.000Z'), (prefix) => prefix + '-one');
+  assert.equal(created.task.status, 'created');
+  assert.equal(created.task.taskId, 'task-one');
+  assert.equal(created.task.traceId, 'trace-one');
+  assert.equal(created.state.tasks.length, 1);
+  assert.equal(created.state.taskTrace.length, 1);
+  assert.equal(created.state.taskTrace[0].eventType, 'task_created');
+  assert.equal(created.state.taskTrace[0].traceId, 'trace-one');
+
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running',
+    {}, new Date('2026-12-02T09:00:01.000Z'));
+  const completed = transitionEntityTaskRecord(running, created.task.taskId, 'completed', {
+    summary: 'Retrieved four public research leads.',
+    evidenceMemoryIds: ['memory-one', 'memory-one', 'memory-two'],
+  }, new Date('2026-12-02T09:00:05.000Z'));
+  assert.equal(completed.tasks[0].status, 'completed');
+  assert.equal(completed.tasks[0].completedAt, '2026-12-02T09:00:05.000Z');
+  assert.deepEqual(completed.tasks[0].evidenceMemoryIds, ['memory-one', 'memory-two']);
+  assert.deepEqual(completed.taskTrace.map((event) => event.status), ['created', 'running', 'completed']);
+  assert.deepEqual(completed.taskTrace.map((event) => event.eventType), ['task_created', 'status_changed', 'status_changed']);
+  assert.equal(completed.taskTrace[2].evidenceMemoryIds.length, 2);
+  assert.throws(() => transitionEntityTaskRecord(completed, created.task.taskId, 'running'), /Invalid Entity Core task transition/);
+});
+
+test('Finance & News tasks wait for approval and cannot be mislabelled as general search', () => {
+  const initial = createInitialEntityState();
+  assert.throws(() => createEntityTaskRecord(initial, {
+    query: 'Summarize the RBI policy rate decision',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  }), /does not match/);
+  const created = createEntityTaskRecord(initial, {
+    query: 'Summarize the RBI policy rate decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.commander-handoff',
+  });
+  const waiting = transitionEntityTaskRecord(created.state, created.task.taskId, 'waiting-for-approval', {
+    summary: 'Saved in the Commander inbox; no specialist dispatch occurred.',
+  });
+  assert.equal(waiting.tasks[0].status, 'waiting-for-approval');
+  assert.equal(waiting.tasks[0].completedAt, null);
+  assert.deepEqual(waiting.taskTrace.map((event) => event.status), ['created', 'waiting-for-approval']);
+  assert.throws(() => transitionEntityTaskRecord(waiting, created.task.taskId, 'completed'), /Invalid Entity Core task transition/);
+});
+
+test('Entity Core task ledger retains only the newest bounded records', () => {
+  let state = createInitialEntityState();
+  for (let i = 0; i < 85; i++) {
+    state = createEntityTaskRecord(state, {
+      query: 'Explain a general scientific concept',
+      domain: 'general',
+      capabilityId: 'general.public-web-research',
+    }, new Date(1800000000000 + i), () => 'task-' + i).state;
+  }
+  assert.equal(state.tasks.length, 80);
+  assert.equal(state.tasks[0].taskId, 'task-5');
+  assert.equal(state.taskTrace.length, 85);
+});
+
+test('Entity Core startup recovery interrupts unfinished work but preserves approval waits', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: 'Explain a scientific concept',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const financeTask = createEntityTaskRecord(running, {
+    query: 'Summarize the RBI policy rate decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.commander-handoff',
+  });
+  const waiting = transitionEntityTaskRecord(financeTask.state, financeTask.task.taskId, 'waiting-for-approval');
+  const recovered = interruptUnfinishedEntityTasks(waiting, new Date('2026-12-02T13:00:00.000Z'), (prefix) => prefix + '-recovery');
+  assert.equal(recovered.tasks.find((task) => task.taskId === created.task.taskId).status, 'interrupted');
+  assert.equal(recovered.tasks.find((task) => task.taskId === financeTask.task.taskId).status, 'waiting-for-approval');
+  assert.equal(recovered.tasks.find((task) => task.taskId === created.task.taskId).completedAt, '2026-12-02T13:00:00.000Z');
+  assert.equal(recovered.taskTrace.at(-1).status, 'interrupted');
+  assert.equal(interruptUnfinishedEntityTasks(recovered), recovered);
+});
+
+test('Entity Core task trace history retains only the newest 400 events', () => {
+  let state = createInitialEntityState();
+  for (let i = 0; i < 405; i++) {
+    state = createEntityTaskRecord(state, {
+      query: 'Explain a general scientific concept',
+      domain: 'general',
+      capabilityId: 'general.public-web-research',
+    }, new Date(1800000000000 + i), (prefix) => prefix + '-' + i).state;
+  }
+  assert.equal(state.tasks.length, 80);
+  assert.equal(state.taskTrace.length, 400);
+  assert.equal(state.taskTrace[0].taskId, 'task-5');
+});
+
 test('completed goals are not recreated on later cycles', async () => {
   let now = new Date('2026-11-28T18:00:00.000Z');
   const p = ports({
@@ -438,4 +905,162 @@ test('queued objectives are executed before another expensive model proposal cal
   assert.equal(second.outcome, 'executed');
   assert.equal(proposalCalls, 1);
   assert.equal(second.state.goals.filter((goal) => goal.status === 'queued').length, 0);
+});
+
+test("accepted Finance handoffs become linked delegated tasks without claiming specialist execution", () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    query: "Summarize the latest RBI policy-rate announcement",
+    domain: "finance-news",
+    capabilityId: "finance-news.commander-handoff",
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, "running");
+  const awaiting = transitionEntityTaskRecord(running, created.task.taskId, "waiting-for-approval", {
+    summary: "Sent to Commander for human review.",
+  });
+  const delegated = transitionEntityTaskRecord(awaiting, created.task.taskId, "delegated", {
+    summary: "Commander accepted as a Finance & News mission. Specialists have not started.",
+    coordinationMessageId: "coord-message-1",
+    linkedMissionId: "finance-mission-1",
+  });
+  const task = delegated.tasks.find((item) => item.taskId === created.task.taskId);
+  assert.equal(task.status, "delegated");
+  assert.equal(task.coordinationMessageId, "coord-message-1");
+  assert.equal(task.linkedMissionId, "finance-mission-1");
+  assert.equal(task.completedAt, null);
+  assert.deepEqual(delegated.taskTrace.map((event) => event.status), ["created", "running", "waiting-for-approval", "delegated"]);
+  assert.throws(() => transitionEntityTaskRecord(delegated, created.task.taskId, "created"), /Invalid Entity Core task transition/);
+});
+
+test("Entity Core task ledger accepts connector and local activity capability identities", () => {
+  const cases = [
+    ["Show my recent local task activity", "general.local-evidence-memory"],
+    ["Review the selected GitHub repository source files", "general.github-readonly"],
+    ["Inspect the selected Render service logs", "general.render-readonly"],
+    ["Compare the selected GitHub repository and Render service status", "general.connected-app-review"],
+  ];
+  for (const [query, capabilityId] of cases) {
+    const created = createEntityTaskRecord(createInitialEntityState(), {
+      query, domain: "general", capabilityId,
+    });
+    assert.equal(created.task.capabilityId, capabilityId);
+  }
+});
+
+test("Entity Core stores a versioned plan with the selected task capability", () => {
+  const executionPlan = {
+    version: 1,
+    route: "connected-app-readonly",
+    capabilityId: "general.github-readonly",
+    approvalGate: "user-action",
+    createdAt: "2026-12-04T12:00:00.000Z",
+    steps: [{
+      stepId: "read-selected-resource",
+      instruction: "Read the explicitly selected GitHub repository.",
+      expectedOutcome: "Bounded repository evidence and source links.",
+    }],
+  };
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Inspect the selected GitHub repository finance source code",
+    domain: "general",
+    capabilityId: "general.github-readonly",
+    executionPlan,
+  }, new Date(executionPlan.createdAt));
+  assert.deepEqual(created.task.executionPlan, executionPlan);
+  assert.deepEqual(created.state.tasks[0].executionPlan, executionPlan);
+  assert.throws(() => createEntityTaskRecord(createInitialEntityState(), {
+    query: "Inspect the selected GitHub repository",
+    domain: "general",
+    capabilityId: "general.github-readonly",
+    executionPlan: { ...executionPlan, capabilityId: "general.render-readonly" },
+  }), /execution plan is invalid/);
+});
+
+test("Explicit skill routing can keep a finance-related repository inspection in the general domain", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Inspect the selected GitHub repository finance module",
+    domain: "general",
+    capabilityId: "general.github-readonly",
+  });
+  assert.equal(created.task.domain, "general");
+  assert.equal(created.task.capabilityId, "general.github-readonly");
+  assert.throws(() => createEntityTaskRecord(createInitialEntityState(), {
+    query: "Explain photosynthesis",
+    domain: "general",
+    capabilityId: "finance-news.commander-handoff",
+  }), /execution domain/);
+});
+
+test("Entity Core task ledger accepts local coding assistance capability", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Write a Python function that validates an email address",
+    domain: "general",
+    capabilityId: "general.coding-assistance",
+  });
+  assert.equal(created.task.domain, "general");
+  assert.equal(created.task.capabilityId, "general.coding-assistance");
+});
+
+test("linked Finance mission progress is mirrored without completing the Entity Core handoff", () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    query: "Research the latest central-bank policy decision",
+    domain: "finance-news",
+    capabilityId: "finance-news.commander-handoff",
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, "running");
+  const waiting = transitionEntityTaskRecord(running, created.task.taskId, "waiting-for-approval");
+  const delegated = transitionEntityTaskRecord(waiting, created.task.taskId, "delegated", {
+    linkedMissionId: "finance-mission-1",
+    coordinationMessageId: "coord-message-1",
+  });
+  const progress = {
+    missionStatus: "in_progress",
+    totalTasks: 3,
+    completedTasks: 1,
+    failedTasks: 0,
+    activeTasks: 2,
+    latestSummary: "Data Scout captured three official source leads.",
+    updatedAt: "2026-12-04T12:05:00.000Z",
+  };
+  const updated = updateEntityTaskMissionProgress(delegated, created.task.taskId, "finance-mission-1", progress);
+  const task = updated.tasks.find((item) => item.taskId === created.task.taskId);
+  assert.equal(task.status, "delegated");
+  assert.equal(task.completedAt, null);
+  assert.deepEqual(task.linkedMissionProgress, progress);
+  assert.equal(updated.taskTrace.at(-1).eventType, "mission_progress");
+  assert.equal(updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", progress), updated);
+  assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "different-mission", progress), /matching delegated Entity Core task/);
+  assert.throws(() => updateEntityTaskMissionProgress(updated, created.task.taskId, "finance-mission-1", {
+    ...progress, completedTasks: 4,
+  }), /cannot exceed the total number/);
+});
+
+test("Entity Core memory retrieval ranks relevant local records and preserves verification provenance", () => {
+  const initial = createInitialEntityState();
+  const remembered = appendEntityResearchMemories(initial, [
+    {
+      title: "RBI monetary policy decision",
+      content: "The policy-rate announcement discusses inflation, liquidity and the central-bank outlook.",
+      source: "RBI public-source search",
+      sourceUrl: "https://www.rbi.org.in/",
+    },
+    {
+      title: "Semiconductor supply chain",
+      content: "AI chip supply and advanced packaging capacity are discussed.",
+      source: "Public research",
+      sourceUrl: "https://www.sec.gov/",
+    },
+  ], "2026-12-04T10:00:00.000Z");
+  const results = retrieveEntityRelevantMemories(
+    remembered,
+    "Summarize RBI policy and inflation",
+    5,
+    new Date("2026-12-04T12:00:00.000Z"),
+  );
+  assert.equal(results.length, 1);
+  assert.equal(results[0].memory.title, "RBI monetary policy decision");
+  assert.equal(results[0].memory.verification, "unverified-source");
+  assert.ok(results[0].matchedTerms.includes("inflation"));
+  assert.equal(retrieveEntityRelevantMemories(remembered, "marine biology fossils", 5).length, 0);
+  assert.ok(retrieveEntityRelevantMemories(remembered, "RBI policy", 50).length <= 12);
 });

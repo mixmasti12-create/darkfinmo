@@ -1,0 +1,33 @@
+name: Runner allocation diagnostic
+
+on:
+  push:
+    branches:
+      - feat/entity-core-universal-research-intake
+    paths:
+      - .github/workflows/runner-allocation-diagnostic.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runner-allocation-diagnostic-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runner-probe:
+    name: Minimal hosted runner allocation probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Confirm runner assignment and toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'RUNNER_OS=%s\n' "${RUNNER_OS:-missing}"
+          printf 'RUNNER_ARCH=%s\n' "${RUNNER_ARCH:-missing}"
+          printf 'GITHUB_RUN_ID=%s\n' "${GITHUB_RUN_ID:-missing}"
+          test -n "${RUNNER_OS:-}"
+          node --version
+          npm --version

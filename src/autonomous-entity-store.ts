@@ -1,9 +1,11 @@
+import { createInitialEntityModelUsage } from "./autonomous-entity-core";
 import type { EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "entity-state";
 const PRIMARY_KEY = "primary";
+export const ENTITY_STATE_CHANGED_EVENT = "darkfinmo:entity-state-changed";
 export interface EntityPersistenceStatus { supported: boolean; backend: "indexeddb" | "memory-only"; message: string }
 let memoryFallback: EntityState | null = null;
 let databasePromise: Promise<IDBDatabase> | null = null;
@@ -37,7 +39,13 @@ export async function loadEntityState(): Promise<EntityState | null> {
         const row = request.result as { state?: EntityState } | undefined;
         const state = row?.state;
         if (state?.schemaVersion === 1 && state.entityId === "darkfinmo-autonomous-entity") {
-          memoryFallback = state; resolve(state);
+          const hydrated = {
+            ...state,
+            tasks: Array.isArray(state.tasks) ? state.tasks : [],
+            taskTrace: Array.isArray(state.taskTrace) ? state.taskTrace : [],
+            modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
+          };
+          memoryFallback = hydrated; resolve(hydrated);
         } else resolve(memoryFallback);
       };
       request.onerror = () => reject(request.error ?? new Error("Could not read entity memory."));
@@ -45,20 +53,33 @@ export async function loadEntityState(): Promise<EntityState | null> {
   } catch { return memoryFallback; }
 }
 export async function saveEntityState(state: EntityState): Promise<EntityPersistenceStatus> {
-  memoryFallback = state;
+  const normalized = {
+    ...state,
+    tasks: Array.isArray(state.tasks) ? state.tasks : [],
+    taskTrace: Array.isArray(state.taskTrace) ? state.taskTrace : [],
+    modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
+  };
+  memoryFallback = normalized;
+  let result: EntityPersistenceStatus;
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, "readwrite");
-      transaction.objectStore(STORE_NAME).put({ key: PRIMARY_KEY, state });
+      transaction.objectStore(STORE_NAME).put({ key: PRIMARY_KEY, state: normalized });
       transaction.oncomplete = () => resolve();
       transaction.onerror = () => reject(transaction.error ?? new Error("Could not persist entity memory."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Entity memory transaction was aborted."));
     });
-    return { supported: true, backend: "indexeddb", message: "Entity memory saved locally in this browser profile." };
+    result = { supported: true, backend: "indexeddb", message: "Entity memory saved locally in this browser profile." };
   } catch {
-    return { supported: false, backend: "memory-only", message: "Persistent local storage is unavailable; memory is temporary until this page is closed." };
+    result = { supported: false, backend: "memory-only", message: "Persistent local storage is unavailable; memory is temporary until this page is closed." };
   }
+  // Chat, the legacy Entity Core console and the task ledger share this same
+  // state record. Notify mounted surfaces after a committed or fallback save.
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent<EntityState>(ENTITY_STATE_CHANGED_EVENT, { detail: normalized }));
+  }
+  return result;
 }
 export async function clearEntityState(): Promise<void> {
   memoryFallback = null;

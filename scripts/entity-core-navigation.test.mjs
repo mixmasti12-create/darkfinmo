@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+test("primary navigation is Entity Core-first and names the universal Finance & News department", async () => {
+  const navigation = await read("src/navigation.tsx");
+  for (const label of [
+    "Entity Core", "Finance & News", "Tasks & Activity",
+    "Knowledge & Memory", "Skills & Models", "Connections", "Settings",
+  ]) assert.ok(navigation.includes('label: "' + label + '"') || navigation.includes('"' + label + '"'), label + " must be represented in primary navigation.");
+  assert.match(navigation, /useState<PageId>\("entity-core"\)/);
+  assert.match(navigation, /const workspaceItems:[\s\S]*?page: "entity-core"[\s\S]*?page: "research"/);
+});
+
+test("legacy capabilities remain reachable behind a compact More tools disclosure", async () => {
+  const navigation = await read("src/navigation.tsx");
+  assert.match(navigation, /const moreToolsItems:[\s\S]*?page: "markets"/);
+  for (const page of ["markets", "trading", "data-studio", "data-recovery", "portfolio", "risk", "overview"]) {
+    assert.match(navigation, new RegExp('page: "' + page + '"'));
+  }
+  assert.match(navigation, /aria-expanded=\{moreToolsOpen\}/);
+  assert.match(navigation, /setMoreToolsOpen\(\(open\) => !open\)/);
+  assert.match(navigation, /moreToolsOpen \? <NavigationGroup/);
+});
+
+test("Finance & News research intake accepts broader financial and economic questions", async () => {
+  const html = await read("index.html");
+  assert.match(html, /<h1>Finance &amp; News<\/h1>/);
+  assert.match(html, /markets, financial institutions, economic policy and global developments/i);
+  assert.match(html, /Market, institution, economy, policy or news question/);
+  assert.match(html, /Google-first/);
+});
+
+test("application brand uses violet accents in dark and light themes", async () => {
+  const html = await read("index.html");
+  assert.match(html, /<title>DarkFinMo — Autonomous Intelligence Platform<\/title>/);
+  assert.match(html, /--mint:#a78bfa;--mint2:#d0c5ff;--blue:#b7a1ff;/);
+  assert.match(html, /--mint:#6946c4;--mint2:#5633ad;--blue:#7d5ed6;/);
+  assert.match(html, /<style id="darkfinmo-violet-identity">/);
+  assert.match(html, /body\.light \.nav-more-toggle/);
+  assert.match(html, /inset 2px 0 0 #a78bfa/);
+});
+
+test("registered research capability and skill describe public search plus official macro data", async () => {
+  const [capabilities, skills] = await Promise.all([
+    read("src/entity-core-capabilities.ts"),
+    read("src/entity-core-skills.ts"),
+  ]);
+  assert.match(capabilities, /free public web search plus fixed, read-only World Bank annual macro indicators/i);
+  assert.match(skills, /free public search and matching fixed World Bank annual macro indicators/i);
+  assert.match(skills, /observation years and retrieval timestamps/i);
+});
+
+test("Knowledge & Memory and Skills & Models open the real shared Entity Core console sections", async () => {
+  const [navigation, home, consoleSource] = await Promise.all([
+    read("src/navigation.tsx"),
+    read("src/entity-core-home.tsx"),
+    read("src/autonomous-entity-console.tsx"),
+  ]);
+  assert.match(navigation, /entityCoreSectionId: "entity-memory-status"/);
+  assert.match(navigation, /entityCoreSectionId: "entity-skills-title"/);
+  assert.match(navigation, /key=\{item\.entityCoreSectionId \?\? item\.page\}/);
+  assert.match(navigation, /activeSectionId === item\.entityCoreSectionId/);
+  assert.match(navigation, /setActiveSectionId\(null\)/);
+  assert.match(navigation, /darkfinmo:entity-core-open-section/);
+  assert.match(home, /addEventListener\("darkfinmo:entity-core-open-section", openSection\)/);
+  assert.match(home, /setShowResearchTools\(true\)/);
+  assert.match(home, /scrollIntoView\(\{ behavior: "smooth", block: "center" \}\)/);
+  assert.match(consoleSource, /id="entity-memory-status"/);
+  assert.match(consoleSource, /id="entity-skills-title"/);
+});

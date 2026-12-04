@@ -26,12 +26,12 @@ assert.ok(!html.includes('id="page-paper"') && !html.includes('id="paperForm"'),
 assert.ok(html.includes("One-Click Analysis has moved"), "The legacy demo analyzer redirects users into Stock Intelligence");
 assert.ok(!match[1].includes("renderPaper") && !match[1].includes("paperForm"), "Legacy simulated order handlers are removed from the client script");
 assert.ok(navigationSource.includes('data-page={item.page}'), "React navigation exposes the page contract used by the legacy router");
-assert.ok(html.includes('<section class="page active" id="page-overview">'), "Research Workspace Overview is the default landing page");
+assert.ok(html.includes('<section class="page active" id="page-entity-core"><div id="entityCoreMount"></div></section>'), "Chat-first Entity Core is the default landing page");
 assert.ok(!html.includes('<section class="page active" id="page-data-studio">'), "Data Studio is a secondary workspace, not the landing page");
-assert.ok(match[1].includes('const state={page:"overview",'), "Legacy route state starts on Overview");
-assert.ok(navigationSource.includes('useState<PageId>("overview")'), "React navigation starts on Overview");
-assert.ok(navigationSource.indexOf('{ page: "overview"') < navigationSource.indexOf('{ page: "data-studio"'), "Overview is the first workspace navigation item");
-assert.ok(navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "ml-workbench"'), "Data Studio follows Overview in workspace navigation");
+assert.ok(match[1].includes('const state={page:"entity-core",'), "The application route state starts on Entity Core");
+assert.ok(navigationSource.includes('useState<PageId>("entity-core")'), "React navigation starts on Entity Core");
+assert.ok(navigationSource.indexOf('{ page: "entity-core"') < navigationSource.indexOf('{ page: "research"'), "Entity Core leads the primary workspace navigation");
+assert.ok(navigationSource.indexOf('{ page: "overview"') < navigationSource.indexOf('{ page: "data-studio"') && navigationSource.indexOf('{ page: "data-studio"') < navigationSource.indexOf('{ page: "ml-workbench"'), "Legacy Overview, Data Studio and ML Workbench remain in the secondary tools sequence");
 const breadcrumbSourceForLanding = await readFile(new URL("./src/breadcrumb-title.tsx", import.meta.url), "utf8");
 for (const [page, label] of [["overview", "Overview"], ["data-studio", "Data Studio"], ["ml-workbench", "ML Workbench"], ["scientist-lab", "Scientist Lab"], ["trading", "Forecast Intelligence"]]) {
   const pageKey = page.includes("-") ? '"' + page + '"' : page;
@@ -289,7 +289,8 @@ assert.ok(html.includes("Google Finance quote data"), "Google Finance copying/st
 for (const host of ["https://www.google.com/search", "https://www.bing.com/search", "https://duckduckgo.com/", "search.brave.com/search?q="]) {
   assert.ok(html.includes(host), "Missing direct search-engine fallback: " + host);
 }
-assert.ok(html.includes("Search the public web") && html.includes("Google first · no API required"), "Research Desk defaults to Google-first browsing without an API dependency");
+const freeWebResearchSource = await readFile(new URL("./src/free-web-research.tsx", import.meta.url), "utf8");
+assert.ok(freeWebResearchSource.includes("Search the public web") && html.includes("Google first · no API required"), "Research Desk exposes public-web search and a direct Google-first fallback without an API dependency");
 
 assert.ok(serverSource.includes("/api/v1/recovery/source.tar.gz"), "Protected source backup endpoint exists");
 assert.ok(serverSource.includes("RENDER_GIT_COMMIT") && serverSource.includes("RENDER_GIT_BRANCH"), "Health responses expose deployed revision metadata when running on Render");

@@ -10,6 +10,7 @@ import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { getBrowserAgentAutoRuntimeStatus, setBrowserAgentAutoRuntimeEnabled, subscribeBrowserAgentAutoRuntime, type BrowserAgentAutoStatus } from "./browser-agent-os/auto-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { readBrowserVoicePreferences } from "./browser-voice-preferences";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
@@ -105,6 +106,8 @@ interface AgentTask {
   status: string;
   verificationStatus: string;
   outputHash?: string | null;
+  attempts?: number;
+  recoveryBlockReason?: string | null;
   createdAt: string;
   completedAt?: string | null;
 }
@@ -263,7 +266,7 @@ const AGENTS: Array<{ id: TaskAgentId; name: string; purpose: string }> = [
   { id: "data-scout", name: "Data Scout", purpose: "Finance research and evidence provenance" },
   { id: "quant-strategist", name: "Quant Strategist", purpose: "Deterministic calculations and scenarios" },
   { id: "risk-auditor", name: "Risk Auditor", purpose: "Independent verification and critical vetoes" },
-  { id: "ux-intelligence", name: "UX Intelligence", purpose: "Website clarity and first-party experience data" },
+  { id: "ux-intelligence", name: "UX Intelligence", purpose: "Product experience quality plus specialist finance-news source triage" },
 ];
 const ADVISORY_AGENT = { id: "evolution-agent" as const, name: "Evolution Agent" };
 function agentDisplayName(agentId: AgentId): string {
@@ -393,8 +396,17 @@ export function MissionControl() {
   const [learningStage, setLearningStage] = useState("");
   const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
   const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
+  const [agentSpeakingArtifactId, setAgentSpeakingArtifactId] = useState<string | null>(null);
+  const [agentSpeechNotice, setAgentSpeechNotice] = useState("");
+  const agentSpeechGenerationRef = useRef(0);
+  const agentSpeechSupported = typeof window !== "undefined" && "speechSynthesis" in window
+    && typeof SpeechSynthesisUtterance !== "undefined";
 
   useEffect(() => subscribeBrowserAgentAutoRuntime(setAutoRuntimeStatus), []);
+  useEffect(() => () => {
+    agentSpeechGenerationRef.current += 1;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  }, []);
 
   const assignmentsByAgent = useMemo(() => new Map(assignments.map(item => [item.agentId, item])), [assignments]);
   const selectedMission = missions.find(item => item.missionId === selectedMissionId) ?? null;
@@ -413,6 +425,95 @@ export function MissionControl() {
   const api = useCallback(async <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
     return browserClient.request<T>(path, method, isObject(body) ? body : {});
   }, [browserClient]);
+
+  const stopAgentSpeech = useCallback(() => {
+    agentSpeechGenerationRef.current += 1;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    setAgentSpeakingArtifactId(null);
+  }, []);
+
+  const speakAgentResult = useCallback(async (artifact: Artifact) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)
+      || typeof SpeechSynthesisUtterance === "undefined") {
+      setAgentSpeechNotice("Browser speech playback is not supported on this device.");
+      return;
+    }
+    const root = artifact.content;
+    const output = isObject(root.toolOutput) ? root.toolOutput : root;
+    const strings = (value: unknown, max: number) => Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === "string").slice(0, max)
+      : [];
+    const speechText = [
+      typeof root.summary === "string" ? root.summary : typeof output.summary === "string" ? output.summary : "",
+      ...strings(root.findings ?? output.findings, 3),
+      ...strings(root.limitations ?? output.limitations, 2),
+    ].filter(Boolean).join(". ").slice(0, 6_000);
+    if (!speechText) {
+      setAgentSpeechNotice("This agent artifact has no concise result text to read aloud.");
+      return;
+    }
+
+    const generation = ++agentSpeechGenerationRef.current;
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    setAgentSpeakingArtifactId(artifact.artifactId);
+    const preferences = readBrowserVoicePreferences();
+    const wantsHindi = preferences.language === "hi-IN";
+    let spokenText = speechText;
+    let translated = false;
+    if (wantsHindi) {
+      try {
+        const kernel = await loadBrowserModelKernel();
+        if (kernel.getStatus().loaded) {
+          const localized = await kernel.generate([
+            {
+              role: "system",
+              content: [
+                "Translate this specialist result into concise, natural spoken Hindi in Devanagari.",
+                "Preserve names, technical terms, numbers, dates, units, findings and limitations.",
+                "Do not add facts, advice or interpretation. Return JSON only with a string key named speechText.",
+              ].join("\n"),
+            },
+            { role: "user", content: speechText },
+          ], { temperature: 0.15, maxTokens: 384, system: "entity-core" });
+          const parsed: unknown = JSON.parse(localized.content);
+          if (isObject(parsed) && typeof parsed.speechText === "string" && parsed.speechText.trim()) {
+            spokenText = parsed.speechText.trim().slice(0, 6_000);
+            translated = true;
+          }
+        }
+      } catch {
+        // Native playback remains available with the original result when local translation is unavailable.
+      }
+    }
+    if (agentSpeechGenerationRef.current !== generation) return;
+    const voices = synth.getVoices().filter((voice) => wantsHindi
+      ? /^hi(?:-|$)/i.test(voice.lang)
+      : /^en(?:-|$)/i.test(voice.lang));
+    const voice = voices.find((item) => (item.voiceURI || item.name) === preferences.voiceURI)
+      ?? voices.find((item) => item.lang.toLowerCase() === preferences.language.toLowerCase())
+      ?? voices[0];
+    const utterance = new SpeechSynthesisUtterance(spokenText);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang || preferences.language;
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    const finish = () => {
+      if (agentSpeechGenerationRef.current === generation) setAgentSpeakingArtifactId(null);
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    setAgentSpeechNotice(wantsHindi
+      ? translated
+        ? "Reading the agent result in locally translated Hindi."
+        : voice
+          ? "Reading the original result with the selected Hindi device voice; local translation was unavailable."
+          : "No Hindi device voice was listed; the browser will try the Hindi locale."
+      : voice
+        ? "Reading the original agent result with the selected English device voice."
+        : "No English device voice was listed; the browser will try the English locale.");
+    synth.speak(utterance);
+  }, [loadBrowserModelKernel]);
 
   const loadMissionDetails = useCallback(async (missionId: string) => {
     if (!missionId) {
@@ -1036,8 +1137,8 @@ export function MissionControl() {
             <div className="mc-panel">
               <section className="card mc-worker-card">
                 <div className="cardhead">
-                  <div><h2>Browser execution controls</h2><p className="tiny muted">While this website is open and visible, the coordinator checks eligible search missions once per minute and runs at most one queued specialist task at a time. It requires an already-loaded, assigned browser-local model; it never downloads a model automatically.</p></div>
-                  <div className="mc-actions"><span className={"mc-pill " + statusClass(autoRuntimeStatus.enabled ? "active" : "disabled")}>{autoRuntimeStatus.enabled ? "Automatic mode enabled" : "Automatic mode paused"}</span><button className="btn" type="button" onClick={() => setBrowserAgentAutoRuntimeEnabled(!autoRuntimeStatus.enabled)}>{autoRuntimeStatus.enabled ? "Pause auto-run" : "Enable auto-run"}</button></div>
+                  <div><h2>Browser execution controls</h2><p className="tiny muted">Assist mode is the default. Enable autonomous finance mode to let this visible browser check eligible search missions once per minute and run at most one queued specialist task at a time. It requires an already-loaded, assigned browser-local model; it never downloads a model automatically.</p></div>
+                  <div className="mc-actions"><span className={"mc-pill " + statusClass(autoRuntimeStatus.enabled ? "active" : "disabled")}>{autoRuntimeStatus.enabled ? "Autonomous finance mode enabled" : "Assist mode · auto-run paused"}</span><button className="btn" type="button" onClick={() => setBrowserAgentAutoRuntimeEnabled(!autoRuntimeStatus.enabled)}>{autoRuntimeStatus.enabled ? "Pause auto-run" : "Enable auto-run"}</button></div>
                 </div>
                 <div className="mc-worker-facts">
                   <div><span>Browser runtime</span><strong>{connected ? "Ready" : "Unavailable"}</strong></div>
@@ -1119,7 +1220,7 @@ export function MissionControl() {
                         {taskAgentId === "data-scout" && <option value="finance_research">Finance research</option>}
                         {taskAgentId === "quant-strategist" && <option value="finance_calculation">Finance calculation</option>}
                         {taskAgentId === "risk-auditor" && <option value="risk_review">Risk review</option>}
-                        {taskAgentId === "ux-intelligence" && <option value="ux_audit">UX audit</option>}
+                        {taskAgentId === "ux-intelligence" && <><option value="ux_audit">UX review</option><option value="news_research">News research</option></>}
                       </select>
                     </label>
                     {taskAgentId === "risk-auditor" ? (
@@ -1139,9 +1240,11 @@ export function MissionControl() {
                             ? '{"sources":[{"claim":"...","sourceLocation":"https://rbi.org.in/...","content":"Paste a public source excerpt here","retrievedAtUtc":"YYYY-MM-DDTHH:mm:ssZ","ttlSeconds":3600}]}'
                             : taskAgentId === "quant-strategist"
                               ? '{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
-                              : '{"uiFindings":[{"area":"mobile search","observation":"Describe the observed first-party UI issue","severity":"medium","viewport":"390x844"}]}'}
+                              : taskAgentId === "ux-intelligence" && taskType === "ux_audit"
+                                ? '{"uxObservations":[{"area":"Mobile navigation","observation":"Describe the exact usability or accessibility issue","severity":"medium","viewport":"390px","reproduction":"Steps to reproduce the observed issue"}]}'
+                                : '{"newsArticles":[{"publisher":"Reuters","title":"Article headline","claim":"Specific reported claim to assess","sourceLocation":"https://www.reuters.com/example","publicationDate":"2026-12-02T09:00:00Z","eventDate":"2026-12-02","excerpt":"Paste a user-supplied article excerpt here","retrievedAtUtc":"2026-12-02T09:15:00Z","ttlSeconds":3600}] }'}
                         />
-                        <small>Data Scout reads only source text you paste/import. No API, web request, account access or automatic scraping is performed by these task tools.</small>
+                        <small>{taskAgentId === "ux-intelligence" && taskType === "ux_audit" ? "UX Intelligence reviews only the observations you provide. It does not inspect the live DOM, query telemetry or access customer records in this task." : taskAgentId === "ux-intelligence" ? "UX Intelligence news triage reads only article captures you supply. No remote fetching, scraping or independent corroboration is performed." : "Data Scout reviews only official-source captures you supply. No remote fetching or external account access is performed."}</small>
                       </label>
                     )}
                     <button className="btn primary" type="submit" disabled={!selectedMissionId || !taskObjective.trim() || (taskAgentId === "risk-auditor" && !riskTargetTaskId)}>Queue task</button>
@@ -1712,7 +1815,16 @@ export function MissionControl() {
                       <span className={"mc-pill " + statusClass(item.status)}>{item.status}</span>
                       <strong>{AGENTS.find(agent => agent.id === item.senderAgentId)?.name ?? item.senderAgentId} → {AGENTS.find(agent => agent.id === item.recipientAgentId)?.name ?? item.recipientAgentId}</strong>
                       <small>{item.messageType.replace(/_/g, " ")} · {shortId(item.missionId)} · {formatDate(item.createdAt)}</small>
-                      <p>{typeof item.payload?.text === "string" ? item.payload.text : JSON.stringify(item.payload)}</p>
+                      {item.messageType === "review_request" && typeof item.payload.taskId === "string" ? (
+                        <div className="mc-review-request">
+                          <p>{typeof item.payload.reason === "string" ? item.payload.reason : "Commander review is required for this task."}</p>
+                          <small>Task {shortId(item.payload.taskId)} · attempt {typeof item.payload.attempts === "number" ? item.payload.attempts : "?"}/{typeof item.payload.maximumAttempts === "number" ? item.payload.maximumAttempts : "?"} · previous run {shortId(typeof item.payload.previousRunId === "string" ? item.payload.previousRunId : null)}</small>
+                          {item.missionId ? <button className="btn" type="button" onClick={() => {
+                            setTab("control");
+                            void refresh(item.missionId ?? undefined);
+                          }}>Open affected mission</button> : null}
+                        </div>
+                      ) : <p>{typeof item.payload?.text === "string" ? item.payload.text : JSON.stringify(item.payload)}</p>}
                       {item.status === "pending" && <button className="btn" type="button" onClick={() => void markAgentMessageRead(item.messageId)}>Mark as read</button>}
                     </div>)}
                   </div>}
@@ -1737,14 +1849,51 @@ export function MissionControl() {
                   </div>}
                 </section>
               </div>
+              {agentSpeechNotice ? <small className="mc-agent-speech-notice" role="status" aria-live="polite">{agentSpeechNotice}</small> : null}
               <section className="card">
                 <div className="cardhead"><div><h2>Result artifacts</h2><p className="tiny muted">{missionLabel}</p></div><span className="badge">{artifacts.length}</span></div>
                 {artifacts.length === 0 ? <Empty text="No result artifact exists for the selected mission."/> :
-                  <div className="mc-ledger">{artifacts.map(item => <div key={item.artifactId}>
-                    <span className="eyebrow">{item.artifactType}</span><strong>{String(item.content.summary ?? "Agent result")}</strong>
-                    <small>{shortId(item.taskId)} · {shortId(item.artifactId)} · {formatDate(item.createdAt)}</small>
-                    <code>{item.contentHash}</code>
-                  </div>)}</div>}
+                  <div className="mc-ledger">{artifacts.map(item => {
+                    const toolOutput = isObject(item.content.toolOutput) ? item.content.toolOutput : {};
+                    const eventGroups = asArray<JsonObject>(toolOutput.eventGroups).slice(0, 3);
+                    const relatedCandidates = asArray<JsonObject>(toolOutput.relatedEventCandidates).slice(0, 3);
+                    return <div key={item.artifactId}>
+                      <span className="eyebrow">{item.artifactType}</span><strong>{String(item.content.summary ?? "Agent result")}</strong>
+                      <small>{shortId(item.taskId)} · {shortId(item.artifactId)} · {formatDate(item.createdAt)}</small>
+                      <div className="mc-agent-speech-actions">
+                        <button type="button" className="btn"
+                          onClick={() => agentSpeakingArtifactId === item.artifactId ? stopAgentSpeech() : void speakAgentResult(item)}
+                          disabled={!agentSpeechSupported}>
+                          {agentSpeakingArtifactId === item.artifactId ? "Stop agent audio" : "Speak agent result"}
+                        </button>
+                      </div>
+                      <code>{item.contentHash}</code>
+                      {eventGroups.length ? <section className="mc-news-event-groups" aria-label="News event identity candidates">
+                        <div className="mc-news-event-heading">
+                          <strong>News event identity</strong>
+                          <span>{eventGroups.length} group(s) · unverified candidates</span>
+                        </div>
+                        {eventGroups.map((group) => (
+                          <article className="mc-news-event-group" key={String(group.eventId)}>
+                            <div><strong>{String(group.title ?? "Untitled report group")}</strong><span>{String(group.identityStatus ?? "unresolved").replace(/-/g, " ")}</span></div>
+                            <small>{String(group.eventDate ?? "Event date not supplied")} · {String(group.sourceCount ?? 1)} report(s) · {String(group.distinctPublisherCount ?? 0)} publisher(s)</small>
+                            {group.duplicateSourceCopies ? <small>{String(group.duplicateSourceCopies)} duplicate source copy/copies detected</small> : null}
+                            {group.claimTextDiffers === true ? <small className="mc-news-event-warning">Claim text differs; compare the substance of each report</small> : null}
+                            <small>Basis: {String(group.identityBasis ?? "not available")} · {String(group.eventId ?? "")}</small>
+                          </article>
+                        ))}
+                        {relatedCandidates.length ? <div className="mc-news-related-candidates">
+                          <strong>Related headline candidates — not merged</strong>
+                          {relatedCandidates.map((candidate, index) => (
+                            <small key={String(candidate.leftEventId) + "-" + String(candidate.rightEventId) + "-" + index}>
+                              {String(candidate.leftEventId)} ↔ {String(candidate.rightEventId)} · similarity {String(candidate.headlineSimilarity ?? "not reported")}
+                            </small>
+                          ))}
+                        </div> : null}
+                        <small className="mc-news-event-footnote">{String(toolOutput.eventIdentityNote ?? "Grouping candidates do not establish corroboration.")}</small>
+                      </section> : null}
+                    </div>;
+                  })}</div>}
               </section>
             </div>
           )}
@@ -1771,7 +1920,15 @@ function TaskList({ tasks }: { tasks: AgentTask[] }) {
     <span className={"mc-pill " + statusClass(task.status)}>{task.status}</span>
     <strong>{AGENTS.find(agent => agent.id === task.agentId)?.name ?? task.agentId}</strong>
     <p>{task.objective}</p>
-    <small>{shortId(task.taskId)} · {task.taskType} · verification: {task.verificationStatus}</small>
+    <small>{shortId(task.taskId)} · {task.taskType} · attempt {Number(task.attempts ?? 0)} · verification: {task.verificationStatus}</small>
+    {task.recoveryBlockReason === "lease-attempt-limit" ? (
+      <p className="mc-task-recovery-note" role="note">
+        The task was interrupted {Number(task.attempts ?? 0)} times and reached the lease-recovery limit.
+        It is paused for Commander review; it will not be requeued automatically.
+      </p>
+    ) : task.status === "blocked" ? (
+      <p className="mc-task-recovery-note" role="note">Blocked for review. Check the task evidence and run history before assigning follow-up work.</p>
+    ) : null}
     {task.outputHash && <code>{task.outputHash}</code>}
   </div>)}</div>;
 }

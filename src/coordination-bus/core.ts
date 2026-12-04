@@ -221,7 +221,31 @@ export class BrowserCoordinationBusCore {
     if (!canRecipientUpdateMessage(existing, actor.system, actor.id)) {
       throw new Error("Only the addressed recipient may update this message.");
     }
-    const updated: CoordinationMessage = { ...existing, status, updatedAt: nowIso() };
+    const includesMissionRef = Object.prototype.hasOwnProperty.call(input, "missionRef");
+    if (includesMissionRef) {
+      if (status !== "completed"
+        || existing.senderSystem !== "entity-core"
+        || existing.senderId !== "entity-core"
+        || existing.recipientSystem !== "agent-os"
+        || existing.recipientId !== "commander"
+        || existing.messageType !== "handoff"
+        || !existing.entityTaskRef) {
+        throw new Error("Only Commander can link a Finance & News mission to an Entity Core handoff.");
+      }
+    }
+    const missionRef = typeof input.missionRef === "string" ? input.missionRef.trim() : undefined;
+    if (includesMissionRef && (!missionRef || missionRef.length > 120)) {
+      throw new Error("A linked mission reference must contain 1 to 120 characters.");
+    }
+    if (existing.status === "completed" && missionRef !== undefined && existing.missionRef !== missionRef) {
+      throw new Error("A completed handoff cannot be relinked to a different Finance & News mission.");
+    }
+    const updated: CoordinationMessage = {
+      ...existing,
+      status,
+      ...(missionRef !== undefined ? { missionRef: missionRef || null } : {}),
+      updatedAt: nowIso(),
+    };
     await this.write(["messages"], (transaction) => {
       transaction.objectStore("messages").put(updated);
     }, "message-updated", messageId);

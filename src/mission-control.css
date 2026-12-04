@@ -207,3 +207,29 @@
 .mc-cloud-queue-row p{margin:0;font-size:13px}
 .mc-cloud-queue-events{display:grid;gap:3px}
 @media(max-width:600px){.mc-cloud-queue-facts{grid-template-columns:minmax(0,1fr)}.mc-cloud-queue .mc-actions .btn{width:100%}}
+
+.mc-news-event-groups{display:grid;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+.mc-news-event-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.mc-news-event-heading strong,.mc-news-related-candidates>strong{font-size:11px;color:var(--text)}
+.mc-news-event-heading span{font-size:10px;color:var(--muted)}
+.mc-news-event-group{display:grid;gap:5px;padding:10px;border:1px dashed var(--line);border-radius:8px;background:var(--panel2)}
+.mc-news-event-group>div{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.mc-news-event-group>div strong{font-size:11px;color:var(--text);overflow-wrap:anywhere}
+.mc-news-event-group>div span{font-size:9px;color:var(--mint);text-transform:capitalize}
+.mc-news-event-group small,.mc-news-related-candidates small,.mc-news-event-footnote{font-size:10px;color:var(--muted);line-height:1.5;overflow-wrap:anywhere}
+.mc-news-event-group .mc-news-event-warning{color:var(--amber)}
+.mc-news-related-candidates{display:grid;gap:4px;padding:8px 10px;border-left:2px solid var(--amber);background:var(--panel2)}
+.mc-news-event-footnote{margin:0}
+@media(max-width:600px){.mc-news-event-heading{align-items:flex-start;flex-direction:column}}
+
+.mc-agent-speech-actions{display:flex;align-items:center;gap:7px;margin:7px 0}
+.mc-agent-speech-actions .btn{padding:5px 9px!important;font-size:10px!important}
+.mc-agent-speech-actions .btn:disabled{cursor:not-allowed;opacity:.5}
+.mc-agent-speech-notice{display:block;margin:0 0 10px;color:var(--muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
+
+.mc-task-recovery-note{margin:4px 0!important;padding:8px 10px;border-left:2px solid var(--amber);border-radius:0 7px 7px 0;background:var(--panel2);color:var(--muted);font-size:10px;line-height:1.5}
+
+.mc-review-request{display:grid;gap:6px;margin:8px 0;padding:9px 10px;border-left:2px solid var(--amber);border-radius:0 8px 8px 0;background:var(--panel2)}
+.mc-review-request>p{margin:0;color:var(--text);font-size:10px;line-height:1.5}
+.mc-review-request>small{color:var(--muted);font-size:9px;overflow-wrap:anywhere}
+.mc-review-request>.btn{justify-self:start}

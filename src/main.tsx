@@ -8,11 +8,18 @@ import { Navigation } from "./navigation";
 import { AccountPanel } from "./account-panel";
 import { AccountWatchlist } from "./account-watchlist";
 
+const Connections = lazy(() =>
+  import("./connections").then((module) => ({ default: module.Connections })),
+);
+
 const DataStudio = lazy(() =>
   import("./data-studio").then((module) => ({ default: module.DataStudio })),
 );
 const MLWorkbench = lazy(() =>
   import("./ml-workbench").then((module) => ({ default: module.MLWorkbench })),
+);
+const EntityCoreHome = lazy(() =>
+  import("./entity-core-home").then((module) => ({ default: module.EntityCoreHome })),
 );
 const ScientistLab = lazy(() =>
   import("./scientist-lab").then((module) => ({ default: module.ScientistLab })),
@@ -38,7 +45,7 @@ function LazyWorkspaceGate({ page, label, children }: {
   label: string;
   children: ReactNode;
 }) {
-  const [opened, setOpened] = useState(page === "data-studio" || page === "scientist-lab");
+  const [opened, setOpened] = useState(page === "entity-core" || page === "data-studio" || page === "scientist-lab");
 
   useEffect(() => {
     const onPageChanged = (event: Event) => {
@@ -88,6 +95,11 @@ if (!accountHost) throw new Error("DarkFinmo account mount point #accountMount i
 const accountRoot = createRoot(accountHost);
 flushSync(() => accountRoot.render(<AccountPanel />));
 
+const entityCoreHost = document.querySelector<HTMLElement>("#entityCoreMount");
+if (!entityCoreHost) throw new Error("DarkFinmo Entity Core mount point #entityCoreMount is missing.");
+const entityCoreRoot = createRoot(entityCoreHost);
+flushSync(() => entityCoreRoot.render(<LazyWorkspaceGate page="entity-core" label="Entity Core"><EntityCoreHome /></LazyWorkspaceGate>));
+
 const dataStudioHost = document.querySelector<HTMLElement>("#dataStudioMount");
 if (!dataStudioHost) throw new Error("DarkFinmo Data Studio mount point #dataStudioMount is missing.");
 const dataStudioRoot = createRoot(dataStudioHost);
@@ -132,6 +144,11 @@ const missionControlHost = document.querySelector<HTMLElement>("#missionControlM
 if (!missionControlHost) throw new Error("DarkFinMo Mission Control mount point #missionControlMount is missing.");
 const missionControlRoot = createRoot(missionControlHost);
 flushSync(() => missionControlRoot.render(<LazyWorkspaceGate page="mission-control" label="Mission Control"><MissionControl /></LazyWorkspaceGate>));
+
+const connectionsHost = document.querySelector<HTMLElement>("#connectionsMount");
+if (!connectionsHost) throw new Error("DarkFinMo Connections mount point #connectionsMount is missing.");
+const connectionsRoot = createRoot(connectionsHost);
+flushSync(() => connectionsRoot.render(<LazyWorkspaceGate page="connections" label="Connections"><Connections /></LazyWorkspaceGate>));
 
 document.dispatchEvent(new CustomEvent("darkfinmo:navigation-mounted"));
 

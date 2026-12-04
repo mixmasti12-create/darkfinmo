@@ -41,6 +41,49 @@ export interface AgentOSCloudJobEvent {
   created_at: string;
 }
 
+export type ConnectorId = "github" | "render";
+export type ConnectorConnectionState =
+  | "not_connected"
+  | "pending_installation"
+  | "connected_read_only"
+  | "connected_write_pending_approval"
+  | "revoked"
+  | "error";
+
+export interface UserConnectorLinkRecord {
+  id: string;
+  connector_id: ConnectorId;
+  connection_state: ConnectorConnectionState;
+  provider_account_id: string | null;
+  provider_label: string | null;
+  selected_resources: Array<Record<string, unknown>>;
+  permission_summary: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  last_verified_at: string | null;
+  revoked_at: string | null;
+}
+
+export interface UserConnectorAuditEvent {
+  id: string;
+  connector_id: ConnectorId;
+  event_type:
+    | "connect_started"
+    | "connect_completed"
+    | "connect_failed"
+    | "scope_updated"
+    | "disconnected"
+    | "accessed"
+    | "revoked"
+    | "credential_rotated"
+    | "approval_granted"
+    | "approval_used";
+  action_summary: string;
+  resource_refs: Array<Record<string, unknown>>;
+  task_ref: string | null;
+  created_at: string;
+}
+
 const MAX_WORKSPACE_RECORD_BYTES = 800_000;
 
 async function authenticatedClient() {
@@ -138,6 +181,40 @@ export async function listAgentOSCloudJobEvents(limit = 40): Promise<AgentOSClou
   return (response.data ?? []) as AgentOSCloudJobEvent[];
 }
 
+export async function listUserConnectorLinks(): Promise<UserConnectorLinkRecord[]> {
+  const client = await authenticatedClient();
+  const userId = await readAuthenticatedUserId(client);
+  await assertAuthenticatedUserId(client, userId);
+  const response = await client.from("user_connector_links")
+    .select("id,user_id,connector_id,connection_state,provider_account_id,provider_label,selected_resources,permission_summary,created_at,updated_at,last_verified_at,revoked_at")
+    .order("updated_at", { ascending: false })
+    .limit(10);
+  await assertAuthenticatedUserId(client, userId);
+  if (response.error) throw new Error(messageFrom(response.error, "Connected services could not be loaded."));
+  const rows = (response.data ?? []) as Array<UserConnectorLinkRecord & { user_id: string }>;
+  if (rows.some((row) => row.user_id !== userId)) {
+    throw new Error("The connector registry returned a record outside this account. Nothing was displayed.");
+  }
+  return rows.map(({ user_id: _userId, ...row }) => row);
+}
+
+export async function listUserConnectorAuditEvents(limit = 40): Promise<UserConnectorAuditEvent[]> {
+  const client = await authenticatedClient();
+  const userId = await readAuthenticatedUserId(client);
+  await assertAuthenticatedUserId(client, userId);
+  const response = await client.from("user_connector_audit_events")
+    .select("id,user_id,connector_id,event_type,action_summary,resource_refs,task_ref,created_at")
+    .order("created_at", { ascending: false })
+    .limit(Math.max(1, Math.min(100, Math.floor(limit))));
+  await assertAuthenticatedUserId(client, userId);
+  if (response.error) throw new Error(messageFrom(response.error, "Connector activity could not be loaded."));
+  const rows = (response.data ?? []) as Array<UserConnectorAuditEvent & { user_id: string }>;
+  if (rows.some((row) => row.user_id !== userId)) {
+    throw new Error("The connector audit log returned a record outside this account. Nothing was displayed.");
+  }
+  return rows.map(({ user_id: _userId, ...row }) => row);
+}
+
 export async function cancelAgentOSCloudJob(jobId: string): Promise<void> {
   if (!/^[0-9a-f-]{36}$/i.test(jobId)) throw new Error("The cloud task identifier is invalid.");
   const client = await authenticatedClient();
@@ -157,14 +234,13 @@ export const PRIVATE_ACCOUNT_EXPORT_TABLES = [
   { table: "agent_os_job_queue", sortColumn: "created_at", tieBreakColumn: "job_id" },
   { table: "forecast_outcomes", sortColumn: "recorded_at", tieBreakColumn: "id" },
   { table: "forecast_snapshots", sortColumn: "created_at", tieBreakColumn: "id" },
-  { table: "paper_accounts", sortColumn: "created_at", tieBreakColumn: "id" },
-  { table: "paper_orders", sortColumn: "created_at", tieBreakColumn: "id" },
   { table: "research_evidence", sortColumn: "captured_at", tieBreakColumn: "id" },
   { table: "trading_alerts", sortColumn: "created_at", tieBreakColumn: "id" },
-  { table: "trading_paper_accounts", sortColumn: "created_at", tieBreakColumn: "id" },
-  { table: "trading_paper_orders", sortColumn: "filled_at", tieBreakColumn: "id" },
   { table: "trading_research_evidence", sortColumn: "captured_at", tieBreakColumn: "id" },
   { table: "trading_strategy_runs", sortColumn: "created_at", tieBreakColumn: "id" },
+  { table: "user_connector_audit_events", sortColumn: "created_at", tieBreakColumn: "id" },
+  { table: "user_connector_links", sortColumn: "updated_at", tieBreakColumn: "id" },
+  { table: "user_entity_chat_conversations", sortColumn: "updated_at", tieBreakColumn: "conversation_id" },
   { table: "user_profiles", sortColumn: "created_at", tieBreakColumn: "user_id" },
   { table: "user_watchlist_items", sortColumn: "added_at", tieBreakColumn: "id" },
   { table: "workspace_records", sortColumn: "created_at", tieBreakColumn: "id" },
@@ -185,9 +261,9 @@ const ACCOUNT_EXPORT_MAX_ROWS_PER_TABLE = 500;
 const ACCOUNT_EXPORT_MAX_BYTES = 20 * 1024 * 1024;
 
 /**
- * Creates a portable, read-only export of every account-owned public table.
+ * Creates a portable, read-only export of supported account-owned workspace and research tables.
  * All requests use the current signed-in session; Neon RLS remains the owner
- * boundary. Auth credentials, Auth sessions, secrets and browser-local files
+ * boundary. Auth credentials, Auth sessions, secrets, retired legacy ledger tables and browser-local files
  * are deliberately excluded. This is not a Neon database backup or restore.
  */
 export async function exportPrivateAccountData(expectedUserId: string): Promise<PrivateAccountDataExport> {
@@ -254,6 +330,7 @@ export async function exportPrivateAccountData(expectedUserId: string): Promise<
     exclusions: [
       "Neon Auth credentials, password hashes, verification tokens and active sessions",
       "Render/Neon secrets, environment variables and provider credentials",
+      "Retired legacy simulated-order tables and their historical rows",
       "Browser-local files, localStorage and unsaved in-memory analysis sessions",
     ],
     restoreNotice: "Portable account-data export only. It is not a Neon database backup and cannot restore authentication or be imported back into DarkFinMo yet.",

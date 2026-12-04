@@ -11,15 +11,69 @@ export interface BrowserModelUsage {
   inferenceTimeMs: number | null;
 }
 type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+interface NonStreamingChatCompletion {
+  choices?: Array<{ message?: { content?: unknown } }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
+interface StreamingChatCompletionChunk {
+  choices?: Array<{ delta?: { content?: unknown } }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
+}
 interface SharedEngine {
-  chat: { completions: { create(input: Record<string, unknown>): Promise<{
-    choices?: Array<{ message?: { content?: unknown } }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
-  }> } };
+  chat: { completions: { create(input: Record<string, unknown>): Promise<unknown> } };
   unload(): Promise<void>;
 }
 type ProgressReport = { progress?: number; text?: string };
 type Listener = (status: BrowserModelKernelStatus) => void;
+
+function extractPartialJsonString(raw: string, key: string): string | null {
+  const marker = JSON.stringify(key);
+  let index = raw.indexOf(marker);
+  while (index >= 0) {
+    let previousIndex = index - 1;
+    while (previousIndex >= 0 && /\\s/.test(raw[previousIndex])) previousIndex -= 1;
+    const previous = previousIndex >= 0 ? raw[previousIndex] : "{";
+    if (previous === "{" || previous === ",") break;
+    index = raw.indexOf(marker, index + marker.length);
+  }
+  if (index < 0) return null;
+  index += marker.length;
+  while (index < raw.length && /\s/.test(raw[index])) index += 1;
+  if (raw[index] !== ":") return null;
+  index += 1;
+  while (index < raw.length && /\s/.test(raw[index])) index += 1;
+  if (raw[index] !== '"') return null;
+  index += 1;
+  let value = "";
+  while (index < raw.length) {
+    const character = raw[index];
+    if (character === '"') return value;
+    if (character !== "\\") {
+      value += character;
+      index += 1;
+      continue;
+    }
+    if (index + 1 >= raw.length) break;
+    const escaped = raw[index + 1];
+    if (escaped === "u") {
+      const digits = raw.slice(index + 2, index + 6);
+      if (!/^[0-9a-fA-F]{4}$/.test(digits)) break;
+      value += String.fromCharCode(Number.parseInt(digits, 16));
+      index += 6;
+      continue;
+    }
+    const escapes: Record<string, string> = {
+      '"': '"', "\\": "\\", "/": "/", b: "\b", f: "\f",
+      n: "\n", r: "\r", t: "\t",
+    };
+    if (!(escaped in escapes)) break;
+    value += escapes[escaped];
+    index += 2;
+  }
+  return value;
+}
+
+
 
 const STARTER_MODEL_ID = DEFAULT_SHARED_BROWSER_MODEL_ID;
 const SUPPORTED_MODEL_IDS = new Set(BROWSER_MODEL_IDS);
@@ -138,6 +192,70 @@ export class BrowserModelKernel {
     });
   }
 
+  async generateStreaming(
+    messages: ChatMessage[],
+    options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
+    onPartialText: (text: string) => void,
+  ): Promise<{ content: string } & BrowserModelUsage> {
+    return this.serialize(async () => {
+      if (!this.engine || !this.status.loaded) throw new Error("Load the shared browser model in Model Centre first.");
+      if (!Array.isArray(messages) || messages.length === 0 || messages.length > 12) throw new Error("Provide between one and twelve model messages.");
+      const started = performance.now();
+      const maxTokens = Math.max(32, Math.min(512, Math.trunc(options.maxTokens)));
+      const temperature = Math.max(0, Math.min(1, options.temperature));
+      try {
+        const response = await this.engine.chat.completions.create({
+          messages,
+          stream: true,
+          stream_options: { include_usage: true },
+          temperature,
+          max_tokens: maxTokens,
+          response_format: { type: "json_object" },
+        });
+        if (typeof response !== "object" || response === null || !(Symbol.asyncIterator in response)) {
+          throw new Error("The browser model did not provide a streaming response.");
+        }
+        const stream = response as AsyncIterable<StreamingChatCompletionChunk>;
+        let rawContent = "";
+        let promptTokens: number | null = null;
+        let generatedTokens: number | null = null;
+        let lastPartial = "";
+        for await (const chunk of stream) {
+          const delta = chunk.choices?.[0]?.delta?.content;
+          if (typeof delta === "string" && delta) {
+            rawContent += delta;
+            const partial = extractPartialJsonString(rawContent, "answer");
+            if (partial !== null && partial !== lastPartial) {
+              lastPartial = partial;
+              try { onPartialText(partial); } catch { /* UI observers cannot break local inference. */ }
+            }
+          }
+          if (typeof chunk.usage?.prompt_tokens === "number") promptTokens = chunk.usage.prompt_tokens;
+          if (typeof chunk.usage?.completion_tokens === "number") generatedTokens = chunk.usage.completion_tokens;
+        }
+        if (!rawContent.trim()) throw new Error("The shared browser model returned no streamed text.");
+        const usage: BrowserModelUsage = {
+          promptTokens,
+          generatedTokens,
+          inferenceTimeMs: performance.now() - started,
+        };
+        this.publish({
+          requestCount: this.status.requestCount + 1,
+          entityCoreCalls: this.status.entityCoreCalls + (options.system === "entity-core" ? 1 : 0),
+          agentOsCalls: this.status.agentOsCalls + (options.system === "agent-os" ? 1 : 0),
+          lastInferenceAt: new Date().toISOString(),
+          message: options.system === "entity-core" ? "Entity Core streaming inference completed." : "Agent OS streaming inference completed.",
+          lastError: null,
+        });
+        return { content: rawContent, ...usage };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Shared browser streaming inference failed.";
+        this.publish({ lastError: message, message: "The shared model streaming request failed." });
+        throw error instanceof Error ? error : new Error(message);
+      }
+    });
+  }
+
   async generate(
     messages: ChatMessage[],
     options: { temperature: number; maxTokens: number; system: BrowserModelSystem },
@@ -156,11 +274,12 @@ export class BrowserModelKernel {
           max_tokens: maxTokens,
           response_format: { type: "json_object" },
         });
-        const content = response.choices?.[0]?.message?.content;
+        const completion = response as NonStreamingChatCompletion;
+        const content = completion.choices?.[0]?.message?.content;
         if (typeof content !== "string" || !content.trim()) throw new Error("The shared browser model returned no text.");
         const usage: BrowserModelUsage = {
-          promptTokens: typeof response.usage?.prompt_tokens === "number" ? response.usage.prompt_tokens : null,
-          generatedTokens: typeof response.usage?.completion_tokens === "number" ? response.usage.completion_tokens : null,
+          promptTokens: typeof completion.usage?.prompt_tokens === "number" ? completion.usage.prompt_tokens : null,
+          generatedTokens: typeof completion.usage?.completion_tokens === "number" ? completion.usage.completion_tokens : null,
           inferenceTimeMs: performance.now() - started,
         };
         this.publish({

@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-test("global page startup activates a bounded Agent OS runtime without loading a model", async () => {
+test("global page startup initializes a bounded Agent OS runtime in Assist mode without loading a model", async () => {
   const [main, runtime, kernel] = await Promise.all([
     read("src/main.tsx"),
     read("src/browser-agent-os/auto-runtime.ts"),
@@ -32,7 +32,8 @@ test("only tasks explicitly marked for automatic dispatch are eligible for the p
   assert.match(runtime, /MAX_AUTO_SOURCES = 3/);
   assert.match(runtime, /sourceLeads\(report\)/);
   assert.match(runtime, /OFFICIAL_FINANCE_HOSTS/);
-  assert.match(runtime, /isOfficialFinanceUrl/);
+  assert.match(runtime, /FINANCIAL_NEWS_PUBLISHER_HOSTS/);
+  assert.match(runtime, /approvedFinanceSource/);
   assert.match(runtime, /Unverified search lead:/);
   assert.match(runtime, /Date.parse\(retrievedAtRaw\)/);
   assert.doesNotMatch(runtime, /const retrievedAtUtc = new Date\(\)\.toISOString\(\)/, "Do not replace source retrieval provenance with browser time.");
@@ -51,6 +52,9 @@ test("financial search results are handed to the autonomous team only after a va
   assert.match(runtime, /darkfinmo:research-report-ready/);
   assert.match(runtime, /\/missions/);
   assert.match(runtime, /data-scout/);
+  assert.match(runtime, /ux-intelligence/);
+  assert.match(runtime, /taskType: "news_research"/);
+  assert.match(runtime, /newsArticles:/);
   assert.match(runtime, /risk-auditor/);
   assert.match(runtime, /targetTaskId: task\.taskId/);
 });
@@ -72,8 +76,9 @@ test("completed auto-dispatched research missions trigger one governed learning 
   const learning = await read("src/browser-agent-os/learning-runtime.ts");
   assert.match(runtime, /runBrowserLearningReview/);
   assert.match(runtime, /\/learning\/reviews\?limit=120/);
-  assert.match(runtime, /dataScoutCompleted/);
-  assert.match(runtime, /riskReviewCompleted/);
+  assert.match(runtime, /primaryResearchTasks/);
+  assert.match(runtime, /allPrimaryTasksReviewed/);
+  assert.match(runtime, /completedRiskReviews/);
   assert.match(runtime, /allTasksTerminal/);
   assert.match(runtime, /recentLearningAttempts/);
   assert.match(runtime, /10 \* 60_000/);
@@ -82,4 +87,52 @@ test("completed auto-dispatched research missions trigger one governed learning 
   assert.match(learning, /automaticReview: options\.automatic === true/);
   assert.match(learning, /modelWeightsChanged: false/);
   assert.match(runtime, /No eligible automatic finance tasks or completed missions awaiting learning review/);
+});
+
+test("fresh browser profiles remain in Assist mode until auto-run is explicitly enabled", async () => {
+  const [runtime, mission] = await Promise.all([
+    read("src/browser-agent-os/auto-runtime.ts"),
+    read("src/mission-control.tsx"),
+  ]);
+  assert.match(runtime, /return stored === null \? false : stored === "true";/);
+  assert.match(runtime, /catch \{\s*return false;/);
+  assert.match(runtime, /if \(!this\.enabled\) \{\s*this\.setState\("paused", "Assist mode is active\./);
+  assert.match(mission, /Assist mode is the default/);
+  assert.match(mission, /Assist mode · auto-run paused/);
+});
+
+test("publisher news leads are triaged by UX Intelligence and independently reviewed", async () => {
+  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  const execution = await read("src/browser-agent-os/execution-runtime.ts");
+  assert.match(runtime, /"reuters\.com"/);
+  assert.match(runtime, /"ft\.com"/);
+  assert.match(runtime, /sourceCategory: approved\.category/);
+  assert.match(runtime, /publisherLeads = leads\.filter\(\(item\) => item\.sourceCategory === "publisher"\)/);
+  assert.match(runtime, /agentId: "ux-intelligence"/);
+  assert.match(runtime, /taskType: "news_research"/);
+  assert.match(runtime, /publisher: item\.sourceName/);
+  assert.match(runtime, /eventDate\?: unknown/);
+  assert.match(runtime, /const eventDate = cleanText\(item\.eventDate, 80\)/);
+  assert.match(runtime, /eventDate: eventDate \|\| null/);
+  assert.match(runtime, /newsArticles: publisherLeads\.map/);
+  assert.match(execution, /retrievalMode: "user_supplied_news_import"/);
+  assert.match(execution, /independentCorroborationPerformed: false/);
+  assert.match(runtime, /completedRiskReviews\.some\(\(review\) => review\.input\?\.targetTaskId === task\.taskId\)/);
+});
+
+test("explicit auto-run opt-in fails closed when browser storage cannot persist the preference", async () => {
+  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  const methodStart = runtime.indexOf("  setEnabled(enabled: boolean): void {");
+  const methodEnd = runtime.indexOf("\n  private readonly onVisibilityChange", methodStart);
+  assert.ok(methodStart >= 0 && methodEnd > methodStart, "The runtime opt-in method must exist.");
+  const method = runtime.slice(methodStart, methodEnd);
+  assert.match(method, /window\.localStorage\.setItem\(STORAGE_KEY, "true"\)/);
+  assert.match(method, /window\.localStorage\.getItem\(STORAGE_KEY\) === "true"/);
+  assert.match(method, /if \(!optInPersisted\)/);
+  assert.match(method, /this\.enabled = false/);
+  assert.match(method, /state: "paused"/);
+  assert.match(method, /this\.timer = null/);
+  assert.match(method, /this\.emit\(\);\s*return;/);
+  assert.ok(method.indexOf("if (!optInPersisted)") < method.indexOf("window.setInterval"),
+    "The runtime must reject an unpersisted opt-in before it starts a timer.");
 });

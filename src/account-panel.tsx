@@ -257,7 +257,7 @@ export function AccountPanel() {
                   {exportBusy ? "Preparing export…" : "Download private account data"}
                 </button>
                 <p className="accountPrivacy">
-                  Exports account-owned workspace, research, forecast, watchlist and paper-trading records. It excludes login credentials, active sessions and browser-local files. This portable JSON export is not a database backup and cannot be restored into the account yet.
+                  Exports supported account-owned workspace, research, forecast and watchlist records. Credentials, active sessions, retired legacy ledger data and browser-local files are excluded. This portable JSON export is not a database backup and cannot be restored into the account yet.
                 </p>
               </div>
               <button type="button" className="btn" onClick={() => void signOut()} disabled={busy || exportBusy}>

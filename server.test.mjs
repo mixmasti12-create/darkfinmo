@@ -128,6 +128,29 @@ test.before(async () => {
         };
       },
       status: () => ({ mode: 'free_public_web_metasearch', apiKeyRequired: false, metasearchNodesConfigured: 5, directFallbacks: [{name:'Google',url:'https://www.google.com/search?q='},{name:'DuckDuckGo',url:'https://html.duckduckgo.com/html/?q='}] })
+    },
+    worldBankData: {
+      status: () => ({ provider: 'World Bank Indicators API v2', available: true, authenticationRequired: false, annualSeries: true, maximumConcurrentSeries: 8 }),
+      research: async (query) => {
+        const clean = String(query || '').trim();
+        if (clean.length < 2) {
+          const error = new Error('Macro research queries must contain 2 to 220 characters.');
+          error.code = 'invalid_query'; error.statusCode = 400; throw error;
+        }
+        return {
+          provider: 'World Bank Indicators API v2',
+          retrievedAt: '2026-12-04T08:00:00.000Z',
+          query: clean,
+          series: [{
+            country: { code: 'IND', name: 'India' },
+            indicator: { code: 'NY.GDP.MKTP.KD.ZG', name: 'GDP growth (annual %)', unit: '% annual change' },
+            sourceUrl: 'https://api.worldbank.org/v2/country/IND/indicator/NY.GDP.MKTP.KD.ZG?format=json',
+            observations: [{ year: '2024', value: 6.5, unit: '% annual change' }]
+          }],
+          warnings: [],
+          note: 'Annual observations only.'
+        };
+      }
     }
   });
   await new Promise((resolve, reject) => {
@@ -528,6 +551,32 @@ test('free web search route degrades safely when public nodes are unavailable', 
   const b = await r.json();
   assert.equal(r.status, 503); assert.equal(b.fallbackAvailable, true);
 });
+test('World Bank macro research route exposes no-key source status', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/world-bank/status');
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.provider, 'World Bank Indicators API v2');
+  assert.equal(body.authenticationRequired, false);
+  assert.equal(body.annualSeries, true);
+});
+
+test('World Bank macro research route returns structured annual observations', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/world-bank?q=India%20GDP%20growth');
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.provider, 'World Bank Indicators API v2');
+  assert.equal(body.series[0].country.code, 'IND');
+  assert.equal(body.series[0].observations[0].year, '2024');
+  assert.equal(body.series[0].observations[0].value, 6.5);
+});
+
+test('World Bank macro research route rejects short queries', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/world-bank?q=x');
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(body.error, 'invalid_query');
+});
+
 test('equity source registry clearly marks daily-only data mode', async () => {
   const r = await fetch(baseUrl + '/api/v1/equities/sources');
   const b = await r.json();

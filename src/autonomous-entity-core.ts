@@ -11,6 +11,99 @@ export type EntityGoalAction =
   | "reflect-memory";
 export type EntityGoalStatus = "queued" | "in-progress" | "completed" | "blocked";
 export type EntityMemoryKind = "observation" | "research" | "reflection";
+export type EntityTaskDomain = "general" | "finance-news";
+export interface EntityResearchMemoryDraft {
+  title: string;
+  content: string;
+  source: string;
+  sourceUrl?: string | null;
+}
+export type EntityTaskStatus =
+  | "created" | "running" | "waiting-for-input" | "waiting-for-approval" | "delegated"
+  | "completed" | "failed" | "interrupted";
+export type EntityTaskCapabilityId =
+  | "general.conversation-assistance"
+  | "general.coding-assistance"
+  | "general.public-web-research"
+  | "general.local-document-analysis"
+  | "general.first-party-experience-review"
+  | "general.local-evidence-memory"
+  | "general.github-readonly"
+  | "general.render-readonly"
+  | "general.connected-app-review"
+  | "finance-news.commander-handoff";
+export type EntityExecutionApprovalGate = "user-action" | "commander-human-review" | "local-model-opt-in";
+export interface EntityExecutionPlanStep {
+  stepId: string;
+  instruction: string;
+  expectedOutcome: string;
+}
+export interface EntityExecutionPlan {
+  version: 1;
+  route: string;
+  capabilityId: EntityTaskCapabilityId;
+  approvalGate: EntityExecutionApprovalGate;
+  createdAt: string;
+  steps: EntityExecutionPlanStep[];
+}
+export interface EntityTaskBrief {
+  summary: string;
+  keyPoints: Array<{ text: string; sourceMemoryIds: string[] }>;
+  uncertainties: string[];
+  modelId: string;
+  generatedAt: string;
+}
+export interface EntityTaskBriefDraft {
+  summary: string;
+  keyPoints: Array<{ text: string; sourceMemoryIds: readonly string[] }>;
+  uncertainties: readonly string[];
+  modelId: string;
+}
+export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved" | "mission_progress";
+export interface EntityTaskTraceEvent {
+  eventId: string;
+  taskId: string;
+  traceId: string;
+  eventType: EntityTaskTraceEventType;
+  fromStatus: EntityTaskStatus | null;
+  status: EntityTaskStatus;
+  occurredAt: string;
+  summary: string;
+  evidenceMemoryIds: string[];
+}
+export interface EntityLinkedMissionProgress {
+  missionStatus: string;
+  totalTasks: number;
+  completedTasks: number;
+  failedTasks: number;
+  activeTasks: number;
+  latestSummary: string | null;
+  updatedAt: string;
+}
+export interface EntityTaskRecord {
+  taskId: string;
+  traceId: string;
+  query: string;
+  domain: EntityTaskDomain;
+  capabilityId: EntityTaskCapabilityId;
+  status: EntityTaskStatus;
+  summary: string | null;
+  evidenceMemoryIds: string[];
+  modelBrief?: EntityTaskBrief | null;
+  coordinationMessageId?: string | null;
+  linkedMissionId?: string | null;
+  linkedMissionProgress?: EntityLinkedMissionProgress | null;
+  executionPlan?: EntityExecutionPlan | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt: string | null;
+}
+export interface EntityTaskDraft {
+  query: string;
+  domain: EntityTaskDomain;
+  capabilityId: EntityTaskCapabilityId;
+  executionPlan?: EntityExecutionPlan | null;
+}
 
 export interface EntityGoalProposal {
   title: string;
@@ -38,6 +131,11 @@ export interface EntityMemoryItem {
   confidence: number;
   verification: "system-observation" | "unverified-source" | "internal-reflection";
   recordedAt: string;
+}
+export interface EntityMemoryRetrievalResult {
+  memory: EntityMemoryItem;
+  relevanceScore: number;
+  matchedTerms: string[];
 }
 export interface EntityObservation {
   title: string;
@@ -82,6 +180,7 @@ export interface EntityActionLearningProfile {
 export interface EntityModelUsage {
   goalCalls: number;
   hypothesisCalls: number;
+  briefCalls: number;
   successfulCalls: number;
   failedCalls: number;
   promptTokens: number;
@@ -95,7 +194,7 @@ export interface EntityModelUsage {
 }
 export function createInitialEntityModelUsage(): EntityModelUsage {
   return {
-    goalCalls: 0, hypothesisCalls: 0, successfulCalls: 0, failedCalls: 0,
+    goalCalls: 0, hypothesisCalls: 0, briefCalls: 0, successfulCalls: 0, failedCalls: 0,
     promptTokens: 0, generatedTokens: 0, inferenceTimeMs: 0, usageReports: 0,
     modelAssistedCycles: 0, deterministicFallbackCycles: 0,
     lastCallAt: null, lastModelName: null,
@@ -103,6 +202,8 @@ export function createInitialEntityModelUsage(): EntityModelUsage {
 }
 export interface EntityState {
   schemaVersion: typeof ENTITY_SCHEMA_VERSION;
+  tasks?: EntityTaskRecord[];
+  taskTrace?: EntityTaskTraceEvent[];
   entityId: "darkfinmo-autonomous-entity";
   status: EntityStatus;
   cycleCount: number;
@@ -157,6 +258,8 @@ const ALLOWED_ACTIONS = new Set<EntityGoalAction>([
 ]);
 const AI_RESEARCH_TERMS = /\b(ai|artificial intelligence|agent|autonom|memory|reasoning|learning|planning|cognition|world model|knowledge|evaluation|safety|alignment|neural|language model|llm|continual learning|self-directed)\b/i;
 const DISALLOWED_QUERY_TERMS = /\b(password|secret|api key|credential|account number|personal data|private data|user data|trade|trades|trading|buy|sell|stock|stocks|crypto|investment|portfolio)\b/i;
+const FINANCE_NEWS_QUERY_TERMS = /\b(financ(?:e|ial)|markets?|equities?|stocks?|shares?|tickers?|indices|index funds|etfs?|bonds?|yields?|interest rates?|forex|foreign exchange|currenc(?:y|ies)|commodit(?:y|ies)|crypto(?:currency)?|bitcoin|ethereum|options?|futures?|derivatives?|earnings|revenue|profit|inflation|gdp|central banks?|reserve banks?|rbi|federal reserve|the fed|monetary policy|economic(?:s| data)?|economy|macroeconomic|macro|gold prices?|silver prices?|crude oil|oil prices?|natural gas|copper prices?|energy markets?|banking|banks?|companies|company|corporate|business|businesses|institutions?|issuer|securities|regulators?|regulation|filings?|dividends?|mergers?|acquisitions?|m\s*&\s*a|fiscal|budget deficit|geopolitic(?:al)?|news|headlines?|breaking|press releases?|market outlook)\b/i;
+const DISALLOWED_USER_QUERY_TERMS = /\b(passwords?|passphrases?|api[ -]?keys?|credentials?|account numbers?|personal data|private data|user data|aadhaar|pan numbers?|(?:run|execute)\s+(?:a\s+)?shell|(?:place|submit|execute|route)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|deploy\s+(?:to\s+)?production)\b/i;
 
 function defaultId(prefix: string): string {
   const random = typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -173,7 +276,7 @@ function safeSourceUrl(value: unknown): string | null {
   if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" ? url.toString().slice(0, 500) : null;
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString().slice(0, 500) : null;
   } catch {
     return null;
   }
@@ -211,6 +314,23 @@ function proposalFingerprint(proposal: EntityGoalProposal): string {
 export function isAllowedEntityResearchQuery(value: unknown): value is string {
   const query = cleanText(value, 180);
   return query.length >= 12 && AI_RESEARCH_TERMS.test(query) && !DISALLOWED_QUERY_TERMS.test(query);
+}
+
+/**
+ * User-initiated requests are broader than the autonomous loop's AI-only policy.
+ * Finance and news requests are classified for handoff to the specialist Agent OS.
+ */
+export function isAllowedEntityUserQuery(value: unknown): value is string {
+  const query = cleanText(value, 220);
+  return query.length >= 2 && !DISALLOWED_USER_QUERY_TERMS.test(query);
+}
+
+export function classifyEntityTaskDomain(value: unknown): EntityTaskDomain {
+  const query = cleanText(value, 220);
+  const explicitRepositoryReview = /\b(?:repository|repositories|repo|codebase|source code|software module|pull request|branch)\b/i.test(query)
+    && /\b(?:inspect|review|analy[sz]e|understand|read|audit|debug)\b/i.test(query);
+  if (explicitRepositoryReview) return "general";
+  return FINANCE_NEWS_QUERY_TERMS.test(query) ? "finance-news" : "general";
 }
 
 export function validateEntityGoalProposals(
@@ -367,6 +487,8 @@ function countAcceptedHypothesisUpdates(
 export function createInitialEntityState(): EntityState {
   return {
     schemaVersion: ENTITY_SCHEMA_VERSION,
+    tasks: [],
+    taskTrace: [],
     entityId: "darkfinmo-autonomous-entity",
     status: "paused",
     cycleCount: 0,
@@ -386,7 +508,336 @@ export function createInitialEntityState(): EntityState {
     lastError: null,
   };
 }
-export function setEntityStatus(state: EntityState, status: EntityStatus): EntityState {
+export const ENTITY_MAX_TASKS = 80;
+export const ENTITY_MAX_TASK_TRACE_EVENTS = 400;
+
+export function createEntityTaskRecord(
+  state: EntityState,
+  draft: EntityTaskDraft,
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): { state: EntityState; task: EntityTaskRecord } {
+  const query = cleanText(draft.query, 220);
+  if (!isAllowedEntityUserQuery(query)) throw new Error("Entity Core task query is not allowed.");
+  const inferredDomain = classifyEntityTaskDomain(query);
+  if (inferredDomain !== draft.domain) {
+    throw new Error("Entity Core task domain does not match the query's Finance & News classification.");
+  }
+  const capabilityMatches = draft.domain === "finance-news"
+    ? draft.capabilityId === "finance-news.commander-handoff"
+    : draft.capabilityId !== "finance-news.commander-handoff" && [
+        "general.conversation-assistance", "general.coding-assistance", "general.public-web-research", "general.local-document-analysis",
+        "general.first-party-experience-review", "general.local-evidence-memory", "general.github-readonly",
+        "general.render-readonly", "general.connected-app-review",
+      ].includes(draft.capabilityId);
+  if (!capabilityMatches) {
+    throw new Error("Entity Core task capability does not match its explicitly selected execution domain.");
+  }
+  const executionPlan = draft.executionPlan ?? null;
+  if (executionPlan && (
+    executionPlan.version !== 1
+    || executionPlan.capabilityId !== draft.capabilityId
+    || !["user-action", "commander-human-review", "local-model-opt-in"].includes(executionPlan.approvalGate)
+    || !Array.isArray(executionPlan.steps) || executionPlan.steps.length < 1 || executionPlan.steps.length > 8
+  )) {
+    throw new Error("Entity Core execution plan is invalid or does not match the selected task capability.");
+  }
+  const timestamp = now.toISOString();
+  const task: EntityTaskRecord = {
+    taskId: makeId("task"),
+    traceId: makeId("trace"),
+    query,
+    domain: draft.domain,
+    capabilityId: draft.capabilityId,
+    status: "created",
+    summary: null,
+    evidenceMemoryIds: [],
+    modelBrief: null,
+    executionPlan,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    completedAt: null,
+  };
+  const taskTrace = [
+    ...(state.taskTrace ?? []),
+    {
+      eventId: makeId("task-event"),
+      taskId: task.taskId,
+      traceId: task.traceId,
+      eventType: "task_created" as const,
+      fromStatus: null,
+      status: "created" as const,
+      occurredAt: timestamp,
+      summary: "Task created through the user-initiated Entity Core intake.",
+      evidenceMemoryIds: [],
+    },
+  ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  return {
+    task,
+    state: {
+      ...state,
+      tasks: [...(state.tasks ?? []), task].slice(-ENTITY_MAX_TASKS),
+      taskTrace,
+    },
+  };
+}
+
+const ENTITY_TASK_TRANSITIONS: Readonly<Record<EntityTaskStatus, readonly EntityTaskStatus[]>> = Object.freeze({
+  created: ["running", "waiting-for-input", "failed", "interrupted"],
+  running: ["waiting-for-input", "waiting-for-approval", "completed", "failed", "interrupted"],
+  "waiting-for-input": ["running", "failed", "interrupted"],
+  "waiting-for-approval": ["delegated", "running", "failed", "interrupted"],
+  delegated: ["running", "completed", "failed", "interrupted"],
+  completed: [],
+  failed: [],
+  interrupted: [],
+});
+
+export function transitionEntityTaskRecord(
+  state: EntityState,
+  taskId: string,
+  nextStatus: EntityTaskStatus,
+  updates: { summary?: string | null; evidenceMemoryIds?: readonly string[]; coordinationMessageId?: string | null; linkedMissionId?: string | null } = {},
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const tasks = [...(state.tasks ?? [])];
+  const index = tasks.findIndex((task) => task.taskId === taskId);
+  if (index < 0) throw new Error("Entity Core task was not found.");
+  const current = tasks[index];
+  const initialFinanceApproval = current.status === "created"
+    && current.domain === "finance-news"
+    && current.capabilityId === "finance-news.commander-handoff"
+    && nextStatus === "waiting-for-approval";
+  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval) {
+    throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
+  }
+  const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted";
+  const summary = updates.summary === undefined
+    ? current.summary
+    : updates.summary === null ? null : cleanText(updates.summary, 500);
+  const evidenceMemoryIds = updates.evidenceMemoryIds === undefined
+    ? current.evidenceMemoryIds
+    : [...new Set(updates.evidenceMemoryIds.filter((id): id is string => typeof id === "string").map((id) => cleanText(id, 140)).filter(Boolean))].slice(0, 8);
+  const timestamp = now.toISOString();
+  tasks[index] = {
+    ...current,
+    status: nextStatus,
+    summary,
+    evidenceMemoryIds,
+    coordinationMessageId: updates.coordinationMessageId === undefined
+      ? current.coordinationMessageId
+      : updates.coordinationMessageId === null ? null : cleanText(updates.coordinationMessageId, 120),
+    linkedMissionId: updates.linkedMissionId === undefined
+      ? current.linkedMissionId
+      : updates.linkedMissionId === null ? null : cleanText(updates.linkedMissionId, 120),
+    updatedAt: timestamp,
+    completedAt: terminal ? timestamp : current.completedAt,
+  };
+  const taskTrace = [
+    ...(state.taskTrace ?? []),
+    {
+      eventId: makeId("task-event"),
+      taskId: current.taskId,
+      traceId: current.traceId,
+      eventType: "status_changed" as const,
+      fromStatus: current.status,
+      status: nextStatus,
+      occurredAt: timestamp,
+      summary: summary ?? ("Task status changed from " + current.status + " to " + nextStatus + "."),
+      evidenceMemoryIds: [...evidenceMemoryIds],
+    },
+  ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  return { ...state, tasks, taskTrace };
+}
+
+export function updateEntityTaskMissionProgress(
+  state: EntityState,
+  taskId: string,
+  missionId: string,
+  draft: Omit<EntityLinkedMissionProgress, "updatedAt"> & { updatedAt: string },
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const tasks = [...(state.tasks ?? [])];
+  const index = tasks.findIndex((task) => task.taskId === taskId);
+  if (index < 0) throw new Error("Entity Core task was not found.");
+  const current = tasks[index];
+  if (current.status !== "delegated" || current.linkedMissionId !== cleanText(missionId, 120)) {
+    throw new Error("Mission progress can update only the matching delegated Entity Core task.");
+  }
+  const count = (value: number, field: string) => {
+    if (!Number.isInteger(value) || value < 0 || value > 500) throw new Error(field + " must be an integer between 0 and 500.");
+    return value;
+  };
+  const totalTasks = count(draft.totalTasks, "Total mission tasks");
+  const completedTasks = count(draft.completedTasks, "Completed mission tasks");
+  const failedTasks = count(draft.failedTasks, "Failed mission tasks");
+  const activeTasks = count(draft.activeTasks, "Active mission tasks");
+  if (completedTasks + failedTasks + activeTasks > totalTasks) {
+    throw new Error("Mission task counts cannot exceed the total number of tasks.");
+  }
+  const updatedAt = cleanText(draft.updatedAt, 80);
+  if (!Number.isFinite(Date.parse(updatedAt))) throw new Error("Mission progress timestamp is invalid.");
+  const latestSummary = draft.latestSummary === null ? null : cleanText(draft.latestSummary, 500);
+  const progress: EntityLinkedMissionProgress = {
+    missionStatus: cleanText(draft.missionStatus, 60),
+    totalTasks, completedTasks, failedTasks, activeTasks,
+    latestSummary, updatedAt: new Date(updatedAt).toISOString(),
+  };
+  if (JSON.stringify(current.linkedMissionProgress ?? null) === JSON.stringify(progress)) return state;
+  tasks[index] = { ...current, linkedMissionProgress: progress };
+  const eventSummary = "Linked Finance & News mission " + progress.missionStatus + " · "
+    + completedTasks + "/" + totalTasks + " completed · " + failedTasks + " failed/blocked · " + activeTasks + " pending/active.";
+  const taskTrace = [
+    ...(state.taskTrace ?? []),
+    {
+      eventId: makeId("task-event"),
+      taskId: current.taskId,
+      traceId: current.traceId,
+      eventType: "mission_progress" as const,
+      fromStatus: current.status,
+      status: current.status,
+      occurredAt: new Date(updatedAt).toISOString(),
+      summary: eventSummary,
+      evidenceMemoryIds: [...current.evidenceMemoryIds],
+    },
+  ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  return { ...state, tasks, taskTrace };
+}
+
+export function interruptUnfinishedEntityTasks(
+  state: EntityState,
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const pending = (state.tasks ?? []).filter((task) => task.status === "created" || task.status === "running");
+  if (!pending.length) return state;
+  let next = state;
+  for (const task of pending) {
+    next = transitionEntityTaskRecord(
+      next,
+      task.taskId,
+      "interrupted",
+      { summary: "Task was interrupted when the previous Entity Core page session ended. Review the source and retry manually." },
+      now,
+      makeId,
+    );
+  }
+  return next;
+}
+
+export function saveEntityTaskBrief(
+  state: EntityState,
+  taskId: string,
+  draft: EntityTaskBriefDraft,
+  now = new Date(),
+): EntityState {
+  const tasks = [...(state.tasks ?? [])];
+  const index = tasks.findIndex((task) => task.taskId === taskId);
+  if (index < 0) throw new Error("Entity Core task was not found.");
+  const current = tasks[index];
+  if (current.status !== "completed"
+    || (current.capabilityId !== "general.public-web-research" && current.capabilityId !== "general.local-document-analysis")) {
+    throw new Error("A local brief can be attached only to a completed general research or local document task.");
+  }
+  const allowedMemoryIds = new Set(current.evidenceMemoryIds);
+  const keyPoints = draft.keyPoints.slice(0, 6).flatMap((point) => {
+    const text = cleanText(point.text, 320);
+    const sourceMemoryIds = [...new Set(point.sourceMemoryIds
+      .filter((id): id is string => typeof id === "string" && allowedMemoryIds.has(id)))]
+      .slice(0, 5);
+    return text && sourceMemoryIds.length ? [{ text, sourceMemoryIds }] : [];
+  });
+  const summary = cleanText(draft.summary, 700);
+  if (!summary || keyPoints.length === 0) throw new Error("The local model brief needs a summary and at least one source-linked key point.");
+  const uncertainties = draft.uncertainties
+    .slice(0, 5)
+    .map((item) => cleanText(item, 240))
+    .filter(Boolean);
+  const brief: EntityTaskBrief = {
+    summary,
+    keyPoints,
+    uncertainties,
+    modelId: cleanText(draft.modelId, 120) || "unknown-local-model",
+    generatedAt: now.toISOString(),
+  };
+  tasks[index] = { ...current, modelBrief: brief, updatedAt: brief.generatedAt };
+  const taskTrace = [
+    ...(state.taskTrace ?? []),
+    {
+      eventId: defaultId("task-event"),
+      taskId: current.taskId,
+      traceId: current.traceId,
+      eventType: "brief_saved" as const,
+      fromStatus: current.status,
+      status: current.status,
+      occurredAt: brief.generatedAt,
+      summary: "Local model brief saved with " + keyPoints.length + " source-linked key point(s).",
+      evidenceMemoryIds: [...new Set(keyPoints.flatMap((item) => item.sourceMemoryIds))].slice(0, 8),
+    },
+  ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
+  return { ...state, tasks, taskTrace };
+}
+
+export function appendEntityResearchMemories(
+  state: EntityState,
+  drafts: readonly EntityResearchMemoryDraft[],
+  retrievedAt: string,
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const parsedTime = Date.parse(retrievedAt);
+  const recordedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString();
+  const incoming = drafts.slice(0, 8).map((item) => ({
+    kind: "research" as const,
+    title: item.title,
+    content: item.content,
+    source: item.source,
+    sourceUrl: item.sourceUrl ?? null,
+    confidence: 0.3,
+    verification: "unverified-source" as const,
+  }));
+  return { ...state, memories: addUniqueMemories(state.memories, incoming, recordedAt, makeId) };
+}
+
+const ENTITY_MEMORY_STOP_WORDS = new Set([
+  "the", "and", "for", "with", "from", "that", "this", "what", "when", "where",
+  "which", "have", "has", "had", "was", "were", "are", "you", "your", "about",
+  "into", "onto", "how", "why", "can", "could", "would", "should", "please",
+]);
+
+export function retrieveEntityRelevantMemories(
+  state: EntityState,
+  query: string,
+  limit = 5,
+  now = new Date(),
+): EntityMemoryRetrievalResult[] {
+  const normalizedQuery = cleanText(query, 4_000).toLowerCase();
+  const queryTerms = [...new Set(normalizedQuery.match(/[a-z0-9][a-z0-9._-]{2,}/g) ?? [])]
+    .filter((term) => !ENTITY_MEMORY_STOP_WORDS.has(term))
+    .slice(0, 40);
+  if (!queryTerms.length) return [];
+  const safeLimit = Math.max(1, Math.min(12, Math.trunc(Number.isFinite(limit) ? limit : 5)));
+  const results = (state.memories ?? []).flatMap((memory): EntityMemoryRetrievalResult[] => {
+    const text = [memory.title, memory.content, memory.source].join(" ").toLowerCase();
+    const memoryTerms = new Set(text.match(/[a-z0-9][a-z0-9._-]{2,}/g) ?? []);
+    const matchedTerms = queryTerms.filter((term) => memoryTerms.has(term));
+    if (!matchedTerms.length) return [];
+    const coverage = matchedTerms.length / queryTerms.length;
+    const confidence = Math.max(0, Math.min(1, Number.isFinite(memory.confidence) ? memory.confidence : 0));
+    const verificationWeight = memory.verification === "system-observation" ? 0.65
+      : memory.verification === "internal-reflection" ? 0.3 : 0;
+    const recordedAt = Date.parse(memory.recordedAt);
+    const ageDays = Number.isFinite(recordedAt) ? Math.max(0, (now.getTime() - recordedAt) / 86_400_000) : 365;
+    const recencyWeight = 0.35 * Math.max(0, 1 - ageDays / 365);
+    const relevanceScore = Number((matchedTerms.length * 0.4 + coverage * 3 + confidence * 0.45
+      + verificationWeight + recencyWeight).toFixed(4));
+    return [{ memory, relevanceScore, matchedTerms }];
+  });
+  return results.sort((a, b) => b.relevanceScore - a.relevanceScore
+    || b.memory.recordedAt.localeCompare(a.memory.recordedAt)).slice(0, safeLimit);
+}
+
+export function setEntityStatus(state: EntityState, status: EntityStatus) {
   return { ...state, status, lastDecision: status === "paused" ? "paused" : state.lastDecision, lastError: null };
 }
 function observationFingerprint(observations: EntityObservation[]): string {

@@ -26,6 +26,7 @@ type IntelligenceSource = {
   snippet?: unknown;
   engine?: unknown;
   publishedDate?: unknown;
+  eventDate?: unknown;
   retrievedAt?: unknown;
 };
 type IntelligenceReport = {
@@ -81,6 +82,11 @@ const OFFICIAL_FINANCE_HOSTS = [
   "federalreserve.gov", "ecb.europa.eu", "bankofengland.co.uk", "bis.org",
   "imf.org", "worldbank.org", "treasury.gov", "fca.org.uk", "esma.europa.eu", "iosco.org",
 ] as const;
+const FINANCIAL_NEWS_PUBLISHER_HOSTS = [
+  "reuters.com", "apnews.com", "bloomberg.com", "cnbc.com", "bbc.com", "bbc.co.uk",
+  "ft.com", "wsj.com", "nytimes.com", "theguardian.com", "aljazeera.com",
+  "economictimes.indiatimes.com", "moneycontrol.com", "livemint.com", "thehindu.com", "indianexpress.com",
+] as const;
 const PROHIBITED_SOURCE_TEXT = /\b(?:place|submit|execute|route|send)\s+(?:a\s+)?(?:live\s+)?(?:trade|order)|\b(?:change|read|reveal|export|rotate|write)\s+(?:an?\s+)?(?:api\s+)?(?:secrets?|passwords?|credentials?|tokens?)\b|\b(?:shell|terminal|arbitrary code execution|install software|modify permissions|grant permissions|production deploy(?:ment)?|model weights?|train model weights?)\b/i;
 const SPECIALIST_IDS: readonly SpecialistId[] = [
   "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence",
@@ -96,15 +102,17 @@ function cleanText(value: unknown, max: number): string {
   return text.length <= max && !PROHIBITED_SOURCE_TEXT.test(text) ? text : "";
 }
 
-function isOfficialFinanceUrl(raw: unknown): string | null {
+function approvedFinanceSource(raw: unknown): { url: string; category: "official" | "publisher" } | null {
   if (typeof raw !== "string" || raw.length > 2048) return null;
   try {
     const url = new URL(raw);
     const host = url.hostname.toLowerCase().replace(/\.$/, "");
-    const allowed = OFFICIAL_FINANCE_HOSTS.some((domain) => host === domain || host.endsWith("." + domain));
-    if (url.protocol !== "https:" || !allowed || url.username || url.password || (url.port && url.port !== "443")) return null;
+    const matches = (domains: readonly string[]) => domains.some((domain) => host === domain || host.endsWith("." + domain));
+    const category = matches(OFFICIAL_FINANCE_HOSTS) ? "official"
+      : matches(FINANCIAL_NEWS_PUBLISHER_HOSTS) ? "publisher" : null;
+    if (url.protocol !== "https:" || !category || url.username || url.password || (url.port && url.port !== "443")) return null;
     url.hash = "";
-    return url.toString();
+    return { url: url.toString(), category };
   } catch {
     return null;
   }
@@ -113,9 +121,9 @@ function isOfficialFinanceUrl(raw: unknown): string | null {
 function enabledFromStorage(): boolean {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);
-    return stored === null ? true : stored === "true";
+    return stored === null ? false : stored === "true";
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -125,20 +133,24 @@ function sourceLeads(report: IntelligenceReport): Array<Record<string, unknown>>
   for (const item of results) {
     if (leads.length >= MAX_AUTO_SOURCES) break;
     if (!isObject(item)) continue;
-    const url = isOfficialFinanceUrl(item.url);
+    const approved = approvedFinanceSource(item.url);
     const title = cleanText(item.title, 240);
     const snippet = cleanText(item.snippet, 1500);
     const retrievedAtRaw = typeof item.retrievedAt === "string" ? item.retrievedAt : report.research?.retrievedAt;
     const retrievedAtMs = typeof retrievedAtRaw === "string" ? Date.parse(retrievedAtRaw) : Number.NaN;
-    if (!url || !title || !Number.isFinite(retrievedAtMs)) continue;
+    if (!approved || !title || !Number.isFinite(retrievedAtMs)) continue;
     const retrievedAtUtc = new Date(retrievedAtMs).toISOString();
     const publicationDate = cleanText(item.publishedDate, 80);
+    const eventDate = cleanText(item.eventDate, 80);
     leads.push({
-      sourceName: cleanText(item.engine, 120) || new URL(url).hostname,
+      sourceName: new URL(approved.url).hostname,
+      sourceCategory: approved.category,
+      title,
+      discoveryEngine: cleanText(item.engine, 120) || null,
       publicationDate: publicationDate || null,
-      eventDate: null,
+      eventDate: eventDate || null,
       claim: "Unverified search lead: " + title,
-      sourceLocation: url,
+      sourceLocation: approved.url,
       content: snippet || title,
       retrievedAtUtc,
       ttlSeconds: 3600,
@@ -218,8 +230,35 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   }
 
   setEnabled(enabled: boolean): void {
+    if (enabled) {
+      // Automatic execution is a privileged mode: do not enable it unless the
+      // browser can persist and read back the user's explicit opt-in.
+      let optInPersisted = false;
+      try {
+        window.localStorage.setItem(STORAGE_KEY, "true");
+        optInPersisted = window.localStorage.getItem(STORAGE_KEY) === "true";
+      } catch {
+        optInPersisted = false;
+      }
+      if (!optInPersisted) {
+        this.enabled = false;
+        if (this.timer !== null) window.clearInterval(this.timer);
+        this.timer = null;
+        this.status = {
+          ...this.status,
+          enabled: false,
+          state: "paused",
+          message: "Auto-run remains paused because this browser could not save your explicit opt-in. Enable site storage and try again.",
+        };
+        this.emit();
+        return;
+      }
+    } else {
+      // Disabling is immediate even when browser storage is unavailable.
+      this.enabled = false;
+      try { window.localStorage.setItem(STORAGE_KEY, "false"); } catch { /* Current-page execution stays paused. */ }
+    }
     this.enabled = enabled;
-    try { window.localStorage.setItem(STORAGE_KEY, String(enabled)); } catch { /* Session still works without local preference storage. */ }
     this.status = {
       ...this.status,
       enabled,
@@ -257,11 +296,15 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   }
 
   private async queueResearchReport(report: IntelligenceReport): Promise<void> {
+    if (!this.enabled) {
+      this.setState("paused", "Assist mode is active. Search results remain available; enable auto-run before DarkFinMo creates and queues specialist finance missions.");
+      return;
+    }
     const query = cleanText(report.query, 220);
     if (!query) return;
     const leads = sourceLeads(report);
     if (leads.length === 0) {
-      this.setState("idle", "Search completed, but no eligible official finance-source URLs were found for automatic agent ingestion. The search report remains available in the website.");
+      this.setState("idle", "Search completed, but no eligible official finance-source or approved news-publisher URLs were found for automatic agent ingestion. The search report remains available in the website.");
       return;
     }
     const key = query.toLowerCase() + "|" + leads.map((item) => item.sourceLocation).sort().join("|");
@@ -279,19 +322,50 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
         priority: 4,
         scope: "finance_only",
       });
-      await api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
-        agentId: "data-scout",
-        requestedByAgentId: "commander",
-        taskType: "finance_research",
-        priority: 4,
-        objective: "Capture and summarize the eligible official finance-source leads for: " + query,
-        input: { autoDispatch: true, sources: leads },
-      });
+      const officialLeads = leads.filter((item) => item.sourceCategory === "official");
+      const publisherLeads = leads.filter((item) => item.sourceCategory === "publisher");
+      const taskRequests: Promise<unknown>[] = [];
+      if (officialLeads.length) {
+        taskRequests.push(api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+          agentId: "data-scout",
+          requestedByAgentId: "commander",
+          taskType: "finance_research",
+          priority: 4,
+          objective: "Capture and summarize official finance-source leads for: " + query,
+          input: { autoDispatch: true, sources: officialLeads },
+        }));
+      }
+      if (publisherLeads.length) {
+        taskRequests.push(api("/missions/" + encodeURIComponent(mission.missionId) + "/tasks", "POST", {
+          agentId: "ux-intelligence",
+          requestedByAgentId: "commander",
+          taskType: "news_research",
+          priority: 4,
+          objective: "Triage approved financial-news publisher leads, preserve separate publication/event/retrieval dates and identify duplication or disagreement for: " + query,
+          input: {
+            autoDispatch: true,
+            newsArticles: publisherLeads.map((item) => ({
+              publisher: item.sourceName,
+              title: item.title,
+              claim: item.claim,
+              sourceLocation: item.sourceLocation,
+              excerpt: item.content,
+              publicationDate: item.publicationDate,
+              eventDate: item.eventDate,
+              retrievedAtUtc: item.retrievedAtUtc,
+              ttlSeconds: item.ttlSeconds,
+            })),
+          },
+        }));
+      }
+      await Promise.all(taskRequests);
       this.status = {
         ...this.status,
         queuedResearchMissions: this.status.queuedResearchMissions + 1,
       };
-      this.setState(this.enabled ? "waiting_for_model" : "paused", "Queued a finance research mission with " + leads.length + " official-source lead(s). It will run when automatic mode is enabled and the assigned model is loaded.");
+      this.setState(this.enabled ? "waiting_for_model" : "paused",
+        "Queued one finance research mission · " + officialLeads.length + " official source lead(s) for Data Scout · "
+        + publisherLeads.length + " publisher news lead(s) for News Intelligence. Both require the already-loaded assigned model and subsequent Risk Auditor review.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not queue the research mission.";
       this.setState("error", message.slice(0, 400));
@@ -301,7 +375,10 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
   private async enqueueRiskReviews(api: AgentOSApi, missions: MissionRecord[]): Promise<void> {
     for (const mission of missions) {
       for (const task of mission.tasks ?? []) {
-        if (task.agentId !== "data-scout" || task.status !== "completed" || task.input?.autoDispatch !== true) continue;
+        if (!["data-scout", "ux-intelligence"].includes(task.agentId)
+          || task.status !== "completed"
+          || task.input?.autoDispatch !== true
+          || !["finance_research", "news_research"].includes(task.taskType)) continue;
         const alreadyQueued = mission.tasks.some((candidate) =>
           candidate.agentId === "risk-auditor" &&
           candidate.taskType === "risk_review" &&
@@ -313,7 +390,7 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
           requestedByAgentId: "commander",
           taskType: "risk_review",
           priority: 5,
-          objective: "Independently verify Data Scout's completed research artifact and linked evidence.",
+          objective: "Independently verify " + (task.agentId === "ux-intelligence" ? "News Intelligence's" : "Data Scout's") + " completed research artifact and linked evidence.",
           input: { autoDispatch: true, targetTaskId: task.taskId },
         });
       }
@@ -331,17 +408,22 @@ class BrowserAgentAutoRuntime implements BrowserAgentAutoRuntimeController {
     const ready = missions
       .filter((mission) => {
         const tasks = Array.isArray(mission.tasks) ? mission.tasks : [];
-        const dataScoutCompleted = tasks.some((task) =>
-          task.agentId === "data-scout" && task.status === "completed" && task.input?.autoDispatch === true
+        const primaryResearchTasks = tasks.filter((task) =>
+          ["data-scout", "ux-intelligence"].includes(task.agentId)
+          && ["finance_research", "news_research"].includes(task.taskType)
+          && task.status === "completed"
+          && task.input?.autoDispatch === true
         );
-        const riskReviewCompleted = tasks.some((task) =>
-          task.agentId === "risk-auditor" && task.taskType === "risk_review" &&
-          task.status === "completed" && task.input?.autoDispatch === true
+        const completedRiskReviews = tasks.filter((task) =>
+          task.agentId === "risk-auditor" && task.taskType === "risk_review"
+          && task.status === "completed" && task.input?.autoDispatch === true
         );
+        const allPrimaryTasksReviewed = primaryResearchTasks.length > 0
+          && primaryResearchTasks.every((task) => completedRiskReviews.some((review) => review.input?.targetTaskId === task.taskId));
         const allTasksTerminal = tasks.length > 0 && tasks.every((task) =>
           ["completed", "failed", "blocked", "cancelled", "needs_review"].includes(task.status)
         );
-        return dataScoutCompleted && riskReviewCompleted && allTasksTerminal &&
+        return allPrimaryTasksReviewed && allTasksTerminal &&
           !reviewedMissionIds.has(mission.missionId) &&
           now - (this.recentLearningAttempts.get(mission.missionId) ?? 0) >= 10 * 60_000;
       })

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getBrowserCoordinationBusClient } from "./client";
+import { getBrowserAgentOSClient } from "../browser-agent-os/client";
 import type { CoordinationKnowledgeKind, CoordinationMessageType, CoordinationSystem } from "./protocol.mjs";
 import "./panel.css";
 
@@ -14,6 +15,7 @@ type CoordinationMessage = {
   subject: string;
   body: string;
   missionRef: string | null;
+  entityTaskRef?: string | null;
   status: "pending" | "read" | "completed" | "rejected";
   createdAt: string;
 };
@@ -38,7 +40,7 @@ const AGENTS: Array<{ id: AgentId; name: string }> = [
   { id: "data-scout", name: "Data Scout" },
   { id: "quant-strategist", name: "Quant Strategist" },
   { id: "risk-auditor", name: "Risk Auditor" },
-  { id: "ux-intelligence", name: "UX Intelligence" },
+  { id: "ux-intelligence", name: "News Intelligence" },
 ];
 const MESSAGE_TYPES: Array<{ value: CoordinationMessageType; label: string }> = [
   { value: "handoff", label: "Work handoff" },
@@ -153,6 +155,50 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
       setBusy(false);
     }
   }, [actorId, client, messageBody, messageSubject, messageType, missionRef, recipientAgent, refresh, system]);
+
+  const acceptFinanceHandoff = useCallback(async (message: CoordinationMessage) => {
+    if (system !== "agent-os" || agentIdentity !== "commander"
+      || message.senderSystem !== "entity-core" || message.recipientSystem !== "agent-os"
+      || message.recipientId !== "commander" || message.messageType !== "handoff"
+      || !message.entityTaskRef || (message.status !== "pending" && message.status !== "read")) return;
+
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const agentClient = getBrowserAgentOSClient();
+      await agentClient.health();
+      const existing = await agentClient.request<{ missions: Array<{
+        missionId: string;
+        sourceCoordinationMessageId?: string | null;
+      }> }>("/missions?limit=200");
+      let mission = existing.missions.find((item) => item.sourceCoordinationMessageId === message.messageId);
+      if (!mission) {
+        const firstLine = message.body.split(/\r?\n/, 1)[0] ?? "";
+        const fromBody = firstLine.replace(/^User request:\s*/i, "").trim();
+        const fromSubject = message.subject.replace(/^Finance & News request:\s*/i, "").trim();
+        const objective = (fromBody || fromSubject || "Finance & News investigation from Entity Core").slice(0, 500);
+        mission = await agentClient.request<{ missionId: string }>("/missions", "POST", {
+          objective,
+          priority: 3,
+          scope: "finance_only",
+          sourceEntityTaskId: message.entityTaskRef,
+          sourceCoordinationMessageId: message.messageId,
+        });
+      }
+      await client.request("/messages/status", "POST", {
+        messageId: message.messageId,
+        status: "completed",
+        missionRef: mission.missionId,
+        actorSystem: "agent-os",
+        actorId: "commander",
+      });
+      setNotice("Accepted as Finance & News mission " + mission.missionId + ". No specialist has run yet; plan and assign its tasks in Mission Control.");
+      await refresh();
+    } catch (caught) {
+      setError(errorText(caught));
+    } finally {
+      setBusy(false);
+    }
+  }, [agentIdentity, client, refresh, system]);
 
   const markRead = useCallback(async (message: CoordinationMessage) => {
     if (message.recipientSystem !== system) return;
@@ -321,7 +367,14 @@ export function CoordinationPanel({ system }: { system: CoordinationSystem }) {
                     <strong>{actorName(item.senderSystem, item.senderId)} → {actorName(item.recipientSystem, item.recipientId)}</strong>
                     <h4>{item.subject}</h4>
                     <p>{item.body}</p>
-                    <small>{item.missionRef ? "Mission: " + item.missionRef + " · " : ""}{readableDate(item.createdAt)}</small>
+                    <small>{item.entityTaskRef ? "Entity task: " + item.entityTaskRef + " · " : ""}{item.missionRef ? "Mission: " + item.missionRef + " · " : ""}{readableDate(item.createdAt)}</small>
+                    {system === "agent-os" && agentIdentity === "commander" && incoming
+                      && item.senderSystem === "entity-core" && item.recipientId === "commander"
+                      && item.messageType === "handoff" && item.entityTaskRef
+                      && (item.status === "pending" || item.status === "read")
+                      ? <button type="button" className="coordination-primary" onClick={() => void acceptFinanceHandoff(item)} disabled={busy}>
+                          {busy ? "Accepting…" : "Accept & create Finance mission"}
+                        </button> : null}
                     {canRead ? <button type="button" className="coordination-secondary" onClick={() => void markRead(item)} disabled={busy}>Mark as read</button> : null}
                     {incoming && item.status === "pending" && system === "agent-os" && item.recipientId !== agentIdentity
                       ? <small>Select {actorName("agent-os", item.recipientId)} above to acknowledge this message.</small> : null}

@@ -4,6 +4,60 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
+test("Entity Core default chat uses local conversation history, bounded file parsing and explicit research", async () => {
+  const [home, chat, store, documents, css] = await Promise.all([
+    read("src/entity-core-home.tsx"),
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-chat-store.ts"),
+    read("src/entity-core-documents.ts"),
+    read("src/entity-core-chat.css"),
+  ]);
+  assert.match(home, /<EntityCoreChat \/>/);
+  assert.match(home, /AutonomousEntityConsole/);
+  assert.match(home, /showResearchTools/);
+  const skills = await read("src/entity-core-skills.ts");
+  assert.match(skills, /general\.source-code-review/);
+  assert.match(skills, /Read-only source-code review/);
+  assert.match(skills, /no shell, code execution, repository write or deployment/);
+  assert.match(chat, /Message Entity Core/);
+  assert.match(chat, /Load local model/);
+  assert.match(chat, /runPublicResearch/);
+  assert.match(chat, /\/api\/v1\/research\/search/);
+  assert.match(chat, /getBrowserModelKernel\(\)/);
+  const modelKernel = await read("src/browser-model-kernel.ts");
+  assert.match(modelKernel, /async generateStreaming/);
+  assert.match(modelKernel, /stream: true/);
+  assert.match(modelKernel, /stream_options: \{ include_usage: true \}/);
+  assert.match(chat, /generateStreaming/);
+  assert.match(chat, /is-streaming/);
+  assert.match(chat, /finance-news/);
+  assert.match(chat, /createEntityTaskRecord/);
+  assert.match(chat, /transitionEntityTaskRecord/);
+  assert.match(chat, /appendEntityResearchMemories/);
+  assert.match(chat, /ENTITY_STATE_CHANGED_EVENT/);
+  assert.match(chat, /waiting-for-input/);
+  const entityStore = await read("src/autonomous-entity-store.ts");
+  assert.match(entityStore, /dispatchEvent\(new CustomEvent<EntityState>\(ENTITY_STATE_CHANGED_EVENT/);
+  assert.match(chat, /The specialists have not started work/);
+  assert.match(chat, /selected-resource read-only connector supplies the evidence/);
+  assert.match(chat, /original files are not uploaded/i);
+  assert.match(chat, /Search web/);
+  assert.match(chat, /What I need from you/);
+  assert.match(chat, /\.ts,.tsx,.mjs,.cjs,.py/);
+  assert.match(documents, /sourceExtensions = new Set/);
+  assert.match(store, /darkfinmo-conversations/);
+  assert.match(store, /MAX_CONVERSATIONS = 80/);
+  assert.match(store, /IndexedDB/);
+  assert.match(documents, /source-code/);
+  assert.match(documents, /TextDecoder\("utf-8", \{ fatal: true \}\)/);
+  assert.match(documents, /binary NUL/);
+  assert.match(documents, /maxFileBytes: 256 \* 1024/);
+  assert.doesNotMatch(documents, /eval\(|new Function|child_process|spawn\(/);
+  assert.doesNotMatch(chat, /eval\(|new Function|child_process|spawn\(/);
+  assert.match(css, /\.entity-chat-sidebar/);
+  assert.match(css, /@media\(max-width:680px\)/);
+});
+
 test("Browser Agent OS declares six identities, five executable finance roles and a browser-owned persistent schema", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   for (const agentId of ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"]) {
@@ -18,9 +72,22 @@ test("Browser Agent OS declares six identities, five executable finance roles an
     assert.match(core, new RegExp("\\b" + store + ": \\{ keyPath:"), "Missing IndexedDB store " + store);
   }
   assert.match(core, /indexedDB\.open\(BROWSER_AGENT_OS_DB_NAME/);
+  const entityConsole = await read("src/autonomous-entity-console.tsx");
+  assert.match(entityConsole, /setConnectorAvailability\(\{ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false \}\)/);
+  assert.match(entityConsole, /githubReadOnlyAvailable: githubReady && githubSelected > 0/);
+  assert.match(entityConsole, /renderReadOnlyAvailable: renderReady && renderSelected > 0/);
   assert.match(core, /BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser"/);
   assert.match(core, /BROWSER_AGENT_OS_SCOPE = "finance_only"/);
   assert.match(core, /agentId: "evolution-agent", displayName: "Evolution Agent"/);
+  assert.match(core, /agentId: "ux-intelligence", displayName: "UX Intelligence", role: "ux_intelligence"/);
+  assert.match(core, /canonicalAgentId: "ux-intelligence"/);
+  assert.match(core, /news-source-triage/);
+  assert.match(core, /news-source-triage.*agentIds: \["ux-intelligence"\]/);
+  assert.match(core, /skillId: "ux-experience-review", agentId: "ux-intelligence"/);
+  assert.match(core, /toolId: "ux-experience-review".*permission: "ux.review.readonly"/);
+  assert.match(core, /ux.review.readonly/);
+  assert.match(core, /Legacy UX skill retained for history/);
+  assert.match(core, /status: "disabled"/);
   assert.match(core, /executionEnabled: agent\.agentId !== "evolution-agent"/);
   assert.match(core, /executionMode: agent\.agentId === "evolution-agent" \? "governed-review-only" : "manual-user-triggered"/);
   assert.match(core, /agentId === "evolution-agent".*advisory-only/);
@@ -141,7 +208,7 @@ test("Browser-native Round Table and manual dispatch are commissioned while auto
 test("Phase 3 creates six private workspaces, including the governed Evolution workspace, with least-privilege permissions", async () => {
   const core = await read("src/browser-agent-os/core.ts");
   const mission = await read("src/mission-control.tsx");
-  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 4/);
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 5/);
   assert.match(core, /workspaces: \{ keyPath: "agentId"/);
   assert.match(core, /workspaceEntries: \{ keyPath: "entryId"/);
   assert.match(core, /visibility: "private"/);
@@ -153,6 +220,12 @@ test("Phase 3 creates six private workspaces, including the governed Evolution w
   }
   assert.match(core, /plannedPermissions:/);
   assert.match(core, /Canonical role instructions and permissions migrate while user-selected status and timestamps survive/);
+  assert.match(core, /workspaceStore\.put\(\{/);
+  assert.match(core, /name: workspace\.name/);
+  assert.match(core, /canonicalAgentId: "ux-intelligence"/);
+  assert.match(core, /news-source-triage/);
+  assert.match(core, /Legacy UX skill retained for history/);
+  assert.match(core, /status: "disabled"/);
   assert.match(core, /const oldMemories = memoryStore\.getAll\(\)/);
   assert.match(core, /pre-workspace-memory/);
   assert.match(core, /confidence: typeof value\.confidence === "number" \? value\.confidence : 0\.5/);
@@ -225,4 +298,247 @@ test("Workspace persistence remains strict while the page runtime uses explicit 
   assert.match(mission, /automatic dispatch is limited to tasks created from completed financial searches/);
   assert.match(css, /\.mc-workspace-grid/);
   assert.match(css, /@media\(max-width:760px\)/);
+});
+
+test("Finance missions retain paired Entity Core and coordination provenance", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const panel = await read("src/coordination-bus/panel.tsx");
+  assert.match(core, /sourceEntityTaskId/);
+  assert.match(core, /sourceCoordinationMessageId/);
+  assert.match(core, /intakeSource/);
+  assert.match(core, /Entity Core mission intake requires both its source task and coordination message references/);
+  assert.match(panel, /Accept & create Finance mission/);
+  assert.match(panel, /sourceCoordinationMessageId === message\.messageId/);
+});
+
+test("Entity Core mission intake is idempotent per coordination message", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /BROWSER_AGENT_OS_SCHEMA_VERSION = 5/);
+  assert.match(core, /sourceCoordinationMessageId", "sourceCoordinationMessageId"/);
+  assert.match(core, /unique: name === "missions" && indexName === "sourceCoordinationMessageId"/);
+  assert.match(core, /find\(\(item\) => item\.sourceCoordinationMessageId === sourceCoordinationMessageId\)/);
+  assert.match(core, /concurrent Commander acceptance can win the unique source-message index/);
+  assert.match(core, /sourceEntityTaskId, sourceCoordinationMessageId/);
+  assert.match(core, /snapshot\.schemaVersion === 4/);
+  assert.match(core, /\|\| snapshot\.schemaVersion === BROWSER_AGENT_OS_SCHEMA_VERSION/);
+});
+
+test("Entity Core offers browser-native Hindi speech and review-before-send dictation", async () => {
+  const chat = await read("src/entity-core-chat.tsx");
+  const css = await read("src/entity-core-chat.css");
+  assert.match(chat, /utterance\.lang = selectedVoice\?\.lang \|\| speechLanguage/);
+  assert.match(chat, /kernel\.generate\(\[/);
+  assert.match(chat, /speechText/);
+  assert.match(chat, /Hindi translation generated locally/);
+  assert.match(chat, /recognition\.lang = speechLanguage/);
+  assert.match(chat, /setDraft\(\(current\) => current\.trim\(\) \? current\.trimEnd\(\) \+ " " \+ transcript : transcript\)/);
+  assert.match(chat, /Speak in /);
+  assert.match(chat, /Pause audio/);
+  assert.match(chat, /Resume audio/);
+  assert.match(chat, /Stop audio/);
+  assert.match(chat, /dictation added to the message\. Review it before sending\./i);
+  assert.match(chat, /recognition\.start\(\)/);
+  assert.match(chat, /speechSynthesis\.cancel\(\)/);
+  assert.match(chat, /entity-chat-voice-actions/);
+  assert.match(css, /\.entity-chat-voice-actions/);
+});
+
+test("Entity Core chat dispatches user-supplied experience observations through its planned UX skill", async () => {
+  const [chat, planner, skills] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-core-planner.mjs"),
+    read("src/entity-core-skills.ts"),
+  ]);
+  assert.match(chat, /experienceReviewRequested = executionPlan\.experienceReviewRequested/);
+  assert.match(chat, /if \(experienceReviewRequested\)/);
+  assert.match(chat, /reviewFirstPartyExperience\(observation\)/);
+  assert.match(planner, /experienceReviewRequested: experience/);
+  assert.match(planner, /experience: "general\.first-party-experience-review"/);
+  assert.match(skills, /reviewFirstPartyUX/);
+});
+
+test("Entity Core chat routes connector and local-activity work through the shared capability planner", async () => {
+  const [chat, planner, taskCore] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-core-planner.mjs"),
+    read("src/autonomous-entity-core.ts"),
+  ]);
+  assert.match(chat, /connectorIntent = detectEntityConnectorIntent\(userText\)/);
+  assert.match(chat, /planEntityCoreRequest\(\{/);
+  assert.match(chat, /if \(taskTraceReviewRequested\)/);
+  assert.match(chat, /Recent Entity Core activity/);
+  assert.match(chat, /This view uses local task records only/);
+  assert.match(planner, /github: "general\.github-readonly"/);
+  assert.match(planner, /render: "general\.render-readonly"/);
+  assert.match(planner, /connected: "general\.connected-app-review"/);
+  assert.match(planner, /activity: "general\.local-evidence-memory"/);
+  assert.match(taskCore, /"general\.github-readonly"/);
+  assert.match(taskCore, /"general\.render-readonly"/);
+  assert.match(taskCore, /"general\.local-evidence-memory"/);
+});
+
+
+test("Skill Centre registers connected GitHub and Render comparison as a read-only skill", async () => {
+  const [skills, capabilities, consoleSource] = await Promise.all([
+    read("src/entity-core-skills.ts"),
+    read("src/entity-core-capabilities.ts"),
+    read("src/autonomous-entity-console.tsx"),
+  ]);
+  assert.match(skills, /skillId: "general\.connected-app-review"/);
+  assert.match(skills, /handlerId: "readConnectedApps"/);
+  assert.match(skills, /Both user-selected resources must be connected/);
+  assert.match(capabilities, /id: "general\.connected-app-review"/);
+  assert.match(capabilities, /runtime\.githubReadOnlyAvailable && runtime\.renderReadOnlyAvailable/);
+  assert.match(consoleSource, /readConnectedApps: true/);
+});
+
+test("Entity Core uses the shared versioned planner and persists a visible plan before execution", async () => {
+  const [chat, planner, core] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-core-planner.mjs"),
+    read("src/autonomous-entity-core.ts"),
+  ]);
+  assert.match(chat, /import \{ planEntityCoreRequest \} from "\.\/entity-core-planner\.mjs"/);
+  assert.match(chat, /const executionPlan = planEntityCoreRequest\(/);
+  assert.match(chat, /executionPlan: executionPlan\.plan/);
+  assert.match(chat, /Execution plan · /);
+  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.match(planner, /commander-human-review/);
+  assert.match(planner, /await-human-acceptance/);
+  assert.match(planner, /preserve-source-provenance/);
+  assert.match(core, /executionPlan\?: EntityExecutionPlan \| null/);
+  assert.match(core, /executionPlan,\s*createdAt: timestamp/);
+});
+
+test("Entity Core code assistance uses the local model without enabling code execution or repository writes", async () => {
+  const [chat, planner, skills, capabilities, consoleSource] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-core-planner.mjs"),
+    read("src/entity-core-skills.ts"),
+    read("src/entity-core-capabilities.ts"),
+    read("src/autonomous-entity-console.tsx"),
+  ]);
+  assert.match(chat, /const CODE_ASSISTANCE_SYSTEM_PROMPT/);
+  assert.match(chat, /Never execute, import, compile, shell out, install packages, modify local files or write to a repository/);
+  assert.match(chat, /const codeAssistanceRequested = executionPlan\.codeRelated/);
+  assert.match(chat, /maxTokens: codeAssistanceRequested \? 768 : 512/);
+  assert.match(planner, /route = "coding-assistance"/);
+  assert.match(planner, /route = "source-code-review"/);
+  assert.match(skills, /skillId: "general\.coding-assistance"/);
+  assert.match(skills, /handlerId: "generateCodeWithLocalModel"/);
+  assert.match(capabilities, /id: "general\.coding-assistance"/);
+  assert.match(capabilities, /runtime\.localModelLoaded/);
+  assert.match(consoleSource, /generateCodeWithLocalModel: true/);
+});
+
+test("Entity Core can export an assistant report as a local Markdown file with source provenance", async () => {
+  const chat = await read("src/entity-core-chat.tsx");
+  assert.match(chat, /const exportAssistantMessage = useCallback/);
+  assert.match(chat, /text\/markdown;charset=utf-8/);
+  assert.match(chat, /URL\.createObjectURL/);
+  assert.match(chat, /URL\.revokeObjectURL/);
+  assert.match(chat, /## Sources/);
+  assert.match(chat, /source\.publishedAt/);
+  assert.match(chat, /source\.retrievedAt/);
+  assert.match(chat, /Export Markdown/);
+});
+
+test("Entity Core retrieves a bounded number of public pages after search and keeps provenance separate", async () => {
+  const [chat, store, reader, readerTests] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/entity-chat-store.ts"),
+    read("research-page.mjs"),
+    read("research-page.test.mjs"),
+  ]);
+  assert.match(chat, /MAX_RESEARCH_PAGE_FETCHES = 2/);
+  assert.match(chat, /MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200/);
+  assert.match(chat, /fetch\("\/api\/v1\/research\/page"/);
+  assert.match(chat, /pagePublishedAt/);
+  assert.match(chat, /pageRetrievedAt/);
+  assert.match(chat, /pageStatus = "retrieved-unverified"/);
+  assert.match(chat, /did not return a valid retrieval timestamp; source dates were not invented/);
+  assert.match(chat, /Search snippet only · page not retrieved/);
+  assert.match(chat, /Extracted page text available · unverified/);
+  assert.match(chat, /Retrieved page excerpt \(unverified\)/);
+  assert.match(store, /pageExcerpt\?: string \| null/);
+  assert.match(reader, /function resolvePublicAddress/);
+  assert.match(reader, /isPublicIpv4/);
+  assert.match(reader, /MAX_PAGE_BYTES = 1_000_000/);
+  assert.match(reader, /MAX_REDIRECTS = 2/);
+  assert.match(reader, /MAX_CALLS_PER_MINUTE = 12/);
+  assert.match(readerTests, /validates every redirect hop/);
+  assert.match(readerTests, /rejects DNS answers in private, loopback, link-local and reserved IPv4 ranges/);
+});
+
+test("UX Intelligence news event timeline skill is versioned and treats grouping as unverified", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /skillId: "news-event-timeline"/);
+  assert.match(core, /version: "2\.1\.0"/);
+  assert.match(core, /repeated canonical URLs are duplicate-source candidates/);
+  assert.match(core, /exact normalized headline plus explicit event date is a same-event candidate/);
+  assert.match(core, /similar headlines are related candidates and remain separate/);
+  assert.match(core, /never treat multiple grouped reports as independent corroboration/);
+});
+
+test("the first claim after lease expiry can immediately reclaim the recovered task", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  const claimStart = core.indexOf("async claimNextTask(");
+  const claimEnd = core.indexOf("\n  async getTaskContext", claimStart);
+  assert.ok(claimStart >= 0 && claimEnd > claimStart);
+  const claim = core.slice(claimStart, claimEnd);
+  const recovery = claim.indexOf("const recoveredTaskIds = new Set<string>()");
+  const requeue = claim.indexOf("leaseUntil: null", recovery);
+  const candidate = claim.indexOf("const next = tasks.map((item) => recoveredTaskIds.has", requeue);
+  const result = claim.indexOf('result = { status: "claimed"', candidate);
+  assert.ok(recovery >= 0 && requeue > recovery && candidate > requeue && result > candidate,
+    "Recovered task IDs must be reintroduced into the candidate list before returning idle.");
+  assert.match(claim, /Expired user-triggered task lease was recovered and returned to the queue/);
+  assert.match(claim, /leaseUntil: null, updatedAt: now/);
+  assert.match(claim, /latestCheckpoint/);
+});
+
+test("repeated expired browser task leases stop after the bounded attempt limit", async () => {
+  const core = await read("src/browser-agent-os/core.ts");
+  assert.match(core, /MAX_TASK_LEASE_ATTEMPTS = 3/);
+  assert.match(core, /const recoveryExhausted = attempts >= MAX_TASK_LEASE_ATTEMPTS/);
+  assert.match(core, /status: recoveryExhausted \? "blocked" : "queued"/);
+  assert.match(core, /recoveryBlockReason: "lease-attempt-limit"/);
+  assert.match(core, /task_lease_recovery_exhausted/);
+  assert.match(core, /blocked for Commander review/);
+  assert.match(core, /const stores = \["agents", "tasks", "runs", "checkpoints", "trace", "messages"\]/);
+  assert.match(core, /recipientAgentId: "commander"/);
+  assert.match(core, /messageType: "review_request"/);
+  assert.match(core, /recoveryBlockReason: "lease-attempt-limit"/);
+  assert.match(core, /messageStore\.add\(/);
+  assert.match(core, /reviewMessageId/);
+  assert.match(core, /if \(!recoveryExhausted\) recoveredTaskIds\.add\(staleTaskId\)/);
+});
+
+test("Mission Control explains lease-exhausted blocked tasks with attempt count and review guidance", async () => {
+  const mission = await read("src/mission-control.tsx");
+  assert.match(mission, /attempts\?: number/);
+  assert.match(mission, /recoveryBlockReason\?: string \| null/);
+  assert.match(mission, /task\.recoveryBlockReason === "lease-attempt-limit"/);
+  assert.match(mission, /reached the lease-recovery limit/);
+  assert.match(mission, /paused for Commander review/);
+  assert.match(mission, /will not be requeued automatically/);
+  assert.match(mission, /mc-task-recovery-note/);
+});
+
+test("Commander inbox renders lease recovery requests with task context and a mission shortcut", async () => {
+  const mission = await read("src/mission-control.tsx");
+  const communicationStart = mission.indexOf("{tab === \"communication\"");
+  const communicationEnd = mission.indexOf("{tab === \"trace\"", communicationStart);
+  assert.ok(communicationStart >= 0 && communicationEnd > communicationStart);
+  const inbox = mission.slice(communicationStart, communicationEnd);
+  assert.match(inbox, /item\.messageType === "review_request"/);
+  assert.match(inbox, /item\.payload\.reason/);
+  assert.match(inbox, /item\.payload\.taskId/);
+  assert.match(inbox, /item\.payload\.attempts/);
+  assert.match(inbox, /item\.payload\.previousRunId/);
+  assert.match(inbox, /Open affected mission/);
+  assert.match(inbox, /void refresh\(item\.missionId \?\? undefined\)/);
+  assert.doesNotMatch(inbox, /setSelectedMissionId\(item\.missionId/);
+  assert.doesNotMatch(inbox, /void selectMission\(item\.missionId/);
+  assert.match(mission, /className="mc-review-request"/);
 });

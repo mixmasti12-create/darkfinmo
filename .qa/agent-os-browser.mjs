@@ -79,7 +79,7 @@ async function checkSeriousAccessibility(label) {
 try {
   const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert.equal(response?.status(), 200, "Built application must return HTTP 200.");
-  await page.locator("#page-overview").waitFor({ state: "visible" });
+  await page.locator("#page-entity-core").waitFor({ state: "visible" });
 
   // Mission Control: connect only to the same-origin IndexedDB/Worker runtime.
   await page.locator('#sidebar .nav button[data-page="mission-control"]').click();
@@ -95,6 +95,20 @@ try {
   await page.getByText("Automatic mode enabled", { exact: true }).waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Pause auto-run", exact: true }).waitFor({ state: "visible" });
   await page.getByText("Automatic mode is ready. Load and assign a browser-local model", { exact: false }).waitFor({ state: "visible" });
+
+  const assignmentForm = page.locator(".mc-grid.two section.card").filter({ hasText: "Assign specialist work" }).locator("form");
+  const assignmentSelects = assignmentForm.locator("select");
+  await assignmentSelects.nth(1).selectOption("ux-intelligence");
+  const taskTypeSelect = assignmentSelects.nth(2);
+  assert.equal(await taskTypeSelect.locator('option[value="ux_audit"]').count(), 1,
+    "UX Intelligence must expose a dedicated UX review task type.");
+  assert.equal(await taskTypeSelect.locator('option[value="news_research"]').count(), 1,
+    "UX Intelligence must retain news research as a separate capability.");
+  assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /uxObservations/,
+    "UX review input must request only user-supplied UX observations.");
+  await taskTypeSelect.selectOption("news_research");
+  assert.match(await assignmentForm.locator("textarea").last().getAttribute("placeholder") || "", /newsArticles/,
+    "News triage must retain its own article-capture input schema.");
 
   const tabs = ["Mission Control", "Agents", "Agent Workspaces", "Agent Communication", "Model Centre", "Round Table", "Learning & Doctrine", "Execution Ledger", "Commissioning Evidence"];
   for (const tab of tabs) {
@@ -141,33 +155,139 @@ try {
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Mission Control");
 
-  // Entity Core: confirm browser-local, read-only, user-controlled state without starting it.
+  // Entity Core: the conversation is the default home; specialist tools stay behind an explicit toggle.
   await page.setViewportSize({ width: 1280, height: 960 });
-  await page.waitForTimeout(300); // Let the mobile drawer's 200ms transform transition return to its desktop layout.
-  await page.locator('#sidebar .nav button[data-page="scientist-lab"]').evaluate((button) => {
+  await page.waitForTimeout(300); // Let the mobile drawer transition return to its desktop layout.
+  await page.locator('#sidebar .nav button[data-page="entity-core"]').evaluate((button) => {
     button.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
   });
-  await page.locator("#scientistLabMount .entity-console").waitFor({ state: "visible" });
-  await page.getByRole("heading", { name: "Independent Entity Core", exact: true }).waitFor({ state: "visible" });
+  await page.locator("#entityCoreMount .entity-chat").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "New chat", exact: true }).waitFor({ state: "visible" });
+  assert.equal(await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).count(), 1,
+    "A conversational composer must be the default Entity Core screen.");
+  assert.equal(await page.getByRole("button", { name: "Load local model", exact: true }).count(), 1,
+    "The shared local model requires a visible user action.");
+  assert.match(await page.locator("#entityCoreMount .entity-chat").innerText(), /this browser profile/i);
+  const sourceInput = page.locator("#entityCoreMount .entity-chat-file-input");
+  await sourceInput.setInputFiles({
+    name: "example-review.ts",
+    mimeType: "text/typescript",
+    buffer: Buffer.from("export const greeting: string = 'hello';"),
+  });
+  assert.equal(await page.getByText("example-review.ts", { exact: true }).count(), 1,
+    "A bounded source-code attachment should be accepted as local text.");
+  assert.match(await page.locator("#entityCoreMount .entity-chat").innerText(), /read in this browser/i);
+  await page.getByRole("button", { name: "Remove example-review.ts", exact: true }).click();
+  await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).fill("Explain what a TypeScript interface does.");
+  await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).press("Enter");
+  await page.getByText("I have your request, but a generative model is not loaded.", { exact: false }).waitFor({ state: "visible" });
+  const chatActivity = await page.locator("#entityCoreMount .entity-chat").innerText();
+  assert.match(chatActivity, /Recent activity/);
+  assert.match(chatActivity, /waiting-for-input/);
+  assert.match(chatActivity, /Task .*waiting-for-input/);
+  await assertNoHorizontalOverflow(390);
+  await assertNoHorizontalOverflow(320);
+  await checkSeriousAccessibility("Entity Core chat");
+
+  await page.getByRole("button", { name: "Open tools", exact: true }).click();
+  await page.locator("#entityCoreMount .entity-console").waitFor({ state: "visible" });
+  await page.getByRole("heading", { name: "Universal Entity Core", exact: true }).waitFor({ state: "visible" });
   assert.equal(
-    await page.locator('#sidebar .nav button[data-page="scientist-lab"]').getAttribute("aria-current"),
+    await page.locator('#sidebar .nav button[data-page="entity-core"]').getAttribute("aria-current"),
     "page",
     "Entity Core must be the active navigation page.",
   );
+  await page.getByRole("heading", { name: "Ask Entity Core", exact: true }).waitFor({ state: "visible" });
   assert.equal(await page.getByRole("button", { name: "Start independent operation", exact: true }).count(), 1,
     "Entity Core remains paused until a user explicitly starts it.");
   assert.equal(await page.getByRole("button", { name: "Download and load starter model", exact: true }).count(), 1,
     "The local model is not downloaded automatically.");
-  const entityText = await page.locator("#scientistLabMount").innerText();
+  const entityText = await page.locator("#entityCoreMount").innerText();
   assert.match(entityText, /read-only tools/i, "Entity Core discloses its read-only tool boundary.");
   assert.match(entityText, /only while this DarkFinMo page is open and visible/i, "Entity Core discloses its foreground lifecycle.");
   assert.doesNotMatch(entityText, /private local Ollama model/i, "Stale Ollama architecture copy must be absent.");
+  assert.match(entityText, /Registered Entity Core skills/);
+  assert.match(entityText, /Public research intake/);
+  assert.match(entityText, /Local document review/);
+  assert.match(entityText, /Read-only source-code review/);
+  assert.match(entityText, /GitHub repository review/);
+  assert.match(entityText, /Render service diagnostics/);
+  assert.match(entityText, /Not connected/);
+  assert.match(entityText, /Handler unavailable/);
+  assert.match(entityText, /Evidence-linked synthesis/);
+  assert.match(entityText, /Task and trace review/);
+  assert.match(entityText, /Finance & News handoff/);
+  assert.match(entityText, /First-party experience review/);
+  assert.match(entityText, /commander human review/);
+  assert.match(entityText, /original upload/i);
+
+  // The former UX Intelligence checklist is available as a user-supplied Entity Core skill.
+  await page.locator("#entityExperienceObservation").fill(
+    "The primary action button label is unclear. Keyboard focus and screen reader text are missing. " +
+    "On mobile the responsive layout overflows. The loading state has no retry after an error. " +
+    "Privacy consent and data retention are not explained. The source timestamp is stale and risk disclosure is missing."
+  );
+  await page.getByRole("button", { name: "Review experience ↗", exact: true }).click();
+  await page.getByText("Experience coverage index completed.", { exact: false }).waitFor({ state: "visible" });
+  const uxText = await page.locator("#entityCoreMount").innerText();
+  assert.match(uxText, /UX coverage index/);
+  assert.match(uxText, /Task clarity and next action/);
+  assert.match(uxText, /Accessibility and input support/);
+  assert.match(uxText, /Evidence, uncertainty and risk disclosure/);
+  assert.match(uxText, /Mentioned/);
+  assert.match(uxText, /raw input not stored/);
+  assert.equal(await page.locator("#entityExperienceObservation").inputValue(), "",
+    "Raw UX observations should clear after the coverage review is generated.");
+
+  // Entity Core reads a selected Markdown file locally without model loading or upload.
+  await page.locator("#entityLocalDocument").setInputFiles({
+    name: "browser-local-note.md",
+    mimeType: "text/markdown",
+    buffer: Buffer.from("# Browser-local note\n\nThis fixture must remain in the browser and be stored only as bounded local excerpts."),
+  });
+  await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
+  await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
+  let documentText = await page.locator("#entityCoreMount").innerText();
+  assert.match(documentText, /Browser-local document analysis/);
+  assert.match(documentText, /Browser-local note/);
+  assert.match(documentText, /Original file not uploaded/);
+  assert.match(documentText, /Trace events/);
+  assert.equal(await page.locator("#entityLocalDocument").evaluate(input => input.value), "",
+    "The selected File reference must be released after local document processing.");
+  assert.equal(await page.getByRole("button", { name: "Download and load starter model", exact: true }).count(), 1,
+    "Local document parsing must not download the browser model.");
+
+  // CSV uses the same bounded local parser and displays its dataset summary.
+  await page.locator("#entityLocalDocument").setInputFiles({
+    name: "browser-local-data.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from("group,value\nA,10\nB,20"),
+  });
+  await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
+  await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
+  documentText = await page.locator("#entityCoreMount").innerText();
+  assert.match(documentText, /CSV document: browser-local-data\.csv/);
+  assert.match(documentText, /Data rows: 2/);
+  assert.match(documentText, /Columns: 2/);
+  assert.match(documentText, /Original file not uploaded/);
 
   await assertNoHorizontalOverflow(390);
   await assertNoHorizontalOverflow(320);
   await checkSeriousAccessibility("Entity Core");
 
-  assert.deepEqual(pageErrors, [], "Mission Control and Entity Core must not produce uncaught browser errors.");
+  await page.getByRole("button", { name: "Connections" }).click();
+  await page.getByRole("heading", { name: "Connections", exact: true }).waitFor({ state: "visible" });
+  const connectionsText = await page.locator("#connectionsMount").innerText();
+  assert.match(connectionsText, /GitHub/);
+  assert.match(connectionsText, /Render/);
+  assert.match(connectionsText, /Connect GitHub · unavailable/);
+  assert.match(connectionsText, /Connect Render · unavailable/);
+  assert.match(connectionsText, /No personal access token is requested or stored/);
+  await assertNoHorizontalOverflow(390);
+  await assertNoHorizontalOverflow(320);
+  await checkSeriousAccessibility("Connections");
+
+  assert.deepEqual(pageErrors, [], "Mission Control, Entity Core and Connections must not produce uncaught browser errors.");
   console.log("PASS: Mission Control runtime, five task agents plus advisory Evolution Agent, shared Model Centre, staging-only Round Table, paused Entity Core, read-only disclosure, 390px/320px layout, and serious accessibility checks.");
 } finally {
   await context.close();

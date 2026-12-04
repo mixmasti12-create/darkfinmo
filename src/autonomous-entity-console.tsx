@@ -1,12 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { CoordinationPanel } from "./coordination-bus/panel";
+import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
-  createInitialEntityState, createInitialEntityModelUsage, runAutonomousEntityCycle, setEntityStatus, summarizeEntityLearning,
-  type EntityCycleContext, type EntityExecutionResult, type EntityGoal,
+  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, createInitialEntityState,
+  createInitialEntityModelUsage, interruptUnfinishedEntityTasks, isAllowedEntityUserQuery,
+  runAutonomousEntityCycle, setEntityStatus, saveEntityTaskBrief, summarizeEntityLearning, transitionEntityTaskRecord,
+  type EntityCycleContext, type EntityExecutionResult, type EntityGoal, type EntityTaskCapabilityId,
   type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
-import { inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
-import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
+import { ENTITY_STATE_CHANGED_EVENT, inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
+import { getEntityCoreCapabilities } from "./entity-core-capabilities";
+import { getEntityCoreSkills } from "./entity-core-skills";
+import { authConfigured, neonClient } from "./auth-client";
+import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from "./entity-core-documents";
+import { reviewFirstPartyExperience, type EntityExperienceReview } from "./entity-core-experience-review";
+import { DEFAULT_BROWSER_MODEL_ID, BrowserInferenceClient, getBrowserInferenceClient, unloadBrowserInferenceClient, formatStorageSize, inspectBrowserRuntime, probeBrowserModelConfigInPage, probeBrowserModelShardInPage, proposeGoalsWithBrowserModel, proposeHypothesesWithBrowserModel, summarizePublicResearchWithBrowserModel, requestBrowserStoragePersistence, type BrowserModelProbe, type BrowserRuntimeStatus, type BrowserUsage } from "./browser-local-runtime";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import "./autonomous-entity-console.css";
 
@@ -24,8 +32,28 @@ interface EntityCycleModelUsage {
   usageReports: number;
   lastCallAt: string | null;
 }
+function mergeBriefUsage(
+  previous: EntityModelUsage | undefined,
+  sample: BrowserUsage | null,
+  succeeded: boolean,
+  modelName: string,
+): EntityModelUsage {
+  const base = { ...createInitialEntityModelUsage(), ...(previous ?? {}) };
+  return {
+    ...base,
+    briefCalls: base.briefCalls + 1,
+    successfulCalls: base.successfulCalls + (succeeded ? 1 : 0),
+    failedCalls: base.failedCalls + (succeeded ? 0 : 1),
+    promptTokens: base.promptTokens + (sample?.promptTokens ?? 0),
+    generatedTokens: base.generatedTokens + (sample?.generatedTokens ?? 0),
+    inferenceTimeMs: base.inferenceTimeMs + (sample?.inferenceTimeMs ?? 0),
+    usageReports: base.usageReports + (sample ? 1 : 0),
+    lastCallAt: new Date().toISOString(),
+    lastModelName: modelName,
+  };
+}
 function mergeModelUsage(previous: EntityModelUsage | undefined, cycle: EntityCycleModelUsage, usedFallback: boolean, modelName: string): EntityModelUsage {
-  const base = previous ?? createInitialEntityModelUsage();
+  const base = { ...createInitialEntityModelUsage(), ...(previous ?? {}) };
   return {
     ...base,
     goalCalls: base.goalCalls + cycle.goalCalls,
@@ -62,6 +90,23 @@ function brief(value: unknown): string {
   if (value === true) return "enabled";
   if (value === false) return "disabled";
   return "not reported";
+}
+function safePublicHttpUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+function directSearchUrl(engine: "Google" | "Bing" | "DuckDuckGo", query: string): string {
+  const bases = {
+    Google: "https://www.google.com/search?q=",
+    Bing: "https://www.bing.com/search?q=",
+    DuckDuckGo: "https://html.duckduckgo.com/html/?q=",
+  };
+  return bases[engine] + encodeURIComponent(query);
 }
 async function observePlatform(): Promise<EntityObservation[]> {
   const routes = [
@@ -156,6 +201,7 @@ function formatDate(value: string | null): string {
 
 export function AutonomousEntityConsole() {
   const [state, setState] = useState<EntityState | null>(null);
+  const [connectorAvailability, setConnectorAvailability] = useState({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
   const [storageMessage, setStorageMessage] = useState("Loading local entity memory…");
   const [browserStatus, setBrowserStatus] = useState<BrowserRuntimeStatus | null>(null);
   const [browserMessage, setBrowserMessage] = useState("Browser-local AI has not been checked.");
@@ -166,6 +212,23 @@ export function AutonomousEntityConsole() {
   const [browserBusy, setBrowserBusy] = useState(false);
   const [cycleBusy, setCycleBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
+  const [taskQuery, setTaskQuery] = useState("");
+  const [taskBusy, setTaskBusy] = useState(false);
+  const [taskNotice, setTaskNotice] = useState("");
+  const [taskError, setTaskError] = useState("");
+  const [taskResponse, setTaskResponse] = useState<JsonObject | null>(null);
+  const [taskFallbackQuery, setTaskFallbackQuery] = useState("");
+  const [taskHandoffPending, setTaskHandoffPending] = useState(false);
+  const [briefBusy, setBriefBusy] = useState(false);
+  const [briefError, setBriefError] = useState("");
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
+  const [documentBusy, setDocumentBusy] = useState(false);
+  const documentInputRef = useRef<HTMLInputElement | null>(null);
+  const [experienceText, setExperienceText] = useState("");
+  const [experienceBusy, setExperienceBusy] = useState(false);
+  const [experienceError, setExperienceError] = useState("");
+  const [experienceReview, setExperienceReview] = useState<EntityExperienceReview | null>(null);
+  const [experienceTaskId, setExperienceTaskId] = useState<string | null>(null);
   const stateRef = useRef<EntityState | null>(null);
   const runningRef = useRef(false);
   const browserClientRef = useRef<BrowserInferenceClient | null>(null);
@@ -175,6 +238,466 @@ export function AutonomousEntityConsole() {
     setState(next);
     const saved = await saveEntityState(next);
     setStorageMessage(saved.message);
+  }, []);
+
+  const submitEntityTask = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const query = taskQuery.trim();
+    if (!isAllowedEntityUserQuery(query)) {
+      setTaskError("Enter a research question (2–220 characters). Credentials, personal data, shell requests and production deployment commands are not accepted.");
+      setTaskNotice("");
+      setTaskResponse(null);
+      setTaskFallbackQuery("");
+      setTaskHandoffPending(false);
+      return;
+    }
+
+    setTaskBusy(true);
+    setTaskError("");
+    setTaskNotice("");
+    setTaskResponse(null);
+    setTaskFallbackQuery("");
+    setTaskHandoffPending(false);
+    let activeTaskId: string | null = null;
+
+    try {
+      const current = stateRef.current;
+      if (!current) throw new Error("Entity Core memory is still loading. Retry after the workspace is ready.");
+      const domain = classifyEntityTaskDomain(query);
+      const capabilityId: EntityTaskCapabilityId = domain === "finance-news"
+        ? "finance-news.commander-handoff"
+        : "general.public-web-research";
+      const created = createEntityTaskRecord(current, { query, domain, capabilityId });
+      activeTaskId = created.task.taskId;
+      await persist(created.state);
+      const running = transitionEntityTaskRecord(created.state, activeTaskId, "running");
+      await persist(running);
+
+      if (domain === "finance-news") {
+        await getBrowserCoordinationBusClient().request("/messages", "POST", {
+          senderSystem: "entity-core",
+          senderId: "entity-core",
+          recipientSystem: "agent-os",
+          recipientId: "commander",
+          messageType: "handoff",
+          subject: "Finance & News research request",
+          body: [
+            "Request from Universal Entity Core.",
+            "User question: " + query,
+            "Review and, where suitable, create a supervised read-only Finance & News mission.",
+            "Preserve original source URLs, publication/event times, retrieval timestamps, assumptions and uncertainty.",
+            "This inbox handoff is not an agent dispatch or completed research run.",
+            "Entity Core task ID: " + created.task.taskId,
+            "Trace ID: " + created.task.traceId,
+          ].join("\n"),
+          missionRef: null,
+        });
+        const latest = stateRef.current ?? running;
+        await persist(transitionEntityTaskRecord(latest, activeTaskId, "waiting-for-approval", {
+          summary: "Saved to the Finance & News Commander inbox. No specialist dispatch or research execution occurred.",
+        }));
+        setTaskHandoffPending(true);
+        setTaskNotice("Saved to the Finance & News Commander inbox. The specialist team has not started the task; open Mission Control to review and dispatch it.");
+        return;
+      }
+
+      const data = await getJson("/api/v1/research/search?q=" + encodeURIComponent(query));
+      const rawResults = Array.isArray(data.results) ? data.results.slice(0, 8) : [];
+      const retrievedAt = typeof data.retrievedAt === "string" && Number.isFinite(Date.parse(data.retrievedAt))
+        ? new Date(data.retrievedAt).toISOString()
+        : new Date().toISOString();
+      const results = rawResults.flatMap((raw) => {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+        const item = raw as JsonObject;
+        const title = typeof item.title === "string" ? item.title.trim().slice(0, 220) : "";
+        const url = safePublicHttpUrl(item.url);
+        if (!title || !url) return [];
+        return [{
+          title, url,
+          snippet: typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "",
+          engine: typeof item.engine === "string" ? item.engine.slice(0, 100) : "Public web search",
+          publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null,
+          retrievedAt,
+        }];
+      });
+      const drafts = results.slice(0, 5).map((item) => ({
+        title: item.title,
+        content: (item.snippet || "No search excerpt was returned.") +
+          "\nPublication time: " + (item.publishedAt ?? "not reported") +
+          "\nRetrieved by DarkFinMo: " + retrievedAt,
+        source: "Public web search · " + item.engine,
+        sourceUrl: item.url,
+      }));
+      const latest = stateRef.current ?? running;
+      const memoryBefore = new Set(latest.memories.map((item) => item.id));
+      const withMemories = drafts.length
+        ? appendEntityResearchMemories(latest, drafts, retrievedAt)
+        : latest;
+      const savedMemoryIds = withMemories.memories
+        .filter((item) => !memoryBefore.has(item.id))
+        .map((item) => item.id)
+        .slice(0, 8);
+      const resultMemoryIds = results.map((item) =>
+        withMemories.memories.find((memory) => memory.sourceUrl === item.url && memory.title === item.title)?.id ?? null,
+      );
+      const linkedMemoryIds = [...new Set(resultMemoryIds.filter((id): id is string => Boolean(id)))].slice(0, 8);
+      const summary = results.length
+        ? "Retrieved " + results.length + " public search lead(s); " + savedMemoryIds.length + " unverified source lead(s) saved locally."
+        : "Search endpoint responded without usable HTTPS source results. Direct search fallback is available.";
+      await persist(transitionEntityTaskRecord(withMemories, activeTaskId, "completed", {
+        summary,
+        evidenceMemoryIds: linkedMemoryIds,
+      }));
+      setTaskResponse({ ...data, results, retrievedAt, taskId: activeTaskId });
+      setTaskNotice(results.length
+        ? "Retrieved " + results.length + " public search lead(s). " + savedMemoryIds.length + " unverified source lead(s) were saved to this browser profile."
+        : "Search responded, but no usable HTTPS source results were returned. Use a direct search link below.");
+      if (!results.length) setTaskFallbackQuery(query);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Entity Core could not complete this request.";
+      if (activeTaskId && stateRef.current) {
+        const current = stateRef.current;
+        const record = (current.tasks ?? []).find((task) => task.taskId === activeTaskId);
+        if (record && (record.status === "created" || record.status === "running" || record.status === "waiting-for-approval")) {
+          try {
+            await persist(transitionEntityTaskRecord(current, activeTaskId, "failed", { summary: message }));
+          } catch {
+            setTaskNotice("The task failed and its final status could not be saved.");
+          }
+        }
+      }
+      setTaskError(message);
+      setTaskFallbackQuery(query);
+    } finally {
+      setTaskBusy(false);
+    }
+  }, [persist, taskQuery]);
+
+  const analyzeLocalDocument = useCallback(async () => {
+    const file = documentFile;
+    if (!file || documentBusy || taskBusy) return;
+    const officeFile = /\.(?:docx|xlsx)$/i.test(file.name);
+    const fileLimit = officeFile ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
+    if (file.size <= 0 || file.size > fileLimit) {
+      setTaskError(officeFile
+        ? "Choose a non-empty .docx or .xlsx file no larger than 5 MiB."
+        : "Choose a non-empty text/source or CSV file no larger than 256 KiB.");
+      return;
+    }
+    const current = stateRef.current;
+    if (!current) {
+      setTaskError("Entity Core memory is still loading. Retry when the workspace is ready.");
+      return;
+    }
+    setDocumentBusy(true);
+    setTaskError("");
+    setBriefError("");
+    setTaskNotice("");
+    setTaskResponse(null);
+    setTaskFallbackQuery("");
+    setTaskHandoffPending(false);
+    let activeTaskId: string | null = null;
+    try {
+      const created = createEntityTaskRecord(current, {
+        query: "Analyse the selected local document",
+        domain: "general",
+        capabilityId: "general.local-document-analysis",
+      });
+      activeTaskId = created.task.taskId;
+      await persist(created.state);
+      const running = transitionEntityTaskRecord(created.state, activeTaskId, "running");
+      await persist(running);
+
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const analysis = await analyzeEntityDocument({ name: file.name, size: file.size, bytes });
+      const retrievedAt = new Date().toISOString();
+      const latest = stateRef.current ?? running;
+      const drafts = analysis.chunks.map((chunk) => ({
+        title: chunk.title,
+        content: chunk.content,
+        source: "User-selected local file · browser-only",
+        sourceUrl: null,
+      }));
+      const withMemories = appendEntityResearchMemories(latest, drafts, retrievedAt);
+      const sourceRecords = analysis.chunks.map((chunk) => ({
+        title: chunk.title,
+        snippet: chunk.content.slice(0, 900),
+        memoryId: withMemories.memories.find((memory) =>
+          memory.title === chunk.title && memory.source === "User-selected local file · browser-only",
+        )?.id ?? null,
+      }));
+      const evidenceMemoryIds = [...new Set(sourceRecords
+        .map((source) => source.memoryId)
+        .filter((id): id is string => Boolean(id)))].slice(0, 8);
+      const summary = "Read " + analysis.fileName + " (" + analysis.kind.toUpperCase() + ", " +
+        analysis.fileSize.toLocaleString("en-IN") + " bytes) locally. Saved " +
+        evidenceMemoryIds.length + " bounded excerpt(s) to this browser profile. Original file was not uploaded or stored.";
+      await persist(transitionEntityTaskRecord(withMemories, activeTaskId, "completed", {
+        summary,
+        evidenceMemoryIds,
+      }));
+      setTaskResponse({
+        kind: "local-document",
+        taskId: activeTaskId,
+        query: "Analyse the selected local document",
+        fileName: analysis.fileName,
+        fileSize: analysis.fileSize,
+        documentKind: analysis.kind,
+        preview: analysis.preview,
+        warnings: analysis.warnings,
+        truncated: analysis.truncated,
+        csvProfile: analysis.csvProfile ?? null,
+        sources: sourceRecords,
+      });
+      setTaskNotice("Document read locally in this browser. The original file was not uploaded or stored; only bounded text excerpts were saved in Entity Core memory.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Entity Core could not analyse the selected file.";
+      if (activeTaskId && stateRef.current) {
+        const latest = stateRef.current;
+        const record = (latest.tasks ?? []).find((task) => task.taskId === activeTaskId);
+        if (record && (record.status === "created" || record.status === "running")) {
+          try {
+            await persist(transitionEntityTaskRecord(latest, activeTaskId, "failed", { summary: message }));
+          } catch {
+            setTaskNotice("File analysis failed and its final task status could not be saved.");
+          }
+        }
+      }
+      setTaskError(message);
+    } finally {
+      setDocumentBusy(false);
+      setDocumentFile(null);
+      if (documentInputRef.current) documentInputRef.current.value = "";
+    }
+  }, [documentBusy, documentFile, persist, taskBusy]);
+
+  const reviewFirstPartyUX = useCallback(async () => {
+    const observation = experienceText.trim();
+    if (experienceBusy || documentBusy || taskBusy) return;
+    const current = stateRef.current;
+    if (!current) {
+      setExperienceError("Entity Core memory is still loading. Retry when the workspace is ready.");
+      return;
+    }
+    setExperienceBusy(true);
+    setExperienceError("");
+    setExperienceReview(null);
+    setExperienceTaskId(null);
+    setTaskResponse(null);
+    setBriefError("");
+    let activeTaskId: string | null = null;
+    try {
+      const created = createEntityTaskRecord(current, {
+        query: "Review first-party product experience observations",
+        domain: "general",
+        capabilityId: "general.first-party-experience-review",
+      });
+      activeTaskId = created.task.taskId;
+      await persist(created.state);
+      const running = transitionEntityTaskRecord(created.state, activeTaskId, "running");
+      await persist(running);
+      const review = reviewFirstPartyExperience(observation);
+      const mentioned = review.dimensions.filter((item) => item.coverage === "mentioned").length;
+      const latest = stateRef.current ?? running;
+      await persist(transitionEntityTaskRecord(latest, activeTaskId, "completed", {
+        summary: "Indexed " + mentioned + " of " + review.dimensions.length +
+          " UX dimensions from user-supplied observations. Raw observation text was not saved to Entity Core memory.",
+      }));
+      setExperienceReview(review);
+      setExperienceTaskId(activeTaskId);
+      setExperienceText("");
+      setTaskNotice("Experience coverage index completed. Only the task summary and trace were stored; the submitted observation text was not saved.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Entity Core could not review these observations.";
+      if (activeTaskId && stateRef.current) {
+        const latest = stateRef.current;
+        const record = (latest.tasks ?? []).find((task) => task.taskId === activeTaskId);
+        if (record && (record.status === "created" || record.status === "running")) {
+          try {
+            await persist(transitionEntityTaskRecord(latest, activeTaskId, "failed", { summary: message }));
+          } catch {
+            setTaskNotice("Experience review failed and its final task status could not be saved.");
+          }
+        }
+      }
+      setExperienceError(message);
+    } finally {
+      setExperienceBusy(false);
+    }
+  }, [documentBusy, experienceBusy, experienceText, persist, taskBusy]);
+
+  const buildLocalResearchBrief = useCallback(async () => {
+    const response = taskResponse;
+    const taskId = typeof response?.taskId === "string" ? response.taskId : "";
+    if (!response || !taskId || !browserReady) {
+      setBriefError("Load the optional browser-local model before generating a research brief.");
+      return;
+    }
+    const prepared: Array<{
+      title: string; snippet: string; url: string | null; memoryId: string | null;
+      publishedAt: string | null; retrievedAt: string | null;
+    }> = [];
+    if (response.kind === "local-document" && Array.isArray(response.sources)) {
+      for (const raw of response.sources) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const item = raw as JsonObject;
+        const title = typeof item.title === "string" ? item.title.trim().slice(0, 180) : "";
+        const snippet = typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "";
+        const memoryId = typeof item.memoryId === "string" ? item.memoryId : null;
+        if (title && snippet) prepared.push({ title, snippet, url: null, memoryId, publishedAt: null, retrievedAt: null });
+      }
+    } else {
+      const rawResults = Array.isArray(response.results) ? response.results : [];
+      for (const raw of rawResults) {
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+        const item = raw as JsonObject;
+        const title = typeof item.title === "string" ? item.title.trim().slice(0, 180) : "";
+        const snippet = typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "";
+        const url = safePublicHttpUrl(item.url);
+        if (title && snippet && url) prepared.push({
+          title, snippet, url, memoryId: null,
+          publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null,
+          retrievedAt: typeof item.retrievedAt === "string" ? item.retrievedAt : null,
+        });
+      }
+    }
+    if (!prepared.length) {
+      setBriefError("No usable source excerpts are available for the local brief.");
+      return;
+    }
+    const client = browserClientRef.current;
+    const modelState = getBrowserModelKernelStatus();
+    if (!client || !modelState.loaded) {
+      setBriefError("The shared browser model is not currently loaded. Load it below and retry.");
+      return;
+    }
+
+    setBriefBusy(true);
+    setBriefError("");
+    setTaskNotice("");
+    let usageSample: BrowserUsage | null = null;
+    let inferenceSucceeded = false;
+    const modelId = modelState.modelId ?? browserModelId ?? DEFAULT_BROWSER_MODEL_ID;
+    try {
+      const brief = await summarizePublicResearchWithBrowserModel(
+        client,
+        typeof response.query === "string" ? response.query : taskQuery,
+        prepared.map(({ title, snippet, publishedAt, retrievedAt }) => ({ title, snippet, publishedAt, retrievedAt })),
+        (sample) => { usageSample = sample; },
+      );
+      inferenceSucceeded = true;
+      const latest = stateRef.current;
+      if (!latest) throw new Error("Entity Core memory is unavailable; the brief was not saved.");
+      const task = (latest.tasks ?? []).find((item) => item.taskId === taskId);
+      if (!task || task.status !== "completed") throw new Error("The completed research task could not be found in the local ledger.");
+      const sourceMemoryIds = prepared.map((source) =>
+        source.memoryId ?? latest.memories.find((memory) =>
+          memory.sourceUrl === source.url && memory.title === source.title,
+        )?.id ?? null,
+      );
+      const keyPoints = brief.keyPoints.map((item) => ({
+        text: item.text,
+        sourceMemoryIds: item.sourceIndexes.map((index) => sourceMemoryIds[index]).filter((id): id is string => Boolean(id)),
+      }));
+      const withBrief = saveEntityTaskBrief(latest, taskId, {
+        summary: brief.summary,
+        keyPoints,
+        uncertainties: brief.uncertainties,
+        modelId,
+      });
+      const next = {
+        ...withBrief,
+        modelUsage: mergeBriefUsage(withBrief.modelUsage ?? latest.modelUsage, usageSample, true, modelId),
+      };
+      await persist(next);
+      setTaskNotice(response.kind === "local-document"
+        ? "A local model-assisted document brief was saved. Key points are linked to selected-file excerpts stored in this browser."
+        : "A local model-assisted brief was saved to this task. Every key point is linked to source memories; the source leads remain unverified.");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The local model could not create a brief.";
+      const latest = stateRef.current;
+      if (latest) {
+        try {
+          await persist({
+            ...latest,
+            modelUsage: mergeBriefUsage(latest.modelUsage, usageSample, inferenceSucceeded, modelId),
+          });
+        } catch {
+          // The visible error remains actionable even if browser storage fails.
+        }
+      }
+      setBriefError(message);
+    } finally {
+      setBriefBusy(false);
+    }
+  }, [browserReady, browserModelId, persist, taskQuery, taskResponse]);
+
+  useEffect(() => {
+    let active = true;
+    const inspectConnectors = async () => {
+      try {
+        if (!authConfigured || !neonClient) {
+          if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+          return;
+        }
+        const session = await neonClient.auth.getSession();
+        const accessToken = !session.error ? session.data?.session?.token : null;
+        if (!accessToken) {
+          if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+          return;
+        }
+        const statusResponse = await fetch("/api/v1/connectors/status", {
+          method: "GET",
+          headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+          cache: "no-store",
+        });
+        if (!statusResponse.ok) throw new Error("Connector status unavailable.");
+        const status = await statusResponse.json() as {
+          authentication?: string;
+          connectors?: {
+            github?: { state?: string; access?: string };
+            render?: { state?: string; access?: string };
+          };
+        };
+        if (status.authentication !== "verified") throw new Error("Account session is not verified.");
+        const githubReady = status.connectors?.github?.state === "connected_read_only"
+          && status.connectors.github.access === "read_only";
+        const renderReady = status.connectors?.render?.state === "connected_read_only"
+          && status.connectors.render.access === "read_only";
+        const [githubSelected, renderSelected] = await Promise.all([
+          githubReady ? fetch("/api/v1/connectors/github/repositories", {
+            method: "GET",
+            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+            cache: "no-store",
+          }).then(async (response) => response.ok ? (await response.json() as { selected?: unknown[] }).selected?.length ?? 0 : 0) : Promise.resolve(0),
+          renderReady ? fetch("/api/v1/connectors/render/services", {
+            method: "GET",
+            headers: { authorization: "Bearer " + accessToken, accept: "application/json" },
+            cache: "no-store",
+          }).then(async (response) => response.ok ? (await response.json() as { selected?: unknown[] }).selected?.length ?? 0 : 0) : Promise.resolve(0),
+        ]);
+        if (active) setConnectorAvailability({
+          githubReadOnlyAvailable: githubReady && githubSelected > 0,
+          renderReadOnlyAvailable: renderReady && renderSelected > 0,
+        });
+      } catch {
+        if (active) setConnectorAvailability({ githubReadOnlyAvailable: false, renderReadOnlyAvailable: false });
+      }
+    };
+    const onScopeChanged = () => { void inspectConnectors(); };
+    const onVisibility = () => { if (document.visibilityState === "visible") void inspectConnectors(); };
+    void inspectConnectors();
+    window.addEventListener("darkfinmo:connector-scope-changed", onScopeChanged);
+    window.addEventListener("darkfinmo:account-signed-in", onScopeChanged);
+    window.addEventListener("darkfinmo:account-signed-out", onScopeChanged);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      active = false;
+      window.removeEventListener("darkfinmo:connector-scope-changed", onScopeChanged);
+      window.removeEventListener("darkfinmo:account-signed-in", onScopeChanged);
+      window.removeEventListener("darkfinmo:account-signed-out", onScopeChanged);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, []);
 
   useEffect(() => {
@@ -198,14 +721,31 @@ export function AutonomousEntityConsole() {
 
   useEffect(() => {
     let active = true;
-    void loadEntityState().then((saved) => {
-      if (!active) return;
-      const next = saved ?? createInitialEntityState();
+    const apply = (next: EntityState) => {
+      if (!active || next.schemaVersion !== 1) return;
       stateRef.current = next;
       setState(next);
+    };
+    const onSharedStateChanged = (event: Event) => {
+      const next = (event as CustomEvent<EntityState>).detail;
+      if (next) apply(next);
+    };
+    window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onSharedStateChanged);
+    void loadEntityState().then((saved) => {
+      if (!active) return;
+      const loaded = saved ?? createInitialEntityState();
+      const interruptedCount = (loaded.tasks ?? []).filter((task) => task.status === "created" || task.status === "running").length;
+      const next = interruptedCount ? interruptUnfinishedEntityTasks(loaded) : loaded;
+      apply(next);
+      if (interruptedCount) setStatusMessage(interruptedCount + " unfinished task(s) from the previous page session were marked interrupted. Review their history and retry manually.");
       void saveEntityState(next).then((result) => { if (active) setStorageMessage(result.message); });
+    }).catch((caught) => {
+      if (active) setStorageMessage(caught instanceof Error ? caught.message : "Shared Entity Core state could not be loaded.");
     });
-    return () => { active = false; };
+    return () => {
+      active = false;
+      window.removeEventListener(ENTITY_STATE_CHANGED_EVENT, onSharedStateChanged);
+    };
   }, []);
 
   const checkBrowser = useCallback(async () => {
@@ -432,13 +972,37 @@ export function AutonomousEntityConsole() {
   const recentLearning = [...(state.learningRecords ?? [])].slice(-5).reverse();
   const actionProfiles = summarizeEntityLearning(state.learningRecords ?? []);
   const persistence = inspectEntityPersistence();
-  const modelUsage = state.modelUsage ?? createInitialEntityModelUsage();
+  const capabilityRows = getEntityCoreCapabilities({
+    indexedDbSupported: persistence.supported,
+    localModelLoaded: browserReady,
+    browserWorkerSupported: typeof Worker !== "undefined",
+    fileApiSupported: typeof File !== "undefined",
+    ...connectorAvailability,
+  });
+  const skillRows = getEntityCoreSkills(capabilityRows, {
+    chatWithLocalModel: true,
+    generateCodeWithLocalModel: true,
+    submitEntityTask: true,
+    analyzeLocalDocument: true,
+    buildLocalResearchBrief: true,
+    renderTaskLedger: true,
+    reviewFirstPartyUX: true,
+    readGithubRepository: true,
+    inspectRenderService: true,
+    readConnectedApps: true,
+  });
+  const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
+  const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
+  const currentTaskBrief = currentTaskId
+    ? (state.tasks ?? []).find((task) => task.taskId === currentTaskId)?.modelBrief ?? null
+    : null;
+  const modelUsage = { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) };
   const totalModelCalls = modelUsage.goalCalls + modelUsage.hypothesisCalls;
 
   return <section className="card entity-console" aria-labelledby="entity-console-title">
     <div className="entity-console-head">
-      <div><div className="eyebrow">Autonomous cognition · local-first</div><h2 id="entity-console-title">Independent Entity Core</h2>
-        <p className="entity-muted">DarkFinMo can generate objectives, retain local memory and pursue evidence-led AI research.</p></div>
+      <div><div className="eyebrow">Universal intelligence · local-first</div><h2 id="entity-console-title">Universal Entity Core</h2>
+        <p className="entity-muted">Start with a question or research task. Entity Core uses general public research directly and routes Finance & News work to its specialist team.</p></div>
       <span className={"entity-state-pill " + (state.status === "running" ? "is-running" : "is-paused")}>{state.status === "running" ? "Autonomy active" : "Paused"}</span>
     </div>
     <div className="entity-disclosure">The entity can choose its own permitted research objectives and act through read-only tools. It cannot run shell commands, edit source code, access private account records, trade, alter permissions or deploy itself. It runs only while this DarkFinMo page is open and visible; it is not an always-on server process.</div>
@@ -448,6 +1012,225 @@ export function AutonomousEntityConsole() {
       <div><span>Research memories</span><strong>{state.memories.filter((item) => item.kind === "research").length}</strong></div>
       <div><span>Blocked goals</span><strong>{blocked}</strong></div>
     </div>
+    <section className="entity-task-panel" aria-labelledby="entity-task-title">
+      <div className="entity-task-heading">
+        <div><h3 id="entity-task-title">Ask Entity Core</h3>
+          <p className="entity-muted">Research-first intake · free public search · no paid search API key</p></div>
+        <span className="entity-memory-kind">User initiated</span>
+      </div>
+      <form className="entity-task-form" onSubmit={(event) => void submitEntityTask(event)}>
+        <label htmlFor="entityTaskQuery">What should Entity Core research or help you understand?</label>
+        <textarea id="entityTaskQuery" value={taskQuery} onChange={(event) => setTaskQuery(event.target.value)}
+          rows={3} maxLength={220} minLength={2} required
+          placeholder="Ask a general question, explain a concept, compare approaches, or request a research brief…" />
+        <div className="entity-task-submit">
+          <span className="entity-muted">Finance and news requests go to the specialist Commander inbox.</span>
+          <button type="submit" className="btn primary" disabled={taskBusy || documentBusy || experienceBusy || taskQuery.trim().length < 2}>
+            {taskBusy ? "Working…" : "Research task ↗"}
+          </button>
+        </div>
+      </form>
+      <div className="entity-file-panel">
+        <div><h4>Analyse a local document</h4>
+          <p className="entity-muted">Choose one text/source file, CSV/TSV, modern DOCX or XLSX file. It is read in this browser; the original file is never uploaded or stored.</p></div>
+        <label htmlFor="entityLocalDocument">Local file (text/source, .csv/.tsv, .docx, .xlsx)</label>
+        <input id="entityLocalDocument" ref={documentInputRef} type="file" accept=".txt,.md,.mdx,.rst,.csv,.tsv,.docx,.xlsx,.js,.jsx,.ts,.tsx,.mjs,.cjs,.py,.json,.jsonl,.yaml,.yml,.toml,.sql,.sh,.css,.html,.xml,.log,.ini,.conf,.cfg,.properties,.diff,.patch,text/plain,text/markdown,text/csv,application/json,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          onChange={(event) => {
+            setDocumentFile(event.currentTarget.files?.[0] ?? null);
+            setTaskResponse(null);
+            setBriefError("");
+            setTaskError("");
+            setTaskNotice("");
+          }} />
+        {documentFile ? <p className="entity-muted">Selected: {documentFile.name} · {formatStorageSize(documentFile.size)}</p> : null}
+        <div className="entity-file-actions">
+          <button type="button" className="btn" onClick={() => void analyzeLocalDocument()}
+            disabled={!documentFile || documentBusy || taskBusy || experienceBusy || documentFile.size > (/\.(?:docx|xlsx)$/i.test(documentFile.name) ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes : ENTITY_DOCUMENT_LIMITS.maxFileBytes)}>
+            {documentBusy ? "Reading locally…" : "Analyse selected file ↗"}
+          </button>
+          <span className="entity-muted">Text/source/CSV: 256 KiB · DOCX/XLSX: 5 MiB · no PDF, legacy Office or archives</span>
+        </div>
+      </div>
+      <div className="entity-experience-panel">
+        <div><h4>Review a product experience</h4>
+          <p className="entity-muted">Reuse the former UX Intelligence review discipline inside Entity Core. Enter first-party observations about a product flow; no live site, screenshots, telemetry or account data are accessed.</p></div>
+        <label htmlFor="entityExperienceObservation">User-supplied observations</label>
+        <textarea id="entityExperienceObservation" value={experienceText}
+          onChange={(event) => {
+            setExperienceText(event.target.value);
+            setExperienceReview(null);
+            setExperienceError("");
+            setExperienceTaskId(null);
+          }}
+          rows={4} maxLength={5000}
+          placeholder="Describe what you observed in a product flow: labels, primary actions, mobile layout, keyboard focus, error states, privacy notices or risk disclosures…" />
+        <div className="entity-file-actions">
+          <button type="button" className="btn" onClick={() => void reviewFirstPartyUX()}
+            disabled={experienceBusy || taskBusy || documentBusy || experienceText.trim().length < 20 || experienceText.length > 5000}>
+            {experienceBusy ? "Reviewing observations…" : "Review experience ↗"}
+          </button>
+          <span className="entity-muted">20–5,000 characters · remove names, contact details and credentials</span>
+        </div>
+        {experienceError ? <p className="entity-error" role="alert">{experienceError}</p> : null}
+        {experienceReview ? <div className="entity-experience-result">
+          <div className="entity-brief-heading">
+            <h4>UX coverage index</h4>
+            <span className="entity-memory-kind">{experienceReview.dimensions.filter((item) => item.coverage === "mentioned").length}/{experienceReview.dimensions.length} topics mentioned</span>
+          </div>
+          <div className="entity-experience-dimensions">
+            {experienceReview.dimensions.map((dimension) => (
+              <article key={dimension.id}>
+                <div><strong>{dimension.label}</strong>
+                  <span className={"entity-capability-status " + (dimension.coverage === "mentioned" ? "capability-available" : "capability-not-enabled")}>
+                    {dimension.coverage === "mentioned" ? "Mentioned" : "Not mentioned"}
+                  </span>
+                </div>
+                {dimension.evidenceQuote ? <blockquote>{dimension.evidenceQuote}</blockquote> : null}
+                <p>{dimension.reviewPrompt}</p>
+              </article>
+            ))}
+          </div>
+          <ul>{experienceReview.caveats.map((caveat, index) => <li key={index}>{caveat}</li>)}</ul>
+          <small>Task {experienceTaskId?.slice(0, 18)} · Generated {formatDate(experienceReview.generatedAt)} · raw input not stored</small>
+        </div> : null}
+      </div>
+      <div className="entity-capability-grid" aria-label="Entity Core capability registry">
+        {capabilityRows.map((capability) => (
+          <div className="entity-capability" key={capability.id}>
+            <div><strong>{capability.name}</strong><span className={"entity-capability-status capability-" + capability.status}>{capability.statusLabel}</span></div>
+            <p>{capability.description}</p>
+            <small>{capability.permission} · {capability.executionMode.replace(/-/g, " ")}</small>
+          </div>
+        ))}
+      </div>
+      <section className="entity-skill-panel" aria-labelledby="entity-skills-title">
+        <div className="entity-skill-heading">
+          <h4 id="entity-skills-title">Registered Entity Core skills</h4>
+          <span className="entity-memory-kind">{skillRows.filter((skill) => skill.registered).length} handlers registered</span>
+        </div>
+        <div className="entity-skill-grid">
+          {skillRows.map((skill) => (
+            <article className="entity-skill" key={skill.skillId}>
+              <div className="entity-skill-top">
+                <strong>{skill.name}</strong>
+                <span className={"entity-capability-status capability-" + skill.status}>{skill.statusLabel}</span>
+              </div>
+              <p>{skill.description}</p>
+              <small>{skill.permission} · {skill.executionMode.replace(/-/g, " ")}</small>
+              <small>Handler: {skill.handlerId.replace(/([A-Z])/g, " $1").toLowerCase()} · Approval: {skill.approvalGate.replace(/-/g, " ")}</small>
+              <small>Boundary: {skill.dataBoundary}</small>
+            </article>
+          ))}
+        </div>
+      </section>
+      <p className="entity-muted">Search excerpts are unverified source leads, not an AI-generated conclusion. Open the original publisher page before relying on a claim. This request does not start background autonomy.</p>
+      {taskNotice ? <p className="entity-status" role="status" aria-live="polite">{taskNotice}</p> : null}
+      {taskError ? <p className="entity-error" role="alert">{taskError}</p> : null}
+      {taskHandoffPending ? <button type="button" className="btn" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "mission-control" }))}>Open Mission Control ↗</button> : null}
+      {taskFallbackQuery ? <div className="entity-search-fallback" aria-label="Direct search engine links">
+        <span className="entity-muted">Search directly instead:</span>
+        <a href={directSearchUrl("Google", taskFallbackQuery)} target="_blank" rel="noreferrer">Google</a>
+        <a href={directSearchUrl("Bing", taskFallbackQuery)} target="_blank" rel="noreferrer">Bing</a>
+        <a href={directSearchUrl("DuckDuckGo", taskFallbackQuery)} target="_blank" rel="noreferrer">DuckDuckGo</a>
+      </div> : null}
+      {taskResponse ? <div className="entity-task-results">
+        <div className="entity-task-result-meta">
+          <span>{taskResponse.kind === "local-document" ? "Browser-local document analysis" : brief(taskResponse.provider) + " · " + brief(taskResponse.searchNode)}</span>
+          <span>{taskResponse.kind === "local-document"
+            ? "Original file not uploaded"
+            : "Retrieved " + formatDate(typeof taskResponse.retrievedAt === "string" ? taskResponse.retrievedAt : null)}</span>
+        </div>
+        {taskResponse.kind === "local-document" ? <div className="entity-document-result">
+          <div className="entity-brief-heading">
+            <h4>{brief(taskResponse.fileName)}</h4>
+            <span className="entity-memory-kind">{brief(taskResponse.documentKind).toUpperCase()} · {typeof taskResponse.fileSize === "number" ? taskResponse.fileSize.toLocaleString("en-IN") : "not reported"} bytes</span>
+          </div>
+          <pre>{brief(taskResponse.preview)}</pre>
+          {taskResponse.truncated === true ? <p className="entity-muted">Only the bounded document context shown here was included; the rest was not read into model context.</p> : null}
+          {Array.isArray(taskResponse.warnings) && taskResponse.warnings.length
+            ? <ul>{taskResponse.warnings.map((warning, index) => <li key={index}>{brief(warning)}</li>)}</ul> : null}
+          <div className="entity-brief-action">
+            {browserReady
+              ? <button type="button" className="btn" onClick={() => void buildLocalResearchBrief()} disabled={briefBusy}>
+                  {briefBusy ? "Preparing local brief…" : currentTaskBrief ? "Regenerate local brief" : "Generate local brief"}
+                </button>
+              : <span className="entity-muted">Load the optional browser-local model below to create a source-linked document brief.</span>}
+            {briefError ? <p className="entity-error" role="alert">{briefError}</p> : null}
+          </div>
+          <p className="entity-muted">The original file is not retained. Only up to eight bounded excerpts were saved as unverified local evidence.</p>
+        </div> : <>
+          {typeof taskResponse.warning === "string" ? <p className="entity-muted">{taskResponse.warning}</p> : null}
+          {taskResponse.newsOnlyFallback === true ? <p className="entity-error">News-only fallback: these are not general web pages. Verify each article's publication date and publisher.</p> : null}
+          {Array.isArray(taskResponse.results) && taskResponse.results.length ? <ul>
+            {taskResponse.results.map((raw, index) => {
+              if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+              const item = raw as JsonObject;
+              const href = safePublicHttpUrl(item.url);
+              const title = typeof item.title === "string" ? item.title : "Untitled source";
+              if (!href) return null;
+              return <li key={href + "-" + index}>
+                <a href={href} target="_blank" rel="noreferrer">{title}</a>
+                {typeof item.snippet === "string" && item.snippet ? <p>{item.snippet}</p> : null}
+                <small>{typeof item.engine === "string" ? item.engine : "Public web search"} · Published {typeof item.publishedAt === "string" ? item.publishedAt : "date not reported"}</small>
+              </li>;
+            })}
+          </ul> : <p className="entity-muted">No usable source results were returned.</p>}
+          {Array.isArray(taskResponse.results) && taskResponse.results.length ? <div className="entity-brief-action">
+            {browserReady
+              ? <button type="button" className="btn" onClick={() => void buildLocalResearchBrief()} disabled={briefBusy}>
+                  {briefBusy ? "Preparing local brief…" : currentTaskBrief ? "Regenerate local brief" : "Generate local brief"}
+                </button>
+              : <span className="entity-muted">Load the optional browser-local model below to create a source-constrained brief.</span>}
+            {briefError ? <p className="entity-error" role="alert">{briefError}</p> : null}
+          </div> : null}
+        </>}
+        {currentTaskBrief ? <div className="entity-local-brief">
+          <div className="entity-brief-heading"><h4>Local model-assisted brief</h4><span className="entity-memory-kind">Unverified synthesis</span></div>
+          <p>{currentTaskBrief.summary}</p>
+          {currentTaskBrief.keyPoints.length ? <ul>{currentTaskBrief.keyPoints.map((point, index) => <li key={index}>
+            <p>{point.text}</p>
+            <small className="entity-brief-sources">Sources: {point.sourceMemoryIds.map((id) => {
+              const source = state.memories.find((memory) => memory.id === id);
+              if (!source) return null;
+              return <span key={id}>{source.sourceUrl
+                ? <a href={source.sourceUrl} target="_blank" rel="noreferrer">{source.title}</a>
+                : source.title}</span>;
+            })}</small>
+          </li>)}</ul> : null}
+          {currentTaskBrief.uncertainties.length ? <div><strong>Uncertainties</strong><ul>{currentTaskBrief.uncertainties.map((item, index) => <li key={index}>{item}</li>)}</ul></div> : null}
+          <small>Model {currentTaskBrief.modelId} · Generated {formatDate(currentTaskBrief.generatedAt)}. This is a local model synthesis of unverified source excerpts, not independent fact-checking.</small>
+        </div> : null}
+      </div> : null}
+    </section>
+    <section className="entity-task-ledger" aria-labelledby="entity-task-ledger-title">
+      <div className="entity-hypothesis-head">
+        <h3 id="entity-task-ledger-title">Recent task activity</h3>
+        <span className="entity-memory-kind">{(state.tasks ?? []).length} saved tasks · newest first</span>
+      </div>
+      {recentTasks.length ? <ul>
+        {recentTasks.map((task) => {
+          const traceEvents = (state.taskTrace ?? []).filter((event) => event.taskId === task.taskId).slice(-4).reverse();
+          return <li key={task.taskId}>
+          <div className="entity-task-ledger-top">
+            <strong>{task.query}</strong>
+            <span className={"entity-task-status task-" + task.status}>{task.status.replace(/-/g, " ")}</span>
+          </div>
+          <p>{task.summary ?? "Task created; no outcome recorded yet."}</p>
+          {task.modelBrief ? <div className="entity-saved-brief"><strong>Local brief saved</strong><p>{task.modelBrief.summary}</p></div> : null}
+          <small>{task.domain === "finance-news" ? "Finance & News specialist" : task.capabilityId === "general.local-document-analysis" ? "Local document analysis" : task.capabilityId === "general.first-party-experience-review" ? "First-party UX review" : "General research"} · Task {task.taskId.slice(0, 18)} · Trace {task.traceId.slice(0, 18)}</small>
+          {task.evidenceMemoryIds.length ? <small>{task.evidenceMemoryIds.length} linked unverified memory item(s)</small> : null}
+          {traceEvents.length ? <div className="entity-task-trace">
+            <strong>Trace events</strong>
+            {traceEvents.map((event) => <div key={event.eventId}>
+              <span>{event.eventType.replace(/_/g, " ")} · {event.status.replace(/-/g, " ")}</span>
+              <small>{event.summary} · {formatDate(event.occurredAt)}</small>
+            </div>)}
+          </div> : null}
+        </li>;
+        })}
+      </ul> : <p className="entity-muted">No user tasks recorded yet.</p>}
+      <p className="entity-muted">History is private to this browser profile. It is not a hosted background queue and does not sync to other devices.</p>
+    </section>
     <div className="entity-browser-model-panel">
       <div className="entity-model-head">
         <div><h3>Browser AI runtime · browser only</h3><p className="entity-muted">Runs the same local WebLLM model used by Mission Control and all five Agent OS roles. The recommended option is Llama 3.2 1B; SmolLM2 360M remains available for devices with tighter memory limits. It downloads only after you choose to load it.</p></div>
@@ -477,7 +1260,8 @@ export function AutonomousEntityConsole() {
         <span className="entity-memory-kind">{totalModelCalls ? modelUsage.lastModelName ?? "Browser model" : "No inference recorded"}</span>
       </div>
       <div className="entity-ai-activity-grid">
-        <div><span>Local model calls</span><strong>{formatCount(totalModelCalls)}</strong><small>{formatCount(modelUsage.successfulCalls)} successful · {formatCount(modelUsage.failedCalls)} failed</small></div>
+        <div><span>Local model calls</span><strong>{formatCount(totalModelCalls + modelUsage.briefCalls)}</strong><small>{formatCount(modelUsage.successfulCalls)} successful · {formatCount(modelUsage.failedCalls)} failed</small></div>
+        <div><span>Research briefs</span><strong>{formatCount(modelUsage.briefCalls)}</strong><small>User-triggered local synthesis</small></div>
         <div><span>Prompt tokens reported</span><strong>{formatCount(modelUsage.promptTokens)}</strong><small>Local model usage metadata</small></div>
         <div><span>Output tokens reported</span><strong>{formatCount(modelUsage.generatedTokens)}</strong><small>Generated response tokens</small></div>
         <div><span>Reported runtime</span><strong>{formatInferenceTime(modelUsage.inferenceTimeMs)}</strong><small>{formatCount(modelUsage.usageReports)} usage reports</small></div>
@@ -495,7 +1279,7 @@ export function AutonomousEntityConsole() {
     {cycleBusy ? <p className="entity-status" role="status">Autonomous cycle in progress…</p> : null}
     {statusMessage ? <p className="entity-status" role="status" aria-live="polite">{statusMessage}</p> : null}
     {state.lastError ? <p className="entity-error" role="alert">{state.lastError}</p> : null}
-    <div className="entity-memory-status"><strong>Persistent memory</strong><span>{storageMessage}</span><span>{persistence.message}</span>
+    <div id="entity-memory-status" className="entity-memory-status"><strong>Persistent memory</strong><span>{storageMessage}</span><span>{persistence.message}</span>
       <span>Last cycle: {formatDate(state.lastCycleAt)} · Last research: {formatDate(state.lastResearchAt)}</span></div>
     <div className="entity-lists">
       <div><h3>Recent self-generated goals</h3>{recentGoals.length ? <ul>{recentGoals.map((goal) => <li key={goal.id}>

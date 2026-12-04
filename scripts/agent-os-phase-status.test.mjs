@@ -79,20 +79,24 @@ test("README and roadmap link to the current phase report", async () => {
 });
 
 test("Agent OS phase references consistently describe the shared browser kernel", async () => {
-  const [phase5, phase8, missionControl, scientistLab, entityConsole] = await Promise.all([
+  const [phase5, phase8, missionControl, scientistLab, entityConsole, autoRuntime] = await Promise.all([
     read("docs/mission-control-phase5.md"),
     read("docs/local-model-commissioning-phase8.md"),
     read("src/mission-control.tsx"),
     read("src/scientist-lab.tsx"),
     read("src/autonomous-entity-console.tsx"),
+    read("src/browser-agent-os/auto-runtime.ts"),
   ]);
   assert.ok(phase5.includes("single shared WebLLM browser kernel"));
   assert.ok(phase5.includes("staging eligibility gate"));
   assert.ok(phase8.includes("No Termux, Ollama or local companion process is required."));
   assert.ok(phase8.includes("physical Android device remains unverified"));
-  assert.ok(missionControl.includes("bounded autonomous coordinator pauses when this tab is hidden or closed"));
+  assert.ok(autoRuntime.includes('document.addEventListener("visibilitychange", this.onVisibilityChange)'));
+  assert.ok(autoRuntime.includes('document.visibilityState !== "visible"'));
   assert.ok(missionControl.includes("Pause auto-run"));
-  assert.ok(scientistLab.includes("shared browser WebLLM model"));
-  assert.ok(!scientistLab.includes("private local Ollama model"));
-  assert.ok(entityConsole.includes("One cycle approximately every five minutes"));
+  assert.ok(missionControl.includes("One specialist runs at a time"));
+  assert.ok(scientistLab.includes("The Scientist Council is deterministic and evidence-linked"));
+  assert.ok(scientistLab.includes("local model remains opt-in"));
+  assert.ok(!scientistLab.includes("single shared WebLLM browser kernel"));
+  assert.ok(entityConsole.includes("const CYCLE_INTERVAL = 300_000;"));
 });
