@@ -5,7 +5,8 @@ import { reviewFirstPartyExperience } from '../src/entity-core-experience-review
 import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
-  appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks, resumeInterruptedEntityTask,
+  appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
+  heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks, resumeInterruptedEntityTask,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
@@ -1187,6 +1188,48 @@ test('universal orchestration events persist against the originating Entity Core
 });
 
 
+test('task session ownership prevents another active tab from being marked interrupted', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'tab-owned-task',
+    traceId: 'tab-owned-trace',
+    conversationId: 'tab-owned-conversation',
+    executionSessionId: 'tab-a',
+    query: 'Research a public technical topic',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1, route: 'public-web-research', capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action', createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'search', instruction: 'Search public sources.', expectedOutcome: 'Timestamped source leads.' }],
+    },
+  }, new Date('2026-12-05T12:00:00.000Z'));
+  const running = transitionEntityTaskRecord(
+    created.state, created.task.taskId, 'running', {}, new Date('2026-12-05T12:00:00.000Z'),
+  );
+  const foreignTab = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b',
+  );
+  assert.equal(foreignTab.tasks[0].status, 'running', 'fresh work owned by another tab remains active');
+  const sameTabReload = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a',
+  );
+  assert.equal(sameTabReload.tasks[0].status, 'interrupted', 'reload in the owning tab detects its previous page execution');
+  const staleForeignTab = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:03:00.000Z'), undefined, 'tab-b',
+  );
+  assert.equal(staleForeignTab.tasks[0].status, 'interrupted', 'a lease that stops heartbeating becomes recoverable');
+
+  const heartbeat = heartbeatEntityTaskExecution(
+    running, created.task.taskId, 'tab-a', new Date('2026-12-05T12:00:45.000Z'),
+  );
+  assert.equal(heartbeat.tasks[0].executionHeartbeatAt, '2026-12-05T12:00:45.000Z');
+  const rejectedHeartbeat = heartbeatEntityTaskExecution(
+    running, created.task.taskId, 'tab-b', new Date('2026-12-05T12:00:45.000Z'),
+  );
+  assert.equal(rejectedHeartbeat, running, 'a non-owning tab cannot refresh another session lease');
+});
+
 test('interrupted task recovery preserves task identity, plan, evidence and chronological trace', () => {
   const initial = createInitialEntityState();
   const plan = {
@@ -1209,6 +1252,7 @@ test('interrupted task recovery preserves task identity, plan, evidence and chro
     taskId: 'recoverable-task-1',
     traceId: 'recoverable-trace-1',
     conversationId: 'conversation-owned-1',
+    executionSessionId: 'tab-before-recovery',
     query: 'Research a public technology topic',
     domain: 'general',
     capabilityId: 'general.public-web-research',
@@ -1229,6 +1273,7 @@ test('interrupted task recovery preserves task identity, plan, evidence and chro
     'conversation-owned-1',
     new Date('2026-12-05T12:02:00.000Z'),
     ports().makeId,
+    'tab-after-recovery',
   );
   const recovered = resumed.tasks.find((task) => task.taskId === created.task.taskId);
   assert.equal(recovered.status, 'running');
@@ -1237,6 +1282,8 @@ test('interrupted task recovery preserves task identity, plan, evidence and chro
   assert.equal(recovered.conversationId, 'conversation-owned-1');
   assert.equal(recovered.resumeAttempts, 1);
   assert.equal(recovered.lastResumedAt, '2026-12-05T12:02:00.000Z');
+  assert.equal(recovered.executionSessionId, 'tab-after-recovery');
+  assert.equal(recovered.executionHeartbeatAt, '2026-12-05T12:02:00.000Z');
   assert.equal(recovered.completedAt, null);
   assert.deepEqual(recovered.evidenceMemoryIds, ['saved-evidence-1', 'saved-evidence-2']);
   assert.deepEqual(recovered.executionPlan, plan);
