@@ -363,10 +363,9 @@ export function createMarketHistoryPreviewService(options = {}) {
   const now = options.now || (() => Date.now());
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? Math.min(options.timeoutMs, 10_000) : FETCH_TIMEOUT_MS;
   const cacheTtlMs = Number.isFinite(options.cacheTtlMs) && options.cacheTtlMs >= 0 ? options.cacheTtlMs : CACHE_TTL_MS;
-  const configuredEnabled = String(process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED ?? "").trim().toLowerCase();
   const enabled = typeof options.enabled === "boolean"
     ? options.enabled
-    : !["false", "0", "off", "disabled"].includes(configuredEnabled);
+    : String(process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED || "").trim().toLowerCase() === "true";
   const configuredRequestLimit = Number.isInteger(options.requestsPerHour) ? options.requestsPerHour : DEFAULT_REQUESTS_PER_HOUR;
   const requestsPerHour = Math.max(1, Math.min(120, configuredRequestLimit));
   const cache = new Map();

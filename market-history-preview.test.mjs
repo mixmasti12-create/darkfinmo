@@ -25,13 +25,13 @@ function createTestService(options = {}) {
   });
 }
 
-test("the keyless source is enabled by default and can be explicitly opted out", () => {
+test("the public historical-data adapter is disabled by default and requires explicit operator enablement", () => {
   const previous = process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED;
   try {
     delete process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED;
-    assert.equal(createMarketHistoryPreviewService().getSources().enabled, true);
-    process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED = "false";
     assert.equal(createMarketHistoryPreviewService().getSources().enabled, false);
+    process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED = "true";
+    assert.equal(createMarketHistoryPreviewService().getSources().enabled, true);
   } finally {
     if (previous === undefined) delete process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED;
     else process.env.DARKFINMO_MARKET_HISTORY_PREVIEW_ENABLED = previous;
