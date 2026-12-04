@@ -9,7 +9,7 @@
 .entity-core-diagnostics-error{color:var(--red)!important}
 .entity-core-diagnostics-results{display:grid;gap:8px}
 .entity-core-diagnostics-summary{display:flex;gap:12px;flex-wrap:wrap;font-size:10px}
-.entity-core-diagnostics-summary strong{color:var(--green)}
+.entity-core-diagnostics-summary strong{color:var(--mint)}
 .entity-core-diagnostics-summary span{color:var(--muted)}
 .entity-core-diagnostics-list{display:grid;gap:7px}
 .entity-core-diagnostic-item{display:grid;gap:4px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2)}
@@ -17,7 +17,7 @@
 .entity-core-diagnostic-item strong{color:var(--text);font-size:10px}
 .entity-core-diagnostic-item p,.entity-core-diagnostic-item small{margin:0;color:var(--muted);font-size:9px;line-height:1.45;overflow-wrap:anywhere}
 .entity-core-diagnostic-status{font-size:8px;font-weight:800;letter-spacing:.04em}
-.entity-core-diagnostic-status.is-pass{color:var(--green)}
+.entity-core-diagnostic-status.is-pass{color:var(--mint)}
 .entity-core-diagnostic-status.is-fail{color:var(--red)}
 .entity-core-diagnostic-status.is-blocked{color:var(--amber)}
 .entity-core-diagnostic-status.is-warning{color:var(--muted)}
