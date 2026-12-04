@@ -38,6 +38,9 @@ test("application brand uses violet accents in dark and light themes", async () 
   assert.match(html, /<title>DarkFinMo — Autonomous Intelligence Platform<\/title>/);
   assert.match(html, /--mint:#a78bfa;--mint2:#d0c5ff;--blue:#b7a1ff;/);
   assert.match(html, /--mint:#6946c4;--mint2:#5633ad;--blue:#7d5ed6;/);
+  assert.match(html, /<style id="darkfinmo-violet-identity">/);
+  assert.match(html, /body\\.light \\.nav-more-toggle/);
+  assert.match(html, /inset 2px 0 0 #a78bfa/);
 });
 
 test("Knowledge & Memory and Skills & Models open the real shared Entity Core console sections", async () => {
