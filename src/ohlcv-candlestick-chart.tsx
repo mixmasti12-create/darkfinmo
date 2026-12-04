@@ -38,12 +38,17 @@ function displayDate(value: string) {
   return value.replace("T", " ").replace(/\.000Z$/, " UTC").replace(/Z$/, " UTC");
 }
 
+function isDailyOrSlowerInterval(interval: string) {
+  const value = interval.trim();
+  return /^(?:\d+)?(?:d|day|days|w|wk|week|weeks|mo|month|months|y|year|years)$/i.test(value) ||
+    /^(?:\d+)?M$/.test(value);
+}
+
 function sourceAxisLabel(value: string, interval: string) {
   if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
   const match = value.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/);
   if (!match) return value.slice(0, 19).replace("T", " ");
-  const dailyOrSlower = /^(?:\d+)?(?:d|day|days|w|wk|week|weeks|mo|month|months|y|year|years)$/i.test(interval.trim());
-  if (dailyOrSlower) return match[1];
+  if (isDailyOrSlowerInterval(interval)) return match[1];
   return match[1] + " " + match[2] + " " + match[3];
 }
 
@@ -124,10 +129,16 @@ export function OhlcvCandlestickChart({
       rightPriceScale: { borderColor: grid, scaleMargins: { top: 0.08, bottom: 0.22 } },
       timeScale: {
         borderColor: grid,
-        timeVisible: !/^(?:\d+)?(?:d|day|days|w|wk|week|weeks|mo|month|months|y|year|years)$/i.test(interval.trim()),
+        timeVisible: !isDailyOrSlowerInterval(interval),
         secondsVisible: false,
         rightOffset: 3,
-        tickMarkFormatter: (time) => typeof time === "number" ? sourceTimeLabels.get(time) ?? "" : "",
+        tickMarkFormatter: (time) => {
+          if (typeof time !== "number") return "";
+          const sourceLabel = sourceTimeLabels.get(time);
+          if (sourceLabel) return sourceLabel;
+          const utc = new Date(time * 1000).toISOString();
+          return isDailyOrSlowerInterval(interval) ? utc.slice(0, 10) : utc.slice(0, 16).replace("T", " ") + " UTC";
+        },
       },
       localization: {
         priceFormatter: (price: number) => numberLabel(price, decimals),
