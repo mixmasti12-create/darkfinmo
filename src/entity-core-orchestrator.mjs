@@ -304,7 +304,8 @@ export function createUniversalEntityOrchestrator(options = {}) {
             task.status = mapped;
             task.error = typeof output.error === "string" ? output.error.slice(0, 500) : null;
             task.updatedAt = now().toISOString();
-            addEvent("task_waiting", typeof output.summary === "string" ? output.summary : "The capability handler returned a non-terminal task state.", {
+            const dispositionEvent = mapped === "failed" ? "task_failed" : mapped === "blocked" ? "task_blocked" : "task_waiting";
+            addEvent(dispositionEvent, typeof output.summary === "string" ? output.summary : "The capability handler returned a non-terminal task state.", {
               stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
               evidenceRefs: Array.isArray(output.evidenceRefs) ? output.evidenceRefs : [],
             });
