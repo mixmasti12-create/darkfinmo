@@ -132,6 +132,7 @@ try {
 
   // Selecting a workspace closes the drawer and changes the active workspace.
   await menu.click();
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.locator('#sidebar .nav button[data-page="trading"]').click();
   await page.locator("#page-trading.page.active").waitFor({ state: "visible" });
   assert.equal(await menu.getAttribute("aria-expanded"), "false");
