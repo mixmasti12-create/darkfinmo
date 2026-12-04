@@ -551,6 +551,32 @@ test('free web search route degrades safely when public nodes are unavailable', 
   const b = await r.json();
   assert.equal(r.status, 503); assert.equal(b.fallbackAvailable, true);
 });
+test('World Bank macro research route exposes no-key source status', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/world-bank/status');
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.provider, 'World Bank Indicators API v2');
+  assert.equal(body.authenticationRequired, false);
+  assert.equal(body.annualSeries, true);
+});
+
+test('World Bank macro research route returns structured annual observations', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/world-bank?q=India%20GDP%20growth');
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.provider, 'World Bank Indicators API v2');
+  assert.equal(body.series[0].country.code, 'IND');
+  assert.equal(body.series[0].observations[0].year, '2024');
+  assert.equal(body.series[0].observations[0].value, 6.5);
+});
+
+test('World Bank macro research route rejects short queries', async () => {
+  const response = await fetch(baseUrl + '/api/v1/research/world-bank?q=x');
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(body.error, 'invalid_query');
+});
+
 test('equity source registry clearly marks daily-only data mode', async () => {
   const r = await fetch(baseUrl + '/api/v1/equities/sources');
   const b = await r.json();
