@@ -62,6 +62,11 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   const core = await readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8");
   assert.match(chat, /resumeInterruptedEntityTask/);
+  assert.match(chat, /heartbeatEntityTaskExecution/);
+  assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId\)/);
+  assert.match(chat, /ENTITY_CHAT_EXECUTION_SESSION_KEY/);
+  assert.match(chat, /window\.setInterval\(\(\) =>/);
+  assert.match(chat, /executionSessionId,/);
   assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string\)/);
   assert.match(chat, /resumeCandidate\.conversationId !== existing\.conversationId/);
   assert.match(chat, /resumeCandidate\.status !== "interrupted"/);
