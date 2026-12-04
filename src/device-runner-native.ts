@@ -104,13 +104,17 @@ export async function storeCurrentSessionOnDevice(): Promise<void> {
   if (result.error || !result.data?.session || !result.data?.user) {
     throw new Error("Sign in before saving this account session to the Android companion.");
   }
-  const accessToken = result.data.session.token;
+  const accessToken = result.data.session.access_token;
+  const expiresAt = result.data.session.expires_at;
   const accountId = result.data.user.id;
   if (typeof accessToken !== "string"
     || accessToken.length === 0
     || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(accessToken)
+    || typeof expiresAt !== "number"
+    || !Number.isFinite(expiresAt)
+    || expiresAt <= Math.floor(Date.now() / 1000) + 30
     || typeof accountId !== "string") {
-    throw new Error("The active account did not provide a JWT. No session credential was copied to the device.");
+    throw new Error("The active account did not provide a valid, unexpired JWT. No session credential was copied to the device.");
   }
   await sendNativeRequest("session.store", { accountId, accessToken });
 }
