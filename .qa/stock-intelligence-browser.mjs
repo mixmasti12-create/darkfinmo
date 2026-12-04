@@ -366,7 +366,10 @@ try {
   const evidencePanel = page.locator(".si-research-sources");
   const retrievedPublisherExcerpts = evidencePanel.getByText(/Synthetic publisher page text/);
   assert.equal(await retrievedPublisherExcerpts.count(), 2, "both source pages should show their retrieved excerpts");
-  await retrievedPublisherExcerpts.first().waitFor();
+  await Promise.all([
+    retrievedPublisherExcerpts.nth(0).waitFor(),
+    retrievedPublisherExcerpts.nth(1).waitFor(),
+  ]);
   assert.match(await evidencePanel.innerText(), /Page text retrieved · unverified/);
   assert.match(await evidencePanel.innerText(), /Page retrieved:/);
   const scenarioPanel = page.locator(".si-scenarios");
