@@ -1679,7 +1679,7 @@ export function EntityCoreChat() {
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
-        await recordCapabilityProgress("commander-handoff-saved", "commander", "coordination-bus", "The handoff was saved for Commander review; specialist execution has not started.", researchEvidence.memoryIds);
+        await recordCapabilityProgress("commander-handoff", "commander", "coordination-bus", "The handoff was saved for Commander review; specialist execution has not started.", researchEvidence.memoryIds, "completed");
         return;
       }
 
@@ -1718,7 +1718,7 @@ export function EntityCoreChat() {
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
-        await recordCapabilityProgress("task-history-complete", "commander", "entity-task-ledger", "Task history report was added to the originating conversation.");
+        await recordCapabilityProgress("task-history", "commander", "entity-task-ledger", "Task history report was added to the originating conversation.", [], "completed");
         return;
       }
 
@@ -1772,7 +1772,7 @@ export function EntityCoreChat() {
           });
           working = { ...working, messages: [...working.messages, message].slice(-200) };
           await persist(working);
-          await recordCapabilityProgress("ux-review-complete", "ux-intelligence", "first-party-experience-review", "UX coverage review was added to the originating conversation.");
+          await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX coverage review was added to the originating conversation.", [], "completed");
           return;
         } catch (caught) {
           const reason = caught instanceof Error ? caught.message : "The supplied observations could not be reviewed.";
@@ -1828,7 +1828,7 @@ export function EntityCoreChat() {
           });
           working = { ...working, messages: [...working.messages, message].slice(-200) };
           await persist(working);
-          await recordCapabilityProgress("connector-needs-input", "data-scout", "selected-connector", "The connector needs the missing account or resource selection before it can continue.");
+          await recordCapabilityProgress("selected-connector-read", "data-scout", "selected-connector", "The connector needs the missing account or resource selection before it can continue.", [], "waiting");
           return;
         }
         if (connectorRead.handled) {
@@ -1865,7 +1865,7 @@ export function EntityCoreChat() {
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
-        await recordCapabilityProgress("model-required", "commander", "model-centre", "This request is waiting for an explicitly loaded local model; collected evidence is preserved.");
+        await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "This request is waiting for an explicitly loaded local model; collected evidence is preserved.", researchEvidence.memoryIds, "waiting");
         return;
       }
 
@@ -1905,7 +1905,7 @@ export function EntityCoreChat() {
       ], { temperature: 0.25, maxTokens: codeAssistanceRequested ? 768 : 512, system: "entity-core" }, (partial) => setStreamingText(partial));
       const reply = parseModelReply(generated.content);
       setStreamingText("");
-      await recordCapabilityProgress("model-synthesis-complete", "commander", "model-centre", "The active local model returned a response for the originating conversation.");
+      await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "The active local model returned a response for the originating conversation.", researchEvidence.memoryIds, "completed");
       activeState = await persistSharedEntityState(transitionEntityTaskRecord(
         activeState, activeTask.taskId, "completed",
         {
@@ -1925,7 +1925,7 @@ export function EntityCoreChat() {
       });
       working = { ...working, messages: [...working.messages, assistantMessage].slice(-200) };
       await persist(working);
-      await recordCapabilityProgress("chat-result-saved", "commander", "entity-chat-store", "The assistant result was saved to the originating conversation.");
+      await recordCapabilityProgress("chat-result-saved", "commander", "entity-chat-store", "The assistant result was saved to the originating conversation.", [], "completed");
         } finally {
           taskState = activeState;
         }
