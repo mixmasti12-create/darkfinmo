@@ -105,7 +105,7 @@ try {
   const agentNames = await page.locator(".mc-agent-card h2").allTextContents();
   assert.deepEqual(
     agentNames.map(name => name.trim()).sort(),
-    ["Commander", "Data Scout", "Quant Strategist", "Risk Auditor", "News Intelligence", "Evolution Agent"].sort(),
+    ["Commander", "Data Scout", "Quant Strategist", "Risk Auditor", "UX Intelligence", "Evolution Agent"].sort(),
     "All six registered identities, including the advisory Evolution Agent, must render.",
   );
 
