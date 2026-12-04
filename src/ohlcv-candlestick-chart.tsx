@@ -222,8 +222,8 @@ export function OhlcvCandlestickChart({
         </div>
       ) : null}
       {hasChart ? (
-        <div className="ti-price-chart-canvas" ref={containerRef} role="img"
-          aria-label={"Candlestick chart with " + series.points.length + " OHLC observations for " + symbol}/>
+        <div className="ti-price-chart-canvas" ref={containerRef} role="region"
+          aria-label={"Interactive candlestick chart with " + series.points.length + " OHLC observations for " + symbol}/>
       ) : (
         <div className="ti-empty">
           <strong>{series.error || "At least two valid bars are needed for a candlestick chart."}</strong>
