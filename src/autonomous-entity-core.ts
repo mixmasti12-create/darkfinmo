@@ -538,6 +538,18 @@ export function createInitialEntityState(): EntityState {
 export const ENTITY_MAX_TASKS = 80;
 export const ENTITY_MAX_TASK_TRACE_EVENTS = 400;
 export const ENTITY_MAX_TASK_RESUMES = 3;
+const ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES = new Set<EntityTaskCapabilityId>([
+  "general.conversation-assistance",
+  "general.coding-assistance",
+  "general.public-web-research",
+  "general.local-document-analysis",
+  "general.first-party-experience-review",
+  "general.local-evidence-memory",
+  "general.github-readonly",
+  "general.render-readonly",
+  "general.connected-app-review",
+  "finance-news.direct-research",
+]);
 
 export function createEntityTaskRecord(
   state: EntityState,
@@ -720,6 +732,9 @@ export function resumeInterruptedEntityTask(
   if (!task.executionPlan || task.executionPlan.version !== 1
     || task.executionPlan.capabilityId !== task.capabilityId) {
     throw new Error("This task has no validated execution plan to resume.");
+  }
+  if (!ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES.has(task.capabilityId)) {
+    throw new Error("This capability is not approved for automatic recovery.");
   }
   if (task.capabilityId === "finance-news.commander-handoff"
     || task.coordinationMessageId
