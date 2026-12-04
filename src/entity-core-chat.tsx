@@ -21,7 +21,7 @@ import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
-import { readBrowserVoicePreferences, saveBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
+import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
 import "./entity-core-chat.css";
 
 const MAX_ATTACHMENTS = 3;
@@ -534,6 +534,11 @@ export function EntityCoreChat() {
     }
   }, [availableSpeechVoices, speechVoiceId, speechVoices.length]);
   
+  useEffect(() => subscribeBrowserVoicePreferences((preferences) => {
+    setSpeechLanguage(preferences.language);
+    setSpeechVoiceId(preferences.voiceURI);
+  }), []);
+
   useEffect(() => {
     saveBrowserVoicePreferences({ language: speechLanguage, voiceURI: speechVoiceId });
   }, [speechLanguage, speechVoiceId]);
