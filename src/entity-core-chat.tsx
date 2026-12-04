@@ -2,9 +2,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
-  createInitialEntityState, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks, resumeInterruptedEntityTask,
+  createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
+  interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, resumeInterruptedEntityTask,
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent,
+  type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
@@ -51,6 +53,32 @@ const MAX_ATTACHMENTS = 3;
 const MAX_RESEARCH_SOURCES = 6;
 const MAX_RESEARCH_PAGE_FETCHES = 2;
 const MAX_RESEARCH_PAGE_EXCERPT_CHARS = 2_200;
+
+const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
+  "capability-started": 0,
+  "public-search": 10,
+  "instrument-research": 20,
+  "macro-data": 30,
+  "selected-connector-read": 40,
+  "evidence-ledger": 50,
+  "finance-synthesis": 60,
+  "commander-handoff": 60,
+  "task-history": 60,
+  "ux-review": 60,
+  "model-synthesis": 70,
+  "chat-result-saved": 80,
+};
+
+function fingerprintEntityCapabilityInput(query: string, attachments: EntityDocumentAnalysis[]): string {
+  const material = query.trim() + "\\n" + attachmentPrompt(attachments);
+  // FNV-1a is only a local cache-version key, not an authentication or security hash.
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < material.length; index += 1) {
+    hash ^= material.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
 
 async function loadEntityBrowserModelKernel() {
   const module = await import("./browser-model-kernel");
@@ -1376,6 +1404,10 @@ export function EntityCoreChat() {
         if (!taskState || !trackedTask) throw new Error("Entity Core task state is unavailable for capability execution.");
         const activeTask = trackedTask;
         let activeState: EntityState = taskState;
+        const capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
+        const getSavedCheckpoint = (stageId: string) => getEntityTaskCapabilityCheckpoint(
+          activeState, activeTask.taskId, stageId, capabilityInputFingerprint,
+        );
         try {
       const recordCapabilityProgress = async (
         stepId: string,
@@ -1383,6 +1415,8 @@ export function EntityCoreChat() {
         toolId: string,
         summary: string,
         evidenceRefs: string[] = [],
+        stageStatus: EntityCapabilityCheckpointStatus = "started",
+        checkpointOutput?: EntityCapabilityCheckpointOutput | null,
       ) => {
         if (!activeState) return;
         taskState = activeState;
@@ -1392,6 +1426,23 @@ export function EntityCoreChat() {
           ? crypto.randomUUID()
           : "capability-progress-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
         const eventSummary = summary.slice(0, 500);
+        const occurredAt = new Date();
+        activeState = await persistSharedEntityState(recordEntityTaskCapabilityCheckpoint(
+          activeState,
+          activeTask.taskId,
+          {
+            stageId: stepId,
+            stageIndex: ENTITY_CAPABILITY_STAGE_INDEX[stepId] ?? 90,
+            status: stageStatus,
+            inputFingerprint: capabilityInputFingerprint,
+            agentId,
+            executorId: toolId,
+            summary: eventSummary,
+            evidenceMemoryIds: evidenceRefs,
+            output: checkpointOutput ?? null,
+          },
+          occurredAt,
+        ));
         activeState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
           activeState,
           activeTask.taskId,
@@ -1400,7 +1451,7 @@ export function EntityCoreChat() {
             taskId: activeTask.taskId,
             traceId: activeTask.traceId,
             type: "capability_progress",
-            occurredAt: new Date().toISOString(),
+            occurredAt: occurredAt.toISOString(),
             summary: eventSummary,
             agentId,
             stepId,
