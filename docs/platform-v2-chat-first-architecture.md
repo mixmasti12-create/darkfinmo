@@ -121,7 +121,7 @@ The assistant selects skills based on the request. The initial skill catalogue s
 | QA & Security | Review diffs, tests, permissions, data boundaries and release readiness | No production or credential changes |
 | Evolution review | Diagnose failures and propose measurable skill/model improvements | Advisory only; never self-activates changes |
 
-The former Commander/Data Scout/News Intelligence/Quant Strategist/Risk Auditor/Evolution Agent model can remain behind the scenes as orchestration and review roles. Do not create one independent model instance per agent. All roles use a shared Model Centre and common evidence/task formats. UX review becomes an Entity Core skill, not a separate specialist identity.
+The six specialist identities remain Commander, Data Scout, Quant Strategist, Risk Auditor, UX Intelligence and Evolution Agent. News-source triage and event-timeline grouping are registered research capabilities under UX Intelligence; Entity Core also exposes a first-party experience-review skill. Do not create one independent model instance per agent. All roles use a shared Model Centre and common evidence/task formats.
 
 A skill is not “available” merely because it appears in a menu. Each skill must declare a handler, input schema, capability, permissions, execution mode, approval rule, data boundary, tests and version. Missing handlers remain unavailable.
 
@@ -307,7 +307,7 @@ The redesigned platform is considered coherent only when one user can complete t
 - Render production service `darkfinmo-production` remains on GitLab mirror branch `deploy/github-main-snapshot-2026-11-11`; auto-deploy is off. The last verified live deploy still points to main snapshot `5fd6d5dc66d85cb2ce3cc2384b34607e96bfeb23`.
 - Existing Entity Core currently mounts an autonomous entity console as its home. The current document handler supports browser-local UTF-8 text/source/config files, CSV/TSV, and bounded modern DOCX/XLSX extraction. PDF, legacy .doc/.xls, OCR, full document layout preservation, macro execution and spreadsheet formula calculation are not supported.
 - Existing code includes a browser-local model runtime, Entity Core capability/skill registries, task/evidence foundations, Finance & News handoff and many specialist workbenches. These should be audited and reused rather than replaced wholesale.
-- PR #147's original description predates the latest News Intelligence identity work. Treat the branch as an unfinished development line—not an approved release.
+- PR #147's original description predates the latest UX Intelligence role alignment and news-research capability work. Treat the branch as an unfinished development line—not an approved release.
 
 ## 14. Official integration/storage references
 
@@ -454,9 +454,9 @@ No production Neon migration, credential configuration, paid service, Render set
 ### Finance & News publisher pipeline
 
 - The foreground browser research intake now accepts a bounded list of official financial sources and approved news-publisher domains. It still requires HTTPS, rejects URL credentials and nonstandard ports, and retains a maximum of three leads per search report.
-- Official institution, regulator and exchange leads are assigned to Data Scout as a finance_research task. Approved publisher leads are assigned separately to News Intelligence using the existing legacy ux-intelligence storage identity and news_research task type.
-- News tasks preserve publisher hostname, title, claim, source URL, excerpt, publication date, event date and retrieval timestamp as separate fields. Search excerpts remain unverified. The News Intelligence tool records these as user-supplied search captures and performs zero network requests; it does not independently fetch full articles or claim corroboration.
-- Risk Auditor tasks are queued independently for each completed auto-dispatched Data Scout or News Intelligence task. The Evolution review gate waits until every completed primary research task has a matching completed Risk Auditor review and all mission tasks are terminal.
+- Official institution, regulator and exchange leads are assigned to Data Scout as a finance_research task. Approved publisher leads are assigned separately to UX Intelligence through its news-triage capability and the existing ux-intelligence storage identity with news_research task type.
+- News tasks preserve publisher hostname, title, claim, source URL, excerpt, publication date, event date and retrieval timestamp as separate fields. Search excerpts remain unverified. The UX Intelligence news-triage tool records these as user-supplied search captures and performs zero network requests; it does not independently fetch full articles or claim corroboration.
+- Risk Auditor tasks are queued independently for each completed auto-dispatched Data Scout or UX Intelligence news-research task. The Evolution review gate waits until every completed primary research task has a matching completed Risk Auditor review and all mission tasks are terminal.
 - Publisher allowlisting is not an endorsement of every individual article. Source freshness, article/event chronology, duplication and conflicts remain subject to specialist and Risk Auditor review.
 
 ### Local coding assistance and automatic source review
@@ -519,16 +519,16 @@ No production Neon migration, credential configuration, paid service, Render set
 - Service, route, parser, selection, timeout/size, cache and regression tests are included in the standard test command. They passed in the Free Render validation build for commit `8650504b`: TypeScript check, all 968 automated tests, application smoke checks, Vite production build and built-server smoke checks succeeded. GitHub Actions still fails before allocating a runner (`runner_id: 0`, no steps), so those GitHub jobs did not execute the code.
 - This is a first structured macro-data slice, not coverage of every economy, institution, event, asset class or source listed in the master plan. No API key, paid service, new credential, production migration, merge or deployment is involved.
 
-## 25. News Intelligence event identity and duplicate-report candidates — 4 December 2026
+## 25. UX Intelligence news-event identity and duplicate-report candidates — 4 December 2026
 
-- News Intelligence now computes bounded, deterministic grouping metadata for its 1–3 user-supplied article captures before writing source evidence.
+- The UX Intelligence news-triage capability now computes bounded, deterministic grouping metadata for its 1–3 user-supplied article captures before writing source evidence.
 - Exact canonical HTTPS URL matches are grouped as duplicate-source candidates. Known tracking parameters and URL fragments are removed only for identity comparison; the original source URL remains unchanged in the evidence record.
 - Reports with the same normalized headline and the same explicitly supplied event calendar date are grouped as same-event candidates before URL-only duplicate grouping. A missing or invalid event date is never filled from the publication or retrieval time; timestamps with offsets preserve their explicitly written event calendar day instead of shifting it to a UTC day.
 - Similar but non-identical headlines on the same event date are surfaced as related candidates with a similarity score. They are not merged automatically.
 - Each article remains a separate evidence record with its own publisher, title, reported claim, URL, publication date, event date, retrieval timestamp and excerpt. The automatic search-report intake carries an event date only when the provider explicitly supplies one; it never substitutes publication or retrieval time. Claim text variation is flagged for substantive comparison, not automatically labeled a contradiction.
-- Candidate groups and related candidates are included in the News Intelligence artifact and displayed in Mission Control. Event identity metadata is placed before the excerpt in each stored evidence record so Risk Auditor's bounded evidence preview includes the grouping basis. The UI labels groups unverified, preserves review requirements and does not describe multiple publishers as independent corroboration.
+- Candidate groups and related candidates are included in the UX Intelligence news-triage artifact and displayed in Mission Control. Event identity metadata is placed before the excerpt in each stored evidence record so Risk Auditor's bounded evidence preview includes the grouping basis. The UI labels groups unverified, preserves review requirements and does not describe multiple publishers as independent corroboration.
 - Event IDs use a deterministic compact 64-bit non-cryptographic grouping hash. They are not evidence hashes, publisher identities, confirmed event IDs or factual verification. Risk Auditor remains responsible for independent evidence and artifact review.
-- No web fetching, scraping, paid provider or additional credential was added. News Intelligence still receives user-supplied captures only, and this grouping step makes zero network requests.
+- No web fetching, scraping, paid provider or additional credential was added. The UX Intelligence news-triage capability still receives user-supplied captures only, and this grouping step makes zero network requests.
 - Regression tests cover URL tracking-parameter canonicalisation, duplicate source copies, exact-title/event-date grouping, similar headline candidates, missing/invalid dates, unsafe URL exclusion, stable IDs and Mission Control integration. These tests passed as part of the 968-test Render validation run. The separate Playwright browser-acceptance workflow remains unverified because its GitHub Actions job also failed before runner allocation.
 
 ## 26. Browser-native voice language and device voice selection — 4 December 2026
