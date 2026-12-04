@@ -16,14 +16,14 @@ type PageId =
   | "settings"
   | "connections";
 
-type NavigationItem = { page: PageId; icon: string; label: string };
+type NavigationItem = { page: PageId; icon: string; label: string; entityCoreSectionId?: "entity-memory-status" | "entity-skills-title" };
 
 const workspaceItems: NavigationItem[] = [
   { page: "entity-core", icon: "✧", label: "Entity Core" },
   { page: "research", icon: "⌕", label: "Finance & News" },
   { page: "mission-control", icon: "◉", label: "Tasks & Activity" },
-  { page: "scientist-lab", icon: "▤", label: "Knowledge & Memory" },
-  { page: "ml-workbench", icon: "⌁", label: "Skills & Models" },
+  { page: "entity-core", icon: "▤", label: "Knowledge & Memory", entityCoreSectionId: "entity-memory-status" },
+  { page: "entity-core", icon: "⌁", label: "Skills & Models", entityCoreSectionId: "entity-skills-title" },
 ];
 
 const manageItems: NavigationItem[] = [
@@ -36,6 +36,8 @@ const moreToolsItems: NavigationItem[] = [
   { page: "markets", icon: "⌕", label: "Market Explorer" },
   { page: "trading", icon: "◷", label: "Forecast Intelligence" },
   { page: "data-studio", icon: "▦", label: "Data Studio" },
+  { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
+  { page: "scientist-lab", icon: "✦", label: "Scientist Lab" },
   { page: "data-recovery", icon: "●", label: "Data Recovery" },
   { page: "portfolio", icon: "▤", label: "Account Watchlist" },
   { page: "risk", icon: "◈", label: "Risk Calculator" },
@@ -54,10 +56,15 @@ function NavigationGroup({ title, items, activePage }: {
           <button
             key={item.page}
             type="button"
-            className={activePage === item.page ? "active" : undefined}
+            className={activePage === item.page && !item.entityCoreSectionId ? "active" : undefined}
             data-page={item.page}
-            aria-current={activePage === item.page ? "page" : undefined}
-            onClick={() => document.dispatchEvent(new CustomEvent<string>("darkfinmo:navigate", { detail: item.page }))}
+            aria-current={activePage === item.page && !item.entityCoreSectionId ? "page" : undefined}
+            onClick={() => {
+              document.dispatchEvent(new CustomEvent<string>("darkfinmo:navigate", { detail: item.page }));
+              if (item.entityCoreSectionId) {
+                document.dispatchEvent(new CustomEvent<string>("darkfinmo:entity-core-open-section", { detail: item.entityCoreSectionId }));
+              }
+            }}
           >
             <span className="ico" aria-hidden="true">{item.icon}</span>
             <span className="navtext">{item.label}</span>
