@@ -177,6 +177,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
       query: request.query,
       taskId: request.taskId,
       traceId: request.traceId,
+      initialEventSequence: request.initialEventSequence,
       conversationId: request.conversationId,
       ownerId: request.ownerId,
       executionPlan,
