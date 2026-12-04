@@ -5,7 +5,7 @@ import { reviewFirstPartyExperience } from '../src/entity-core-experience-review
 import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
-  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks,
+  appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
@@ -1137,4 +1137,50 @@ test('Entity Core persists the universal orchestration task and trace IDs withou
     capabilityId: 'finance-news.direct-research',
     executionPlan: { ...plan, selectedAgentIds: ['commander', 'intruder'] },
   }), /invalid agent assignments/);
+});
+
+
+test('universal orchestration events persist against the originating Entity Core task and trace', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'task-with-events',
+    traceId: 'trace-with-events',
+    query: 'Research a technology topic',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  });
+  const saved = appendEntityTaskExecutionEvents(created.state, 'task-with-events', [
+    {
+      eventId: 'event-start', taskId: 'task-with-events', traceId: 'trace-with-events',
+      sequence: 1, type: 'task_started', occurredAt: '2026-12-05T12:00:00.000Z',
+      summary: 'Core started execution.', agentId: 'commander', stepId: null, toolId: null,
+    },
+    {
+      eventId: 'event-step', taskId: 'task-with-events', traceId: 'trace-with-events',
+      sequence: 2, type: 'step_completed', occurredAt: '2026-12-05T12:00:01.000Z',
+      summary: 'Data Scout collected public evidence.', agentId: 'data-scout',
+      stepId: 'collect-evidence', toolId: 'public-search',
+      evidenceRefs: ['memory-1', 'memory-2'],
+    },
+  ]);
+  assert.equal(saved.taskTrace.at(-2).eventType, 'execution_event');
+  assert.equal(saved.taskTrace.at(-2).status, 'running');
+  assert.equal(saved.taskTrace.at(-1).agentId, 'data-scout');
+  assert.equal(saved.taskTrace.at(-1).stepId, 'collect-evidence');
+  assert.deepEqual(saved.taskTrace.at(-1).evidenceMemoryIds, ['memory-1', 'memory-2']);
+  assert.equal(saved.taskTrace.at(-1).orchestrationEventType, 'step_completed');
+  assert.equal(appendEntityTaskExecutionEvents(saved, 'task-with-events', [
+    {
+      eventId: 'event-step', taskId: 'task-with-events', traceId: 'trace-with-events',
+      sequence: 2, type: 'step_completed', occurredAt: '2026-12-05T12:00:01.000Z',
+      summary: 'Duplicate must be ignored.',
+    },
+  ]).taskTrace.length, saved.taskTrace.length);
+  assert.throws(() => appendEntityTaskExecutionEvents(saved, 'task-with-events', [
+    {
+      eventId: 'bad-owner-event', taskId: 'other-task', traceId: 'trace-with-events',
+      sequence: 3, type: 'step_completed', occurredAt: '2026-12-05T12:00:02.000Z',
+      summary: 'Wrong task reference.',
+    },
+  ]), undefined);
 });
