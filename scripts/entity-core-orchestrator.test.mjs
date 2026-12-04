@@ -41,7 +41,7 @@ test("one universal task envelope preserves chat ownership, route and ordered st
   assert.equal(task.status, "planned");
   assert.equal(task.conversationId, "conversation-1");
   assert.equal(task.ownerId, "account-1");
-  assert.deepEqual(task.selectedAgentIds, ["data-scout", "quant-strategist", "risk-auditor", "commander"]);
+  assert.deepEqual(task.selectedAgentIds, ["commander", "data-scout", "quant-strategist", "risk-auditor"]);
   assert.deepEqual(task.steps.map((step) => step.dependsOn), [[], ["search-public-sources"], ["calculate-scenarios"], ["verify-evidence"]]);
   assert.deepEqual(ENTITY_CORE_AGENT_IDS, [
     "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
