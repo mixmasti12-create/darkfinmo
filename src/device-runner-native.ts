@@ -106,8 +106,11 @@ export async function storeCurrentSessionOnDevice(): Promise<void> {
   }
   const accessToken = result.data.session.token;
   const accountId = result.data.user.id;
-  if (typeof accessToken !== "string" || accessToken.length === 0 || typeof accountId !== "string") {
-    throw new Error("The active account session is incomplete.");
+  if (typeof accessToken !== "string"
+    || accessToken.length === 0
+    || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(accessToken)
+    || typeof accountId !== "string") {
+    throw new Error("The active account did not provide a JWT. No session credential was copied to the device.");
   }
   await sendNativeRequest("session.store", { accountId, accessToken });
 }
