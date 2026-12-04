@@ -946,7 +946,7 @@ export function heartbeatEntityTaskExecution(
   if (!sessionId) throw new Error("Entity Core execution session ID is required.");
   const current = (state.tasks ?? []).find((task) => task.taskId === taskId);
   if (!current || current.status !== "running" || current.executionSessionId !== sessionId) return state;
-  const timestampMs = Math.max(Date.parse(current.executionHeartbeatAt ?? "") || 0, now.getTime());
+  const timestampMs = Math.max(Date.parse(current.executionHeartbeatAt ?? "") || 0, Date.parse(current.updatedAt) || 0, now.getTime());
   const timestamp = new Date(timestampMs).toISOString();
   return {
     ...state,
