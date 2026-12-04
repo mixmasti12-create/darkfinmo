@@ -68,6 +68,91 @@ try {
   const restoredEvents = await page.locator('[aria-label="Task execution trace"] li .entity-chat-execution-trace-meta span').allTextContents();
   assert.ok(restoredEvents.some((value) => value.includes("task waiting")), "The saved task trace survives reload.");
 
+  // Simulate a browser/app interruption after a durable checkpoint, then use
+  // the explicit recovery control in the same originating conversation.
+  const interrupted = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    const task = state?.tasks?.slice().reverse().find((item) => item.status === "waiting-for-input");
+    if (!task) throw new Error("Could not find the waiting task to simulate interruption.");
+    task.status = "interrupted";
+    task.completedAt = new Date().toISOString();
+    task.updatedAt = task.completedAt;
+    task.summary = "Browser session stopped after a saved checkpoint.";
+    task.resumeAttempts = task.resumeAttempts ?? 0;
+    state.taskTrace.push({
+      eventId: "e2e-interruption-" + Date.now(),
+      taskId: task.taskId,
+      traceId: task.traceId,
+      eventType: "status_changed",
+      fromStatus: "waiting-for-input",
+      status: "interrupted",
+      occurredAt: task.updatedAt,
+      summary: "Browser session stopped after a saved checkpoint.",
+      evidenceMemoryIds: [...(task.evidenceMemoryIds ?? [])],
+    });
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction("entity-state", "readwrite");
+      transaction.objectStore("entity-state").put({ key: "primary", state });
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+    return {
+      taskId: task.taskId,
+      traceId: task.traceId,
+      conversationId: task.conversationId,
+      evidenceMemoryIds: [...(task.evidenceMemoryIds ?? [])],
+    };
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const recoveryPanel = page.locator('[aria-label="Interrupted task recovery"]');
+  await recoveryPanel.waitFor({ state: "visible" });
+  await recoveryPanel.getByRole("button", { name: "Resume task", exact: true }).click();
+  const recoveryTrace = page.locator('[aria-label="Task execution trace"]');
+  await recoveryTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
+  await recoveryTrace.locator("li .entity-chat-execution-trace-meta span").filter({ hasText: "task waiting" }).waitFor({ state: "visible" });
+  // Verify through the exact task ID returned by the interruption checkpoint.
+  const persistedResume = await page.evaluate(async (taskId) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const task = state?.tasks?.find((item) => item.taskId === taskId);
+    return task ? {
+      taskId: task.taskId,
+      traceId: task.traceId,
+      conversationId: task.conversationId,
+      status: task.status,
+      resumeAttempts: task.resumeAttempts,
+      evidenceMemoryIds: task.evidenceMemoryIds,
+    } : null;
+  }, interrupted.taskId);
+  assert.ok(persistedResume, "The resumed task remains in the local task ledger.");
+  assert.equal(persistedResume.taskId, interrupted.taskId, "Recovery keeps the original task ID.");
+  assert.equal(persistedResume.traceId, interrupted.traceId, "Recovery keeps the original trace ID.");
+  assert.equal(persistedResume.conversationId, interrupted.conversationId, "Recovery stays in the originating conversation.");
+  assert.equal(persistedResume.status, "waiting-for-input", "The request parks truthfully again because no local model was loaded.");
+  assert.equal(persistedResume.resumeAttempts, 1, "The explicit retry is counted.");
+  assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
+
   // A new conversation must not display another conversation's execution events.
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
   await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
