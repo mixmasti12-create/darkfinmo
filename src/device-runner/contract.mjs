@@ -33,12 +33,14 @@ export const DEVICE_RUNNER_MAX_ATTEMPTS = 3;
 const IDENTIFIER = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})$/;
 const FORBIDDEN_KEYS = new Set([
-  "api_key", "access_token", "refresh_token", "authorization", "password",
+  "api_key", "apikey", "access_token", "refresh_token", "authorization", "password",
   "secret", "secrets", "credentials", "private_key", "service_role",
-  "shell", "command", "cmd", "exec", "execute", "eval", "script",
+  "shell", "command", "cmd", "exec", "execution", "execute", "eval", "script",
   "run_command", "file_write", "write_file", "repository_write", "deploy",
   "deployment", "merge", "commit", "trade", "trading", "order", "broker",
 ]);
+const FORBIDDEN_KEY_PATTERN = /(^|_)(?:password|secret|secrets|api_key|apikey|access_token|refresh_token|authorization|credentials|private_key|service_role|shell|command|cmd|exec|execution|execute|eval|script|run_command|file_write|write_file|repository_write|deploy|deployment|merge|commit|trade|trading|order|broker)(_|$)/;
+const FORBIDDEN_OBJECTIVE = /\\b(?:shell|terminal|run\\s+(?:a\\s+)?command|arbitrary\\s+code\\s+execution|production\\s+deploy(?:ment)?|deploy\\s+to\\s+production|live\\s+trade|paper\\s+trade|place\\s+(?:a\\s+)?(?:buy|sell)\\s+order|broker\\s+order|read\\s+(?:api\\s+)?secrets?)\\b/i;
 
 function isPlainObject(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -84,7 +86,7 @@ function assertSafeJson(value, depth = 0) {
   if (!isPlainObject(value)) throw new Error("Task data must contain plain JSON objects only.");
   for (const [key, item] of Object.entries(value)) {
     const normalizedKey = key.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/[-\s]/g, "_").toLowerCase();
-    if (FORBIDDEN_KEYS.has(normalizedKey)) {
+    if (FORBIDDEN_KEYS.has(normalizedKey) || FORBIDDEN_KEY_PATTERN.test(normalizedKey)) {
       throw new Error("Task data contains a prohibited execution or credential field: " + key + ".");
     }
     assertSafeJson(item, depth + 1);
@@ -118,6 +120,29 @@ export function normalizeDeviceRunnerTaskRequest(input) {
 }
 
 /**
+ * Normalize a user-approved task before it is submitted to the authenticated task broker.
+ * Keep the task allowlist identical to the server migration.
+ */
+export function normalizeDeviceRunnerTaskRequest(input) {
+  if (!isPlainObject(input)) throw new Error("Device task request must be a JSON object.");
+  const taskType = cleanText(input.taskType, "Task type", 40);
+  if (!Object.hasOwn(DEVICE_RUNNER_TASK_DEFINITIONS, taskType)) {
+    throw new Error("This task type is not enabled for the device runner.");
+  }
+  const objective = cleanText(input.objective, "Task objective", 500);
+  if (FORBIDDEN_OBJECTIVE.test(objective)) {
+    throw new Error("Device tasks cannot request shell, command execution, credential access, trading or production operations.");
+  }
+  const taskInput = input.input === undefined ? {} : input.input;
+  if (!isPlainObject(taskInput)) throw new Error("Task input must be a JSON object.");
+  return Object.freeze({
+    taskType,
+    objective,
+    input: jsonWithinLimit(taskInput, DEVICE_RUNNER_MAX_INPUT_BYTES, "Task input"),
+  });
+}
+
+/**
  * Validate a task returned by the authenticated task broker.
  * Only a server-claimed task with matching account/device approval is executable.
  * This module never executes commands, writes repositories, deploys or trades.
@@ -125,6 +150,9 @@ export function normalizeDeviceRunnerTaskRequest(input) {
 export function normalizeDeviceRunnerTask(input, options = {}) {
   if (!isPlainObject(input)) throw new Error("Device task must be a JSON object.");
 
+  if (input.protocolVersion !== DEVICE_RUNNER_PROTOCOL_VERSION) {
+    throw new Error("The device task protocol version is not supported.");
+  }
   const taskId = identifier(input.taskId, "Task ID");
   const accountId = identifier(input.accountId, "Account ID");
   const deviceId = identifier(input.deviceId, "Device ID");
