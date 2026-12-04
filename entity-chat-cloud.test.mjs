@@ -15,7 +15,7 @@ test("Entity Core account chat copies are isolated by authenticated owner RLS", 
   assert.match(migration, /pg_column_size\(payload\) <= 900000/);
   assert.match(migration, /ENABLE ROW LEVEL SECURITY/);
   assert.equal((migration.match(/CREATE POLICY user_entity_chat_conversations_owner_/g) ?? []).length, 4);
-  assert.match(migration, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.user_entity_chat_conversations TO authenticated/);
+  assert.match(migration, /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public\.user_entity_chat_conversations\s+TO authenticated/);
 });
 
 test("Cloud chat transfer is explicit, bounded and pinned to the signed-in identity", () => {
