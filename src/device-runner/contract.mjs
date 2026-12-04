@@ -14,7 +14,6 @@ export const DEVICE_RUNNER_TASK_STATES = Object.freeze([
   "claimed",
   "running",
   "paused",
-  "needs_approval",
   "completed",
   "failed",
   "cancelled",
@@ -40,7 +39,7 @@ const FORBIDDEN_KEYS = new Set([
   "deployment", "merge", "commit", "trade", "trading", "order", "broker",
 ]);
 const FORBIDDEN_KEY_PATTERN = /(^|_)(?:password|secret|secrets|api_key|apikey|access_token|refresh_token|authorization|credentials|private_key|service_role|shell|command|cmd|exec|execution|execute|eval|script|run_command|file_write|write_file|repository_write|deploy|deployment|merge|commit|trade|trading|order|broker)(_|$)/;
-const FORBIDDEN_OBJECTIVE = /\\b(?:shell|terminal|run\\s+(?:a\\s+)?command|arbitrary\\s+code\\s+execution|production\\s+deploy(?:ment)?|deploy\\s+to\\s+production|live\\s+trade|paper\\s+trade|place\\s+(?:a\\s+)?(?:buy|sell)\\s+order|broker\\s+order|read\\s+(?:api\\s+)?secrets?)\\b/i;
+const FORBIDDEN_OBJECTIVE = /\b(?:shell|terminal|run\s+(?:a\s+)?command|execute\s+arbitrary\s+code|arbitrary\s+code\s+execution|production\s+deploy(?:ment)?|deploy\s+to\s+production|live\s+trade|paper\s+trade|place\s+(?:a\s+)?(?:live\s+)?(?:buy|sell)\s+order|broker\s+order|read\s+(?:api\s+)?secrets?)\b/i;
 
 function isPlainObject(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -100,23 +99,6 @@ function jsonWithinLimit(value, maxBytes, field) {
     throw new Error(field + " exceeds the " + maxBytes + " byte limit.");
   }
   return JSON.parse(json);
-}
-
-/**
- * Normalize a user-submitted request before it is sent to the authenticated task broker.
- * Server-side SQL independently repeats all authorization and payload checks.
- */
-export function normalizeDeviceRunnerTaskRequest(input) {
-  if (!isPlainObject(input)) throw new Error("Device task request must be a JSON object.");
-  const taskType = cleanText(input.taskType, "Task type", 40);
-  if (!Object.hasOwn(DEVICE_RUNNER_TASK_DEFINITIONS, taskType)) {
-    throw new Error("This task type is not enabled for the device runner.");
-  }
-  const objective = cleanText(input.objective, "Task objective", 500);
-  const taskInput = input.input === undefined ? {} : input.input;
-  if (!isPlainObject(taskInput)) throw new Error("Task input must be a JSON object.");
-  const normalizedInput = jsonWithinLimit(taskInput, DEVICE_RUNNER_MAX_INPUT_BYTES, "Task input");
-  return Object.freeze({ taskType, objective, input: normalizedInput });
 }
 
 /**
@@ -278,7 +260,6 @@ const ALLOWED_TRANSITIONS = Object.freeze({
   claimed: Object.freeze(["running", "queued", "failed", "cancelled"]),
   running: Object.freeze(["paused", "completed", "failed", "cancelled"]),
   paused: Object.freeze(["queued", "cancelled"]),
-  needs_approval: Object.freeze(["queued", "cancelled"]),
   completed: Object.freeze([]),
   failed: Object.freeze([]),
   cancelled: Object.freeze([]),
