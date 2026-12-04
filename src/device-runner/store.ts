@@ -322,7 +322,7 @@ export async function listDeviceRunnerTasks(deviceId: string, limit = 30): Promi
     .limit(Math.max(1, Math.min(100, Math.floor(limit))));
   await assertAuthenticatedUserId(client, userId);
   if (response.error) throw new Error(messageFrom(response.error, "Device tasks could not be loaded."));
-  const rows = (response.data ?? []) as DeviceRunnerTaskRecord[];
+  const rows = (response.data ?? []) as unknown as DeviceRunnerTaskRecord[];
   if (rows.some(row => row.user_id !== userId || row.device_id !== deviceId)) {
     throw new Error("A device task outside this account or device was returned. Nothing was displayed.");
   }
