@@ -203,7 +203,7 @@ try {
   await page.locator("#entityCoreMount .entity-console").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Universal Entity Core", exact: true }).waitFor({ state: "visible" });
   assert.equal(
-    await page.locator('#sidebar .nav button[data-page="entity-core"]').getAttribute("aria-current"),
+    await page.locator('#sidebar .nav button[data-page="entity-core"]').first().getAttribute("aria-current"),
     "page",
     "Entity Core must be the active navigation page.",
   );
