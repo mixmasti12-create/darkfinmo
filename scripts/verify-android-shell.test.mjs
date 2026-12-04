@@ -107,6 +107,7 @@ test("Android CI uses pinned actions and builds a debug APK artifact", () => {
     "8da46b539cd8fe6ab27ca75128919a18d757604c",
     "b7c566a772e6b6bfb58ed0dc250532a479d7789f",
   ]) assert.ok(workflow.includes("@" + sha), "workflow must pin action " + sha);
+  assert.match(workflow, /sdkmanager --channel=3 "platforms;android-37" "build-tools;37\.0\.0"/);
   assert.match(workflow, /gradle-version: 9\.3\.1/);
   assert.match(workflow, /working-directory: android/);
   assert.match(workflow, /:app:assembleDebug/);
