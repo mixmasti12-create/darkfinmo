@@ -146,7 +146,7 @@ export async function analyzeEntityPdfDocument(
 
     for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber += 1) {
       if (extractedCharacters >= limits.maxTotalChars) {
-        truncatedPages = document.numPages - pageNumber + 1;
+        truncatedPages = Math.max(truncatedPages, document.numPages - pageNumber + 1);
         warnings.push("Extraction stopped at the " + limits.maxTotalChars.toLocaleString("en-IN") + " character PDF text limit; " + truncatedPages + " later page(s) were not read.");
         break;
       }
