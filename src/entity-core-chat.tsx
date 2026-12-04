@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type KeyboardEvent } from "react";
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnalysis } from "./entity-core-documents";
 import {
-  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord,
+  appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan,
 } from "./autonomous-entity-core";
@@ -19,7 +19,7 @@ import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-c
 import { authConfigured, neonClient } from "./auth-client";
 import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
-import { createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
+import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
@@ -1198,6 +1198,7 @@ export function EntityCoreChat() {
       };
       await persist(working);
 
+      const executeLegacyCapability = async () => {
       // Stock lookups use one instrument-aware search path to avoid duplicate metasearch calls.
       // Broad finance/news research uses the public search adapter; World Bank is called only for macro series.
       let research: ResearchResponse = { sources: [], warning: null, analysis: null };
@@ -1205,7 +1206,89 @@ export function EntityCoreChat() {
       if (shouldResearch && !connectorIntent && !instrumentQuery) {
         try {
           research = await runPublicResearch(userText);
-        } catch (caught) {
+      };
+
+      const dispatcherPlan: EntityExecutionPlan = {
+        version: 1,
+        route: executionPlan.route,
+        capabilityId: taskCapability,
+        approvalGate: "user-action",
+        createdAt: new Date().toISOString(),
+        selectedAgentIds: trackedTask.executionPlan?.selectedAgentIds ?? ["commander"],
+        steps: [{
+          stepId: "dispatch-entity-core-capability",
+          instruction: "Execute the selected Entity Core capability through its registered first-party adapter.",
+          expectedOutcome: "A real capability result or an explicit waiting/blocked/failed state.",
+          agentId: "commander",
+          executorId: "entity-core-chat-capability",
+          dependsOn: [],
+        }],
+      };
+      const orchestratorEvents: Array<{
+        eventId: string;
+        taskId: string;
+        traceId: string;
+        sequence?: number;
+        type: string;
+        status: string;
+        occurredAt: string;
+        summary: string;
+        stepId: string | null;
+        agentId: string | null;
+        toolId: string | null;
+        evidenceRefs: string[];
+      }> = [];
+      const orchestrator = createUniversalEntityOrchestrator({
+        planner: () => dispatcherPlan,
+        executors: {
+          "entity-core-chat-capability": async () => {
+            await executeLegacyCapability();
+            const outcome = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
+            const taskDisposition = outcome?.status === "completed" ? "completed"
+              : outcome?.status === "waiting-for-input" ? "waiting-for-input"
+              : outcome?.status === "waiting-for-approval" ? "waiting-for-approval"
+              : outcome?.status === "delegated" ? "delegated"
+              : outcome?.status === "failed" ? "failed"
+              : "blocked";
+            return {
+              taskDisposition,
+              summary: outcome?.summary ?? "The Entity Core capability handler returned without a terminal task update.",
+              evidenceRefs: outcome?.evidenceMemoryIds ?? [],
+              error: taskDisposition === "blocked" ? "The capability handler did not complete the task." : undefined,
+            };
+          },
+        },
+        authorize: ({ task, step, context }) =>
+          context.userInitiated === true
+          && task.taskId === trackedTask!.taskId
+          && task.traceId === trackedTask!.traceId
+          && task.conversationId === existing.conversationId
+          && task.capabilityId === taskCapability
+          && step.executorId === "entity-core-chat-capability",
+        onEvent: (event) => {
+          orchestratorEvents.push(event);
+          if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
+          else if (event.type === "step_started") setStreamingText("Commander is dispatching the selected capability…");
+          else if (event.type === "task_completed") setStreamingText("Entity Core finished the capability handler.");
+        },
+      });
+      const dispatchedTask = orchestrator.plan({
+        query: userText,
+        taskId: trackedTask.taskId,
+        traceId: trackedTask.traceId,
+        conversationId: existing.conversationId,
+      });
+      const dispatchResult = await orchestrator.execute(dispatchedTask.task, { userInitiated: true });
+      taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
+        taskState ?? await loadEntityState() ?? createInitialEntityState(),
+        trackedTask.taskId,
+        dispatchResult.events,
+      ));
+      if (dispatchResult.status === "failed" || dispatchResult.status === "blocked") {
+        throw new Error(dispatchResult.task.error || "The universal capability executor did not complete the request.");
+      }
+      setStreamingText("");
+    } catch (caught) {
           research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
         }
       }
