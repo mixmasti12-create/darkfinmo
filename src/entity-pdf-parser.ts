@@ -122,7 +122,7 @@ export async function analyzeEntityPdfDocument(
   const timeoutError = () => {
     timeoutReached = true;
     void destroy();
-    rejectTimeout(new Error("PDF extraction exceeded the 15-second processing limit. Try a smaller or simpler PDF."));
+    rejectTimeout(new Error("PDF extraction exceeded the " + limits.timeoutMs.toLocaleString("en-IN") + " ms processing limit. Try a smaller or simpler PDF."));
   };
   timeoutHandle = setTimeout(timeoutError, limits.timeoutMs);
 
@@ -254,8 +254,12 @@ export async function analyzeEntityPdfDocument(
     )) throw error;
     throw new Error("Entity Core could not safely read this PDF. It may be corrupt, encrypted or use an unsupported feature.");
   } finally {
-    if (timeoutHandle) clearTimeout(timeoutHandle);
-    try { await loadedDocument?.cleanup?.(); } catch { /* Release document resources before destroying the worker. */ }
+    try {
+      if (loadedDocument?.cleanup) {
+        await Promise.race([Promise.resolve(loadedDocument.cleanup()), timeoutPromise]);
+      }
+    } catch { /* Release document resources before destroying the worker. */ }
     try { await destroy(); } catch { /* Worker teardown is best-effort after failed parsing. */ }
+    if (timeoutHandle) clearTimeout(timeoutHandle);
   }
 }
