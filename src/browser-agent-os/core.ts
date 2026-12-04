@@ -432,6 +432,61 @@ export class BrowserAgentOSCore {
     await transactionDone(tx);
   }
 
+  private async writeForActiveRun(
+    agentId: string,
+    taskId: string,
+    runId: string,
+    additionalStores: Array<keyof typeof STORES>,
+    operation: (transaction: IDBTransaction, task: Record<string, unknown>, run: Record<string, unknown>) => void,
+  ): Promise<void> {
+    const stores = [...new Set<keyof typeof STORES>(["tasks", "runs", ...additionalStores])];
+    let tx: IDBTransaction;
+    try {
+      tx = this.db().transaction(stores, "readwrite", { durability: "strict" });
+    } catch {
+      tx = this.db().transaction(stores, "readwrite");
+    }
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      let taskReady = false;
+      let runReady = false;
+      let task: Record<string, unknown> | undefined;
+      let run: Record<string, unknown> | undefined;
+      const fail = (error: unknown) => {
+        if (settled) return;
+        settled = true;
+        try { tx.abort(); } catch { /* The transaction may already be inactive. */ }
+        reject(error instanceof Error ? error : new Error("The active task run could not be verified."));
+      };
+      const apply = () => {
+        if (settled || !taskReady || !runReady) return;
+        if (!task || task.taskId !== taskId || task.agentId !== agentId || task.status !== "running") {
+          fail(new Error("The task is no longer running for this agent; stale run writes are rejected."));
+          return;
+        }
+        if (!run || run.runId !== runId || run.taskId !== taskId || run.agentId !== agentId || run.status !== "running") {
+          fail(new Error("The run is no longer active for this task; stale run writes are rejected."));
+          return;
+        }
+        try {
+          operation(tx, task, run);
+        } catch (error) {
+          fail(error);
+        }
+      };
+      const taskRequest = tx.objectStore("tasks").get(taskId);
+      const runRequest = tx.objectStore("runs").get(runId);
+      taskRequest.onsuccess = () => { task = taskRequest.result as Record<string, unknown> | undefined; taskReady = true; apply(); };
+      runRequest.onsuccess = () => { run = runRequest.result as Record<string, unknown> | undefined; runReady = true; apply(); };
+      taskRequest.onerror = () => fail(taskRequest.error ?? new Error("Active task read failed."));
+      runRequest.onerror = () => fail(runRequest.error ?? new Error("Active run read failed."));
+      tx.oncomplete = () => { if (!settled) { settled = true; resolve(); } };
+      tx.onerror = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Active run write transaction failed.")); } };
+      tx.onabort = () => { if (!settled) { settled = true; reject(tx.error ?? new Error("Active run write transaction was aborted.")); } };
+    });
+  }
+
   async listAgents(): Promise<Array<Record<string, unknown>>> {
     return (await this.getAll<Record<string, unknown>>("agents")).sort((a, b) => String(a.agentId).localeCompare(String(b.agentId)));
   }
