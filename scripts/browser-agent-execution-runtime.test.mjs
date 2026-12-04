@@ -112,7 +112,7 @@ test("an expired specialist task resumes only from a verified checkpoint for the
   assert.match(runtime, /context\.calculations\.map\(\(item\) => String\(item\.calcId\)\)/);
   assert.match(runtime, /Reused a validated checkpoint/);
   assert.match(runtime, /verificationTargetTaskId: tool\.verificationTargetTaskId \?\? null/);
-  assert.match(core, /const latestCheckpoint = checkpoints[\s\S]*?return \{ status: "claimed", agentId, task: updatedTask, runId, leaseUntil, latestCheckpoint \}/);
+  assert.match(core, /const latestCheckpoint = checkpoints[\s\S]*?result = \{ status: "claimed", agentId, task: updatedTask, runId, leaseUntil, latestCheckpoint \}/);
   assert.match(core, /Expired user-triggered task lease was recovered and returned to the queue/);
 });
 
