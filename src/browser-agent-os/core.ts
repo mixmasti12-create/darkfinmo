@@ -1,4 +1,5 @@
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
+export const MAX_TASK_LEASE_ATTEMPTS = 3;
 export const BROWSER_AGENT_OS_SCHEMA_VERSION = 5;
 export const BROWSER_AGENT_OS_SCOPE = "finance_only";
 
@@ -822,12 +823,31 @@ export class BrowserAgentOSCore {
             typeof item.leaseUntil === "string" && item.leaseUntil <= now
           )) {
             const staleTaskId = String(stale.taskId);
-            recoveredTaskIds.add(staleTaskId);
-            taskStore.put({ ...stale, status: "queued", leaseUntil: null, updatedAt: now });
+            const attempts = Number(stale.attempts ?? 0);
+            const recoveryExhausted = attempts >= MAX_TASK_LEASE_ATTEMPTS;
+            if (!recoveryExhausted) recoveredTaskIds.add(staleTaskId);
+            taskStore.put({
+              ...stale,
+              status: recoveryExhausted ? "blocked" : "queued",
+              leaseUntil: null,
+              updatedAt: now,
+              ...(recoveryExhausted ? { recoveryBlockReason: "lease-attempt-limit" } : {}),
+            });
             for (const run of runs.filter((item) => item.taskId === stale.taskId && item.agentId === agentId && item.status === "running")) {
-              runStore.put({ ...run, status: "recovered", finishedAt: now, summary: "Lease expired; task returned to queue." });
+              runStore.put({
+                ...run, status: "recovered", finishedAt: now,
+                summary: recoveryExhausted
+                  ? "Lease expired at the maximum attempt count; task blocked for Commander review."
+                  : "Lease expired; task returned to queue.",
+              });
             }
-            traceStore.add(makeTrace("task_lease_expired", "Expired user-triggered task lease was recovered and returned to the queue.", agentId, String(stale.missionId), { taskId: stale.taskId }));
+            traceStore.add(makeTrace(
+              recoveryExhausted ? "task_lease_recovery_exhausted" : "task_lease_expired",
+              recoveryExhausted
+                ? "Task reached the bounded lease attempt limit and was blocked for Commander review."
+                : "Expired user-triggered task lease was recovered and returned to the queue.",
+              agentId, String(stale.missionId), { taskId: stale.taskId, attempts, maximumAttempts: MAX_TASK_LEASE_ATTEMPTS },
+            ));
           }
 
           const active = tasks.find((item) =>
