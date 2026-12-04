@@ -263,7 +263,7 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
   assert.ok(entityCore.includes("const kernel = await loadEntityBrowserModelKernel();"));
   assert.ok(entityCore.includes("await kernel.load(runtime.recommendedModelId)"));
   assert.ok(entityCore.includes("const model = await loadEntityBrowserModelKernel();"));
-  assert.ok(entityCore.includes("model.generate("));
+  assert.ok(entityCore.includes("model.generateStreaming("));
   assert.ok(kernel.includes("getBrowserModelKernel"));
   const scripts = JSON.parse(packageJson).scripts;
   assert.equal(scripts["agent-os:start"], undefined);
