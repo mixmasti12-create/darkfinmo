@@ -84,6 +84,12 @@ test("News Intelligence preserves each source while adding unverified event and 
   assert.match(runtime, /retrievedAtUtc: record\.retrievedAtUtc/);
   assert.match(runtime, /relatedEventCandidates: eventIdentity\.relatedCandidates/);
   assert.match(runtime, /independentCorroborationPerformed: false/);
+  const newsStart = runtime.indexOf("const eventIdentity = buildNewsEventGroups(articles);");
+  const evidenceContent = runtime.indexOf("content: [", newsStart);
+  const identityContext = runtime.indexOf('"Event identity candidate: "', evidenceContent);
+  const sourceExcerpt = runtime.indexOf('"Publisher excerpt: " + excerpt', evidenceContent);
+  assert.ok(newsStart >= 0 && evidenceContent > newsStart && identityContext < sourceExcerpt,
+    "Event identity context must precede the excerpt so Risk Auditor receives it in the bounded preview.");
   assert.match(identity, /related-candidate-not-merged/);
   assert.match(identity, /unverified-grouping-candidate/);
   assert.match(missionControl, /News event identity/);
