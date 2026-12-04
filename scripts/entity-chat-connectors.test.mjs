@@ -210,6 +210,6 @@ test("Entity Core resumes a pending connector request when the user supplies a s
   const { readFile } = await import("node:fs/promises");
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /pendingConnectorIntent/);
-  assert.match(chat, /pendingRecord!\.query \+ "\\nUser clarification: "/);
+  assert.match(chat, /priorRecord!\.query \+ "\\nUser clarification: "/);
   assert.match(chat, /runEntityConnectorRead\(connectorQuery, \{ accessToken \}\)/);
 });
