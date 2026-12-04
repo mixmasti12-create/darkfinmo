@@ -1279,7 +1279,7 @@ export function AutonomousEntityConsole() {
     {cycleBusy ? <p className="entity-status" role="status">Autonomous cycle in progress…</p> : null}
     {statusMessage ? <p className="entity-status" role="status" aria-live="polite">{statusMessage}</p> : null}
     {state.lastError ? <p className="entity-error" role="alert">{state.lastError}</p> : null}
-    <div className="entity-memory-status"><strong>Persistent memory</strong><span>{storageMessage}</span><span>{persistence.message}</span>
+    <div id="entity-memory-status" className="entity-memory-status"><strong>Persistent memory</strong><span>{storageMessage}</span><span>{persistence.message}</span>
       <span>Last cycle: {formatDate(state.lastCycleAt)} · Last research: {formatDate(state.lastResearchAt)}</span></div>
     <div className="entity-lists">
       <div><h3>Recent self-generated goals</h3>{recentGoals.length ? <ul>{recentGoals.map((goal) => <li key={goal.id}>
