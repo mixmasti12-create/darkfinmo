@@ -61,6 +61,7 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(activity, /message\.getType\(\) != WebMessageCompat\.TYPE_STRING/);
   assert.match(activity, /raw\.length\(\) > 16_384/);
   assert.match(nativeApi, /storeCurrentSessionOnDevice/);
+  assert.match(nativeApi, /No session credential was copied/);
   assert.match(nativeApi, /storeDevicePairingOnDevice/);
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
   assert.match(home, /getNativeDeviceRunnerStatus/);
