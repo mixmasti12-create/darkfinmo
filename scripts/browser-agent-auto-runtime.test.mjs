@@ -116,3 +116,20 @@ test("publisher news leads are triaged by News Intelligence and independently re
   assert.match(execution, /independentCorroborationPerformed: false/);
   assert.match(runtime, /completedRiskReviews\.some\(\(review\) => review\.input\?\.targetTaskId === task\.taskId\)/);
 });
+
+test("explicit auto-run opt-in fails closed when browser storage cannot persist the preference", async () => {
+  const runtime = await read("src/browser-agent-os/auto-runtime.ts");
+  const methodStart = runtime.indexOf("  setEnabled(enabled: boolean): void {");
+  const methodEnd = runtime.indexOf("\n  private readonly onVisibilityChange", methodStart);
+  assert.ok(methodStart >= 0 && methodEnd > methodStart, "The runtime opt-in method must exist.");
+  const method = runtime.slice(methodStart, methodEnd);
+  assert.match(method, /window\.localStorage\.setItem\(STORAGE_KEY, "true"\)/);
+  assert.match(method, /window\.localStorage\.getItem\(STORAGE_KEY\) === "true"/);
+  assert.match(method, /if \(!optInPersisted\)/);
+  assert.match(method, /this\.enabled = false/);
+  assert.match(method, /state: "paused"/);
+  assert.match(method, /this\.timer = null/);
+  assert.match(method, /this\.emit\(\);\s*return;/);
+  assert.ok(method.indexOf("if (!optInPersisted)") < method.indexOf("window.setInterval"),
+    "The runtime must reject an unpersisted opt-in before it starts a timer.");
+});
