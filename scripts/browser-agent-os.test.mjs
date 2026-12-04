@@ -515,3 +515,19 @@ test("Mission Control explains lease-exhausted blocked tasks with attempt count 
   assert.match(mission, /will not be requeued automatically/);
   assert.match(mission, /mc-task-recovery-note/);
 });
+
+test("Commander inbox renders lease recovery requests with task context and a mission shortcut", async () => {
+  const mission = await read("src/mission-control.tsx");
+  const communicationStart = mission.indexOf("{tab === \"communication\"");
+  const communicationEnd = mission.indexOf("{tab === \"trace\"", communicationStart);
+  assert.ok(communicationStart >= 0 && communicationEnd > communicationStart);
+  const inbox = mission.slice(communicationStart, communicationEnd);
+  assert.match(inbox, /item\.messageType === "review_request"/);
+  assert.match(inbox, /item\.payload\.reason/);
+  assert.match(inbox, /item\.payload\.taskId/);
+  assert.match(inbox, /item\.payload\.attempts/);
+  assert.match(inbox, /item\.payload\.previousRunId/);
+  assert.match(inbox, /Open affected mission/);
+  assert.match(inbox, /setSelectedMissionId\(item\.missionId/);
+  assert.match(mission, /\.mc-review-request/);
+});
