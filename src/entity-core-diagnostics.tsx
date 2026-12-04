@@ -2,7 +2,7 @@ import { useState } from "react";
 import { createEntityChatConversation, createEntityChatMessage, deleteEntityChatConversation, loadEntityChatConversation, saveEntityChatConversation } from "./entity-chat-store";
 import { authConfigured, neonClient } from "./auth-client";
 import { assertAuthenticatedUserId, readAuthenticatedUserId } from "./account-session-guard.mjs";
-import { assessAuthenticationHealth, assessBackendHealth, assessPersistenceHealth, assessResearchResponse, assessVoiceSupport, type DiagnosticStatus, type DiagnosticAssessment } from "./entity-core-diagnostics.mjs";
+import { assessAuthenticationHealth, assessBackendHealth, assessPersistenceHealth, assessResearchResponse, assessVoiceSupport, type DiagnosticStatus, type DiagnosticAssessment } from "./entity-core-diagnostics-utils.mjs";
 import "./entity-core-diagnostics.css";
 
 type DiagnosticItem = { id: string; label: string; status: DiagnosticStatus; summary: string; details?: string };
