@@ -12,6 +12,7 @@ export type EntityGoalAction =
 export type EntityGoalStatus = "queued" | "in-progress" | "completed" | "blocked";
 export type EntityMemoryKind = "observation" | "research" | "reflection";
 export type EntityTaskDomain = "general" | "finance-news";
+export type EntityCoreAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
 export interface EntityResearchMemoryDraft {
   title: string;
   content: string;
@@ -38,6 +39,9 @@ export interface EntityExecutionPlanStep {
   stepId: string;
   instruction: string;
   expectedOutcome: string;
+  agentId?: EntityCoreAgentId;
+  executorId?: string;
+  dependsOn?: string[];
 }
 export interface EntityExecutionPlan {
   version: 1;
@@ -45,6 +49,7 @@ export interface EntityExecutionPlan {
   capabilityId: EntityTaskCapabilityId;
   approvalGate: EntityExecutionApprovalGate;
   createdAt: string;
+  selectedAgentIds?: EntityCoreAgentId[];
   steps: EntityExecutionPlanStep[];
 }
 export interface EntityTaskBrief {
@@ -100,6 +105,8 @@ export interface EntityTaskRecord {
   completedAt: string | null;
 }
 export interface EntityTaskDraft {
+  taskId?: string;
+  traceId?: string;
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
@@ -554,9 +561,22 @@ export function createEntityTaskRecord(
     throw new Error("Entity Core execution plan is invalid or does not match the selected task capability.");
   }
   const timestamp = now.toISOString();
+  const taskId = draft.taskId === undefined ? makeId("task") : cleanText(draft.taskId, 120);
+  const traceId = draft.traceId === undefined ? makeId("trace") : cleanText(draft.traceId, 120);
+  if ((state.tasks ?? []).some((item) => item.taskId === taskId)) throw new Error("Entity Core task ID already exists.");
+  if ((state.tasks ?? []).some((item) => item.traceId === traceId)) throw new Error("Entity Core trace ID already exists.");
+  if (executionPlan?.selectedAgentIds && (
+    executionPlan.selectedAgentIds.length < 1
+    || executionPlan.selectedAgentIds.length > 6
+    || new Set(executionPlan.selectedAgentIds).size !== executionPlan.selectedAgentIds.length
+    || executionPlan.selectedAgentIds.some((agentId) => !["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"].includes(agentId))
+  )) throw new Error("Entity Core execution plan contains invalid agent assignments.");
+  if (executionPlan?.steps.some((step) => step.agentId && !["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"].includes(step.agentId))) {
+    throw new Error("Entity Core execution plan contains an unknown agent assignment.");
+  }
   const task: EntityTaskRecord = {
-    taskId: makeId("task"),
-    traceId: makeId("trace"),
+    taskId,
+    traceId,
     query,
     domain: draft.domain,
     capabilityId: draft.capabilityId,
