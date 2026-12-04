@@ -1169,6 +1169,7 @@ export function EntityCoreChat() {
         const created = createEntityTaskRecord(initialState, {
           taskId: universalTask.taskId,
           traceId: universalTask.traceId,
+          conversationId: existing.conversationId,
           query: userText.slice(0, 220),
           domain,
           capabilityId: taskCapability,
