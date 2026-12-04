@@ -54,7 +54,7 @@ export function validateTaskInputs(agentId, taskInput) {
     // Old queued UX tasks can still be drained through the compatibility handler.
     const isLegacyUxInput = Array.isArray(taskInput.uiFindings) && taskInput.uiFindings.length >= 1 && taskInput.uiFindings.length <= 20;
     if (!isNewsInput && !isLegacyUxInput) {
-      throw new Error("News Intelligence requires 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
+      throw new Error("UX Intelligence news triage requires 1–3 user-supplied article captures with publisher, title, claim, HTTPS source URL and excerpt.");
     }
   }
   return { toolId };
