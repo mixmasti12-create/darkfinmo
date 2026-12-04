@@ -15,7 +15,7 @@ export interface EntityChatSource {
 }
 export interface EntityChatAttachment {
   fileName: string;
-  kind: "text" | "markdown" | "csv" | "source-code" | "word" | "spreadsheet";
+  kind: "text" | "markdown" | "csv" | "jsonl" | "source-code" | "word" | "spreadsheet" | "pdf";
   fileSize: number;
   preview: string;
   chunks: Array<{ title: string; content: string }>;
@@ -33,7 +33,7 @@ export interface EntityChatMessage {
   needs?: string[];
   modelId?: string | null;
   usage?: { promptTokens: number | null; generatedTokens: number | null; inferenceTimeMs: number | null } | null;
-  status?: "complete" | "failed" | "needs-input" | "waiting-for-approval";
+  status?: "complete" | "running" | "failed" | "needs-input" | "waiting-for-approval";
 }
 export interface EntityChatConversation {
   conversationId: string;
