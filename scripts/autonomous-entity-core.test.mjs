@@ -139,7 +139,7 @@ test('Entity Core saves local model briefs only with citations inside the task e
   assert.equal(saved.tasks[0].modelBrief.modelId, 'local-test-model');
   assert.equal(saved.taskTrace.at(-1).eventType, 'brief_saved');
   assert.deepEqual(saved.taskTrace.at(-1).evidenceMemoryIds, ['memory-valid']);
-  assert.throws(() => saveEntityTaskBrief(initial, created.task.taskId, {
+  assert.throws(() => saveEntityTaskBrief(created.state, created.task.taskId, {
     summary: 'Should not be saved.',
     keyPoints: [{ text: 'Unsupported.', sourceMemoryIds: ['memory-valid'] }],
     uncertainties: [],
@@ -191,12 +191,12 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.connected-app-review').handlerId, 'readConnectedApps');
   assert.equal(byId.get('general.connected-app-review').registered, true);
   assert.match(byId.get('general.source-code-review').dataBoundary, /no shell, code execution, repository write or deployment/);
-  assert.equal(byId.get('general.github-repository-review').status, 'unavailable');
-  assert.equal(byId.get('general.github-repository-review').registered, false);
-  assert.equal(byId.get('general.render-service-diagnostics').status, 'unavailable');
-  assert.equal(byId.get('general.render-service-diagnostics').registered, false);
-  assert.equal(byId.get('general.github-repository-review').statusLabel, 'Handler unavailable');
-  assert.equal(byId.get('general.render-service-diagnostics').statusLabel, 'Handler unavailable');
+  assert.equal(byId.get('general.github-repository-review').status, 'not-enabled');
+  assert.equal(byId.get('general.github-repository-review').registered, true);
+  assert.equal(byId.get('general.render-service-diagnostics').status, 'not-enabled');
+  assert.equal(byId.get('general.render-service-diagnostics').registered, true);
+  assert.equal(byId.get('general.github-repository-review').statusLabel, 'Connect and select a repository');
+  assert.equal(byId.get('general.render-service-diagnostics').statusLabel, 'Connect and select a service');
 
   const missingHandlers = getEntityCoreSkills(capabilities, {
     ...handlers,
