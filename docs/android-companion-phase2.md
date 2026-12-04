@@ -18,7 +18,7 @@ Status: native shell and secure bridge scaffold. Background task execution is **
 - No task is claimed or run by this APK. The status response explicitly reports backgroundExecutionEnabled: false.
 - No app-store signing or Play publication. CI produces a debug APK artifact for isolated review only.
 
-The access token is stored only when a future explicit pairing/enable action invokes storeCurrentSessionOnDevice(). It is never called automatically. Device pairing data is accepted only when its account ID matches the stored session owner. A confirmed sign-out event clears the stored session and pairing credentials. The native bridge never sends credential values back to JavaScript.
+The access token is stored only when a future explicit pairing/enable action invokes storeCurrentSessionOnDevice(). It is never called automatically. Both the JavaScript handoff and native vault require a compact three-part JWT and reject an opaque session-cookie identifier. This is an expiring access-token snapshot only; no refresh token is exposed by the current Neon Auth session contract. It is not a durable background authentication mechanism. WorkManager and foreground task execution must remain disabled until native session renewal has a separately reviewed design and test. Device pairing data is accepted only when its account ID matches the stored session owner. A confirmed sign-out event clears the stored session and pairing credentials. The native bridge never sends credential values back to JavaScript.
 
 ## Build
 
