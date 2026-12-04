@@ -1216,7 +1216,7 @@ test('task session ownership prevents another active tab from being marked inter
   );
   assert.equal(sameTabReload.tasks[0].status, 'interrupted', 'reload in the owning tab detects its previous page execution');
   const staleForeignTab = interruptUnfinishedEntityTasks(
-    running, new Date('2026-12-05T12:03:00.000Z'), undefined, 'tab-b',
+    running, new Date('2026-12-05T12:06:00.000Z'), undefined, 'tab-b',
   );
   assert.equal(staleForeignTab.tasks[0].status, 'interrupted', 'a lease that stops heartbeating becomes recoverable');
 
