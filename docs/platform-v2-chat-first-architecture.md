@@ -298,7 +298,9 @@ The redesigned platform is considered coherent only when one user can complete t
 8. User explicitly approves a staging deploy; assistant deploys only the passing commit and verifies the health/version response.
 9. The conversation, task ledger, attachments and project context remain accessible under the user's account, with delete/export controls.
 
-## 13. Current verified starting point — 2 December 2026
+## 13. Initial project baseline — 2 December 2026 (historical; superseded)
+
+- This section records the pre-redesign audit baseline only. Later dated sections document the chat-first Entity Core, selectable-text PDF intake, current Render validation and release status.
 
 - Repository: `mixmasti12-create/darkfinmo`.
 - PR #147: `feat/entity-core-universal-research-intake`, latest audited head `f912b87c8ee0f17adbf52b03b7550d6a4d3fda9b`; PR remains open and unmerged.
