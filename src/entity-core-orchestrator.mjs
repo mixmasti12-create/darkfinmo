@@ -94,8 +94,8 @@ export function createUniversalEntityTask(input, options = {}) {
       error: null,
     };
   });
-  const agentIds = [...new Set(steps.map((step) => step.agentId))];
-  if (!agentIds.includes("commander")) agentIds.unshift("commander");
+  const assignedAgentIds = [...new Set(steps.map((step) => step.agentId))];
+  const agentIds = ["commander", ...assignedAgentIds.filter((agentId) => agentId !== "commander")];
   return {
     schemaVersion: 1,
     taskId: input.taskId ? cleanText(input.taskId, "Task ID", 120) : makeId("entity-task"),
