@@ -224,8 +224,16 @@ try {
   assert.match(entityText, /Read-only source-code review/);
   assert.match(entityText, /GitHub repository review/);
   assert.match(entityText, /Render service diagnostics/);
-  assert.match(entityText, /Not connected/);
-  assert.match(entityText, /Handler unavailable/);
+  assert.match(entityText, /Connect and select a repository/i,
+    "GitHub repository skill must disclose its connection and resource-selection prerequisite.");
+  assert.match(entityText, /Connect and select a service/i,
+    "Render service skill must disclose its connection and resource-selection prerequisite.");
+  assert.match(entityText, /Select both GitHub and Render resources/i,
+    "Connected-app comparison must disclose that both read-only resources are required.");
+  assert.match(entityText, /13 Handlers Registered/i,
+    "The rendered skill registry must report its actual registered handler count.");
+  assert.doesNotMatch(entityText, /Handler unavailable/i,
+    "Every rendered skill must map to a registered handler.");
   assert.match(entityText, /Evidence-linked synthesis/);
   assert.match(entityText, /Task and trace review/);
   assert.match(entityText, /Finance & News handoff/);
