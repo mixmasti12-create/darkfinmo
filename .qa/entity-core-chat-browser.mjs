@@ -12,7 +12,24 @@ const context = await browser.newContext({
 const page = await context.newPage();
 page.setDefaultTimeout(15_000);
 const pageErrors = [];
+let researchSearchCalls = 0;
 page.on("pageerror", (error) => pageErrors.push(error.message));
+await page.route("**/api/v1/research/search*", async (route) => {
+  researchSearchCalls += 1;
+  await route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      retrievedAt: "2026-12-05T12:00:00.000Z",
+      results: [{
+        title: "Mutex locks — programming guide",
+        url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Atomics",
+        snippet: "A mutex coordinates access to shared mutable state between concurrent tasks.",
+        publishedAt: "2026-12-01",
+      }],
+    }),
+  });
+});
 
 async function assertNoHorizontalOverflow() {
   const metrics = await page.evaluate(() => ({
@@ -36,12 +53,13 @@ try {
   assert.match(modelStatus, /No model loaded/i, "A fresh browser profile should not silently start a local model.");
 
   await page.getByRole("textbox", { name: "Message Entity Core" })
-    .fill("Explain what a mutex is in programming.");
+    .fill("Research mutex locks in programming and cite sources.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
 
   const trace = page.locator('[aria-label="Task execution trace"]');
   await trace.waitFor({ state: "visible" });
   await trace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  assert.equal(researchSearchCalls, 1, "The initial public research stage runs exactly once.");
 
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(eventTypes.some((value) => value.includes("task planned")), "Trace records the original plan event.");
@@ -60,7 +78,7 @@ try {
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
   const userRequestMessage = page.locator(".entity-chat-message.is-user").filter({
-    hasText: "Explain what a mutex is in programming.",
+    hasText: "Research mutex locks in programming and cite sources.",
   });
   await userRequestMessage.waitFor({ state: "visible" });
   assert.equal(await userRequestMessage.count(), 1, "The originating user request is present exactly once in the transcript.");
@@ -139,6 +157,12 @@ try {
       evidenceMemoryIds: task.evidenceMemoryIds,
       matchingTaskCount: (state?.tasks ?? []).filter((item) => item.taskId === taskId).length,
       orderedSequences,
+      checkpointStages: (task.capabilityCheckpoints ?? []).map((item) => ({
+        stageId: item.stageId,
+        status: item.status,
+        inputFingerprint: item.inputFingerprint,
+        evidenceMemoryIds: item.evidenceMemoryIds,
+      })),
     } : null;
   }, interrupted.taskId);
   assert.ok(persistedResume, "The resumed task remains in the local task ledger.");
@@ -151,6 +175,11 @@ try {
   assert.ok(persistedResume.orderedSequences.every((value, index, all) => index === 0 || value > all[index - 1]),
     "Execution event sequence remains strictly increasing across recovery.");
   assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
+  assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "public-search")?.status, "completed",
+    "Completed public-search output remains reusable after interruption.");
+  assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "evidence-ledger")?.status, "completed",
+    "Completed evidence-ledger output remains linked after interruption.");
+  assert.equal(researchSearchCalls, 1, "Resume reuses the completed public-search output instead of issuing a duplicate read.");
 
   // A new conversation must not display another conversation's execution events.
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
@@ -160,7 +189,7 @@ try {
 
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
-  console.log("PASS: Entity Core chat request, session-owned interruption detection, bounded recovery, preserved evidence and identity, waiting state, trace persistence, conversation scoping and mobile overflow.");
+  console.log("PASS: Entity Core chat request, session-owned interruption detection, bounded recovery, completed public-search/evidence checkpoint reuse, preserved evidence and identity, waiting state, trace persistence, conversation scoping and mobile overflow.");
 } finally {
   await context.close();
   await browser.close();
