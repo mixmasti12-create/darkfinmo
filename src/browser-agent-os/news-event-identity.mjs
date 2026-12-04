@@ -41,18 +41,21 @@ function canonicalNewsUrl(value) {
   }
 }
 
+function isCalendarDate(value) {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return false;
+  const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+  return parsed.toISOString().slice(0, 10) === value;
+}
+
 function normalizeEventDate(value) {
   if (typeof value !== "string") return null;
   const raw = value.trim();
   if (!raw) return null;
-  const dateOnly = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (dateOnly) {
-    const parsed = new Date(Date.UTC(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3])));
-    return parsed.toISOString().slice(0, 10) === raw ? raw : null;
-  }
-  if (!/^\d{4}-\d{2}-\d{2}T/.test(raw)) return null;
-  const timestamp = Date.parse(raw);
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : null;
+  if (isCalendarDate(raw)) return raw;
+  const datePrefix = raw.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(raw) || !isCalendarDate(datePrefix)) return null;
+  return Number.isFinite(Date.parse(raw)) ? datePrefix : null;
 }
 
 function shortStableHash(value) {
