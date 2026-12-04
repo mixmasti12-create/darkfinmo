@@ -41,7 +41,7 @@ All account-facing reads are scoped by \`public.current_user_id()\`. Device and 
 
 ## Next phases
 
-Phase 2: native Android app shell and secure pairing UI. Phase 3: bounded task executors. Phase 4: WorkManager plus a user-started foreground session with persistent notification and stop control. Phase 5: Entity Core chat integration and activity/result rendering.
+Phase 2: native Android app shell and origin-scoped credential bridge (source implemented; APK not build-verified). Phase 3: account-owned pairing UI, registration, status and revocation. Phase 4: bounded task executors for the allowlisted task types. Phase 5: WorkManager for deferrable work plus a user-started foreground session with persistent notification and stop control. Phase 6: Entity Core chat integration and activity/result rendering.
 
 ## Phase 1 database validation
 
