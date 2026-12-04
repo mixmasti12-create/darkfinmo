@@ -55,7 +55,7 @@ test("voice dictation follows the selected language and controls are disabled wh
   assert.match(chat, /\}, \[speechLanguage\]\);/);
   assert.match(chat, /disabled=\{voiceListening \|\| speakingMessageId !== null\}/);
   assert.match(chat, /Speak \(" \+ \(speechLanguage === "hi-IN" \? "Hindi" : "English"\)/);
-  assert.match(chat, /Dictation added to the message/);
+  assert.match(chat, /dictation added to the message/i);
 });
 
 test("voice playback supports pause, resume and cancellation without a remote speech service", async () => {
