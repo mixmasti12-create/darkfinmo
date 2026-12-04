@@ -48,6 +48,7 @@ type RunClaim = {
   taskId?: string;
   runId?: string;
   leaseUntil?: string;
+  latestCheckpoint?: JsonObject | null;
   reason?: string;
 };
 type RuntimeContext = JsonObject & {
@@ -190,7 +191,7 @@ async function executeLocalTool(
       formula: calculation.formula,
       inputs: calculation.inputs,
       result: calculation.result,
-      idempotencyKey: task.taskId + ":calculation:" + String(task.attempts ?? 1),
+      idempotencyKey: task.taskId + ":calculation:result",
     });
     return {
       toolId,
@@ -362,6 +363,70 @@ async function executeLocalTool(
   };
 }
 
+type LocalToolResult = Awaited<ReturnType<typeof executeLocalTool>>;
+
+async function restoreToolFromCheckpoint(
+  value: unknown,
+  agentId: Exclude<RuntimeAgentId, "commander">,
+  task: TaskRecord,
+  context: RuntimeContext,
+  expectedToolId: string,
+): Promise<LocalToolResult | null> {
+  if (!isObject(value)
+    || value.taskId !== task.taskId
+    || value.agentId !== agentId
+    || value.checkpointName !== "after-" + expectedToolId
+    || !isObject(value.state)
+    || typeof value.stateHash !== "string"
+    || !globalThis.crypto?.subtle) return null;
+
+  const state = value.state;
+  if (state.toolId !== expectedToolId || !isObject(state.arguments) || !isObject(state.result)) return null;
+  let encoded: string;
+  try {
+    encoded = JSON.stringify(state);
+  } catch {
+    return null;
+  }
+  if (encoded.length > 48_000) return null;
+
+  try {
+    const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(encoded));
+    const actualHash = "sha256:" + Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    if (actualHash !== value.stateHash) return null;
+  } catch {
+    return null;
+  }
+
+  if (!Array.isArray(state.evidenceFactIds) || !state.evidenceFactIds.every((id) => typeof id === "string")
+    || !Array.isArray(state.calculationIds) || !state.calculationIds.every((id) => typeof id === "string")) return null;
+  const evidenceFactIds = listStrings(state.evidenceFactIds);
+  const calculationIds = listStrings(state.calculationIds);
+  const availableEvidence = new Set(context.evidence.map((item) => String(item.factId)));
+  const availableCalculations = new Set(context.calculations.map((item) => String(item.calcId)));
+  if (evidenceFactIds.some((id) => !availableEvidence.has(id))
+    || calculationIds.some((id) => !availableCalculations.has(id))) return null;
+
+  const verificationTargetTaskId = typeof state.verificationTargetTaskId === "string"
+    ? state.verificationTargetTaskId
+    : undefined;
+  if (agentId === "risk-auditor") {
+    const targetTask = isObject(state.result.targetTask) ? state.result.targetTask : null;
+    if (!verificationTargetTaskId
+      || targetTask?.taskId !== verificationTargetTaskId
+      || !context.priorArtifacts.some((artifact) => artifact.taskId === verificationTargetTaskId)) return null;
+  }
+
+  return {
+    toolId: expectedToolId,
+    arguments: state.arguments,
+    result: state.result,
+    evidenceFactIds,
+    calculationIds,
+    ...(verificationTargetTaskId ? { verificationTargetTaskId } : {}),
+  };
+}
+
 function buildMessages(context: RuntimeContext, tool: Awaited<ReturnType<typeof executeLocalTool>>) {
   const agentId = context.agent.agentId;
   const roleInstructions = typeof context.agent.operatingInstructions === "string"
@@ -470,14 +535,28 @@ export async function runBrowserAgentTask(
       throw new Error("The selected specialist does not have the active permission and enabled tool required for this task.");
     }
 
-    onStage?.("Running bounded local tool");
-    const tool = await executeLocalTool(api, agentId, task, activeContext);
+    const restoredTool = await restoreToolFromCheckpoint(claim.latestCheckpoint, agentId, task, activeContext, selectedToolId);
+    let tool: LocalToolResult;
+    if (restoredTool) {
+      tool = restoredTool;
+      onStage?.("Resuming from a validated tool checkpoint");
+    } else {
+      onStage?.(claim.latestCheckpoint ? "Checkpoint was not valid for this task; re-running its bounded local tool" : "Running bounded local tool");
+      tool = await executeLocalTool(api, agentId, task, activeContext);
+    }
     toolArguments = tool.arguments;
     const durationMs = Math.min(120_000, Math.max(0, performance.now() - startedAt));
     if (agentId !== "risk-auditor") {
       await api("/runtime/invocations", "POST", {
         agentId, taskId: task.taskId, runId, toolId: tool.toolId, status: "succeeded",
-        arguments: tool.arguments, output: tool.result, summary: "Executed " + tool.toolId + " within its local allowlist.", durationMs,
+        arguments: restoredTool
+          ? { ...tool.arguments, resumedFromCheckpointId: claim.latestCheckpoint?.checkpointId ?? null }
+          : tool.arguments,
+        output: tool.result,
+        summary: restoredTool
+          ? "Reused a validated checkpoint for " + tool.toolId + "; the local tool was not repeated."
+          : "Executed " + tool.toolId + " within its local allowlist.",
+        durationMs: restoredTool ? 0 : durationMs,
       });
       toolInvocationSaved = true;
     }
@@ -485,7 +564,14 @@ export async function runBrowserAgentTask(
     onStage?.("Saving task checkpoint");
     await api("/runtime/checkpoint", "POST", {
       agentId, taskId: task.taskId, runId, checkpointName: "after-" + tool.toolId,
-      state: { toolId: tool.toolId, result: tool.result, evidenceFactIds: tool.evidenceFactIds, calculationIds: tool.calculationIds },
+      state: {
+        toolId: tool.toolId,
+        arguments: tool.arguments,
+        result: tool.result,
+        evidenceFactIds: tool.evidenceFactIds,
+        calculationIds: tool.calculationIds,
+        verificationTargetTaskId: tool.verificationTargetTaskId ?? null,
+      },
     });
 
     onStage?.("Running the shared local model");
