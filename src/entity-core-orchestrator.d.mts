@@ -69,6 +69,7 @@ export interface CreateUniversalEntityTaskInput {
   query: string;
   taskId?: string;
   traceId?: string;
+  initialEventSequence?: number;
   conversationId?: string | null;
   ownerId?: string | null;
   executionPlan: UniversalEntityExecutionPlan;
