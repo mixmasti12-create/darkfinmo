@@ -4,10 +4,15 @@ import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-test("Entity Core defaults to Hindi voice interaction and exposes English as an alternative", async () => {
-  const chat = await read("src/entity-core-chat.tsx");
-  assert.match(chat, /useState<EntitySpeechLanguage>\("hi-IN"\)/);
-  assert.match(chat, /type EntitySpeechLanguage = "hi-IN" \| "en-IN"/);
+test("Entity Core defaults to the persisted Hindi preference and exposes English as an alternative", async () => {
+  const [chat, preferences] = await Promise.all([
+    read("src/entity-core-chat.tsx"),
+    read("src/browser-voice-preferences.ts"),
+  ]);
+  assert.match(chat, /readBrowserVoicePreferences\(\)\.language/);
+  assert.match(chat, /type EntitySpeechLanguage = BrowserVoiceLanguage/);
+  assert.match(preferences, /export type BrowserVoiceLanguage = "hi-IN" \| "en-IN"/);
+  assert.match(preferences, /language: "hi-IN"/);
   assert.match(chat, /<option value="hi-IN">Hindi<\/option>/);
   assert.match(chat, /<option value="en-IN">English<\/option>/);
 });
