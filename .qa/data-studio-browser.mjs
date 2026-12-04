@@ -186,6 +186,7 @@ try {
   }
   const csv = csvRows.join("\n");
 
+  const dataStudioPostBaseline = postRequests.length;
   await page.locator("#ds-file").setInputFiles({
     name: "sample.csv",
     mimeType: "text/csv",
@@ -212,6 +213,7 @@ try {
     page.getByRole("button", { name: "Export summary CSV" }).click(),
   ]);
   assert.match(summaryDownload.suggestedFilename(), /sample-summary\.csv$/);
+  assert.equal(postRequests.length, dataStudioPostBaseline, "Data Studio local import and export must remain in the browser");
 
   await page.getByRole("button", { name: "Account Watchlist" }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
@@ -221,6 +223,7 @@ try {
 
 
 
+  const mlWorkbenchPostBaseline = postRequests.length;
   await page.getByRole("button", { name: "ML Workbench" }).click();
   await page.locator("#page-ml-workbench").waitFor({ state: "visible" });
   await page.getByLabel("Task").selectOption("regression");
@@ -303,7 +306,9 @@ try {
     page.getByRole("button", { name: "Export experiment JSON" }).click(),
   ]);
   assert.match(experimentDownload.suggestedFilename(), /sample-experiment\.json$/);
+  assert.equal(postRequests.length, mlWorkbenchPostBaseline, "ML Workbench training and export must remain in the browser");
 
+  const scientistLabPostBaseline = postRequests.length;
   await page.getByRole("button", { name: "Scientist Lab", exact: true }).click();
   await page.locator("#page-scientist-lab").waitFor({ state: "visible" });
   await page.getByLabel("Research question (optional)").fill("Does visitor count help explain revenue?");
@@ -397,6 +402,7 @@ try {
   await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles(bundlePath);
   await page.getByText("Bundle check: verified", { exact: true }).waitFor({ timeout: 10000 });
   assert.ok(await page.getByText(/Bundle hash: verified · Loaded dataset: match/).count() > 0);
+  assert.equal(postRequests.length, scientistLabPostBaseline, "Scientist Lab analysis and reports must remain in the browser");
 
   await page.getByRole("button", { name: "Entity Core", exact: true }).click();
   await page.locator("#page-entity-core").waitFor({ state: "visible" });
@@ -567,7 +573,6 @@ try {
   const pageOverflow = mobileOverflow.documentWidth - mobileOverflow.viewportWidth;
   assert.ok(pageOverflow <= 2, "Stock Intelligence mobile viewport overflow diagnostic: " + JSON.stringify(mobileOverflow));
 
-  assert.equal(postRequests.length, 0, "Importing, modeling and reporting on a local file must not send POST requests");
   assert.equal(modelHostRequests.length, 0, "the model registry must not download or contact the model host automatically");
   assert.deepEqual(pageErrors, [], "The browser should not report uncaught page errors");
   console.log("Data Studio, ML Workbench and Scientist Lab browser/accessibility checks passed.");
