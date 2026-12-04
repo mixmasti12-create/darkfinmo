@@ -228,3 +228,8 @@
 .mc-agent-speech-notice{display:block;margin:0 0 10px;color:var(--muted);font-size:10px;line-height:1.5;overflow-wrap:anywhere}
 
 .mc-task-recovery-note{margin:4px 0!important;padding:8px 10px;border-left:2px solid var(--amber);border-radius:0 7px 7px 0;background:var(--panel2);color:var(--muted);font-size:10px;line-height:1.5}
+
+.mc-review-request{display:grid;gap:6px;margin:8px 0;padding:9px 10px;border-left:2px solid var(--amber);border-radius:0 8px 8px 0;background:var(--panel2)}
+.mc-review-request>p{margin:0;color:var(--text);font-size:10px;line-height:1.5}
+.mc-review-request>small{color:var(--muted);font-size:9px;overflow-wrap:anywhere}
+.mc-review-request>.btn{justify-self:start}
