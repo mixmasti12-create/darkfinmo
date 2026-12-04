@@ -18,10 +18,12 @@ test("voice choices come only from the browser speech synthesis voice registry",
   assert.match(chat, /addEventListener\("voiceschanged", refreshVoices\)/);
   assert.match(chat, /removeEventListener\("voiceschanged", refreshVoices\)/);
   assert.match(chat, /availableSpeechVoices = useMemo/);
-  assert.match(chat, /voice\.name === speechVoiceName/);
+  assert.match(chat, /browserSpeechVoiceKey\(voice\) === speechVoiceId/);
   assert.match(chat, /<select aria-label="Device voice"/);
   assert.match(chat, /availableSpeechVoices\.map\(\(voice\)/);
   assert.match(chat, /utterance\.voice = selectedVoice/);
+  assert.match(chat, /function browserSpeechVoiceKey\(voice: SpeechSynthesisVoice\)/);
+  assert.match(chat, /voice\.voiceURI \|\| voice\.name/);
 });
 
 test("Hindi localization is optional and local; English playback preserves the original answer", async () => {
