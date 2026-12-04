@@ -1693,7 +1693,11 @@ export function EntityCoreChat() {
         {files.length > 0 && (
           <div className="entity-chat-pending-files">
             {files.map((file) => <div key={file.fileName}>
-              <span><strong>{file.fileName}</strong><small>{file.kind.toUpperCase()}{file.pdfProfile ? " · " + file.pdfProfile.extractedPageCount + "/" + file.pdfProfile.pageCount + " text pages" : ""} · {Math.ceil(file.fileSize / 1024)} KB · read in this browser</small></span>
+              <span>
+                <strong>{file.fileName}</strong>
+                <small>{file.kind.toUpperCase()}{file.pdfProfile ? " · " + file.pdfProfile.extractedPageCount + "/" + file.pdfProfile.pageCount + " text pages" : ""} · {Math.ceil(file.fileSize / 1024)} KB · read in this browser</small>
+                {file.warnings.length ? <small className="entity-chat-file-warning">{file.warnings.slice(0, 2).join(" ")}</small> : null}
+              </span>
               <button type="button" onClick={() => setFiles((current) => current.filter((item) => item.fileName !== file.fileName))} aria-label={"Remove " + file.fileName}>×</button>
             </div>)}
           </div>
