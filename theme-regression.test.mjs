@@ -134,6 +134,6 @@ test("dark and light navigation accents remain violet", () => {
   assert.match(html, /--mint:#a78bfa;--mint2:#d0c5ff;--blue:#b7a1ff;/i, "dark-mode primary accent should remain violet");
   assert.match(html, /--mint:#6946c4;--mint2:#5633ad;--blue:#7d5ed6;/i, "light-mode primary accent should remain violet");
   assert.match(html, /<style id="darkfinmo-violet-identity">/i, "the current violet identity overrides should remain present");
-  assert.match(html, /body\\.light \\.nav-more-toggle/);
+  assert.match(html, /body\.light \.nav-more-toggle/);
   assert.match(html, /inset 2px 0 0 #a78bfa/i, "dark active navigation accent should use violet");
 });
