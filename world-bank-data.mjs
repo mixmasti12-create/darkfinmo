@@ -26,6 +26,11 @@ const INDICATORS = Object.freeze([
   { code: "FR.INR.LEND", name: "Lending interest rate (%)", unit: "% annual rate", pattern: /\b(?:commercial lending rate|lending interest rate|bank lending rates?)\b/i },
   { code: "BN.CAB.XOKA.GD.ZS", name: "Current account balance (% of GDP)", unit: "% of GDP", pattern: /\b(?:current account|balance of payments)\b/i },
   { code: "SP.POP.TOTL", name: "Population, total", unit: "people", pattern: /\bpopulation\b/i },
+  { code: "GC.DOD.TOTL.GD.ZS", name: "Central government debt, total (% of GDP)", unit: "% of GDP", pattern: /\b(?:central government debt|government debt|public debt|debt[- ]to[- ]gdp)\b/i },
+  { code: "NE.EXP.GNFS.ZS", name: "Exports of goods and services (% of GDP)", unit: "% of GDP", pattern: /\b(?:exports?|export share|export dependence)\b/i },
+  { code: "PA.NUS.FCRF", name: "Official exchange rate (LCU per US$, period average)", unit: "local currency units per US dollar · annual average", pattern: /\b(?:official exchange rate|exchange rate|foreign exchange|forex|rupee|currency)\b/i },
+  { code: "CM.MKT.LCAP.GD.ZS", name: "Market capitalization of listed domestic companies (% of GDP)", unit: "% of GDP", pattern: /\b(?:market capitali[sz]ation|market cap|stock market size)\b/i },
+  { code: "CM.MKT.TRAD.GD.ZS", name: "Stocks traded, total value (% of GDP)", unit: "% of GDP", pattern: /\b(?:stocks? traded|stock trading value|market turnover|trading value)\b/i },
 ]);
 
 function makeError(code, message, statusCode = 400) {
