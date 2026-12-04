@@ -3,7 +3,7 @@ name: DarkFinMo Android Companion
 on:
   push:
     branches:
-      - feature/device-runner-protocol-2026-12-04
+      - main
     paths:
       - "android/**"
       - ".github/workflows/android-companion.yml"
@@ -14,7 +14,7 @@ on:
       - "package.json"
   pull_request:
     branches:
-      - feature/device-runner-protocol-2026-12-04
+      - main
     paths:
       - "android/**"
       - ".github/workflows/android-companion.yml"
