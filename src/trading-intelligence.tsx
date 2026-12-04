@@ -110,7 +110,7 @@ function number(value: number, digits = 2) {
 function dateLabel(value: string | null | undefined) {
   if (!value) return "—";
   const time = Date.parse(value);
-  return Number.isFinite(time) ? new Date(time).toLocaleString() : "Timestamp unavailable";
+  return Number.isFinite(time) ? new Date(time).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "Timestamp unavailable";
 }
 
 function downloadJson(fileName: string, payload: unknown) {
@@ -651,7 +651,7 @@ export function TradingIntelligence() {
       });
       const dataHash = datasetManifest.contentHash;
       const saved = await saveTradingRun({
-        title: fileName + " · " + activeSymbol + (activeExchange ? " · " + activeExchange : "") + " · " + backtest.strategy + " · " + new Date().toLocaleDateString(),
+        title: fileName + " · " + activeSymbol + (activeExchange ? " · " + activeExchange : "") + " · " + backtest.strategy + " · " + new Date().toLocaleDateString("en-IN"),
         strategy: backtest.strategy,
         dataHash,
         metrics: {
