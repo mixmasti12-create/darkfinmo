@@ -1,0 +1,313 @@
+/**
+ * Universal Entity Core task orchestration contract.
+ *
+ * This module is intentionally provider- and storage-neutral. It defines the
+ * one task envelope and a fail-closed step runner that can be backed by the
+ * browser, hosted runtime or Android companion without changing the contract.
+ * It does not perform network requests or grant permissions itself.
+ */
+
+export const ENTITY_CORE_AGENT_IDS = Object.freeze([
+  "commander",
+  "data-scout",
+  "quant-strategist",
+  "risk-auditor",
+  "ux-intelligence",
+  "evolution-agent",
+]);
+
+const AGENT_SET = new Set(ENTITY_CORE_AGENT_IDS);
+const TERMINAL_TASK_STATES = new Set(["completed", "failed", "cancelled"]);
+const IDLE_TASK_STATES = new Set(["planned", "waiting_for_input", "waiting_for_approval", "blocked"]);
+const STEP_STATES = new Set(["pending", "running", "completed", "blocked", "failed", "skipped"]);
+
+function cleanText(value, field, max = 4000) {
+  if (typeof value !== "string") throw new TypeError(field + " must be text.");
+  const result = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!result || result.length > max) throw new Error(field + " must contain 1 to " + max + " characters.");
+  return result;
+}
+
+function defaultId(prefix) {
+  const random = globalThis.crypto?.randomUUID?.();
+  if (random) return prefix + "_" + random;
+  defaultId.counter = (defaultId.counter ?? 0) + 1;
+  return prefix + "_" + Date.now().toString(36) + "_" + defaultId.counter.toString(36);
+}
+
+function agentForStep(step, plan) {
+  if (AGENT_SET.has(step.agentId)) return step.agentId;
+  const text = [step.stepId, step.instruction, step.expectedOutcome, plan.capabilityId, plan.route]
+    .filter(Boolean).join(" ").toLowerCase();
+  if (/risk|audit|verify|validation|veto|corroborat|source quality/.test(text)) return "risk-auditor";
+  if (/quant|calculat|scenario|forecast|instrument|metric|statistic|compare/.test(text)) return "quant-strategist";
+  if (/ux|accessibility|interface|experience|usability/.test(text)) return "ux-intelligence";
+  if (/research|search|source|document|filing|evidence|extract|retrieve|github|render/.test(text)) return "data-scout";
+  return "commander";
+}
+
+function validatePlan(plan) {
+  if (!plan || typeof plan !== "object" || Array.isArray(plan)) throw new Error("The planner did not return a valid execution plan.");
+  if (plan.version !== 1 || typeof plan.route !== "string" || !plan.route.trim()) throw new Error("Execution plan version or route is invalid.");
+  if (typeof plan.capabilityId !== "string" || !plan.capabilityId.trim()) throw new Error("Execution plan capability is missing.");
+  if (!["user-action", "commander-human-review", "local-model-opt-in"].includes(plan.approvalGate)) {
+    throw new Error("Execution plan approval gate is invalid.");
+  }
+  if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 12) {
+    throw new Error("Execution plan must contain between one and twelve steps.");
+  }
+  const ids = new Set();
+  for (const [index, step] of plan.steps.entries()) {
+    if (!step || typeof step !== "object" || Array.isArray(step)) throw new Error("Execution step " + (index + 1) + " is invalid.");
+    const stepId = cleanText(step.stepId, "Step ID", 100);
+    cleanText(step.instruction, "Step instruction", 600);
+    cleanText(step.expectedOutcome, "Expected outcome", 400);
+    if (ids.has(stepId)) throw new Error("Execution plan contains a duplicate step ID: " + stepId + ".");
+    ids.add(stepId);
+  }
+}
+
+export function createUniversalEntityTask(input, options = {}) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Error("Task input must be an object.");
+  const query = cleanText(input.query, "User request");
+  const plan = input.executionPlan;
+  validatePlan(plan);
+  const now = options.now ?? (() => new Date());
+  const makeId = options.makeId ?? defaultId;
+  const createdAt = now().toISOString();
+  const steps = plan.steps.map((step, index) => {
+    const agentId = agentForStep(step, plan);
+    return {
+      stepId: step.stepId,
+      instruction: step.instruction,
+      expectedOutcome: step.expectedOutcome,
+      agentId,
+      executorId: typeof step.executorId === "string" && step.executorId.trim()
+        ? cleanText(step.executorId, "Executor ID", 120)
+        : agentId,
+      dependsOn: index === 0 ? [] : [plan.steps[index - 1].stepId],
+      status: "pending",
+      attempt: 0,
+      startedAt: null,
+      completedAt: null,
+      output: null,
+      error: null,
+    };
+  });
+  const agentIds = [...new Set(steps.map((step) => step.agentId))];
+  if (!agentIds.includes("commander")) agentIds.unshift("commander");
+  return {
+    schemaVersion: 1,
+    taskId: input.taskId ? cleanText(input.taskId, "Task ID", 120) : makeId("entity-task"),
+    traceId: input.traceId ? cleanText(input.traceId, "Trace ID", 120) : makeId("entity-trace"),
+    conversationId: input.conversationId == null ? null : cleanText(input.conversationId, "Conversation ID", 160),
+    ownerId: input.ownerId == null ? null : cleanText(input.ownerId, "Account owner ID", 160),
+    objective: query,
+    route: plan.route,
+    capabilityId: plan.capabilityId,
+    approvalGate: plan.approvalGate,
+    planVersion: plan.version,
+    status: "planned",
+    selectedAgentIds: agentIds,
+    steps,
+    evidenceRefs: [],
+    result: null,
+    error: null,
+    createdAt,
+    updatedAt: createdAt,
+    completedAt: null,
+  };
+}
+
+function eventFor(task, type, summary, options, details = {}) {
+  const now = options.now ?? (() => new Date());
+  const makeId = options.makeId ?? defaultId;
+  return {
+    eventId: makeId("entity-event"),
+    taskId: task.taskId,
+    traceId: task.traceId,
+    sequence: details.sequence,
+    type,
+    status: task.status,
+    occurredAt: now().toISOString(),
+    summary: cleanText(summary, "Event summary", 500),
+    stepId: details.stepId ?? null,
+    agentId: details.agentId ?? null,
+    toolId: details.toolId ?? null,
+    evidenceRefs: Array.isArray(details.evidenceRefs) ? details.evidenceRefs.filter((item) => typeof item === "string").slice(0, 40) : [],
+  };
+}
+
+/**
+ * A single orchestration boundary for chat, website workers and Android.
+ * Executors are explicitly registered by step.executorId (or agentId).
+ * Missing executors and denied permissions stop the task; they never produce
+ * a synthetic successful result.
+ */
+export function createUniversalEntityOrchestrator(options = {}) {
+  if (typeof options.planner !== "function") throw new Error("Universal orchestrator requires a planner.");
+  const now = options.now ?? (() => new Date());
+  const makeId = options.makeId ?? defaultId;
+  const executors = new Map(Object.entries(options.executors ?? {}));
+  const authorize = options.authorize ?? (() => true);
+  const onEvent = options.onEvent ?? (() => undefined);
+  const baseOptions = { now, makeId };
+
+  function publish(task, type, summary, details = {}, sequence = 0) {
+    const event = eventFor(task, type, summary, baseOptions, { ...details, sequence });
+    try { onEvent(event); } catch { /* Telemetry consumers cannot break task execution. */ }
+    return event;
+  }
+
+  function plan(request) {
+    const executionPlan = options.planner(request);
+    validatePlan(executionPlan);
+    const task = createUniversalEntityTask({
+      query: request.query,
+      taskId: request.taskId,
+      traceId: request.traceId,
+      conversationId: request.conversationId,
+      ownerId: request.ownerId,
+      executionPlan,
+    }, baseOptions);
+    const event = publish(task, "task_planned", "Universal Entity Core planned the request.", {}, 1);
+    return { task, executionPlan, events: [event] };
+  }
+
+  async function execute(taskInput, context = {}) {
+    if (!taskInput || typeof taskInput !== "object" || !Array.isArray(taskInput.steps)) {
+      throw new Error("Universal orchestrator requires a planned task envelope.");
+    }
+    if (TERMINAL_TASK_STATES.has(taskInput.status)) throw new Error("A terminal task cannot be executed again.");
+    let task = structuredClone(taskInput);
+    const events = [];
+    let sequence = 0;
+    const addEvent = (type, summary, details = {}) => {
+      sequence += 1;
+      events.push(publish(task, type, summary, details, sequence));
+    };
+
+    if (task.approvalGate === "commander-human-review" && context.approvalGranted !== true) {
+      task.status = "waiting_for_approval";
+      task.updatedAt = now().toISOString();
+      addEvent("approval_required", "Task is waiting for explicit human approval.");
+      return { task, events, outputs: [], status: task.status };
+    }
+    if (task.approvalGate === "local-model-opt-in" && context.modelReady !== true) {
+      task.status = "waiting_for_input";
+      task.updatedAt = now().toISOString();
+      addEvent("model_required", "Task is waiting for an explicitly enabled compatible model.");
+      return { task, events, outputs: [], status: task.status };
+    }
+
+    task.status = "running";
+    task.updatedAt = now().toISOString();
+    addEvent("task_started", "Universal task execution started.");
+    const outputs = [];
+    for (const step of task.steps) {
+      if (step.status === "completed") {
+        outputs.push({ stepId: step.stepId, output: step.output });
+        continue;
+      }
+      const unmet = step.dependsOn.filter((dependencyId) =>
+        !task.steps.some((prior) => prior.stepId === dependencyId && prior.status === "completed"));
+      if (unmet.length) {
+        step.status = "blocked";
+        step.error = "Dependencies are incomplete: " + unmet.join(", ");
+        task.status = "blocked";
+        task.error = step.error;
+        task.updatedAt = now().toISOString();
+        addEvent("step_blocked", "Step was blocked by an incomplete dependency.", { stepId: step.stepId, agentId: step.agentId });
+        break;
+      }
+      const executor = executors.get(step.executorId) ?? executors.get(step.agentId);
+      if (typeof executor !== "function") {
+        step.status = "blocked";
+        step.error = "No executor is registered for " + step.executorId + ".";
+        task.status = "blocked";
+        task.error = step.error;
+        task.updatedAt = now().toISOString();
+        addEvent("executor_unavailable", "No real executor is registered; task was not marked complete.", {
+          stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+        });
+        break;
+      }
+      let permitted = false;
+      try {
+        permitted = await authorize({ task: structuredClone(task), step: structuredClone(step), context });
+      } catch {
+        permitted = false;
+      }
+      if (permitted !== true) {
+        step.status = "blocked";
+        step.error = "The required permission was not granted.";
+        task.status = "blocked";
+        task.error = step.error;
+        task.updatedAt = now().toISOString();
+        addEvent("permission_denied", "Permission check denied this step.", {
+          stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+        });
+        break;
+      }
+
+      step.status = "running";
+      step.attempt += 1;
+      step.startedAt = now().toISOString();
+      task.updatedAt = step.startedAt;
+      addEvent("step_started", "Assigned agent started its task step.", {
+        stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+      });
+      try {
+        const output = await executor({
+          task: structuredClone(task),
+          step: structuredClone(step),
+          context,
+          priorOutputs: outputs.slice(),
+        });
+        if (!output || typeof output !== "object" || Array.isArray(output)) {
+          throw new Error("Executor returned no structured result.");
+        }
+        step.status = "completed";
+        step.output = output;
+        step.error = null;
+        step.completedAt = now().toISOString();
+        outputs.push({ stepId: step.stepId, agentId: step.agentId, output });
+        task.updatedAt = step.completedAt;
+        addEvent("step_completed", "Assigned agent completed its task step.", {
+          stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+          evidenceRefs: Array.isArray(output.evidenceRefs) ? output.evidenceRefs : [],
+        });
+      } catch (error) {
+        step.status = "failed";
+        step.error = error instanceof Error ? error.message.slice(0, 500) : "Executor failed.";
+        task.status = "failed";
+        task.error = step.error;
+        task.updatedAt = now().toISOString();
+        addEvent("step_failed", "Agent step failed; remaining dependent work was not started.", {
+          stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+        });
+        break;
+      }
+    }
+
+    if (task.status === "running" && task.steps.every((step) => step.status === "completed")) {
+      task.status = "completed";
+      task.completedAt = now().toISOString();
+      task.updatedAt = task.completedAt;
+      task.result = { outputs };
+      addEvent("task_completed", "All planned steps completed with structured executor results.");
+    } else if (task.status === "running") {
+      task.status = "blocked";
+      task.error = "Execution stopped before every planned step completed.";
+      task.updatedAt = now().toISOString();
+      addEvent("task_blocked", "Task did not reach completion.");
+    }
+    return { task, events, outputs, status: task.status };
+  }
+
+  function getExecutorIds() {
+    return [...executors.keys()].sort();
+  }
+
+  return Object.freeze({ plan, execute, getExecutorIds });
+}
