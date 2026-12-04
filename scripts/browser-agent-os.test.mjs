@@ -528,6 +528,7 @@ test("Commander inbox renders lease recovery requests with task context and a mi
   assert.match(inbox, /item\.payload\.attempts/);
   assert.match(inbox, /item\.payload\.previousRunId/);
   assert.match(inbox, /Open affected mission/);
-  assert.match(inbox, /setSelectedMissionId\(item\.missionId/);
+  assert.match(inbox, /void selectMission\(item\.missionId/);
+  assert.doesNotMatch(inbox, /setSelectedMissionId\(item\.missionId/);
   assert.match(mission, /\.mc-review-request/);
 });
