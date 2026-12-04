@@ -254,13 +254,16 @@ function parseObject(content: string, expectedKey: "goals" | "hypotheses" | "key
     // metadata are preserved along with the expected array.
     parsed = JSON.parse(cleaned);
   } catch {
+    const expectedKeyPrefix = new RegExp('^\\s*"?'+ expectedKey + '"?\\s*:');
     const first = cleaned.indexOf("{");
     const last = cleaned.lastIndexOf("}");
-    let candidate = first >= 0 && last > first
-      ? cleaned.slice(first, last + 1)
-      : cleaned.includes('"' + expectedKey + '"')
-        ? "{" + cleaned + "}"
-        : "";
+    let candidate = expectedKeyPrefix.test(cleaned)
+      ? "{" + cleaned + "}"
+      : first >= 0 && last > first
+        ? cleaned.slice(first, last + 1)
+        : cleaned.includes('"' + expectedKey + '"')
+          ? "{" + cleaned + "}"
+          : "";
     if (!candidate) {
       const fragment = cleaned.match(new RegExp('"' + expectedKey + '"\\s*:\\s*\\[[\\s\\S]*\\]'));
       candidate = fragment ? "{" + fragment[0] + "}" : "";
