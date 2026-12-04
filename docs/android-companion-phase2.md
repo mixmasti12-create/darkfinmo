@@ -22,7 +22,7 @@ The access token is stored only when a future explicit pairing/enable action inv
 
 ## Build
 
-The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, Android API 36 (minimum Android 8.0 / API 26) and AndroidX WebKit 1.18.0. A GitHub Actions workflow builds app-debug.apk and uploads it as a short-retention artifact.
+The Android module uses Android Gradle Plugin 9.1.1, Gradle 9.3.1, JDK 17, Android API 36 (minimum Android 8.0 / API 26) and AndroidX WebKit 1.18.0. A GitHub Actions workflow is configured to build app-debug.apk and upload it as a short-retention artifact. No APK has been produced: the recent private-repository jobs failed before runner assignment (runner_id 0, zero steps), and the latest branch commit has no associated build run.
 
 The APK points at the existing isolated release-candidate URL. It does not point at production. The current candidate website has not been redeployed with the feature branch, so the app shell can display the candidate website but its Phase 1 runner protocol is not yet exposed through the hosted UI.
 
