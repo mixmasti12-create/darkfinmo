@@ -20,25 +20,25 @@ type NavigationItem = { page: PageId; icon: string; label: string };
 
 const workspaceItems: NavigationItem[] = [
   { page: "entity-core", icon: "✧", label: "Entity Core" },
-  { page: "overview", icon: "⌂", label: "Overview" },
-  { page: "mission-control", icon: "◉", label: "Mission Control" },
-  { page: "markets", icon: "⌕", label: "Stock Intelligence" },
-  { page: "trading", icon: "◷", label: "Forecast Intelligence" },
-  { page: "research", icon: "≡", label: "Research Desk" },
-];
-
-const toolItems: NavigationItem[] = [
-  { page: "data-studio", icon: "▦", label: "Data Studio" },
-  { page: "ml-workbench", icon: "⌁", label: "ML Workbench" },
-  { page: "scientist-lab", icon: "⌁", label: "Scientist Lab" },
-  { page: "data-recovery", icon: "●", label: "Data Recovery" },
+  { page: "research", icon: "⌕", label: "Finance & News" },
+  { page: "mission-control", icon: "◉", label: "Tasks & Activity" },
+  { page: "scientist-lab", icon: "▤", label: "Knowledge & Memory" },
+  { page: "ml-workbench", icon: "⌁", label: "Skills & Models" },
 ];
 
 const manageItems: NavigationItem[] = [
-  { page: "portfolio", icon: "▤", label: "Account Watchlist" },
-  { page: "risk", icon: "◈", label: "Risk Calculator" },
   { page: "connections", icon: "⌘", label: "Connections" },
   { page: "settings", icon: "⚙", label: "Settings" },
+];
+
+const moreToolsItems: NavigationItem[] = [
+  { page: "overview", icon: "⌂", label: "Legacy Overview" },
+  { page: "markets", icon: "⌕", label: "Market Explorer" },
+  { page: "trading", icon: "◷", label: "Forecast Intelligence" },
+  { page: "data-studio", icon: "▦", label: "Data Studio" },
+  { page: "data-recovery", icon: "●", label: "Data Recovery" },
+  { page: "portfolio", icon: "▤", label: "Account Watchlist" },
+  { page: "risk", icon: "◈", label: "Risk Calculator" },
 ];
 
 function NavigationGroup({ title, items, activePage }: {
@@ -70,12 +70,15 @@ function NavigationGroup({ title, items, activePage }: {
 
 export function Navigation() {
   const [activePage, setActivePage] = useState<PageId>("entity-core");
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
 
   useEffect(() => {
     const onPageChanged = (event: Event) => {
       const page = (event as CustomEvent<unknown>).detail;
-      if (typeof page === "string" && [...workspaceItems, ...toolItems, ...manageItems].some((item) => item.page === page)) {
+      const allItems = [...workspaceItems, ...manageItems, ...moreToolsItems];
+      if (typeof page === "string" && allItems.some((item) => item.page === page)) {
         setActivePage(page as PageId);
+        if (moreToolsItems.some((item) => item.page === page)) setMoreToolsOpen(true);
       }
     };
     document.addEventListener("darkfinmo:page-changed", onPageChanged);
@@ -88,18 +91,29 @@ export function Navigation() {
         <div className="brandmark" aria-hidden="true">D</div>
         <div className="brandcopy">
           <div className="brandname">DarkFinMo</div>
-          <div className="brandtag">Research terminal</div>
+          <div className="brandtag">Autonomous intelligence</div>
         </div>
       </div>
       <NavigationGroup title="Workspace" items={workspaceItems} activePage={activePage} />
-      <NavigationGroup title="Research tools" items={toolItems} activePage={activePage} />
+      <div className="navgroup">
+        <button
+          type="button"
+          className="nav-more-toggle"
+          aria-expanded={moreToolsOpen}
+          onClick={() => setMoreToolsOpen((open) => !open)}
+        >
+          <span>{moreToolsOpen ? "Hide more tools" : "More tools"}</span>
+          <span aria-hidden="true">{moreToolsOpen ? "⌃" : "⌄"}</span>
+        </button>
+        {moreToolsOpen ? <NavigationGroup title="Additional tools" items={moreToolsItems} activePage={activePage} /> : null}
+      </div>
       <NavigationGroup title="Manage" items={manageItems} activePage={activePage} />
       <div className="sidefoot">
         <div className="health">
           <div className="healthtop"><span className="dot" />Platform status</div>
           <small id="apiHealthStatus" role="status" aria-live="polite" aria-atomic="true">API status: checking…</small>
           <small id="marketApiStatus" role="status" aria-live="polite" aria-atomic="true">Market source: checking…</small>
-          <small>Research tools available · live quotes and execution gated</small>
+          <small>Entity Core ready · specialist execution remains permission-gated</small>
         </div>
         <div className="side-version">DARKFINMO <span>·</span> LOCAL-FIRST</div>
       </div>
