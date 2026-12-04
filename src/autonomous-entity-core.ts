@@ -849,7 +849,7 @@ function sanitizeCapabilityCheckpointOutput(
       let url: URL;
       try { url = new URL(item.url); } catch { return []; }
       if (url.protocol !== "https:" || url.username || url.password) return [];
-      const pageStatus = item.pageStatus === "retrieved-unverified" ? "retrieved-unverified" : "search-snippet-only";
+      const pageStatus: EntityCapabilityCheckpointSource["pageStatus"] = item.pageStatus === "retrieved-unverified" ? "retrieved-unverified" : "search-snippet-only";
       return [{
         title: cleanText(item.title, 220),
         url: url.toString().slice(0, 500),
