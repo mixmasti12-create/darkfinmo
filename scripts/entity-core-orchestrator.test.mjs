@@ -161,6 +161,7 @@ test("missing executors fail closed and are never reported as completed", async 
   const orchestrator = createUniversalEntityOrchestrator({
     planner: () => financePlan(),
     executors: { "data-scout": async () => ({ evidenceRefs: [] }) },
+    authorize: () => true,
     makeId: idFactory(),
   });
   const planned = orchestrator.plan({ query: "Research the issuer." });
@@ -205,6 +206,7 @@ test("executor failures are traced and prevent dependent steps from running", as
       "data-scout": async () => { throw new Error("provider timeout"); },
       "risk-auditor": async () => { secondCalled = true; return { ok: true }; },
     },
+    authorize: () => true,
     makeId: idFactory(),
   });
   const result = await orchestrator.execute(orchestrator.plan({ query: "Research." }).task);
@@ -222,6 +224,7 @@ test("terminal tasks cannot be silently rerun", async () => {
       steps: [{ stepId: "answer", instruction: "Answer.", expectedOutcome: "Response." }],
     }),
     executors: { commander: async () => ({ answer: "done" }) },
+    authorize: () => true,
     makeId: idFactory(),
   });
   const completed = await orchestrator.execute(orchestrator.plan({ query: "Hello." }).task);
@@ -235,4 +238,22 @@ test("executor registry exposes only explicitly registered adapter IDs", () => {
     executors: { "data-scout": async () => ({}) },
   });
   assert.deepEqual(orchestrator.getExecutorIds(), ["data-scout"]);
+});
+
+test("executor execution is denied by default when no Core authorizer is connected", async () => {
+  let called = false;
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "conversation", capabilityId: "general.conversation-assistance",
+      approvalGate: "user-action",
+      steps: [{ stepId: "respond", instruction: "Respond.", expectedOutcome: "Answer.", agentId: "commander" }],
+    }),
+    executors: { commander: async () => { called = true; return { answer: "unsafe" }; } },
+    makeId: idFactory(),
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Explain this." }).task);
+  assert.equal(result.status, "blocked");
+  assert.equal(result.task.steps[0].status, "blocked");
+  assert.equal(called, false);
+  assert.match(result.task.error, /permission/);
 });
