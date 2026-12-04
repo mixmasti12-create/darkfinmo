@@ -147,7 +147,7 @@ test("Entity Core caps total extracted PDF context and does not continue through
   assert.equal(result.pdfProfile?.extractedPageCount, 1);
   assert.equal(result.pdfProfile?.truncatedPages, 2);
   assert.doesNotMatch(result.preview, /Later page/);
-  assert.match(result.warnings.join(" "), /character PDF text limit/);
+  assert.match(result.warnings.join(" "), /total 50 character context limit/);
 });
 
 test("Entity Core rejects PDF intake above its compressed file-size ceiling", async () => {
