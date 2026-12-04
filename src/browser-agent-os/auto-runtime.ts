@@ -26,6 +26,7 @@ type IntelligenceSource = {
   snippet?: unknown;
   engine?: unknown;
   publishedDate?: unknown;
+  eventDate?: unknown;
   retrievedAt?: unknown;
 };
 type IntelligenceReport = {
@@ -140,13 +141,14 @@ function sourceLeads(report: IntelligenceReport): Array<Record<string, unknown>>
     if (!approved || !title || !Number.isFinite(retrievedAtMs)) continue;
     const retrievedAtUtc = new Date(retrievedAtMs).toISOString();
     const publicationDate = cleanText(item.publishedDate, 80);
+    const eventDate = cleanText(item.eventDate, 80);
     leads.push({
       sourceName: new URL(approved.url).hostname,
       sourceCategory: approved.category,
       title,
       discoveryEngine: cleanText(item.engine, 120) || null,
       publicationDate: publicationDate || null,
-      eventDate: null,
+      eventDate: eventDate || null,
       claim: "Unverified search lead: " + title,
       sourceLocation: approved.url,
       content: snippet || title,
