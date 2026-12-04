@@ -73,6 +73,28 @@ test("World Bank comparison queries balance indicators across two named economie
   assert.equal(result.series.length, 4);
 });
 
+test("World Bank service selects government debt, exports, annual FX and listed-market indicators by definition", async () => {
+  const cases = [
+    ["India public debt", "GC.DOD.TOTL.GD.ZS"],
+    ["India exports", "NE.EXP.GNFS.ZS"],
+    ["India exchange rate", "PA.NUS.FCRF"],
+    ["India market capitalization", "CM.MKT.LCAP.GD.ZS"],
+    ["India stocks traded", "CM.MKT.TRAD.GD.ZS"],
+  ];
+  for (const [query, indicatorCode] of cases) {
+    let requestedPath = "";
+    const service = createWorldBankDataService({
+      fetchImpl: async (url) => {
+        requestedPath = new URL(url).pathname;
+        return response(worldBankRows([["2024", 12.3]]), url);
+      },
+    });
+    const result = await service.research(query);
+    assert.ok(requestedPath.endsWith("/" + indicatorCode), query + " should resolve to " + indicatorCode);
+    assert.equal(result.series[0].indicator.code, indicatorCode);
+  }
+});
+
 test("general macro requests use World aggregates and only the bounded default indicators", async () => {
   const calls = [];
   const service = createWorldBankDataService({
