@@ -447,7 +447,7 @@ BEGIN
            lease_token = NULL, lease_expires_at = NULL
      WHERE user_id = v_user_id AND device_id = p_device_id
        AND (
-         (status IN ('queued', 'claimed', 'running') AND expires_at <= now())
+         (status IN ('queued', 'claimed', 'running', 'paused') AND expires_at <= now())
          OR (status IN ('claimed', 'running') AND lease_expires_at <= now()
              AND attempt_count >= max_attempts)
        )
@@ -570,7 +570,7 @@ BEGIN
     FROM public.device_runner_tasks
    WHERE task_id = p_task_id AND user_id = v_user_id AND device_id = p_device_id
      AND status = 'running' AND lease_token = p_lease_token
-     AND lease_expires_at > now()
+     AND lease_expires_at > now() AND expires_at > now()
    FOR UPDATE;
   IF NOT FOUND OR NOT EXISTS (
     SELECT 1 FROM public.device_runner_devices d
@@ -634,7 +634,7 @@ BEGIN
          lease_token = NULL, lease_expires_at = NULL
    WHERE task_id = p_task_id AND user_id = v_user_id AND device_id = p_device_id
      AND status = 'running' AND lease_token = p_lease_token
-     AND lease_expires_at > now()
+     AND lease_expires_at > now() AND expires_at > now()
      AND EXISTS (SELECT 1 FROM public.device_runner_devices d
        WHERE d.device_id = p_device_id AND d.user_id = v_user_id AND d.status = 'active');
   GET DIAGNOSTICS v_updated = ROW_COUNT;
@@ -658,7 +658,6 @@ AS $$
 DECLARE
   v_user_id uuid := public.current_user_id();
   v_status text;
-  v_updated integer := 0;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
