@@ -864,7 +864,7 @@ export function appendEntityTaskExecutionEvents(
       ? {
         ...item,
         updatedAt: new Date(Math.max(Date.parse(item.updatedAt) || 0, latestEventAt)).toISOString(),
-        executionHeartbeatAt: new Date(latestEventAt).toISOString(),
+        executionHeartbeatAt: new Date(Math.max(Date.parse(item.executionHeartbeatAt ?? "") || 0, latestEventAt)).toISOString(),
       }
       : item)
     : state.tasks;
@@ -946,7 +946,8 @@ export function heartbeatEntityTaskExecution(
   if (!sessionId) throw new Error("Entity Core execution session ID is required.");
   const current = (state.tasks ?? []).find((task) => task.taskId === taskId);
   if (!current || current.status !== "running" || current.executionSessionId !== sessionId) return state;
-  const timestamp = now.toISOString();
+  const timestampMs = Math.max(Date.parse(current.executionHeartbeatAt ?? "") || 0, now.getTime());
+  const timestamp = new Date(timestampMs).toISOString();
   return {
     ...state,
     tasks: (state.tasks ?? []).map((task) => task.taskId === taskId
