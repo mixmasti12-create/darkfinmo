@@ -93,7 +93,7 @@ export function Navigation() {
       const allItems = [...workspaceItems, ...manageItems, ...moreToolsItems];
       if (typeof page === "string" && allItems.some((item) => item.page === page)) {
         setActivePage(page as PageId);
-        setActiveSectionId(null);
+        if (page !== "entity-core") setActiveSectionId(null);
         if (moreToolsItems.some((item) => item.page === page)) setMoreToolsOpen(true);
       }
     };
