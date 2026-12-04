@@ -3,14 +3,6 @@ import assert from "node:assert/strict";
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from "../src/entity-core-documents.ts";
 
 const encoder = new TextEncoder();
-const DEFAULT_LIMITS = {
-  maxPages: 40,
-  maxPageTextItems: 5_000,
-  maxPageChars: 3_000,
-  maxTotalChars: 7_200,
-  timeoutMs: 15_000,
-};
-
 function makeRuntime(pages, options = {}) {
   const calls = [];
   let destroyed = false;
@@ -119,23 +111,43 @@ test("Entity Core caps PDF page count before extracting pages", async () => {
   assert.equal(fake.state().cleanedPages, 0);
 });
 
-test("Entity Core bounds per-page text items and total extracted context", async () => {
+test("Entity Core caps PDF text items per page and retains explicit truncation warnings", async () => {
   const { result } = await analyzePdf([
-    Array.from({ length: 12 }, (_, index) => ({ str: "item-" + index })),
-    [{ str: "Second page text" }],
-  ]);
-  assert.ok(result.pdfProfile?.extractedCharacters <= ENTITY_DOCUMENT_LIMITS.maxPdfTotalChars);
-  assert.ok(result.pdfProfile?.truncatedPages >= 0);
-
-  const bytes = encoder.encode("%PDF");
-  const fake = makeRuntime([[{ str: "x" }]]);
-  const limited = await analyzeEntityDocument(
-    { name: "small-limit.pdf", size: bytes.length, bytes },
-    {
-      pdfjsLoader: async () => fake.runtime,
+    [{ str: "first bounded item" }, { str: "second bounded item" }, { str: "this third item must be omitted" }],
+  ], {
+    pdfLimits: {
+      maxPages: 40,
+      maxPageTextItems: 2,
+      maxPageChars: 100,
+      maxTotalChars: 7_200,
+      timeoutMs: 1_000,
     },
-  );
-  assert.equal(limited.pdfProfile?.pageCount, 1);
+  });
+  assert.match(result.preview, /first bounded item/);
+  assert.match(result.preview, /second bounded item/);
+  assert.doesNotMatch(result.preview, /third item/);
+  assert.match(result.warnings.join(" "), /Page 1 text was capped by the per-page extraction limit/);
+  assert.equal(result.pdfProfile?.truncatedPages, 1);
+});
+
+test("Entity Core caps total extracted PDF context and does not continue through later pages", async () => {
+  const { result } = await analyzePdf([
+    [{ str: "A".repeat(80) }],
+    [{ str: "Later page that should not be extracted" }],
+  ], {
+    pdfLimits: {
+      maxPages: 40,
+      maxPageTextItems: 5_000,
+      maxPageChars: 3_000,
+      maxTotalChars: 50,
+      timeoutMs: 1_000,
+    },
+  });
+  assert.ok(result.pdfProfile?.extractedCharacters <= 50);
+  assert.equal(result.pdfProfile?.extractedPageCount, 1);
+  assert.equal(result.pdfProfile?.truncatedPages, 2);
+  assert.doesNotMatch(result.preview, /Later page/);
+  assert.match(result.warnings.join(" "), /character PDF text limit/);
 });
 
 test("Entity Core rejects PDF intake above its compressed file-size ceiling", async () => {
@@ -155,9 +167,10 @@ test("Entity Core stops a PDF worker when extraction exceeds the processing dead
       { name: "slow.pdf", size: bytes.length, bytes },
       {
         pdfjsLoader: async () => fake.runtime,
+        pdfLimits: { maxPages: 40, maxPageTextItems: 100, maxPageChars: 100, maxTotalChars: 500, timeoutMs: 100 },
       },
     ),
-    /PDF extraction exceeded the 15,000 ms processing limit/i,
+    /PDF extraction exceeded the 100 ms processing limit/i,
   );
   assert.equal(fake.state().destroyed, true);
 });
