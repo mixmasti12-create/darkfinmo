@@ -5,6 +5,7 @@ import {
   parseAgentJson,
   validateTaskInputs,
 } from "./runtime-contract.mjs";
+import { buildNewsEventGroups } from "./news-event-identity.mjs";
 
 export type RuntimeAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
 type HttpMethod = "GET" | "POST";
@@ -232,8 +233,13 @@ async function executeLocalTool(
     }
 
     const articles = input.newsArticles as unknown[];
+    const eventIdentity = buildNewsEventGroups(articles);
     const evidence: JsonObject[] = [];
     for (const [index, value] of articles.entries()) {
+      const assignment = eventIdentity.sourceAssignments[index];
+      const eventGroup = assignment
+        ? eventIdentity.groups.find((item) => item.eventId === assignment.eventId) ?? null
+        : null;
       const article = asObject(value, "News article " + (index + 1));
       const publisher = safeSummary(article.publisher, "Publisher", 160);
       const title = safeSummary(article.title, "Article title", 220);
@@ -250,7 +256,17 @@ async function executeLocalTool(
         eventDate: typeof article.eventDate === "string" ? article.eventDate.slice(0, 80) : null,
         claim,
         sourceLocation,
-        content: "Article title: " + title + "\nPublisher excerpt: " + excerpt,
+        content: [
+          "Article title: " + title,
+          "Publisher excerpt: " + excerpt,
+          eventGroup ? "Event identity candidate: " + eventGroup.eventId : "",
+          eventGroup ? "Identity basis: " + eventGroup.identityBasis : "",
+          eventGroup ? "Identity status: " + eventGroup.identityStatus : "",
+          eventGroup ? "Reports in candidate group: " + eventGroup.sourceCount : "",
+          eventGroup ? "Distinct publisher count: " + eventGroup.distinctPublisherCount : "",
+          eventGroup ? "Claim text variants: " + eventGroup.claimVariantCount + (eventGroup.claimTextDiffers ? " (text differs; compare substance)" : " (same wording)") : "",
+          "Event grouping status: unverified; this grouping is not independent corroboration.",
+        ].filter(Boolean).join("\\n"),
         retrievedAtUtc,
         ttlSeconds: article.ttlSeconds ?? 3600,
       });
@@ -266,6 +282,12 @@ async function executeLocalTool(
         freshness: record.freshness,
         excerpt: String(record.content ?? "").slice(0, 650),
         verificationStatus: record.verificationStatus ?? "unverified_news_lead",
+        eventId: eventGroup?.eventId ?? null,
+        eventIdentityBasis: eventGroup?.identityBasis ?? "unresolved",
+        eventIdentityStatus: eventGroup?.identityStatus ?? "unresolved",
+        eventGroupSourceCount: eventGroup?.sourceCount ?? 1,
+        eventGroupPublisherCount: eventGroup?.distinctPublisherCount ?? 1,
+        eventGroupClaimTextDiffers: eventGroup?.claimTextDiffers ?? false,
       });
     }
     return {
@@ -275,10 +297,16 @@ async function executeLocalTool(
         publishers: evidence.map((item) => item.publisher),
         publicationDates: evidence.map((item) => item.publicationDate),
         eventDates: evidence.map((item) => item.eventDate),
+        eventGroupCount: eventIdentity.groups.length,
+        relatedEventCandidateCount: eventIdentity.relatedCandidates.length,
+        duplicateSourceCopies: eventIdentity.groups.reduce((total, group) => total + group.duplicateSourceCopies, 0),
       },
       result: {
         articleCount: evidence.length,
         evidence,
+        eventGroups: eventIdentity.groups,
+        relatedEventCandidates: eventIdentity.relatedCandidates,
+        eventIdentityNote: eventIdentity.note,
         retrievalMode: "user_supplied_news_import",
         networkRequests: 0,
         dateFieldsAreDistinct: true,
