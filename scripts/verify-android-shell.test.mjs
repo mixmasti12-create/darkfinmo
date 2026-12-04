@@ -4,13 +4,14 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-const [activity, vault, manifest, build, nativeApi, home, workflow] = await Promise.all([
+const [activity, vault, manifest, build, nativeApi, home, main, workflow] = await Promise.all([
   read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
   read("android/app/src/main/java/com/darkfinmo/mobile/DeviceCredentialStore.java"),
   read("android/app/src/main/AndroidManifest.xml"),
   read("android/app/build.gradle"),
   read("src/device-runner-native.ts"),
   read("src/entity-core-home.tsx"),
+  read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
   read(".github/workflows/android-companion.yml"),
 ]);
 
@@ -64,6 +65,7 @@ test("native bridge does not return credentials or enable background execution",
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
   assert.match(home, /getNativeDeviceRunnerStatus/);
   assert.match(home, /backgroundExecutionEnabled/);
+  assert.match(main, /ViewCompat\.setOnApplyWindowInsetsListener/);
 });
 
 test("Phase 2 has no worker, service, scheduler or broad file permission", () => {
