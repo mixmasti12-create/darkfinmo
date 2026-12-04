@@ -267,14 +267,16 @@ try {
   });
   await page.getByRole("button", { name: "Analyse selected file ↗", exact: true }).click();
   await page.getByText("Document read locally in this browser.", { exact: false }).waitFor({ state: "visible" });
-  const documentTaskRow = page.locator(".entity-task-ledger li")
-    .filter({ hasText: "Analyse the selected local document" });
-  await documentTaskRow.locator(".entity-task-trace").waitFor({ state: "visible", timeout: 10_000 });
-  let documentText = await page.locator("#entityCoreMount").innerText();
+  const documentTaskRow = page.locator(".entity-task-ledger > ul > li")
+    .filter({ hasText: "Analyse the selected local document" }).first();
+  const documentTrace = documentTaskRow.locator(".entity-task-trace");
+  await documentTrace.waitFor({ state: "visible", timeout: 10_000 });
+  assert.match(await documentTrace.innerText(), /Trace events/,
+    "The local-document task row must render its own trace events.");
+  const documentText = await page.locator("#entityCoreMount").innerText();
   assert.match(documentText, /Browser-local document analysis/);
   assert.match(documentText, /Browser-local note/);
   assert.match(documentText, /Original file not uploaded/);
-  assert.match(documentText, /Trace events/);
   assert.equal(await page.locator("#entityLocalDocument").evaluate(input => input.value), "",
     "The selected File reference must be released after local document processing.");
   assert.equal(await page.getByRole("button", { name: "Download and load starter model", exact: true }).count(), 1,
