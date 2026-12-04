@@ -83,8 +83,16 @@ function makeStore() {
       return true;
     },
     async upsertConnectorLink(input) {
-      links.set(input.connectorId, input);
-      return input;
+      const row = {
+        connector_id: input.connectorId,
+        connection_state: input.connectionState,
+        provider_account_id: input.providerAccountId ?? null,
+        provider_label: input.providerLabel ?? null,
+        selected_resources: input.selectedResources ?? [],
+        permission_summary: input.permissionSummary ?? {},
+      };
+      links.set(input.connectorId, row);
+      return row;
     },
     async appendAuditEvent(input) {
       audits.push(input);
@@ -444,6 +452,13 @@ test('GitHub identity mismatch prevents credentials from being stored', async ()
     fetchImpl: async (url) => url === 'https://github.com/login/oauth/access_token'
       ? jsonResponse(tokenResponse())
       : jsonResponse({ id: 99999, login: 'other-user' }),
+  });
+  store.links.set('github', {
+    connection_state: 'connected_read_only',
+    provider_account_id: String(githubUserId),
+    provider_label: githubUser.login,
+    selected_resources: [],
+    permission_summary: { readOnly: true },
   });
   const started = await service.start({ userId });
   const state = new URL(started.authorizationUrl).searchParams.get('state');
