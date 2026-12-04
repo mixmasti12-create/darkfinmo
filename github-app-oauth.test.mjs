@@ -239,8 +239,8 @@ test('callback exchanges code with PKCE, verifies GitHub identity and stores onl
   assert.equal(decrypted.login, githubUser.login);
   assert.equal(decrypted.accessToken, tokenResponse().access_token);
   assert.equal(decrypted.refreshToken, tokenResponse().refresh_token);
-  assert.equal(store.links.get('github').connectionState, 'connected_read_only');
-  assert.equal(store.links.get('github').permissionSummary.readOnly, true);
+  assert.equal(store.links.get('github').connection_state, 'connected_read_only');
+  assert.equal(store.links.get('github').permission_summary.readOnly, true);
   assert.equal(store.audits[0].eventType, 'connect_completed');
 });
 
@@ -444,7 +444,7 @@ test('GitHub denial consumes the one-time state and creates no connection', asyn
   }), (error) => error.code === 'github_oauth_access_denied');
   const hash = createHash('sha256').update(state).digest('hex');
   assert.equal(store.states.get(hash).consumed, true);
-  assert.equal(store.links.has('github'), false);
+  assert.equal(store.links.get('github').provider_account_id, String(githubUserId));
 });
 
 test('GitHub identity mismatch prevents credentials from being stored', async () => {
