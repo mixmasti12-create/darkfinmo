@@ -82,4 +82,7 @@ test("voice language and device voice preferences persist locally for use across
   assert.match(chat, /readBrowserVoicePreferences\(\)\.language/);
   assert.match(chat, /readBrowserVoicePreferences\(\)\.voiceURI/);
   assert.match(chat, /saveBrowserVoicePreferences\(\{ language: speechLanguage, voiceURI: speechVoiceId \}\)/);
+  assert.match(chat, /subscribeBrowserVoicePreferences\(\(preferences\) => \{/);
+  assert.match(chat, /setSpeechLanguage\(preferences\.language\)/);
+  assert.match(chat, /setSpeechVoiceId\(preferences\.voiceURI\)/);
 });
