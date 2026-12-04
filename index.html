@@ -709,7 +709,7 @@ function pop(msg){const el=$("#toast");el.textContent=msg;el.style.display="bloc
 function navigate(page){state.page=page;$$(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));$$(".nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));$("#sidebar").classList.remove("open");$("#menuBtn").setAttribute("aria-expanded","false");$("#menuBtn").setAttribute("aria-label","Open navigation");$("#menuBtn").textContent="☰";window.scrollTo({top:0,behavior:"smooth"});if(page==="learning")renderLearning();if(page==="portfolio")renderWatchlist();document.dispatchEvent(new CustomEvent("darkfinmo:page-changed",{detail:page}))}
 document.addEventListener("darkfinmo:navigate",e=>{const page=e.detail;if(typeof page==="string")navigate(page)});$$("[data-go]").forEach(b=>b.addEventListener("click",()=>navigate(b.dataset.go)));$("#menuBtn").addEventListener("click",()=>{const open=!$("#sidebar").classList.contains("open");$("#sidebar").classList.toggle("open",open);$("#menuBtn").setAttribute("aria-expanded",String(open));$("#menuBtn").setAttribute("aria-label",open?"Close navigation":"Open navigation");$("#menuBtn").textContent=open?"×":"☰"});document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#sidebar").classList.contains("open")){$("#sidebar").classList.remove("open");$("#menuBtn").setAttribute("aria-expanded","false");$("#menuBtn").setAttribute("aria-label","Open navigation");$("#menuBtn").textContent="☰";$("#menuBtn").focus()}});$("#themeBtn").addEventListener("click",toggleTheme);$("#settingsTheme").addEventListener("click",toggleTheme);
 function toggleTheme(){state.theme=state.theme==="dark"?"light":"dark";document.body.classList.toggle("light",state.theme==="light");localStorage.setItem("darkfinmo-theme",state.theme);document.dispatchEvent(new CustomEvent("darkfinmo:theme-changed",{detail:state.theme}))}
-function chartSvg(target,seed,up){const w=720,h=230,pts=[];let v=108;for(let i=0;i<42;i++){v+=Math.sin((i+seed)*.76)*3.2+Math.cos((i+seed)*.23)*2.1+Math.sin(i*1.8+seed)*1.4+(up?.32:-.19);pts.push([8+i*704/41,Math.max(15,Math.min(215,124-v+Math.sin(i*.29+seed)*9))])}const d=pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ");const area=d+" L 712,215 L 8,215 Z";target.innerHTML='<defs><linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#74a0e3" stop-opacity=".22"/><stop offset="100%" stop-color="#74a0e3" stop-opacity="0"/></linearGradient></defs>'+[45,90,135,180].map(y=>'<line x1="0" x2="720" y1="'+y+'" y2="'+y+'" stroke="var(--line)" stroke-dasharray="4 6"/>').join("")+'<path d="'+area+'" fill="url(#chartGradient)"/><path d="'+d+'" fill="none" stroke="var(--mint)" stroke-width="2.8" stroke-linecap="round"/><circle cx="'+pts[41][0]+'" cy="'+pts[41][1]+'" r="4.4" fill="var(--mint)" stroke="var(--panel)" stroke-width="2"/>'}
+function chartSvg(target,seed,up){const w=720,h=230,pts=[];let v=108;for(let i=0;i<42;i++){v+=Math.sin((i+seed)*.76)*3.2+Math.cos((i+seed)*.23)*2.1+Math.sin(i*1.8+seed)*1.4+(up?.32:-.19);pts.push([8+i*704/41,Math.max(15,Math.min(215,124-v+Math.sin(i*.29+seed)*9))])}const d=pts.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+","+p[1].toFixed(1)).join(" ");const area=d+" L 712,215 L 8,215 Z";target.innerHTML='<defs><linearGradient id="chartGradient" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#a78bfa" stop-opacity=".22"/><stop offset="100%" stop-color="#a78bfa" stop-opacity="0"/></linearGradient></defs>'+[45,90,135,180].map(y=>'<line x1="0" x2="720" y1="'+y+'" y2="'+y+'" stroke="var(--line)" stroke-dasharray="4 6"/>').join("")+'<path d="'+area+'" fill="url(#chartGradient)"/><path d="'+d+'" fill="none" stroke="var(--mint)" stroke-width="2.8" stroke-linecap="round"/><circle cx="'+pts[41][0]+'" cy="'+pts[41][1]+'" r="4.4" fill="var(--mint)" stroke="var(--panel)" stroke-width="2"/>'}
 chartSvg($("#overviewChart"),11,true);
 $("#overviewPeriods").addEventListener("click",e=>{const b=e.target.closest("button[data-period]");if(!b)return;state.period=b.dataset.period;$$("[data-period]").forEach(x=>x.classList.toggle("active",x===b));chartSvg($("#overviewChart"),{"1D":2,"1W":6,"1M":12,"1Y":19}[state.period],state.period!=="1D"&&state.period!=="1W")});
 function rowItem(k){const x=getInst(k);const price=x.known?cashFmt(x.price,x.currency):"No price";const change=x.known?'<div class="change '+(x.move>=0?"positive":"negative")+'">'+(x.move>=0?"+":"")+x.move.toFixed(2)+'%</div>':'<div class="change warning">Needs mapping</div>';const label=x.known?x.name:"No verified mapping · no market data";return '<div class="listrow watchlist-row"><div class="ticker"><div class="coinicon">'+esc(x.icon)+'</div><div class="tickname"><strong>'+esc(x.symbol||"No symbol") +'</strong><span>'+esc(label)+'</span></div></div><div class="price">'+price+'</div>'+change+'<div class="watch-actions">'+(x.known?'':'<button class="btn ghost small watch-research" type="button" data-research-watch="'+esc(x.symbol)+'" aria-label="Research mapping for '+esc(x.symbol)+'">Research</button>')+'<button class="btn ghost small watch-remove" type="button" data-remove-watch="'+esc(x.symbol)+'" aria-label="Remove '+esc(x.symbol)+' from watchlist">Remove</button></div></div>'}
@@ -1942,4 +1942,44 @@ input::placeholder,textarea::placeholder { color:#818fa5;opacity:1; }
 
 </style>
 
+<style id="darkfinmo-violet-identity">
+/* Final product identity override: keep later legacy theme layers from restoring cobalt accents. */
+:root{--mint:#a78bfa!important;--mint2:#d0c5ff!important;--blue:#b7a1ff!important}
+body:not(.light){--mint:#a78bfa!important;--mint2:#d0c5ff!important;--blue:#b7a1ff!important}
+body.light{--mint:#6946c4!important;--mint2:#5633ad!important;--blue:#7d5ed6!important}
+.brandmark{background:linear-gradient(145deg,#c4b3ff,#7654c9)!important;color:#160d2a!important;box-shadow:0 7px 24px rgba(128,90,220,.22)!important}
+.nav button.active{
+ color:#d0c5ff!important;
+ background:linear-gradient(100deg,rgba(127,90,209,.19),rgba(127,90,209,.07))!important;
+ border-color:rgba(167,139,250,.3)!important;
+ box-shadow:inset 2px 0 0 #a78bfa!important;
+}
+.nav button.active .ico{color:#c5b4ff!important;background:#352855!important}
+body.light .nav button.active{
+ color:#5633ad!important;background:#eee8ff!important;border-color:#c4b8e8!important;
+ box-shadow:inset 2px 0 0 #6946c4!important;
+}
+body.light .nav button.active .ico{color:#5633ad!important;background:#ded5ff!important}
+.nav-more-toggle{
+ display:flex!important;align-items:center!important;justify-content:space-between!important;gap:11px!important;
+ width:100%!important;min-height:40px!important;padding:7px 10px!important;
+ border:1px solid transparent!important;border-radius:12px!important;
+ background:transparent!important;color:#b4becd!important;
+ font:inherit!important;font-size:12px!important;font-weight:650!important;text-align:left!important;
+}
+body:not(.light) .nav-more-toggle:hover{background:#132033!important;color:#f4fbfc!important;border-color:#352855!important}
+body.light .nav-more-toggle{color:#4f5b6e!important}
+body.light .nav-more-toggle:hover{background:#eee8ff!important;color:#35216e!important;border-color:#c4b8e8!important}
+.nav-more-toggle:focus-visible{outline:2px solid var(--mint)!important;outline-offset:3px!important}
+body:not(.light) .btn.primary{background:#9275e7!important;border-color:#9275e7!important;color:#160d2a!important}
+body:not(.light) .btn.primary:hover{background:#a18af0!important;border-color:#a18af0!important}
+body.light .btn.primary{background:#6946c4!important;border-color:#6946c4!important;color:#fff!important}
+body.light .btn.primary:hover{background:#5935b2!important;border-color:#5935b2!important}
+body:not(.light) .badge:not(.amber):not(.red){border-color:rgba(167,139,250,.22)!important;background:rgba(127,90,209,.13)!important;color:#d0c5ff!important}
+body.light .badge:not(.amber):not(.red){border-color:#c4b8e8!important;background:#eee8ff!important;color:#5633ad!important}
+body:not(.light) .searchbox:focus-within{border-color:rgba(167,139,250,.6)!important;box-shadow:0 0 0 3px rgba(167,139,250,.12)!important}
+body.light .searchbox:focus-within{border-color:#9275e7!important;box-shadow:0 0 0 3px rgba(105,70,196,.12)!important}
+body:not(.light) .positive{color:#b9a4ff!important}
+body.light .positive{color:#6946c4!important}
+</style>
 </body></html>
