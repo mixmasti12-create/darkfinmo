@@ -1980,7 +1980,7 @@ export function EntityCoreChat() {
                 <strong>Interrupted task recovery</strong>
                 <small>Same conversation · saved evidence retained</small>
               </div>
-              {activeInterruptedTasks.map(({ task, missingFileNames }) => (
+              {activeInterruptedTasks.map(({ task, missingFileNames, missingOriginalRequest }) => (
                 <div className="entity-chat-task-recovery-item" key={task.taskId}>
                   <p>{task.query}</p>
                   <small>
