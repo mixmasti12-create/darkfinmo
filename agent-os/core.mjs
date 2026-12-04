@@ -167,6 +167,11 @@ export function createAgentOS(options = {}) {
   for (const [agentId, toolIds] of Object.entries(builtinBindings)) {
     for (const toolId of toolIds) insertBinding.run(agentId, toolId, now);
   }
+  // Preserve historical UX tool rows in the migrated registry, but never re-enable their execution.
+  const insertLegacyBinding = db.prepare("INSERT OR IGNORE INTO agent_tool_bindings(agent_id,tool_id,enabled,bound_by_agent_id,created_at) VALUES('ux-intelligence',?,?, 'commander', ?)");
+  for (const toolId of ["ux.telemetry.read", "ux.feedback.aggregate"]) {
+    insertLegacyBinding.run(toolId, 0, now);
+  }
   // Keep legacy UX records, but disable further execution of those old tools.
   db.prepare("UPDATE agent_tools SET enabled=0,updated_at=? WHERE tool_id IN ('ux.telemetry.read','ux.feedback.aggregate')").run(now);
   db.prepare("UPDATE agent_tool_bindings SET enabled=0 WHERE agent_id='ux-intelligence' AND tool_id IN ('ux.telemetry.read','ux.feedback.aggregate')").run();
