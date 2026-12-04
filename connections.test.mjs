@@ -24,7 +24,7 @@ test('Connections workspace is a first-class lazy-loaded navigation destination'
 
 test('Connections page obtains the active session JWT in memory and calls the protected server route', () => {
   assert.match(connections, /neonClient\.auth\.getSession\(\)/);
-  assert.match(connections, /session\.data\.session\.access_token/);
+  assert.match(connections, /session\.data\?\.session\?\.token/);
   assert.match(connections, /fetch\("\/api\/v1\/connectors\/status"/);
   assert.match(connections, /authorization: "Bearer " \+ accessToken/);
   assert.match(connections, /cache: "no-store"/);
