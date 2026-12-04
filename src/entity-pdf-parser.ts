@@ -158,6 +158,7 @@ export async function analyzeEntityPdfDocument(
         let itemCount = 0;
         let itemLimitReached = false;
         let pageLimitReached = false;
+        let totalLimitReached = false;
 
         for (const rawItem of textContent.items) {
           itemCount += 1;
@@ -197,7 +198,8 @@ export async function analyzeEntityPdfDocument(
           if (pageText.length > available) {
             pageText = pageText.slice(0, available);
             pageLimitReached = true;
-            truncatedPages = document.numPages - pageNumber;
+            totalLimitReached = true;
+            truncatedPages = document.numPages - pageNumber + 1;
           }
           if (pageText) {
             sections.push(header + pageText);
@@ -206,11 +208,11 @@ export async function analyzeEntityPdfDocument(
           }
         }
 
-        if (itemLimitReached || pageLimitReached) {
+        if (totalLimitReached) {
+          warnings.push("PDF extraction reached the total " + limits.maxTotalChars.toLocaleString("en-IN") + " character context limit.");
+        } else if (itemLimitReached || pageLimitReached) {
           warnings.push("Page " + pageNumber + " text was capped by the per-page extraction limit.");
-          if (pageLimitReached || itemLimitReached) {
-            truncatedPages = Math.max(truncatedPages, document.numPages - pageNumber + 1);
-          }
+          truncatedPages = Math.max(truncatedPages, document.numPages - pageNumber + 1);
         }
       } finally {
         try { page.cleanup?.(); } catch { /* The worker is destroyed in the outer finally. */ }
