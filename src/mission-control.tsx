@@ -1205,7 +1205,7 @@ export function MissionControl() {
                       <select value={taskAgentId} onChange={event => {
                         const next = event.target.value as TaskAgentId;
                         setTaskAgentId(next);
-                        setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "news_research");
+                        setTaskType(next === "data-scout" ? "finance_research" : next === "quant-strategist" ? "finance_calculation" : next === "risk-auditor" ? "risk_review" : "ux_audit");
                         setTaskInputJson("{}");
                         setRiskTargetTaskId("");
                       }}>
@@ -1220,7 +1220,7 @@ export function MissionControl() {
                         {taskAgentId === "data-scout" && <option value="finance_research">Finance research</option>}
                         {taskAgentId === "quant-strategist" && <option value="finance_calculation">Finance calculation</option>}
                         {taskAgentId === "risk-auditor" && <option value="risk_review">Risk review</option>}
-                        {taskAgentId === "ux-intelligence" && <option value="news_research">News research</option>}
+                        {taskAgentId === "ux-intelligence" && <><option value="ux_audit">UX review</option><option value="news_research">News research</option></>}
                       </select>
                     </label>
                     {taskAgentId === "risk-auditor" ? (
@@ -1240,9 +1240,11 @@ export function MissionControl() {
                             ? '{"sources":[{"claim":"...","sourceLocation":"https://rbi.org.in/...","content":"Paste a public source excerpt here","retrievedAtUtc":"YYYY-MM-DDTHH:mm:ssZ","ttlSeconds":3600}]}'
                             : taskAgentId === "quant-strategist"
                               ? '{"calculation":{"operation":"percent_change","fromValue":100,"toValue":110,"unit":"INR"}}'
-                              : '{"newsArticles":[{"publisher":"Reuters","title":"Article headline","claim":"Specific reported claim to assess","sourceLocation":"https://www.reuters.com/example","publicationDate":"2026-12-02T09:00:00Z","eventDate":"2026-12-02","excerpt":"Paste a user-supplied article excerpt here","retrievedAtUtc":"2026-12-02T09:15:00Z","ttlSeconds":3600}]}'}
+                              : taskAgentId === "ux-intelligence" && taskType === "ux_audit"
+                                ? '{"uiFindings":[{"area":"Mobile navigation","observation":"Describe the exact usability or accessibility issue","severity":"medium","viewport":"390px","reproduction":"Steps to reproduce the observed issue"}]}'
+                                : '{"newsArticles":[{"publisher":"Reuters","title":"Article headline","claim":"Specific reported claim to assess","sourceLocation":"https://www.reuters.com/example","publicationDate":"2026-12-02T09:00:00Z","eventDate":"2026-12-02","excerpt":"Paste a user-supplied article excerpt here","retrievedAtUtc":"2026-12-02T09:15:00Z","ttlSeconds":3600}] }'}
                         />
-                        <small>Data Scout and UX Intelligence read only source captures you supply. No API, web request, account access or automatic scraping is performed. UX experience reviews are available through Entity Core and the UX Intelligence role.</small>
+                        <small>{taskAgentId === "ux-intelligence" && taskType === "ux_audit" ? "UX Intelligence reviews only the observations you provide. It does not inspect the live DOM, query telemetry or access customer records in this task." : taskAgentId === "ux-intelligence" ? "UX Intelligence news triage reads only article captures you supply. No remote fetching, scraping or independent corroboration is performed." : "Data Scout reviews only official-source captures you supply. No remote fetching or external account access is performed."}</small>
                       </label>
                     )}
                     <button className="btn primary" type="submit" disabled={!selectedMissionId || !taskObjective.trim() || (taskAgentId === "risk-auditor" && !riskTargetTaskId)}>Queue task</button>
