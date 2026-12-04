@@ -43,8 +43,10 @@ final class DeviceCredentialStore {
     synchronized void storeSession(String userId, String accessToken)
             throws GeneralSecurityException, IOException {
         requireUuid(userId, "account identifier");
-        if (accessToken == null || accessToken.trim().isEmpty() || accessToken.length() > MAX_TOKEN_LENGTH) {
-            throw new IllegalArgumentException("The account session token is invalid.");
+        if (accessToken == null
+                || accessToken.length() > MAX_TOKEN_LENGTH
+                || !accessToken.matches("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")) {
+            throw new IllegalArgumentException("The account access token must be a compact JWT.");
         }
 
         String existingUser = read(SESSION_USER_ID);
