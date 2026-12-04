@@ -79,6 +79,11 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(home, /Background task execution is not enabled/);
   assert.match(vault, /activeAccountId\.equals\(sessionUser\)/);
   assert.match(vault, /deviceId/);
+  assert.match(nativeApi, /registrationAttempted/);
+  assert.match(nativeApi, /Best-effort cleanup after a failed pairing attempt/);
+  assert.match(nativeApi, /No device was paired/);
+  assert.doesNotMatch(nativeApi, /localStorage/);
+  assert.match(home, /Account confirmation required/);
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
   assert.match(home, /getNativeDeviceRunnerStatus/);
   assert.match(home, /backgroundExecutionEnabled/);
