@@ -41,7 +41,7 @@ All account-facing reads are scoped by \`public.current_user_id()\`. Device and 
 
 ## Next phases
 
-Phase 2: native Android app shell and origin-scoped credential bridge (source implemented; APK build verification pending). Phase 3: account-owned pairing UI, registration, account-bound status and revocation (source implemented; isolated-database and physical-device acceptance pending). Phase 4: bounded task executors for the allowlisted task types. Phase 5: WorkManager for deferrable work plus a user-started foreground session with persistent notification and stop control. Phase 6: Entity Core chat integration and activity/result rendering.
+Phase 2: native Android app shell and origin-scoped credential bridge (debug APK build verified by workflow 47433779369; physical-device acceptance pending). Phase 3: account-owned pairing UI, registration, account-bound status and revocation (source, CI, browser checks and Android debug build verified; isolated-database and physical-device acceptance pending). Phase 4: bounded task executors for the allowlisted task types. Phase 5: WorkManager for deferrable work plus a user-started foreground session with persistent notification and stop control. Phase 6: Entity Core chat integration and activity/result rendering.
 
 ## Phase 1 database validation
 
