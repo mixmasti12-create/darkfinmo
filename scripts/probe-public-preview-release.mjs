@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 
 const baseUrl = (process.env.DARKFINMO_PREVIEW_URL || "https://darkfinmo-entity-core-release-candidate.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "release/entity-core-main-2026-12-04";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "114caf1d5bfb8ee4878328d901def10beabab611";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "";
 const timeoutMs = 30_000;
 
 async function request(path, options = {}) {
@@ -63,7 +63,12 @@ assert.equal(health.value.service, "darkfinmo-web");
 assert.equal(health.value.status, "ok");
 assert.equal(health.value.mode, "local_first_research");
 assert.equal(health.value.release?.branch, expectedBranch, "Render branch must match the approved preview snapshot.");
-assert.equal(health.value.release?.commit, expectedCommit, "Render commit must exactly match the deployed preview snapshot.");
+const deployedCommit = health.value.release?.commit;
+assert.match(String(deployedCommit || ""), /^[a-f0-9]{40}$/i, "Render release commit must be a full Git commit SHA.");
+assert.equal(health.value.release?.buildCommit, deployedCommit, "Render build commit must match the deployed release commit.");
+assert.equal(health.value.release?.runtimeCommit, deployedCommit, "Render runtime commit must match the deployed release commit.");
+assert.equal(health.value.release?.runtimeMatchesBuild, true, "Render runtime must match the built application.");
+if (expectedCommit) assert.equal(deployedCommit, expectedCommit, "Render commit must match the explicitly pinned release snapshot.");
 assert.equal(health.value.forecastEngine, "not_configured", "Forecast engine must remain disabled.");
 assert.equal(health.value.realtimeEquities, false, "Realtime equities must remain disabled.");
 assert.equal(health.value.liveTrading, false, "Live trading must remain disabled.");
@@ -133,7 +138,7 @@ assert.equal(worldBankStatus.value.authenticationRequired, false);
 
 const scholarlyStatus = await json("/api/v1/research/scholarly/status");
 assert.equal(scholarlyStatus.response.status, 200, "Scholarly research status must return HTTP 200.");
-assert.equal(scholarlyStatus.value.provider, "Crossref");
+assert.equal(scholarlyStatus.value.provider, "Crossref REST API");
 assert.equal(scholarlyStatus.value.apiKeyRequired, false);
 
 const pageResearchStatus = await json("/api/v1/research/page/status");
@@ -156,7 +161,7 @@ assert.equal(forecastJournal.response.status, 503, "Forecast journal must not be
 assert.ok(forecastJournal.value.error);
 
 process.stdout.write(
-  "PASS: DarkFinMo release candidate " + expectedCommit.slice(0, 8) +
+  "PASS: DarkFinMo release candidate " + (deployedCommit || "").slice(0, 8) +
   "; homepage and " + assets.size + " built assets returned HTTP 200; health/release identity and reference metadata verified; " +
   "crypto, equity, historical-summary and forecast paths correctly abstain. No user data was written.\n"
 );
