@@ -1430,8 +1430,11 @@ export function EntityCoreChat() {
       }
       const responseSources = [...research.sources, ...connectorSources].slice(0, MAX_RESEARCH_SOURCES);
 
-      const model = await loadEntityBrowserModelKernel();
-      if (!model.getStatus().loaded) {
+      // Check the lightweight status store before importing the WebLLM kernel.
+      // A fresh session must not download its multi-megabyte runtime just to show
+      // the existing 'load a model first' response.
+      const model = getBrowserModelKernelStatus().loaded ? await loadEntityBrowserModelKernel() : null;
+      if (!model?.getStatus().loaded) {
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "waiting-for-input",
           {

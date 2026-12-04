@@ -262,7 +262,10 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
   assert.ok(entityCore.includes("await import(\"./browser-model-kernel\")"));
   assert.ok(entityCore.includes("const kernel = await loadEntityBrowserModelKernel();"));
   assert.ok(entityCore.includes("await kernel.load(runtime.recommendedModelId)"));
-  assert.ok(entityCore.includes("const model = await loadEntityBrowserModelKernel();"));
+  const guardedChatKernelLoad = entityCore.indexOf("const model = getBrowserModelKernelStatus().loaded ? await loadEntityBrowserModelKernel() : null;");
+  const guardedChatKernelCheck = entityCore.indexOf("if (!model?.getStatus().loaded)", guardedChatKernelLoad);
+  assert.ok(guardedChatKernelLoad >= 0 && guardedChatKernelCheck > guardedChatKernelLoad,
+    "A fresh chat session must check the lightweight model status store before importing the heavy WebLLM kernel.");
   assert.ok(entityCore.includes("model.generateStreaming("));
   assert.ok(kernel.includes("getBrowserModelKernel"));
   const scripts = JSON.parse(packageJson).scripts;
