@@ -41,3 +41,21 @@ export function saveBrowserVoicePreferences(value: BrowserVoicePreferences): boo
     return false;
   }
 }
+
+/** Subscribe to preference edits made in other tabs of the same browser profile. */
+export function subscribeBrowserVoicePreferences(
+  listener: (preferences: BrowserVoicePreferences) => void,
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handleStorage = (event: StorageEvent) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    try {
+      if (event.storageArea && event.storageArea !== window.localStorage) return;
+    } catch {
+      return;
+    }
+    listener(readBrowserVoicePreferences());
+  };
+  window.addEventListener("storage", handleStorage);
+  return () => window.removeEventListener("storage", handleStorage);
+}
