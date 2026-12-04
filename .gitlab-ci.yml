@@ -1,12 +1,14 @@
 stages:
-  - test
+  - verify
 
-test-suite:
-  stage: test
-  image: node:22-alpine
-  rules:
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
-    - if: '$CI_PIPELINE_SOURCE == "push"'
+entity-core-quality-and-browser:
+  stage: verify
+  image: mcr.microsoft.com/playwright:v1.62.0-noble
+  interruptible: true
+  timeout: 45m
+  variables:
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
   script:
     - node --version
     - npm --version
@@ -15,3 +17,31 @@ test-suite:
     - npm test
     - npm run build
     - npm run test:built
+    - npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.62.0 @axe-core/playwright@4.10.2
+    - |
+      set -eu
+      PORT=4173 node server.mjs > /tmp/darkfinmo-browser-server.log 2>&1 &
+      server_pid=$!
+      trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+
+      ready=0
+      for attempt in $(seq 1 45); do
+        if curl --fail --silent --show-error http://127.0.0.1:4173/api/health > /tmp/darkfinmo-browser-health.json; then
+          ready=1
+          break
+        fi
+        sleep 2
+      done
+      if [ "$ready" -ne 1 ]; then
+        cat /tmp/darkfinmo-browser-server.log
+        exit 1
+      fi
+
+      DARKFINMO_MOBILE_URL=http://127.0.0.1:4173 node .qa/mobile-navigation-browser.mjs
+      DARKFINMO_AGENT_OS_URL=http://127.0.0.1:4173 node .qa/agent-os-browser.mjs
+  artifacts:
+    when: on_failure
+    expire_in: 3 days
+    paths:
+      - /tmp/darkfinmo-browser-server.log
+      - /tmp/darkfinmo-browser-health.json
