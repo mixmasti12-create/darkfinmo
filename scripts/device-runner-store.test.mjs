@@ -66,3 +66,13 @@ test("device identifiers and idempotency keys are UUIDs generated without storin
   assert.match(store, /requireUuid\(leaseToken, "Lease token"\)/);
   assert.doesNotMatch(store, /localStorage|sessionStorage|document\.cookie/);
 });
+
+test("protocol TypeScript declarations cover task claims and checkpoints", async () => {
+  const declaration = await read("src/device-runner/contract.d.mts");
+  assert.match(declaration, /export interface DeviceRunnerTask/);
+  assert.match(declaration, /lease: Readonly</);
+  assert.match(declaration, /token: string/);
+  assert.match(declaration, /export interface DeviceRunnerCheckpoint/);
+  assert.match(declaration, /normalizeDeviceRunnerTaskRequest/);
+  assert.match(declaration, /normalizeDeviceRunnerCheckpoint/);
+});
