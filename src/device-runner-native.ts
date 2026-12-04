@@ -104,8 +104,8 @@ export async function storeCurrentSessionOnDevice(): Promise<void> {
   if (result.error || !result.data?.session || !result.data?.user) {
     throw new Error("Sign in before saving this account session to the Android companion.");
   }
-  const accessToken = result.data.session.access_token;
-  const expiresAt = result.data.session.expires_at;
+  const accessToken = result.data.session.token;
+  const expiresAt = Math.floor(result.data.session.expiresAt.getTime() / 1000);
   const accountId = result.data.user.id;
   if (typeof accessToken !== "string"
     || accessToken.length === 0
