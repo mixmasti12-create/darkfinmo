@@ -95,7 +95,12 @@ export function createUniversalEntityTask(input, options = {}) {
     };
   });
   const assignedAgentIds = [...new Set(steps.map((step) => step.agentId))];
-  const agentIds = ["commander", ...assignedAgentIds.filter((agentId) => agentId !== "commander")];
+  const requestedAgentIds = Array.isArray(plan.selectedAgentIds) ? [...new Set(plan.selectedAgentIds)] : [];
+  if (requestedAgentIds.some((agentId) => !AGENT_SET.has(agentId))) {
+    throw new Error("Execution plan contains an unknown selected agent.");
+  }
+  const selectedAgentIds = requestedAgentIds.length ? requestedAgentIds : assignedAgentIds;
+  const agentIds = ["commander", ...selectedAgentIds.filter((agentId) => agentId !== "commander")];
   return {
     schemaVersion: 1,
     taskId: input.taskId ? cleanText(input.taskId, "Task ID", 120) : makeId("entity-task"),
