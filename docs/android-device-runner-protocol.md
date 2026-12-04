@@ -43,4 +43,14 @@ All account-facing reads are scoped by \`public.current_user_id()\`. Device and 
 
 Phase 2: native Android app shell and secure pairing UI. Phase 3: bounded task executors. Phase 4: WorkManager plus a user-started foreground session with persistent notification and stop control. Phase 5: Entity Core chat integration and activity/result rendering.
 
-This migration has not been applied to the candidate database or production. It is source-controlled only and must be reviewed/tested on a disposable database branch before application.
+## Phase 1 database validation
+
+The source migration was executed on two separate, automatically expiring Neon validation branches:
+
+- An upgrade copy of the isolated candidate schema, where the device-runner objects already existed.
+- A fresh-schema copy without any device-runner tables, to verify first-time creation.
+
+All 77 top-level SQL statements completed on both copies. The migration was applied a second time to the fresh-schema copy successfully, validating re-application. Catalog checks confirmed four RLS-enabled tables, 14 indexes, four owner-select policies, 87 constraints and 16 runner functions. Direct authenticated SELECT remained unavailable on device and task tables; anonymous and PUBLIC execution were denied; token-required worker overloads remained the only executor functions. Runtime safety checks accepted safe inputs and rejected API-key fields, nested shell fields, shell objectives and paper-trade objectives. Unauthenticated list, detail and registration calls failed closed.
+
+This validation did not modify the candidate database or production. The only database writes occurred on the separate validation copies, which have automatic expiry. The migration remains source-controlled and unapplied to any live service database.
+
