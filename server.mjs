@@ -20,6 +20,7 @@ import { createScholarlyResearchService } from './scholarly-research.mjs';
 import { createMarketHistoryPreviewService } from './market-history-preview.mjs';
 import { createStockIntelligenceService } from './stock-intelligence.mjs';
 import { createSecCompanyFactsService } from './sec-company-facts.mjs';
+import { createWorldBankDataService } from './world-bank-data.mjs';
 import { buildContentSecurityPolicy, buildBrowserInferenceWorkerContentSecurityPolicy } from './content-security-policy.mjs';
 import { getExchangeCalendarContext, getRegularSessionContext, listExchangeCalendarCoverage, listExchangeMaster, listInstrumentMaster, MARKET_CALENDAR_LIMITATIONS, EXCHANGE_MASTER_SCHEMA_VERSION } from './market-instruments.mjs';
 import { getMarketSegmentCalendarContext, listMarketSegmentCalendarCoverage } from './market-segment-calendars.mjs';
@@ -78,6 +79,7 @@ export function createDarkFinmoServer(options = {}) {
   const scholarlyResearch = options.scholarlyResearch || createScholarlyResearchService(options.scholarlyResearchOptions);
   const marketHistory = options.marketHistory || createMarketHistoryPreviewService(options.marketHistoryOptions);
   const secCompanyFacts = options.secCompanyFacts || createSecCompanyFactsService(options.secCompanyFactsOptions);
+  const worldBankData = options.worldBankData || createWorldBankDataService(options.worldBankDataOptions);
   const stockIntelligence = options.stockIntelligence || createStockIntelligenceService({
     instrumentLookup: options.instrumentLookup,
     webSearch,
@@ -1018,6 +1020,32 @@ export function createDarkFinmoServer(options = {}) {
               error: error.code,
               message: String(error.message || 'The financial research query is invalid.').slice(0, 220),
               forecastGenerated: false,
+            });
+            return;
+          }
+          throw error;
+        }
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/world-bank/status') {
+        sendJson(res, 200, worldBankData.status());
+        return;
+      }
+      if (req.method === 'GET' && path === '/api/v1/research/world-bank') {
+        const query = requestUrl.searchParams.get('q') || '';
+        try {
+          sendJson(res, 200, await worldBankData.research(query));
+        } catch (error) {
+          const known = new Set([
+            'invalid_query', 'provider_unavailable', 'provider_timeout',
+            'provider_invalid_response', 'provider_response_too_large', 'unsafe_provider_redirect',
+          ]);
+          if (error && known.has(error.code)) {
+            sendJson(res, Number(error.statusCode) || 503, {
+              error: error.code,
+              message: String(error.message || 'The World Bank data adapter is unavailable.').slice(0, 220),
+              apiKeyRequired: false,
+              paidProviderRequired: false,
             });
             return;
           }
