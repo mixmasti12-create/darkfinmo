@@ -160,7 +160,7 @@ try {
 
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
-  console.log("PASS: Entity Core chat request, universal task lifecycle, waiting state, visible trace, reload persistence, conversation scoping and mobile overflow.");
+  console.log("PASS: Entity Core chat request, session-owned interruption detection, bounded recovery, preserved evidence and identity, waiting state, trace persistence, conversation scoping and mobile overflow.");
 } finally {
   await context.close();
   await browser.close();
