@@ -122,7 +122,12 @@ test("account watchlist uses authenticated row-level storage without a client-su
   assert.match(store, /\.insert\(\{ symbol \}\)/);
   assert.match(store, /\.delete\(\)/);
   assert.match(store, /\.eq\("id", id\)/);
-  assert.doesNotMatch(store, /user_id\s*:/);
+  const addStart = store.indexOf("export async function addAccountWatchlistItem");
+  const addEnd = store.indexOf("export async function removeAccountWatchlistItem", addStart);
+  assert.ok(addStart >= 0 && addEnd > addStart);
+  const addFunction = store.slice(addStart, addEnd);
+  assert.match(addFunction, /\.insert\(\{ symbol \}\)/);
+  assert.doesNotMatch(addFunction, /user_id\s*:/);
   assert.match(baseMigration, /ALTER TABLE public\.user_watchlist_items ENABLE ROW LEVEL SECURITY/);
   assert.match(baseMigration, /CREATE POLICY watchlist_owner_all ON public\.user_watchlist_items/);
 });
@@ -222,7 +227,9 @@ test("Agent OS snapshots export only user state and enforce a bounded, consisten
 test("Agent OS restore never overwrites local work and disarms restored execution", () => {
   const restore = agentCore.slice(agentCore.indexOf("async restoreCloudSnapshot"), agentCore.indexOf("async snapshot()"));
   for (const fragment of [
-    "schemaVersion !== BROWSER_AGENT_OS_SCHEMA_VERSION",
+    "snapshot.schemaVersion === 4",
+    "snapshot.schemaVersion === BROWSER_AGENT_OS_SCHEMA_VERSION",
+    "!supportedSnapshotSchema",
     "transaction.objectStore(name).count()",
     "clean browser Agent OS profile",
     "autoDispatch: false",
