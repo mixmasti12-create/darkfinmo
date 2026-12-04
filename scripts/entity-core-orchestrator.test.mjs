@@ -297,7 +297,7 @@ test("approval-waiting tasks resume only after approval is explicitly provided",
   assert.equal(result.status, "completed");
 });
 
-test("planned and waiting tasks can be cancelled with an auditable reason", () => {
+test("planned and waiting tasks can be cancelled with an auditable reason", async () => {
   const observed = [];
   const orchestrator = createUniversalEntityOrchestrator({
     planner: () => financePlan(),
@@ -311,7 +311,7 @@ test("planned and waiting tasks can be cancelled with an auditable reason", () =
   assert.ok(result.task.steps.every((step) => step.status === "skipped"));
   assert.equal(result.events[0].type, "task_cancelled");
   assert.equal(observed.at(-1).taskId, planned.task.taskId);
-  assert.throws(() => orchestrator.execute(result.task), /terminal task/);
+  await assert.rejects(() => orchestrator.execute(result.task), /terminal task/);
 });
 
 test("orchestrator refuses duplicate execution claims and unsafe cancellation of an in-flight task", async () => {
