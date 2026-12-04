@@ -22,6 +22,11 @@ jobs:
   verify:
     name: Typecheck, tests, build and built-server smoke checks
     runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.0-noble
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
     timeout-minutes: 25
     steps:
       - name: Checkout source
@@ -63,8 +68,6 @@ jobs:
           npm run test:built 2>&1 | tee /tmp/darkfinmo-built-server.log
       - name: Install browser-test dependencies
         run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.62.0 @axe-core/playwright@4.10.2
-      - name: Install Chromium for browser regression
-        run: .qa/node_modules/.bin/playwright install --with-deps chromium
       - name: Run full browser regression suite
         run: |
           set -euo pipefail
