@@ -58,6 +58,8 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(activity, /case "session\.store"/);
   assert.match(activity, /case "device\.store"/);
   assert.match(activity, /backgroundExecutionEnabled", false/);
+  assert.match(activity, /credentialStore\.getStatus\(activeAccountId\)/);
+  assert.match(activity, /"deviceId", status\.deviceId/);
   assert.match(activity, /message\.getType\(\) != WebMessageCompat\.TYPE_STRING/);
   assert.match(activity, /raw\.length\(\) > 16_384/);
   assert.match(nativeApi, /storeCurrentSessionOnDevice/);
@@ -69,6 +71,14 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(vault, /isJwtCurrent\(accessToken\)/);
   assert.match(vault, /claims\.opt\("exp"\)/);
   assert.match(nativeApi, /storeDevicePairingOnDevice/);
+  assert.match(nativeApi, /pairNativeDeviceRunner/);
+  assert.match(nativeApi, /register_device_runner_device/);
+  assert.match(nativeApi, /revoke_device_runner_device/);
+  assert.match(home, /Pair this Android device/);
+  assert.match(home, /Revoke device/);
+  assert.match(home, /Background task execution is not enabled/);
+  assert.match(vault, /activeAccountId\.equals\(sessionUser\)/);
+  assert.match(vault, /deviceId/);
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
   assert.match(home, /getNativeDeviceRunnerStatus/);
   assert.match(home, /backgroundExecutionEnabled/);
