@@ -1211,6 +1211,10 @@ test('task session ownership prevents another active tab from being marked inter
     running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b',
   );
   assert.equal(foreignTab.tasks[0].status, 'running', 'fresh work owned by another tab remains active');
+  const periodicSameTab = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a', false,
+  );
+  assert.equal(periodicSameTab.tasks[0].status, 'running', 'periodic checks do not interrupt a fresh lease owned by this tab');
   const sameTabReload = interruptUnfinishedEntityTasks(
     running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a',
   );
