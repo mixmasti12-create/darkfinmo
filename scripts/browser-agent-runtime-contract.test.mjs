@@ -73,7 +73,7 @@ test("Each agent task requires its own explicitly supplied input", () => {
   };
   assert.deepEqual(validateTaskInputs("ux-intelligence", { newsArticles: [article] }), { toolId: "news-source-triage" });
   assert.throws(() => validateTaskInputs("ux-intelligence", { newsArticles: [article, article, article, article] }), /1–3 user-supplied/);
-  assert.deepEqual(validateTaskInputs("ux-intelligence", { uiFindings: [{ observation: "The primary navigation label is unclear.", severity: "medium", viewport: "390px" }] }, "ux_audit"), { toolId: "ux-experience-review" });
+  assert.deepEqual(validateTaskInputs("ux-intelligence", { uxObservations: [{ observation: "The primary navigation label is unclear.", severity: "medium", viewport: "390px" }] }, "ux_audit"), { toolId: "ux-experience-review" });
   assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [] }, "ux_audit"), /1–20 bounded user-supplied UX observations/);
   assert.throws(() => validateTaskInputs("ux-intelligence", { uiFindings: [{ area: "navigation" }] }, "ux_audit"), /observation field/);
   assert.deepEqual(validateTaskInputs("quant-strategist", { calculation: { operation: "percent_change", fromValue: 2, toValue: 3 } }), { toolId: "finance-calculator" });
