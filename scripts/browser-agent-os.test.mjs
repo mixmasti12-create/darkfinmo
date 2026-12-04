@@ -498,3 +498,14 @@ test("repeated expired browser task leases stop after the bounded attempt limit"
   assert.match(core, /blocked for Commander review/);
   assert.match(core, /if \(!recoveryExhausted\) recoveredTaskIds\.add\(staleTaskId\)/);
 });
+
+test("Mission Control explains lease-exhausted blocked tasks with attempt count and review guidance", async () => {
+  const mission = await read("src/mission-control.tsx");
+  assert.match(mission, /attempts\?: number/);
+  assert.match(mission, /recoveryBlockReason\?: string \| null/);
+  assert.match(mission, /task\.recoveryBlockReason === "lease-attempt-limit"/);
+  assert.match(mission, /reached the lease-recovery limit/);
+  assert.match(mission, /paused for Commander review/);
+  assert.match(mission, /will not be requeued automatically/);
+  assert.match(mission, /mc-task-recovery-note/);
+});
