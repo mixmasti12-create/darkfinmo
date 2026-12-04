@@ -128,7 +128,7 @@ test("Entity Core profiles bounded JSON Lines records without executing content"
     JSON.stringify({ symbol: "ABC", price: 101.5, currency: "INR" }),
     JSON.stringify({ symbol: "XYZ", price: 88, note: "second row" }),
     JSON.stringify({ symbol: "LMN", price: null, currency: "INR" }),
-  ].join("\\n");
+  ].join("\n");
   const bytes = encoder.encode(text);
   const analysis = await analyzeEntityDocument({ name: "prices.jsonl", size: bytes.length, bytes });
   assert.equal(analysis.kind, "jsonl");
@@ -143,9 +143,9 @@ test("Entity Core profiles bounded JSON Lines records without executing content"
 });
 
 test("JSON Lines intake rejects malformed or non-object records", async () => {
-  const malformed = encoder.encode('{"valid":true}\\n{"broken":');
+  const malformed = encoder.encode('{"valid":true}\n{"broken":');
   await assert.rejects(() => analyzeEntityDocument({ name: "broken.ndjson", size: malformed.length, bytes: malformed }), /record 2 is not valid JSON/);
-  const scalar = encoder.encode('{"valid":true}\\n42');
+  const scalar = encoder.encode('{"valid":true}\n42');
   await assert.rejects(() => analyzeEntityDocument({ name: "scalar.jsonl", size: scalar.length, bytes: scalar }), /must be a JSON object/);
 });
 
@@ -154,7 +154,7 @@ test("JSON Lines profiling caps rows, fields and cells and reports truncated pro
     id: index,
     value: "row-" + index,
   }));
-  const text = rows.map((row) => JSON.stringify(row)).join("\\n");
+  const text = rows.map((row) => JSON.stringify(row)).join("\n");
   const bytes = encoder.encode(text);
   const analysis = await analyzeEntityDocument({ name: "large.ndjson", size: bytes.length, bytes });
   assert.equal(analysis.jsonlProfile?.rowCount, ENTITY_DOCUMENT_LIMITS.maxJsonLinesRows);
