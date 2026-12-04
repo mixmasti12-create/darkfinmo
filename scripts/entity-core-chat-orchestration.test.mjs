@@ -32,3 +32,13 @@ test("the normal chat route still does not claim that planning alone has execute
   assert.match(chat, /These are planned steps, not completed operations/);
   assert.match(chat, /Only use the separate Commander inbox when the user explicitly asks/);
 });
+
+
+test("chat flushes orchestrator lifecycle events before capability checkpoints and after execution", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /pendingOrchestrationEvents: UniversalEntityExecutionEvent\[\]/);
+  assert.match(chat, /const flushOrchestrationEvents = async/);
+  assert.match(chat, /if \(event\.type !== "task_planned"\) pendingOrchestrationEvents\.push\(event\)/);
+  assert.match(chat, /await flushOrchestrationEvents\(\);\s*const eventId/);
+  assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{ userInitiated: true \}\);\s*await flushOrchestrationEvents\(\);/);
+});
