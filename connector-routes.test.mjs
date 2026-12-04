@@ -125,7 +125,7 @@ test('GitHub OAuth route binds start to same origin and clears signed callback c
 
 test('GitHub OAuth availability remains false until connector secret and state tables are ready', async (t) => {
   const userId = '123e4567-e89b-42d3-a456-426614174000';
-  const server = createDarkFinMoServer({
+  const server = createDarkFinmoServer({
     htmlPath: join(HERE, 'test-fixtures', 'index.html'),
     connectorSessionVerifier: async () => ({ userId, expiresAt: 1796300000 }),
     connectorStore: {
