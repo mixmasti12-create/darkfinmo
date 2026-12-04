@@ -56,3 +56,21 @@ test("the originating chat renders its own persisted execution trace", async () 
   assert.match(chat, /event\.orchestrationEventType \?\? event\.eventType/);
   assert.match(chat, /event\.agentId, event\.stepId, event\.toolId/);
 });
+
+
+test("interrupted tasks can be resumed only from their originating chat and require missing local files to be reattached", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const core = await readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8");
+  assert.match(chat, /resumeInterruptedEntityTask/);
+  assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string\)/);
+  assert.match(chat, /resumeCandidate\.conversationId !== existing\.conversationId/);
+  assert.match(chat, /resumeCandidate\.status !== "interrupted"/);
+  assert.match(chat, /Reattach the original local file\(s\) before resuming this task/);
+  assert.match(chat, /aria-label="Interrupted task recovery"/);
+  assert.match(chat, /onClick=\{\(\) => void submit\(undefined, task\.taskId\)\}/);
+  assert.match(chat, /Automatic replay is disabled to avoid creating duplicate handoffs/);
+  assert.match(core, /ENTITY_MAX_TASK_RESUMES = 3/);
+  assert.match(core, /ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES/);
+  assert.match(core, /Only interrupted tasks can be resumed through recovery/);
+  assert.match(core, /This task can only be resumed from its originating conversation/);
+});
