@@ -12,6 +12,7 @@ import {
 
 const NOW = Date.parse("2026-12-04T12:00:00.000Z");
 const baseTask = (overrides = {}) => ({
+  protocolVersion: 1,
   taskId: "task_00000001",
   accountId: "account_000001",
   deviceId: "device_000001",
