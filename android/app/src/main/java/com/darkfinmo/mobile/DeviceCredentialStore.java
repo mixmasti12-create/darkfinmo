@@ -110,7 +110,7 @@ final class DeviceCredentialStore {
         return new Status(
                 hasSession,
                 hasDevice,
-                hasSession && hasDevice && accountMatches && sessionUser.equals(deviceUser),
+                hasDevice && accountMatches && sessionUser.equals(deviceUser),
                 hasDevice ? deviceId : null
         );
     }
