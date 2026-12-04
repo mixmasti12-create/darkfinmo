@@ -70,6 +70,8 @@ test("native bridge does not return credentials or enable background execution",
 
 test("Phase 2 has no worker, service, scheduler or broad file permission", () => {
   assert.doesNotMatch(build, /androidx\.work|foregroundService|FOREGROUND_SERVICE/);
+  assert.match(build, /minSdk 26/);
+  assert.match(build, /targetSdk 36/);
   assert.doesNotMatch(manifest, /FOREGROUND_SERVICE|READ_MEDIA|MANAGE_EXTERNAL_STORAGE/);
   assert.match(activity, /backgroundExecutionEnabled", false/);
 });
