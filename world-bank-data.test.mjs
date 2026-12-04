@@ -59,6 +59,20 @@ test("World Bank service fetches only matching annual macro indicators", async (
   assert.equal(result.series.length, 2);
 });
 
+test("World Bank comparison queries balance indicators across two named economies", async () => {
+  const calls = [];
+  const service = createWorldBankDataService({
+    fetchImpl: async (url) => {
+      calls.push(new URL(url));
+      return response(worldBankRows([["2024", 3.1]]), url);
+    },
+  });
+  const result = await service.research("Compare GDP growth and inflation in India and US");
+  assert.equal(calls.length, 4);
+  assert.deepEqual([...new Set(calls.map((url) => url.pathname.split("/")[4]))], ["IND", "USA"]);
+  assert.equal(result.series.length, 4);
+});
+
 test("general macro requests use World aggregates and only the bounded default indicators", async () => {
   const calls = [];
   const service = createWorldBankDataService({
