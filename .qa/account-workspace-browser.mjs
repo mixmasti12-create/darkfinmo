@@ -406,6 +406,7 @@ try {
   }
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
@@ -480,6 +481,7 @@ try {
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
   // The watchlist remains attached to account A after reload.
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Load account list", exact: true }).click();
