@@ -1208,7 +1208,7 @@ export function EntityCoreChat() {
           interruptedTask.taskId,
           existing.conversationId,
         ));
-        trackedTask = taskState.tasks.find((task) => task.taskId === interruptedTask.taskId) ?? null;
+        trackedTask = (taskState.tasks ?? []).find((task) => task.taskId === interruptedTask.taskId) ?? null;
         if (!trackedTask) throw new Error("The recovered task could not be loaded from the local ledger.");
       } else if (pendingTask) {
         // A new user turn satisfies the outstanding input request in this chat.
