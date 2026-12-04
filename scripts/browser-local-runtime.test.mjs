@@ -245,7 +245,7 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
 
 
 test("Entity Core uses the same shared browser kernel and has no separate Ollama or Termux path", async () => {
-  const [entityConsole, entityCore, runtime, packageJson] = await Promise.all([
+  const [entityConsole, entityCore, entityRuntime, kernel, packageJson] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
@@ -253,13 +253,14 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
     readFile(new URL("../package.json", import.meta.url), "utf8"),
   ]);
   assert.match(entityConsole, /subscribeBrowserModelKernelStatus/);
-  assert.doesNotMatch(entityConsole, /from ["']\.\/browser-model-kernel["']/);
+  assert.doesNotMatch(entityConsole, /from ["']\\.\\/browser-model-kernel["']/);
   assert.match(entityConsole, /proposeGoalsWithBrowserModel/);
   assert.match(entityConsole, /proposeHypothesesWithBrowserModel/);
   assert.match(entityConsole, /deterministic-fallback/);
-  assert.doesNotMatch(entityConsole, /local-ollama-runtime|inspectLocalOllama|proposeGoalsWithOllama|OLLAMA_ORIGINS|Termux/);
-  assert.match(entityCore, /check-local-model/);
-  assert.match(runtime, /getBrowserModelKernel/);
+  assert.doesNotMatch(entityConsole + entityRuntime, /local-ollama-runtime|inspectLocalOllama|proposeGoalsWithOllama|OLLAMA_ORIGINS|Termux/);
+  assert.match(entityCore, /getBrowserModelKernel\\(\\)\\.load\\(runtime\\.recommendedModelId\\)/);
+  assert.match(entityCore, /getBrowserModelKernel\\(\\)\\.generate/);
+  assert.match(kernel, /getBrowserModelKernel/);
   const scripts = JSON.parse(packageJson).scripts;
   assert.equal(scripts["agent-os:start"], undefined);
   assert.equal(scripts["agent-os:phone-install"], undefined);
