@@ -181,6 +181,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
       throw new Error("Universal orchestrator requires a planned task envelope.");
     }
     if (TERMINAL_TASK_STATES.has(taskInput.status)) throw new Error("A terminal task cannot be executed again.");
+    if (taskInput.status === "running") throw new Error("A running task cannot be claimed a second time.");
     let task = structuredClone(taskInput);
     const events = [];
     let sequence = Number.isInteger(task.eventSequence) ? task.eventSequence : 1;
@@ -311,9 +312,54 @@ export function createUniversalEntityOrchestrator(options = {}) {
     return { task, events, outputs, status: task.status };
   }
 
+  async function resume(task, context = {}) {
+    if (!task || !["planned", "blocked", "waiting_for_input", "waiting_for_approval"].includes(task.status)) {
+      throw new Error("Only planned, blocked or waiting tasks can be resumed.");
+    }
+    return execute(task, context);
+  }
+
+  function cancel(taskInput, reason = "Task cancelled by the user.") {
+    if (!taskInput || typeof taskInput !== "object" || !Array.isArray(taskInput.steps)) {
+      throw new Error("Universal orchestrator requires a planned task envelope.");
+    }
+    if (TERMINAL_TASK_STATES.has(taskInput.status)) throw new Error("A terminal task cannot be cancelled again.");
+    if (taskInput.status === "running") {
+      throw new Error("An in-flight task requires its active executor cancellation signal.");
+    }
+    const task = structuredClone(taskInput);
+    const events = [];
+    let sequence = Number.isInteger(task.eventSequence) ? task.eventSequence : 1;
+    for (const step of task.steps) {
+      if (step.status === "pending" || step.status === "blocked") {
+        step.status = "skipped";
+        step.error = "Task cancelled before this step executed.";
+      }
+    }
+    task.status = "cancelled";
+    task.error = cleanText(reason, "Cancellation reason", 500);
+    task.cancelledAt = now().toISOString();
+    task.updatedAt = task.cancelledAt;
+    sequence += 1;
+    task.eventSequence = sequence;
+    events.push(publish(task, "task_cancelled", task.error, {}, sequence));
+    return { task, events, outputs: [], status: task.status };
+  }
+
+  function registerExecutor(executorId, executor) {
+    const key = cleanText(executorId, "Executor ID", 120);
+    if (typeof executor !== "function") throw new Error("Executor must be a function.");
+    executors.set(key, executor);
+    return key;
+  }
+
+  function unregisterExecutor(executorId) {
+    return executors.delete(cleanText(executorId, "Executor ID", 120));
+  }
+
   function getExecutorIds() {
     return [...executors.keys()].sort();
   }
 
-  return Object.freeze({ plan, execute, getExecutorIds });
+  return Object.freeze({ plan, execute, resume, cancel, registerExecutor, unregisterExecutor, getExecutorIds });
 }
