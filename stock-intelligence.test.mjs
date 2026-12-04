@@ -49,7 +49,7 @@ const summary = {
   decision: "abstain",
 };
 
-function createDeps({ rows, searchResult, sourceInfo, historyError, historyForecast, historyModelResearch } = {})
+function createDeps({ rows, searchResult, sourceInfo, historyError, historyForecast, historyModelResearch } = {}) {
   const calls = { lookup: [], search: [], history: [] };
   const service = createStockIntelligenceService({
     instrumentLookup: (options) => {
