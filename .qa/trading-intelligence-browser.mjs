@@ -48,6 +48,7 @@ try {
     "the trading workspace should remain a lightweight placeholder before navigation",
   );
 
+  await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.getByRole("button", { name: "Forecast Intelligence", exact: true }).click();
   await page.locator("#page-trading").waitFor({ state: "visible" });
   await page.getByRole("heading", { name: "Forecast Intelligence", exact: true }).waitFor();
