@@ -63,7 +63,8 @@ test("voice playback supports pause, resume and cancellation without a remote sp
   assert.match(chat, /window\.speechSynthesis\.pause\(\)/);
   assert.match(chat, /window\.speechSynthesis\.resume\(\)/);
   assert.match(chat, /window\.speechSynthesis\.cancel\(\)/);
-  assert.match(chat, /window\.speechSynthesis\.speak\(utterance\)/);
+  assert.match(chat, /const synth = window\.speechSynthesis/);
+  assert.match(chat, /synth\.speak\(utterance\)/);
   assert.doesNotMatch(chat, /text-to-speech.*api|speech.*provider.*https?:\/\//i);
 });
 
