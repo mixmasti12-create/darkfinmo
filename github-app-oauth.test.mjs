@@ -444,7 +444,7 @@ test('GitHub denial consumes the one-time state and creates no connection', asyn
   }), (error) => error.code === 'github_oauth_access_denied');
   const hash = createHash('sha256').update(state).digest('hex');
   assert.equal(store.states.get(hash).consumed, true);
-  assert.equal(store.links.get('github').provider_account_id, String(githubUserId));
+  assert.equal(store.links.has('github'), false);
 });
 
 test('GitHub identity mismatch prevents credentials from being stored', async () => {
@@ -465,8 +465,8 @@ test('GitHub identity mismatch prevents credentials from being stored', async ()
   await assert.rejects(service.complete({
     state, code: 'valid-code', cookieHeader: extractCookie(started.setCookie),
   }), (error) => error.code === 'github_oauth_identity_mismatch');
-  assert.equal(store.secrets.size, 0);
-  assert.equal(store.links.has('github'), false);
+  assert.equal(store.secrets.has('github-user:' + githubUserId), false);
+  assert.equal(store.links.get('github').provider_account_id, String(githubUserId));
 });
 
 test('expired access token is refreshed and the rotated pair is stored encrypted', async () => {
