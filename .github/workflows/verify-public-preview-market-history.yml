@@ -1,4 +1,4 @@
-name: Verify public preview historical market summary
+name: Verify candidate historical market-data permission gate
 
 on:
   push:
@@ -7,6 +7,12 @@ on:
     paths:
       - ".github/workflows/verify-public-preview-market-history.yml"
       - "scripts/probe-public-preview-market-history.mjs"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "scripts/probe-public-preview-market-history.mjs"
+      - ".github/workflows/verify-public-preview-market-history.yml"
   workflow_dispatch:
 
 permissions:
@@ -18,22 +24,21 @@ concurrency:
 
 jobs:
   public-preview:
-    name: Verify public Render summary API and privacy contract
+    name: Verify historical-data endpoint stays disabled until display permission is confirmed
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
-      - name: Checkout merged source
+      - name: Checkout candidate verification source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Set up Node.js 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
           package-manager-cache: false
-      - name: Syntax-check public preview probe
+      - name: Syntax-check permission-gate probe
         run: node --check scripts/probe-public-preview-market-history.mjs
-      - name: Verify deployed public API
+      - name: Verify candidate data-rights gate
         run: node scripts/probe-public-preview-market-history.mjs
         env:
-          DARKFINMO_PREVIEW_URL: https://darkfinmo-preview.onrender.com
-          DARKFINMO_EXPECTED_RENDER_BRANCH: deploy/github-main-snapshot-2026-11-11
-          DARKFINMO_EXPECTED_RENDER_COMMIT: 3903baddb4a1af1337ea294b0395f13f6ad1f57b
+          DARKFINMO_PREVIEW_URL: https://darkfinmo-entity-core-release-candidate.onrender.com
+          DARKFINMO_EXPECTED_RENDER_BRANCH: release/entity-core-main-2026-12-04

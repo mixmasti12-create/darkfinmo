@@ -47,6 +47,10 @@ jobs:
           npm --version
       - name: Syntax-check the real-auth browser script
         run: node --check .qa/real-neon-account-browser.mjs
+      - name: Syntax-check public release verification probes
+        run: |
+          node --check scripts/probe-public-preview-release.mjs
+          node --check scripts/probe-public-preview-market-history.mjs
       - name: Generate or verify dependency lockfile
         run: |
           set -o pipefail

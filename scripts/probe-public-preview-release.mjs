@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 
-const baseUrl = (process.env.DARKFINMO_PREVIEW_URL || "https://darkfinmo-preview.onrender.com").replace(/\/+$/, "");
-const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "deploy/github-main-snapshot-2026-11-11";
-const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "3903baddb4a1af1337ea294b0395f13f6ad1f57b";
+const baseUrl = (process.env.DARKFINMO_PREVIEW_URL || "https://darkfinmo-entity-core-release-candidate.onrender.com").replace(/\/+$/, "");
+const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "release/entity-core-main-2026-12-04";
+const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "";
 const timeoutMs = 30_000;
 
 async function request(path, options = {}) {
@@ -63,7 +63,12 @@ assert.equal(health.value.service, "darkfinmo-web");
 assert.equal(health.value.status, "ok");
 assert.equal(health.value.mode, "local_first_research");
 assert.equal(health.value.release?.branch, expectedBranch, "Render branch must match the approved preview snapshot.");
-assert.equal(health.value.release?.commit, expectedCommit, "Render commit must exactly match the deployed preview snapshot.");
+const deployedCommit = health.value.release?.commit;
+assert.match(String(deployedCommit || ""), /^[a-f0-9]{40}$/i, "Render release commit must be a full Git commit SHA.");
+assert.equal(health.value.release?.buildCommit, deployedCommit, "Render build commit must match the deployed release commit.");
+assert.equal(health.value.release?.runtimeCommit, deployedCommit, "Render runtime commit must match the deployed release commit.");
+assert.equal(health.value.release?.runtimeMatchesBuild, true, "Render runtime must match the built application.");
+if (expectedCommit) assert.equal(deployedCommit, expectedCommit, "Render commit must match the explicitly pinned release snapshot.");
 assert.equal(health.value.forecastEngine, "not_configured", "Forecast engine must remain disabled.");
 assert.equal(health.value.realtimeEquities, false, "Realtime equities must remain disabled.");
 assert.equal(health.value.liveTrading, false, "Live trading must remain disabled.");
@@ -98,8 +103,8 @@ assert.equal(equityDaily.value.forecastGenerated, false);
 const historySources = await json("/api/v1/market/history-sources");
 assert.equal(historySources.response.status, 200, "Historical source registry must return HTTP 200.");
 assert.equal(historySources.value.provider, "GetMarketHistory");
-assert.equal(historySources.value.enabled, true, "Preview history-summary flag is enabled and must be tested against the live provider.");
-assert.ok(["enabled_historical_daily_summary", "enabled_pending_live_provider_probe"].includes(historySources.value.status));
+assert.equal(historySources.value.enabled, false, "Historical market data must remain disabled until separate customer-facing display permission is confirmed.");
+assert.equal(historySources.value.status, "disabled_by_deployment_config");
 assert.equal(historySources.value.dataset, "stocks/us");
 assert.equal(historySources.value.providerAddressLimitSeconds, 30);
 assert.equal(historySources.value.localRequestLimitPerHour, 30);
@@ -108,46 +113,39 @@ assert.equal(historySources.value.rawBarsReturnedToClient, false);
 assert.equal(historySources.value.rawRedistributionAllowed, false);
 assert.equal(historySources.value.derivedWorksPermitted, true);
 assert.equal(historySources.value.validatedForecasts, false);
-assert.match(historySources.value.experimentalForecasts, /derived_historical_distribution/);
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-let historySummary = await json("/api/v1/market/history-summary?symbol=AAPL");
-if (historySummary.response.status === 429 && historySummary.value.error === "local_request_interval") {
-  process.stdout.write("Waiting for the preview's documented 30-second provider cooldown before one retry.\\n");
-  await sleep(31_000);
-  historySummary = await json("/api/v1/market/history-summary?symbol=AAPL");
-}
-assert.equal(historySummary.response.status, 200, "AAPL derived history summary must be available; received HTTP " + historySummary.response.status + " (" + String(historySummary.value.error || "unknown") + ").");
-const history = historySummary.value;
-assert.equal(history.provider, "GetMarketHistory");
-assert.equal(history.symbol, "AAPL");
-assert.equal(history.dataset, "stocks/us");
-assert.equal(history.dataMode, "historical_daily_derived_summary");
-assert.equal(history.interval, "1d");
-assert.equal(history.status, "available");
-assert.equal(history.rawSeriesIncluded, false);
-assert.equal(history.rawBarsReturnedToClient, false);
-assert.equal(history.decision, "abstain");
-if (history.forecastGenerated === true) {
-  assert.equal(history.forecast?.generated, true);
-  assert.equal(history.forecast?.validationStatus, "not_validated");
-  assert.ok(history.forecast.horizons.every((item) => item.generated === true && item.nonOverlappingSamples === true));
-} else {
-  assert.equal(history.forecast?.generated, false);
-}
-assert.equal(history.provenance?.source?.rightsStatus, "terms_permitted_derived_outputs");
-assert.equal(history.provenance?.quality?.sourceVerified, false);
-for (const field of ["bars", "observations", "ohlcv", "close", "lastClose", "volume"]) {
-  assert.equal(Object.hasOwn(history, field), false, "Raw historical data must not be returned: " + field);
-}
-for (const key of ["windowReturnPct", "dailyReturnStdDevPct", "maxDrawdownPct", "windowRangePct"]) {
-  assert.ok(Number.isFinite(history.metrics?.[key]), "Derived metric missing: " + key);
-}
-const latestBarAgeHours = Number(history.sample?.latestBarAgeHours);
-assert.ok(Number.isFinite(latestBarAgeHours) && latestBarAgeHours >= 0 && latestBarAgeHours <= 168, "Latest daily bar must be within the seven-day freshness limit.");
-assert.ok(Number.isFinite(Date.parse(history.provenance?.timestamps?.sourceTime)), "Source-bar timestamp missing.");
-assert.ok(Number.isFinite(Date.parse(history.retrievedAt)), "Provider retrieval timestamp missing.");
-assert.ok(Date.parse(history.provenance.timestamps.sourceTime) <= Date.parse(history.retrievedAt), "Source timestamp cannot be later than retrieval time.");
+const disabledHistory = await json("/api/v1/market/history-summary?symbol=AAPL");
+assert.equal(disabledHistory.response.status, 503, "Historical data must remain unavailable until display permission is verified.");
+assert.equal(disabledHistory.value.error, "provider_disabled");
+assert.equal(disabledHistory.value.provider, "GetMarketHistory");
+assert.equal(disabledHistory.value.rawSeriesIncluded, false);
+assert.equal(disabledHistory.value.rawBarsReturnedToClient, false);
+assert.equal(disabledHistory.value.forecastGenerated, false);
+assert.equal(disabledHistory.value.fallbackAvailable, true);
+
+const intelligenceSearch = await json("/api/v1/intelligence/search/status");
+assert.equal(intelligenceSearch.response.status, 200, "Stock research capability status must return HTTP 200.");
+assert.equal(intelligenceSearch.value.feature, "stock_intelligence_search_v1");
+assert.equal(intelligenceSearch.value.apiKeyRequired, false);
+assert.equal(intelligenceSearch.value.webResearch?.apiKeyRequired, false);
+assert.equal(intelligenceSearch.value.webResearch?.paidProviderRequired, false);
+
+const worldBankStatus = await json("/api/v1/research/world-bank/status");
+assert.equal(worldBankStatus.response.status, 200, "World Bank research status must return HTTP 200.");
+assert.equal(worldBankStatus.value.provider, "World Bank Indicators API v2");
+assert.equal(worldBankStatus.value.available, true);
+assert.equal(worldBankStatus.value.authenticationRequired, false);
+
+const scholarlyStatus = await json("/api/v1/research/scholarly/status");
+assert.equal(scholarlyStatus.response.status, 200, "Scholarly research status must return HTTP 200.");
+assert.equal(scholarlyStatus.value.provider, "Crossref REST API");
+assert.equal(scholarlyStatus.value.apiKeyRequired, false);
+
+const pageResearchStatus = await json("/api/v1/research/page/status");
+assert.equal(pageResearchStatus.response.status, 200, "Public page extraction status must return HTTP 200.");
+assert.equal(pageResearchStatus.value.mode, "public_https_html_extraction");
+assert.equal(pageResearchStatus.value.apiKeyRequired, false);
+assert.equal(pageResearchStatus.value.paidProviderRequired, false);
 
 const analysis = await json("/api/v1/analysis", {
   method: "POST",
@@ -163,7 +161,7 @@ assert.equal(forecastJournal.response.status, 503, "Forecast journal must not be
 assert.ok(forecastJournal.value.error);
 
 process.stdout.write(
-  "PASS: DarkFinMo public preview release " + expectedCommit.slice(0, 8) +
+  "PASS: DarkFinMo release candidate " + (deployedCommit || "").slice(0, 8) +
   "; homepage and " + assets.size + " built assets returned HTTP 200; health/release identity and reference metadata verified; " +
   "crypto, equity, historical-summary and forecast paths correctly abstain. No user data was written.\n"
 );
