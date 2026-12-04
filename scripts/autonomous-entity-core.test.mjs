@@ -1245,7 +1245,9 @@ test('interrupted task recovery preserves task identity, plan, evidence and chro
   assert.equal(resumed.taskTrace.at(-1).taskId, created.task.taskId);
   assert.equal(resumed.taskTrace.at(-1).traceId, created.task.traceId);
   assert.equal(resumed.taskTrace.at(-1).agentId, 'commander');
-  assert.equal(resumed.taskTrace.at(-2).status, 'interrupted');
+  assert.equal(resumed.taskTrace.at(-3).status, 'interrupted');
+  assert.equal(resumed.taskTrace.at(-2).status, 'running');
+  assert.equal(resumed.taskTrace.at(-1).orchestrationEventType, 'task_resumed');
   assert.throws(() => resumeInterruptedEntityTask(
     resumed,
     created.task.taskId,
@@ -1336,7 +1338,7 @@ test('interrupted task recovery is bounded and requires a new task after three e
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     state = resumeInterruptedEntityTask(state, created.task.taskId, 'conversation-retry');
     assert.equal(state.tasks[0].resumeAttempts, attempt);
-    if (attempt < 3) state = transitionEntityTaskRecord(state, created.task.taskId, 'interrupted');
+    state = transitionEntityTaskRecord(state, created.task.taskId, 'interrupted');
   }
   assert.throws(() => resumeInterruptedEntityTask(state, created.task.taskId, 'conversation-retry'), /safe resume limit/);
 });
