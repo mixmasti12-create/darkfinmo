@@ -307,6 +307,11 @@ assert.ok(marketPanelSource.includes("report.forecast.generated") && marketPanel
 assert.ok(marketPanelSource.includes("si-probability-track") && marketPanelSource.includes("Historical scenarios"), "The report visualizes experimental historical scenario distributions");
 assert.ok(marketPanelSource.includes("technicalIndicators") && marketPanelSource.includes("si-technical-view"), "The report shows derived SMA, RSI and MACD technical context");
 assert.ok(marketPanelSource.includes("modelResearch") && marketPanelSource.includes("si-model-research"), "The report shows walk-forward and holdout model research diagnostics");
+const forecastHandoffSource = await readFile(new URL("./src/forecast-import-handoff.ts", import.meta.url), "utf8");
+const forecastHandoffTradingSource = await readFile(new URL("./src/trading-intelligence.tsx", import.meta.url), "utf8");
+assert.ok(marketPanelSource.includes("queueForecastImportPrefill") && marketPanelSource.includes("openForecastIntelligenceForReport"), "The stock report hands its resolved instrument into Forecast Intelligence");
+assert.ok(forecastHandoffSource.includes("consumeForecastImportPrefill") && forecastHandoffTradingSource.includes("consumeForecastImportPrefill"), "The lazily mounted Forecast Intelligence importer consumes the queued instrument hint");
+assert.ok(forecastHandoffTradingSource.includes('setImportFormat(venue === "NSE" ? "nse-udiff" : venue === "BSE" ? "bse-udiff" : "standard")'), "The import handoff chooses NSE/BSE UDiFF for the matching exchange");
 assert.ok(marketHistorySource.includes("buildMultiHorizonDecision") && marketHistorySource.includes("trialInventoryComplete: false"), "The historical provider evaluates multi-horizon research without bypassing trial-inventory gates");
 assert.ok(marketPanelSource.includes("pageExcerpt") && marketPanelSource.includes("/api/v1/research/page"), "The report retrieves bounded original publisher-page text for source review");
 assert.ok(marketPanelSource.includes("report.resolution.candidates") && marketPanelSource.includes("Research this instrument"), "Ambiguous stock symbols can be disambiguated by exchange");

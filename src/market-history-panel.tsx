@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ChangeEvent } from "react";
 import "./market-history-panel.css";
 import { IssuerFilingImporter } from "./issuer-filing-importer";
 import { StockPicker } from "./stock-picker";
+import { queueForecastImportPrefill } from "./forecast-import-handoff";
 import {
   parseInstrumentReferenceFile,
   SUPPORTED_REFERENCE_EXCHANGES,
@@ -524,6 +525,18 @@ export function MarketHistoryPanel() {
     }
   }
 
+  function openForecastIntelligenceForReport() {
+    const instrument = report?.resolution?.instrument;
+    if (instrument?.symbol) {
+      queueForecastImportPrefill({
+        symbol: instrument.symbol,
+        exchange: instrument.exchange ?? "",
+        exchangeId: instrument.exchangeId ?? "",
+      });
+    }
+    document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "trading" }));
+  }
+
   return (
     <div className="mh-shell">
       <header className="pagehead">
@@ -939,7 +952,7 @@ export function MarketHistoryPanel() {
             </div>
             <div className="si-next-step">
               <p>{report.nextStep}</p>
-              <button className="btn" type="button" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "trading" }))}>Open Forecast Intelligence</button>
+              <button className="btn" type="button" onClick={openForecastIntelligenceForReport}>Open Forecast Intelligence</button>
             </div>
           </section>
 
@@ -1125,7 +1138,7 @@ export function MarketHistoryPanel() {
 
       <section className="mh-next card">
         <div><h2>Complete quantitative analysis with your market file</h2><p className="tiny muted">For NSE/BSE, intraday, crypto or other markets without an enabled licensed history source, download an official timestamped OHLCV file and import it in Forecast Intelligence. NSE CM UDiFF and BSE Equity UDiFF CSV formats are supported. Files are processed in this browser; declare the source, interval, adjustment treatment and data rights.</p></div>
-        <button className="btn" type="button" onClick={() => document.dispatchEvent(new CustomEvent("darkfinmo:navigate", { detail: "trading" }))}>Open Forecast Intelligence</button>
+        <button className="btn" type="button" onClick={openForecastIntelligenceForReport}>Open Forecast Intelligence</button>
       </section>
     </div>
   );

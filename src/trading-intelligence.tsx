@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { neonClient } from "./auth-client";
+import { consumeForecastImportPrefill } from "./forecast-import-handoff";
 import { createMarketDatasetManifest } from "../market-dataset.mjs";
 import { normalizeExchangeBhavcopyFiles, type ExchangeBhavcopyVenue } from "../exchange-bhavcopy-import.mjs";
 import {
@@ -153,6 +154,41 @@ export function TradingIntelligence() {
   const [importFormat, setImportFormat] = useState<"standard" | "google-sheets" | "nse-udiff" | "bse-udiff">("standard");
   const [googleImportSymbol, setGoogleImportSymbol] = useState("AAPL");
   const [googleImportExchange, setGoogleImportExchange] = useState("NASDAQ");
+
+  useEffect(() => {
+    const applyPendingImport = () => {
+      const request = consumeForecastImportPrefill();
+      if (!request) return;
+      const symbol = request.symbol.trim().toUpperCase().slice(0, 32);
+      const exchange = (request.exchange || request.exchangeId || "").trim().toUpperCase().slice(0, 32);
+      const exchangeId = (request.exchangeId ?? "").toUpperCase();
+      const venue = exchangeId.includes("NSE") || exchange.includes("NSE")
+        ? "NSE"
+        : exchangeId.includes("BSE") || exchange.includes("BSE")
+          ? "BSE"
+          : null;
+      setGoogleImportSymbol(symbol);
+      setGoogleImportExchange(exchange || "NASDAQ");
+      setImportFormat(venue === "NSE" ? "nse-udiff" : venue === "BSE" ? "bse-udiff" : "standard");
+      setSourceName(venue ? "User-selected " + venue + " UDiFF Bhavcopy (unverified)" : "User-supplied OHLCV source");
+      setSourceReference(venue === "NSE"
+        ? "https://www.nseindia.in/all-reports"
+        : venue === "BSE" ? "https://www.bseindia.com/markets/marketinfo/bhavcopy" : "");
+      setBarInterval(venue ? "1d" : "");
+      setAdjustmentTreatment("unknown_unverified");
+      setRightsClaim("unknown_unverified");
+      setRightsEvidenceReference("");
+      setTab("decision");
+      setError("");
+      setMessage("Research requested for " + symbol + (exchange ? " · " + exchange : "") +
+        ". The existing dataset is unchanged until you choose a matching file. The preselected import format is ready; confirm source/rights and corporate-action treatment, then choose the CSV. The file stays in this browser.");
+    };
+    document.addEventListener("darkfinmo:forecast-import-prefill", applyPendingImport);
+    applyPendingImport();
+    return () => document.removeEventListener("darkfinmo:forecast-import-prefill", applyPendingImport);
+  }, []);
+
+
   const [activeInstrumentKey, setActiveInstrumentKey] = useState("");
   const [fileName, setFileName] = useState("");
   const [barInterval, setBarInterval] = useState("");
