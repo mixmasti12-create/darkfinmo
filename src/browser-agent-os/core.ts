@@ -1135,6 +1135,7 @@ export class BrowserAgentOSCore {
     const agentId = normalizeAgentId(input.agentId);
     if (agentId !== "quant-strategist") throw new Error("Only Quant Strategist may create deterministic calculations.");
     const taskId = cleanText(input.taskId, "taskId", 120);
+    const runId = cleanText(input.runId, "runId", 120);
     const task = await this.getOne<Record<string, unknown>>("tasks", taskId);
     if (!task || task.agentId !== agentId || task.status !== "running") throw new Error("Calculation must belong to Quant Strategist's active task.");
     const operation = cleanText(input.operation, "operation", 50);
@@ -1163,6 +1164,7 @@ export class BrowserAgentOSCore {
           || existing.inputHash !== inputHash || existing.resultHash !== resultHash) {
           throw new Error("Calculation idempotency key was already used for different calculation content.");
         }
+        await this.writeForActiveRun(agentId, taskId, runId, [], () => {});
         return existing;
       }
     }
@@ -1172,7 +1174,7 @@ export class BrowserAgentOSCore {
       inputHash, resultHash, idempotencyKey, createdAt: nowIso(),
     };
     const trace = makeTrace("finance_calculation_recorded", "Stored a deterministic finance calculation with reproducible hashes.", agentId, String(task.missionId), { calcId: calc.calcId, operation, inputHash: calc.inputHash, resultHash: calc.resultHash });
-    await this.write(["calculations", "trace"], (tx) => {
+    await this.writeForActiveRun(agentId, taskId, runId, ["calculations", "trace"], (tx) => {
       tx.objectStore("calculations").add(calc);
       tx.objectStore("trace").add(trace);
     });
