@@ -3,7 +3,7 @@ import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnaly
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
-  type EntityState, type EntityTaskRecord, type EntityExecutionPlan,
+  type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
@@ -474,6 +474,7 @@ export function EntityCoreChat() {
   const [modelStatus, setModelStatus] = useState(getBrowserModelKernelStatus());
   const [historyFilter, setHistoryFilter] = useState("");
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
+  const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [speechPaused, setSpeechPaused] = useState(false);
@@ -501,6 +502,12 @@ export function EntityCoreChat() {
     .sort((left, right) => Number(right.lang.toLowerCase() === speechLanguage.toLowerCase())
       - Number(left.lang.toLowerCase() === speechLanguage.toLowerCase())
       || left.name.localeCompare(right.name)), [speechLanguage, speechVoices]);
+  const activeTaskIds = useMemo(() => new Set(
+    (active?.messages ?? []).map((message) => message.taskId).filter((value): value is string => typeof value === "string"),
+  ), [active]);
+  const activeTaskTrace = useMemo(() => entityTaskTrace
+    .filter((event) => activeTaskIds.has(event.taskId))
+    .slice(-16), [activeTaskIds, entityTaskTrace]);
 
   useEffect(() => {
     if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
@@ -739,6 +746,7 @@ export function EntityCoreChat() {
   const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
     entityStateRef.current = next;
     setEntityTasks(next.tasks ?? []);
+    setEntityTaskTrace(next.taskTrace ?? []);
     const result = await saveEntityState(next);
     setTaskStorageNotice(result.message);
     return next;
@@ -878,6 +886,7 @@ export function EntityCoreChat() {
       if (!mounted) return;
       entityStateRef.current = state ?? null;
       setEntityTasks(state?.tasks ?? []);
+      setEntityTaskTrace(state?.taskTrace ?? []);
     };
     const onEntityStateChanged = (event: Event) => {
       const next = (event as CustomEvent<EntityState>).detail;
@@ -928,6 +937,7 @@ export function EntityCoreChat() {
         if (mounted && state) {
           entityStateRef.current = state;
           setEntityTasks(state.tasks ?? []);
+          setEntityTaskTrace(state.taskTrace ?? []);
         }
       }).catch(() => undefined).finally(() => { refreshing = false; });
     };
@@ -1869,6 +1879,30 @@ export function EntityCoreChat() {
               </div>
             </article>
           ))}
+          {activeTaskTrace.length > 0 && (
+            <section className="entity-chat-execution-trace" aria-label="Task execution trace" aria-live="polite">
+              <div className="entity-chat-execution-trace-head">
+                <strong>Task execution</strong>
+                <small>{activeTaskTrace.length} recent events · saved in this browser</small>
+              </div>
+              <ol>
+                {activeTaskTrace.map((event) => (
+                  <li key={event.eventId}>
+                    <div className="entity-chat-execution-trace-meta">
+                      <span>{(event.orchestrationEventType ?? event.eventType).replace(/_/g, " ")}</span>
+                      <time>{formatTime(event.occurredAt)}</time>
+                    </div>
+                    <p>{event.summary}</p>
+                    {(event.agentId || event.stepId || event.toolId) && (
+                      <small>
+                        {[event.agentId, event.stepId, event.toolId].filter(Boolean).join(" · ")}
+                      </small>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
           {busy && streamingText ? (
             <article className="entity-chat-message is-assistant is-streaming" aria-live="polite">
               <div className="entity-chat-avatar">D</div>
