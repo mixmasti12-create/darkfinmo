@@ -59,7 +59,11 @@ try {
   // The conversation and task trace must survive a same-profile page reload.
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
-  await page.getByText("Explain what a mutex is in programming.", { exact: true }).waitFor({ state: "visible" });
+  const userRequestMessage = page.locator(".entity-chat-message.is-user").filter({
+    hasText: "Explain what a mutex is in programming.",
+  });
+  await userRequestMessage.waitFor({ state: "visible" });
+  assert.equal(await userRequestMessage.count(), 1, "The originating user request is present exactly once in the transcript.");
   await page.locator('[aria-label="Task execution trace"]').waitFor({ state: "visible" });
   const restoredEvents = await page.locator('[aria-label="Task execution trace"] li .entity-chat-execution-trace-meta span').allTextContents();
   assert.ok(restoredEvents.some((value) => value.includes("task waiting")), "The saved task trace survives reload.");
