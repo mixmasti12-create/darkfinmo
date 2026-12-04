@@ -100,9 +100,9 @@ function requireUtc(value: unknown, field: string): string {
   }
   return new Date(value).toISOString();
 }
-function getToolId(agentId: RuntimeAgentId): string {
+function getToolId(agentId: RuntimeAgentId, taskType: string): string {
   if (agentId === "commander") throw new Error("Commander coordinates work and does not claim specialist execution tasks.");
-  return expectedToolForAgent(agentId);
+  return expectedToolForAgent(agentId, taskType);
 }
 function currentAssignmentMatches(context: RuntimeContext, kernel: RuntimeModelKernel): void {
   const status = kernel.getStatus();
@@ -142,7 +142,7 @@ async function executeLocalTool(
   context: RuntimeContext,
 ): Promise<{ toolId: string; arguments: JsonObject; result: JsonObject; evidenceFactIds: string[]; calculationIds: string[]; verificationTargetTaskId?: string }> {
   const input = asObject(task.input ?? {}, "Task input");
-  const checked = validateTaskInputs(agentId, input);
+  const checked = validateTaskInputs(agentId, input, task.taskType);
   const toolId = checked.toolId;
 
   if (agentId === "data-scout") {
@@ -207,15 +207,15 @@ async function executeLocalTool(
   if (agentId === "ux-intelligence") {
     // Preserve user-supplied UX audit tasks while keeping UX Intelligence
     // responsible for its separate bounded news-triage capability.
-    if (Array.isArray(input.uiFindings) && !Array.isArray(input.newsArticles)) {
+    if (task.taskType === "ux_audit" && Array.isArray(input.uiFindings)) {
       const findings = input.uiFindings as unknown[];
       const normalized = findings.slice(0, 20).map((value, index) => {
-        if (typeof value === "string") return { observationId: "ui-" + (index + 1), observation: safeSummary(value, "Legacy UI observation", 600), severity: "unspecified", viewport: "not supplied" };
-        const finding = asObject(value, "Legacy UI finding " + (index + 1));
+        if (typeof value === "string") return { observationId: "ui-" + (index + 1), observation: safeSummary(value, "UX observation", 600), severity: "unspecified", viewport: "not supplied" };
+        const finding = asObject(value, "UX finding " + (index + 1));
         return {
           observationId: typeof finding.observationId === "string" ? finding.observationId.slice(0, 80) : "ui-" + (index + 1),
           area: typeof finding.area === "string" ? finding.area.slice(0, 120) : "unspecified",
-          observation: safeSummary(finding.observation, "Legacy UI observation", 600),
+          observation: safeSummary(finding.observation, "UX observation", 600),
           severity: typeof finding.severity === "string" ? finding.severity.slice(0, 30) : "unspecified",
           viewport: typeof finding.viewport === "string" ? finding.viewport.slice(0, 80) : "not supplied",
           reproduction: typeof finding.reproduction === "string" ? finding.reproduction.slice(0, 400) : "",
@@ -226,8 +226,8 @@ async function executeLocalTool(
         arguments: { legacyUxObservationCount: normalized.length },
         result: {
           reviewedObservations: normalized,
-          sourceBoundary: "legacy_user_supplied_first_party_ui_notes_only",
-          migrationNotice: "UX review uses only the supplied observations; no live DOM inspection or browser telemetry collection occurred in this task.",
+          sourceBoundary: "user_supplied_first_party_ux_observations_only",
+          reviewLimits: { browserDomInspected: false, telemetryQueried: false, customerRecordsAccessed: false },
           browserDomInspected: false,
         },
         evidenceFactIds: [],
@@ -522,17 +522,16 @@ export async function runBrowserAgentTask(
     onStage?.("Loading private agent context");
     const activeContext = await api<RuntimeContext>("/runtime/context?agentId=" + encodeURIComponent(agentId) + "&taskId=" + encodeURIComponent(task.taskId));
     currentAssignmentMatches(activeContext, modelKernel);
-    const expectedTaskType: Record<Exclude<RuntimeAgentId, "commander">, string> = {
-      "data-scout": "finance_research",
-      "quant-strategist": "finance_calculation",
-      "risk-auditor": "risk_review",
-      "ux-intelligence": "news_research",
+    const expectedTaskTypes: Record<Exclude<RuntimeAgentId, "commander">, readonly string[]> = {
+      "data-scout": ["finance_research"],
+      "quant-strategist": ["finance_calculation"],
+      "risk-auditor": ["risk_review"],
+      "ux-intelligence": ["news_research", "ux_audit"],
     };
-    const legacyUxTask = agentId === "ux-intelligence" && task.taskType === "ux_audit";
-    if (task.taskType !== expectedTaskType[agentId] && !legacyUxTask) {
-      throw new Error(AGENT_NAMES[agentId] + " requires task type " + expectedTaskType[agentId] + ".");
+    if (!expectedTaskTypes[agentId].includes(task.taskType)) {
+      throw new Error(AGENT_NAMES[agentId] + " requires one of task types " + expectedTaskTypes[agentId].join(", ") + ".");
     }
-    selectedToolId = getToolId(agentId);
+    selectedToolId = getToolId(agentId, task.taskType);
     const toolDefinition = activeContext.allowedTools.find((item) => item.toolId === selectedToolId);
     if (!toolDefinition || toolDefinition.executable !== true || toolDefinition.status !== "enabled" || !activeContext.agent.permissions.includes("tools.execute") || !activeContext.agent.permissions.includes(toolDefinition.permission)) {
       throw new Error("The selected specialist does not have the active permission and enabled tool required for this task.");
