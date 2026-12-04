@@ -266,7 +266,6 @@ AS $$
 DECLARE
   v_user_id uuid := public.current_user_id();
   v_device public.device_runner_devices%ROWTYPE;
-  v_inserted boolean := false;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
