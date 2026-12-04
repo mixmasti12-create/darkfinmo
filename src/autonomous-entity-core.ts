@@ -968,11 +968,10 @@ export function interruptUnfinishedEntityTasks(
   const nowMs = now.getTime();
   const pending = (state.tasks ?? []).filter((task) => {
     if (task.status !== "created" && task.status !== "running") return false;
-    if (!currentSessionId || !task.executionSessionId) return true;
+    if (!currentSessionId) return true;
     if (task.executionSessionId === currentSessionId && interruptOwnedSessionImmediately) return true;
-    const heartbeatAt = typeof task.executionHeartbeatAt === "string"
-      ? Date.parse(task.executionHeartbeatAt)
-      : Number.NaN;
+    const heartbeatValue = task.executionHeartbeatAt ?? task.updatedAt;
+    const heartbeatAt = typeof heartbeatValue === "string" ? Date.parse(heartbeatValue) : Number.NaN;
     return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
   });
   if (!pending.length) return state;
