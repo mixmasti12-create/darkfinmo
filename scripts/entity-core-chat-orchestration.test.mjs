@@ -8,12 +8,17 @@ test("every new Entity Core chat task is planned through the universal envelope 
     readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
   ]);
   assert.match(chat, /createUniversalEntityTask/);
+  assert.match(chat, /createUniversalEntityOrchestrator/);
+  assert.match(chat, /entity-core-chat-capability/);
+  assert.match(chat, /appendEntityTaskExecutionEvents/);
+  assert.match(chat, /orchestrator\.execute\(dispatchedTask\.task/);
   assert.match(chat, /conversationId: existing\.conversationId/);
   assert.match(chat, /selectedAgentIds: universalTask\.selectedAgentIds/);
   assert.match(chat, /taskId: universalTask\.taskId/);
   assert.match(chat, /traceId: universalTask\.traceId/);
   assert.match(chat, /Planned agent roles:/);
   assert.match(chat, /These are planned steps, not completed operations/);
+  assert.match(chat, /taskDisposition/);
   assert.match(taskCore, /taskId\?: string/);
   assert.match(taskCore, /traceId\?: string/);
   assert.match(taskCore, /Entity Core task ID already exists/);
