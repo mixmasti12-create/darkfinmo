@@ -101,6 +101,15 @@ test("fresh browser profiles remain in Assist mode until auto-run is explicitly 
   assert.match(mission, /Assist mode · auto-run paused/);
 });
 
+test("Playwright acceptance verifies Assist mode by default and explicit auto-run opt-in", async () => {
+  const browser = await read(".qa/agent-os-browser.mjs");
+  assert.ok(browser.includes('page.getByText("Assist mode · auto-run paused"'));
+  assert.ok(browser.includes('page.getByRole("button", { name: "Enable auto-run", exact: true })'));
+  assert.ok(browser.includes('page.getByText("Autonomous finance mode enabled"'));
+  assert.ok(browser.includes('page.getByRole("button", { name: "Pause auto-run", exact: true })'));
+  assert.ok(browser.includes("await pauseAutoRun.click()"));
+});
+
 test("publisher news leads are triaged by UX Intelligence and independently reviewed", async () => {
   const runtime = await read("src/browser-agent-os/auto-runtime.ts");
   const execution = await read("src/browser-agent-os/execution-runtime.ts");
