@@ -49,7 +49,7 @@ const CODE_ASSISTANCE_SYSTEM_PROMPT = [
 ].join("\n");
 
 type ModelReply = { answer: string; needs: string[]; followUpQuestion: string };
-type ResearchResponse = { sources: EntityChatSource[]; warning: string | null };
+type ResearchResponse = { sources: EntityChatSource[]; warning: string | null; analysis: string | null };
 
 type BrowserSpeechAlternative = { transcript: string };
 type BrowserSpeechResult = ArrayLike<BrowserSpeechAlternative>;
@@ -102,45 +102,8 @@ function parseModelReply(raw: string): ModelReply {
   if (!text) throw new Error("The local model returned an empty response.");
   return { answer: text, needs: [], followUpQuestion: "" };
 }
-async function runPublicResearch(query: string): Promise<ResearchResponse> {
-  const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  const body: unknown = await response.json().catch(() => null);
-  if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
-    throw new Error("Public research returned HTTP " + response.status + ".");
-  }
-  const data = body as Record<string, unknown>;
-  if (typeof data.retrievedAt !== "string" || !Number.isFinite(Date.parse(data.retrievedAt))) {
-    throw new Error("The public search adapter did not return a valid retrieval timestamp; source dates were not invented.");
-  }
-  const searchRetrievedAt = new Date(data.retrievedAt).toISOString();
-  const rows = Array.isArray(data.results) ? data.results.slice(0, MAX_RESEARCH_SOURCES) : [];
-  const sources: EntityChatSource[] = rows.flatMap((raw): EntityChatSource[] => {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
-    const item = raw as Record<string, unknown>;
-    const url = safePublicUrl(item.url);
-    const title = typeof item.title === "string" ? item.title.trim().slice(0, 220) : "";
-    if (!url || !title) return [];
-    return [{
-      title,
-      url,
-      snippet: typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "",
-      publishedAt: typeof item.publishedDate === "string" ? item.publishedDate.slice(0, 100)
-        : typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
-      retrievedAt: searchRetrievedAt,
-      pageTitle: null,
-      pagePublishedAt: null,
-      pageRetrievedAt: null,
-      pageExcerpt: null,
-      pageStatus: "search-snippet-only",
-    }];
-  });
-  if (!sources.length) {
-    return { sources: [], warning: "The search adapter returned no usable HTTPS source results." };
-  }
-
+async function retrievePublicResearchPages(sources: EntityChatSource[]): Promise<ResearchResponse> {
+  if (!sources.length) return { sources: [], warning: "No usable public source results were returned.", analysis: null };
   const pageWarnings: string[] = [];
   for (const source of sources.slice(0, MAX_RESEARCH_PAGE_FETCHES)) {
     try {
@@ -183,7 +146,198 @@ async function runPublicResearch(query: string): Promise<ResearchResponse> {
       ? "Retrieved " + retrievedCount + " of up to " + Math.min(sources.length, MAX_RESEARCH_PAGE_FETCHES)
         + " public page(s). Remaining results are search snippets only. " + pageWarnings.slice(0, 2).join(" ")
       : null,
+    analysis: null,
   };
+}
+
+async function runPublicResearch(query: string): Promise<ResearchResponse> {
+  const response = await fetch("/api/v1/research/search?q=" + encodeURIComponent(query), {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
+    throw new Error("Public research returned HTTP " + response.status + ".");
+  }
+  const data = body as Record<string, unknown>;
+  if (typeof data.retrievedAt !== "string" || !Number.isFinite(Date.parse(data.retrievedAt))) {
+    throw new Error("The public search adapter did not return a valid retrieval timestamp; source dates were not invented.");
+  }
+  const searchRetrievedAt = new Date(data.retrievedAt).toISOString();
+  const rows = Array.isArray(data.results) ? data.results.slice(0, MAX_RESEARCH_SOURCES) : [];
+  const sources: EntityChatSource[] = rows.flatMap((raw): EntityChatSource[] => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const item = raw as Record<string, unknown>;
+    const url = safePublicUrl(item.url);
+    const title = typeof item.title === "string" ? item.title.trim().slice(0, 220) : "";
+    if (!url || !title) return [];
+    return [{
+      title,
+      url,
+      snippet: typeof item.snippet === "string" ? item.snippet.trim().slice(0, 900) : "",
+      publishedAt: typeof item.publishedDate === "string" ? item.publishedDate.slice(0, 100)
+        : typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
+      retrievedAt: searchRetrievedAt,
+      pageTitle: null,
+      pagePublishedAt: null,
+      pageRetrievedAt: null,
+      pageExcerpt: null,
+      pageStatus: "search-snippet-only",
+    }];
+  });
+  const result = await retrievePublicResearchPages(sources);
+  return {
+    ...result,
+    warning: [result.warning, typeof data.warning === "string" ? data.warning.slice(0, 220) : null]
+      .filter(Boolean).join(" ") || null,
+  };
+}
+
+function summarizeInstrumentIntelligence(data: Record<string, unknown>): string {
+  const record = (value: unknown): Record<string, unknown> | null =>
+    value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  const textValue = (value: unknown, max = 240): string =>
+    typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
+  const numberValue = (value: unknown): string =>
+    typeof value === "number" && Number.isFinite(value)
+      ? new Intl.NumberFormat("en-US", { maximumFractionDigits: 3 }).format(value)
+      : "";
+  const resolution = record(data.resolution);
+  const instrument = record(resolution?.instrument);
+  const candidates = Array.isArray(resolution?.candidates) ? resolution.candidates.slice(0, 4) : [];
+  const marketData = record(data.marketData);
+  const marketSummary = record(marketData?.summary);
+  const sample = record(marketSummary?.sample);
+  const metrics = record(marketSummary?.metrics);
+  const fundamentals = record(data.fundamentals);
+  const history = record(data.fiveYearHistory);
+  const forecast = record(data.forecast);
+  const filings = record(data.officialFilings);
+  const scenarios = record(data.scenarios);
+  const investmentPlan = record(data.investmentPlan);
+  const parts: string[] = [];
+
+  if (resolution) {
+    parts.push("Instrument resolution: " + textValue(resolution.status, 80) + " (reference catalogue only; not proof of a current listing).");
+    if (instrument) {
+      parts.push("Resolved instrument: " + [
+        textValue(instrument.symbol, 40),
+        textValue(instrument.name, 120),
+        textValue(instrument.exchange, 50),
+        textValue(instrument.market, 50),
+      ].filter(Boolean).join(" · "));
+    } else if (candidates.length) {
+      parts.push("Instrument candidates (not selected): " + candidates.flatMap((raw) => {
+        const candidate = record(raw);
+        return candidate ? [[textValue(candidate.symbol, 24), textValue(candidate.name, 70), textValue(candidate.exchange, 40)].filter(Boolean).join(" · ")] : [];
+      }).join("; "));
+    }
+  }
+  if (marketData) {
+    parts.push("Historical data: " + textValue(marketData.status, 80) + " · " + textValue(marketData.provider, 80)
+      + " · " + textValue(marketData.message, 220));
+    if (marketSummary) {
+      const metricNames = [
+        ["windowReturnPct", "window return %"],
+        ["dailyReturnStdDevPct", "daily volatility %"],
+        ["maxDrawdownPct", "maximum drawdown %"],
+        ["windowRangePct", "window range %"],
+      ] as const;
+      const metricText = metricNames.flatMap(([key, label]) => {
+        const value = numberValue(metrics?.[key]);
+        return value ? [label + " " + value] : [];
+      });
+      const latestDate = textValue(marketSummary.latestBarDate, 30) || textValue(sample?.windowEnd, 40);
+      const bars = numberValue(sample?.barsAnalyzed);
+      parts.push("Historical summary only: " + [
+        latestDate ? "latest window/date " + latestDate : "",
+        bars ? bars + " bars" : "",
+        ...metricText,
+        "raw candles and real-time quote not returned",
+      ].filter(Boolean).join("; "));
+    }
+  }
+  if (history) parts.push("Five-year raw history: " + textValue(history.status, 80) + " · " + textValue(history.message, 180));
+  if (fundamentals) parts.push("Issuer fundamentals: " + textValue(fundamentals.status, 80) + " · " + textValue(fundamentals.message, 180));
+  if (filings) {
+    parts.push("Official filing guide: " + textValue(filings.status, 80) + " · " + textValue(filings.exchange, 80)
+      + (Array.isArray(filings.links) ? " · " + filings.links.slice(0, 3).flatMap((raw) => {
+        const link = record(raw);
+        const url = safePublicUrl(link?.url);
+        const label = textValue(link?.label, 80);
+        return url && label ? [label + " " + url] : [];
+      }).join("; ") : ""));
+  }
+  if (scenarios) parts.push("Scenario modelling: " + textValue(scenarios.status, 80) + " · " + textValue(scenarios.message, 140));
+  if (investmentPlan) parts.push("Investment plan: " + textValue(investmentPlan.status, 80) + " · " + textValue(investmentPlan.message, 140));
+  if (forecast) parts.push("Forecast: " + textValue(forecast.status, 80) + " · generated=" + String(forecast.generated === true)
+    + " · " + textValue(forecast.reason, 140));
+  const nextStep = textValue(data.nextStep, 220);
+  if (nextStep) parts.push("Recommended next evidence step: " + nextStep);
+  return parts.join("\n").slice(0, 1_500);
+}
+
+async function runStockIntelligenceResearch(query: string): Promise<ResearchResponse> {
+  const response = await fetch("/api/v1/intelligence/search?q=" + encodeURIComponent(query), {
+    headers: { Accept: "application/json" },
+    cache: "no-store",
+  });
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok || !body || typeof body !== "object" || Array.isArray(body)) {
+    throw new Error("Instrument and issuer research returned HTTP " + response.status + ".");
+  }
+  const data = body as Record<string, unknown>;
+  const research = data.research && typeof data.research === "object" && !Array.isArray(data.research)
+    ? data.research as Record<string, unknown>
+    : {};
+  const retrievedAt = typeof research.retrievedAt === "string" && Number.isFinite(Date.parse(research.retrievedAt))
+    ? new Date(research.retrievedAt).toISOString()
+    : null;
+  const rows = Array.isArray(research.results) ? research.results.slice(0, MAX_RESEARCH_SOURCES) : [];
+  const sources: EntityChatSource[] = rows.flatMap((raw): EntityChatSource[] => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw) || !retrievedAt) return [];
+    const item = raw as Record<string, unknown>;
+    const url = safePublicUrl(item.url);
+    const title = typeof item.title === "string" ? item.title.trim().slice(0, 220) : "";
+    if (!url || !title) return [];
+    const engine = textValueForResearch(item.engine, 80);
+    return [{
+      title,
+      url,
+      snippet: [
+        typeof item.snippet === "string" ? item.snippet.trim().slice(0, 720) : "",
+        engine ? "Search engine: " + engine : "",
+      ].filter(Boolean).join("\n"),
+      publishedAt: typeof item.publishedDate === "string" ? item.publishedDate.slice(0, 100)
+        : typeof item.publishedAt === "string" ? item.publishedAt.slice(0, 100) : null,
+      retrievedAt,
+      pageTitle: null,
+      pagePublishedAt: null,
+      pageRetrievedAt: null,
+      pageExcerpt: null,
+      pageStatus: "search-snippet-only",
+    }];
+  });
+  const pageResult = await retrievePublicResearchPages(sources);
+  const searchError = recordForResearch(research.error);
+  const warningParts = [
+    pageResult.warning,
+    textValueForResearch(searchError?.message, 220),
+    textValueForResearch(research.warning, 220),
+    rows.length && !retrievedAt ? "Instrument search results were omitted because the provider did not return a valid retrieval timestamp." : "",
+  ].filter(Boolean);
+  return {
+    sources: pageResult.sources,
+    warning: warningParts.join(" ") || null,
+    analysis: summarizeInstrumentIntelligence(data),
+  };
+}
+
+function recordForResearch(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+function textValueForResearch(value: unknown, max = 220): string {
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 }
 async function runWorldBankResearch(query: string): Promise<ResearchResponse> {
   const response = await fetch("/api/v1/research/world-bank?q=" + encodeURIComponent(query), {
