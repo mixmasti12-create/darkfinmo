@@ -1385,7 +1385,7 @@ export class BrowserAgentOSCore {
       summary: "Risk Auditor independently verified task " + targetTaskId + (passed ? ": passed." : ": failed integrity review."),
       durationMs: null, createdAt: timestamp,
     };
-    await this.write(["tasks", "runs", "artifacts", "verifications", "riskVetoes", "toolInvocations", "trace"], (tx) => {
+    await this.writeForActiveRun("risk-auditor", reviewerTaskId, reviewerRunId, ["artifacts", "verifications", "riskVetoes", "toolInvocations", "trace"], (tx) => {
       tx.objectStore("tasks").put(updatedTask);
       tx.objectStore("tasks").put(reviewerUpdatedTask);
       tx.objectStore("runs").put(reviewerUpdatedRun);
