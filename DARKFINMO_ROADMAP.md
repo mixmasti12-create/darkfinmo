@@ -1,4 +1,19 @@
-## 2 December 2026 — Mission Control six-identity release
+## Current product direction and release-candidate checkpoint — 4 December 2026
+
+DarkFinMo is now being developed as a **chat-first Autonomous Intelligence Platform**. Universal Entity Core is the main workspace; Finance & News Intelligence is the first specialist department. Agent OS specialists remain connected internal departments, not separate front-end products.
+
+- Candidate URL: https://darkfinmo-entity-core-release-candidate.onrender.com
+- Candidate branch: `release/entity-core-main-2026-12-04`
+- Current source checkpoint: `9d0756ca27ddd7d8432b59489a2af76306bf4324` (validation build pending)
+- Latest completed remote validation before this documentation-only update: 980 tests passed, TypeScript passed, Vite build passed and built-server smoke passed.
+- The candidate’s paper-trading UI, simulated order-entry runtime and account-export access are retired. Historical ledger tables and records are preserved on the isolated branch but app-role access, policies, trigger and enforcement function are revoked. Do not re-enable them. Quantitative historical backtests and scenario analysis are distinct research tools and remain available.
+- Production remains on its older GitLab snapshot branch. No production merge, deployment, migration, secret update or production-data change has occurred.
+
+The next work stays on this isolated release branch until the candidate build and remote checks pass. Physical-device testing is not a prerequisite for finishing source-side and hosted validation; it can be performed when the completed live candidate is reviewed.
+
+---
+
+## 2 December 2026 — Historical Mission Control release checkpoint
 
 The current production website is live at https://darkfinmo-production.onrender.com. GitHub PR #140 is merged into `main` as `0eac6cfcbbd35c6083ba485c715200c876b05081`. The six-identity Mission Control alignment is deployed from GitLab mirror commit `72bd0e7ede6c97b9743ad1887ab4bd964d09c07c` in Render deploy `dep-dc7u5cnlk1mc73fslvp0` (`live`). GitHub full CI and browser acceptance passed on the merge commit.
 
@@ -16,9 +31,9 @@ See [the 2 December Mission Control release note](docs/agent-os-mission-control-
 
 The browser-first Agent OS/research track (Phases 1–11) is implemented on `ui/product-redesign-2026-11` and deployed to the isolated DarkFinMo preview. Its current phase-by-phase status, test evidence and explicit boundaries are recorded in [the 1 December phase status report](docs/agent-os-and-trading-phase-status-2026-12-01.md).
 
-The current verified implementation uses separate Entity Core and Agent OS storage/memory with one shared page-level WebLLM kernel. Specialist execution, Round Table, manual dispatch, learning doctrine and model commissioning are user-triggered/manual. Automatic workers, paper order-entry, broker connectivity, production deployment and provider-gated market data remain disabled.
+The historical implementation uses separate Entity Core and Agent OS storage/memory with one shared page-level WebLLM kernel. Specialist execution, Round Table, manual dispatch, learning doctrine and model commissioning are user-triggered/manual. Automatic workers and broker connectivity remain disabled. Paper order-entry is retired in the current release candidate.
 
-This does **not** mean the wider Trading Intelligence v2 roadmap is complete. Its Phase 1 data-source verification, full multi-instrument portfolio backtester, full Time Machine, account-level risk acceptance, paper-ledger migration acceptance, approved feeds, comprehensive financial disclosures, backup/restore and broker/compliance gates remain as classified in the linked report.
+This does **not** mean the wider Finance & News Intelligence roadmap is complete. Data-source verification, multi-instrument analysis, forecast calibration, account recovery, approved feeds, comprehensive source/data-rights controls, backup/restore and compliance gates remain. The former paper-ledger feature is retired rather than an outstanding product phase.
 
 - Feature branch: `ui/product-redesign-2026-11`; PR #97 remains draft/open/unmerged.
 - Isolated preview: https://darkfinmo-preview.onrender.com — deployed commit `866364317a46900bbc3063581b0705142ad8e9eb`.
@@ -53,7 +68,7 @@ This does **not** mean the wider Trading Intelligence v2 roadmap is complete. It
 - The two CI/probe commits after the application snapshot add only the read-only production probe and workflow; they do not change deployed application source. Render auto-deploy remains off.
 
 ### Honest capability classification and remaining gates
-- **Available in the beta:** local-first Data Studio, ML Workbench, Scientist Lab, Research Desk, Market Research and Trading Intelligence code paths; local CSV/data analysis; instrument/exchange reference metadata; free search path; paper-only workflows.
+- **Available in the historical beta codebase:** local-first Data Studio, ML Workbench, Scientist Lab, Research Desk, Market Research and Forecast Intelligence; local CSV/data analysis; instrument/exchange reference metadata; free search path. The current release candidate leads with Universal Entity Core.
 - **Still unavailable or intentionally gated:** live crypto quotes, live NSE/BSE/US quotes, licensed equity data feed, validated financial forecasting, autonomous model promotion and broker/exchange execution. The historical US derived-summary route is disabled on this service. Finance Overview/demo instruments remain visibly illustrative.
 - **Remaining Phase 1 release work:** production-branch email OTP delivery test; implement and test import/restore for the portable account-data export or an equivalent no-cost recovery route; verify populated user records across an actual Render restart/redeploy; full database backup/restore (Neon Free currently has no scheduled snapshots and no snapshot was purchased); physical Android Chrome and iOS Safari checks; remaining manual keyboard/accessibility acceptance; remaining exchange/calendar/source-rights and market-data provenance requirements; production operating/backup monitoring.
 - Keep the existing preview separate. Do not point this service at the preview database, apply future migrations to old Neon branches, enable providers, or add live orders to make the beta appear more complete.
@@ -448,7 +463,7 @@ After the isolated React deployment and cross-browser/axe acceptance passed, the
 4. **Time Machine:** chronological backtests, next-bar entries, fees/slippage, adverse same-bar stop/target handling, fixed-rule walk-forward folds, reproducible block-bootstrap and entry-time regime studies.
 5. **Risk Intelligence:** maximum per-trade and daily loss, position exposure, trade count, price/data staleness and entry/exit distinctions.
 6. **Position Sizing:** loss, exposure, cash, costs and instrument lot/quantity-step constraints.
-7. **Paper Trading:** private account-owned append-only simulated order ledger, cash/position reconciliation, idempotency and no broker execution.
+7. **Forecast Evaluation:** prospective UP/DOWN/HOLD outcome journal, maturity reconciliation and scoring. No simulated account, cash balance, order ticket or paper execution.
 8. **Alerts and Monitoring:** price/time conditions, de-duplication and explicit statement of whether background delivery is configured.
 9. **Financial Intelligence and Disclosures:** permitted primary-source company financial statements, earnings and insider/institutional disclosures with market-specific coverage.
 10. **Trading Scientist Council:** evidence-linked specialist reviews, independent risk officer and skeptical reviewer; agent opinions cannot bypass deterministic risk.
@@ -465,7 +480,7 @@ A phase is complete only after source implementation, typecheck, unit tests, bui
 - Retain DarkFinMo provider data-use-rights gates. Public endpoint accessibility is not permission to display or redistribute.
 - User-supplied market files stay marked unverified until source and rights are established.
 - Never label historical data as live or a backtest/simulation as a forecast.
-- Paper trading only. No real orders, credentials or broker routes in this release.
+- No paper-trading or real-order routes, credentials, simulated account balances or broker execution. Historical backtests and scenario analysis are research outputs, not account activity.
 - Cloud persistence uses owner-only RLS. Apply and test migration 0004 only on the isolated validation branch before seeking any default-branch approval.
 - Keep existing Render preview, production services and Neon default branch unchanged until the upgrade passes its independent release gates.
 
