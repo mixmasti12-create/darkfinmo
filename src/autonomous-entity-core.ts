@@ -953,7 +953,12 @@ export function heartbeatEntityTaskExecution(
   return {
     ...state,
     tasks: (state.tasks ?? []).map((task) => task.taskId === taskId
-      ? { ...task, executionHeartbeatAt: timestamp, updatedAt: timestamp }
+      ? {
+        ...task,
+        ...(allowTakeover ? { executionSessionId: sessionId } : {}),
+        executionHeartbeatAt: timestamp,
+        updatedAt: timestamp,
+      }
       : task),
   };
 }
