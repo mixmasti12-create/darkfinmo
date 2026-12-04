@@ -929,7 +929,7 @@ export function updateEntityTaskMissionProgress(
   return { ...state, tasks, taskTrace };
 }
 
-export const ENTITY_TASK_HEARTBEAT_STALE_MS = 120_000;
+export const ENTITY_TASK_HEARTBEAT_STALE_MS = 5 * 60 * 1000;
 
 /**
  * Mark work left by this tab's previous page instance as interrupted. Work in
