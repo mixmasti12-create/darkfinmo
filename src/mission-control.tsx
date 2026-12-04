@@ -10,6 +10,8 @@ import { runBrowserLearningReview } from "./browser-agent-os/learning-runtime";
 import { getBrowserAgentAutoRuntimeStatus, setBrowserAgentAutoRuntimeEnabled, subscribeBrowserAgentAutoRuntime, type BrowserAgentAutoStatus } from "./browser-agent-os/auto-runtime";
 import { runBrowserModelCommissioning } from "./browser-agent-os/model-commissioning";
 import { BROWSER_MODEL_CATALOG, DEFAULT_SHARED_BROWSER_MODEL_ID, getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus, type BrowserModelKernelStatus } from "./browser-model-kernel-status";
+import { getBrowserModelKernel } from "./browser-model-kernel";
+import { readBrowserVoicePreferences } from "./browser-voice-preferences";
 import { inspectBrowserRuntime, requestBrowserStoragePersistence } from "./browser-local-runtime";
 import "./mission-control.css";
 
@@ -393,8 +395,17 @@ export function MissionControl() {
   const [learningStage, setLearningStage] = useState("");
   const [modelCommissioningBusy, setModelCommissioningBusy] = useState(false);
   const [modelCommissioningResult, setModelCommissioningResult] = useState<JsonObject | null>(null);
+  const [agentSpeakingArtifactId, setAgentSpeakingArtifactId] = useState<string | null>(null);
+  const [agentSpeechNotice, setAgentSpeechNotice] = useState("");
+  const agentSpeechGenerationRef = useRef(0);
+  const agentSpeechSupported = typeof window !== "undefined" && "speechSynthesis" in window
+    && typeof SpeechSynthesisUtterance !== "undefined";
 
   useEffect(() => subscribeBrowserAgentAutoRuntime(setAutoRuntimeStatus), []);
+  useEffect(() => () => {
+    agentSpeechGenerationRef.current += 1;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+  }, []);
 
   const assignmentsByAgent = useMemo(() => new Map(assignments.map(item => [item.agentId, item])), [assignments]);
   const selectedMission = missions.find(item => item.missionId === selectedMissionId) ?? null;
@@ -413,6 +424,95 @@ export function MissionControl() {
   const api = useCallback(async <T,>(path: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<T> => {
     return browserClient.request<T>(path, method, isObject(body) ? body : {});
   }, [browserClient]);
+
+  const stopAgentSpeech = useCallback(() => {
+    agentSpeechGenerationRef.current += 1;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    setAgentSpeakingArtifactId(null);
+  }, []);
+
+  const speakAgentResult = useCallback(async (artifact: Artifact) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)
+      || typeof SpeechSynthesisUtterance === "undefined") {
+      setAgentSpeechNotice("Browser speech playback is not supported on this device.");
+      return;
+    }
+    const root = artifact.content;
+    const output = isObject(root.toolOutput) ? root.toolOutput : root;
+    const strings = (value: unknown, max: number) => Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === "string").slice(0, max)
+      : [];
+    const speechText = [
+      typeof root.summary === "string" ? root.summary : typeof output.summary === "string" ? output.summary : "",
+      ...strings(root.findings ?? output.findings, 3),
+      ...strings(root.limitations ?? output.limitations, 2),
+    ].filter(Boolean).join(". ").slice(0, 6_000);
+    if (!speechText) {
+      setAgentSpeechNotice("This agent artifact has no concise result text to read aloud.");
+      return;
+    }
+
+    const generation = ++agentSpeechGenerationRef.current;
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    setAgentSpeakingArtifactId(artifact.artifactId);
+    const preferences = readBrowserVoicePreferences();
+    const wantsHindi = preferences.language === "hi-IN";
+    let spokenText = speechText;
+    let translated = false;
+    if (wantsHindi) {
+      try {
+        const kernel = getBrowserModelKernel();
+        if (kernel.getStatus().loaded) {
+          const localized = await kernel.generate([
+            {
+              role: "system",
+              content: [
+                "Translate this specialist result into concise, natural spoken Hindi in Devanagari.",
+                "Preserve names, technical terms, numbers, dates, units, findings and limitations.",
+                "Do not add facts, advice or interpretation. Return JSON only with a string key named speechText.",
+              ].join("\n"),
+            },
+            { role: "user", content: speechText },
+          ], { temperature: 0.15, maxTokens: 384, system: "entity-core" });
+          const parsed: unknown = JSON.parse(localized.content);
+          if (isObject(parsed) && typeof parsed.speechText === "string" && parsed.speechText.trim()) {
+            spokenText = parsed.speechText.trim().slice(0, 6_000);
+            translated = true;
+          }
+        }
+      } catch {
+        // Native playback remains available with the original result when local translation is unavailable.
+      }
+    }
+    if (agentSpeechGenerationRef.current !== generation) return;
+    const voices = synth.getVoices().filter((voice) => wantsHindi
+      ? /^hi(?:-|$)/i.test(voice.lang)
+      : /^en(?:-|$)/i.test(voice.lang));
+    const voice = voices.find((item) => (item.voiceURI || item.name) === preferences.voiceURI)
+      ?? voices.find((item) => item.lang.toLowerCase() === preferences.language.toLowerCase())
+      ?? voices[0];
+    const utterance = new SpeechSynthesisUtterance(spokenText);
+    if (voice) utterance.voice = voice;
+    utterance.lang = voice?.lang || preferences.language;
+    utterance.rate = 1;
+    utterance.pitch = 1;
+    const finish = () => {
+      if (agentSpeechGenerationRef.current === generation) setAgentSpeakingArtifactId(null);
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    setAgentSpeechNotice(wantsHindi
+      ? translated
+        ? "Reading the agent result in locally translated Hindi."
+        : voice
+          ? "Reading the original result with the selected Hindi device voice; local translation was unavailable."
+          : "No Hindi device voice was listed; the browser will try the Hindi locale."
+      : voice
+        ? "Reading the original agent result with the selected English device voice."
+        : "No English device voice was listed; the browser will try the English locale.");
+    synth.speak(utterance);
+  }, []);
 
   const loadMissionDetails = useCallback(async (missionId: string) => {
     if (!missionId) {
@@ -1737,6 +1837,7 @@ export function MissionControl() {
                   </div>}
                 </section>
               </div>
+              {agentSpeechNotice ? <small className="mc-agent-speech-notice" role="status" aria-live="polite">{agentSpeechNotice}</small> : null}
               <section className="card">
                 <div className="cardhead"><div><h2>Result artifacts</h2><p className="tiny muted">{missionLabel}</p></div><span className="badge">{artifacts.length}</span></div>
                 {artifacts.length === 0 ? <Empty text="No result artifact exists for the selected mission."/> :
@@ -1747,6 +1848,13 @@ export function MissionControl() {
                     return <div key={item.artifactId}>
                       <span className="eyebrow">{item.artifactType}</span><strong>{String(item.content.summary ?? "Agent result")}</strong>
                       <small>{shortId(item.taskId)} · {shortId(item.artifactId)} · {formatDate(item.createdAt)}</small>
+                      <div className="mc-agent-speech-actions">
+                        <button type="button" className="btn"
+                          onClick={() => agentSpeakingArtifactId === item.artifactId ? stopAgentSpeech() : void speakAgentResult(item)}
+                          disabled={!agentSpeechSupported}>
+                          {agentSpeakingArtifactId === item.artifactId ? "Stop agent audio" : "Speak agent result"}
+                        </button>
+                      </div>
                       <code>{item.contentHash}</code>
                       {eventGroups.length ? <section className="mc-news-event-groups" aria-label="News event identity candidates">
                         <div className="mc-news-event-heading">
