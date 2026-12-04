@@ -157,26 +157,35 @@ test("Quant calculation retries are task-idempotent and reject changed calculati
   assert.match(core, /Calculation idempotency key was already used for different calculation content/);
 });
 
-test("a recovered older browser run cannot save a checkpoint or finish after a newer run claims its task", async () => {
+test("all specialist ledger writes are atomically fenced by the exact active run in IndexedDB", async () => {
   const core = await read("src/browser-agent-os/core.ts");
-  const checkpointStart = core.indexOf("async saveCheckpoint(");
-  const checkpointEnd = core.indexOf("\n  async recordToolInvocation", checkpointStart);
-  const completeStart = core.indexOf("async completeTask(");
-  const completeEnd = core.indexOf("\n  async blockTaskForReview", completeStart);
-  const failStart = core.indexOf("async failTask(");
-  const failEnd = core.indexOf("\n  async verifyTask", failStart);
-  assert.ok(checkpointStart >= 0 && checkpointEnd > checkpointStart);
-  assert.ok(completeStart >= 0 && completeEnd > completeStart);
-  assert.ok(failStart >= 0 && failEnd > failStart);
-  const checkpoint = core.slice(checkpointStart, checkpointEnd);
-  const complete = core.slice(completeStart, completeEnd);
-  const fail = core.slice(failStart, failEnd);
-  for (const method of [checkpoint, complete, fail]) {
-    assert.match(method, /run\.taskId !== taskId/);
-    assert.match(method, /run\.agentId !== agentId/);
-    assert.match(method, /run\.status !== "running"/);
+  const runtime = await read("src/browser-agent-os/execution-runtime.ts");
+  const helperStart = core.indexOf("private async writeForActiveRun(");
+  const helperEnd = core.indexOf("\n  async listAgents", helperStart);
+  assert.ok(helperStart >= 0 && helperEnd > helperStart);
+  const helper = core.slice(helperStart, helperEnd);
+  assert.match(helper, /new Set<keyof typeof STORES>\(\["tasks", "runs", \.\.\.additionalStores\]\)/);
+  assert.match(helper, /tx\.objectStore\("tasks"\)\.get\(taskId\)/);
+  assert.match(helper, /tx\.objectStore\("runs"\)\.get\(runId\)/);
+  assert.match(helper, /task\.status !== "running"/);
+  assert.match(helper, /run\.runId !== runId/);
+  assert.match(helper, /run\.taskId !== taskId/);
+  assert.match(helper, /run\.agentId !== agentId/);
+  assert.match(helper, /run\.status !== "running"/);
+  assert.match(helper, /operation\(tx, task, run\)/);
+
+  const methods = [
+    "saveCheckpoint", "recordToolInvocation", "recordEvidence", "recordCalculation",
+    "completeTask", "blockTaskForReview", "failTask", "verifyTask",
+  ];
+  for (const name of methods) {
+    const start = core.indexOf("async " + name + "(");
+    const end = core.indexOf("\n  async ", start + 5);
+    assert.ok(start >= 0 && end > start, "Missing " + name);
+    assert.match(core.slice(start, end), /writeForActiveRun\(/, name + " must commit through the active-run transaction guard");
   }
-  assert.match(checkpoint, /task\.status !== "running"/);
-  assert.match(complete, /task\.status !== "running"/);
-  assert.match(fail, /task\.status !== "running"/);
+  assert.match(runtime, /runId, idempotencyKey: task\.taskId \+ ":source:"/);
+  assert.match(runtime, /runId,\s*idempotencyKey: task\.taskId \+ ":news:"/);
+  assert.match(runtime, /runId,\s*operation: calculation\.operation/);
+  assert.match(runtime, /executeLocalTool\(api, agentId, task, runId, activeContext\)/);
 });
