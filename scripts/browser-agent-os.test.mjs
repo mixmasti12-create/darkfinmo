@@ -340,35 +340,40 @@ test("Entity Core offers browser-native Hindi speech and review-before-send dict
   assert.match(css, /\.entity-chat-voice-actions/);
 });
 
-test("Entity Core chat dispatches first-party experience observations into the UX skill", async () => {
-  const [chat, skills] = await Promise.all([
+test("Entity Core chat dispatches user-supplied experience observations through its planned UX skill", async () => {
+  const [chat, planner, skills] = await Promise.all([
     read("src/entity-core-chat.tsx"),
+    read("src/entity-core-planner.mjs"),
     read("src/entity-core-skills.ts"),
   ]);
-  assert.match(chat, /firstPartyExperienceIntent/);
-  assert.match(chat, /general\.first-party-experience-review/);
-  assert.match(chat, /pendingExperienceReview/);
+  assert.match(chat, /experienceReviewRequested = executionPlan\.experienceReviewRequested/);
+  assert.match(chat, /if \(experienceReviewRequested\)/);
   assert.match(chat, /reviewFirstPartyExperience\(observation\)/);
-  assert.match(chat, /This skill does not inspect a live website, screenshots, telemetry or user accounts/);
+  assert.match(planner, /experienceReviewRequested: experience/);
+  assert.match(planner, /experience: "general\.first-party-experience-review"/);
   assert.match(skills, /reviewFirstPartyUX/);
 });
 
-test("Entity Core task router records connector and local activity skill identities", async () => {
-  const [chat, taskCore] = await Promise.all([
+test("Entity Core chat routes connector and local-activity work through the shared capability planner", async () => {
+  const [chat, planner, taskCore] = await Promise.all([
     read("src/entity-core-chat.tsx"),
+    read("src/entity-core-planner.mjs"),
     read("src/autonomous-entity-core.ts"),
   ]);
-  assert.match(chat, /connectorIntent === "github"[\s\S]*general\.github-readonly/);
-  assert.match(chat, /connectorIntent === "render"[\s\S]*general\.render-readonly/);
-  assert.match(chat, /connectorIntent === "both"[\s\S]*general\.connected-app-review/);
-  assert.match(chat, /taskTraceReviewIntent/);
-  assert.match(chat, /general\.local-evidence-memory/);
+  assert.match(chat, /connectorIntent = detectEntityConnectorIntent\(userText\)/);
+  assert.match(chat, /planEntityCoreRequest\(\{/);
+  assert.match(chat, /if \(taskTraceReviewRequested\)/);
   assert.match(chat, /Recent Entity Core activity/);
   assert.match(chat, /This view uses local task records only/);
+  assert.match(planner, /github: "general\.github-readonly"/);
+  assert.match(planner, /render: "general\.render-readonly"/);
+  assert.match(planner, /connected: "general\.connected-app-review"/);
+  assert.match(planner, /activity: "general\.local-evidence-memory"/);
   assert.match(taskCore, /"general\.github-readonly"/);
   assert.match(taskCore, /"general\.render-readonly"/);
   assert.match(taskCore, /"general\.local-evidence-memory"/);
 });
+
 
 test("Skill Centre registers connected GitHub and Render comparison as a read-only skill", async () => {
   const [skills, capabilities, consoleSource] = await Promise.all([
