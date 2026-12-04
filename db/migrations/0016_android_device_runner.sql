@@ -58,6 +58,21 @@ $$;
 
 REVOKE ALL ON FUNCTION public.device_runner_json_is_safe(jsonb, integer) FROM PUBLIC, anonymous, authenticated;
 
+CREATE OR REPLACE FUNCTION public.device_runner_objective_is_safe(p_objective text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = pg_catalog, public
+AS $$
+  SELECT p_objective IS NOT NULL
+     AND length(trim(p_objective)) BETWEEN 1 AND 500
+     AND p_objective !~* '(^|[^[:alnum:]_])(shell|terminal|run[[:space:]]+(a[[:space:]]+)?command|execute[[:space:]]+arbitrary[[:space:]]+code|arbitrary[[:space:]]+code[[:space:]]+execution|production[[:space:]]+deploy(ment)?|deploy[[:space:]]+to[[:space:]]+production|live[[:space:]]+trade|paper[[:space:]]+trade|place[[:space:]]+(a[[:space:]]+)?(live[[:space:]]+)?(buy|sell)[[:space:]]+order|broker[[:space:]]+order|read[[:space:]]+(api[[:space:]]+)?secrets?)([^[:alnum:]_]|$)';
+$$;
+
+REVOKE ALL ON FUNCTION public.device_runner_objective_is_safe(text)
+  FROM PUBLIC, anonymous, authenticated;
+
 CREATE TABLE IF NOT EXISTS public.device_runner_devices (
   device_id uuid PRIMARY KEY,
   user_id uuid NOT NULL DEFAULT public.current_user_id(),
@@ -361,7 +376,7 @@ BEGIN
   IF p_idempotency_key IS NULL OR p_task_type IS NULL
      OR p_task_type NOT IN ('research', 'repository_inspection', 'code_review',
        'document_processing', 'data_processing', 'patch_proposal')
-     OR p_objective IS NULL OR length(trim(p_objective)) NOT BETWEEN 1 AND 500
+     OR NOT public.device_runner_objective_is_safe(p_objective)
      OR jsonb_typeof(v_input) <> 'object' OR pg_column_size(v_input) > 12000
      OR NOT public.device_runner_json_is_safe(v_input, 0) THEN
     RAISE EXCEPTION 'Device task request is invalid or exceeds the supported limits.'
@@ -522,7 +537,7 @@ BEGIN
          lease_expires_at = now() + interval '5 minutes'
    WHERE task_id = p_task_id AND user_id = v_user_id AND device_id = p_device_id
      AND status = 'claimed' AND lease_token = p_lease_token
-     AND lease_expires_at > now()
+     AND lease_expires_at > now() AND expires_at > now()
      AND EXISTS (SELECT 1 FROM public.device_runner_devices d
        WHERE d.device_id = p_device_id AND d.user_id = v_user_id AND d.status = 'active');
   GET DIAGNOSTICS v_updated = ROW_COUNT;
