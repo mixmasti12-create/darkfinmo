@@ -150,7 +150,8 @@ export function createUniversalEntityOrchestrator(options = {}) {
   const now = options.now ?? (() => new Date());
   const makeId = options.makeId ?? defaultId;
   const executors = new Map(Object.entries(options.executors ?? {}));
-  // Tool execution is denied unless the caller supplies the Core permission check.\n  const authorize = options.authorize ?? (() => false);
+  // Tool execution is denied unless the caller supplies the Core permission check.
+  const authorize = options.authorize ?? (() => false);
   const onEvent = options.onEvent ?? (() => undefined);
   const baseOptions = { now, makeId };
 
@@ -272,7 +273,9 @@ export function createUniversalEntityOrchestrator(options = {}) {
         step.status = "completed";
         step.output = output;
         step.error = null;
-        if (Array.isArray(output.evidenceRefs)) {\n          task.evidenceRefs = [...new Set([...(task.evidenceRefs ?? []), ...output.evidenceRefs.filter((item) => typeof item === "string")])].slice(0, 100);\n        }
+        if (Array.isArray(output.evidenceRefs)) {
+          task.evidenceRefs = [...new Set([...(task.evidenceRefs ?? []), ...output.evidenceRefs.filter((item) => typeof item === "string")])].slice(0, 100);
+        }
         step.completedAt = now().toISOString();
         outputs.push({ stepId: step.stepId, agentId: step.agentId, output });
         task.updatedAt = step.completedAt;
