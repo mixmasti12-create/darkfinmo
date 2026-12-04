@@ -89,6 +89,8 @@ test("resolves exact stock symbol and attaches permitted derived daily summary w
   assert.equal(result.resolution.status, "matched_reference_catalog");
   assert.equal(result.resolution.instrument.symbol, "AAPL");
   assert.equal(result.marketData.status, "available");
+  assert.match(result.nextStep, /actual latest-bar timestamp/);
+  assert.match(result.nextStep, /full raw-history chart/);
   assert.equal(result.marketData.summary.metrics.windowReturnPct, 12);
   assert.equal(result.marketData.rawCandlesReturned, false);
   assert.equal(result.forecast.status, "abstain");
@@ -217,6 +219,8 @@ test("unsupported market and history failures remain explicit and do not create 
   });
   const result = await service.research("TCS");
   assert.equal(result.marketData.status, "user_import_required");
+  assert.match(result.nextStep, /NSE CM UDiFF or BSE Equity UDiFF/);
+  assert.match(result.nextStep, /file stays in this browser/);
   assert.equal(result.marketData.summary, null);
   assert.equal(result.forecast.generated, false);
 });

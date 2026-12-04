@@ -356,7 +356,13 @@ export function createStockIntelligenceService(options = {}) {
             reason: forecastReason
           },
       nextStep: resolved
-        ? "Open Forecast Intelligence and import a permitted timestamped OHLCV dataset with its source and corporate-action declarations for quantitative analysis."
+        ? historical.status === "available" && historical.data
+          ? "The permitted US historical summary, technical indicators and gated multi-horizon research are attached above. Review the actual latest-bar timestamp and the ABSTAIN/validation gates. For a full raw-history chart, independent backtest and prospective outcome scoring, import a permitted OHLCV dataset into Forecast Intelligence; this provider summary intentionally does not expose raw candles."
+          : historical.status === "user_import_required"
+            ? "No automatic historical source is connected for this exchange. Open Forecast Intelligence and import the official NSE CM UDiFF or BSE Equity UDiFF OHLCV CSV files from at least two dates. The file stays in this browser; declare its source, interval, corporate-action treatment and data rights."
+            : historical.status === "stale"
+              ? "The available historical source is stale. Do not treat its scenarios as current. Use a fresh permitted OHLCV import in Forecast Intelligence and review its source timestamp."
+              : "Automatic historical data is disabled or unavailable on this deployment. No live quote or price path was inferred. Use Forecast Intelligence with a permitted timestamped OHLCV import and declare the source and corporate-action treatment."
         : resolutionStatus === "ambiguous"
           ? "Choose the exact exchange and instrument from the suggested matches before running instrument-specific market analysis."
           : resolutionStatus === "no_matches_for_requested_exchange"
