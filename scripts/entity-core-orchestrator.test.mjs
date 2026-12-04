@@ -428,3 +428,30 @@ test("waiting-for-approval handoff cannot be silently completed by a generic res
   assert.equal(waiting.task.steps[0].status, "completed");
   await assert.rejects(() => orchestrator.resume(waiting.task, { approvalGranted: true }), /approved continuation step/);
 });
+
+
+test("restarted orchestration attempts continue the prior task event sequence", async () => {
+  const observed = [];
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "public-research", capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [{ stepId: "search", instruction: "Search.", expectedOutcome: "Sources.", agentId: "data-scout" }],
+    }),
+    executors: { "data-scout": async () => ({ result: "done" }) },
+    authorize: () => true,
+    makeId: idFactory(),
+    onEvent: (event) => observed.push(event),
+  });
+  const planned = orchestrator.plan({
+    query: "Research the source.",
+    taskId: "same-task-after-recovery",
+    traceId: "same-trace-after-recovery",
+    initialEventSequence: 12,
+  });
+  assert.equal(planned.events[0].sequence, 13);
+  const result = await orchestrator.execute(planned.task);
+  assert.equal(result.events[0].sequence, 14);
+  assert.ok(result.events.every((event, index) => index === 0 || event.sequence > result.events[index - 1].sequence));
+  assert.equal(result.events.at(-1).sequence, 17);
+});
