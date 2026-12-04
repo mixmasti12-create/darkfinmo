@@ -515,6 +515,10 @@ export function createEntityTaskRecord(
 ): { state: EntityState; task: EntityTaskRecord } {
   const query = cleanText(draft.query, 220);
   if (!isAllowedEntityUserQuery(query)) throw new Error("Entity Core task query is not allowed.");
+  const inferredDomain = classifyEntityTaskDomain(query);
+  if (inferredDomain !== draft.domain) {
+    throw new Error("Entity Core task domain does not match the query's Finance & News classification.");
+  }
   const capabilityMatches = draft.domain === "finance-news"
     ? draft.capabilityId === "finance-news.commander-handoff"
     : draft.capabilityId !== "finance-news.commander-handoff" && [
@@ -597,7 +601,11 @@ export function transitionEntityTaskRecord(
   const index = tasks.findIndex((task) => task.taskId === taskId);
   if (index < 0) throw new Error("Entity Core task was not found.");
   const current = tasks[index];
-  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus)) {
+  const initialFinanceApproval = current.status === "created"
+    && current.domain === "finance-news"
+    && current.capabilityId === "finance-news.commander-handoff"
+    && nextStatus === "waiting-for-approval";
+  if (!ENTITY_TASK_TRANSITIONS[current.status].includes(nextStatus) && !initialFinanceApproval) {
     throw new Error("Invalid Entity Core task transition: " + current.status + " → " + nextStatus + ".");
   }
   const terminal = nextStatus === "completed" || nextStatus === "failed" || nextStatus === "interrupted";
