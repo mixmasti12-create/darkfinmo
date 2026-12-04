@@ -961,11 +961,13 @@ export function interruptUnfinishedEntityTasks(
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
   currentSessionId?: string,
+  interruptOwnedSessionImmediately = true,
 ): EntityState {
   const nowMs = now.getTime();
   const pending = (state.tasks ?? []).filter((task) => {
     if (task.status !== "created" && task.status !== "running") return false;
-    if (!currentSessionId || !task.executionSessionId || task.executionSessionId === currentSessionId) return true;
+    if (!currentSessionId || !task.executionSessionId) return true;
+    if (task.executionSessionId === currentSessionId && interruptOwnedSessionImmediately) return true;
     const heartbeatAt = typeof task.executionHeartbeatAt === "string"
       ? Date.parse(task.executionHeartbeatAt)
       : Number.NaN;
