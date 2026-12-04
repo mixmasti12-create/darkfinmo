@@ -71,7 +71,7 @@ test("device task claims are atomic, leased, retry-bounded and device-owned", as
   assert.match(claim, /attempt_count < max_attempts/);
   assert.match(claim, /lease_token = gen_random_uuid\(\)/);
   assert.match(claim, /interval '5 minutes'/);
-  assert.match(claim, /lease_token', v_task\.lease_token/);
+  assert.match(claim, /'token', v_task\.lease_token/);
   assert.match(claim, /approvedByAccountId/);
   assert.match(claim, /ownerDeviceId/);
   assert.match(claim, /attempt_count >= max_attempts/);
