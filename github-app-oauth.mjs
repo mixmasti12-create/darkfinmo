@@ -436,6 +436,13 @@ export function createGithubAppOAuthService({
       }
       const tokens = await exchangeCode({ code: codeInput, verifier });
       const githubUser = await verifyGithubIdentity(tokens.accessToken);
+      const existingLink = await store.getConnectorLink({ userId, connectorId: 'github' });
+      const existingGithubUserId = Number(existingLink?.provider_account_id);
+      if (existingLink?.connection_state === 'connected_read_only'
+        && Number.isSafeInteger(existingGithubUserId) && existingGithubUserId > 0
+        && existingGithubUserId !== githubUser.id) {
+        fail('This DarkFinMo account is already linked to a different GitHub identity. Disconnect that identity before connecting another account.', 409, 'github_oauth_identity_mismatch');
+      }
       await persistTokenPair(userId, githubUser, tokens, null, '');
       await store.upsertConnectorLink({
         userId,
