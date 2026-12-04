@@ -36,7 +36,7 @@ test("Hindi agent result speech uses only the loaded browser-local model and fal
   const end = missionControl.indexOf("\n  const loadMissionDetails", start);
   const callback = missionControl.slice(start, end);
   assert.match(callback, /preferences\.language === "hi-IN"/);
-  assert.match(callback, /getBrowserModelKernel\(\)/);
+  assert.match(callback, /loadBrowserModelKernel\(\)/);
   assert.match(callback, /kernel\.getStatus\(\)\.loaded/);
   assert.match(callback, /kernel\.generate/);
   assert.match(callback, /let spokenText = speechText/);
