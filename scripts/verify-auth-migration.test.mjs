@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const [migration, retiredLedgerMigration] = await Promise.all([
+const [migration, tradingMigration, retiredLedgerMigration] = await Promise.all([
   readFile(new URL("../db/migrations/0002_auth_context_and_research_constraints.sql", import.meta.url), "utf8"),
+  readFile(new URL("../db/migrations/0004_trading_intelligence.sql", import.meta.url), "utf8"),
   readFile(new URL("../db/migrations/0015_retire_legacy_order_ledgers.sql", import.meta.url), "utf8"),
 ]);
 
@@ -42,7 +43,8 @@ test("all user-owned tables use the authenticated identity for defaults and RLS"
 test("historical simulated ledgers are retired without deleting their records", () => {
   const tables = ["paper_accounts", "paper_orders", "trading_paper_accounts", "trading_paper_orders"];
   for (const table of tables) {
-    assert.ok(migration.includes("public." + table), table + " remains represented in migration history");
+    const historicalMigration = table.startsWith("trading_paper_") ? tradingMigration : migration;
+    assert.ok(historicalMigration.includes("public." + table), table + " remains represented in migration history");
     assert.ok(retiredLedgerMigration.includes("public." + table), table + " must be included in retirement");
   }
   assert.match(retiredLedgerMigration, /REVOKE ALL PRIVILEGES ON TABLE/);
