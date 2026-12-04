@@ -175,6 +175,28 @@ test("World Bank service retries after a complete provider outage instead of cac
   assert.equal(second.series.length, 0);
   assert.equal(calls, 2);
 });
+test("World Bank service retries a partial failure instead of caching an incomplete indicator set", async () => {
+  let calls = 0;
+  const service = createWorldBankDataService({
+    fetchImpl: async (url) => {
+      calls += 1;
+      if (new URL(url).pathname.endsWith("/FP.CPI.TOTL.ZG")) {
+        const error = new Error("Temporary CPI data outage");
+        error.code = "temporary_outage";
+        throw error;
+      }
+      return response(worldBankRows([["2024", 6.1]]), url);
+    },
+  });
+  const first = await service.research("India GDP growth and inflation");
+  const second = await service.research("India GDP growth and inflation");
+  assert.equal(first.series.length, 1);
+  assert.equal(first.warnings.length, 1);
+  assert.equal(second.series.length, 1);
+  assert.equal(second.warnings.length, 1);
+  assert.equal(calls, 4, "Both indicators must be retried on the next request.");
+});
+
 test("World Bank service caches repeated official requests within its short TTL", async () => {
   let calls = 0;
   let timestamp = "2026-12-04T08:00:00.000Z";
@@ -194,6 +216,7 @@ test("World Bank status is explicit about public, no-key access", () => {
   assert.deepEqual(service.status(), {
     provider: "World Bank Indicators API v2",
     available: true,
+    providerConnectivityChecked: false,
     authenticationRequired: false,
     annualSeries: true,
     maximumConcurrentSeries: 8,
