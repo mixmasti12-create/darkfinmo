@@ -192,9 +192,44 @@ try {
   assert.equal(await page.locator('[aria-label="Task execution trace"]').count(), 0,
     "A new conversation must not inherit another conversation's trace.");
 
+  // Finance & News uses the same Entity Core entry point and returns a
+  // timestamped source report without requiring a local model.
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Research recent RBI monetary policy news and explain the likely economic transmission channels.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const financeTrace = page.locator('[aria-label="Task execution trace"]');
+  await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
+  const financeAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  assert.match(financeAnswer, /Finance & News research report/i, "Finance research returns its report in the same chat.");
+  assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
+
+  // UX Intelligence reviews explicit first-party observations without
+  // claiming live-site inspection or accessibility conformance.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Review the UX of this product flow: A user opens the dashboard, selects a data source, grants read-only access, waits for a long-running research task, and returns to the same chat. Assess clarity, consent, accessibility, error recovery, loading states, and mobile navigation.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const uxTrace = page.locator('[aria-label="Task execution trace"]');
+  await uxTrace.getByText(/UX coverage review was added to the originating conversation/i).waitFor({ state: "visible" });
+  const uxAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  assert.match(uxAnswer, /UX|user experience|accessibility/i, "UX Intelligence returns its findings in the originating chat.");
+
+  // Task history reads the local ledger and makes the device/profile boundary explicit.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Show my recent task history.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const historyTrace = page.locator('[aria-label="Task execution trace"]');
+  await historyTrace.getByText(/Task history report was added to the originating conversation/i).waitFor({ state: "visible" });
+  const historyAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  assert.match(historyAnswer, /Recent Entity Core activity/i);
+  assert.match(historyAnswer, /local task records only/i);
+
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
-  console.log("PASS: Entity Core chat request, session-owned interruption detection, bounded recovery, completed public-search/evidence checkpoint reuse, preserved evidence and identity, waiting state, trace persistence, conversation scoping and mobile overflow.");
+  console.log("PASS: Entity Core general research, safe checkpoint recovery, Finance & News synthesis, UX review, local task history, trace isolation and mobile overflow.");
 } finally {
   await context.close();
   await browser.close();
