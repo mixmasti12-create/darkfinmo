@@ -488,7 +488,10 @@ public final class MainActivity extends Activity {
     }
 
     private static void validateLocalAgentModelAssignmentBody(JSONObject body) throws JSONException {
-        if (body == null) throw new IllegalArgumentException("Model assignment body is missing.");
+        if (body == null || body.length() != 2
+                || !body.has("agentId") || !body.has("modelName")) {
+            throw new IllegalArgumentException("Model assignment accepts only agentId and modelName.");
+        }
         String agentId = body.optString("agentId", "");
         String modelName = body.optString("modelName", "").trim();
         if (!("commander".equals(agentId) || "data-scout".equals(agentId)
