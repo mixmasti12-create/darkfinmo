@@ -118,7 +118,9 @@ CREATE TABLE IF NOT EXISTS public.entity_core_tasks (
     'running','paused','delegated','blocked','interrupted',
     'completed','failed','cancelled','expired'
   )),
-  CONSTRAINT entity_core_tasks_summary_check CHECK (summary IS NULL OR length(summary) <= 500),
+  CONSTRAINT entity_core_tasks_summary_check CHECK (
+    summary IS NULL OR (length(summary) <= 500 AND public.entity_core_task_text_is_secret_free(summary))
+  ),
   CONSTRAINT entity_core_tasks_agents_check CHECK (
     jsonb_typeof(assigned_agent_ids) = 'array'
     AND jsonb_array_length(assigned_agent_ids) BETWEEN 1 AND 6
@@ -195,7 +197,9 @@ CREATE TABLE IF NOT EXISTS public.entity_core_task_events (
   )),
   CONSTRAINT entity_core_task_events_actor_check CHECK (actor_type IN ('user','agent','worker','device','system')),
   CONSTRAINT entity_core_task_events_actor_id_check CHECK (actor_id IS NULL OR length(actor_id) BETWEEN 1 AND 120),
-  CONSTRAINT entity_core_task_events_summary_check CHECK (summary IS NULL OR length(summary) <= 500),
+  CONSTRAINT entity_core_task_events_summary_check CHECK (
+    summary IS NULL OR (length(summary) <= 500 AND public.entity_core_task_text_is_secret_free(summary))
+  ),
   CONSTRAINT entity_core_task_events_details_check CHECK (
     jsonb_typeof(details_json) = 'object'
     AND pg_column_size(details_json) <= 2048
@@ -490,6 +494,7 @@ BEGIN
     OR p_actor_type NOT IN ('user','agent','system')
     OR (p_actor_id IS NOT NULL AND length(p_actor_id) NOT BETWEEN 1 AND 120)
     OR (p_summary IS NOT NULL AND length(p_summary) > 500)
+    OR (p_summary IS NOT NULL AND NOT public.entity_core_task_text_is_secret_free(p_summary))
     OR jsonb_typeof(p_details_json) <> 'object'
     OR pg_column_size(p_details_json) > 2048
     OR NOT public.entity_core_task_json_is_safe(p_details_json, 0) THEN
