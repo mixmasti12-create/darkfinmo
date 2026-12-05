@@ -554,14 +554,18 @@ function attachmentPrompt(attachments: EntityDocumentAnalysis[]): string {
  */
 export async function isEntityCoreLocalModelReady(): Promise<boolean> {
   const status = await sharedEntityCoreModelCentre.getStatus();
-  return status.loaded === true;
+  return status.loaded === true
+    && status.providerKind === "browser-local"
+    && status.executionLocation === "browser"
+    && typeof status.providerId === "string";
 }
 
 export async function executeEntityCoreDeviceTask(value: unknown): Promise<Record<string, unknown>> {
   const task = validateDeviceRunnerTask(value);
   const status = await sharedEntityCoreModelCentre.getStatus();
-  if (status.loaded !== true) {
-    throw new Error("Load an approved local model in Model Centre before starting Android tasks.");
+  if (status.loaded !== true || status.providerKind !== "browser-local"
+    || status.executionLocation !== "browser" || typeof status.providerId !== "string") {
+    throw new Error("Select and load the browser-local Model Centre provider before running Android tasks. Remote or paired-companion providers are not used by this executor.");
   }
   const agentId = getDeviceRunnerAgentForTask(task.taskType);
   if (!agentId) throw new Error("No specialist executor is registered for this Android task type.");
@@ -603,7 +607,17 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
       ].join("\n"),
     },
     { role: "user", content: JSON.stringify(prompt) },
-  ], { temperature: 0.15, maxTokens: 512, system: "entity-core" });
+  ], {
+    temperature: 0.15,
+    maxTokens: 512,
+    system: "entity-core",
+    providerId: status.providerId,
+  });
+
+  if (response.providerKind !== "browser-local" || response.executionLocation !== "browser"
+    || response.providerId !== status.providerId) {
+    throw new Error("The task result did not come from the selected browser-local Model Centre provider.");
+  }
 
   let parsed: unknown;
   try {
