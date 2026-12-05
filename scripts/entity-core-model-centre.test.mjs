@@ -132,6 +132,9 @@ test("explicitly paired local companion uses its assigned local Model Gateway an
   assert.equal(result.modelId, "qwen2.5:0.5b");
   assert.equal(result.invocationId, "run-local-001");
   assert.equal(result.cloudFallbackUsed, false);
+  assert.equal(result.promptTokens, 20);
+  assert.equal(result.generatedTokens, 8);
+  assert.equal(result.inferenceTimeMs, null);
   const chatCall = calls.find((item) => item.path === "/models/chat");
   assert.equal(chatCall.method, "POST");
   assert.equal(chatCall.body.agentId, "data-scout");
