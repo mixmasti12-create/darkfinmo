@@ -1447,14 +1447,70 @@ export function EntityCoreChat() {
 
   useEffect(() => {
     const flushCanonicalOutbox = async () => {
-      if (canonicalTaskSyncDisabledRef.current) return;
       const state = await loadEntityState();
-      if (state) {
+      if (!state) return;
+      let nextState = state;
+      for (const task of state.tasks ?? []) {
+        if (task.canonicalTaskId || !task.canonicalAccountId || !task.canonicalCreateIdempotencyKey) continue;
+        const plan = task.executionPlan;
+        const assignedAgentIds = [...new Set(
+          plan?.selectedAgentIds?.length
+            ? plan.selectedAgentIds
+            : (plan?.steps ?? []).map((step) => step.agentId).filter((agentId): agentId is EntityCoreAgentId => Boolean(agentId)),
+        )].slice(0, 6);
+        if (!assignedAgentIds.length) assignedAgentIds.push("commander");
         try {
-          await persistSharedEntityState(state);
+          const canonical = await createCanonicalEntityCoreTask({
+            accountId: task.canonicalAccountId,
+            clientTaskId: task.taskId,
+            traceId: task.traceId,
+            conversationId: task.conversationId ?? null,
+            sourceSurface: "entity_core_web",
+            capabilityId: task.capabilityId,
+            objective: task.query,
+            idempotencyKey: task.canonicalCreateIdempotencyKey,
+            executionPolicy: "foreground_user_initiated",
+            assignedAgentIds,
+            plan: (plan ?? null) as unknown as Record<string, unknown> | null,
+          });
+          if (canonical.status === "linked") {
+            nextState = {
+              ...nextState,
+              tasks: (nextState.tasks ?? []).map((item) => item.taskId === task.taskId
+                ? {
+                    ...item,
+                    canonicalTaskId: canonical.task.taskId,
+                    canonicalAccountId: canonical.accountId,
+                    canonicalCreateIdempotencyKey: null,
+                    canonicalTaskVersion: canonical.task.version,
+                  }
+                : item),
+            };
+            canonicalTaskVersionsRef.current.set(canonical.task.taskId, canonical.task.version);
+            setAccountTasks((current) => [
+              canonical.task,
+              ...current.filter((item) => item.taskId !== canonical.task.taskId),
+            ].slice(0, 20));
+            setAccountTaskNotice("A pending local task was recovered into the account-wide ledger.");
+          } else if (canonical.reason === "migration_not_installed") {
+            setTaskStorageNotice("The task remains in local history. The account-wide task ledger has not been installed on this deployment.");
+            break;
+          } else {
+            break;
+          }
         } catch {
-          // Keep the account-bound outbox for the next authenticated retry.
+          // The adapter rejects attempts made under a different account. Keep the outbox bound.
+          break;
         }
+      }
+      if (nextState !== state) {
+        entityStateRef.current = nextState;
+        setEntityTasks(nextState.tasks ?? []);
+        await saveEntityState(nextState);
+      }
+      if (!canonicalTaskSyncDisabledRef.current) {
+        try { await persistSharedEntityState(nextState); }
+        catch { /* Keep the account-bound outbox for the next authenticated retry. */ }
       }
     };
     const onSignedIn = () => { void flushCanonicalOutbox(); };
