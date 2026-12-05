@@ -181,6 +181,10 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
     if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
     const idempotencyKey = input.idempotencyKey ?? makeId();
     if (typeof idempotencyKey !== "string" || !UUID.test(idempotencyKey)) throw new TypeError("idempotencyKey must be a UUID.");
+    const claimantId = input.claimantId;
+    const claimGeneration = input.claimGeneration;
+    if (typeof claimantId !== "string" || !UUID.test(claimantId)) throw new TypeError("claimantId must be a UUID.");
+    if (!Number.isSafeInteger(claimGeneration) || claimGeneration < 1) throw new TypeError("claimGeneration must be a positive integer.");
     const response = await invoke("record_entity_core_task_event", {
       p_task_id: taskId,
       p_expected_version: input.expectedVersion,
@@ -192,6 +196,8 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       p_source_surface: input.sourceSurface ?? "entity_core_web",
       p_actor_type: input.actorType ?? "system",
       p_actor_id: input.actorId ?? null,
+      p_claimant_id: claimantId,
+      p_claim_generation: claimGeneration,
     }, input.accountId);
     if (response.status !== "ok") return response;
     const value = resultObject(response.data, "task event");
@@ -215,6 +221,10 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
     if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
     const idempotencyKey = input.idempotencyKey ?? makeId();
     if (typeof idempotencyKey !== "string" || !UUID.test(idempotencyKey)) throw new TypeError("idempotencyKey must be a UUID.");
+    const claimantId = input.claimantId;
+    const claimGeneration = input.claimGeneration;
+    if (typeof claimantId !== "string" || !UUID.test(claimantId)) throw new TypeError("claimantId must be a UUID.");
+    if (!Number.isSafeInteger(claimGeneration) || claimGeneration < 1) throw new TypeError("claimGeneration must be a positive integer.");
     const response = await invoke("save_entity_core_task_checkpoint", {
       p_task_id: taskId,
       p_expected_version: input.expectedVersion,
@@ -226,6 +236,8 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       p_state_json: input.state ?? {},
       p_source_surface: input.sourceSurface ?? "entity_core_web",
       p_source_sequence: input.sourceSequence ?? null,
+      p_claimant_id: claimantId,
+      p_claim_generation: claimGeneration,
     }, input.accountId);
     if (response.status !== "ok") return response;
     const value = resultObject(response.data, "task checkpoint");
