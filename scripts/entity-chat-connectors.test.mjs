@@ -97,6 +97,21 @@ test("GitHub code review reads only the selected repository and an explicitly id
   assert.ok(calls.every((call) => call.headers.authorization === "Bearer signed-in-token"));
 });
 
+test("an explicitly named unavailable GitHub repository is never replaced by the sole selected repository", async () => {
+  const routes = new Map([
+    ["/api/v1/connectors/status", githubStatus],
+    ["/api/v1/connectors/github/repositories", repoListing([{ id: 81, fullName: "acme/selected" }])],
+  ]);
+  const { fetchImpl, calls } = routesFetch(routes);
+  const result = await runEntityGithubReadOnly("Inspect GitHub repository acme/not-connected", {
+    accessToken: "signed-in-token",
+    fetchImpl,
+  });
+  assert.match(result.needsInput?.[0] ?? "", /not available in the connected account/);
+  assert.equal(calls.some((call) => call.path.includes("/metadata")), false);
+  assert.ok(calls.every((call) => call.method === "GET"));
+});
+
 test("multiple selected GitHub repositories require explicit disambiguation", async () => {
   const routes = new Map([
     ["/api/v1/connectors/status", githubStatus],
@@ -228,6 +243,24 @@ test("provider-scoped Render handler reads only the selected service when the re
   assert.ok(result.sources.some((source) => source.url.startsWith("https://selected-web.onrender.com")));
   assert.ok(calls.every((call) => call.method === "GET"));
   assert.ok(calls.every((call) => call.path.includes("/connectors/render/")));
+});
+
+test("an explicitly named unavailable Render service is never replaced by the sole selected service", async () => {
+  const routes = new Map([
+    ["/api/v1/connectors/status", renderStatus],
+    ["/api/v1/connectors/render/services", {
+      services: [{ id: "srv-selected", name: "selected-web", type: "web_service" }],
+      selected: ["srv-selected"],
+    }],
+  ]);
+  const { fetchImpl, calls } = routesFetch(routes);
+  const result = await runEntityRenderReadOnly("Inspect Render missing-worker logs", {
+    accessToken: "signed-in-token",
+    fetchImpl,
+  });
+  assert.match(result.needsInput?.[0] ?? "", /not available in the connected workspace/);
+  assert.equal(calls.some((call) => call.path.includes("/metadata")), false);
+  assert.ok(calls.every((call) => call.method === "GET"));
 });
 
 test("requests mentioning both providers ask for one scoped provider at a time", async () => {
