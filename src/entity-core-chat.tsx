@@ -1401,15 +1401,20 @@ export function EntityCoreChat() {
         ));
       };
 
-      const executeLegacyCapability = async () => {
-        if (!taskState || !trackedTask) throw new Error("Entity Core task state is unavailable for capability execution.");
-        const activeTask = trackedTask;
-        let activeState: EntityState = taskState;
-        const capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
-        const getSavedCheckpoint = (stageId: string) => getEntityTaskCapabilityCheckpoint(
-          activeState, activeTask.taskId, stageId, capabilityInputFingerprint,
-        );
-        try {
+      if (!taskState || !trackedTask) throw new Error("Entity Core task state is unavailable for capability execution.");
+      const activeTask = trackedTask;
+      let activeState: EntityState = taskState;
+      let capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
+      const getSavedCheckpoint = (stageId: string) => getEntityTaskCapabilityCheckpoint(
+        activeState, activeTask.taskId, stageId, capabilityInputFingerprint,
+      );
+      const beginCapabilityExecution = () => {
+        if (!taskState || !trackedTask || trackedTask.taskId !== activeTask.taskId) {
+          throw new Error("Entity Core task identity changed before capability execution.");
+        }
+        activeState = taskState;
+        capabilityInputFingerprint = fingerprintEntityCapabilityInput(userText, attachmentsForPrompt);
+      };
       const recordCapabilityProgress = async (
         stepId: string,
         agentId: EntityCoreAgentId,
@@ -1462,6 +1467,138 @@ export function EntityCoreChat() {
         ));
         setStreamingText(summary);
       };
+
+      const executeTaskHistoryCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          await recordCapabilityProgress("capability-started", "commander", activeCapabilityExecutorId, "Core started the registered capability adapter.");
+        await recordCapabilityProgress("task-history", "commander", "entity-task-ledger", "Reading recent task history from the local Entity Core ledger.");
+        const recent = (activeState.tasks ?? [])
+          .filter((task) => task.taskId !== activeTask!.taskId)
+          .slice(-12)
+          .reverse();
+        const traceLines = recent.flatMap((task) => {
+          const events = (activeState!.taskTrace ?? []).filter((event) => event.taskId === task.taskId).slice(-3);
+          const date = new Date(task.updatedAt);
+          const updated = Number.isNaN(date.getTime()) ? task.updatedAt : date.toLocaleString();
+          return [
+            "- " + task.query + " — " + task.status + " · updated " + updated,
+            ...(task.summary ? ["  " + task.summary] : []),
+            ...events.map((event) => "  Trace: " + event.status + " · " + event.summary),
+          ];
+        });
+        const answer = [
+          "Recent Entity Core activity",
+          "",
+          ...(traceLines.length ? traceLines : ["No earlier tasks are recorded in this browser profile."]),
+          "",
+          "This view uses local task records only. It does not include activity from another device or a hosted worker.",
+        ].join("\n");
+        activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+          activeState, activeTask.taskId, "completed",
+          { summary: "Displayed " + recent.length + " recent local task record(s)." },
+        ));
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: answer,
+          taskId: activeTask.taskId,
+          taskStatus: "completed",
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
+        await recordCapabilityProgress("task-history", "commander", "entity-task-ledger", "Task history report was added to the originating conversation.", [], "completed");
+        return;
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeUxReviewCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          await recordCapabilityProgress("capability-started", "commander", activeCapabilityExecutorId, "Core started the registered capability adapter.");
+        await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX Intelligence is reviewing the supplied product-flow observations.");
+        const observation = [
+          userText,
+          ...attachmentsForPrompt.flatMap((file) => file.chunks.map((chunk) => chunk.content)),
+        ].join("\n\n").slice(0, 5_000);
+        if (observation.trim().length < 60) {
+          const reason = "Please provide at least 60 characters of first-party product-flow or interface observations, or attach a text document containing them. This skill does not inspect a live website, screenshots, telemetry or user accounts.";
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState, activeTask.taskId, "waiting-for-input",
+            { summary: reason },
+          ));
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: reason,
+            needs: [reason],
+            taskId: activeTask.taskId,
+            taskStatus: "waiting-for-input",
+            status: "needs-input",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          return;
+        }
+        try {
+          const review = reviewFirstPartyExperience(observation);
+          const reviewLines = review.dimensions.map((dimension) =>
+            "- " + dimension.label + ": " + dimension.coverage
+              + (dimension.evidenceQuote ? " — “" + dimension.evidenceQuote + "”" : ""),
+          );
+          const answer = [
+            "First-party experience review",
+            "",
+            ...reviewLines,
+            "",
+            "Limitations:",
+            ...review.caveats.map((caveat) => "- " + caveat),
+          ].join("\n");
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState, activeTask.taskId, "completed",
+            { summary: "Indexed " + review.dimensions.length + " first-party experience dimensions from user-supplied observations." },
+          ));
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: answer,
+            taskId: activeTask.taskId,
+            taskStatus: "completed",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX coverage review was added to the originating conversation.", [], "completed");
+          await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX review is waiting for sufficient first-party observations.", [], "waiting");
+          return;
+        } catch (caught) {
+          const reason = caught instanceof Error ? caught.message : "The supplied observations could not be reviewed.";
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState, activeTask.taskId, "waiting-for-input",
+            { summary: reason },
+          ));
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: reason + " Remove credentials and personal contact details, then submit the observations again.",
+            needs: [reason + " Remove credentials and personal contact details, then try again."],
+            taskId: activeTask.taskId,
+            taskStatus: "waiting-for-input",
+            status: "needs-input",
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          return;
+        }
+
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeLegacyCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          if (taskTraceReviewRequested || experienceReviewRequested) {
+            throw new Error("This capability requires its dedicated registered handler; the legacy fallback is not permitted.");
+          }
       await recordCapabilityProgress(
         "capability-started",
         "commander",
@@ -1681,45 +1818,6 @@ export function EntityCoreChat() {
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
         await recordCapabilityProgress("commander-handoff", "commander", "coordination-bus", "The handoff was saved for Commander review; specialist execution has not started.", researchEvidence.memoryIds, "completed");
-        return;
-      }
-
-      if (taskTraceReviewRequested) {
-        await recordCapabilityProgress("task-history", "commander", "entity-task-ledger", "Reading recent task history from the local Entity Core ledger.");
-        const recent = (activeState.tasks ?? [])
-          .filter((task) => task.taskId !== activeTask!.taskId)
-          .slice(-12)
-          .reverse();
-        const traceLines = recent.flatMap((task) => {
-          const events = (activeState!.taskTrace ?? []).filter((event) => event.taskId === task.taskId).slice(-3);
-          const date = new Date(task.updatedAt);
-          const updated = Number.isNaN(date.getTime()) ? task.updatedAt : date.toLocaleString();
-          return [
-            "- " + task.query + " — " + task.status + " · updated " + updated,
-            ...(task.summary ? ["  " + task.summary] : []),
-            ...events.map((event) => "  Trace: " + event.status + " · " + event.summary),
-          ];
-        });
-        const answer = [
-          "Recent Entity Core activity",
-          "",
-          ...(traceLines.length ? traceLines : ["No earlier tasks are recorded in this browser profile."]),
-          "",
-          "This view uses local task records only. It does not include activity from another device or a hosted worker.",
-        ].join("\n");
-        activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-          activeState, activeTask.taskId, "completed",
-          { summary: "Displayed " + recent.length + " recent local task record(s)." },
-        ));
-        const message = createEntityChatMessage({
-          role: "assistant",
-          content: answer,
-          taskId: activeTask.taskId,
-          taskStatus: "completed",
-        });
-        working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
-        await recordCapabilityProgress("task-history", "commander", "entity-task-ledger", "Task history report was added to the originating conversation.", [], "completed");
         return;
       }
 
@@ -1947,6 +2045,10 @@ export function EntityCoreChat() {
         planner: () => dispatcherPlan,
         executors: createEntityCoreCapabilityExecutors({
           executeCapability: () => executeLegacyCapability(),
+          handlers: {
+            "entity-core-task-history": () => executeTaskHistoryCapability(),
+            "entity-core-ux-review": () => executeUxReviewCapability(),
+          },
           readOutcome: () => taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId),
         }),
         authorize: ({ task, step, context }) =>
