@@ -362,29 +362,44 @@ BEGIN
   RETURNING * INTO v_task;
 
   IF NOT FOUND THEN
+    -- Check the request idempotency key first. A key cannot be reused for another client task.
     SELECT * INTO v_task
       FROM public.entity_core_tasks
      WHERE user_id = v_user_id
-       AND (
-         (source_surface = p_source_surface AND idempotency_key = p_idempotency_key)
-         OR client_task_id = trim(p_client_task_id)
-       )
-     ORDER BY created_at
-     LIMIT 1
+       AND source_surface = p_source_surface
+       AND idempotency_key = p_idempotency_key
      FOR UPDATE;
-    IF NOT FOUND
-      OR v_task.client_task_id <> trim(p_client_task_id)
-      OR v_task.trace_id <> trim(p_trace_id)
-      OR v_task.source_surface <> p_source_surface
-      OR v_task.capability_id <> p_capability_id
-      OR v_task.objective <> trim(p_objective)
-      OR v_task.conversation_id IS DISTINCT FROM NULLIF(trim(p_conversation_id), '')
-      OR v_task.execution_policy <> p_execution_policy
-      OR v_task.assigned_agent_ids <> p_assigned_agent_ids
-      OR v_task.plan_json IS DISTINCT FROM p_plan_json
-      OR v_task.idempotency_key <> p_idempotency_key THEN
-      RAISE EXCEPTION 'Entity Core idempotency key or client task ID was reused for different content.'
-        USING ERRCODE = '23505';
+    IF FOUND THEN
+      IF v_task.client_task_id <> trim(p_client_task_id)
+        OR v_task.trace_id <> trim(p_trace_id)
+        OR v_task.capability_id <> p_capability_id
+        OR v_task.objective <> trim(p_objective)
+        OR v_task.conversation_id IS DISTINCT FROM NULLIF(trim(p_conversation_id), '')
+        OR v_task.execution_policy <> p_execution_policy
+        OR v_task.assigned_agent_ids <> p_assigned_agent_ids
+        OR v_task.plan_json IS DISTINCT FROM p_plan_json THEN
+        RAISE EXCEPTION 'Entity Core idempotency key was reused for different task content.'
+          USING ERRCODE = '23505';
+      END IF;
+    ELSE
+      -- client_task_id is the stable browser task identity. It safely recovers a create
+      -- whose HTTP response was lost, even when the caller generated a fresh retry key.
+      SELECT * INTO v_task
+        FROM public.entity_core_tasks
+       WHERE user_id = v_user_id AND client_task_id = trim(p_client_task_id)
+       FOR UPDATE;
+      IF NOT FOUND
+        OR v_task.trace_id <> trim(p_trace_id)
+        OR v_task.source_surface <> p_source_surface
+        OR v_task.capability_id <> p_capability_id
+        OR v_task.objective <> trim(p_objective)
+        OR v_task.conversation_id IS DISTINCT FROM NULLIF(trim(p_conversation_id), '')
+        OR v_task.execution_policy <> p_execution_policy
+        OR v_task.assigned_agent_ids <> p_assigned_agent_ids
+        OR v_task.plan_json IS DISTINCT FROM p_plan_json THEN
+        RAISE EXCEPTION 'Entity Core client task ID was reused for different task content.'
+          USING ERRCODE = '23505';
+      END IF;
     END IF;
     RETURN jsonb_build_object(
       'taskId', v_task.task_id, 'clientTaskId', v_task.client_task_id,
@@ -502,6 +517,23 @@ BEGIN
   END IF;
 
   v_status := COALESCE(p_status, v_task.status);
+  IF p_event_type = 'task_created'
+    OR (p_event_type = 'task_planned' AND v_status <> 'planned')
+    OR (p_event_type = 'task_queued' AND v_status <> 'queued')
+    OR (p_event_type IN ('task_claimed','task_started','task_resumed') AND v_status <> 'running')
+    OR (p_event_type = 'task_paused' AND v_status <> 'paused')
+    OR (p_event_type = 'task_delegated' AND v_status <> 'delegated')
+    OR (p_event_type = 'task_waiting_for_input' AND v_status <> 'waiting_for_input')
+    OR (p_event_type = 'task_waiting_for_approval' AND v_status <> 'waiting_for_approval')
+    OR (p_event_type = 'task_blocked' AND v_status <> 'blocked')
+    OR (p_event_type = 'task_interrupted' AND v_status <> 'interrupted')
+    OR (p_event_type = 'task_completed' AND v_status <> 'completed')
+    OR (p_event_type = 'task_failed' AND v_status <> 'failed')
+    OR (p_event_type = 'task_cancelled' AND v_status <> 'cancelled')
+    OR (p_event_type = 'task_expired' AND v_status <> 'expired') THEN
+    RAISE EXCEPTION 'Entity Core task event type does not match its task status.'
+      USING ERRCODE = '22023';
+  END IF;
   IF v_status <> v_task.status
     AND NOT public.entity_core_task_transition_allowed(v_task.status, v_status) THEN
     RAISE EXCEPTION 'Entity Core task status transition is not allowed.'
