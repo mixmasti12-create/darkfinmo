@@ -493,7 +493,8 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(interruptedTask\)/);
   assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(pendingTask\)/);
   assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(created\.task\)/);
-  assert.match(chat, /executionLockError[\s\S]*?status: executionLockError \? "needs-input" : "failed"/);
+  assert.match(chat, /if \(executionLockError\)[\s\S]*?applyEntityState\(latestState\)[\s\S]*?return;/);
+  assert.match(chat, /if \(!persistence\.supported\)[\s\S]*?agent checkpoint or workspace could not be durably saved/);
   assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
   assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
   assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?applyEntityState\(latestState\)/);
