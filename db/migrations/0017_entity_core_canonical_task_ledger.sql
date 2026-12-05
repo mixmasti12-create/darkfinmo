@@ -1004,6 +1004,10 @@ BEGIN
     SELECT task_id INTO v_task_id
       FROM public.entity_core_tasks
      WHERE user_id = NEW.user_id AND client_task_id = NEW.entity_task_id;
+    IF v_task_id IS NULL THEN
+      RAISE EXCEPTION 'The referenced Entity Core task must exist for this account before queueing linked Android work.'
+        USING ERRCODE = '42501';
+    END IF;
   END IF;
   IF v_task_id IS NOT NULL THEN
     IF NEW.entity_conversation_id IS NOT NULL AND EXISTS (
