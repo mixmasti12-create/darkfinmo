@@ -83,8 +83,21 @@ async function getJson(fetchImpl: typeof fetch, accessToken: string, path: strin
 function needsInput(message: string): EntityConnectorReadResult {
   return { handled: true, context: "", sources: [], needsInput: [message] };
 }
+function explicitGithubRepositoryName(query: string): string | null {
+  const named = query.match(/\\b(?:github\\s+)?(?:repository|repo)\\s+([A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+)\\b/i);
+  if (named?.[1]) return named[1];
+  const afterProvider = query.match(/\\bgithub\\s+([A-Za-z0-9_-]{1,39}\\/[A-Za-z0-9_.-]{1,100})\\b/i);
+  return afterProvider?.[1] ?? null;
+}
+
 function selectedRepoMatch(query: string, all: Array<{ id: number; fullName: string }>, selected: Array<{ id: number; fullName: string }>) {
   const lowered = query.toLowerCase();
+  const explicitName = explicitGithubRepositoryName(query);
+  if (explicitName && !all.some((item) => item.fullName.toLowerCase() === explicitName.toLowerCase())
+    && !selected.some((item) => item.fullName.toLowerCase() === explicitName.toLowerCase())) {
+    return { repo: null, reason: "The explicitly named GitHub repository " + explicitName
+      + " is not available in the connected account. Select that repository in Connections; I will not substitute another repository." };
+  }
   const explicitFull = all.filter((item) => lowered.includes(item.fullName.toLowerCase()));
   if (explicitFull.length === 1 && !selected.some((item) => item.id === explicitFull[0].id)) {
     return { repo: null, reason: "The repository " + explicitFull[0].fullName + " is connected to GitHub but is not selected for DarkFinMo. Open Connections and select it with read-only access." };
@@ -238,6 +251,20 @@ async function readRender(query: string, token: string, fetcher: typeof fetch, r
   const selected = services.filter((item) => typeof item.id === "string" && selectedIds.has(item.id));
   if (!selected.length) return needsInput("No Render services are selected for DarkFinMo. Open Connections and select a service with read-only access.");
   const lowered = query.toLowerCase();
+  const explicitServiceMatch = query.match(/\\brender\\s+(?:service\\s+)?([A-Za-z0-9][A-Za-z0-9_-]{1,159})\\b/i);
+  const explicitServiceName = explicitServiceMatch?.[1] ?? null;
+  const genericRenderTerms = new Set([
+    "service", "services", "log", "logs", "deploy", "deploys", "deployment", "deployments",
+    "release", "releases", "status", "health", "diagnose", "diagnostics", "error", "errors",
+  ]);
+  const requestedServiceName = explicitServiceName && !genericRenderTerms.has(explicitServiceName.toLowerCase())
+    ? explicitServiceName
+    : null;
+  if (requestedServiceName && !services.some((item) =>
+    text(item.name, 160).toLowerCase() === requestedServiceName.toLowerCase())) {
+    return needsInput("The explicitly named Render service " + requestedServiceName
+      + " is not available in the connected workspace. Select that service in Connections; I will not substitute another service.");
+  }
   const namedAvailable = services.filter((item) => {
     const name = text(item.name, 160).toLowerCase();
     return name && lowered.includes(name);
