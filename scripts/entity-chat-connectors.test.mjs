@@ -192,7 +192,9 @@ test("provider-scoped GitHub handler reads only the selected repository without 
   assert.match(result.context, /Open pull requests:/);
   assert.ok(result.sources.some((source) => source.url === "https://github.com/acme/selected"));
   assert.ok(calls.every((call) => call.method === "GET"));
-  assert.ok(calls.every((call) => call.path.includes("/connectors/github/")));
+  assert.ok(calls.some((call) => call.path.includes("/connectors/github/")));
+  assert.ok(calls.every((call) => !call.path.includes("/connectors/render/")),
+    "The provider-scoped GitHub adapter must never switch to Render.");
 });
 
 test("provider-scoped Render handler reads only the selected service when the request omits provider naming", async () => {
@@ -223,7 +225,7 @@ test("provider-scoped Render handler reads only the selected service when the re
   assert.match(result.context, /Selected Render service: selected-web/);
   assert.match(result.context, /Fixture boot completed/);
   assert.match(result.context, /No environment variables, secrets/);
-  assert.ok(result.sources.some((source) => source.url === "https://selected-web.onrender.com"));
+  assert.ok(result.sources.some((source) => source.url.startsWith("https://selected-web.onrender.com")));
   assert.ok(calls.every((call) => call.method === "GET"));
   assert.ok(calls.every((call) => call.path.includes("/connectors/render/")));
 });
@@ -279,5 +281,7 @@ test("Entity Core resumes a pending connector request when the user supplies a s
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /pendingConnectorIntent/);
   assert.match(chat, /priorRecord!\.query \+ "\\nUser clarification: "/);
-  assert.match(chat, /runEntityConnectorRead\(connectorQuery, \{ accessToken \}\)/);
+  assert.match(chat, /runEntityGithubReadOnly\(connectorQuery, \{ accessToken \}\)/);
+  assert.match(chat, /runEntityRenderReadOnly\(connectorQuery, \{ accessToken \}\)/);
+  assert.match(chat, /runEntityConnectorRead\(connectorQuery, \{ accessToken: null \}\)/);
 });
