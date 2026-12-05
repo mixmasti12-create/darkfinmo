@@ -1980,10 +1980,34 @@ export function EntityCoreChat() {
         taskState = await persistSharedEntityState(created.state);
         let createdState = taskState;
         let ledgerNotice = "";
-        const ledgerIdempotencyKey = globalThis.crypto?.randomUUID?.();
-        if (ledgerIdempotencyKey) {
+        let canonicalAccountId: string | null = null;
+        const ledgerIdempotencyKey = globalThis.crypto?.randomUUID?.() ?? null;
+        if (authConfigured && neonClient) {
+          try {
+            const session = await neonClient.auth.getSession();
+            if (!session.error && typeof session.data?.user?.id === "string") {
+              canonicalAccountId = session.data.user.id;
+            }
+          } catch {
+            canonicalAccountId = null;
+          }
+        }
+        if (canonicalAccountId && ledgerIdempotencyKey) {
+          const accountBoundTask = {
+            ...created.task,
+            canonicalAccountId,
+            canonicalCreateIdempotencyKey: ledgerIdempotencyKey,
+          };
+          createdState = {
+            ...taskState,
+            tasks: (taskState.tasks ?? []).map((item) => item.taskId === created.task.taskId ? accountBoundTask : item),
+          };
+          trackedTask = accountBoundTask;
+          taskState = await persistSharedEntityState(createdState);
+          createdState = taskState;
           try {
             const canonical = await createCanonicalEntityCoreTask({
+              accountId: canonicalAccountId,
               clientTaskId: universalTask.taskId,
               traceId: universalTask.traceId,
               conversationId: existing.conversationId,
@@ -2000,6 +2024,7 @@ export function EntityCoreChat() {
                 ...created.task,
                 canonicalTaskId: canonical.task.taskId,
                 canonicalAccountId: canonical.accountId,
+                canonicalCreateIdempotencyKey: null,
                 canonicalTaskVersion: canonical.task.version,
               };
               canonicalTaskVersionsRef.current.set(canonical.task.taskId, canonical.task.version);
@@ -2019,9 +2044,11 @@ export function EntityCoreChat() {
               ledgerNotice = "Sign in to link this task across DarkFinMo surfaces. The local task remains saved in this browser.";
             }
           } catch (ledgerError) {
-            ledgerNotice = "Task saved locally; account-wide task linking failed: "
-              + (ledgerError instanceof Error ? ledgerError.message.slice(0, 160) : "ledger unavailable");
+            ledgerNotice = "Task saved locally; account-wide task linking is pending for the original account: "
+              + (ledgerError instanceof Error ? ledgerError.message.slice(0, 140) : "ledger unavailable");
           }
+        } else if (!canonicalAccountId) {
+          ledgerNotice = "Sign in to link this task to the account-wide task ledger. The local task remains saved in this browser.";
         } else {
           ledgerNotice = "Secure task idempotency is unavailable here. The task remains saved in local browser history.";
         }
