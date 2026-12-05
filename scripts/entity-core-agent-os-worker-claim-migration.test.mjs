@@ -101,13 +101,21 @@ test("Agent OS cancellation mirrors never-claimed jobs and cannot cancel a newer
 
 test("Agent OS claim retires superseded queue rows and skips active canonical owners", async () => {
   const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  const cleanupStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.retire_superseded_agent_os_jobs");
+  const runnableStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.agent_os_entity_core_task_is_claimable");
   const claimStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.claim_agent_os_job");
   const mirrorStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.mirror_agent_os_job_event_to_entity_core");
+  const cleanupBody = migration.slice(cleanupStart, runnableStart);
+  const runnableBody = migration.slice(runnableStart, claimStart);
   const claimBody = migration.slice(claimStart, mirrorStart);
-  assert.match(claimBody, /UPDATE public\.agent_os_job_queue q[\s\S]*?status='failed_terminal'[\s\S]*?FROM public\.entity_core_tasks t/);
-  assert.match(claimBody, /t\.status IN \('completed','failed','cancelled','expired'\)/);
-  assert.match(claimBody, /q\.entity_core_claim_generation IS DISTINCT FROM c\.claim_generation/);
-  assert.match(claimBody, /AND t\.status NOT IN \('waiting_for_approval','delegated','completed','failed','cancelled','expired'\)/);
-  assert.match(claimBody, /AND NOT EXISTS \([\s\S]*?FROM public\.entity_core_task_execution_claims c[\s\S]*?c\.lease_expires_at>clock_timestamp\(\)/);
-  assert.match(migration, /IF v_expiry_event AND v_task\.status IN \('completed','failed','cancelled','expired'\) THEN\s+RETURN NEW/);
+  assert.match(cleanupBody, /UPDATE public\\.agent_os_job_queue q[\\s\\S]*?status='failed_terminal'[\\s\\S]*?FROM public\\.entity_core_tasks t/);
+  assert.match(cleanupBody, /t\\.status IN \\('completed','failed','cancelled','expired'\\)/);
+  assert.match(cleanupBody, /q\\.entity_core_claim_generation IS DISTINCT FROM c\\.claim_generation/);
+  assert.match(runnableBody, /execution_policy IN \\('foreground_user_initiated','manual_only'\\)/);
+  assert.match(runnableBody, /status NOT IN \\('waiting_for_approval','delegated','completed','failed','cancelled','expired'\\)/);
+  assert.match(runnableBody, /NOT EXISTS \\([\\s\\S]*?entity_core_task_execution_claims[\\s\\S]*?lease_expires_at>clock_timestamp\\(\\)/);
+  assert.match(claimBody, /PERFORM public\\.retire_superseded_agent_os_jobs\\(\\)/);
+  assert.match(claimBody, /public\\.agent_os_entity_core_task_is_claimable\\(q\\.entity_core_task_id,q\\.user_id\\)/);
+  assert.doesNotMatch(claimBody, /public\\.entity_core_task_execution_claims|public\\.entity_core_tasks/);
+  assert.match(migration, /IF v_expiry_event AND v_task\\.status IN \\('completed','failed','cancelled','expired'\\) THEN\\s+RETURN NEW/);
 });
