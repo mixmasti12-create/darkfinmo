@@ -125,10 +125,10 @@ function normalizeReferences(value, allowedReferences) {
 }
 function normalizeResearchPlan(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const objective = text(value.objective ?? "", 120, "Research objective");
-  const questions = list(value.questions, 2, 70);
-  const evidenceToCollect = list(value.evidenceToCollect, 2, 70);
-  const acceptanceCriteria = list(value.acceptanceCriteria, 2, 70);
+  const objective = text(value.objective ?? "", 110, "Research objective");
+  const questions = list(value.questions, 1, 65);
+  const evidenceToCollect = list(value.evidenceToCollect, 1, 65);
+  const acceptanceCriteria = list(value.acceptanceCriteria, 1, 65);
   if (!objective || (!questions.length && !evidenceToCollect.length)) return null;
   return { objective, questions, evidenceToCollect, acceptanceCriteria };
 }
@@ -193,9 +193,9 @@ export async function runEntityCoreEvolutionReview(input) {
   for (let index = 0; index < rawRecommendations.length; index += 1) {
     const raw = rawRecommendations[index];
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const title = text(raw.title ?? "", 100, "Recommendation title");
-    const observation = text(raw.observation ?? "", 160, "Recommendation observation");
-    const recommendation = text(raw.recommendation ?? "", 210, "Recommendation text");
+    const title = text(raw.title ?? "", 80, "Recommendation title");
+    const observation = text(raw.observation ?? "", 120, "Recommendation observation");
+    const recommendation = text(raw.recommendation ?? "", 140, "Recommendation text");
     const targetAgentId = String(raw.targetAgentId ?? "");
     const sourceReferences = normalizeReferences(raw.sourceReferences, allowedReferences);
     const targetedResearchPlan = targetAgentId === "data-scout" ? normalizeResearchPlan(raw.targetedResearchPlan) : null;
@@ -244,35 +244,29 @@ export async function runEntityCoreEvolutionReview(input) {
   ];
   for (let index = 0; index < recommendations.length; index += 1) {
     const item = recommendations[index];
-    const recommendationText = [
+    const recommendationLines = [
       "Target agent: " + item.targetAgentId,
       "Observation: " + item.observation,
       "Recommendation: " + item.recommendation,
       "Risk Auditor: " + (item.riskReview.passed ? "passed · awaiting human approval" : "review required"),
       "Doctrine activation: no · human approval required",
-    ].join("\n");
-    artifacts.push(makeArtifact(
-      "Improvement proposal " + (index + 1) + ": " + item.title,
-      recommendationText,
-      item.sourceReferences,
-      recordedAt,
-    ));
+    ];
     if (item.targetedResearchPlan) {
       const plan = item.targetedResearchPlan;
-      const planText = [
-        "Suggested objective: " + plan.objective,
+      recommendationLines.push(
+        "Suggested re-research objective: " + plan.objective,
         ...plan.questions.map((value) => "Question: " + value),
         ...plan.evidenceToCollect.map((value) => "Evidence: " + value),
         ...plan.acceptanceCriteria.map((value) => "Acceptance: " + value),
-        "This is a proposal only; no task was created or dispatched.",
-      ].join("\n");
-      artifacts.push(makeArtifact(
-        "Targeted re-research plan: " + item.title,
-        planText,
-        item.sourceReferences,
-        recordedAt,
-      ));
+        "Research remains a proposal; no task was created or dispatched.",
+      );
     }
+    artifacts.push(makeArtifact(
+      "Improvement proposal " + (index + 1) + ": " + item.title,
+      recommendationLines.join("\n"),
+      item.sourceReferences,
+      recordedAt,
+    ));
   }
   return {
     taskId, traceId, reviewedAt: recordedAt, commanderSummary, evolutionSummary,
