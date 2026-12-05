@@ -31,6 +31,8 @@ const SURFACES = new Set(ENTITY_CORE_TASK_SURFACES);
 const AGENTS = new Set(ENTITY_CORE_AGENT_IDS);
 const STATUSES = new Set(ENTITY_CORE_TASK_STATUS);
 const EVENTS = new Set(ENTITY_CORE_TASK_EVENT_TYPES);
+const SENSITIVE_CREDENTIAL_VALUE = /(?:\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\b|\\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\\s*[:=]\\s*[^\\s,;]{6,}|\\bBearer\\s+[A-Za-z0-9._~+\\/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----|(?:[A-Za-z0-9_-]{16,}\\.){2}[A-Za-z0-9_-]{16,})/i;
+
 const FORBIDDEN_JSON_KEYS = new Set([
   "password", "secret", "secrets", "api_key", "apikey", "access_token",
   "refresh_token", "authorization", "credentials", "private_key",
@@ -76,7 +78,11 @@ function assertUuid(value, field) {
 
 function normalizeJson(value, field, maxBytes, depth = 0) {
   if (depth > 6) fail(field, "exceeds the maximum JSON nesting depth.");
-  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (value === null || typeof value === "boolean") return value;
+  if (typeof value === "string") {
+    if (SENSITIVE_CREDENTIAL_VALUE.test(value)) fail(field, "contains a credential-like value.");
+    return value;
+  }
   if (typeof value === "number") {
     if (!Number.isFinite(value)) fail(field, "contains a non-finite number.");
     return value;
@@ -111,6 +117,7 @@ export function normalizeEntityCoreTaskDraft(input) {
   const capabilityId = cleanText(input.capabilityId, "capabilityId", 120);
   if (!/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$/.test(capabilityId)) fail("capabilityId", "is not a valid capability identifier.");
   const objective = cleanText(input.objective, "objective", 500);
+  if (SENSITIVE_CREDENTIAL_VALUE.test(objective)) fail("objective", "contains a credential-like value.");
   if (/(^|[^a-z0-9_])(shell|terminal|run\s+(a\s+)?command|execute\s+arbitrary\s+code|arbitrary\s+code\s+execution|production\s+deploy(ment)?|deploy\s+to\s+production|live\s+trad(?:e|ing)|paper\s+trad(?:e|ing)|place\s+(a\s+)?(live\s+)?(buy|sell)\s+order|broker\s+order|read\s+(?:api\s+)?secrets?)([^a-z0-9_]|$)/i.test(objective)) {
     fail("objective", "requests a prohibited operation or execution boundary.");
   }
