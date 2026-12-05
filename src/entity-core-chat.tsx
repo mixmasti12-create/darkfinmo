@@ -2097,9 +2097,11 @@ export function EntityCoreChat() {
           // says the user explicitly needs research. Ordinary coding prompts
           // remain local; no repository, shell or execution tool is called.
           let research: ResearchResponse = { sources: [], warning: null, analysis: null };
+          let reusedCompletedPublicSearch = false;
           if (shouldResearch) {
             const savedSearch = getSavedCheckpoint("public-search");
             if (savedSearch?.status === "completed" && savedSearch.output?.sources) {
+              reusedCompletedPublicSearch = true;
               research = {
                 sources: savedSearch.output.sources as EntityChatSource[],
                 warning: savedSearch.output.warning ?? null,
@@ -2147,7 +2149,10 @@ export function EntityCoreChat() {
           }
 
           const savedEvidence = getSavedCheckpoint("evidence-ledger");
-          const canReuseEvidence = savedEvidence?.status === "completed";
+          // A completed empty evidence checkpoint from an earlier failed
+          // search must not suppress evidence after a successful retry.
+          const canReuseEvidence = savedEvidence?.status === "completed"
+            && (!shouldResearch || reusedCompletedPublicSearch);
           const researchEvidence = canReuseEvidence
             ? { state: activeState, memoryIds: savedEvidence!.evidenceMemoryIds }
             : appendRetrievedSourceEvidence(activeState, research.sources);
