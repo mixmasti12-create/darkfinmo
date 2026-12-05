@@ -176,6 +176,7 @@ export interface EntityTaskRecord {
   capabilityCheckpoints?: EntityCapabilityCheckpoint[];
   capabilityInputFingerprint?: string | null;
   canonicalTaskId?: string | null;
+  canonicalAccountId?: string | null;
   canonicalTaskVersion?: number;
   canonicalCheckpointSequence?: number;
   canonicalPendingEvents?: EntityCanonicalPendingTaskEvent[];
@@ -717,6 +718,7 @@ export function createEntityTaskRecord(
     capabilityCheckpoints: [],
     capabilityInputFingerprint: null,
     canonicalTaskId: null,
+    canonicalAccountId: null,
     canonicalTaskVersion: undefined,
     canonicalCheckpointSequence: 0,
     canonicalPendingEvents: [],
