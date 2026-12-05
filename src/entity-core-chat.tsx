@@ -857,10 +857,10 @@ async function loadLinkedMissionEvolutionSnapshot(task: EntityTaskRecord): Promi
     || mission.sourceCoordinationMessageId !== task.coordinationMessageId) {
     throw new Error("The linked Finance mission does not match this Entity Core task and coordination handoff.");
   }
-  const missionTasks = (Array.isArray(mission.tasks) ? mission.tasks : []).filter((value): value is Record<string, unknown> =>
-    Boolean(value && typeof value === "object" && !Array.isArray(value))
-      && value.missionId === mission.missionId,
-  );
+  const missionTasks = (Array.isArray(mission.tasks) ? mission.tasks : []).filter((value): value is Record<string, unknown> => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    return (value as Record<string, unknown>).missionId === mission.missionId;
+  });
   if (!missionTasks.length) {
     throw new Error("The linked Finance mission has no specialist task outcomes to review.");
   }
