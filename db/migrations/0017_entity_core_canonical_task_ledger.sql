@@ -40,7 +40,8 @@ BEGIN
       END LOOP;
       RETURN true;
     WHEN 'number' THEN RETURN p_value::text NOT IN ('NaN','Infinity','-Infinity');
-    WHEN 'string','boolean','null' THEN RETURN true;
+    WHEN 'string' THEN (p_value #>> '{}') !~* '(\\m(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\M|\\m(password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)[[:space:]]*[:=][[:space:]]*[^[:space:],;]{6,}|\\mBearer[[:space:]]+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----|([A-Za-z0-9_-]{16,}\\.){2}[A-Za-z0-9_-]{16,})'
+    WHEN 'boolean','null' THEN true;
     ELSE RETURN false;
   END CASE;
 END;
@@ -55,6 +56,7 @@ SET search_path = pg_catalog, public
 AS $function$
   SELECT p_objective IS NOT NULL
     AND length(trim(p_objective)) BETWEEN 1 AND 500
+    AND p_objective !~* '(\\m(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\M|\\m(password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)[[:space:]]*[:=][[:space:]]*[^[:space:],;]{6,}|\\mBearer[[:space:]]+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----|([A-Za-z0-9_-]{16,}\\.){2}[A-Za-z0-9_-]{16,})'
     AND p_objective !~* '(^|[^[:alnum:]_])(shell|terminal|run[[:space:]]+(a[[:space:]]+)?command|execute[[:space:]]+arbitrary[[:space:]]+code|arbitrary[[:space:]]+code[[:space:]]+execution|production[[:space:]]+deploy(ment)?|deploy[[:space:]]+to[[:space:]]+production|live[[:space:]]+trad(e|ing)|paper[[:space:]]+trad(e|ing)|place[[:space:]]+(a[[:space:]]+)?(live[[:space:]]+)?(buy|sell)[[:space:]]+order|broker[[:space:]]+order|read[[:space:]]+(api[[:space:]]+)?secrets?)([^[:alnum:]_]|$)';
 $function$;
 
