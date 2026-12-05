@@ -70,6 +70,52 @@ test("Data Scout public research owns source retrieval and delegates only respon
   assert.match(chat, /savedEvidence\?\.status === "completed"/);
 });
 
+test("general conversation assistance is an independent Commander handler with explicit local-model fallback", async () => {
+  const [chat, dispatch] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+  ]);
+  const handlerStart = chat.indexOf("const executeGeneralAssistanceCapability = async");
+  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
+  const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
+  assert.ok(handlerStart >= 0 && pipelineStart > handlerStart && publicResearchStart > pipelineStart,
+    "General conversation assistance must have a bounded dedicated handler outside the shared completion pipeline.");
+  const handler = chat.slice(handlerStart, pipelineStart);
+  const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
+
+  assert.match(chat, /"entity-core-general-assistance": \(\) => executeGeneralAssistanceCapability\(\)/);
+  assert.match(dispatch, /capabilityId: "general\.conversation-assistance"[\s\S]*?executorId: "entity-core-general-assistance"[\s\S]*?agentId: "commander"/);
+  assert.match(handler, /taskCapability !== "general\.conversation-assistance"/);
+  assert.match(handler, /domain !== "general"/);
+  assert.match(handler, /shouldResearch/);
+  assert.match(handler, /connectorIntent/);
+  assert.match(handler, /attachmentsForPrompt\.length/);
+  assert.match(handler, /codeAssistanceRequested/);
+  assert.match(handler, /getBrowserModelKernelStatus\(\)\.loaded \? await loadEntityBrowserModelKernel\(\) : null/);
+  assert.match(handler, /Waiting for the user to load the shared local model/);
+  assert.match(handler, /I have not invented an answer/);
+  assert.match(handler, /retrieveEntityRelevantMemories\(activeState, userText, 5\)/);
+  assert.match(handler, /working\.messages\.slice\(-10\)/);
+  assert.match(handler, /role: "system", content: CHAT_SYSTEM_PROMPT/);
+  assert.match(handler, /model\.generateStreaming/);
+  assert.match(handler, /const reply = parseModelReply\(generated\.content\)/);
+  assert.match(handler, /taskId: activeTask\.taskId/);
+  assert.match(handler, /modelId: model\.getStatus\(\)\.modelId/);
+  assert.match(handler, /usage: generated/);
+  assert.match(handler, /general-assistance result was saved to the originating conversation/);
+  assert.doesNotMatch(handler, /runPublicResearch|runStockIntelligenceResearch|runWorldBankResearch|runEntityConnectorRead|analyzeEntityDocument/);
+  assert.doesNotMatch(handler, /CODE_ASSISTANCE_SYSTEM_PROMPT/);
+
+  assert.match(sharedPipeline, /taskCapability === "general\.conversation-assistance"/);
+  assert.doesNotMatch(sharedPipeline, /retrieveEntityRelevantMemories\(activeState, userText, 5\)[\s\S]*?general conversation/);
+  const parserStart = chat.indexOf("function parseModelReply");
+  const parserEnd = chat.indexOf("\n}", parserStart);
+  const parser = chat.slice(parserStart, parserEnd);
+  assert.match(parser, /const text = raw\.trim\(\)/);
+  assert.match(parser, /return \{ answer: text, needs: \[\], followUpQuestion: "" \}/,
+    "Plain-text local-model output remains a deterministic parsing fallback; it is not an offline factual fallback.");
+});
+
 test("Finance & News direct research owns instrument, macro, evidence and report execution", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
