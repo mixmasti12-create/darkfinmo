@@ -110,7 +110,7 @@ function buildLinkedMissionSnapshot(task, value, allowedReferences) {
     const rows = Array.isArray(value[key]) ? value[key] : [];
     return rows.filter((item) => item && typeof item === "object" && !Array.isArray(item)
       && item.missionId === missionId && typeof item[idField] === "string" && item[idField].trim())
-      .slice(-maxItems).map((item) => {
+      .slice(0, maxItems).map((item) => {
         addReference(refType, item[idField]);
         return project(item);
       });
@@ -360,7 +360,7 @@ export async function runEntityCoreEvolutionReview(input) {
 
     const risk = await infer(model, "Risk Auditor", [
       "You are Risk Auditor separately assessing one proposed process improvement for DarkFinMo.",
-      "Check whether its cited task-local records support it, whether it overgeneralizes, or whether it implies unsafe authority or unverified facts.",
+      "Check whether its cited Entity Core task and linked mission records support it, whether it overgeneralizes, or whether it implies unsafe authority or unverified facts.",
       "Return JSON only with keys passed (boolean), explanation (short text), objections (array of short texts). Set passed false when unsupported, overbroad or unsafe.",
       "Passing this review does not activate doctrine. Human approval is still required.",
     ].join("\n"), {
