@@ -30,6 +30,7 @@ import {
 } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
+import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
@@ -1354,6 +1355,9 @@ export function EntityCoreChat() {
     setEntityAgentWorkspaces(persistedState.agentWorkspaces ?? []);
     const result = await saveEntityState(persistedState);
     setTaskStorageNotice(result.message);
+    if (!result.supported) {
+      throw new Error("Entity Core cannot safely start or continue this task because durable browser storage is unavailable. Keep this request open, restore browser storage, and retry; no capability executor was started after the failed save.");
+    }
 
     if (!canonicalTaskSyncDisabledRef.current && persistedState.tasks?.some((task) =>
       task.canonicalTaskId && ((task.canonicalPendingEvents?.length ?? 0) > 0
@@ -2081,6 +2085,7 @@ export function EntityCoreChat() {
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
     let heartbeatTimer: number | null = null;
+    let releaseExecutionLock: (() => Promise<void>) | null = null;
     try {
       const userContent = attachmentsForPrompt.length
         ? userText + "\n\nAttached locally: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
@@ -2121,6 +2126,9 @@ export function EntityCoreChat() {
           || interruptedTask.capabilityId !== taskCapability) {
           throw new Error("The interrupted task changed or no longer matches this conversation. Review its history and start a new request.");
         }
+        trackedTask = interruptedTask;
+        const lock = await acquireEntityTaskExecutionLock(interruptedTask);
+        releaseExecutionLock = lock.release;
         taskState = await persistSharedEntityState(resumeInterruptedEntityTask(
           initialState,
           interruptedTask.taskId,
@@ -2135,6 +2143,8 @@ export function EntityCoreChat() {
         // A new user turn satisfies the outstanding input request in this chat.
         // Reuse the task ID and original capability; do not fork a duplicate task.
         trackedTask = pendingTask;
+        const lock = await acquireEntityTaskExecutionLock(pendingTask);
+        releaseExecutionLock = lock.release;
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           initialState, pendingTask.taskId, "running",
           { summary: "Resumed after the user supplied additional input." },
@@ -2170,6 +2180,9 @@ export function EntityCoreChat() {
           capabilityId: taskCapability,
           executionPlan: coordinatedPlan,
         });
+        trackedTask = created.task;
+        const lock = await acquireEntityTaskExecutionLock(created.task);
+        releaseExecutionLock = lock.release;
         // Persist the browser task before calling the account ledger. A reload or
         // network failure must not erase the user's request from local history.
         taskState = await persistSharedEntityState(created.state);
@@ -4244,9 +4257,24 @@ export function EntityCoreChat() {
 
     } catch (caught) {
       const message = caught instanceof Error ? caught.message : "The assistant request failed.";
+      const executionLockError = caught instanceof EntityTaskExecutionLockError;
       setError(message);
       setStreamingText("");
-      if (trackedTask && taskState) {
+      if (executionLockError && trackedTask) {
+        // Another tab owns this exact task/trace pair. Refresh its durable status
+        // for display, but never downgrade or overwrite the active tab's task.
+        try {
+          const latestState = await loadEntityState();
+          const latestTask = latestState?.tasks?.find((item) =>
+            item.taskId === trackedTask?.taskId && item.traceId === trackedTask?.traceId
+          );
+          if (latestState && latestTask) {
+            taskState = latestState;
+            applyEntityState(latestState);
+          }
+        } catch { /* The active tab remains the task owner; do not create a local failure. */ }
+      }
+      if (!executionLockError && trackedTask && taskState) {
         const currentTask = taskState.tasks?.find((item) => item.taskId === trackedTask?.taskId);
         if (currentTask && !["completed", "failed", "interrupted"].includes(currentTask.status)) {
           try {
@@ -4258,15 +4286,22 @@ export function EntityCoreChat() {
       }
       const failed = createEntityChatMessage({
         role: "assistant",
-        content: "I could not complete this request: " + message,
-        status: "failed",
+        content: executionLockError ? message : "I could not complete this request: " + message,
+        status: executionLockError ? "needs-input" : "failed",
         taskId: trackedTask?.taskId,
-        taskStatus: trackedTask ? taskState?.tasks?.find((item) => item.taskId === trackedTask?.taskId)?.status : undefined,
+        taskStatus: executionLockError
+          ? taskState?.tasks?.find((item) => item.taskId === trackedTask?.taskId)?.status
+          : trackedTask ? taskState?.tasks?.find((item) => item.taskId === trackedTask?.taskId)?.status : undefined,
       });
       working = { ...working, messages: [...working.messages, failed].slice(-200) };
       await persist(working);
     } finally {
       if (heartbeatTimer !== null && typeof window !== "undefined") window.clearInterval(heartbeatTimer);
+      if (releaseExecutionLock) {
+        const release = releaseExecutionLock;
+        releaseExecutionLock = null;
+        try { await release(); } catch { /* A closed document will cause the browser to release its Web Lock. */ }
+      }
       submitInFlightRef.current = false;
       setStreamingText("");
       setBusy(false);
