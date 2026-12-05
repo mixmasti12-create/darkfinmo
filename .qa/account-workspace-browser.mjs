@@ -605,9 +605,9 @@ async function submitCodingConversation(page, prompt, { expectResearch = false }
       && event.toolId === "entity-core-coding-assistance"),
   "The task trace must identify the dedicated Commander coding executor.");
   assert.ok(task.traceEvents.some((event) =>
-    event.stepId === "model-synthesis" && event.summary
-      && event.summary.includes("waiting for an explicitly loaded local model")),
-  "The model-unavailable outcome must be persisted in the task trace.");
+    event.stepId === "model-synthesis" && event.toolId === "model-centre"),
+  "The model-synthesis stage must be recorded in the task trace.");
+  assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model/);
 
   const calls = financeRequests.slice(priorFinanceRequests);
   assert.equal(connectorRequests.length, priorConnectorRequests,
@@ -664,9 +664,9 @@ async function submitGeneralConversation(page, prompt) {
       && event.toolId === "entity-core-general-assistance"),
   "The originating task trace must identify the dedicated Commander executor.");
   assert.ok(task.traceEvents.some((event) =>
-    event.stepId === "model-synthesis" && event.summary
-      && event.summary.includes("waiting for an explicitly loaded local model")),
-  "The local-model-unavailable disposition must be recorded in the task trace.");
+    event.stepId === "model-synthesis" && event.toolId === "model-centre"),
+  "The model-synthesis stage must be recorded in the task trace.");
+  assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model/);
   assert.equal(financeRequests.length, priorFinanceRequests,
     "General conversation must not call public research, World Bank or instrument endpoints.");
   assert.equal(connectorRequests.length, priorConnectorRequests,
