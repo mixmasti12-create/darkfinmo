@@ -149,11 +149,15 @@ final class DeviceCredentialStore {
         }
 
         boolean isUsable() {
-            // Require time for a complete bounded task plus network and clock-skew margin.
-            return isJwtCurrent(sessionToken, 330L)
+            return isJwtCurrent(sessionToken)
                     && deviceToken != null
                     && deviceToken.matches("^[0-9a-f]{64}$")
                     && deviceId != null;
+        }
+
+        boolean hasLeaseWindow() {
+            // A claim needs a fresh five-minute database lease plus clock/network margin.
+            return isJwtCurrent(sessionToken, 330L) && isUsable();
         }
     }
 
