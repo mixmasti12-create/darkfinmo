@@ -765,7 +765,7 @@ try {
     "A named but unselected Render service must never be substituted or opened.");
 
   const renderUnknownTarget = await submitConnectorChat(page, {
-    prompt: "Inspect Render missing-worker logs",
+    prompt: "Inspect Render logs for service missing-worker",
     expectedText: "not available in the connected workspace",
     capabilityId: "general.render-readonly",
     scenario: {
