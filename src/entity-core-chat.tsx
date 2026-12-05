@@ -32,6 +32,7 @@ import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
+import { createBrowserWebLLMProvider, createEntityCoreModelCentre } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
@@ -3180,6 +3181,31 @@ export function EntityCoreChat() {
             return currentTask;
           },
         });
+      const entityCoreModelCentre = createEntityCoreModelCentre({
+        defaultProviderId: "browser-webgpu",
+        providers: [
+          createBrowserWebLLMProvider({
+            getStatus: () => getBrowserModelKernelStatus(),
+            // This adapter never loads a model. The user must load it in Model Centre first.
+            generate: async (messages, options) => {
+              const model = await loadEntityBrowserModelKernel();
+              return model.generate(messages, {
+                temperature: options.temperature,
+                maxTokens: options.maxTokens,
+                system: "entity-core",
+              });
+            },
+            generateStreaming: async (messages, options, onPartialText) => {
+              const model = await loadEntityBrowserModelKernel();
+              return model.generateStreaming(messages, {
+                temperature: options.temperature,
+                maxTokens: options.maxTokens,
+                system: "entity-core",
+              }, onPartialText);
+            },
+          }),
+        ],
+      });
       const agentDispatch = createEntityCoreAgentCapabilityExecutors({
         executionPlan: dispatcherPlan,
         capabilityExecutors,
@@ -3256,24 +3282,7 @@ export function EntityCoreChat() {
               taskId,
             }));
         },
-        modelCentre: {
-          getStatus: () => getBrowserModelKernelStatus(),
-          generate: async (
-            messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-            options: { temperature: number; maxTokens: number },
-          ) => {
-            const model = await loadEntityBrowserModelKernel();
-            return model.generate(messages, { ...options, system: "entity-core" });
-          },
-          generateStreaming: async (
-            messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-            options: { temperature: number; maxTokens: number },
-            onPartialText: (partial: string) => void,
-          ) => {
-            const model = await loadEntityBrowserModelKernel();
-            return model.generateStreaming(messages, { ...options, system: "entity-core" }, onPartialText);
-          },
-        },
+        modelCentre: entityCoreModelCentre,
       });
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
