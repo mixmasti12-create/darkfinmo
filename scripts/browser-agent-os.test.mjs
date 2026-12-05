@@ -366,7 +366,7 @@ test("Entity Core chat routes connector and local-activity work through the shar
   ]);
   assert.match(chat, /connectorIntent = detectEntityConnectorIntent\(userText\)/);
   assert.match(chat, /planEntityCoreRequest\(\{/);
-  assert.match(chat, /if \(taskTraceReviewRequested \|\| experienceReviewRequested\s*\|\| \(taskCapability === "general\.public-web-research" && !publicResearchResult\)\)/);
+  assert.match(chat, /if \(taskTraceReviewRequested \|\| experienceReviewRequested\s*\|\| \(taskCapability === "general\\.public-web-research" && !publicResearchResult\)\s*\|\| \(taskCapability === "general\\.local-document-analysis" && !localDocumentResult\)\)/);
   assert.match(chat, /const executeTaskHistoryCapability = async/);
   assert.match(chat, /"entity-core-task-history": \(\) => executeTaskHistoryCapability\(\)/);
   assert.match(chat, /Recent Entity Core activity/);
