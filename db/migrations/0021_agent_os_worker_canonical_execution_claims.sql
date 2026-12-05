@@ -259,7 +259,6 @@ CREATE OR REPLACE FUNCTION public.agent_os_entity_core_task_is_claimable(
 )
 RETURNS boolean
 LANGUAGE sql
-STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $function$
