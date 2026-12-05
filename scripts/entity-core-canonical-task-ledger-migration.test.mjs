@@ -130,7 +130,8 @@ test("safe payload guards reject credentials, privileged operation fields and un
   assert.match(migration, /entity_core_task_objective_is_safe/);
   assert.ok(migration.includes("paper[[:space:]_-]+trad(e|ing)"));
   assert.ok(migration.includes("live[[:space:]_-]+trad(e|ing)"));
-  assert.ok(migration.includes("live[[:space:]]+trad(e|ing)"));
+  assert.ok(migration.includes("client_task_id is the stable browser task identity."));
+  assert.ok(migration.includes("p_event_type = 'task_created'"));
 });
 
 test("Agent OS and Android queue rows link to the canonical parent within the same account", () => {
