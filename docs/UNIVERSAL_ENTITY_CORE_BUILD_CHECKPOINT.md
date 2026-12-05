@@ -369,3 +369,130 @@ Nine capability areas have distinct behavioral implementations registered with t
 - **Database cleanup/release boundary:** the two synthetic Auth users and fixture task remain only on the isolated child branch, which is configured to expire automatically on 2026-12-07. The parent E2E branch, isolated candidate parent branch, Neon default/production branch, candidate Render service and production Render service were not modified. No connection string or secret was exposed. No database migration was applied to candidate or production.
 - **Remaining execution integration:** Android native device-runner and Node Agent OS worker still do not call the canonical claim/renew/release protocol. Physical-device acceptance, website-to-APK task transfer, cross-device recovery, and stale Android/worker checkpoint rejection remain outstanding. Migration 0019 is source plus disposable-child tested only; it must be reviewed and applied to the candidate branch separately before any candidate website using this protocol can execute account-linked tasks.
 - **Next exact task:** integrate claim credentials into the Android device-runner and Node Agent OS worker protocols and their queue/checkpoint mirroring, with account/task/claimant/generation validated server-side. Then run real signed-session browser and physical Android acceptance against a disposable/candidate-only database. Keep PR #189 open until this is complete; do not enable candidate execution against migration 0019 until the candidate database has the migration and its signed-session/Android checks pass.
+
+---
+
+# Master Product Roadmap — adopted 2026-12-06
+
+This is the active product roadmap derived from the owner's DarkFinMo plan and mobile screenshots. It expands the original eight phases; it does not replace the single-product DarkFinMo architecture above. All implementation remains inside this repository and preserves the Entity Core / Agent OS separation.
+
+## Target product
+
+DarkFinMo is one connected, finance-focused AI operating system with one chat-first Entity Core entry point. The goal is real agent execution, not dashboard simulation. Every displayed agent, tool, model, chart, readiness score, workflow stage and recommendation must be backed by a real executor, measured evidence or a clearly labelled unavailable/unverified state.
+
+The visual reference calls for a polished, compact, mobile-first workspace with a central chat/research/analysis surface; specialist agent factory; agent intelligence matrix; 12-agent governed matrix; orchestration pipeline; evidence and research ledger; market/forecast analysis; round-table review; risk controls; model centre; memory; and connection controls. Visual hierarchy and navigation may be inspired by the supplied screenshots, but no FinPilot branding, FinPilot codebase, FinPilot data, or second application is part of this project.
+
+## Agent hierarchy
+
+### Six permanent Core agents
+
+1. **Commander:** universal planning, orchestration, delegation, synthesis and final response.
+2. **Data Scout:** search, primary-source discovery, retrieval, document intake and evidence extraction.
+3. **Quant Strategist:** reproducible calculations, quantitative analysis, financial models and scenario construction.
+4. **Risk Auditor:** independent source/logic review, adversarial checks, policy validation and authority to veto an unsupported or unsafe result.
+5. **UX Intelligence:** interface usability, accessibility, interaction quality and workflow evaluation.
+6. **Evolution Agent / Meta-Improver:** failure analysis, targeted re-research, benchmark evaluation and versioned improvement proposals.
+
+Each Core agent must have its own persistent identity, objectives, reasoning loop, private memory, tools/skills, workspace, permissions, execution history and checkpoints. The six agents communicate through shared task/evidence/event contracts; their private memory and permissions are not merged.
+
+### Twelve domain-specialist agents
+
+- **CFO:** liquidity, cash flow, capital allocation and balance-sheet capacity.
+- **Debt:** debt structure, interest burden, repayment priority and refinancing risk.
+- **Goals:** financial goals, funding paths and time horizons.
+- **Risk:** concentration, downside, resilience, stress and failure modes.
+- **Investment:** valuation, diversification, portfolio analysis and expected return.
+- **Markets:** macro conditions, rates, sectors, liquidity and market regimes.
+- **Tax:** tax drag, tax treatment, compliance and governance.
+- **Security:** fraud, account/privacy protection and operational security.
+- **Business:** business quality, operations, strategy, execution and deals.
+- **Assets:** tangible assets, real estate and asset-side balance-sheet durability.
+- **Research:** primary-source evidence, source diversity, contradiction testing and provenance.
+- **RedTeam:** adversarial challenge, hidden assumptions, model risk and failure hunting.
+
+These 12 are domain specialists under the Agent OS, not 12 new top-level operating systems. They should be independently addressable and executable through the shared runtime. Activate only relevant specialists for a task; do not run all 12 by default. Their identity, tools, model, private memory, permissions, output and review status must be traceable.
+
+## Governed orchestration
+
+Complex investigations use this 12-stage governed pipeline:
+
+1. Financial Brain — interpret the objective, identify domain and task scope.
+2. Evidence — collect source-linked information with publication and retrieval timestamps kept distinct.
+3. Specialist thesis — relevant specialists independently assess their areas.
+4. Simulation — perform reproducible calculations and scenario analysis.
+5. Probability — estimate uncertainty only when the method supports it; label uncalibrated estimates.
+6. Risk — assess exposure, downside, stress and constraints.
+7. RedTeam — challenge the strongest assumptions and search for contradictory evidence.
+8. Round Table — specialists exchange objections and revise using shared evidence.
+9. CEO/CFO/Judge — Commander synthesizes; relevant decision roles challenge and reconcile.
+10. Approval — pause for human authorization whenever an external side effect or restricted action is requested.
+11. Monitoring — track approved task execution, source freshness and unresolved conditions.
+12. Learning — Evolution Agent reviews outcomes and proposes evaluated improvements.
+
+This is a conditional pipeline, not a mandatory 12-stage ceremony for every message. Simple conversation and deterministic calculations remain lightweight. A workflow stage is marked complete only after its executor and output are verified.
+
+## Main product workspaces
+
+- **Entity Core Chat:** the only default entry point; messages become canonical tasks, progress is streamed into the originating conversation, and results are saved there.
+- **Analyze / Market Intelligence:** exact instrument resolution; timestamped price and historical chart; technical calculations; fundamentals and official filings where available; news; evidence; scenarios; risk/reward; downside stress; specialist views; final audit and source links.
+- **Research Lab:** queries, source provenance, page retrieval status, publication/retrieval times, contradictions and evidence-ledger records.
+- **Agent Factory:** six Core agents plus 12 domain specialists, real runtime state, private workspace, model and tool assignments, pause/resume and task history.
+- **Agent Intelligence Matrix:** measured domain coverage, source freshness, risk checks, calibration status, verified runtime evidence and explicit failure modes. No arbitrary scores or synthetic readiness percentages.
+- **12-Agent Governed Matrix / Council:** specialist evidence, challenges, objections, recommendation, confidence methodology, audit result and approval state.
+- **Orchestrator Pipeline:** the 12 conditional stages above, with real task dependencies, timestamps, outputs and error states.
+- **Model Centre:** model inventory, provider health, capability support, hardware requirements, per-agent assignment, benchmarks, inference history and cost/privacy classification.
+- **Tool and Skill Registry:** schemas, executor, permission scopes, data boundaries, health, cost/rate limits, evidence rules, audit events and regression tests.
+- **Tasks and Activity:** canonical task lifecycle, agent/tool/model traces, checkpoints, cancellation, recovery, failures and approvals.
+- **Memory:** separate agent-private memory plus explicitly shared, evidence-linked memory.
+- **Connections:** explicitly selected, least-privilege external integrations with their actual granted scopes and live status.
+- **Android Companion:** the same account-owned task system, task IDs, evidence, checkpoints and audit trail as the website.
+
+## Forecast and financial-analysis integrity
+
+- A quote is called live only when the provider and timestamp support it; delayed, historical, unavailable and unverified data must be labelled precisely.
+- Technical indicators and quantitative outputs must be reproducible from recorded input series and methodology.
+- Scenario estimates, model opinions and statistically calibrated probabilities are different output types and must never be conflated.
+- Calibration scores remain unavailable until sufficient independent, settled, matching-provider outcomes meet the registered evaluation threshold.
+- Risk/reward calculations must disclose assumptions, scenario boundaries, costs where known, maximum planned loss and data limitations.
+- No paper-trading module, simulated orders, autonomous broker integration or autonomous real-money trades are part of DarkFinMo.
+
+## Delivery sequence and acceptance gates
+
+### Milestone A — Finish canonical execution and cross-client safety (Phase 1)
+Complete the canonical account-owned task contract across browser, Android and Node Agent OS. Enforce claimant/generation fencing at every event/checkpoint write, cancellation and terminal transition; ensure queue mirrors cannot overwrite a newer claim. Confirm task ownership, retries, idempotency, account isolation, lock ordering, worker renewal and stale-owner rejection with SQL runtime tests. Then validate real signed-session website behavior and physical Android pairing/execution against a disposable/candidate-only backend. Do not merge/deploy or apply candidate migrations until the reviewed acceptance path passes.
+
+### Milestone B — Universal Tool and Skill Registry (Phase 2)
+Inventory all existing adapters and their actual state. Normalize contracts and error handling; add capability health checks, permission and data-scope enforcement, timeout/rate limits, retries and structured evidence. Advertise only verified executors.
+
+### Milestone C — Executable Core and domain-specialist fleet (Phase 3)
+Complete independent runtimes for all six Core agents and instantiate the 12 specialist agents with domain objectives, private memory, permissions, schemas and tests. Add dependency-aware parallel work, delegation, agent messaging, round-table objections, RedTeam challenge and Risk Auditor veto. Demonstrate one real investigation from the main chat to final verified synthesis before scaling to all routes.
+
+### Milestone D — Unified Model Centre (Phase 4)
+Route all supported agent inference through one provider-neutral gateway. Verify browser-local WebLLM and compatible Android-local inference in their actual target environments; integrate Ollama and llama.cpp where they are reachable. Record model capability, assignment, result schema, latency/resource use and failure. Keep remote/paid model use disabled unless explicitly approved. Deterministic fallback may perform permitted calculations and controls but must not fabricate generative reasoning.
+
+### Milestone E — Shared evidence, memory, persistence and controlled autonomy (Phase 5)
+Use one canonical task/evidence/event ledger. Keep browser IndexedDB as a cache/offline workspace with explicit sync. Add durable event delivery, task recovery, worker health, idempotent scheduling and visible opt-in autonomy. Every background task needs a registered purpose, consent/expiry, lease, budget, stop control and audit trail.
+
+### Milestone F — Android execution parity (Phase 6)
+Complete secure pairing, credential/session rotation, task claims, heartbeats, allowlisted specialist execution, checkpoint return, pause/resume/cancel, reconnection and revocation. Test on a physical Android device; debug APK compilation alone is not acceptance.
+
+### Milestone G — Evolution and measured learning (Phase 7)
+Collect failures, outcomes, source errors, disagreements and user feedback. Re-research targeted failures. Propose versioned prompt/skill/routing/model changes, benchmark in isolation and require human approval for protected changes. Do not self-modify permissions, secrets, production code or deployment settings.
+
+### Milestone H — Full release acceptance (Phase 8)
+Exercise the complete product on the candidate website and matching physical APK: ordinary questions, current research, multi-agent investigation, document work, coding/static review, financial analysis, provider/model unavailability, browser reload, session recovery, cross-client recovery, Android interruption, cancellation, account isolation and permission denial. Require complete unit/integration tests, build, server/API smoke, browser automation, worker tests, Android security/build, physical-device acceptance and release-identity verification. Production release and production database changes remain separate approvals.
+
+## Global done definition
+
+A feature is not complete merely because its UI renders, a task row exists, or a model/agent appears in a registry. It is complete only when its executor is available, the real operation succeeds, evidence/output is persisted, permissions are enforced, failure behavior is truthful, and regression tests cover success and denial paths. No placeholder progress, hardcoded results, fake live prices, unearned confidence badges or fictional agent health states.
+
+## Current execution pointer — 2026-12-06
+
+- Main is f58ac2674a5270a0d73be413a587f53680b9f017.
+- PR #189 remains open (not merged) from feat/canonical-task-execution-claims, head 366eea6cc62cebd45f0e68134d6f47291766b173, targeting main f58ac2674a5270a0d73be413a587f53680b9f017.
+- PR #189 now contains migrations 0018–0021: canonical execution claims, strict task event/checkpoint write fencing, Android queue/mirror lease integration, and Node Agent OS worker claim/renewal/mirror integration. It also contains Android runtime heartbeat changes, static migration tests, adapter tests, and this checkpoint.
+- Exact-head GitHub Actions: CI run 47558359878 success, Browser/Workspace run 47558359922 success, Android Companion run 47558359851 success. Required CircleCI ci/circleci: verify on the same head was reported success. Separate Actions run 47558638788 for commit 21c435e4e1db25a78df6e85e8f5ec30f3912d47f also passed CI, but that commit is not the PR head returned by the current pull request API; do not use it as PR-head validation.
+- Disposable Neon child br-little-wave-ao0lva5u, configured to expire at 2026-12-07T00:00:00Z, was branched from isolated E2E parent br-snowy-mountain-ao4nw3an. Migrations 0018–0021 applied on this child only. Verified browser-style claim generation 1 → generation 2 takeover and stale event/checkpoint rejection; verified account isolation and idempotent retries. Verified Android queue claim, device start and heartbeat; competing web claim was denied while device owned the task; after forced lease expiry, web took over and stale Android completion was rejected with SQLSTATE 42501. Verified Node Agent OS worker claim and canonical lease renewal; competing web claim was denied; after forced expiry, web took over and stale worker renewal returned false and stale completion was rejected with SQLSTATE 42501. All tests used synthetic identities and isolated child data; they are database runtime acceptance, not signed-in Android or live candidate website acceptance.
+- The Android heartbeat initially exposed a JSON-versus-boolean renewal return mismatch; migration 0020 now parses the renewed field. Worker SQL migration required the dedicated agent_os_execution_owner role pattern from migration 0010 and a column-scoped UPDATE grant for the two new claim fields. The execution role retains no table-wide UPDATE on agent_os_job_queue; no scheduler or worker activation was added.
+- Still outstanding for Milestone A: review the four migrations and lock order as one integrated change; add/verify Android and Agent OS stale checkpoint rejection (not only event/completion), prove queue mirror behavior across all expiry/cancel/retry paths, and run a real signed-session candidate browser test plus physical Android install/pair/task/recovery against the same candidate-only Neon backend. Migrations 0019–0021 are not applied to candidate or production. No Render deploy, merge, worker activation, paid provider, permission expansion, secret change or production database mutation has been performed.
+- Next exact task: perform a security/consistency review of migrations 0018–0021, especially task-row / queue-row / claim-row lock ordering, terminal status consistency, expiry cleanup, cancellation and retries. Add disposable-Neon tests for Android checkpoint and Agent OS checkpoint mirroring after takeover, and for queue retry/reclaim generation changes. Only after those tests pass, design a controlled candidate-only signed-session and physical-device acceptance run. PR #189 remains open until the full Milestone A gate is complete.
