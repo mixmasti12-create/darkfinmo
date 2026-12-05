@@ -18,6 +18,19 @@ fi
 
 DARKFINMO_HOME="$HOME/.darkfinmo"
 mkdir -p "$DARKFINMO_HOME"
+chmod 700 "$DARKFINMO_HOME"
+LOCAL_AGENT_TOKEN_FILE="$DARKFINMO_HOME/agent-os-token"
+if [ ! -s "$LOCAL_AGENT_TOKEN_FILE" ]; then
+  umask 077
+  od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$LOCAL_AGENT_TOKEN_FILE"
+  chmod 600 "$LOCAL_AGENT_TOKEN_FILE"
+fi
+DARKFINMO_AGENT_OS_TOKEN="$(tr -d '\r\n' < "$LOCAL_AGENT_TOKEN_FILE")"
+if ! [[ "$DARKFINMO_AGENT_OS_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then
+  echo "The stored local Agent OS token is invalid. Remove $LOCAL_AGENT_TOKEN_FILE and restart to generate a new one." >&2
+  exit 1
+fi
+export DARKFINMO_AGENT_OS_TOKEN
 LLAMA_LOG="$DARKFINMO_HOME/llama-server.log"
 LLAMA_PID_FILE="$DARKFINMO_HOME/llama-server.pid"
 LLAMA_PID=""
@@ -72,13 +85,15 @@ export DARKFINMO_MODEL_PROVIDER="llama.cpp"
 export DARKFINMO_LLAMA_CPP_ORIGIN="http://127.0.0.1:8080"
 export DARKFINMO_AGENT_OS_PORT="${DARKFINMO_AGENT_OS_PORT:-4317}"
 export DARKFINMO_AGENT_OS_DB_PATH="${DARKFINMO_AGENT_OS_DB_PATH:-$DARKFINMO_HOME/agent-os.sqlite}"
-export DARKFINMO_AGENT_OS_ALLOWED_ORIGINS="https://darkfinmo-preview.onrender.com,https://darkfinmo-production.onrender.com"
+export DARKFINMO_AGENT_OS_ALLOWED_ORIGINS="https://darkfinmo-entity-core-release-candidate.onrender.com,https://darkfinmo-preview.onrender.com,https://darkfinmo-production.onrender.com"
 
 echo
 echo "Phone-local inference is ready."
 echo "Keep this Termux session open while using DarkFinMo in Chrome on this same phone."
 echo "Model server: http://127.0.0.1:8080"
 echo "Agent OS:     http://127.0.0.1:$DARKFINMO_AGENT_OS_PORT"
+echo "Copy the LOCAL BEARER TOKEN printed by Agent OS below into the Android companion's Termux pairing field."
+echo "The token is stored in $LOCAL_AGENT_TOKEN_FILE with owner-only file permissions."
 echo "Automatic worker remains disabled by default."
 echo "No cloud inference or paid API fallback is configured."
 echo
