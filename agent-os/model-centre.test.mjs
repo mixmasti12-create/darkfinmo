@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createModelCentre, DEFAULT_OLLAMA_ORIGIN } from "./model-centre.mjs";
-import { createModelDescriptor, createModelRef, listModelProviderDefinitions, modelSupportsCapabilities, parseModelRef } from "../src/model-centre-contract.mjs";
+import { createModelDescriptor, createModelRef, getModelProviderDefinition, listModelProviderDefinitions, modelSupportsCapabilities, parseModelRef } from "../src/model-centre-contract.mjs";
 
 function fixture(t, overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-model-centre-"));
@@ -81,6 +81,11 @@ test("inspects installed Ollama models and persists verified local inventory and
   assert.equal(centre.catalogStatus().providerId, "ollama-loopback");
   assert.equal(centre.catalogStatus().connected, true);
   assert.equal(Object.hasOwn(centre.catalogStatus(), "origin"), false, "The normalized status must not expose a loopback origin.");
+  const catalogue = centre.catalog();
+  assert.equal(catalogue.schemaVersion, 1);
+  assert.equal(catalogue.provider.providerId, "ollama-loopback");
+  assert.equal(catalogue.status.connected, true);
+  assert.equal(catalogue.models[0].modelRef, descriptor.modelRef);
 });
 
 test("reports local runtime failure without cloud fallback or false connected status", async (t) => {
@@ -287,6 +292,7 @@ test("llama.cpp provider refuses remote runtimes and does not fall back to cloud
 
 test("provider-neutral model references and capabilities remain location-aware and fail closed", () => {
   const definitions = listModelProviderDefinitions();
+  assert.equal(getModelProviderDefinition("webllm-browser").executionLocation, "browser-device");
   assert.deepEqual(definitions.map(item => item.providerId), [
     "webllm-browser",
     "ollama-loopback",
