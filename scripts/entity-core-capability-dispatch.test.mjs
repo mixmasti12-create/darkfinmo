@@ -52,6 +52,12 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["collect-local-document-context", "data-scout", "entity-core-local-documents", []],
         ["synthesize-local-document-analysis", "commander", "entity-core-local-documents-synthesis", ["collect-local-document-context"]],
       ]);
+    } else if (capabilityId === "finance-news.direct-research") {
+      assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+        ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
+        ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["collect-finance-evidence"]],
+        ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-evidence"]],
+      ]);
     } else {
       assert.equal(plan.steps.length, 1);
       assert.equal(plan.steps[0].executorId, executorId);
@@ -60,6 +66,22 @@ test("every supported chat capability resolves to its own executor and lead spec
     }
     assert.deepEqual(plan.selectedAgentIds, ["commander", agentId, "risk-auditor"].filter((id, index, all) => all.indexOf(id) === index));
   }
+});
+
+test("instrument-specific Finance & News plans add a real dependent Quant Strategist step", () => {
+  const plan = createEntityCoreCapabilityDispatchPlan({
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    query: "Analyze AAPL stock, its issuer fundamentals and recent market data.",
+  });
+  assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+    ["collect-finance-evidence", "data-scout", "entity-core-finance-news", []],
+    ["analyze-finance-instrument", "quant-strategist", "entity-core-finance-news-quant", ["collect-finance-evidence"]],
+    ["audit-finance-evidence", "risk-auditor", "entity-core-finance-news-risk-audit", ["analyze-finance-instrument"]],
+    ["synthesize-finance-report", "commander", "entity-core-finance-news-synthesis", ["audit-finance-evidence"]],
+  ]);
+  assert.ok(plan.selectedAgentIds.includes("quant-strategist"));
+  assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
 });
 
 test("unsupported or mismatched capability routes fail closed", () => {
@@ -126,7 +148,7 @@ test("the registry registers separate executor identities for supported capabili
     executeCapability: async () => undefined,
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
-  assert.equal(Object.keys(registry).length, routes.length + 2);
+  assert.equal(Object.keys(registry).length, routes.length + 5);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
@@ -134,6 +156,9 @@ test("the registry registers separate executor identities for supported capabili
   assert.equal(typeof registry["entity-core-public-research-synthesis"], "function");
   assert.equal(typeof registry["entity-core-local-documents-synthesis"], "function");
   assert.equal(typeof registry["entity-core-finance-news"], "function");
+  assert.equal(typeof registry["entity-core-finance-news-quant"], "function");
+  assert.equal(typeof registry["entity-core-finance-news-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-finance-news-synthesis"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
   const output = await registry["entity-core-public-research"](
     invocation("general.public-web-research", "entity-core-public-research"),
