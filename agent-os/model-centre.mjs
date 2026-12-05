@@ -1,6 +1,6 @@
 import os from "node:os";
 import { createHash } from "node:crypto";
-import { createModelDescriptor, normalizeModelProviderStatus } from "../src/model-centre-contract.mjs";
+import { createModelDescriptor, getModelProviderDefinition, normalizeModelProviderStatus } from "../src/model-centre-contract.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
@@ -452,6 +452,15 @@ export function createModelCentre(options = {}) {
     });
   }
 
+  function catalog() {
+    return {
+      schemaVersion: 1,
+      provider: getModelProviderDefinition(modelProviderId),
+      status: catalogStatus(),
+      models: listCatalog(),
+    };
+  }
+
   return {
     provider,
     providerId: modelProviderId,
@@ -462,6 +471,7 @@ export function createModelCentre(options = {}) {
     listModels: () => core.listLocalModels(),
     listCatalog,
     catalogStatus,
+    catalog,
     listAssignments: () => core.listModelAssignments(),
     assignModel: input => core.assignModel(input),
     listBenchmarks: input => core.listModelBenchmarks(input),
