@@ -151,7 +151,7 @@ export function normalizeDeviceRunnerResult(value, task, model = {}) {
     agentId: AGENT_BY_TASK_TYPE[task.taskType],
     modelProvider: cleanString(model.providerId, 80, "browser-webgpu"),
     modelId: cleanString(model.modelId, 120),
-    executionLocation: "browser-webgpu",
+    runtimeLocation: "browser-webgpu",
     cloudFallbackUsed: false,
     completedAt: new Date().toISOString(),
   };
