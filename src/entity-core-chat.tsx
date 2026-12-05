@@ -612,8 +612,8 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
     throw new Error("The local model did not return a valid structured task report.");
   }
   return normalizeDeviceRunnerResult(parsed, task, {
-    providerId: response.providerId,
-    modelId: response.modelId,
+    providerId: typeof response.providerId === "string" ? response.providerId : undefined,
+    modelId: typeof response.modelId === "string" ? response.modelId : undefined,
   });
 }
 
