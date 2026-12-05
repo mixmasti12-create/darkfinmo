@@ -119,3 +119,25 @@ test("Agent OS claim retires superseded queue rows and skips active canonical ow
   assert.doesNotMatch(claimBody, /public\.entity_core_task_execution_claims|public\.entity_core_tasks/);
   assert.match(migration, /IF v_expiry_event AND v_task\.status IN \('completed','failed','cancelled','expired'\) THEN\s+RETURN NEW/);
 });
+
+
+test("Agent OS queue eligibility helpers preserve direct table-deny boundaries", async () => {
+  const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  const cleanupStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.retire_superseded_agent_os_jobs");
+  const runnableStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.agent_os_entity_core_task_is_claimable");
+  const claimStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.claim_agent_os_job");
+  const cleanup = migration.slice(cleanupStart, runnableStart);
+  const runnable = migration.slice(runnableStart, claimStart);
+  assert.ok(cleanup.includes("SECURITY DEFINER"));
+  assert.ok(cleanup.includes("SET search_path = pg_catalog, public"));
+  assert.ok(runnable.includes("SECURITY DEFINER"));
+  assert.ok(runnable.includes("SET search_path = pg_catalog, public"));
+  assert.ok(migration.includes("REVOKE ALL ON FUNCTION public.retire_superseded_agent_os_jobs()"));
+  assert.ok(migration.includes("REVOKE ALL ON FUNCTION public.agent_os_entity_core_task_is_claimable(uuid,uuid)"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION public.retire_superseded_agent_os_jobs()"));
+  assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION public.agent_os_entity_core_task_is_claimable(uuid,uuid)"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE public.entity_core_task_execution_claims"));
+  assert.ok(!migration.includes("GRANT SELECT ON TABLE public.entity_core_tasks"));
+  assert.ok(!migration.includes("GRANT UPDATE ON TABLE public.agent_os_job_queue"));
+  assert.ok(migration.includes("GRANT UPDATE (entity_core_claimant_id, entity_core_claim_generation)"));
+});
