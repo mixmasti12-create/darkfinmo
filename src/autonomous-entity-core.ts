@@ -136,6 +136,24 @@ export interface EntityCapabilityCheckpoint {
   recordedAt: string;
 }
 
+export interface EntityCanonicalPendingTaskEvent {
+  idempotencyKey: string;
+  eventType: string;
+  status: string;
+  summary: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface EntityCanonicalPendingTaskCheckpoint {
+  idempotencyKey: string;
+  sourceSequence: number;
+  agentId: EntityCoreAgentId;
+  stepId: string;
+  phase: "started" | "progress" | "completed" | "waiting" | "failed";
+  progress: number;
+  state: Record<string, unknown>;
+}
+
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
@@ -160,6 +178,8 @@ export interface EntityTaskRecord {
   canonicalTaskId?: string | null;
   canonicalTaskVersion?: number;
   canonicalCheckpointSequence?: number;
+  canonicalPendingEvents?: EntityCanonicalPendingTaskEvent[];
+  canonicalPendingCheckpoints?: EntityCanonicalPendingTaskCheckpoint[];
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -696,6 +716,11 @@ export function createEntityTaskRecord(
     executionHeartbeatAt: draft.executionSessionId == null ? null : timestamp,
     capabilityCheckpoints: [],
     capabilityInputFingerprint: null,
+    canonicalTaskId: null,
+    canonicalTaskVersion: undefined,
+    canonicalCheckpointSequence: 0,
+    canonicalPendingEvents: [],
+    canonicalPendingCheckpoints: [],
     createdAt: timestamp,
     updatedAt: timestamp,
     completedAt: null,
