@@ -146,6 +146,22 @@ test("Agent OS and Android queue rows link to the canonical parent within the sa
   assert.doesNotMatch(migration, /GRANT INSERT \(entity_core_task_id\) ON TABLE public\.agent_os_job_queue TO authenticated/);
 });
 
+test("cloud and Android queue linkers seed the canonical event log at sequence one", () => {
+  for (const [name, nextName] of [
+    ["link_agent_os_job_to_entity_core_task", "link_device_runner_task_to_entity_core_task"],
+    ["link_device_runner_task_to_entity_core_task", "mirror_agent_os_job_event_to_entity_core"],
+  ]) {
+    const start = migration.indexOf("CREATE OR REPLACE FUNCTION public." + name);
+    const end = migration.indexOf("CREATE OR REPLACE FUNCTION public." + nextName, start + 40);
+    const body = migration.slice(start, end < 0 ? migration.length : end);
+    assert.match(body, /v_created := v_task_id IS NOT NULL/);
+    assert.match(body, /IF v_created THEN[\s\S]*?INSERT INTO public\.entity_core_task_events/);
+    assert.match(body, /NEW\.idempotency_key,'task_created'/);
+    assert.match(body, /v_task_id,NEW\.user_id,1,/);
+    assert.match(body, /NULL,'queued'/);
+  }
+});
+
 test("queue status events and Android checkpoints mirror into the canonical ledger", () => {
   for (const trigger of [
     "agent_os_job_events_entity_core_mirror_trigger",
