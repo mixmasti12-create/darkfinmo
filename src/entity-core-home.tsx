@@ -6,7 +6,7 @@ import {
   EntityCoreChat,
   executeEntityCoreDeviceTask,
   getEntityCoreModelProviderSelection,
-  isEntityCoreLocalModelReady,
+  isEntityCoreDeviceTaskModelReady,
   selectEntityCoreModelProvider,
 } from "./entity-core-chat";
 import { EntityCoreDiagnostics } from "./entity-core-diagnostics";
@@ -25,6 +25,7 @@ import {
   listNativeDeviceRunnerTasks,
   getNativeLocalAgentOSStatus,
   pairNativeLocalAgentOS,
+  assignNativeLocalAgentOSModel,
   clearNativeLocalAgentOSPairing,
   type DeviceRunnerTaskType,
   type NativeDeviceRunnerStatus,
@@ -42,8 +43,11 @@ function NativeCompanionStatus() {
   const [objective, setObjective] = useState("");
   const [taskContext, setTaskContext] = useState("");
   const [pausedTaskId, setPausedTaskId] = useState<string | null>(null);
+  const [pausedTaskType, setPausedTaskType] = useState<DeviceRunnerTaskType | null>(null);
   const [localAgentStatus, setLocalAgentStatus] = useState<NativeLocalAgentOSStatus | null>(null);
   const [localAgentToken, setLocalAgentToken] = useState("");
+  const [localAgentTargetAgentId, setLocalAgentTargetAgentId] = useState("commander");
+  const [localAgentSelectedModelName, setLocalAgentSelectedModelName] = useState("");
   const [activeModelProviderId, setActiveModelProviderId] = useState(getEntityCoreModelProviderSelection);
   const activeTaskIds = useRef(new Set<string>());
 
@@ -54,14 +58,21 @@ function NativeCompanionStatus() {
     ]);
     setStatus(next);
     setLocalAgentStatus(localAgent);
+    setLocalAgentSelectedModelName((current) => current || (
+      typeof localAgent.models?.[0]?.name === "string" ? localAgent.models[0].name : ""
+    ));
     setActiveModelProviderId(getEntityCoreModelProviderSelection());
     setRunnerRunning(next.runnerRunning === true);
     if (next.devicePaired === true && next.deviceOwnerMatches === true) {
       const tasks = await listNativeDeviceRunnerTasks();
       const paused = tasks.find((task) => task.status === "paused");
       setPausedTaskId(paused?.taskId ?? null);
+      setPausedTaskType(paused && ["research", "repository_inspection", "code_review", "document_processing", "data_processing", "patch_proposal"].includes(paused.taskType)
+        ? paused.taskType as DeviceRunnerTaskType
+        : null);
     } else {
       setPausedTaskId(null);
+      setPausedTaskType(null);
     }
     return next;
   };
@@ -183,6 +194,22 @@ function NativeCompanionStatus() {
     }
   };
 
+  const assignLocalAgentModel = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      if (!localAgentSelectedModelName.trim()) throw new Error("Select an installed local model.");
+      await assignNativeLocalAgentOSModel(localAgentTargetAgentId, localAgentSelectedModelName);
+      const next = await getNativeLocalAgentOSStatus();
+      setLocalAgentStatus(next);
+      setMessage("Assigned " + localAgentSelectedModelName + " to " + localAgentTargetAgentId + ". Only this specialist's local model assignment changed.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Local model assignment failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const unpairLocalAgent = async () => {
     setBusy(true);
     setMessage("");
@@ -233,7 +260,7 @@ function NativeCompanionStatus() {
     setBusy(true);
     setMessage("");
     try {
-      const modelReady = await isEntityCoreLocalModelReady();
+      const modelReady = await isEntityCoreDeviceTaskModelReady(taskType);
       if (!modelReady) throw new Error("Load an approved local model in Model Centre before queueing an Android task.");
       if (!objective.trim()) throw new Error("Enter a task objective before approving the task.");
       const created = await enqueueNativeDeviceRunnerTask({
@@ -258,8 +285,8 @@ function NativeCompanionStatus() {
     setBusy(true);
     setMessage("");
     try {
-      if (!await isEntityCoreLocalModelReady()) {
-        throw new Error("Load an approved local model in Model Centre before resuming this task.");
+      if (!pausedTaskType || !await isEntityCoreDeviceTaskModelReady(pausedTaskType)) {
+        throw new Error("Assign an installed local model to the paused task's specialist before resuming it.");
       }
       await resumeNativeDeviceRunnerTask(pausedTaskId);
       setPausedTaskId(null);
@@ -368,14 +395,52 @@ function NativeCompanionStatus() {
               ).join(" · ")}
             </p>
           ) : null}
+          {localAgentStatus?.assignments?.length ? (
+            <p className="entity-core-native-local-agent-models">
+              {localAgentStatus.assignments.map((assignment) =>
+                assignment.agentId + ": " + (assignment.modelAvailable ? assignment.modelName : "not assigned")
+              ).join(" · ")}
+            </p>
+          ) : null}
         </div>
+        {localAgentStatus?.paired && localAgentStatus.connected && localAgentStatus.models?.length ? (
+          <div className="entity-core-native-local-agent-assign">
+            <label>
+              Specialist
+              <select value={localAgentTargetAgentId} onChange={(event) => setLocalAgentTargetAgentId(event.target.value)} disabled={busy}>
+                <option value="commander">Commander</option>
+                <option value="data-scout">Data Scout</option>
+                <option value="quant-strategist">Quant Strategist</option>
+                <option value="risk-auditor">Risk Auditor</option>
+                <option value="ux-intelligence">UX Intelligence</option>
+              </select>
+            </label>
+            <label>
+              Installed model
+              <select value={localAgentSelectedModelName} onChange={(event) => setLocalAgentSelectedModelName(event.target.value)} disabled={busy}>
+                <option value="">Choose a local model</option>
+                {localAgentStatus.models.map((model, index) => (
+                  <option key={typeof model.name === "string" ? model.name : index}
+                    value={typeof model.name === "string" ? model.name : ""}>
+                    {typeof model.name === "string" ? model.name : "Local model"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="btn btn-secondary" onClick={() => void assignLocalAgentModel()}
+              disabled={busy || !localAgentSelectedModelName.trim()}>
+              {busy ? "Assigning…" : "Assign to specialist"}
+            </button>
+          </div>
+        ) : null}
         {localAgentStatus?.paired ? (
           <div className="entity-core-native-local-agent-actions">
             {activeModelProviderId === LOCAL_AGENT_OS_PROVIDER_ID ? (
               <span>Active in Entity Core</span>
             ) : (
               <button type="button" className="btn" onClick={() => void useLocalAgentModel()}
-                disabled={busy || !localAgentStatus.connected || (localAgentStatus.modelCount ?? 0) < 1}>
+                disabled={busy || !localAgentStatus.connected || (localAgentStatus.modelCount ?? 0) < 1
+                  || !localAgentStatus.assignments?.some((assignment) => assignment.agentId === "commander" && assignment.modelAvailable)}>
                 {busy ? "Selecting…" : "Use Termux model"}
               </button>
             )}
