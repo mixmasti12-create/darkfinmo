@@ -2091,6 +2091,14 @@ export function EntityCoreChat() {
     let heartbeatTimer: number | null = null;
     let releaseExecutionLock: (() => Promise<void>) | null = null;
     try {
+      // Acquire the browser-profile execution lane before writing either the
+      // transcript or task snapshot; otherwise two tabs could race on the same
+      // conversation before one of them discovers the active execution.
+      const executionLock = await acquireEntityTaskExecutionLock({
+        taskId: existing.conversationId,
+        traceId: "entity-core-chat-submit",
+      });
+      releaseExecutionLock = executionLock.release;
       const userContent = attachmentsForPrompt.length
         ? userText + "\n\nAttached locally: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
         : userText;
@@ -2131,8 +2139,6 @@ export function EntityCoreChat() {
           throw new Error("The interrupted task changed or no longer matches this conversation. Review its history and start a new request.");
         }
         trackedTask = interruptedTask;
-        const lock = await acquireEntityTaskExecutionLock(interruptedTask);
-        releaseExecutionLock = lock.release;
         taskState = await persistSharedEntityState(resumeInterruptedEntityTask(
           initialState,
           interruptedTask.taskId,
@@ -2147,8 +2153,6 @@ export function EntityCoreChat() {
         // A new user turn satisfies the outstanding input request in this chat.
         // Reuse the task ID and original capability; do not fork a duplicate task.
         trackedTask = pendingTask;
-        const lock = await acquireEntityTaskExecutionLock(pendingTask);
-        releaseExecutionLock = lock.release;
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           initialState, pendingTask.taskId, "running",
           { summary: "Resumed after the user supplied additional input." },
@@ -2185,8 +2189,6 @@ export function EntityCoreChat() {
           executionPlan: coordinatedPlan,
         });
         trackedTask = created.task;
-        const lock = await acquireEntityTaskExecutionLock(created.task);
-        releaseExecutionLock = lock.release;
         // Persist the browser task before calling the account ledger. A reload or
         // network failure must not erase the user's request from local history.
         taskState = await persistSharedEntityState(created.state);
