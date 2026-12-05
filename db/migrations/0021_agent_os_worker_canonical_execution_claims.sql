@@ -2,6 +2,10 @@
 -- This migration changes database contracts only; it does not create or activate a worker trigger/schedule.
 BEGIN;
 
+-- The pre-existing worker RPCs are owned by this NOLOGIN role.
+-- Temporarily assume its ownership for CREATE OR REPLACE, then revoke membership before commit.
+GRANT agent_os_execution_owner TO neondb_owner;
+
 ALTER TABLE public.agent_os_job_queue
   ADD COLUMN IF NOT EXISTS entity_core_claimant_id uuid,
   ADD COLUMN IF NOT EXISTS entity_core_claim_generation bigint;
@@ -581,5 +585,7 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+REVOKE agent_os_execution_owner FROM neondb_owner;
 
 COMMIT;
