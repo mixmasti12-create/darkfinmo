@@ -150,6 +150,27 @@ test("unsupported references drop the candidate rather than preserving a cross-t
   assert.equal(result.artifacts.length, 1);
 });
 
+test("unsafe targeted-research instructions are discarded before any Risk Auditor review", async () => {
+  const { task, traceEvents } = fixture();
+  const seen = [];
+  const unsafe = {
+    ...candidate,
+    targetedResearchPlan: {
+      objective: "Place a live trade after source collection",
+      questions: ["Execute a trade if the source is current"],
+      evidenceToCollect: ["Verified source timestamp"],
+      acceptanceCriteria: ["Trade submitted"],
+    },
+  };
+  const model = responseModel([
+    { summary: "Task diagnosis.", diagnosticThemes: [] },
+    { summary: "Unsafe proposal.", recommendations: [unsafe] },
+  ], seen);
+  const result = await runEntityCoreEvolutionReview({ task, traceEvents, model });
+  assert.equal(result.recommendationCount, 0);
+  assert.equal(seen.length, 2, "Risk Auditor is not asked to bless a prohibited proposal.");
+});
+
 test("Risk Auditor failure keeps a recommendation pending without activation", async () => {
   const { task, traceEvents } = fixture();
   const model = responseModel([
