@@ -1,4 +1,4 @@
-import { createModelDescriptor } from "../model-centre-contract.mjs";
+import { createModelDescriptor, type ModelDescriptor } from "../model-centre-contract.mjs";
 
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
@@ -1439,7 +1439,7 @@ export class BrowserAgentOSCore {
     return sortedNewest(await this.getAll<Record<string, unknown>>("models"), 100);
   }
 
-  async listModelCatalog(): Promise<Array<Record<string, unknown>>> {
+  async listModelCatalog(): Promise<ModelDescriptor[]> {
     const models = await this.listModels();
     return models.map((model) => createModelDescriptor("webllm-browser", {
       modelId: model.modelName,
