@@ -12,7 +12,6 @@ export interface EntityCoreAgentCapabilityDispatchOptions {
   saveState: (state: EntityState) => Promise<unknown> | unknown;
   authorize: EntityCoreAgentRuntimeOptions["authorize"];
   loadSkills?: EntityCoreAgentRuntimeOptions["loadSkills"];
-  createWorkspace?: EntityCoreAgentRuntimeOptions["createWorkspace"];
   modelCentre?: unknown;
   getAgentStatus?: EntityCoreAgentRuntimeOptions["getAgentStatus"];
   now?: () => Date;
