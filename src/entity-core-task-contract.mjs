@@ -118,7 +118,7 @@ export function normalizeEntityCoreTaskDraft(input) {
   if (!/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$/.test(capabilityId)) fail("capabilityId", "is not a valid capability identifier.");
   const objective = cleanText(input.objective, "objective", 500);
   if (SENSITIVE_CREDENTIAL_VALUE.test(objective)) fail("objective", "contains a credential-like value.");
-  if (/(^|[^a-z0-9_])(shell|terminal|run\s+(a\s+)?command|execute\s+arbitrary\s+code|arbitrary\s+code\s+execution|production\s+deploy(ment)?|deploy\s+to\s+production|live\s+trad(?:e|ing)|paper\s+trad(?:e|ing)|place\s+(a\s+)?(live\s+)?(buy|sell)\s+order|broker\s+order|read\s+(?:api\s+)?secrets?)([^a-z0-9_]|$)/i.test(objective)) {
+  if (/(^|[^a-z0-9_])(shell|terminal|run\s+(a\s+)?command|execute\s+arbitrary\s+code|arbitrary\s+code\s+execution|production\s+deploy(ment)?|deploy\s+to\s+production|live[\s_-]+trad(?:e|ing)|paper[\s_-]+trad(?:e|ing)|place\s+(a\s+)?(live\s+)?(buy|sell)\s+order|broker\s+order|read\s+(?:api\s+)?secrets?)([^a-z0-9_]|$)/i.test(objective)) {
     fail("objective", "requests a prohibited operation or execution boundary.");
   }
   const idempotencyKey = assertUuid(input.idempotencyKey, "idempotencyKey");
