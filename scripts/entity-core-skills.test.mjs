@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getEntityCoreCapabilities } from "../src/entity-core-capabilities.ts";
-import { getEntityCoreSkills } from "../src/entity-core-skills.ts";
+import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS, getEntityCoreSkills } from "../src/entity-core-skills.ts";
 
 const capabilities = getEntityCoreCapabilities({
   indexedDbSupported: true,
@@ -12,23 +12,7 @@ const capabilities = getEntityCoreCapabilities({
   renderReadOnlyAvailable: true,
 });
 
-const completeExecutors = [
-  "entity-core-general-assistance",
-  "entity-core-coding-assistance",
-  "entity-core-public-research",
-  "entity-core-public-research-risk-audit",
-  "entity-core-public-research-synthesis",
-  "entity-core-local-documents",
-  "entity-core-local-documents-synthesis",
-  "entity-core-github-readonly",
-  "entity-core-render-readonly",
-  "entity-core-task-history",
-  "entity-core-ux-review",
-  "entity-core-finance-news",
-  "entity-core-finance-news-quant",
-  "entity-core-finance-news-risk-audit",
-  "entity-core-finance-news-synthesis",
-];
+const completeExecutors = [...ENTITY_CORE_APPLICATION_EXECUTOR_IDS];
 
 function skillIndex(skills) {
   return new Map(skills.map((skill) => [skill.skillId, skill]));
