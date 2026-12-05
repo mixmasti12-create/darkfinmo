@@ -321,7 +321,11 @@ const DISALLOWED_QUERY_TERMS = /\b(password|secret|api key|credential|account nu
 const FINANCE_NEWS_QUERY_TERMS = /\b(financ(?:e|ial)|markets?|equities?|stocks?|shares?|tickers?|indices|index funds|etfs?|bonds?|yields?|interest rates?|forex|foreign exchange|currenc(?:y|ies)|commodit(?:y|ies)|crypto(?:currency)?|bitcoin|ethereum|options?|futures?|derivatives?|earnings|revenue|profit|inflation|gdp|central banks?|reserve banks?|rbi|federal reserve|the fed|monetary policy|economic(?:s| data)?|economy|macroeconomic|macro|gold prices?|silver prices?|crude oil|oil prices?|natural gas|copper prices?|energy markets?|banking|banks?|companies|company|corporate|business|businesses|institutions?|issuer|securities|regulators?|regulation|filings?|dividends?|mergers?|acquisitions?|m\s*&\s*a|fiscal|budget deficit|geopolitic(?:al)?|news|headlines?|breaking|press releases?|market outlook)\b/i;
 const FINANCE_TICKER_TOKEN_STOP_WORDS = new Set([
   "US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI",
-  "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"
+  "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI",
+  // Common interface, browser and developer acronyms are not stock symbols.
+  "UX", "UI", "URL", "URI", "HTTP", "HTTPS", "HTML", "CSS", "JS", "TS",
+  "SQL", "CSV", "JSON", "PDF", "DOCX", "XLSX", "XML", "YAML", "YML", "DOM",
+  "CI", "CD", "DB", "OS", "ID", "QA", "PR", "MR", "CLI", "IDE", "CPU", "GPU", "RAM", "SSD"
 ]);
 function containsFinanceTickerToken(query: string): boolean {
   if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return !FINANCE_TICKER_TOKEN_STOP_WORDS.has(query);
