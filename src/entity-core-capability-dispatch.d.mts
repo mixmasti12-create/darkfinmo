@@ -8,6 +8,8 @@ import type {
 export interface EntityCoreCapabilityDispatchInput {
   route: string;
   capabilityId: string;
+  /** Original user query used only for capability-specific planning. */
+  query?: string;
   selectedAgentIds?: EntityCoreAgentId[];
 }
 
