@@ -244,5 +244,111 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
     });
   }
 
-  return Object.freeze({ createTask, listTasks, listEvents, listCheckpoints, recordEvent, saveCheckpoint });
+
+  async function claimExecution(input) {
+    const taskId = input?.taskId;
+    const claimantId = input?.claimantId;
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    if (typeof claimantId !== "string" || !UUID.test(claimantId)) throw new TypeError("claimantId must be a UUID.");
+    const leaseSeconds = Number.isInteger(input.leaseSeconds) ? input.leaseSeconds : 90;
+    if (leaseSeconds < 30 || leaseSeconds > 180) throw new RangeError("leaseSeconds must be between 30 and 180.");
+    const sourceSurface = input.sourceSurface ?? "entity_core_web";
+    if (!["entity_core_web", "android_device", "local_agent_os", "agent_os_cloud"].includes(sourceSurface)) {
+      throw new TypeError("sourceSurface is not supported for an Entity Core execution claim.");
+    }
+    const response = await invoke("claim_entity_core_task_execution", {
+      p_task_id: taskId,
+      p_claimant_id: claimantId,
+      p_lease_seconds: leaseSeconds,
+      p_source_surface: sourceSurface,
+    }, input.accountId);
+    if (response.status !== "ok") return response;
+    const value = resultObject(response.data, "execution claim");
+    if (value.taskId !== taskId || typeof value.acquired !== "boolean") {
+      throw new Error("The canonical task ledger returned an invalid execution-claim acknowledgement.");
+    }
+    if (!value.acquired) {
+      return Object.freeze({
+        status: "denied",
+        reason: value.reason === "already_claimed" ? "already_claimed" : "not_runnable",
+        taskId,
+        accountId: response.accountId,
+      });
+    }
+    if (value.claimantId !== claimantId || !Number.isSafeInteger(value.generation)
+      || value.generation < 1 || !Number.isSafeInteger(value.version)
+      || typeof value.leaseExpiresAt !== "string" || value.status !== "running") {
+      throw new Error("The canonical task ledger did not confirm a valid execution claim.");
+    }
+    return Object.freeze({
+      status: "claimed",
+      taskId,
+      claimantId,
+      generation: value.generation,
+      leaseExpiresAt: value.leaseExpiresAt,
+      version: value.version,
+      taskStatus: value.status,
+      accountId: response.accountId,
+    });
+  }
+
+  async function renewExecutionClaim(input) {
+    const taskId = input?.taskId;
+    const claimantId = input?.claimantId;
+    const generation = input?.generation;
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    if (typeof claimantId !== "string" || !UUID.test(claimantId)) throw new TypeError("claimantId must be a UUID.");
+    if (!Number.isSafeInteger(generation) || generation < 1) throw new TypeError("generation must be a positive integer.");
+    const leaseSeconds = Number.isInteger(input.leaseSeconds) ? input.leaseSeconds : 90;
+    if (leaseSeconds < 30 || leaseSeconds > 180) throw new RangeError("leaseSeconds must be between 30 and 180.");
+    const response = await invoke("renew_entity_core_task_execution_claim", {
+      p_task_id: taskId,
+      p_claimant_id: claimantId,
+      p_generation: generation,
+      p_lease_seconds: leaseSeconds,
+    }, input.accountId);
+    if (response.status !== "ok") return response;
+    const value = resultObject(response.data, "execution lease renewal");
+    if (value.taskId !== taskId || value.generation !== generation || typeof value.renewed !== "boolean") {
+      throw new Error("The canonical task ledger returned an invalid lease-renewal acknowledgement.");
+    }
+    return Object.freeze({
+      status: value.renewed ? "renewed" : "lost",
+      taskId,
+      generation,
+      leaseExpiresAt: typeof value.leaseExpiresAt === "string" ? value.leaseExpiresAt : null,
+      accountId: response.accountId,
+    });
+  }
+
+  async function releaseExecutionClaim(input) {
+    const taskId = input?.taskId;
+    const claimantId = input?.claimantId;
+    const generation = input?.generation;
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    if (typeof claimantId !== "string" || !UUID.test(claimantId)) throw new TypeError("claimantId must be a UUID.");
+    if (!Number.isSafeInteger(generation) || generation < 1) throw new TypeError("generation must be a positive integer.");
+    const response = await invoke("release_entity_core_task_execution_claim", {
+      p_task_id: taskId,
+      p_claimant_id: claimantId,
+      p_generation: generation,
+    }, input.accountId);
+    if (response.status !== "ok") return response;
+    const value = resultObject(response.data, "execution lease release");
+    if (value.taskId !== taskId || value.generation !== generation || typeof value.released !== "boolean") {
+      throw new Error("The canonical task ledger returned an invalid lease-release acknowledgement.");
+    }
+    return Object.freeze({
+      status: "released",
+      released: value.released,
+      taskId,
+      generation,
+      accountId: response.accountId,
+    });
+  }
+
+  return Object.freeze({
+    createTask, listTasks, listEvents, listCheckpoints, recordEvent, saveCheckpoint,
+    claimExecution, renewExecutionClaim, releaseExecutionClaim,
+  });
 }
