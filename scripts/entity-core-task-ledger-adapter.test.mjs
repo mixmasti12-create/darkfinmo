@@ -156,6 +156,7 @@ test("event adapter sends expected version and idempotency key and validates ack
   });
   const result = await adapter.recordEvent({
     taskId, accountId: userId, expectedVersion: 1, idempotencyKey: uuid(2),
+    claimantId: uuid(9), claimGeneration: 4,
     eventType: "task_started", status: "running", sourceSurface: "entity_core_web",
     actorType: "system", summary: "Entity Core started the task.",
   });
@@ -164,6 +165,8 @@ test("event adapter sends expected version and idempotency key and validates ack
   assert.equal(calls[0].name, "record_entity_core_task_event");
   assert.equal(calls[0].args.p_expected_version, 1);
   assert.equal(calls[0].args.p_idempotency_key, uuid(2));
+  assert.equal(calls[0].args.p_claimant_id, uuid(9));
+  assert.equal(calls[0].args.p_claim_generation, 4);
 });
 
 test("checkpoint adapter sends agent-owned progress with an expected task version", async () => {
@@ -177,6 +180,7 @@ test("checkpoint adapter sends agent-owned progress with an expected task versio
   });
   const result = await adapter.saveCheckpoint({
     taskId, accountId: userId, expectedVersion: 2, idempotencyKey: uuid(3),
+    claimantId: uuid(9), claimGeneration: 4,
     agentId: "data-scout", stepId: "collect-public-evidence",
     phase: "progress", progress: 40, state: { acceptedSourceCount: 2 },
   });
@@ -185,6 +189,8 @@ test("checkpoint adapter sends agent-owned progress with an expected task versio
   assert.equal(calls[0].name, "save_entity_core_task_checkpoint");
   assert.equal(calls[0].args.p_agent_id, "data-scout");
   assert.equal(calls[0].args.p_expected_version, 2);
+  assert.equal(calls[0].args.p_claimant_id, uuid(9));
+  assert.equal(calls[0].args.p_claim_generation, 4);
 });
 
 test("adapter rejects malformed server acknowledgements and does not expose an unchecked task row", async () => {
@@ -268,5 +274,32 @@ test("execution lease adapter rejects malformed claims and out-of-range lease du
     adapter.renewExecutionClaim({ taskId, claimantId: uuid(11), generation: 0 }),
     /positive integer/,
   );
+  assert.equal(calls, 0);
+});
+
+
+test("event and checkpoint writes refuse to call the server without a current claimant and generation", async () => {
+  let calls = 0;
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async () => { calls += 1; return { data: {} }; },
+  });
+  await assert.rejects(adapter.recordEvent({
+    taskId, expectedVersion: 1, idempotencyKey: uuid(12),
+    eventType: "task_progress",
+  }), /claimantId must be a UUID/);
+  await assert.rejects(adapter.recordEvent({
+    taskId, expectedVersion: 1, idempotencyKey: uuid(12),
+    claimantId: uuid(9), claimGeneration: 0, eventType: "task_progress",
+  }), /claimGeneration must be a positive integer/);
+  await assert.rejects(adapter.saveCheckpoint({
+    taskId, expectedVersion: 1, idempotencyKey: uuid(13),
+    agentId: "data-scout", stepId: "fetch", phase: "progress", progress: 5,
+  }), /claimantId must be a UUID/);
+  await assert.rejects(adapter.saveCheckpoint({
+    taskId, expectedVersion: 1, idempotencyKey: uuid(13),
+    claimantId: uuid(9), claimGeneration: 0,
+    agentId: "data-scout", stepId: "fetch", phase: "progress", progress: 5,
+  }), /claimGeneration must be a positive integer/);
   assert.equal(calls, 0);
 });
