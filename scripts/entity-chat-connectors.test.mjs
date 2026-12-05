@@ -1,5 +1,5 @@
 import { getEntityCoreCapabilities } from "../src/entity-core-capabilities.ts";
-import { getEntityCoreSkills } from "../src/entity-core-skills.ts";
+import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS, getEntityCoreSkills } from "../src/entity-core-skills.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -298,18 +298,11 @@ test("Entity Core capability and skill status reflects selected read-only connec
   assert.equal(githubOn?.executionMode, "read-only");
   assert.equal(renderOn?.executionMode, "read-only");
 
-  const skills = getEntityCoreSkills(enabled, {
-    chatWithLocalModel: true,
-    submitEntityTask: true,
-    analyzeLocalDocument: true,
-    buildLocalResearchBrief: true,
-    renderTaskLedger: true,
-    reviewFirstPartyUX: true,
-    readGithubRepository: true,
-    inspectRenderService: true,
-  });
+  const skills = getEntityCoreSkills(enabled, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
   assert.equal(skills.find((item) => item.skillId === "general.github-repository-review")?.registered, true);
   assert.equal(skills.find((item) => item.skillId === "general.render-service-diagnostics")?.registered, true);
+  assert.equal(skills.find((item) => item.skillId === "general.connected-app-review")?.registered, false,
+    "Connector availability does not register a skill without its dedicated combined executor.");
 });
 
 test("Entity Core resumes a pending connector request when the user supplies a short clarification", async () => {

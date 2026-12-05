@@ -470,3 +470,16 @@ test("the chat reuses completed public search and evidence checkpoints for an un
   assert.match(core, /getEntityTaskCapabilityCheckpoint/);
   assert.match(core, /inputChanged = Boolean\(task\.capabilityInputFingerprint/);
 });
+
+test("Entity Core skills use the concrete executor map, not hard-coded handler availability flags", async () => {
+  const [chat, skills] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-skills.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /const capabilityHandlerImplementations: Record<string,/);
+  assert.match(chat, /handlers: capabilityHandlerImplementations/);
+  assert.match(chat, /getEntityCoreSkills\(capabilities, Object\.keys\(capabilityHandlerImplementations\)\)/);
+  assert.doesNotMatch(chat, /chatWithLocalModel:\s*true|readConnectedApps:\s*false/);
+  assert.match(skills, /requiredExecutorIds: readonly string\[\]/);
+  assert.match(skills, /definition\.requiredExecutorIds\.every\(\(executorId\) => registeredExecutors\.has\(executorId\)\)/);
+});

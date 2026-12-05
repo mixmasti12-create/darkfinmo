@@ -31,19 +31,6 @@ export type EntityCoreSkillHandlerId =
   | "inspectRenderService"
   | "readConnectedApps";
 
-export interface EntityCoreSkillHandlers {
-  chatWithLocalModel: boolean;
-  generateCodeWithLocalModel: boolean;
-  submitEntityTask: boolean;
-  analyzeLocalDocument: boolean;
-  buildLocalResearchBrief: boolean;
-  renderTaskLedger: boolean;
-  reviewFirstPartyUX: boolean;
-  readGithubRepository: boolean;
-  inspectRenderService: boolean;
-  readConnectedApps: boolean;
-}
-
 export interface EntityCoreSkill {
   skillId: EntityCoreSkillId;
   name: string;
@@ -51,6 +38,7 @@ export interface EntityCoreSkill {
   description: string;
   capabilityId: EntityCoreCapabilityId;
   handlerId: EntityCoreSkillHandlerId;
+  requiredExecutorIds: readonly string[];
   permission: string;
   executionMode: string;
   approvalGate: "user-action" | "model-opt-in" | "commander-human-review";
@@ -67,6 +55,7 @@ interface SkillDefinition {
   description: string;
   capabilityId: EntityCoreCapabilityId;
   handlerId: EntityCoreSkillHandlerId;
+  requiredExecutorIds: readonly string[];
   approvalGate: EntityCoreSkill["approvalGate"];
   dataBoundary: string;
 }
@@ -79,6 +68,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Answer questions and ask for the next required input through the shared browser-local model.",
     capabilityId: "general.conversation-assistance",
     handlerId: "chatWithLocalModel",
+    requiredExecutorIds: ["entity-core-general-assistance"],
     approvalGate: "model-opt-in",
     dataBoundary: "Shared local model only; user loads it explicitly; no external account access or actions.",
   },
@@ -89,6 +79,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Designs, generates, explains and debugs code in Entity Core chat; can review uploaded source as read-only text and propose patches and tests.",
     capabilityId: "general.coding-assistance",
     handlerId: "generateCodeWithLocalModel",
+    requiredExecutorIds: ["entity-core-coding-assistance"],
     approvalGate: "model-opt-in",
     dataBoundary: "Uses the user-loaded local model and user-supplied text only. No shell, code execution, repository writes, pull-request creation, deployment or test execution.",
   },
@@ -99,6 +90,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Submit a general research question through free public search and matching fixed World Bank annual macro indicators; preserve source links, observation years and retrieval timestamps.",
     capabilityId: "general.public-web-research",
     handlerId: "submitEntityTask",
+    requiredExecutorIds: ["entity-core-public-research","entity-core-public-research-risk-audit","entity-core-public-research-synthesis"],
     approvalGate: "user-action",
     dataBoundary: "Public search leads only; HTTPS links are checked; no private account data.",
   },
@@ -109,6 +101,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Read a user-selected UTF-8 text/source file or CSV/TSV (256 KiB), or modern DOCX/XLSX Office file (5 MiB), in the browser and save bounded excerpts to local Entity Core memory.",
     capabilityId: "general.local-document-analysis",
     handlerId: "analyzeLocalDocument",
+    requiredExecutorIds: ["entity-core-local-documents","entity-core-local-documents-synthesis"],
     approvalGate: "user-action",
     dataBoundary: "One selected file; text/source/CSV/TSV up to 256 KiB or DOCX/XLSX up to 5 MiB. No original upload; no PDF, legacy Office, OCR, macros or formula calculation.",
   },
@@ -119,6 +112,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Inspect user-selected source and configuration text, explain structure, identify likely defects and propose changes without executing code or modifying a repository.",
     capabilityId: "general.local-document-analysis",
     handlerId: "analyzeLocalDocument",
+    requiredExecutorIds: ["entity-core-local-documents","entity-core-local-documents-synthesis"],
     approvalGate: "user-action",
     dataBoundary: "User-selected UTF-8 source/config text only, 256 KiB per file; no shell, code execution, repository write or deployment.",
   },
@@ -129,6 +123,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Inspect an explicitly selected GitHub repository, source files, pull requests and Actions checks through a least-privilege GitHub App connection.",
     capabilityId: "general.github-readonly",
     handlerId: "readGithubRepository",
+    requiredExecutorIds: ["entity-core-github-readonly"],
     approvalGate: "user-action",
     dataBoundary: "Selected repositories only; read-only contents, PR and check access; no repository secrets, workflow writes, default-branch writes or merge.",
   },
@@ -139,6 +134,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Inspect services, deploy history, logs and health for a user-selected Render workspace using a scoped read-only API key.",
     capabilityId: "general.render-readonly",
     handlerId: "inspectRenderService",
+    requiredExecutorIds: ["entity-core-render-readonly"],
     approvalGate: "user-action",
     dataBoundary: "Selected workspace resources, read-only API key; no environment-secret reads, deploys, restarts, rollbacks or service configuration writes.",
   },
@@ -149,6 +145,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Compare an explicitly selected GitHub repository with an explicitly selected Render service using both read-only connectors in one Entity Core task.",
     capabilityId: "general.connected-app-review",
     handlerId: "readConnectedApps",
+    requiredExecutorIds: ["entity-core-connected-app-review"],
     approvalGate: "user-action",
     dataBoundary: "Both user-selected resources must be connected; metadata and diagnostics only; no secret reads, repository writes, deployments or service changes.",
   },
@@ -159,6 +156,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Create a concise local-model brief from supplied source excerpts and attach every key point to task evidence IDs.",
     capabilityId: "general.browser-local-inference",
     handlerId: "buildLocalResearchBrief",
+    requiredExecutorIds: ["entity-core-source-linked-synthesis"],
     approvalGate: "model-opt-in",
     dataBoundary: "Shared on-device model only; excerpts are untrusted; uncited key points are discarded.",
   },
@@ -169,6 +167,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Inspect recent task states, bounded trace events, outcomes and linked local evidence.",
     capabilityId: "general.local-evidence-memory",
     handlerId: "renderTaskLedger",
+    requiredExecutorIds: ["entity-core-task-history"],
     approvalGate: "user-action",
     dataBoundary: "Current browser profile only; no automatic cross-device sync.",
   },
@@ -179,6 +178,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Index user-supplied product-flow observations against task clarity, accessibility, mobile layout, error states, privacy and evidence disclosure.",
     capabilityId: "general.first-party-experience-review",
     handlerId: "reviewFirstPartyUX",
+    requiredExecutorIds: ["entity-core-ux-review"],
     approvalGate: "user-action",
     dataBoundary: "User-entered text only, 20–5,000 characters; no live-site inspection, telemetry, screenshots or private account data.",
   },
@@ -189,6 +189,7 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Resolve an instrument, search public sources, retrieve enabled permitted market data and return one source-linked report directly in Entity Core. Experimental scenario distributions are not represented as validated predictions.",
     capabilityId: "finance-news.direct-research",
     handlerId: "submitEntityTask",
+    requiredExecutorIds: ["entity-core-finance-news","entity-core-finance-news-quant","entity-core-finance-news-risk-audit","entity-core-finance-news-synthesis"],
     approvalGate: "user-action",
     dataBoundary: "User-initiated read-only public evidence and enabled licensed market-data adapters; no broker orders, paper trading, raw-data redistribution or automatic specialist dispatch.",
   },
@@ -199,24 +200,54 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
     description: "Route a finance or news request to Commander for supervised mission review; do not dispatch the specialist team automatically.",
     capabilityId: "finance-news.commander-handoff",
     handlerId: "submitEntityTask",
+    requiredExecutorIds: ["entity-core-finance-news","entity-core-finance-news-risk-audit","entity-core-finance-news-synthesis"],
     approvalGate: "commander-human-review",
     dataBoundary: "Finance & News Agent OS only; inbox request is not execution or completed research.",
   },
 ]);
 
 /**
- * Resolve only skills whose named UI handler is registered. The resulting
- * status is descriptive; handlers still validate user input, capabilities
- * and approvals before doing any work.
+ * Dedicated executor IDs declared by the application-level Entity Core catalogue.
+ * The chat runtime supplies its live handler map directly; the Autonomous Entity
+ * Console uses this manifest to render the shared catalogue without boolean flags.
+ */
+export const ENTITY_CORE_APPLICATION_EXECUTOR_IDS: readonly string[] = Object.freeze([
+  "entity-core-general-assistance",
+  "entity-core-coding-assistance",
+  "entity-core-public-research",
+  "entity-core-public-research-risk-audit",
+  "entity-core-public-research-synthesis",
+  "entity-core-local-documents",
+  "entity-core-local-documents-synthesis",
+  "entity-core-github-readonly",
+  "entity-core-render-readonly",
+  "entity-core-task-history",
+  "entity-core-ux-review",
+  "entity-core-finance-news",
+  "entity-core-finance-news-quant",
+  "entity-core-finance-news-risk-audit",
+  "entity-core-finance-news-synthesis",
+]);
+
+/**
+ * Resolve only skills whose complete set of dedicated executor IDs is present
+ * in the live chat registry. Registration is descriptive; invocation still
+ * passes through the task-specific permission and adapter checks.
  */
 export function getEntityCoreSkills(
   capabilities: readonly EntityCoreCapability[],
-  handlers: EntityCoreSkillHandlers,
+  registeredExecutorIds: readonly string[],
 ): EntityCoreSkill[] {
+  if (!Array.isArray(registeredExecutorIds)
+    || registeredExecutorIds.some((executorId) => typeof executorId !== "string" || !executorId.trim())) {
+    throw new Error("Entity Core skills require the actual registered executor IDs.");
+  }
+  const registeredExecutors = new Set(registeredExecutorIds);
   const byCapability = new Map(capabilities.map((capability) => [capability.id, capability]));
   return SKILL_DEFINITIONS.map((definition) => {
     const capability = byCapability.get(definition.capabilityId);
-    const registered = handlers[definition.handlerId];
+    const registered = definition.requiredExecutorIds.length > 0
+      && definition.requiredExecutorIds.every((executorId) => registeredExecutors.has(executorId));
     const status: EntityCoreCapabilityStatus = !registered
       ? "unavailable"
       : capability?.status ?? "not-enabled";
@@ -226,7 +257,7 @@ export function getEntityCoreSkills(
       executionMode: capability?.executionMode ?? "not-enabled",
       status,
       statusLabel: !registered
-        ? "Handler unavailable"
+        ? "Executor unavailable"
         : capability?.statusLabel ?? "Capability not registered",
       registered,
     };

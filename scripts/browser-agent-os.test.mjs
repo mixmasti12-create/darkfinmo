@@ -384,7 +384,7 @@ test("Entity Core chat routes connector and local-activity work through the shar
 });
 
 
-test("Skill Centre registers connected GitHub and Render comparison as a read-only skill", async () => {
+test("Skill Centre keeps combined GitHub and Render comparison unavailable until a dedicated executor exists", async () => {
   const [skills, capabilities, consoleSource] = await Promise.all([
     read("src/entity-core-skills.ts"),
     read("src/entity-core-capabilities.ts"),
@@ -392,10 +392,13 @@ test("Skill Centre registers connected GitHub and Render comparison as a read-on
   ]);
   assert.match(skills, /skillId: "general\.connected-app-review"/);
   assert.match(skills, /handlerId: "readConnectedApps"/);
+  assert.match(skills, /requiredExecutorIds: \["entity-core-connected-app-review"\]/);
+  assert.doesNotMatch(skills, /"entity-core-connected-app-review",/);
   assert.match(skills, /Both user-selected resources must be connected/);
   assert.match(capabilities, /id: "general\.connected-app-review"/);
   assert.match(capabilities, /runtime\.githubReadOnlyAvailable && runtime\.renderReadOnlyAvailable/);
-  assert.match(consoleSource, /readConnectedApps: true/);
+  assert.match(consoleSource, /getEntityCoreSkills\(capabilityRows, ENTITY_CORE_APPLICATION_EXECUTOR_IDS\)/);
+  assert.match(consoleSource, /ENTITY_CORE_APPLICATION_EXECUTOR_IDS/);
 });
 
 test("the optional tools console does not interrupt a task owned by the active chat tab", async () => {
@@ -445,7 +448,10 @@ test("Entity Core code assistance uses the local model without enabling code exe
   assert.match(skills, /handlerId: "generateCodeWithLocalModel"/);
   assert.match(capabilities, /id: "general\.coding-assistance"/);
   assert.match(capabilities, /runtime\.localModelLoaded/);
-  assert.match(consoleSource, /generateCodeWithLocalModel: true/);
+  assert.match(consoleSource, /getEntityCoreSkills\(capabilityRows, ENTITY_CORE_APPLICATION_EXECUTOR_IDS\)/);
+  assert.match(consoleSource, /ENTITY_CORE_APPLICATION_EXECUTOR_IDS/);
+  assert.match(skills, /requiredExecutorIds: \["entity-core-coding-assistance"\]/);
+  assert.match(chat, /"entity-core-coding-assistance": \(\) => executeCodingAssistanceCapability\(\)/);
 });
 
 test("Entity Core can export an assistant report as a local Markdown file with source provenance", async () => {
