@@ -266,10 +266,15 @@ test("an explicitly named unavailable Render service is never replaced by the so
   assert.ok(calls.every((call) => call.method === "GET"));
 });
 
-test("requests mentioning both providers ask for one scoped provider at a time", async () => {
+test("requests mentioning both providers ask for one scoped provider at a time without partial reads", async () => {
   assert.equal(detectEntityConnectorIntent("Inspect my GitHub repository and Render service"), "both");
-  const result = await runEntityConnectorRead("Inspect GitHub and Render", { accessToken: "signed-in-token" });
+  const { fetchImpl, calls } = routesFetch(new Map());
+  const result = await runEntityConnectorRead("Inspect GitHub and Render", {
+    accessToken: "signed-in-token",
+    fetchImpl,
+  });
   assert.match(result.needsInput?.[0] ?? "", /separate messages/);
+  assert.equal(calls.length, 0, "A combined-provider clarification must not make a partial GitHub or Render API request.");
 });
 
 
