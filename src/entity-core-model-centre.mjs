@@ -284,6 +284,12 @@ export function createLocalAgentOSModelProvider(options = {}) {
       if (status.cloudFallbackEnabled === true) {
         throw new Error("Local Agent OS reported an unsupported cloud fallback configuration.");
       }
+      // The status route reports the persisted last-inspection result. Re-inspect
+      // the attached phone runtime so a stale database row cannot imply readiness.
+      const inventory = objectValue(await api("/models/inspect", "POST", {})) ?? {};
+      if (inventory.cloudFallbackEnabled === true) {
+        throw new Error("Local Agent OS reported an unsupported cloud fallback configuration.");
+      }
       const assignmentResponse = objectValue(await api("/models/assignments")) ?? {};
       const assignments = Array.isArray(assignmentResponse.assignments)
         ? assignmentResponse.assignments.flatMap((value) => {
@@ -297,7 +303,12 @@ export function createLocalAgentOSModelProvider(options = {}) {
             }];
           })
         : [];
-      return { ...status, assignments, cloudFallbackEnabled: false };
+      return {
+        ...status,
+        ...inventory,
+        assignments,
+        cloudFallbackEnabled: false,
+      };
     },
     async generate(messages, request = {}) {
       await requirePairing();
