@@ -165,7 +165,7 @@ final class DeviceRunnerLoop {
                     throw new IOException("The task database returned an invalid claim response.");
                 }
                 JSONObject claimed = (JSONObject) claimResponse;
-                ActiveTask current = validateClaim(claimed, credentials.deviceId);
+                ActiveTask current = validateClaim(claimed, credentials.deviceId, credentials.userId);
                 JSONObject startRequest = new JSONObject()
                         .put("p_device_id", credentials.deviceId)
                         .put("p_task_id", current.taskId)
@@ -213,17 +213,19 @@ final class DeviceRunnerLoop {
         }
     }
 
-    private ActiveTask validateClaim(JSONObject claimed, String expectedDeviceId) throws JSONException {
+    private ActiveTask validateClaim(JSONObject claimed, String expectedDeviceId, String expectedAccountId) throws JSONException {
         JSONObject lease = claimed.optJSONObject("lease");
         JSONObject input = claimed.optJSONObject("input");
         String taskId = claimed.optString("taskId", "");
         String deviceId = claimed.optString("deviceId", "");
+        String accountId = claimed.optString("accountId", "");
         String taskType = claimed.optString("taskType", "");
         String objective = claimed.optString("objective", "");
         String leaseToken = lease == null ? "" : lease.optString("token", "");
         String leaseOwner = lease == null ? "" : lease.optString("ownerDeviceId", "");
         if (claimed.optInt("protocolVersion", 0) != 1
                 || !isUuid(taskId) || !expectedDeviceId.equals(deviceId)
+                || expectedAccountId == null || !expectedAccountId.equals(accountId)
                 || !leaseOwner.equals(expectedDeviceId) || !isUuid(leaseToken)
                 || !ALLOWED_TASK_TYPES.contains(taskType)
                 || objective.trim().isEmpty() || objective.length() > 500
