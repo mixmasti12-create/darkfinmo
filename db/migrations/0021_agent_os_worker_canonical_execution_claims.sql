@@ -10,6 +10,9 @@ ALTER TABLE public.agent_os_job_queue
   ADD COLUMN IF NOT EXISTS entity_core_claimant_id uuid,
   ADD COLUMN IF NOT EXISTS entity_core_claim_generation bigint;
 
+GRANT UPDATE (entity_core_claimant_id, entity_core_claim_generation)
+  ON TABLE public.agent_os_job_queue TO agent_os_execution_owner;
+
 DO $constraints$
 BEGIN
   IF NOT EXISTS (
