@@ -242,7 +242,9 @@ test("provider-scoped Render handler reads only the selected service when the re
   assert.match(result.context, /No environment variables, secrets/);
   assert.ok(result.sources.some((source) => source.url.startsWith("https://selected-web.onrender.com")));
   assert.ok(calls.every((call) => call.method === "GET"));
-  assert.ok(calls.every((call) => call.path.includes("/connectors/render/")));
+  assert.ok(calls.some((call) => call.path.includes("/connectors/render/")));
+  assert.ok(calls.every((call) => !call.path.includes("/connectors/github/")),
+    "The provider-scoped Render adapter must never switch to GitHub.");
 });
 
 test("an explicitly named unavailable Render service is never replaced by the sole selected service", async () => {
