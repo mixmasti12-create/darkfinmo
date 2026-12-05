@@ -769,8 +769,8 @@ BEGIN
     RAISE EXCEPTION 'The task event cursor is invalid.' USING ERRCODE = '22023';
   END IF;
   IF NOT EXISTS (
-    SELECT 1 FROM public.entity_core_tasks
-    WHERE task_id = p_task_id AND user_id = v_user_id
+    SELECT 1 FROM public.entity_core_tasks t
+    WHERE t.task_id = p_task_id AND t.user_id = v_user_id
   ) THEN
     RAISE EXCEPTION 'Entity Core task was not found for this account.' USING ERRCODE = '42501';
   END IF;
@@ -810,8 +810,8 @@ BEGIN
     RAISE EXCEPTION 'The task checkpoint cursor is invalid.' USING ERRCODE = '22023';
   END IF;
   IF NOT EXISTS (
-    SELECT 1 FROM public.entity_core_tasks
-    WHERE task_id = p_task_id AND user_id = v_user_id
+    SELECT 1 FROM public.entity_core_tasks t
+    WHERE t.task_id = p_task_id AND t.user_id = v_user_id
   ) THEN
     RAISE EXCEPTION 'Entity Core task was not found for this account.' USING ERRCODE = '42501';
   END IF;
