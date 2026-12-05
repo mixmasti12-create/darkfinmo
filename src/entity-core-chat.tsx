@@ -1445,6 +1445,24 @@ export function EntityCoreChat() {
     return persistedState;
   }, []);
 
+  useEffect(() => {
+    const flushCanonicalOutbox = async () => {
+      if (canonicalTaskSyncDisabledRef.current) return;
+      const state = await loadEntityState();
+      if (state) {
+        try {
+          await persistSharedEntityState(state);
+        } catch {
+          // Keep the account-bound outbox for the next authenticated retry.
+        }
+      }
+    };
+    const onSignedIn = () => { void flushCanonicalOutbox(); };
+    document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
+    void flushCanonicalOutbox();
+    return () => document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+  }, [persistSharedEntityState]);
+
   const synchronizeAcceptedFinanceHandoffs = useCallback(async (stateOverride?: EntityState | null): Promise<EntityState | null> => {
     try {
       const [loadedState, inbox] = await Promise.all([
