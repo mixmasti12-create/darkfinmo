@@ -221,10 +221,29 @@ export function createBrowserWebLLMProvider(options = {}) {
  * contract. The API function owns the bearer token; this provider never stores,
  * returns or logs credentials. Pairing is checked before every operational call.
  */
+function validateLocalCompanionOrigin(value) {
+  let url;
+  try { url = new URL(value); }
+  catch { throw new Error("Local Agent OS origin must be a valid loopback URL."); }
+  const hostname = url.hostname.toLowerCase();
+  const isLoopback = hostname === "127.0.0.1" || hostname === "localhost"
+    || hostname === "::1" || hostname === "[::1]";
+  if (!isLoopback || url.protocol !== "http:" || url.username || url.password
+    || url.pathname !== "/" || url.search || url.hash) {
+    throw new Error("Local Agent OS accepts only an HTTP loopback origin; remote and LAN model hosts are blocked.");
+  }
+  return url.origin;
+}
+
+/**
+ * The API adapter must be constructed for the returned loopback origin and
+ * obtain its bearer token from an explicit native/host pairing mechanism.
+ */
 export function createLocalAgentOSModelProvider(options = {}) {
   if (typeof options.api !== "function" || typeof options.isExplicitlyPaired !== "function") {
     throw new Error("Local Agent OS provider requires an authenticated API adapter and explicit pairing check.");
   }
+  const origin = validateLocalCompanionOrigin(options.origin);
   const api = options.api;
   const isExplicitlyPaired = options.isExplicitlyPaired;
   const providerId = options.providerId ?? LOCAL_AGENT_OS_PROVIDER_ID;
@@ -242,6 +261,7 @@ export function createLocalAgentOSModelProvider(options = {}) {
     providerId,
     kind: "local-companion",
     executionLocation: "paired-local-device",
+    origin,
     async getStatus() {
       let paired = false;
       try { paired = await isExplicitlyPaired() === true; } catch { paired = false; }
