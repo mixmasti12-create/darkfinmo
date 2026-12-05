@@ -189,7 +189,7 @@ Nine capability areas have distinct behavioral implementations registered with t
   - GitLab main sync commit: `6346891be2bf8429a703eaf60f8b7279b0366f2a` (before the final release-record-only checkpoint update).
   - Candidate branch commit: `57c817ad8cad834044e236fee5ac5767e4213ca3`.
   - Render service `darkfinmo-entity-core-release-candidate`, deploy [`dep-dc9oshh7lnhs739aeisg`](https://dashboard.render.com/web/srv-dc9c3grm8hqs738uid6g), terminal status `live`; exact deployed source commit `57c817ad8cad834044e236fee5ac5767e4213ca3`.
-  - Render build passed TypeScript, **1,099 tests (0 failed)**, production build and built-server smoke. Runtime logs confirm the new Node instance started; the deploy-ende​d event reported success; no post-cutover runtime error logs were returned.
+  - Render build passed TypeScript, **1,099 tests (0 failed)**, production build and built-server smoke. Runtime logs confirm the new Node instance started; the deploy-ended event reported success; no post-cutover runtime error logs were returned.
   - Candidate URL: https://darkfinmo-entity-core-release-candidate.onrender.com
   - External browser checks could not retrieve the public candidate hostname in this session. Render's deploy state and runtime log confirm the service is live, but independent public HTTP/UI inspection remains outstanding.
   - GitLab candidate pipeline `3156564060` is marked failed with zero jobs; it provides no job/test result and remains an unresolved GitLab CI configuration/runner issue, not a failure of the successful Render build checks.
