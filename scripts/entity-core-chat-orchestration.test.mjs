@@ -70,17 +70,73 @@ test("Data Scout public research owns source retrieval and delegates only respon
   assert.match(chat, /savedEvidence\?\.status === "completed"/);
 });
 
+test("coding assistance owns code generation and optional public technical research", async () => {
+  const [chat, dispatch] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+  ]);
+  const handlerStart = chat.indexOf("const executeCodingAssistanceCapability = async");
+  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
+  const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
+  assert.ok(handlerStart >= 0 && pipelineStart > handlerStart && publicResearchStart > pipelineStart,
+    "Coding assistance must be a dedicated handler outside the shared completion pipeline.");
+  const handler = chat.slice(handlerStart, pipelineStart);
+  const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
+
+  assert.match(chat, /"entity-core-coding-assistance": \(\) => executeCodingAssistanceCapability\(\)/);
+  assert.match(dispatch, /capabilityId: "general\.coding-assistance"[\s\S]*?executorId: "entity-core-coding-assistance"[\s\S]*?agentId: "commander"/);
+  assert.match(handler, /taskCapability !== "general\.coding-assistance"/);
+  assert.match(handler, /domain !== "general"/);
+  assert.match(handler, /!codeAssistanceRequested/);
+  assert.match(handler, /connectorIntent/);
+  assert.match(handler, /attachmentsForPrompt\.length/);
+  assert.match(handler, /shouldResearch/);
+  assert.match(handler, /getSavedCheckpoint\("public-search"\)/);
+  assert.match(handler, /let reusedCompletedPublicSearch = false/);
+  assert.match(handler, /reusedCompletedPublicSearch = true/);
+  assert.match(handler, /runPublicResearch\(userText\)/);
+  assert.match(handler, /getSavedCheckpoint\("evidence-ledger"\)/);
+  assert.match(handler, /savedEvidence\?\.status === "completed"[\s\S]*?!shouldResearch \|\| reusedCompletedPublicSearch/);
+  assert.match(handler, /appendRetrievedSourceEvidence\(activeState, research\.sources\)/);
+  assert.match(handler, /getBrowserModelKernelStatus\(\)\.loaded \? await loadEntityBrowserModelKernel\(\) : null/);
+  assert.match(handler, /Waiting for the user to load the shared local model before generating or reviewing code/);
+  assert.match(handler, /No code was executed, no local file was changed and no repository write was made/);
+  assert.match(handler, /retrieveEntityRelevantMemories\(activeState, userText, 5\)/);
+  assert.match(handler, /working\.messages\.slice\(-10\)/);
+  assert.match(handler, /CHAT_SYSTEM_PROMPT \+ "\\n\\n" \+ CODE_ASSISTANCE_SYSTEM_PROMPT/);
+  assert.match(handler, /model\.generateStreaming/);
+  assert.match(handler, /maxTokens: 768/);
+  assert.match(handler, /const reply = parseModelReply\(generated\.content\)/);
+  assert.match(handler, /sources: responseSources/);
+  assert.match(handler, /taskId: activeTask\.taskId/);
+  assert.match(handler, /modelId: model\.getStatus\(\)\.modelId/);
+  assert.match(handler, /usage: generated/);
+  assert.match(handler, /coding-assistance result was saved to the originating conversation/);
+  const codingWaitTrace = handler.indexOf("Coding assistance is waiting for an explicitly loaded local model");
+  const codingWaitMessage = handler.indexOf("I have your coding request, but a generative model is not loaded");
+  assert.ok(codingWaitTrace >= 0 && codingWaitMessage > codingWaitTrace,
+    "Coding wait trace must be persisted before its assistant response is visible.");
+  assert.doesNotMatch(handler, /runStockIntelligenceResearch|runWorldBankResearch|runEntityConnectorRead|analyzeEntityDocument|CODE_EXECUTION|child_process|spawn\(/);
+  assert.match(sharedPipeline, /taskCapability === "general\.coding-assistance"/);
+  assert.ok(
+    sharedPipeline.includes("content: codeAssistanceRequested")
+      && sharedPipeline.includes("CODE_ASSISTANCE_SYSTEM_PROMPT"),
+    "Uploaded source reviews handled by the local-document executor must retain the read-only coding prompt.",
+  );
+});
+
 test("general conversation assistance is an independent Commander handler with explicit local-model fallback", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
   ]);
   const handlerStart = chat.indexOf("const executeGeneralAssistanceCapability = async");
+  const codingHandlerStart = chat.indexOf("const executeCodingAssistanceCapability = async", handlerStart);
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
   const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
-  assert.ok(handlerStart >= 0 && pipelineStart > handlerStart && publicResearchStart > pipelineStart,
+  assert.ok(handlerStart >= 0 && codingHandlerStart > handlerStart && pipelineStart > codingHandlerStart && publicResearchStart > pipelineStart,
     "General conversation assistance must have a bounded dedicated handler outside the shared completion pipeline.");
-  const handler = chat.slice(handlerStart, pipelineStart);
+  const handler = chat.slice(handlerStart, codingHandlerStart);
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
   assert.match(chat, /"entity-core-general-assistance": \(\) => executeGeneralAssistanceCapability\(\)/);
@@ -103,6 +159,10 @@ test("general conversation assistance is an independent Commander handler with e
   assert.match(handler, /modelId: model\.getStatus\(\)\.modelId/);
   assert.match(handler, /usage: generated/);
   assert.match(handler, /general-assistance result was saved to the originating conversation/);
+  const generalWaitTrace = handler.indexOf("General conversation is waiting for an explicitly loaded local model");
+  const generalWaitMessage = handler.indexOf("I have your request, but a generative model is not loaded");
+  assert.ok(generalWaitTrace >= 0 && generalWaitMessage > generalWaitTrace,
+    "General-assistance wait trace must be persisted before its assistant response is visible.");
   assert.doesNotMatch(handler, /runPublicResearch|runStockIntelligenceResearch|runWorldBankResearch|runEntityConnectorRead|analyzeEntityDocument/);
   assert.doesNotMatch(handler, /CODE_ASSISTANCE_SYSTEM_PROMPT/);
 

@@ -578,6 +578,63 @@ async function latestConnectorTask(page, capabilityId, requestText) {
   }, { expectedCapabilityId: capabilityId, expectedText: requestText });
 }
 
+async function submitCodingConversation(page, prompt, { expectResearch = false } = {}) {
+  const priorFinanceRequests = financeRequests.length;
+  const priorConnectorRequests = connectorRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.waitFor({ state: "visible" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const answer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "I have your coding request, but a generative model is not loaded." }).last();
+  await answer.waitFor({ state: "visible" });
+  const responseText = await answer.innerText();
+  assert.match(responseText, /I have not generated code, executed code or changed files/);
+  assert.match(responseText, /Load the shared local model above/);
+
+  const task = await latestConnectorTask(page, "general.coding-assistance", prompt);
+  assert.ok(task, "Coding assistance must remain linked to the originating Entity Core task.");
+  assert.equal(task.status, "waiting-for-input",
+    "Without an explicitly loaded local model, code generation waits rather than inventing or executing code.");
+  assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model before generating or reviewing code/);
+  assert.ok(task.traceEvents.some((event) =>
+    event.eventType === "step_started"
+      && event.agentId === "commander"
+      && event.toolId === "entity-core-coding-assistance"),
+  "The task trace must identify the dedicated Commander coding executor.");
+  assert.ok(task.traceEvents.some((event) =>
+    event.stepId === "model-synthesis" && event.toolId === "model-centre"),
+  "The model-synthesis stage must be recorded in the task trace.");
+  assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model/);
+
+  const calls = financeRequests.slice(priorFinanceRequests);
+  assert.equal(connectorRequests.length, priorConnectorRequests,
+    "Coding assistance must not invoke GitHub or Render connector reads.");
+  if (expectResearch) {
+    assert.ok(task.evidenceMemoryIds.length > 0,
+      "An explicitly requested current-documentation search must persist source evidence.");
+    assert.ok(task.evidenceItems.length > 0);
+    assert.ok(task.evidenceItems.every((item) =>
+      typeof item.sourceUrl === "string" && item.sourceUrl.startsWith("https://")
+        && /Search retrieved: \d{4}-\d{2}-\d{2}T/.test(item.content)),
+    "Technical source memories must retain HTTPS URLs and retrieval timestamps.");
+    assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
+    assert.ok(calls.some((item) => item.path === "/api/v1/research/page" && item.method === "POST"));
+    assert.equal(calls.some((item) => item.path.includes("/world-bank")), false);
+    assert.ok(task.traceEvents.some((event) =>
+      event.stepId === "public-search" && event.agentId === "data-scout"),
+    "Explicit technical research must remain a separate Data Scout stage in the same task.");
+  } else {
+    assert.deepEqual(calls, [],
+      "Ordinary code-generation requests must not trigger public research automatically.");
+    assert.deepEqual(task.evidenceMemoryIds, [],
+      "A local code-generation request must not create unsupported source evidence.");
+  }
+  return { responseText, task, calls };
+}
+
 async function submitGeneralConversation(page, prompt) {
   const priorFinanceRequests = financeRequests.length;
   const priorConnectorRequests = connectorRequests.length;
@@ -607,9 +664,9 @@ async function submitGeneralConversation(page, prompt) {
       && event.toolId === "entity-core-general-assistance"),
   "The originating task trace must identify the dedicated Commander executor.");
   assert.ok(task.traceEvents.some((event) =>
-    event.stepId === "model-synthesis" && event.summary
-      && event.summary.includes("waiting for an explicitly loaded local model")),
-  "The local-model-unavailable disposition must be recorded in the task trace.");
+    event.stepId === "model-synthesis" && event.toolId === "model-centre"),
+  "The model-synthesis stage must be recorded in the task trace.");
+  assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model/);
   assert.equal(financeRequests.length, priorFinanceRequests,
     "General conversation must not call public research, World Bank or instrument endpoints.");
   assert.equal(connectorRequests.length, priorConnectorRequests,
@@ -803,6 +860,16 @@ try {
   });
 
   await submitGeneralConversation(page, "Explain how photosynthesis works in simple terms.");
+
+  await submitCodingConversation(
+    page,
+    "Generate a Python function that validates an email address and include focused unit tests.",
+  );
+  await submitCodingConversation(
+    page,
+    "Fix this TypeScript function using the latest official TypeScript documentation.",
+    { expectResearch: true },
+  );
 
   // Account A: sign-up, profile creation, and account-owned watchlist save.
   await page.locator("#accountButton").click();

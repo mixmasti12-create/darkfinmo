@@ -192,7 +192,9 @@ try {
   await page.getByRole("button", { name: "Remove example-review.ts", exact: true }).click();
   await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).fill("Explain what a TypeScript interface does.");
   await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).press("Enter");
-  await page.getByText("I have your request, but a generative model is not loaded.", { exact: false }).waitFor({ state: "visible" });
+  await page.getByText("I have your coding request, but a generative model is not loaded.", { exact: false }).waitFor({ state: "visible" });
+  const codingResponse = await page.locator("#entityCoreMount .entity-chat-message.is-assistant").last().innerText();
+  assert.match(codingResponse, /I have not generated code, executed code or changed files/);
   const chatActivity = await page.locator("#entityCoreMount .entity-chat").innerText();
   assert.match(chatActivity, /Recent activity/i);
   assert.match(chatActivity, /waiting-for-input/);
