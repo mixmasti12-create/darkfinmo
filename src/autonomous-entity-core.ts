@@ -113,6 +113,7 @@ export interface EntityCapabilityCheckpointOutput {
   sources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;
+  evidenceMemoryIds?: string[];
   audit?: {
     reviewedSourceCount: number;
     acceptedSourceCount: number;
