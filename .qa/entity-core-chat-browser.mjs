@@ -483,7 +483,7 @@ try {
   contenderPage.setDefaultTimeout(15_000);
   await contenderPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
   await contenderPage.locator(".entity-chat").waitFor({ state: "visible" });
-  const browserLockName = "darkfinmo:entity-core:browser-regression:shared-task";
+  const browserLockName = "darkfinmo:entity-core:browser-profile-execution";
   await page.evaluate(async (name) => {
     let release;
     let resolveReady;
@@ -499,13 +499,13 @@ try {
   const contenderAcquired = await contenderPage.evaluate(async (name) =>
     navigator.locks.request(name, { mode: "exclusive", ifAvailable: true }, (lock) => Boolean(lock)),
   browserLockName);
-  assert.equal(contenderAcquired, false, "A second tab must not acquire the same active task lock.");
+  assert.equal(contenderAcquired, false, "A second tab must not acquire the shared browser-profile execution lock.");
   await page.evaluate(() => window.__releaseDarkFinMoRegressionLock());
   await page.evaluate(() => window.__darkFinMoRegressionLockRequest);
   const acquiredAfterRelease = await contenderPage.evaluate(async (name) =>
     navigator.locks.request(name, { mode: "exclusive", ifAvailable: true }, (lock) => Boolean(lock)),
   browserLockName);
-  assert.equal(acquiredAfterRelease, true, "A task may be claimed after its former tab releases the lock.");
+  assert.equal(acquiredAfterRelease, true, "The browser profile may execute another task after its active tab releases the lock.");
   await contenderPage.close();
 
   // When task state cannot be durably committed, the chat must not dispatch a
