@@ -32,31 +32,36 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(taskCore, /Entity Core task ID already exists/);
 });
 
-test("local documents and source review are handled by an independent browser-local Data Scout executor", async () => {
-  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+test("local documents execute Data Scout intake then dependency-gated Commander synthesis", async () => {
+  const [chat, dispatch] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(dispatch, /stepId: "collect-local-document-context"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId[\s\S]*?dependsOn: \[\]/);
+  assert.match(dispatch, /stepId: "synthesize-local-document-analysis"[\s\S]*?agentId: "commander"[\s\S]*?executorId: "entity-core-local-documents-synthesis"[\s\S]*?dependsOn: \["collect-local-document-context"\]/);
   assert.match(chat, /const executeLocalDocumentCapability = async/);
-  assert.match(chat, /"entity-core-local-documents": \(\) => executeLocalDocumentCapability\(\)/);
+  assert.match(chat, /const executeLocalDocumentSynthesisCapability = async/);
+  assert.match(chat, /"entity-core-local-documents": \(input\) =>/);
+  assert.match(chat, /"entity-core-local-documents-synthesis": \(input\) =>/);
   assert.match(chat, /taskCapability === "general\.local-document-analysis" && !localDocumentResult/);
   assert.match(chat, /const usableFiles = attachmentsForPrompt\.filter\(\(file\) => file\.chunks\.length > 0\)/);
   assert.match(chat, /const prompt = attachmentPrompt\(usableFiles\)/);
   assert.match(chat, /localDocumentResult = \{\s*prompt,\s*summary,\s*fileNames:/);
   assert.match(chat, /"local-document-analysis",\s*"data-scout",\s*activeCapabilityExecutorId,[\s\S]*?"completed",[\s\S]*?\{ analysis: summary \}/);
-  assert.match(chat, /attachmentsForPrompt\.length[\s\S]*?localDocumentResult\?\.prompt \?\? attachmentPrompt\(attachmentsForPrompt\)/);
-  assert.match(chat, /Data Scout validated .* supplied file\(s\) locally/);
-  assert.match(chat, /localDocumentResult\.fileNames\.length/);
+  assert.match(chat, /readOutcome: \(input\) =>[\s\S]*?input\.step\.executorId === "entity-core-local-documents"/);
+  assert.match(chat, /return localDocumentResult[\s\S]*?status: "completed"/);
   const localHandlerStart = chat.indexOf("const executeLocalDocumentCapability = async");
-  const localHandlerEnd = chat.indexOf("const executePublicResearchCapability = async", localHandlerStart);
-  assert.ok(localHandlerStart >= 0 && localHandlerEnd > localHandlerStart,
-    "Local document capability must have a bounded dedicated handler.");
-  const localHandler = chat.slice(localHandlerStart, localHandlerEnd);
-  const completedCheckpoint = localHandler.indexOf('"completed"');
-  const checkpointHandoff = localHandler.indexOf("taskState = activeState;");
-  const completionPipeline = localHandler.indexOf("await executeConversationCompletionPipeline();");
-  assert.ok(completedCheckpoint >= 0 && checkpointHandoff > completedCheckpoint
-    && completionPipeline > checkpointHandoff
-    && localHandler.slice(checkpointHandoff, completionPipeline).trim() === "taskState = activeState;",
-    "Local document completion must hand its completed checkpoint snapshot into the shared completion pipeline.");
-  assert.doesNotMatch(chat, /executeLocalDocumentCapability[\s\S]{0,9000}\b(?:eval|new Function|child_process|spawn|execFile)\b/);
+  const synthesisHandlerStart = chat.indexOf("const executeLocalDocumentSynthesisCapability = async", localHandlerStart);
+  const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", synthesisHandlerStart);
+  assert.ok(localHandlerStart >= 0 && synthesisHandlerStart > localHandlerStart && publicResearchStart > synthesisHandlerStart,
+    "Document intake and Commander synthesis must remain separately bounded handlers.");
+  const localHandler = chat.slice(localHandlerStart, synthesisHandlerStart);
+  const synthesisHandler = chat.slice(synthesisHandlerStart, publicResearchStart);
+  assert.match(localHandler, /Data Scout validated .* local file/);
+  assert.match(synthesisHandler, /localDocumentResult/);
+  assert.match(synthesisHandler, /await executeConversationCompletionPipeline\(\)/);
+  assert.doesNotMatch(localHandler, /executeConversationCompletionPipeline/);
+  assert.doesNotMatch(localHandler, /\b(?:eval|new Function|child_process|spawn|execFile)\b/);
 });
 
 test("public research executes Data Scout, Risk Auditor and Commander as dependent chat executors", async () => {
