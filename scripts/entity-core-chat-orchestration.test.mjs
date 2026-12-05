@@ -386,6 +386,15 @@ test("GitHub and Render are separately registered Data Scout handlers with task-
   assert.match(connector, /The selected resource was not found or is no longer shared/);
 });
 
+test("chat submission synchronously prevents re-entrant duplicate requests and includes initial persistence in cleanup", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /const submitInFlightRef = useRef\(false\)/);
+  assert.match(chat, /if \(busy \|\| submitInFlightRef\.current \|\| !existing\) return/);
+  assert.match(chat, /submitInFlightRef\.current = true;\s*setBusy\(true\);/);
+  assert.match(chat, /let working: EntityChatConversation = existing;[\s\S]*?try \{\s*const userContent = [\s\S]*?await persist\(working\);/);
+  assert.match(chat, /finally \{[\s\S]*?submitInFlightRef\.current = false;[\s\S]*?setBusy\(false\);/);
+});
+
 test("the normal chat route still does not claim that planning alone has executed specialists", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /createUniversalEntityTask/);
