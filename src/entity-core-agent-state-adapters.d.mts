@@ -1,5 +1,7 @@
 import type {
   EntityAgentMemoryDraft,
+  EntityAgentWorkspace,
+  EntityAgentWorkspaceArtifactDraft,
   EntityCoreAgentId,
   EntityState,
 } from "./autonomous-entity-core.ts";
@@ -39,6 +41,20 @@ export function createEntityCoreAgentStateAdapters(options: {
       phase: "started" | "completed" | "failed";
       recordedAt: string;
       state: Record<string, unknown>;
+    }): Promise<EntityState>;
+  };
+  workspaces: {
+    load(input: {
+      agentId: EntityCoreAgentId;
+      taskId: string;
+      traceId: string;
+    }): Promise<EntityAgentWorkspace>;
+    append(input: {
+      agentId: EntityCoreAgentId;
+      taskId: string;
+      traceId: string;
+      stepId: string;
+      entries: EntityAgentWorkspaceArtifactDraft[];
     }): Promise<EntityState>;
   };
 };
