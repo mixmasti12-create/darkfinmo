@@ -1213,9 +1213,10 @@ export function EntityCoreChat() {
 
             const priorCheckpointCount = prior.capabilityCheckpoints?.length ?? 0;
             const newCheckpoints = (task.capabilityCheckpoints ?? []).slice(priorCheckpointCount);
+            let canonicalCheckpointSequence = task.canonicalCheckpointSequence ?? 0;
             for (const checkpoint of newCheckpoints) {
               if (!checkpoint.agentId) continue;
-              const sourceSequence = (task.canonicalCheckpointSequence ?? 0) + 1;
+              const sourceSequence = canonicalCheckpointSequence + 1;
               const totalSteps = Math.max(1, task.executionPlan?.steps.length ?? 1);
               const progress = checkpoint.status === "completed" || checkpoint.status === "failed"
                 ? 100
@@ -1240,6 +1241,7 @@ export function EntityCoreChat() {
               });
               if (checkpointResult.status === "saved") {
                 canonicalVersion = checkpointResult.version;
+                canonicalCheckpointSequence = checkpointResult.sequence;
                 canonicalTaskVersionsRef.current.set(task.canonicalTaskId, canonicalVersion);
                 persistedState = {
                   ...persistedState,
@@ -1247,7 +1249,7 @@ export function EntityCoreChat() {
                     ? {
                         ...item,
                         canonicalTaskVersion: canonicalVersion,
-                        canonicalCheckpointSequence: checkpointResult.sequence,
+                        canonicalCheckpointSequence,
                       }
                     : item),
                 };
