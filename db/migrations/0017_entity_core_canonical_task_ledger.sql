@@ -46,6 +46,18 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.entity_core_task_objective_is_safe(p_objective text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = pg_catalog, public
+AS $function$
+  SELECT p_objective IS NOT NULL
+    AND length(trim(p_objective)) BETWEEN 1 AND 500
+    AND p_objective !~* '(^|[^[:alnum:]_])(shell|terminal|run[[:space:]]+(a[[:space:]]+)?command|execute[[:space:]]+arbitrary[[:space:]]+code|arbitrary[[:space:]]+code[[:space:]]+execution|production[[:space:]]+deploy(ment)?|deploy[[:space:]]+to[[:space:]]+production|live[[:space:]]+trade|paper[[:space:]]+trade|place[[:space:]]+(a[[:space:]]+)?(live[[:space:]]+)?(buy|sell)[[:space:]]+order|broker[[:space:]]+order|read[[:space:]]+(api[[:space:]]+)?secrets?)([^[:alnum:]_]|$)';
+$function$;
+
 CREATE TABLE IF NOT EXISTS public.entity_core_tasks (
   task_id uuid NOT NULL DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL DEFAULT public.current_user_id(),
@@ -84,7 +96,7 @@ CREATE TABLE IF NOT EXISTS public.entity_core_tasks (
     length(capability_id) BETWEEN 3 AND 120
     AND capability_id ~ '^[a-z][a-z0-9]*([.-][a-z0-9]+)+$'
   ),
-  CONSTRAINT entity_core_tasks_objective_check CHECK (length(objective) BETWEEN 1 AND 500),
+  CONSTRAINT entity_core_tasks_objective_check CHECK (public.entity_core_task_objective_is_safe(objective)),
   CONSTRAINT entity_core_tasks_execution_policy_check CHECK (execution_policy IN (
     'foreground_user_initiated','manual_only','background_authorized'
   )),
@@ -273,6 +285,8 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.entity_core_task_json_is_safe(jsonb,integer)
   FROM PUBLIC, anonymous, authenticated;
+REVOKE ALL ON FUNCTION public.entity_core_task_objective_is_safe(text)
+  FROM PUBLIC, anonymous, authenticated;
 REVOKE ALL ON FUNCTION public.entity_core_task_transition_allowed(text,text)
   FROM PUBLIC, anonymous, authenticated;
 
@@ -310,6 +324,7 @@ BEGIN
     OR p_capability_id IS NULL OR length(p_capability_id) NOT BETWEEN 3 AND 120
     OR p_capability_id !~ '^[a-z][a-z0-9]*([.-][a-z0-9]+)+$'
     OR p_objective IS NULL OR length(trim(p_objective)) NOT BETWEEN 1 AND 500
+    OR NOT public.entity_core_task_objective_is_safe(p_objective)
     OR p_idempotency_key IS NULL
     OR p_execution_policy NOT IN ('foreground_user_initiated','manual_only')
     OR CASE WHEN jsonb_typeof(p_assigned_agent_ids) = 'array' THEN
