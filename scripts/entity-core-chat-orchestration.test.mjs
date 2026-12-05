@@ -490,9 +490,14 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
     readFile(new URL("../src/entity-core-execution-lock.mjs", import.meta.url), "utf8"),
   ]);
   assert.match(chat, /acquireEntityTaskExecutionLock/);
-  assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(interruptedTask\)/);
-  assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(pendingTask\)/);
-  assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(created\.task\)/);
+  const submitStart = chat.indexOf("const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string)");
+  const submitTry = chat.indexOf("try {", submitStart);
+  const profileLock = chat.indexOf("await acquireEntityTaskExecutionLock({", submitTry);
+  const firstTranscriptWrite = chat.indexOf("await persist(working);", submitTry);
+  assert.ok(submitStart >= 0 && submitTry > submitStart && profileLock > submitTry && firstTranscriptWrite > profileLock,
+    "The profile-wide execution lock must be acquired before writing the transcript or task state.");
+  assert.equal((chat.match(/await acquireEntityTaskExecutionLock\(/g) ?? []).length, 1,
+    "One browser-profile lock must cover the complete submit lifecycle.");
   assert.match(chat, /if \(executionLockError\)[\s\S]*?applyEntityState\(latestState\)[\s\S]*?return;/);
   assert.match(chat, /if \(!persistence\.supported\)[\s\S]*?agent checkpoint or workspace could not be durably saved/);
   assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
