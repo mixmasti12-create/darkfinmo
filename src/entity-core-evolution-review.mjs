@@ -126,9 +126,9 @@ function normalizeReferences(value, allowedReferences) {
 function normalizeResearchPlan(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const objective = text(value.objective ?? "", 180, "Research objective");
-  const questions = list(value.questions, 4, 130);
-  const evidenceToCollect = list(value.evidenceToCollect, 4, 130);
-  const acceptanceCriteria = list(value.acceptanceCriteria, 3, 130);
+  const questions = list(value.questions, 3, 85);
+  const evidenceToCollect = list(value.evidenceToCollect, 3, 85);
+  const acceptanceCriteria = list(value.acceptanceCriteria, 2, 85);
   if (!objective || (!questions.length && !evidenceToCollect.length)) return null;
   return { objective, questions, evidenceToCollect, acceptanceCriteria };
 }
@@ -184,23 +184,30 @@ export async function runEntityCoreEvolutionReview(input) {
     "Do not execute, enqueue, dispatch or schedule any follow-up task. All recommendations require explicit human review.",
   ].join("\n"), { ...snapshot, commanderDiagnosis: { summary: commanderSummary, diagnosticThemes } }, 300);
 
-  const evolutionSummary = requiredText(evolution.summary, 600, "Evolution Agent assessment");
+  const evolutionSummary = requiredText(evolution.summary, 500, "Evolution Agent assessment");
+  if (FORBIDDEN_ACTION.test(evolutionSummary)) {
+    throw new Error("Evolution Agent assessment included a prohibited action and was not saved.");
+  }
   const rawRecommendations = Array.isArray(evolution.recommendations) ? evolution.recommendations.slice(0, 3) : [];
   const recommendations = [];
   for (let index = 0; index < rawRecommendations.length; index += 1) {
     const raw = rawRecommendations[index];
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const title = text(raw.title ?? "", 120, "Recommendation title");
-    const observation = text(raw.observation ?? "", 240, "Recommendation observation");
-    const recommendation = text(raw.recommendation ?? "", 300, "Recommendation text");
+    const title = text(raw.title ?? "", 100, "Recommendation title");
+    const observation = text(raw.observation ?? "", 160, "Recommendation observation");
+    const recommendation = text(raw.recommendation ?? "", 210, "Recommendation text");
     const targetAgentId = String(raw.targetAgentId ?? "");
     const sourceReferences = normalizeReferences(raw.sourceReferences, allowedReferences);
     const targetedResearchPlan = targetAgentId === "data-scout" ? normalizeResearchPlan(raw.targetedResearchPlan) : null;
+    const researchMaterial = targetedResearchPlan
+      ? [targetedResearchPlan.objective, ...targetedResearchPlan.questions, ...targetedResearchPlan.evidenceToCollect, ...targetedResearchPlan.acceptanceCriteria].join("\n")
+      : "";
     if (!title || !observation || !recommendation || !TARGET_AGENTS.has(targetAgentId)
-      || !sourceReferences.length || FORBIDDEN_ACTION.test(title + "\n" + observation + "\n" + recommendation)) continue;
+      || !sourceReferences.length
+      || FORBIDDEN_ACTION.test(title + "\n" + observation + "\n" + recommendation + "\n" + researchMaterial)) continue;
 
     const risk = await infer(model, "Risk Auditor", [
-      "You are Risk Auditor independently assessing one proposed process improvement for DarkFinMo.",
+      "You are Risk Auditor separately assessing one proposed process improvement for DarkFinMo.",
       "Check whether its cited task-local records support it, whether it overgeneralizes, or whether it implies unsafe authority or unverified facts.",
       "Return JSON only with keys passed (boolean), explanation (short text), objections (array of short texts). Set passed false when unsupported, overbroad or unsafe.",
       "Passing this review does not activate doctrine. Human approval is still required.",
@@ -210,14 +217,16 @@ export async function runEntityCoreEvolutionReview(input) {
     }, 160);
     const riskExplanation = text(risk.explanation ?? "Risk Auditor did not provide an explanation.", 260, "Risk review explanation");
     const objections = list(risk.objections, 3, 140);
+    const riskPassed = risk.passed === true
+      && !FORBIDDEN_ACTION.test(riskExplanation + "\n" + objections.join("\n"));
     recommendations.push({
       title, observation, recommendation, targetAgentId, sourceReferences, targetedResearchPlan,
       riskReview: {
         reviewerAgentId: "risk-auditor",
-        passed: risk.passed === true && !FORBIDDEN_ACTION.test(riskExplanation + "\n" + objections.join("\n")),
+        passed: riskPassed,
         explanation: riskExplanation, objections,
       },
-      status: risk.passed === true ? "awaiting-human-approval" : "risk-review-needed",
+      status: riskPassed ? "awaiting-human-approval" : "risk-review-needed",
     });
   }
 
