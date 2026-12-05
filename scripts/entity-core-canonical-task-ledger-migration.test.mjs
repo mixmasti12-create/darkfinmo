@@ -166,6 +166,14 @@ test("cloud and Android queue linkers seed the canonical event log at sequence o
   }
 });
 
+test("Android queue tasks with explicit browser links fail closed when the canonical parent is missing", () => {
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION public.link_device_runner_task_to_entity_core_task");
+  const end = migration.indexOf("CREATE OR REPLACE FUNCTION public.mirror_agent_os_job_event_to_entity_core", start);
+  const body = migration.slice(start, end);
+  assert.match(body, /IF NEW\.entity_task_id IS NOT NULL THEN[\s\S]*?IF v_task_id IS NULL THEN[\s\S]*?The referenced Entity Core task must exist/);
+  assert.match(body, /IF NEW\.entity_task_id IS NOT NULL THEN[\s\S]*?NEW\.entity_core_task_id := v_task_id/);
+});
+
 test("queue status events and Android checkpoints mirror into the canonical ledger", () => {
   for (const trigger of [
     "agent_os_job_events_entity_core_mirror_trigger",
