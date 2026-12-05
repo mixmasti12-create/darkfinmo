@@ -33,6 +33,8 @@ final class DeviceCredentialStore {
     private static final String DEVICE_ID = "device_id";
     private static final String DEVICE_TOKEN = "device_token";
     private static final String DEVICE_USER_ID = "device_user_id";
+    private static final String LOCAL_AGENT_USER_ID = "local_agent_user_id";
+    private static final String LOCAL_AGENT_TOKEN = "local_agent_token";
     private static final int MAX_TOKEN_LENGTH = 8192;
 
     private final Context appContext;
@@ -57,9 +59,13 @@ final class DeviceCredentialStore {
 
         String existingUser = read(SESSION_USER_ID);
         String existingDeviceUser = read(DEVICE_USER_ID);
+        String existingLocalAgentUser = read(LOCAL_AGENT_USER_ID);
         if ((existingUser != null && !existingUser.equals(userId))
                 || (existingDeviceUser != null && !existingDeviceUser.equals(userId))) {
             clearDevicePairing();
+        }
+        if (existingLocalAgentUser != null && !existingLocalAgentUser.equals(userId)) {
+            clearLocalAgentPairing();
         }
         write(SESSION_USER_ID, userId);
         write(SESSION_TOKEN, accessToken);
@@ -86,6 +92,60 @@ final class DeviceCredentialStore {
         remove(DEVICE_USER_ID);
         remove(DEVICE_ID);
         remove(DEVICE_TOKEN);
+    }
+
+    /** Store a Termux Agent OS bearer only for the currently authenticated account. */
+    synchronized void storeLocalAgentPairing(String userId, String bearerToken)
+            throws GeneralSecurityException, IOException {
+        requireUuid(userId, "account identifier");
+        String sessionUser = read(SESSION_USER_ID);
+        String sessionToken = read(SESSION_TOKEN);
+        if (sessionUser == null || !sessionUser.equals(userId) || !isJwtCurrent(sessionToken)) {
+            throw new SecurityException("The local Agent OS pairing must belong to the active native account.");
+        }
+        if (bearerToken == null || !bearerToken.matches("^[0-9a-f]{64}$")) {
+            throw new IllegalArgumentException("The local Agent OS bearer token is invalid.");
+        }
+        write(LOCAL_AGENT_USER_ID, userId);
+        write(LOCAL_AGENT_TOKEN, bearerToken);
+    }
+
+    synchronized void clearLocalAgentPairing() throws GeneralSecurityException, IOException {
+        remove(LOCAL_AGENT_USER_ID);
+        remove(LOCAL_AGENT_TOKEN);
+    }
+
+    synchronized void clearLocalAgentPairing(String activeAccountId)
+            throws GeneralSecurityException, IOException {
+        requireUuid(activeAccountId, "active account identifier");
+        String owner = read(LOCAL_AGENT_USER_ID);
+        if (owner == null) return;
+        if (!activeAccountId.equals(owner) || !activeAccountId.equals(read(SESSION_USER_ID))
+                || !isJwtCurrent(read(SESSION_TOKEN))) {
+            throw new SecurityException("Only the signed-in account that owns this local Agent OS pairing may clear it.");
+        }
+        clearLocalAgentPairing();
+    }
+
+    /** Returns the bearer only to MainActivity's fixed loopback client, never to JavaScript. */
+    synchronized String getLocalAgentToken(String activeAccountId)
+            throws GeneralSecurityException, IOException {
+        requireUuid(activeAccountId, "active account identifier");
+        String sessionUser = read(SESSION_USER_ID);
+        String localAgentUser = read(LOCAL_AGENT_USER_ID);
+        String sessionToken = read(SESSION_TOKEN);
+        String bearerToken = read(LOCAL_AGENT_TOKEN);
+        if (localAgentUser == null || bearerToken == null) return null;
+        if (!activeAccountId.equals(sessionUser) || !activeAccountId.equals(localAgentUser)
+                || !isJwtCurrent(sessionToken) || !bearerToken.matches("^[0-9a-f]{64}$")) {
+            throw new SecurityException("The local Agent OS credential does not belong to this signed-in account.");
+        }
+        return bearerToken;
+    }
+
+    synchronized boolean hasLocalAgentPairing(String activeAccountId)
+            throws GeneralSecurityException, IOException {
+        return getLocalAgentToken(activeAccountId) != null;
     }
 
     synchronized void clearAll() throws GeneralSecurityException, IOException {

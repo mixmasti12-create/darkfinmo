@@ -120,10 +120,11 @@ export function createEntityCoreModelCentre(options = {}) {
   }
   const defaultProviderId = cleanText(options.defaultProviderId, "Default model provider ID", 64);
   if (!providers.has(defaultProviderId)) throw new Error("The default Model Centre provider is not registered.");
+  let selectedDefaultProviderId = defaultProviderId;
 
   function resolveProvider(providerId) {
     const selected = providerId === undefined || providerId === null || providerId === ""
-      ? defaultProviderId
+      ? selectedDefaultProviderId
       : cleanText(providerId, "Selected model provider ID", 64);
     const provider = providers.get(selected);
     if (!provider) throw new Error("The selected Model Centre provider is not registered: " + selected + ".");
@@ -189,9 +190,14 @@ export function createEntityCoreModelCentre(options = {}) {
 
   return Object.freeze({
     contractVersion: 1,
-    defaultProviderId,
+    get defaultProviderId() { return selectedDefaultProviderId; },
+    setDefaultProviderId(providerId) {
+      const selected = resolveProvider(providerId).providerId;
+      selectedDefaultProviderId = selected;
+      return selectedDefaultProviderId;
+    },
     listProviders,
-    getStatus: () => getProviderStatus(defaultProviderId),
+    getStatus: () => getProviderStatus(selectedDefaultProviderId),
     getProviderStatus,
     generate,
     generateStreaming,
@@ -274,11 +280,33 @@ export function createLocalAgentOSModelProvider(options = {}) {
           cloudFallbackEnabled: false,
         };
       }
-      const status = objectValue(await api("/models/status")) ?? {};
-      if (status.cloudFallbackEnabled === true) {
+      // Inspect the phone-local runtime directly. Its persisted status starts
+      // disconnected until this inspection initializes the local inventory.
+      const inventory = objectValue(await api("/models/inspect", "POST", {})) ?? {};
+      if (inventory.cloudFallbackEnabled === true) {
         throw new Error("Local Agent OS reported an unsupported cloud fallback configuration.");
       }
-      return { ...status, cloudFallbackEnabled: false };
+      if (inventory.connected !== true) {
+        return { ...inventory, assignments: [], cloudFallbackEnabled: false };
+      }
+      const assignmentResponse = objectValue(await api("/models/assignments")) ?? {};
+      const assignments = Array.isArray(assignmentResponse.assignments)
+        ? assignmentResponse.assignments.flatMap((value) => {
+            const row = objectValue(value);
+            if (!row || typeof row.agentId !== "string" || typeof row.modelAvailable !== "boolean") return [];
+            return [{
+              agentId: row.agentId,
+              modelName: typeof row.modelName === "string" ? row.modelName : null,
+              assignmentRole: typeof row.assignmentRole === "string" ? row.assignmentRole : undefined,
+              modelAvailable: row.modelAvailable,
+            }];
+          })
+        : [];
+      return {
+        ...inventory,
+        assignments,
+        cloudFallbackEnabled: false,
+      };
     },
     async generate(messages, request = {}) {
       await requirePairing();
@@ -314,6 +342,14 @@ export function createLocalAgentOSModelProvider(options = {}) {
         outputHash: typeof response.outputHash === "string" ? response.outputHash : null,
         cloudFallbackUsed: false,
       };
+    },
+    async generateStreaming(messages, request = {}, onPartialText) {
+      if (typeof onPartialText !== "function") {
+        throw new Error("Streaming inference requires a partial-text callback.");
+      }
+      const result = await this.generate(messages, request);
+      onPartialText(result.content);
+      return result;
     },
   });
 }

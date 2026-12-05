@@ -99,8 +99,13 @@ test("explicitly paired local companion uses its assigned local Model Gateway an
     isExplicitlyPaired: async () => paired,
     api: async (path, method, body) => {
       calls.push({ path, method, body });
-      if (path === "/models/status") {
-        return { connected: true, provider: "ollama", runtimeName: "Ollama", cloudFallbackEnabled: false };
+      if (path === "/models/inspect") {
+        return { connected: true, provider: "ollama", runtimeName: "Ollama", modelCount: 1, models: [{ name: "qwen2.5:0.5b" }], cloudFallbackEnabled: false };
+      }
+      if (path === "/models/assignments") {
+        return {
+          assignments: [{ agentId: "data-scout", modelName: "qwen2.5:0.5b", modelAvailable: true }],
+        };
       }
       if (path === "/models/chat") {
         return {
@@ -190,11 +195,25 @@ test("local companion refuses non-local results and cannot fall back to the brow
   assert.equal(browserCalls, 0);
 });
 
-test("local companion requires an object response schema and does not advertise unsupported streaming", async () => {
+test("local companion requires an object response schema and supports buffered streaming", async () => {
+  const calls = [];
   const companion = createLocalAgentOSModelProvider({
     origin: "http://127.0.0.1:8765",
     isExplicitlyPaired: () => true,
-    api: async () => ({ connected: true }),
+    api: async (path, method, body) => {
+      calls.push({ path, method, body });
+      if (path === "/models/status") return { connected: true, cloudFallbackEnabled: false };
+      return {
+        runId: "run-stream-001",
+        modelName: "qwen2.5:0.5b",
+        provider: "local_llama_cpp",
+        content: JSON.stringify({ summary: "local streamed result" }),
+        output: { summary: "local streamed result" },
+        usage: { promptTokens: 15, generatedTokens: 7, totalDurationMs: 80 },
+        outputHash: "sha256:local-stream-result",
+        cloudFallbackUsed: false,
+      };
+    },
   });
   await assert.rejects(
     () => companion.generate(messages, { agentId: "data-scout" }),
@@ -204,10 +223,18 @@ test("local companion requires an object response schema and does not advertise 
     providers: [companion, browserProvider()],
     defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
   });
-  await assert.rejects(
-    () => centre.generateStreaming(messages, { providerId: LOCAL_AGENT_OS_PROVIDER_ID }, () => undefined),
-    /Streaming inference is not supported/,
-  );
+  const partials = [];
+  const result = await centre.generateStreaming(messages, {
+    providerId: LOCAL_AGENT_OS_PROVIDER_ID,
+    agentId: "data-scout",
+    responseSchema: schema,
+    temperature: 0.1,
+    maxTokens: 180,
+    system: "entity-core",
+  }, (partial) => partials.push(partial));
+  assert.equal(result.content, JSON.stringify({ summary: "local streamed result" }));
+  assert.deepEqual(partials, [result.content]);
+  assert.equal(calls.some((call) => call.path === "/models/chat" && call.method === "POST"), true);
 });
 
 
@@ -227,4 +254,108 @@ test("local companion rejects remote, LAN and non-HTTP origins before creating a
       /HTTP loopback origin|valid loopback URL/,
     );
   }
+});
+
+
+test("default Model Centre provider changes only after explicit selection", async () => {
+  const calls = [];
+  const browser = createBrowserWebLLMProvider({
+    getStatus: () => ({ loaded: true, modelId: "browser-model" }),
+    generate: async () => {
+      calls.push("browser");
+      return { content: JSON.stringify({ summary: "browser result" }), cloudFallbackUsed: false };
+    },
+    generateStreaming: async () => ({ content: "browser stream", cloudFallbackUsed: false }),
+  });
+  const companion = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
+    isExplicitlyPaired: () => true,
+    api: async (path) => {
+      if (path === "/models/status") return { connected: true, cloudFallbackEnabled: false };
+      calls.push("local-agent-os");
+      return {
+        runId: "run-explicit-001",
+        modelName: "qwen2.5:0.5b",
+        provider: "local_ollama",
+        content: JSON.stringify({ summary: "local result" }),
+        output: { summary: "local result" },
+        usage: {},
+        outputHash: "sha256:local",
+        cloudFallbackUsed: false,
+      };
+    },
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [browser, companion],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+  });
+  const request = {
+    agentId: "data-scout",
+    responseSchema: schema,
+    temperature: 0.1,
+    maxTokens: 100,
+    system: "entity-core",
+  };
+  await centre.generate(messages, request);
+  assert.equal(centre.defaultProviderId, BROWSER_WEBLLM_PROVIDER_ID);
+  assert.deepEqual(calls, ["browser"]);
+
+  assert.equal(centre.setDefaultProviderId(LOCAL_AGENT_OS_PROVIDER_ID), LOCAL_AGENT_OS_PROVIDER_ID);
+  assert.equal(centre.defaultProviderId, LOCAL_AGENT_OS_PROVIDER_ID);
+  const result = await centre.generate(messages, request);
+  assert.equal(result.providerId, LOCAL_AGENT_OS_PROVIDER_ID);
+  assert.deepEqual(calls, ["browser", "local-agent-os"]);
+  await assert.rejects(
+    async () => centre.setDefaultProviderId("unknown-provider"),
+    /not registered/,
+  );
+});
+
+
+test("local companion Model Centre exposes installed per-agent assignments from the native bridge", async () => {
+  const calls = [];
+  const provider = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
+    isExplicitlyPaired: () => true,
+    api: async (path, method = "GET") => {
+      calls.push({ path, method });
+      if (path === "/models/status") {
+        return {
+          connected: true,
+          provider: "llama.cpp",
+          cloudFallbackEnabled: false,
+        };
+      }
+      if (path === "/models/inspect") {
+        return {
+          connected: true,
+          provider: "llama.cpp",
+          runtimeName: "llama.cpp",
+          modelCount: 2,
+          models: [{ name: "qwen2.5-0.5b-q4_k_m.gguf" }],
+          cloudFallbackEnabled: false,
+        };
+      }
+      if (path === "/models/assignments") {
+        return {
+          assignments: [
+            { agentId: "commander", modelName: "qwen2.5-0.5b-q4_k_m.gguf", modelAvailable: true },
+            { agentId: "data-scout", modelName: null, modelAvailable: false },
+          ],
+        };
+      }
+      throw new Error("Unexpected local route: " + path);
+    },
+  });
+  const status = await provider.getStatus();
+  assert.equal(status.connected, true);
+  assert.equal(status.modelCount, 2);
+  assert.equal(status.assignments[0].agentId, "commander");
+  assert.equal(status.assignments[0].modelAvailable, true);
+  assert.equal(status.assignments[1].agentId, "data-scout");
+  assert.equal(status.assignments[1].modelAvailable, false);
+  assert.deepEqual(calls, [
+    { path: "/models/inspect", method: "POST" },
+    { path: "/models/assignments", method: "GET" },
+  ]);
 });

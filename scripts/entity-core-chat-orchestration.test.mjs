@@ -123,7 +123,7 @@ test("coding assistance owns code generation and optional public technical resea
   assert.match(handler, /savedEvidence\?\.status === "completed"[\s\S]*?!shouldResearch \|\| reusedCompletedPublicSearch/);
   assert.match(handler, /appendRetrievedSourceEvidence\(activeState, research\.sources\)/);
   assert.match(handler, /const modelStatus = await sharedEntityCoreModelCentre\.getStatus\(\)/);
-  assert.match(handler, /if \(!modelStatus\.loaded\)/);
+  assert.ok(handler.includes("if (!isEntityCoreModelStatusReady(modelStatus))"));
   assert.match(handler, /Waiting for the user to load the shared local model before generating or reviewing code/);
   assert.match(handler, /No code was executed, no local file was changed and no repository write was made/);
   assert.match(handler, /retrieveEntityRelevantMemories\(activeState, userText, 5\)/);
@@ -173,7 +173,7 @@ test("general conversation assistance is an independent Commander handler with e
   assert.match(handler, /attachmentsForPrompt\.length/);
   assert.match(handler, /codeAssistanceRequested/);
   assert.match(handler, /const modelStatus = await sharedEntityCoreModelCentre\.getStatus\(\)/);
-  assert.match(handler, /if \(!modelStatus\.loaded\)/);
+  assert.ok(handler.includes("if (!isEntityCoreModelStatusReady(modelStatus))"));
   assert.match(handler, /Waiting for the user to load the shared local model/);
   assert.match(handler, /I have not invented an answer/);
   assert.match(handler, /retrieveEntityRelevantMemories\(activeState, userText, 5\)/);

@@ -16,6 +16,26 @@ type NativeResponse = NativeDeviceRunnerStatus & {
   requestId?: string;
   ok?: boolean;
   message?: string;
+  localAgentPaired?: boolean;
+  result?: Record<string, unknown>;
+};
+
+export type NativeLocalAgentOSAssignment = {
+  agentId: string;
+  modelName: string | null;
+  assignmentRole?: string;
+  modelAvailable: boolean;
+};
+
+export type NativeLocalAgentOSStatus = {
+  paired: boolean;
+  connected: boolean;
+  provider?: string;
+  runtimeName?: string;
+  modelCount?: number;
+  models?: Array<Record<string, unknown>>;
+  assignments?: NativeLocalAgentOSAssignment[];
+  error?: string;
 };
 
 type NativeMessageEvent = { data: unknown };
@@ -81,7 +101,9 @@ async function sendNativeRequest(
     };
     timeout = window.setTimeout(() => {
       finish(() => reject(new Error("The Android companion did not respond.")));
-    }, type === "runner.complete" || type === "runner.fail" ? 30_000 : 8_000);
+    }, type === "runner.complete" || type === "runner.fail" ? 30_000
+      : type === "local-agent.request" && payload.path === "/models/chat" ? 150_000
+        : 8_000);
 
     bridge.addEventListener("message", onMessage);
     try {
@@ -134,6 +156,124 @@ export async function getNativeDeviceRunnerStatus(): Promise<NativeDeviceRunnerS
     if (!result.error && result.data?.session && result.data?.user) accountId = result.data.user.id;
   }
   return await sendNativeRequest("status.get", accountId ? { accountId } : {});
+}
+
+/** Pair Termux's local Agent OS token without ever returning or storing it in web storage. */
+export async function pairNativeLocalAgentOS(bearerToken: string): Promise<NativeLocalAgentOSStatus> {
+  if (!nativeBridge()) throw new Error("Open DarkFinMo inside the Android companion app to pair Termux.");
+  if (!/^[0-9a-f]{64}$/.test(bearerToken)) {
+    throw new Error("Paste the 64-character local Agent OS bearer token shown by Termux.");
+  }
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.pair", { accountId, bearerToken });
+  if (response.localAgentPaired !== true) throw new Error("The native Android bridge did not confirm the local Agent OS pairing.");
+  return await getNativeLocalAgentOSStatus();
+}
+
+export async function hasNativeLocalAgentOSPairing(): Promise<boolean> {
+  if (!nativeBridge()) return false;
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.status", { accountId });
+  return response.localAgentPaired === true;
+}
+
+export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSStatus> {
+  if (!nativeBridge()) return { paired: false, connected: false };
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.status", { accountId });
+  if (response.localAgentPaired !== true) return { paired: false, connected: false };
+  const localStatus = response.result ?? {};
+  let inventory: Record<string, unknown> = {};
+  let assignments: NativeLocalAgentOSAssignment[] = [];
+  let inventoryError: string | undefined;
+  try {
+    // Inspect the live runtime even when its persisted status has never been
+    // initialized; a fresh Termux database intentionally starts disconnected.
+    inventory = await requestNativeLocalAgentOS("/models/inspect", "POST", {});
+    if (inventory.connected === true) {
+      const assignmentResult = await requestNativeLocalAgentOS("/models/assignments", "GET");
+      assignments = Array.isArray(assignmentResult.assignments)
+        ? assignmentResult.assignments.flatMap((value) => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+            const item = value as Record<string, unknown>;
+            if (typeof item.agentId !== "string" || typeof item.modelAvailable !== "boolean") return [];
+            return [{
+              agentId: item.agentId,
+              modelName: typeof item.modelName === "string" ? item.modelName : null,
+              assignmentRole: typeof item.assignmentRole === "string" ? item.assignmentRole : undefined,
+              modelAvailable: item.modelAvailable,
+            }];
+          })
+        : [];
+    } else {
+      inventoryError = "The local Agent OS did not confirm a loaded model inventory.";
+    }
+  } catch (error) {
+    inventoryError = error instanceof Error ? error.message : "The local model inventory could not be inspected.";
+  }
+  return {
+    paired: true,
+    connected: inventory.connected === true,
+    provider: typeof inventory.provider === "string" ? inventory.provider
+      : typeof localStatus.provider === "string" ? localStatus.provider : undefined,
+    runtimeName: typeof inventory.runtimeName === "string" ? inventory.runtimeName
+      : typeof localStatus.runtimeName === "string" ? localStatus.runtimeName : undefined,
+    modelCount: typeof inventory.modelCount === "number" ? inventory.modelCount : undefined,
+    models: Array.isArray(inventory.models) ? inventory.models as Array<Record<string, unknown>> : undefined,
+    assignments,
+    error: inventoryError ?? (typeof inventory.error === "string" ? inventory.error
+      : typeof localStatus.error === "string" ? localStatus.error : undefined),
+  };
+}
+
+export async function requestNativeLocalAgentOS(
+  path: "/models/status" | "/models/chat" | "/models/inspect" | "/models/assignments" | "/models/assign",
+  method: "GET" | "POST" = "GET",
+  body?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (!nativeBridge()) throw new Error("The Termux Agent OS bridge is available only inside the Android companion app.");
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.request", { accountId, path, method, body });
+  if (!response.result || typeof response.result !== "object" || Array.isArray(response.result)) {
+    throw new Error("The local Agent OS returned an invalid response.");
+  }
+  return response.result;
+}
+
+export async function assignNativeLocalAgentOSModel(
+  agentId: string,
+  modelName: string,
+): Promise<NativeLocalAgentOSAssignment> {
+  const allowedAgents = new Set(["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
+  if (!allowedAgents.has(agentId)) throw new Error("Select one of the registered local Agent OS roles.");
+  if (typeof modelName !== "string" || !modelName.trim() || modelName.length > 160) {
+    throw new Error("Select an installed local model.");
+  }
+  const result = await requestNativeLocalAgentOS("/models/assign", "POST", {
+    agentId,
+    modelName: modelName.trim(),
+  });
+  const assignment = result && typeof result === "object" ? result as Record<string, unknown> : null;
+  if (!assignment || assignment.agentId !== agentId || assignment.modelName !== modelName.trim()
+    || assignment.modelAvailable !== true) {
+    throw new Error("The local Agent OS did not confirm this model assignment.");
+  }
+  return {
+    agentId,
+    modelName: modelName.trim(),
+    assignmentRole: typeof assignment.assignmentRole === "string" ? assignment.assignmentRole : undefined,
+    modelAvailable: true,
+  };
+}
+
+export async function clearNativeLocalAgentOSPairing(): Promise<void> {
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  await sendNativeRequest("local-agent.clear", { accountId });
 }
 
 /** Explicit user action: register this Android app installation and move its one-time token directly into Keystore. */

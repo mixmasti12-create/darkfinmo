@@ -29,21 +29,35 @@ import androidx.webkit.WebViewFeature;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.util.Collections;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity {
     private static final String APP_HOST = "darkfinmo-entity-core-release-candidate.onrender.com";
     private static final String APP_ORIGIN = "https://" + APP_HOST;
     private static final String BRIDGE_NAME = "DarkFinMoNative";
+    private static final String LOCAL_AGENT_OS_ORIGIN = "http://127.0.0.1:4317";
+    private static final int LOCAL_AGENT_REQUEST_LIMIT = 16_384;
+    private static final int LOCAL_AGENT_RESPONSE_LIMIT = 65_536;
     private static final Pattern REQUEST_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._-]{1,80}$");
+    private static final Pattern LOCAL_AGENT_ID_PATTERN = Pattern.compile("^[a-z][a-z0-9_-]{1,79}$");
 
     private FrameLayout root;
     private WebView webView;
     private DeviceCredentialStore credentialStore;
     private DeviceRunnerLoop deviceRunnerLoop;
+    private final ExecutorService localAgentExecutor = Executors.newSingleThreadExecutor();
+    private volatile HttpURLConnection activeLocalAgentConnection;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -233,6 +247,41 @@ public final class MainActivity extends Activity {
                     response.put("devicePaired", false);
                     break;
 
+                case "local-agent.status": {
+                    String localAccountId = payload.optString("accountId", "");
+                    if (!credentialStore.hasLocalAgentPairing(localAccountId)) {
+                        response.put("localAgentPaired", false).put("connected", false);
+                        break;
+                    }
+                    dispatchLocalAgentRequest(
+                            requestId, localAccountId, "/models/status", "GET", null, replyProxy
+                    );
+                    return;
+                }
+
+                case "local-agent.pair": {
+                    String localAccountId = payload.optString("accountId", "");
+                    String bearerToken = payload.optString("bearerToken", "");
+                    dispatchLocalAgentPairing(requestId, localAccountId, bearerToken, replyProxy);
+                    return;
+                }
+
+                case "local-agent.request": {
+                    String localAccountId = payload.optString("accountId", "");
+                    String localPath = payload.optString("path", "");
+                    String localMethod = payload.optString("method", "GET");
+                    JSONObject localBody = payload.optJSONObject("body");
+                    dispatchLocalAgentRequest(
+                            requestId, localAccountId, localPath, localMethod, localBody, replyProxy
+                    );
+                    return;
+                }
+
+                case "local-agent.clear":
+                    credentialStore.clearLocalAgentPairing(payload.optString("accountId", ""));
+                    response.put("localAgentPaired", false);
+                    break;
+
                 case "runner.start":
                     String runnerAccountId = payload.optString("accountId", "");
                     DeviceCredentialStore.Status runnerStatus = credentialStore.getStatus(runnerAccountId);
@@ -306,6 +355,241 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void dispatchLocalAgentPairing(
+            String requestId,
+            String accountId,
+            String bearerToken,
+            JavaScriptReplyProxy replyProxy
+    ) {
+        if (accountId == null || !accountId.matches("^[0-9a-fA-F-]{36}$")
+                || bearerToken == null || !bearerToken.matches("^[0-9a-f]{64}$")) {
+            replyProxy.postMessage(errorResponse(requestId, "Local Agent OS pairing input is invalid."));
+            return;
+        }
+        localAgentExecutor.execute(() -> {
+            try {
+                JSONObject status = requestLocalAgentOs("/models/status", "GET", null, bearerToken);
+                credentialStore.storeLocalAgentPairing(accountId, bearerToken);
+                JSONObject response = new JSONObject()
+                        .put("requestId", requestId)
+                        .put("ok", true)
+                        .put("localAgentPaired", true)
+                        .put("result", status);
+                postLocalAgentReply(replyProxy, response);
+            } catch (Exception error) {
+                try { credentialStore.clearLocalAgentPairing(); } catch (Exception ignored) { }
+                postLocalAgentReply(replyProxy, errorResponseObject(
+                        requestId, "Local Agent OS pairing failed. Check that Termux is running on this phone and the token is correct."
+                ));
+            }
+        });
+    }
+
+    private void dispatchLocalAgentRequest(
+            String requestId,
+            String accountId,
+            String path,
+            String method,
+            JSONObject body,
+            JavaScriptReplyProxy replyProxy
+    ) {
+        if (!("/models/status".equals(path) && "GET".equals(method))
+                && !("/models/assignments".equals(path) && "GET".equals(method))
+                && !("/models/chat".equals(path) && "POST".equals(method))
+                && !("/models/inspect".equals(path) && "POST".equals(method))
+                && !("/models/assign".equals(path) && "POST".equals(method))) {
+            replyProxy.postMessage(errorResponse(requestId, "The local Agent OS route is not allowlisted."));
+            return;
+        }
+        if ("/models/chat".equals(path) || "/models/assign".equals(path)) {
+            try {
+                if ("/models/chat".equals(path)) validateLocalAgentChatBody(body);
+                else validateLocalAgentModelAssignmentBody(body);
+            } catch (Exception error) {
+                replyProxy.postMessage(errorResponse(requestId, "The local model request is invalid or exceeds its limits."));
+                return;
+            }
+        }
+        localAgentExecutor.execute(() -> {
+            try {
+                String bearerToken = credentialStore.getLocalAgentToken(accountId);
+                if (bearerToken == null) {
+                    postLocalAgentReply(replyProxy, errorResponseObject(
+                            requestId, "Pair the Termux Agent OS companion before using this model."
+                    ));
+                    return;
+                }
+                JSONObject result = requestLocalAgentOs(path, method, body, bearerToken);
+                JSONObject response = new JSONObject()
+                        .put("requestId", requestId)
+                        .put("ok", true)
+                        .put("localAgentPaired", true)
+                        .put("result", result);
+                postLocalAgentReply(replyProxy, response);
+                } catch (Exception error) {
+                if ("/models/status".equals(path)) {
+                    try {
+                        JSONObject response = new JSONObject()
+                                .put("requestId", requestId)
+                                .put("ok", true)
+                                .put("localAgentPaired", true)
+                                .put("result", new JSONObject()
+                                        .put("connected", false)
+                                        .put("cloudFallbackEnabled", false)
+                                        .put("error", "The Termux Agent OS is not responding on this phone."));
+                        postLocalAgentReply(replyProxy, response);
+                    } catch (JSONException ignored) {
+                        postLocalAgentReply(replyProxy, errorResponseObject(requestId, "The local Agent OS is unavailable."));
+                    }
+                } else {
+                    postLocalAgentReply(replyProxy, errorResponseObject(
+                            requestId, "The local Agent OS is unavailable or rejected the request. Check that Termux is running and paired."
+                    ));
+                }
+            }
+        });
+    }
+
+    private static void validateLocalAgentChatBody(JSONObject body) throws JSONException {
+        if (body == null) throw new IllegalArgumentException("Model request body is missing.");
+        String agentId = body.optString("agentId", "");
+        if (!LOCAL_AGENT_ID_PATTERN.matcher(agentId).matches()) {
+            throw new IllegalArgumentException("Agent identity is invalid.");
+        }
+        org.json.JSONArray messages = body.optJSONArray("messages");
+        if (messages == null || messages.length() < 1 || messages.length() > 12) {
+            throw new IllegalArgumentException("Model message count is invalid.");
+        }
+        for (int index = 0; index < messages.length(); index++) {
+            JSONObject message = messages.optJSONObject(index);
+            String role = message == null ? "" : message.optString("role", "");
+            String messageContent = message == null ? "" : message.optString("content", "");
+            if (!("system".equals(role) || "user".equals(role) || "assistant".equals(role))
+                    || messageContent.trim().isEmpty() || messageContent.length() > 12_000) {
+                throw new IllegalArgumentException("Model message is invalid.");
+            }
+        }
+        JSONObject format = body.optJSONObject("format");
+        if (format == null || !"object".equals(format.optString("type", ""))) {
+            throw new IllegalArgumentException("A structured object response schema is required.");
+        }
+        if (format.toString().getBytes(StandardCharsets.UTF_8).length > LOCAL_AGENT_REQUEST_LIMIT) {
+            throw new IllegalArgumentException("Response schema exceeds the size limit.");
+        }
+        double temperature = body.optDouble("temperature", 0.15);
+        int numPredict = body.optInt("numPredict", 512);
+        if (Double.isNaN(temperature) || temperature < 0 || temperature > 1
+                || numPredict < 32 || numPredict > 2048) {
+            throw new IllegalArgumentException("Inference parameters are outside the allowed range.");
+        }
+        if (body.toString().getBytes(StandardCharsets.UTF_8).length > LOCAL_AGENT_REQUEST_LIMIT) {
+            throw new IllegalArgumentException("Model request exceeds the size limit.");
+        }
+    }
+
+    private static void validateLocalAgentModelAssignmentBody(JSONObject body) throws JSONException {
+        if (body == null || body.length() != 2
+                || !body.has("agentId") || !body.has("modelName")) {
+            throw new IllegalArgumentException("Model assignment accepts only agentId and modelName.");
+        }
+        String agentId = body.optString("agentId", "");
+        String modelName = body.optString("modelName", "").trim();
+        if (!("commander".equals(agentId) || "data-scout".equals(agentId)
+                || "quant-strategist".equals(agentId) || "risk-auditor".equals(agentId)
+                || "ux-intelligence".equals(agentId))) {
+            throw new IllegalArgumentException("The requested local Agent OS identity is not assignable.");
+        }
+        if (modelName.isEmpty() || modelName.length() > 160
+                || modelName.matches(".*[\\u0000-\\u001f\\u007f].*")) {
+            throw new IllegalArgumentException("The selected installed model identifier is invalid.");
+        }
+        if (body.toString().getBytes(StandardCharsets.UTF_8).length > 8_192) {
+            throw new IllegalArgumentException("The model assignment request exceeds its size limit.");
+        }
+    }
+
+    private JSONObject requestLocalAgentOs(
+            String path,
+            String method,
+            JSONObject body,
+            String bearerToken
+    ) throws IOException, JSONException {
+        if (!("/models/status".equals(path) && "GET".equals(method))
+                && !("/models/assignments".equals(path) && "GET".equals(method))
+                && !("/models/chat".equals(path) && "POST".equals(method))
+                && !("/models/inspect".equals(path) && "POST".equals(method))
+                && !("/models/assign".equals(path) && "POST".equals(method))) {
+            throw new SecurityException("The requested local Agent OS route is not allowlisted.");
+        }
+        HttpURLConnection connection = (HttpURLConnection) new URL(LOCAL_AGENT_OS_ORIGIN + path).openConnection();
+        activeLocalAgentConnection = connection;
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(3_000);
+            connection.setReadTimeout("/models/chat".equals(path) ? 120_000 : 8_000);
+            connection.setRequestMethod(method);
+            connection.setRequestProperty("Authorization", "Bearer " + bearerToken);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setUseCaches(false);
+            if ("POST".equals(method)) {
+                byte[] encoded = body.toString().getBytes(StandardCharsets.UTF_8);
+                if (encoded.length > LOCAL_AGENT_REQUEST_LIMIT) {
+                    throw new IOException("The local model request exceeds the native bridge limit.");
+                }
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setFixedLengthStreamingMode(encoded.length);
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(encoded);
+                } finally {
+                    java.util.Arrays.fill(encoded, (byte) 0);
+                }
+            }
+
+            int statusCode = connection.getResponseCode();
+            InputStream stream = statusCode >= 200 && statusCode < 300
+                    ? connection.getInputStream() : connection.getErrorStream();
+            if (stream == null) throw new IOException("The local Agent OS returned an empty response.");
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            try (InputStream input = stream) {
+                byte[] chunk = new byte[4096];
+                int read;
+                while ((read = input.read(chunk)) != -1) {
+                    if (buffer.size() + read > LOCAL_AGENT_RESPONSE_LIMIT) {
+                        throw new IOException("The local Agent OS response exceeds the native bridge limit.");
+                    }
+                    buffer.write(chunk, 0, read);
+                }
+                java.util.Arrays.fill(chunk, (byte) 0);
+            }
+            if (statusCode < 200 || statusCode >= 300) {
+                throw new IOException("The local Agent OS rejected the request (HTTP " + statusCode + ").");
+            }
+            return new JSONObject(buffer.toString(StandardCharsets.UTF_8.name()));
+        } finally {
+            activeLocalAgentConnection = null;
+            connection.disconnect();
+        }
+    }
+
+    private void postLocalAgentReply(JavaScriptReplyProxy replyProxy, JSONObject response) {
+        String payload = response.toString();
+        runOnUiThread(() -> {
+            if (webView != null) replyProxy.postMessage(payload);
+        });
+    }
+
+    private static JSONObject errorResponseObject(String requestId, String message) {
+        try {
+            return new JSONObject()
+                    .put("requestId", requestId)
+                    .put("ok", false)
+                    .put("message", message);
+        } catch (JSONException ignored) {
+            return new JSONObject();
+        }
+    }
+
     private void postRunnerEvent(String eventName, JSONObject detail) {
         WebView current = webView;
         if (current == null || detail == null) return;
@@ -368,12 +652,17 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         if (deviceRunnerLoop != null) deviceRunnerLoop.stop();
+        HttpURLConnection active = activeLocalAgentConnection;
+        if (active != null) active.disconnect();
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
         if (deviceRunnerLoop != null) deviceRunnerLoop.close();
+        HttpURLConnection active = activeLocalAgentConnection;
+        if (active != null) active.disconnect();
+        localAgentExecutor.shutdownNow();
         if (webView != null) {
             root.removeView(webView);
             webView.destroy();

@@ -5,10 +5,17 @@ export type EntityCoreModelMessage = {
   role: "system" | "user" | "assistant";
   content: string;
 };
+export type EntityCoreModelAssignmentStatus = {
+  agentId: string;
+  modelName: string | null;
+  assignmentRole?: string;
+  modelAvailable: boolean;
+};
 export type EntityCoreModelStatus = Record<string, unknown> & {
   providerId: string;
   providerKind: EntityCoreModelKind;
   executionLocation: EntityCoreModelExecutionLocation;
+  assignments?: EntityCoreModelAssignmentStatus[];
 };
 export type EntityCoreModelGenerateOptions = {
   providerId?: string;
@@ -50,6 +57,7 @@ export function createEntityCoreModelCentre(options: {
 }): {
   readonly contractVersion: 1;
   readonly defaultProviderId: string;
+  setDefaultProviderId: (providerId: string) => string;
   listProviders: () => Promise<EntityCoreModelStatus[]>;
   getStatus: () => Promise<EntityCoreModelStatus>;
   getProviderStatus: (providerId: string) => Promise<EntityCoreModelStatus>;

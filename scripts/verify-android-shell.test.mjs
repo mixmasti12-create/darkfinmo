@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-const [activity, vault, manifest, build, nativeApi, home, main, workflow, runnerApi, runnerLoop, chat, taskContract] = await Promise.all([
+const [activity, vault, manifest, build, nativeApi, home, main, workflow, runnerApi, runnerLoop, chat, taskContract, networkConfig, termuxStart, modelCentre, modelCentreTests] = await Promise.all([
   read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
   read("android/app/src/main/java/com/darkfinmo/mobile/DeviceCredentialStore.java"),
   read("android/app/src/main/AndroidManifest.xml"),
@@ -17,6 +17,10 @@ const [activity, vault, manifest, build, nativeApi, home, main, workflow, runner
   read("android/app/src/main/java/com/darkfinmo/mobile/DeviceRunnerLoop.java"),
   read("src/entity-core-chat.tsx"),
   read("src/device-runner-task-contract.mjs"),
+  read("android/app/src/main/res/xml/network_security_config.xml"),
+  read("scripts/termux-phone-start.sh"),
+  read("src/entity-core-model-centre.mjs"),
+  read("scripts/entity-core-model-centre.test.mjs"),
 ]);
 
 test("Android WebView is pinned to the isolated DarkFinMo candidate origin", () => {
@@ -39,6 +43,9 @@ test("WebView blocks cleartext, mixed content, file access and invalid TLS", () 
   assert.match(manifest, /android\.permission\.INTERNET/);
   assert.doesNotMatch(manifest, /MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE/);
   assert.doesNotMatch(activity, /file:\/\//);
+  assert.match(networkConfig, /<base-config cleartextTrafficPermitted="false">/);
+  assert.match(networkConfig, /<domain-config cleartextTrafficPermitted="true">[\s\S]*?<domain includeSubdomains="false">127\.0\.0\.1<\/domain>[\s\S]*?<\/domain-config>/);
+  assert.doesNotMatch(networkConfig, /192\.168\.|10\.\d+\.|172\.16\.|includeSubdomains="true"|<domain>localhost<\/domain>/);
 });
 
 test("native credentials are encrypted with an Android Keystore AES-GCM key", () => {
@@ -92,6 +99,58 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(home, /getNativeDeviceRunnerStatus/);
   assert.match(home, /Background execution is not enabled/);
   assert.match(main, /ViewCompat\.setOnApplyWindowInsetsListener/);
+  assert.match(vault, /LOCAL_AGENT_USER_ID/);
+  assert.match(vault, /LOCAL_AGENT_TOKEN/);
+  assert.match(vault, /storeLocalAgentPairing/);
+  assert.match(vault, /getLocalAgentToken/);
+  assert.match(vault, /activeAccountId\.equals\(localAgentUser\)/);
+  assert.match(vault, /clearLocalAgentPairing/);
+  assert.match(vault, /clearLocalAgentPairing\(String activeAccountId\)/);
+  assert.match(vault, /Only the signed-in account that owns this local Agent OS pairing may clear it/);
+  assert.ok(activity.includes('credentialStore.clearLocalAgentPairing(payload.optString("accountId", ""));'));
+  assert.ok(nativeApi.includes('inventory = await requestNativeLocalAgentOS("/models/inspect", "POST", {});'));
+  assert.ok(nativeApi.includes('assignmentResult = await requestNativeLocalAgentOS("/models/assignments", "GET");'));
+  assert.ok(termuxStart.includes('printf "Termux pairing token'));
+  assert.ok(termuxStart.includes('DARKFINMO_AGENT_OS_ALLOWED_ORIGINS="https://darkfinmo-entity-core-release-candidate.onrender.com"'));
+  assert.equal(termuxStart.includes("darkfinmo-production.onrender.com"), false);
+  assert.match(activity, /LOCAL_AGENT_OS_ORIGIN = "http:\/\/127\.0\.0\.1:4317"/);
+  assert.match(activity, /case "local-agent\.pair"/);
+  assert.match(activity, /case "local-agent\.status"/);
+  assert.match(activity, /case "local-agent\.request"/);
+  assert.match(activity, /case "local-agent\.clear"/);
+  assert.match(activity, /\/models\/status/);
+  assert.match(activity, /\/models\/inspect/);
+  assert.match(activity, /\/models\/chat/);
+  assert.match(activity, /setInstanceFollowRedirects\(false\)/);
+  assert.match(activity, /Authorization", "Bearer " \+ bearerToken/);
+  assert.match(activity, /LOCAL_AGENT_RESPONSE_LIMIT = 65_536/);
+  assert.match(activity, /localAgentExecutor\.shutdownNow\(\)/);
+  assert.match(nativeApi, /pairNativeLocalAgentOS/);
+  assert.match(nativeApi, /getNativeLocalAgentOSStatus/);
+  assert.match(nativeApi, /clearNativeLocalAgentOSPairing/);
+  assert.doesNotMatch(nativeApi, /localAgentBearerToken|localAgentToken\s*=/);
+  assert.match(home, /Termux Agent OS bearer token/);
+  assert.match(home, /Pair Termux model/);
+  assert.match(home, /Use Termux model/);
+  assert.match(home, /Use browser model/);
+  assert.match(home, /getEntityCoreModelProviderSelection/);
+  assert.match(chat, /createLocalAgentOSModelProvider/);
+  assert.match(chat, /origin: "http:\/\/127\.0\.0\.1:4317"/);
+  assert.match(chat, /defaultProviderId: "browser-webgpu"/);
+  assert.match(chat, /setDefaultProviderId\(providerId\)/);
+  const browserProviderSelection = chat.slice(
+    chat.indexOf('} else if (providerId === BROWSER_WEBLLM_PROVIDER_ID) {'),
+    chat.indexOf('} else {', chat.indexOf('} else if (providerId === BROWSER_WEBLLM_PROVIDER_ID) {')),
+  );
+  assert.doesNotMatch(browserProviderSelection, /status\.loaded !== true/);
+  assert.match(chat, /sharedEntityCoreModelCentre\.setDefaultProviderId\(providerId\)/);
+  assert.match(home, /Browser-local WebLLM is selected\. Load a model before submitting model-backed requests/);
+  assert.match(termuxStart, /agent-os-token/);
+  assert.match(termuxStart, /chmod 700 "\$DARKFINMO_HOME"/);
+  assert.match(termuxStart, /chmod 600 "\$LOCAL_AGENT_TOKEN_FILE"/);
+  assert.match(termuxStart, /DARKFINMO_AGENT_OS_TOKEN/);
+  assert.match(modelCentre, /automatic fallback to another runtime or to a hosted service/);
+  assert.match(modelCentreTests, /default Model Centre provider changes only after explicit selection/);
 });
 
 test("Phase 2 has no worker, service, scheduler or broad file permission", () => {
@@ -154,10 +213,13 @@ test("Entity Core requires an explicitly loaded local model and user approval fo
   assert.match(nativeApi, /resume_device_runner_task/);
   assert.match(chat, /executeEntityCoreDeviceTask/);
   assert.match(chat, /sharedEntityCoreModelCentre\.generate/);
-  assert.match(chat, /status\.providerKind === "browser-local"/);
-  assert.match(chat, /status\.executionLocation === "browser"/);
+  assert.match(chat, /function isEntityCoreModelStatusReady/);
+  assert.match(chat, /status\.providerKind === "local-companion"/);
+  assert.match(chat, /status\.executionLocation === "paired-local-device"/);
+  assert.match(chat, /isEntityCoreAgentModelAssigned\(status, agentId\)/);
+  assert.match(chat, /agentId,/);
   assert.match(chat, /providerId: status\.providerId/);
-  assert.match(chat, /response\.providerKind !== "browser-local"/);
+  assert.match(chat, /response\.providerKind !== status\.providerKind/);
   assert.match(chat, /normalizeDeviceRunnerResult/);
   assert.match(taskContract, /cloudFallbackUsed: false/);
   assert.match(home, /Sources must be supplied in the task context/);

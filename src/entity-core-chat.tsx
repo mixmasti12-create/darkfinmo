@@ -33,14 +33,114 @@ import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
-import { createBrowserWebLLMProvider, createEntityCoreModelCentre } from "./entity-core-model-centre.mjs";
+import {
+  createBrowserWebLLMProvider,
+  createEntityCoreModelCentre,
+  createLocalAgentOSModelProvider,
+} from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
+import {
+  hasNativeLocalAgentOSPairing,
+  requestNativeLocalAgentOS,
+} from "./device-runner-native";
+import {
+  BROWSER_WEBLLM_PROVIDER_ID,
+  LOCAL_AGENT_OS_PROVIDER_ID,
+  type EntityCoreModelStatus,
+} from "./entity-core-model-centre.mjs";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
 import "./entity-core-chat.css";
+
+const ENTITY_CORE_CHAT_RESPONSE_SCHEMA = Object.freeze({
+  type: "object",
+  properties: {
+    answer: { type: "string" },
+    needs: { type: "array", items: { type: "string" }, maxItems: 8 },
+    followUpQuestion: { type: "string" },
+  },
+  required: ["answer", "needs", "followUpQuestion"],
+  additionalProperties: false,
+});
+const ENTITY_CORE_VOICE_RESPONSE_SCHEMA = Object.freeze({
+  type: "object",
+  properties: { speechText: { type: "string" } },
+  required: ["speechText"],
+  additionalProperties: false,
+});
+const DEVICE_RUNNER_RESPONSE_SCHEMA = Object.freeze({
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    findings: {
+      type: "array",
+      maxItems: 6,
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          detail: { type: "string" },
+          evidence: { type: "string" },
+        },
+        required: ["title", "detail", "evidence"],
+        additionalProperties: false,
+      },
+    },
+    risks: { type: "array", items: { type: "string" }, maxItems: 6 },
+    sources: {
+      type: "array",
+      maxItems: 6,
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          url: { type: "string" },
+          status: { type: "string" },
+        },
+        required: ["title", "url", "status"],
+        additionalProperties: false,
+      },
+    },
+    recommendations: { type: "array", items: { type: "string" }, maxItems: 6 },
+    limitations: { type: "array", items: { type: "string" }, maxItems: 8 },
+    proposedPatch: { type: "string" },
+  },
+  required: ["summary", "findings", "risks", "sources", "recommendations", "limitations", "proposedPatch"],
+  additionalProperties: false,
+});
+
+function isEntityCoreAgentModelAssigned(
+  status: EntityCoreModelStatus | Record<string, unknown>,
+  agentId: string,
+): boolean {
+  if (!Array.isArray(status.assignments)) return false;
+  return status.assignments.some((value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const assignment = value as Record<string, unknown>;
+    return assignment.agentId === agentId
+      && typeof assignment.modelName === "string"
+      && assignment.modelAvailable === true;
+  });
+}
+
+function isEntityCoreModelStatusReady(
+  status: EntityCoreModelStatus | Record<string, unknown>,
+  agentId = "commander",
+): boolean {
+  if (status.providerKind === "browser-local" && status.executionLocation === "browser") {
+    return status.loaded === true;
+  }
+  if (status.providerKind === "local-companion" && status.executionLocation === "paired-local-device") {
+    return status.connected === true
+      && typeof status.modelCount === "number"
+      && status.modelCount > 0
+      && isEntityCoreAgentModelAssigned(status, agentId);
+  }
+  return false;
+}
 
 const ENTITY_CHAT_EXECUTION_SESSION_KEY = "darkfinmo.entity-core.execution-session.v1";
 let fallbackEntityChatExecutionSessionId: string | null = null;
@@ -124,8 +224,64 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
         return { ...result, modelId: model.getStatus().modelId };
       },
     }),
+    createLocalAgentOSModelProvider({
+      origin: "http://127.0.0.1:4317",
+      isExplicitlyPaired: async () => {
+        try {
+          return await hasNativeLocalAgentOSPairing();
+        } catch {
+          return false;
+        }
+      },
+      api: async (path, method = "GET", body) => {
+        if (path !== "/models/inspect" && path !== "/models/assignments" && path !== "/models/chat") {
+          throw new Error("The selected local Agent OS route is not allowed.");
+        }
+        const allowedPath = path === "/models/inspect"
+          ? "/models/inspect"
+          : path === "/models/assignments"
+            ? "/models/assignments"
+            : "/models/chat";
+        return requestNativeLocalAgentOS(
+          allowedPath,
+          method as "GET" | "POST",
+          body,
+        );
+      },
+    }),
   ],
 });
+
+export function getEntityCoreModelProviderSelection(): string {
+  return sharedEntityCoreModelCentre.defaultProviderId;
+}
+
+export async function getEntityCoreModelProviderStatuses(): Promise<EntityCoreModelStatus[]> {
+  return sharedEntityCoreModelCentre.listProviders();
+}
+
+export async function selectEntityCoreModelProvider(providerId: string): Promise<EntityCoreModelStatus> {
+  const status = await sharedEntityCoreModelCentre.getProviderStatus(providerId);
+  if (providerId === LOCAL_AGENT_OS_PROVIDER_ID) {
+    if (status.connected !== true || !(typeof status.modelCount === "number" && status.modelCount > 0)) {
+      throw new Error("Pair Termux, start a supported local model and inspect its model inventory before selecting it.");
+    }
+    if (!isEntityCoreAgentModelAssigned(status, "commander")) {
+      throw new Error("Assign an installed phone-local model to Commander in the Phone-local Model Centre before selecting Termux for chat.");
+    }
+  } else if (providerId === BROWSER_WEBLLM_PROVIDER_ID) {
+    // Selecting the browser provider is safe before load. The chat readiness
+    // gate still blocks inference until the user explicitly loads WebLLM.
+  } else {
+    throw new Error("This Model Centre provider is not selectable.");
+  }
+  sharedEntityCoreModelCentre.setDefaultProviderId(providerId);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("darkfinmo:entity-core-model-provider-changed", { detail: { providerId } }));
+  }
+  return status;
+}
+
 const CHAT_SYSTEM_PROMPT = [
   "You are DarkFinMo Entity Core, one general-purpose assistant for this user's work.",
   "Answer clearly and directly. Ask only for information that is genuinely missing. When a file, repository, integration or permission is required, explain exactly what you need and why.",
@@ -549,27 +705,28 @@ function attachmentPrompt(attachments: EntityDocumentAnalysis[]): string {
   ].filter(Boolean).join("\n")).join("\n\n");
 }
 /**
- * Execute one explicitly approved Android queue task with the already-loaded
- * browser-local Model Centre. No task can load a model or switch to a cloud provider.
+ * Execute one explicitly approved Android queue task with the explicitly selected
+ * browser-local or paired phone-local Model Centre. No task can load a model or switch to a cloud provider.
  * The native runner retains the device token and lease; this function sees neither.
  */
-export async function isEntityCoreLocalModelReady(): Promise<boolean> {
+export async function isEntityCoreLocalModelReady(agentId = "commander"): Promise<boolean> {
   const status = await sharedEntityCoreModelCentre.getStatus();
-  return status.loaded === true
-    && status.providerKind === "browser-local"
-    && status.executionLocation === "browser"
-    && typeof status.providerId === "string";
+  return typeof status.providerId === "string" && isEntityCoreModelStatusReady(status, agentId);
+}
+
+export async function isEntityCoreDeviceTaskModelReady(taskType: string): Promise<boolean> {
+  const agentId = getDeviceRunnerAgentForTask(taskType);
+  return Boolean(agentId && await isEntityCoreLocalModelReady(agentId));
 }
 
 export async function executeEntityCoreDeviceTask(value: unknown): Promise<Record<string, unknown>> {
   const task = validateDeviceRunnerTask(value);
   const status = await sharedEntityCoreModelCentre.getStatus();
-  if (status.loaded !== true || status.providerKind !== "browser-local"
-    || status.executionLocation !== "browser" || typeof status.providerId !== "string") {
-    throw new Error("Select and load the browser-local Model Centre provider before running Android tasks. Remote or paired-companion providers are not used by this executor.");
-  }
   const agentId = getDeviceRunnerAgentForTask(task.taskType);
   if (!agentId) throw new Error("No specialist executor is registered for this Android task type.");
+  if (!isEntityCoreModelStatusReady(status, agentId) || typeof status.providerId !== "string") {
+    throw new Error("Load the browser-local model or assign an installed phone-local Termux model to " + agentId + " before running this Android task. Cloud inference is not used.");
+  }
 
   const agentNames: Record<string, string> = {
     "data-scout": "Data Scout",
@@ -612,12 +769,15 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
     temperature: 0.15,
     maxTokens: 512,
     system: "entity-core",
+    agentId,
+    responseSchema: DEVICE_RUNNER_RESPONSE_SCHEMA,
     providerId: status.providerId,
   });
 
-  if (response.providerKind !== "browser-local" || response.executionLocation !== "browser"
+  if (response.providerKind !== status.providerKind
+    || response.executionLocation !== status.executionLocation
     || response.providerId !== status.providerId) {
-    throw new Error("The task result did not come from the selected browser-local Model Centre provider.");
+    throw new Error("The task result did not come from the explicitly selected local Model Centre provider.");
   }
 
   let parsed: unknown;
@@ -647,6 +807,7 @@ export function EntityCoreChat() {
   const [error, setError] = useState("");
   const [storageNotice, setStorageNotice] = useState("Loading browser conversation history…");
   const [modelStatus, setModelStatus] = useState(getBrowserModelKernelStatus());
+  const [activeModelCentreStatus, setActiveModelCentreStatus] = useState<EntityCoreModelStatus | null>(null);
   const [historyFilter, setHistoryFilter] = useState("");
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
   const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
@@ -669,6 +830,31 @@ export function EntityCoreChat() {
   const speechSupported = typeof window !== "undefined"
     && "speechSynthesis" in window
     && typeof SpeechSynthesisUtterance !== "undefined";
+  useEffect(() => {
+    let mounted = true;
+    const refreshActiveProvider = async () => {
+      try {
+        const status = await sharedEntityCoreModelCentre.getStatus();
+        if (mounted) setActiveModelCentreStatus(status);
+      } catch {
+        if (mounted) setActiveModelCentreStatus(null);
+      }
+    };
+    const onProviderChanged = () => { void refreshActiveProvider(); };
+    const unsubscribeBrowser = subscribeBrowserModelKernelStatus(() => {
+      void refreshActiveProvider();
+    });
+    window.addEventListener("darkfinmo:entity-core-model-provider-changed", onProviderChanged);
+    document.addEventListener("visibilitychange", onProviderChanged);
+    void refreshActiveProvider();
+    return () => {
+      mounted = false;
+      unsubscribeBrowser();
+      window.removeEventListener("darkfinmo:entity-core-model-provider-changed", onProviderChanged);
+      document.removeEventListener("visibilitychange", onProviderChanged);
+    };
+  }, []);
+
   const speechWindow = typeof window !== "undefined" ? window as SpeechCapableWindow : null;
   const speechInputSupported = Boolean(speechWindow?.SpeechRecognition ?? speechWindow?.webkitSpeechRecognition);
   const availableSpeechVoices = useMemo(() => speechVoices
@@ -754,7 +940,7 @@ export function EntityCoreChat() {
     if (wantsHindi) {
       try {
         const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-        if (modelStatus.loaded) {
+        if (isEntityCoreModelStatusReady(modelStatus)) {
           const localized = await sharedEntityCoreModelCentre.generate([
             {
               role: "system",
@@ -766,7 +952,13 @@ export function EntityCoreChat() {
               ].join("\n"),
             },
             { role: "user", content: message.content.slice(0, 12_000) },
-          ], { temperature: 0.15, maxTokens: 512, system: "entity-core" });
+          ], {
+            temperature: 0.15,
+            maxTokens: 512,
+            system: "entity-core",
+            agentId: "commander",
+            responseSchema: ENTITY_CORE_VOICE_RESPONSE_SCHEMA,
+          });
           const parsed: unknown = JSON.parse(localized.content);
           if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
             const candidate = (parsed as Record<string, unknown>).speechText;
@@ -2220,7 +2412,7 @@ export function EntityCoreChat() {
           // deterministic unavailable-model disposition is to wait for the
           // user to opt in; never invent an answer without a loaded model.
           const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-          if (!modelStatus.loaded) {
+          if (!isEntityCoreModelStatusReady(modelStatus)) {
             const reason = "Load the shared local model before I can generate a conversational answer.";
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
               activeState,
@@ -2280,7 +2472,13 @@ export function EntityCoreChat() {
           const generated = await sharedEntityCoreModelCentre.generateStreaming([
             { role: "system", content: CHAT_SYSTEM_PROMPT },
             ...history,
-          ], { temperature: 0.25, maxTokens: 512, system: "entity-core" }, (partial) => setStreamingText(partial));
+          ], {
+            temperature: 0.25,
+            maxTokens: 512,
+            system: "entity-core",
+            agentId: "commander",
+            responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+          }, (partial) => setStreamingText(partial));
           const reply = parseModelReply(generated.content);
           setStreamingText("");
           await recordCapabilityProgress(
@@ -2429,7 +2627,7 @@ export function EntityCoreChat() {
           // A missing local model is an explicit wait state, never permission
           // to invent code, execute snippets or modify a repository.
           const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-          if (!modelStatus.loaded) {
+          if (!isEntityCoreModelStatusReady(modelStatus)) {
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
               activeState,
               activeTask.taskId,
@@ -2505,7 +2703,13 @@ export function EntityCoreChat() {
               content: CHAT_SYSTEM_PROMPT + "\n\n" + CODE_ASSISTANCE_SYSTEM_PROMPT,
             },
             ...history,
-          ], { temperature: 0.25, maxTokens: 768, system: "entity-core" }, (partial) => setStreamingText(partial));
+          ], {
+            temperature: 0.25,
+            maxTokens: 768,
+            system: "entity-core",
+            agentId: "commander",
+            responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+          }, (partial) => setStreamingText(partial));
           const reply = parseModelReply(generated.content);
           setStreamingText("");
           await recordCapabilityProgress(
@@ -2665,7 +2869,7 @@ export function EntityCoreChat() {
       // A fresh session must not download its multi-megabyte runtime just to show
       // the existing 'load a model first' response.
       const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-      if (!modelStatus.loaded) {
+      if (!isEntityCoreModelStatusReady(modelStatus)) {
         activeState = await persistSharedEntityState(transitionEntityTaskRecord(
           activeState, activeTask.taskId, "waiting-for-input",
           {
@@ -2734,7 +2938,13 @@ export function EntityCoreChat() {
             : CHAT_SYSTEM_PROMPT,
         },
         ...history,
-      ], { temperature: 0.25, maxTokens: codeAssistanceRequested ? 768 : 512, system: "entity-core" }, (partial) => setStreamingText(partial));
+      ], {
+        temperature: 0.25,
+        maxTokens: codeAssistanceRequested ? 768 : 512,
+        system: "entity-core",
+        agentId: "commander",
+        responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+      }, (partial) => setStreamingText(partial));
       const reply = parseModelReply(generated.content);
       setStreamingText("");
       await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "The active local model returned a response for the originating conversation.", researchEvidence.memoryIds, "completed");
@@ -3361,7 +3571,7 @@ export function EntityCoreChat() {
           }
           const capabilities = getEntityCoreCapabilities({
             indexedDbSupported: typeof indexedDB !== "undefined",
-            localModelLoaded: getBrowserModelKernelStatus().loaded,
+            localModelLoaded: isEntityCoreModelStatusReady(await sharedEntityCoreModelCentre.getStatus()),
             browserWorkerSupported: typeof Worker !== "undefined",
             fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
             ...connectorAvailability,
@@ -3533,11 +3743,24 @@ export function EntityCoreChat() {
             <h2>{active?.title || "New chat"}</h2>
           </div>
           <div className="entity-chat-model">
-            <span className={"entity-chat-dot" + (modelStatus.loaded ? " is-ready" : modelStatus.loading ? " is-loading" : "")} />
-            <span>{modelStatus.loaded ? "Local model ready" : modelStatus.loading ? "Loading model" : "No model loaded"}</span>
-            {!modelStatus.loaded && <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel || modelStatus.loading}>
-              {loadingModel || modelStatus.loading ? "Loading…" : "Load local model"}
-            </button>}
+            <span className={"entity-chat-dot" + (isEntityCoreModelStatusReady(activeModelCentreStatus ?? {}) ? " is-ready" : modelStatus.loading ? " is-loading" : "")} />
+            <span>
+              {!activeModelCentreStatus
+                ? "Checking Model Centre"
+                : activeModelCentreStatus.providerKind === "local-companion"
+                  ? activeModelCentreStatus.connected === true && isEntityCoreModelStatusReady(activeModelCentreStatus)
+                    ? "Termux model ready"
+                    : "Termux model unavailable"
+                  : isEntityCoreModelStatusReady(activeModelCentreStatus)
+                    ? "Browser-local model ready"
+                    : modelStatus.loading ? "Loading browser model" : "No model loaded"}
+            </span>
+            {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID
+              && !isEntityCoreModelStatusReady(activeModelCentreStatus) ? (
+                <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel || modelStatus.loading}>
+                  {loadingModel || modelStatus.loading ? "Loading…" : "Load local model"}
+                </button>
+              ) : null}
           </div>
         </header>
 
