@@ -1,56 +1,89 @@
 # DarkFinMo Android device-runner protocol
 
-Status: Phase 3 pairing UI and native Keystore bridge are implemented in source. No Android task executor or background runner is active; migration 0016 remains unapplied to live candidate and production databases.
+Status: Phase 1 database migration 0016 is applied and verified on the isolated candidate Neon branch. Phase 2 native shell, Phase 3 account-owned pairing, and Phase 4 foreground-only allowlisted task execution are implemented in source on `feat/android-device-runner-foreground`. This feature branch has not yet passed CI, been merged, or been deployed. Physical-device acceptance remains outstanding. Android background execution remains disabled.
 
 ## Security and execution boundary
 
-The browser/PWA runtime remains foreground-only. Persistent execution belongs to a separately installed Android companion. The companion authenticates as the account owner, registers a device, stores its one-time token in Android Keystore, and uses the token-required worker RPCs. The database stores only a SHA-256 token hash.
+The website/PWA remains foreground-only. The Android companion may poll the task queue only while its Activity is foregrounded and after the user explicitly starts a session. The loop stops from `Activity.onPause()` and releases its active lease as paused when credentials remain valid. There is no Android Service, WorkManager job, boot receiver, background polling or auto-start.
 
-The queue accepts only \`research\`, \`repository_inspection\`, \`code_review\`, \`document_processing\`, \`data_processing\`, and \`patch_proposal\`. Enqueue is the explicit user approval event and records \`approved_by_user_id\` and \`approved_at\`. A task can optionally link back to an Entity Core conversation and task ID.
+The user must explicitly pair a device and explicitly approve every task at the Entity Core panel. Enqueue records `approved_by_user_id` and `approved_at` in the account-owned database. The native app stores the one-time device token and the current expiring account JWT in Android Keystore. The five-minute lease token is held only in native process memory. None of those credentials or the lease token is sent back to page JavaScript.
 
-No arbitrary shell, terminal, app control, unrestricted phone storage, repository write, commit, merge, deploy, secret access, broker order, real-money trading, or paper trading is available through this protocol. A patch proposal is a proposed diff only; applying it needs a separate permission and approval path.
+The native HTTP client is pinned to the isolated candidate Neon Data API host. Its RPC allowlist is limited to claim, start, complete and release. Native task claims are checked against the current account ID, paired device ID, lease owner, approved marker, protocol version and six task types before any task context is passed to the page. The account JWT is refreshed into Keystore by the visible signed-in web session while the foreground queue is active. The runner requires at least 330 seconds of JWT validity before claiming work.
+
+The browser page executes the task using the already-loaded shared Entity Core browser WebLLM model. It does not download or load a model automatically, switch providers, or use a cloud fallback. The user must load a model in Model Centre first. The first task tranche only analyzes source text and context explicitly supplied with the task; it does not independently fetch public web pages, repository contents or local files. Findings and supplied sources are labelled as such, and source authenticity is not inferred.
+
+Allowed task types: `research`, `repository_inspection`, `code_review`, `document_processing`, `data_processing`, and `patch_proposal`. A patch proposal is text for review only. It is not applied to a repository or filesystem.
+
+No arbitrary shell, terminal, code execution, application control, unrestricted phone storage, repository write, commit, merge, deployment, secret access, broker order, real-money trading, or paper trading is available through this protocol.
 
 ## RPC contract
 
 | RPC | Purpose |
 | --- | --- |
-| \`register_device_runner_device\` | Pair an Android device and return a one-time token |
-| \`enqueue_device_runner_task\` | Approve/queue a bounded task with idempotency and optional chat linkage |
-| \`claim_device_runner_task\` | Claim one task and receive a five-minute lease (paired device token required) |
-| \`start_device_runner_task\` | Start a claimed task (paired device token and lease required) |
-| \`checkpoint_device_runner_task\` | Save ordered progress and renew the lease (paired device token and lease required) |
-| \`complete_device_runner_task\` | Store a bounded result and complete (paired device token and lease required) |
-| \`release_device_runner_task\` | Pause/fail a task (paired device token and lease required) |
-| \`cancel_device_runner_task\` | Cancel an owned task |
-| \`resume_device_runner_task\` | Requeue an owned paused task on an active device |
-| \`revoke_device_runner_device\` | Revoke a device and cancel its pending/running work |
-| \`list_device_runner_devices\` | List owned devices without token hashes |
-| \`list_device_runner_tasks\` | Read keyset-paginated task summaries, capped at 100 |
-| \`get_device_runner_task\` | Read full owned task detail and result |
+| `register_device_runner_device` | Pair an Android device and return a one-time token |
+| `enqueue_device_runner_task` | Approve/queue a bounded task with idempotency and optional chat linkage |
+| `claim_device_runner_task` | Claim one task and receive a five-minute lease (paired device token required) |
+| `start_device_runner_task` | Start a claimed task (paired device token and lease required) |
+| `checkpoint_device_runner_task` | Save ordered progress and renew the lease (defined in database protocol; not yet emitted by the first native executor tranche) |
+| `complete_device_runner_task` | Store a bounded result and complete (paired device token and lease required) |
+| `release_device_runner_task` | Pause/fail a task (paired device token and lease required) |
+| `cancel_device_runner_task` | Cancel an owned task |
+| `resume_device_runner_task` | Requeue an owned paused task on an active device |
+| `revoke_device_runner_device` | Revoke a device and cancel its pending/running work |
+| `list_device_runner_devices` | List owned devices without token hashes |
+| `list_device_runner_tasks` | Read keyset-paginated task summaries, capped at 100 |
+| `get_device_runner_task` | Read full owned task detail and result |
 
-All account-facing reads are scoped by \`public.current_user_id()\`. Device and task tables deliberately have no direct authenticated SELECT grant: list/detail RPCs return explicit columns. No account-facing read returns \`device_token_hash\`, \`device_token\`, \`lease_token\`, or an active lease. Worker lifecycle methods require the per-device token and lease.
+All account-facing reads are scoped by `public.current_user_id()`. Device and task tables deliberately have no direct authenticated SELECT grant: list/detail RPCs return explicit columns. No account-facing read returns `device_token_hash`, `device_token`, `lease_token`, or an active lease. Worker lifecycle methods require the per-device token and lease.
+
+## Current native execution limits
+
+- One task per device at a time.
+- Queue polling interval: seven seconds.
+- Native task execution hard limit: four minutes, beneath the five-minute database lease.
+- No periodic checkpoint extension in this first tranche. The protocol's checkpoint RPC is present, but the native executor currently uses the hard execution limit and releases unfinished work instead of extending its lease.
+- Input and result payloads are bounded by the database and client contract. Only whitelisted result fields are persisted.
+- Paused task summaries are discovered from the owner-scoped list RPC when the companion refreshes status. A user can explicitly resume a paused task.
+- If the account JWT expires or is revoked, worker API calls fail closed. The database lease expires if it cannot be released.
+- Background execution is not enabled. Leaving the Activity foreground stops the queue.
 
 ## Protocol lifecycle
 
 1. Pair the current Android device from an authenticated session using a stable random device UUID.
 2. Store the one-time device token in Android Keystore; never put it in browser local storage or return it in list/detail APIs.
-3. Entity Core asks the user to approve an exact task. Queue it with an idempotency UUID and optional conversation/task IDs. Enqueue records the approval.
-4. The native executor claims at most one active task per device, starts it, and posts monotonically increasing checkpoint sequence numbers. Checkpoints renew the five-minute lease.
-5. Complete/release succeeds only while task ownership, device ownership, device token, lease token, status and expiry all match.
-6. The user can cancel a task or revoke a device. Revocation cancels queued, claimed, running and paused tasks.
+3. Load an approved browser-local model in Entity Core Model Centre.
+4. Enter the task type, objective and supplied context. Press **Approve and queue task**. This explicit user action calls the owner-scoped enqueue RPC.
+5. Start the foreground queue manually, or let the queue start as part of the explicit queue action. The native executor claims at most one task, validates its account/device/lease binding, and passes only token-free task content to Entity Core.
+6. Entity Core processes the supplied context using the already-loaded local model, normalizes the structured result and returns it to the native bridge. Native code completes/releases the task using its private credentials.
+7. Stop or background the app to pause active work. Resume paused work explicitly from the companion panel. Revoke a device to cancel its queued/running/paused tasks and erase local credentials.
 
-## Next phases
+## Database migration 0016
 
-Phase 2: native Android app shell and origin-scoped credential bridge (debug APK build verified by workflow 47433779369; physical-device acceptance pending). Phase 3: account-owned pairing UI, registration, account-bound status and revocation (source, CI, browser checks and Android debug build verified; isolated-database and physical-device acceptance pending). Phase 4: bounded task executors for the allowlisted task types. Phase 5: WorkManager for deferrable work plus a user-started foreground session with persistent notification and stop control. Phase 6: Entity Core chat integration and activity/result rendering.
+Source: `db/migrations/0016_device_runner_protocol.sql`.
 
-## Phase 1 database validation
+The migration completed as a single transaction with 77 executable statements on the isolated Neon project `darkfinmo-auth-validation`, branch `darkfinmo-entity-core-candidate-e2e-2026-12-04`. It was run against this branch only after checking the candidate Render origin was included in that branch's Neon Auth trusted origins.
 
-The source migration was executed on two separate, automatically expiring Neon validation branches:
+Verified on the isolated candidate branch:
+- Four device-runner tables exist and have RLS enabled.
+- Four owner-scoped SELECT policies exist.
+- Sixteen protocol RPC/helper functions exist.
+- Direct authenticated SELECT on device and task tables is denied.
+- Anonymous execution of protected functions is denied.
+- The five legacy tokenless worker RPC overloads are removed.
+- Safe inputs pass; API-key fields, nested shell fields and unsafe objectives are rejected.
+- All four tables were empty before and after applying the migration.
 
-- An upgrade copy of the isolated candidate schema, where the device-runner objects already existed.
-- A fresh-schema copy without any device-runner tables, to verify first-time creation.
+Production isolation was checked separately: the production Neon `main` branch still has none of the device-runner tables or claim RPCs. No production database change was made.
 
-All 77 top-level SQL statements completed on both copies. The migration was applied a second time to the fresh-schema copy successfully, validating re-application. Catalog checks confirmed four RLS-enabled tables, 14 indexes, four owner-select policies, 87 constraints and 16 runner functions. Direct authenticated SELECT remained unavailable on device and task tables; anonymous and PUBLIC execution were denied; token-required worker overloads remained the only executor functions. Runtime safety checks accepted safe inputs and rejected API-key fields, nested shell fields, shell objectives and paper-trade objectives. Unauthenticated list, detail and registration calls failed closed.
+## Release and acceptance status
 
-This validation did not modify the candidate database or production. The only database writes occurred on the separate validation copies, which have automatic expiry. The migration remains source-controlled and unapplied to any live service database. Phase 3 source UI does not make the candidate database ready: registration/list/revocation calls fail closed until migration 0016 is applied to a separately approved isolated validation branch and the account-owned RPCs pass end-to-end checks.
+The feature branch targets the isolated candidate only. It is not yet merged or deployed. The Android app remains configured to open the candidate Render origin, never production. The candidate Render website itself still runs the previously deployed `main` snapshot until this branch passes CI and is deliberately mirrored/deployed.
 
+Remaining release gates:
+1. Pass GitHub typecheck, full test suite, production build, built-server/browser regression and Android debug APK build.
+2. Review the complete PR and confirm the candidate database/API host and origin remain isolated.
+3. Mirror/deploy the approved feature to the Render candidate only.
+4. Install the resulting debug APK on a physical Android device. Verify pairing, task enqueue, claim, local model execution, completion, pause/resume, expiry, revocation and account isolation.
+5. Only after physical-device acceptance consider a separate foreground-service design. This is not authorization to enable background execution.
+
+No Play-signed APK, production deployment, Android background worker or physical-device acceptance is claimed by this source implementation.
