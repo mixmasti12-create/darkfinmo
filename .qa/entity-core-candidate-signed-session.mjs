@@ -43,18 +43,18 @@ function firstObject(value) {
   return Array.isArray(value) ? value[0] : value;
 }
 
-async function fetchText(url, label) {
+async function fetchText(url, label, timeoutMs = 30_000) {
   const response = await fetch(url, {
     headers: { "cache-control": "no-cache, no-store", pragma: "no-cache" },
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
-  assert.ok(response.ok, label + " returned HTTP " + response.status() + ".");
+  assert.ok(response.ok, label + " returned HTTP " + response.status + ".");
   return response.text();
 }
 
 function findScriptAssets(html, baseUrl) {
   const assets = new Set();
-  const pattern = /(?:src|href)=["']([^"']+\.m?js(?:\?[^"']*)?)["']/gi;
+  const pattern = /(?:src|href)=["']([^"']+\\.m?js(?:\\?[^"']*)?)["']/gi;
   for (const match of html.matchAll(pattern)) {
     assets.add(new URL(match[1], baseUrl).toString());
   }
@@ -62,7 +62,12 @@ function findScriptAssets(html, baseUrl) {
 }
 
 async function preflight() {
-  const health = JSON.parse(await fetchText(new URL("/api/health", base).toString(), "Candidate health"));
+  console.log("Preflight: waiting for the isolated Render candidate to wake and report health.");
+  const health = JSON.parse(await fetchText(
+    new URL("/api/health", base).toString(),
+    "Candidate health",
+    120_000,
+  ));
   assert.equal(health.status, "ok");
   assert.equal(health.mode, "local_first_research");
   assert.equal(health.forecastEngine, "not_configured");
@@ -71,11 +76,11 @@ async function preflight() {
   assert.equal(health.release?.branch, expectedRenderBranch);
   assert.equal(health.release?.commit, expectedRenderCommit);
 
-  const html = await fetchText(base.toString(), "Candidate homepage");
+  const html = await fetchText(base.toString(), "Candidate homepage", 45_000);
   const assets = findScriptAssets(html, base);
   assert.ok(assets.length > 0, "Candidate homepage did not reference a JavaScript bundle.");
   const bundles = await Promise.all(assets.map((asset) => fetchText(asset, "Candidate JavaScript asset")));
-  const bundleText = bundles.join("\n");
+  const bundleText = bundles.join("\\n");
   assert.ok(bundleText.includes(authHost), "Candidate bundle does not target the isolated Neon Auth host.");
   assert.ok(bundleText.includes(dataApiHost), "Candidate bundle does not target the isolated Neon Data API host.");
   assert.ok(!bundleText.includes(productionAuthHost), "Candidate bundle contains the production Neon Auth host.");
@@ -93,7 +98,7 @@ function captureRequests(page) {
     if (authorization.startsWith("Bearer ")) {
       capture.token = authorization.slice("Bearer ".length);
     }
-    const match = url.pathname.match(/\/rpc\/([^/]+)$/);
+    const match = url.pathname.match(/\\/rpc\\/([^/]+)$/);
     if (match) {
       capture.rpcNames.add(match[1]);
       capture.requests.push({ name: match[1], hasBearer: authorization.startsWith("Bearer ") });
@@ -317,8 +322,6 @@ async function main() {
     "Cloud checkpoints must not contain the local file's raw text.");
   console.log("PASS: Account A created a task through Entity Core and read its signed-session event/checkpoint history.");
 
-  // A fresh browser context forces a real sign-in instead of reusing the first
-  // browser profile's Auth storage. The canonical ledger must survive it.
   await contextA.close();
   const contextA2 = await browser.newContext();
   const pageA2 = await contextA2.newPage();
@@ -381,6 +384,7 @@ async function main() {
     p_progress: 1,
     p_state_json: { purpose: "negative ownership test" },
     p_source_surface: "entity_core_web",
+    p_actor_type: "system",
     p_source_sequence: null,
   }), "Account B cross-account checkpoint mutation");
 
