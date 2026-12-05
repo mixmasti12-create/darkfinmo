@@ -16,6 +16,7 @@ import {
   completeNativeDeviceRunnerTask,
   failNativeDeviceRunnerTask,
   resumeNativeDeviceRunnerTask,
+  listNativeDeviceRunnerTasks,
   type DeviceRunnerTaskType,
   type NativeDeviceRunnerStatus,
 } from "./device-runner-native";
@@ -36,6 +37,13 @@ function NativeCompanionStatus() {
     const next = await getNativeDeviceRunnerStatus();
     setStatus(next);
     setRunnerRunning(next.runnerRunning === true);
+    if (next.devicePaired === true && next.deviceOwnerMatches === true) {
+      const tasks = await listNativeDeviceRunnerTasks();
+      const paused = tasks.find((task) => task.status === "paused");
+      setPausedTaskId(paused?.taskId ?? null);
+    } else {
+      setPausedTaskId(null);
+    }
     return next;
   };
 
@@ -60,6 +68,7 @@ function NativeCompanionStatus() {
       try {
         const result = await executeEntityCoreDeviceTask(task);
         await completeNativeDeviceRunnerTask(taskId, result);
+        setPausedTaskId(null);
         setPausedTaskId(null);
         setMessage("Task completed. Its structured result is saved in the account task ledger.");
       } catch (error) {
@@ -293,7 +302,7 @@ function NativeCompanionStatus() {
           </label>
           <div className="entity-core-native-task-actions">
             <button type="button" className="btn" onClick={() => void queueTask()}
-              disabled={busy || runnerRunning || !objective.trim()}>
+              disabled={busy || !objective.trim()}>
               {busy ? "Queueing…" : "Approve and queue task"}
             </button>
           </div>
