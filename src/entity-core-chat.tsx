@@ -45,7 +45,7 @@ import {
   listCanonicalEntityCoreTasks,
   recordCanonicalEntityCoreTaskEvent,
   saveCanonicalEntityCoreTaskCheckpoint,
-} from "./entity-core-task-ledger";
+} from "./entity-core-task-ledger.ts";
 import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
