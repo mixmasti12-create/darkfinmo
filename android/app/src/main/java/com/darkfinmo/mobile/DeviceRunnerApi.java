@@ -51,9 +51,8 @@ final class DeviceRunnerApi {
         }
         if (!"https".equalsIgnoreCase(endpoint.getProtocol())
                 || !"ep-wandering-star-aohabc9j.apirest.c-2.ap-southeast-1.aws.neon.tech".equalsIgnoreCase(endpoint.getHost())
-                || !"/neondb/rest/v1/rpc/" .equals(endpoint.getPath().substring(0, Math.min(
-                    endpoint.getPath().length(), "/neondb/rest/v1/rpc/".length()
-                )))
+                || !endpoint.getPath().startsWith("/neondb/rest/v1/rpc/")
+                || endpoint.getQuery() != null || endpoint.getRef() != null
                 || endpoint.getUserInfo() != null || endpoint.getPort() != -1) {
             throw new SecurityException("The task endpoint is outside the pinned isolated candidate database.");
         }
