@@ -1439,6 +1439,30 @@ export class BrowserAgentOSCore {
     return sortedNewest(await this.getAll<Record<string, unknown>>("models"), 100);
   }
 
+  async listModelCatalog(): Promise<Array<Record<string, unknown>>> {
+    const models = await this.listModels();
+    return models.map((model) => createModelDescriptor("webllm-browser", {
+      modelId: model.modelName,
+      displayName: model.displayName ?? model.modelName,
+      family: model.family,
+      parameterSize: model.parameterSize,
+      quantization: model.quantization ?? model.quantizationLevel,
+      estimatedMemoryMb: model.resourceHints && typeof model.resourceHints === "object"
+        ? (model.resourceHints as Record<string, unknown>).estimatedMemoryMb
+        : model.estimatedVramMb,
+      hardwareFeatures: model.resourceHints && typeof model.resourceHints === "object"
+        ? (model.resourceHints as Record<string, unknown>).hardwareFeatures
+        : model.requiredFeatures,
+      registered: true,
+      installed: model.installed === true,
+      // BrowserModelKernelStatus owns live page-session state.
+      loaded: false,
+      compatible: typeof model.availability === "object" && model.availability !== null
+        ? (model.availability as Record<string, unknown>).compatible === true
+        : null,
+    }));
+  }
+
   async registerModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const modelName = cleanText(input.modelName, "modelName", 160);
     const modelVariants: Record<string, { family: string; parameterSize: string; quantizationLevel: string; estimatedVramMb: number; requiredFeatures: string[] }> = {
@@ -2250,6 +2274,7 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
     if (method === "GET" && route === "/round-table/status") return { status: "browser_local_ready", enabled: true, maximumRounds: 2, specialistReviewsPerRound: 4, quantRevisions: 1, commanderDecisions: 1, approvalScope: "staging_only" };
     if (method === "POST" && route === "/round-table/debate") return this.recordRoundTableDebate(body);
+    if (method === "GET" && route === "/models/catalog") return { models: await this.listModelCatalog() };
     if (method === "GET" && route === "/models") return { models: await this.listModels() };
     if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Shared Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Live WebGPU status is read directly from the shared page kernel." };
     if (method === "GET" && route === "/models/assignments") return { assignments: await this.listAssignments() };
