@@ -384,7 +384,6 @@ async function main() {
     p_progress: 1,
     p_state_json: { purpose: "negative ownership test" },
     p_source_surface: "entity_core_web",
-    p_actor_type: "system",
     p_source_sequence: null,
   }), "Account B cross-account checkpoint mutation");
 
