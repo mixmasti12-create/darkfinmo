@@ -1,0 +1,113 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  appendEntityAgentMemories,
+  createInitialEntityState,
+  getEntityAgentCheckpoint,
+  recordEntityAgentCheckpoint,
+  retrieveEntityAgentMemories,
+} from "../src/autonomous-entity-core.ts";
+
+const now = new Date("2026-12-05T03:30:00.000Z");
+
+test("agent memory is stored in separate namespaces and is not added to shared Entity memory", () => {
+  let state = createInitialEntityState();
+  state = appendEntityAgentMemories(state, "data-scout", [{
+    title: "Research source preference",
+    content: "Prefer primary sources and retain retrieval timestamps for evidence review.",
+    evidenceRefs: ["source-1"],
+  }], now.toISOString(), (prefix) => prefix + "-scout");
+  state = appendEntityAgentMemories(state, "quant-strategist", [{
+    title: "Calculation preference",
+    content: "Keep deterministic formulas and input assumptions alongside scenario outputs.",
+    evidenceRefs: ["calculation-1"],
+  }], now.toISOString(), (prefix) => prefix + "-quant");
+
+  assert.equal(state.memories.length, 0, "private agent memory must not be mixed into shared Entity memory");
+  assert.equal(state.agentMemories["data-scout"].length, 1);
+  assert.equal(state.agentMemories["quant-strategist"].length, 1);
+  assert.equal(state.agentMemories["data-scout"][0].verification, "internal-reflection");
+  assert.deepEqual(state.agentMemories["data-scout"][0].evidenceRefs, ["source-1"]);
+  assert.equal(retrieveEntityAgentMemories(state, "data-scout", "primary sources retrieval timestamps", 4, now).length, 1);
+  assert.equal(retrieveEntityAgentMemories(state, "quant-strategist", "primary sources retrieval timestamps", 4, now).length, 0);
+  assert.equal(retrieveEntityAgentMemories(state, "quant-strategist", "deterministic formulas scenario outputs", 4, now).length, 1);
+});
+
+test("agent memory deduplicates within its owner, stays separate across owners and enforces bounded writes", () => {
+  let state = createInitialEntityState();
+  const draft = {
+    title: "Evidence handling",
+    content: "Preserve publisher, source URL and retrieval timestamp.",
+    source: "agent-reflection",
+  };
+  state = appendEntityAgentMemories(state, "data-scout", [draft, draft], now.toISOString(), (prefix) => prefix + "-1");
+  assert.equal(state.agentMemories["data-scout"].length, 1);
+
+  state = appendEntityAgentMemories(state, "risk-auditor", [draft], now.toISOString(), (prefix) => prefix + "-2");
+  assert.equal(state.agentMemories["risk-auditor"].length, 1);
+  assert.equal(state.agentMemories["data-scout"].length, 1);
+
+  assert.throws(() => appendEntityAgentMemories(state, "data-scout", Array.from({ length: 7 }, () => draft), now.toISOString()), /no more than six/);
+  assert.throws(() => appendEntityAgentMemories(state, "unknown-agent", [draft], now.toISOString()), /Unknown Entity Core agent/);
+  assert.throws(() => appendEntityAgentMemories(state, "data-scout", [{
+    ...draft,
+    evidenceRefs: Array.from({ length: 21 }, (_, index) => "ref-" + index),
+  }], now.toISOString()), /twenty evidence records/);
+});
+
+test("per-agent task-step checkpoints preserve attempts and do not downgrade completed work", () => {
+  let state = createInitialEntityState();
+  const checkpoint = {
+    agentId: "data-scout",
+    taskId: "task-1",
+    traceId: "trace-1",
+    stepId: "source-collection",
+    phase: "started",
+    state: { adapter: "public-search", cursor: 0 },
+  };
+  state = recordEntityAgentCheckpoint(state, checkpoint, now);
+  let saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "source-collection");
+  assert.equal(saved.phase, "started");
+  assert.equal(saved.attempt, 1);
+
+  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "failed", state: { reason: "temporary timeout" } }, now);
+  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "source-collection");
+  assert.equal(saved.phase, "failed");
+  assert.equal(saved.attempt, 1);
+
+  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "started", state: { adapter: "public-search", cursor: 2 } }, now);
+  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "source-collection");
+  assert.equal(saved.attempt, 2);
+
+  state = recordEntityAgentCheckpoint(state, {
+    ...checkpoint,
+    phase: "completed",
+    state: { evidenceRefs: ["source-1", "source-2"] },
+  }, now);
+  saved = getEntityAgentCheckpoint(state, "data-scout", "task-1", "source-collection");
+  assert.equal(saved.phase, "completed");
+  assert.equal(saved.attempt, 2);
+
+  const completedState = state;
+  state = recordEntityAgentCheckpoint(state, { ...checkpoint, phase: "started", state: { cursor: 0 } }, now);
+  assert.equal(state, completedState, "completed checkpoints are immutable and cannot be restarted");
+  assert.equal(getEntityAgentCheckpoint(state, "risk-auditor", "task-1", "source-collection"), null);
+});
+
+test("agent checkpoint records reject invalid phases and oversized or non-object state", () => {
+  const state = createInitialEntityState();
+  const base = {
+    agentId: "risk-auditor",
+    taskId: "task-1",
+    traceId: "trace-1",
+    stepId: "review",
+    phase: "started",
+    state: { finding: "No unsupported claims found." },
+  };
+  assert.throws(() => recordEntityAgentCheckpoint(state, { ...base, phase: "running" }), /phase is invalid/);
+  assert.throws(() => recordEntityAgentCheckpoint(state, { ...base, state: [] }), /structured object/);
+  assert.throws(() => recordEntityAgentCheckpoint(state, {
+    ...base,
+    state: { content: "x".repeat(41_000) },
+  }), /40 KB limit/);
+});
