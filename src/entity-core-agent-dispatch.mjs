@@ -113,7 +113,6 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
     workspaces: stateAdapters.workspaces,
     authorize: options.authorize,
     ...(typeof options.loadSkills === "function" ? { loadSkills: options.loadSkills } : {}),
-    ...(typeof options.createWorkspace === "function" ? { createWorkspace: options.createWorkspace } : {}),
     ...(options.modelCentre !== undefined ? { modelCentre: options.modelCentre } : {}),
     ...(typeof options.getAgentStatus === "function" ? { getAgentStatus: options.getAgentStatus } : {}),
     ...(typeof options.now === "function" ? { now: options.now } : {}),
