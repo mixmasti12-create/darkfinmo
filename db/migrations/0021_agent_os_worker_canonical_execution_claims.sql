@@ -451,6 +451,7 @@ DECLARE
   v_job public.agent_os_job_queue%ROWTYPE;
   v_task public.entity_core_tasks%ROWTYPE;
   v_claim public.entity_core_task_execution_claims%ROWTYPE;
+  v_claim_found boolean := false;
   v_claim_matches boolean := false;
   v_expiry_event boolean := false;
   v_status text;
@@ -498,21 +499,24 @@ BEGIN
   END IF;
   IF v_job.status='cancelled' AND v_task.status='cancelled' THEN RETURN NEW; END IF;
 
-  IF v_job.entity_core_claimant_id IS NOT NULL AND v_job.entity_core_claim_generation IS NOT NULL THEN
-    SELECT * INTO v_claim FROM public.entity_core_task_execution_claims
-     WHERE task_id=v_task.task_id AND user_id=NEW.user_id FOR UPDATE;
-    v_claim_matches:=FOUND
-      AND v_claim.claimant_id=v_job.entity_core_claimant_id
-      AND v_claim.claim_generation=v_job.entity_core_claim_generation;
-  END IF;
+  SELECT * INTO v_claim FROM public.entity_core_task_execution_claims
+   WHERE task_id=v_task.task_id AND user_id=NEW.user_id FOR UPDATE;
+  v_claim_found:=FOUND;
+  v_claim_matches:=v_claim_found
+    AND v_job.entity_core_claimant_id IS NOT NULL
+    AND v_job.entity_core_claim_generation IS NOT NULL
+    AND v_claim.claimant_id=v_job.entity_core_claimant_id
+    AND v_claim.claim_generation=v_job.entity_core_claim_generation;
   v_expiry_event:=v_job.status IN ('failed_retryable','failed_terminal','expired')
     AND v_failure_code IN ('lease_expired','consent_expired');
   IF NOT v_claim_matches THEN
-    -- An expiry event from an old queue generation must never overwrite a newer owner.
-    IF v_expiry_event THEN RETURN NEW; END IF;
-    -- A never-claimed job can expire solely because its explicit consent expired.
+    -- A stale queue generation must not overwrite a newer web/device owner.
+    IF v_expiry_event AND v_claim_found THEN RETURN NEW; END IF;
+    -- A never-claimed job may expire solely because its explicit consent expired,
+    -- but only when there is no canonical claim held by another execution surface.
     IF NOT (v_job.status='expired' AND v_failure_code='consent_expired'
-      AND v_job.entity_core_claim_generation IS NULL AND NOT FOUND) THEN
+      AND v_job.entity_core_claim_generation IS NULL AND NOT v_claim_found) THEN
+      IF v_expiry_event THEN RETURN NEW; END IF;
       RAISE EXCEPTION 'The Agent OS queue no longer owns the canonical Entity Core claim.' USING ERRCODE='42501';
     END IF;
   ELSIF v_claim.lease_expires_at<=clock_timestamp() AND NOT v_expiry_event THEN
