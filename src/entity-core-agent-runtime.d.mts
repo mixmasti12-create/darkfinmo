@@ -2,6 +2,10 @@ import type {
   UniversalEntityExecutionStep,
   UniversalEntityTask,
 } from "./entity-core-orchestrator.mjs";
+import type {
+  EntityAgentWorkspace,
+  EntityAgentWorkspaceArtifactDraft,
+} from "./autonomous-entity-core.ts";
 
 export type EntityCoreAgentId =
   | "commander"
@@ -40,7 +44,7 @@ export type EntityCoreAgentHandler = (
 export interface EntityCoreAgentRuntimeOptions {
   handlers: Partial<Record<EntityCoreAgentId, EntityCoreAgentHandler>>;
   authorize: (input: {
-    operation: "agent.execute" | "memory.read" | "memory.write";
+    operation: "agent.execute" | "memory.read" | "memory.write" | "workspace.read" | "workspace.write";
     agentId: EntityCoreAgentId;
     permissionKeys: string[];
     task: UniversalEntityTask;
@@ -65,6 +69,16 @@ export interface EntityCoreAgentRuntimeOptions {
   };
   loadSkills?: (input: { agentId: EntityCoreAgentId; taskId: string; capabilityId: string }) => Promise<Record<string, unknown>[]>;
   createWorkspace?: (input: { agentId: EntityCoreAgentId; taskId: string; traceId: string }) => Promise<Record<string, unknown>>;
+  workspaces?: {
+    load(input: { agentId: EntityCoreAgentId; taskId: string; traceId: string }): Promise<EntityAgentWorkspace>;
+    append(input: {
+      agentId: EntityCoreAgentId;
+      taskId: string;
+      traceId: string;
+      stepId: string;
+      entries: EntityAgentWorkspaceArtifactDraft[];
+    }): Promise<unknown>;
+  };
   getAgentStatus?: (agentId: EntityCoreAgentId) => "active" | "paused" | "registered" | Promise<"active" | "paused" | "registered">;
   modelCentre?: unknown;
   maxMemoryItems?: number;
