@@ -16,6 +16,18 @@ type NativeResponse = NativeDeviceRunnerStatus & {
   requestId?: string;
   ok?: boolean;
   message?: string;
+  localAgentPaired?: boolean;
+  result?: Record<string, unknown>;
+};
+
+export type NativeLocalAgentOSStatus = {
+  paired: boolean;
+  connected: boolean;
+  provider?: string;
+  runtimeName?: string;
+  modelCount?: number;
+  models?: Array<Record<string, unknown>>;
+  error?: string;
 };
 
 type NativeMessageEvent = { data: unknown };
@@ -81,7 +93,9 @@ async function sendNativeRequest(
     };
     timeout = window.setTimeout(() => {
       finish(() => reject(new Error("The Android companion did not respond.")));
-    }, type === "runner.complete" || type === "runner.fail" ? 30_000 : 8_000);
+    }, type === "runner.complete" || type === "runner.fail" ? 30_000
+      : type === "local-agent.request" && payload.path === "/models/chat" ? 150_000
+        : 8_000);
 
     bridge.addEventListener("message", onMessage);
     try {
@@ -134,6 +148,66 @@ export async function getNativeDeviceRunnerStatus(): Promise<NativeDeviceRunnerS
     if (!result.error && result.data?.session && result.data?.user) accountId = result.data.user.id;
   }
   return await sendNativeRequest("status.get", accountId ? { accountId } : {});
+}
+
+/** Pair Termux's local Agent OS token without ever returning or storing it in web storage. */
+export async function pairNativeLocalAgentOS(bearerToken: string): Promise<NativeLocalAgentOSStatus> {
+  if (!nativeBridge()) throw new Error("Open DarkFinMo inside the Android companion app to pair Termux.");
+  if (!/^[0-9a-f]{64}$/.test(bearerToken)) {
+    throw new Error("Paste the 64-character local Agent OS bearer token shown by Termux.");
+  }
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.pair", { accountId, bearerToken });
+  const localStatus = response.result ?? {};
+  return {
+    paired: response.localAgentPaired === true,
+    connected: localStatus.connected === true,
+    provider: typeof localStatus.provider === "string" ? localStatus.provider : undefined,
+    runtimeName: typeof localStatus.runtimeName === "string" ? localStatus.runtimeName : undefined,
+    modelCount: typeof localStatus.modelCount === "number" ? localStatus.modelCount : undefined,
+    models: Array.isArray(localStatus.models) ? localStatus.models as Array<Record<string, unknown>> : undefined,
+    error: typeof localStatus.error === "string" ? localStatus.error : undefined,
+  };
+}
+
+export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSStatus> {
+  if (!nativeBridge()) return { paired: false, connected: false };
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.status", { accountId });
+  if (response.localAgentPaired !== true) return { paired: false, connected: false };
+  const localStatus = response.result ?? {};
+  return {
+    paired: true,
+    connected: localStatus.connected === true,
+    provider: typeof localStatus.provider === "string" ? localStatus.provider : undefined,
+    runtimeName: typeof localStatus.runtimeName === "string" ? localStatus.runtimeName : undefined,
+    modelCount: typeof localStatus.modelCount === "number" ? localStatus.modelCount : undefined,
+    models: Array.isArray(localStatus.models) ? localStatus.models as Array<Record<string, unknown>> : undefined,
+    error: typeof localStatus.error === "string" ? localStatus.error : undefined,
+  };
+}
+
+export async function requestNativeLocalAgentOS(
+  path: "/models/status" | "/models/chat",
+  method: "GET" | "POST" = "GET",
+  body?: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (!nativeBridge()) throw new Error("The Termux Agent OS bridge is available only inside the Android companion app.");
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.request", { accountId, path, method, body });
+  if (!response.result || typeof response.result !== "object" || Array.isArray(response.result)) {
+    throw new Error("The local Agent OS returned an invalid response.");
+  }
+  return response.result;
+}
+
+export async function clearNativeLocalAgentOSPairing(): Promise<void> {
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  await sendNativeRequest("local-agent.clear", { accountId });
 }
 
 /** Explicit user action: register this Android app installation and move its one-time token directly into Keystore. */
