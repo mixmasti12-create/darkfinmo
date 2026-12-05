@@ -610,3 +610,112 @@ test("bounded concurrency rejects invalid worker limits", () => {
     maxConcurrentSteps: 5,
   }), /between one and four/);
 });
+
+test("concurrent duplicate execute calls share one in-flight task claim", async () => {
+  let calls = 0;
+  let releaseExecution;
+  let signalStarted;
+  const executionGate = new Promise((resolve) => { releaseExecution = resolve; });
+  const started = new Promise((resolve) => { signalStarted = resolve; });
+  const plan = {
+    version: 1,
+    route: "concurrent-duplicate",
+    capabilityId: "general.public-web-research",
+    approvalGate: "user-action",
+    steps: [{
+      stepId: "collect",
+      instruction: "Collect the requested public evidence.",
+      expectedOutcome: "One bounded evidence result.",
+      agentId: "data-scout",
+      dependsOn: [],
+    }],
+  };
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => plan,
+    executors: {
+      "data-scout": async () => {
+        calls += 1;
+        signalStarted();
+        await executionGate;
+        return { summary: "Evidence collection completed once." };
+      },
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const planned = orchestrator.plan({
+    query: "Research the requested public evidence.",
+    taskId: "task_concurrent_duplicate",
+    traceId: "trace_concurrent_duplicate",
+  });
+
+  const firstExecution = orchestrator.execute(planned.task);
+  const secondExecution = orchestrator.execute(planned.task);
+  await started;
+  assert.equal(calls, 1, "a second caller must join the in-flight claim rather than invoke the executor again");
+
+  releaseExecution();
+  const [first, second] = await Promise.all([firstExecution, secondExecution]);
+  assert.equal(first.status, "completed");
+  assert.deepEqual(second, first);
+  assert.notEqual(second, first, "each caller receives an independent result snapshot");
+  assert.notEqual(second.task, first.task, "callers cannot mutate the other caller's task result");
+  assert.equal(calls, 1);
+});
+
+test("separate task identities can execute concurrently without sharing claims or results", async () => {
+  const startedTasks = [];
+  let releaseWave;
+  let signalBothStarted;
+  const executionGate = new Promise((resolve) => { releaseWave = resolve; });
+  const bothStarted = new Promise((resolve) => { signalBothStarted = resolve; });
+  const plan = {
+    version: 1,
+    route: "concurrent-independent-tasks",
+    capabilityId: "general.public-web-research",
+    approvalGate: "user-action",
+    steps: [{
+      stepId: "collect",
+      instruction: "Collect evidence for this task.",
+      expectedOutcome: "A task-local result.",
+      agentId: "data-scout",
+      dependsOn: [],
+    }],
+  };
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => plan,
+    executors: {
+      "data-scout": async ({ task }) => {
+        startedTasks.push(task.taskId);
+        if (startedTasks.length === 2) signalBothStarted();
+        await executionGate;
+        return { summary: "Completed " + task.taskId };
+      },
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const firstTask = orchestrator.plan({
+    query: "Research task one.",
+    taskId: "task_concurrent_one",
+    traceId: "trace_concurrent_one",
+  }).task;
+  const secondTask = orchestrator.plan({
+    query: "Research task two.",
+    taskId: "task_concurrent_two",
+    traceId: "trace_concurrent_two",
+  }).task;
+
+  const firstExecution = orchestrator.execute(firstTask);
+  const secondExecution = orchestrator.execute(secondTask);
+  await bothStarted;
+  assert.deepEqual(new Set(startedTasks), new Set(["task_concurrent_one", "task_concurrent_two"]));
+
+  releaseWave();
+  const [first, second] = await Promise.all([firstExecution, secondExecution]);
+  assert.equal(first.status, "completed");
+  assert.equal(second.status, "completed");
+  assert.equal(first.task.taskId, "task_concurrent_one");
+  assert.equal(second.task.taskId, "task_concurrent_two");
+  assert.notDeepEqual(first, second);
+});
