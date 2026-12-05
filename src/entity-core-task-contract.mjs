@@ -71,6 +71,14 @@ function cleanText(value, field, max, optional = false) {
   return result;
 }
 
+function cleanSafeSummary(value) {
+  const summary = cleanText(value, "summary", 500, true);
+  if (summary !== null && SENSITIVE_CREDENTIAL_VALUE.test(summary)) {
+    fail("summary", "contains a credential-like value.");
+  }
+  return summary;
+}
+
 function assertUuid(value, field) {
   if (typeof value !== "string" || !UUID.test(value)) fail(field, "must be a UUID.");
   return value.toLowerCase();
@@ -181,7 +189,7 @@ export function normalizeEntityCoreTaskRecord(input) {
     version,
     eventSequence,
     executionPolicy,
-    summary: cleanText(input.summary, "summary", 500, true),
+    summary: cleanSafeSummary(input.summary),
     createdAt: cleanText(get("createdAt", "created_at"), "createdAt", 40),
     updatedAt: cleanText(get("updatedAt", "updated_at"), "updatedAt", 40),
   });
@@ -225,7 +233,7 @@ export function normalizeEntityCoreTaskEvent(input) {
     sourceSurface,
     actorType,
     actorId: cleanText(input.actorId ?? input.actor_id, "actorId", 120, true),
-    summary: cleanText(input.summary, "summary", 500, true),
+    summary: cleanSafeSummary(input.summary),
     details,
     occurredAt: cleanText(input.occurredAt ?? input.created_at, "occurredAt", 40),
   });
