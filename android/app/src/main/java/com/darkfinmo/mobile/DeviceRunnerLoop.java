@@ -223,15 +223,17 @@ final class DeviceRunnerLoop {
         String objective = claimed.optString("objective", "");
         String leaseToken = lease == null ? "" : lease.optString("token", "");
         String leaseOwner = lease == null ? "" : lease.optString("ownerDeviceId", "");
+        JSONObject approval = claimed.optJSONObject("approval");
+        String approvedByAccountId = approval == null ? "" : approval.optString("approvedByAccountId", "");
         if (claimed.optInt("protocolVersion", 0) != 1
                 || !isUuid(taskId) || !expectedDeviceId.equals(deviceId)
                 || expectedAccountId == null || !expectedAccountId.equals(accountId)
+                || !expectedAccountId.equals(approvedByAccountId)
                 || !leaseOwner.equals(expectedDeviceId) || !isUuid(leaseToken)
                 || !ALLOWED_TASK_TYPES.contains(taskType)
                 || objective.trim().isEmpty() || objective.length() > 500
                 || input == null
-                || !"approved".equals(claimed.optJSONObject("approval") == null
-                    ? "" : claimed.optJSONObject("approval").optString("status", ""))) {
+                || !"approved".equals(approval == null ? "" : approval.optString("status", ""))) {
             throw new SecurityException("The device runner rejected a malformed or unapproved task.");
         }
         long now = System.currentTimeMillis();
