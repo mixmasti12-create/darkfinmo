@@ -78,8 +78,8 @@ export function createEntityCoreTaskLedgerAdapter(options?: {
   listTasks(limit?: number, cursor?: { createdAt: string; taskId: string } | null): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
   listEvents(taskId: string, afterSequence?: number, limit?: number): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
   listCheckpoints(taskId: string, afterSequence?: number, limit?: number): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
-  recordEvent(input: Record<string, unknown>): Promise<EntityCoreTaskLedgerRecorded | EntityCoreTaskLedgerUnavailable>;
-  saveCheckpoint(input: Record<string, unknown>): Promise<EntityCoreTaskLedgerCheckpointSaved | EntityCoreTaskLedgerUnavailable>;
+  recordEvent(input: Record<string, unknown> & { claimantId: string; claimGeneration: number }): Promise<EntityCoreTaskLedgerRecorded | EntityCoreTaskLedgerUnavailable>;
+  saveCheckpoint(input: Record<string, unknown> & { claimantId: string; claimGeneration: number }): Promise<EntityCoreTaskLedgerCheckpointSaved | EntityCoreTaskLedgerUnavailable>;
 
   claimExecution(input: {
     taskId: string; claimantId: string; accountId?: string;
