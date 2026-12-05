@@ -135,9 +135,6 @@ BEGIN
      AND public.device_runner_device_token_valid(p_device_id,v_user_id,p_device_token)
    FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
-  PERFORM public.assert_entity_core_task_execution_claim(
-    v_task.entity_core_task_id,p_device_id,v_task.entity_core_claim_generation
-  );
   UPDATE public.device_runner_tasks
      SET status='running',stage='running',updated_at=clock_timestamp(),
          lease_expires_at=clock_timestamp()+interval '5 minutes'
@@ -200,18 +197,12 @@ BEGIN
    AND lease_expires_at>clock_timestamp() AND expires_at>clock_timestamp()
    AND public.device_runner_device_token_valid(p_device_id,v_user_id,p_device_token) FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
- PERFORM public.assert_entity_core_task_execution_claim(
-   v_task.entity_core_task_id,p_device_id,v_task.entity_core_claim_generation
- );
  IF p_sequence IS NULL OR p_sequence<>v_task.checkpoint_sequence+1 OR p_progress IS NULL
    OR p_progress NOT BETWEEN 0 AND 100 OR p_stage IS NULL OR length(trim(p_stage)) NOT BETWEEN 1 AND 120
    OR jsonb_typeof(v_data)<>'object' OR pg_column_size(v_data)>8000
    OR NOT public.device_runner_json_is_safe(v_data,0) THEN
    RAISE EXCEPTION 'Device checkpoint is invalid or exceeds the supported limits.' USING ERRCODE='22023';
  END IF;
- IF NOT public.renew_entity_core_task_execution_claim(
-   v_task.entity_core_task_id,p_device_id,v_task.entity_core_claim_generation,180
- ) THEN RETURN false; END IF;
  INSERT INTO public.device_runner_checkpoints(task_id,user_id,device_id,sequence,progress,stage,data_json)
  VALUES(p_task_id,v_user_id,p_device_id,p_sequence,p_progress,trim(p_stage),v_data);
  UPDATE public.device_runner_tasks SET checkpoint_sequence=p_sequence,progress=p_progress,stage=trim(p_stage),
@@ -246,9 +237,6 @@ BEGIN
     AND public.device_runner_device_token_valid(p_device_id,v_user_id,p_device_token)
   FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
- PERFORM public.assert_entity_core_task_execution_claim(
-   v_task.entity_core_task_id,p_device_id,v_task.entity_core_claim_generation
- );
  UPDATE public.device_runner_tasks SET status='completed',result_json=v_result,progress=100,stage='completed',
    finished_at=clock_timestamp(),updated_at=clock_timestamp(),lease_token=NULL,lease_expires_at=NULL
  WHERE task_id=p_task_id AND user_id=v_user_id AND device_id=p_device_id;
@@ -284,9 +272,6 @@ BEGIN
     AND public.device_runner_device_token_valid(p_device_id,v_user_id,p_device_token)
   FOR UPDATE;
  IF NOT FOUND THEN RETURN false; END IF;
- PERFORM public.assert_entity_core_task_execution_claim(
-   v_task.entity_core_task_id,p_device_id,v_task.entity_core_claim_generation
- );
  UPDATE public.device_runner_tasks SET
    status=CASE WHEN p_failure_code IS NOT NULL OR attempt_count>=max_attempts THEN 'failed' ELSE 'paused' END,
    failure_code=CASE WHEN p_failure_code IS NOT NULL THEN p_failure_code WHEN attempt_count>=max_attempts THEN 'lease_expired' ELSE NULL END,
@@ -337,6 +322,9 @@ BEGIN
   v_previous_status := v_task.status;
 
   IF NEW.event_type = 'cancelled' THEN
+    IF NOT public.entity_core_task_transition_allowed(v_task.status,'cancelled') THEN
+      RETURN NEW;
+    END IF;
     v_status := 'cancelled';
     v_event_type := 'task_cancelled';
     UPDATE public.entity_core_tasks
