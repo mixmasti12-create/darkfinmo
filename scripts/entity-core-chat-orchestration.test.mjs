@@ -39,7 +39,8 @@ test("local documents and source review are handled by an independent browser-lo
   assert.match(chat, /const prompt = attachmentPrompt\(usableFiles\)/);
   assert.match(chat, /localDocumentResult = \{\s*prompt,\s*summary,\s*fileNames:/);
   assert.match(chat, /"local-document-analysis",\s*"data-scout",\s*activeCapabilityExecutorId,[\s\S]*?"completed",[\s\S]*?\{ analysis: summary \}/);
-  assert.match(chat, /localDocumentResult \? "Supplied local file context \(browser-local, read-only\):\\n" \+ localDocumentResult\.prompt/);
+  assert.match(chat, /attachmentsForPrompt\.length[\s\S]*?localDocumentResult\?\.prompt \?\? attachmentPrompt\(attachmentsForPrompt\)/);
+  assert.match(chat, /Data Scout validated .* supplied file\(s\) locally/);
   assert.match(chat, /localDocumentResult\.fileNames\.length/);
   assert.doesNotMatch(chat, /executeLocalDocumentCapability[\s\S]{0,9000}\b(?:eval|new Function|child_process|spawn|execFile)\b/);
 });
