@@ -47,6 +47,11 @@ test("every supported chat capability resolves to its own executor and lead spec
         ["synthesize-public-evidence", "commander", "entity-core-public-research-synthesis", ["audit-public-evidence"]],
       ]);
       assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
+    } else if (capabilityId === "general.local-document-analysis") {
+      assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+        ["collect-local-document-context", "data-scout", "entity-core-local-documents", []],
+        ["synthesize-local-document-analysis", "commander", "entity-core-local-documents-synthesis", ["collect-local-document-context"]],
+      ]);
     } else {
       assert.equal(plan.steps.length, 1);
       assert.equal(plan.steps[0].executorId, executorId);
@@ -121,12 +126,13 @@ test("the registry registers separate executor identities for supported capabili
     executeCapability: async () => undefined,
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
-  assert.equal(Object.keys(registry).length, routes.length + 1);
+  assert.equal(Object.keys(registry).length, routes.length + 2);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
   assert.equal(typeof registry["entity-core-public-research-risk-audit"], "function");
   assert.equal(typeof registry["entity-core-public-research-synthesis"], "function");
+  assert.equal(typeof registry["entity-core-local-documents-synthesis"], "function");
   assert.equal(typeof registry["entity-core-finance-news"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
   const output = await registry["entity-core-public-research"](
@@ -206,6 +212,33 @@ test("auxiliary public-research executors stay capability-scoped and read their 
     ["risk-auditor", "entity-core-public-research-risk-audit", "risk-auditor"],
     ["commander", "entity-core-public-research-synthesis", "commander"],
   ]);
+});
+
+test("local-document Commander synthesis executor is capability-scoped and retains its planned step identity", async () => {
+  let invoked = 0;
+  const registry = createEntityCoreCapabilityExecutors({
+    executeCapability: async () => { throw new Error("The local-document path must not use the fallback."); },
+    handlers: {
+      "entity-core-local-documents-synthesis": async (input) => {
+        invoked += 1;
+        assert.equal(input.task.capabilityId, "general.local-document-analysis");
+        assert.equal(input.step.executorId, "entity-core-local-documents-synthesis");
+        assert.equal(input.step.agentId, "commander");
+      },
+    },
+    readOutcome: (input) => ({ status: "completed", summary: input.step.stepId + " complete." }),
+  });
+  const result = await registry["entity-core-local-documents-synthesis"]({
+    ...invocation("general.local-document-analysis", "entity-core-local-documents-synthesis"),
+    step: {
+      stepId: "synthesize-local-document-analysis",
+      executorId: "entity-core-local-documents-synthesis",
+      agentId: "commander",
+    },
+  });
+  assert.equal(invoked, 1);
+  assert.equal(result.taskDisposition, "completed");
+  assert.match(result.summary, /synthesize-local-document-analysis/);
 });
 
 test("capability executors preserve waiting and delegation states", async () => {
