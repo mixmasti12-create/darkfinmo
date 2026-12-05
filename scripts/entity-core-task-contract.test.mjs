@@ -99,6 +99,23 @@ test("task plans and event details reject credential and privileged-operation ke
   }), /blocked credential/);
 });
 
+test("task and event summaries reject credential-like values", () => {
+  assert.throws(() => normalizeEntityCoreTaskRecord({
+    task_id: uuid(7), client_task_id: "task_7", trace_id: "trace_7",
+    source_surface: "entity_core_web", capability_id: "general.public-web-research",
+    objective: "Research public sources.", status: "running", version: 2,
+    event_sequence: 3, execution_policy: "foreground_user_initiated",
+    summary: "Header: Bearer abcdefghijklmnopqrstuvwxyz123456",
+    created_at: "2026-12-05T10:00:00.000Z", updated_at: "2026-12-05T10:01:00.000Z",
+  }), /credential-like value/);
+  assert.throws(() => normalizeEntityCoreTaskEvent({
+    event_id: uuid(8), task_id: uuid(7), sequence: 2, event_type: "task_progress",
+    source_surface: "entity_core_web", actor_type: "agent",
+    summary: "Use password=hunter2 to access.", details: {},
+    created_at: "2026-12-05T10:02:00.000Z",
+  }), /credential-like value/);
+});
+
 test("task records normalize database snake_case rows and reject invalid status/version", () => {
   const row = normalizeEntityCoreTaskRecord({
     task_id: uuid(4), client_task_id: "task_client_1", trace_id: "trace_client_1",
