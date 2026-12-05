@@ -97,6 +97,53 @@ function cleanString(value, max, fallback = "") {
   return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : fallback;
 }
 
+
+const CANONICAL_TASK_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+/**
+ * Convert an account-owned canonical task into the safe parent reference accepted
+ * by enqueue_device_runner_task. The SQL linker resolves entity_task_id against
+ * entity_core_tasks.client_task_id (not the canonical UUID).
+ */
+export function normalizeEntityCoreTaskLink(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Select a valid account task before linking Android work.");
+  }
+  const canonicalTaskId = cleanString(value.taskId, 36);
+  if (!CANONICAL_TASK_UUID.test(canonicalTaskId)) {
+    throw new Error("The selected Entity Core task has an invalid canonical ID.");
+  }
+  const clientTaskId = cleanString(value.clientTaskId, 120);
+  if (!clientTaskId) {
+    throw new Error("The selected Entity Core task has an invalid client reference.");
+  }
+  const objective = cleanString(value.objective, 500);
+  const status = cleanString(value.status, 32);
+  const capabilityId = cleanString(value.capabilityId, 120);
+  if (!objective || !status || !capabilityId) {
+    throw new Error("The selected Entity Core task is missing required link metadata.");
+  }
+  const conversationId = cleanString(value.conversationId, 120) || null;
+  const summary = cleanString(value.summary, 500);
+  const entityCoreTask = {
+    taskId: canonicalTaskId,
+    clientTaskId,
+    capabilityId,
+    objective,
+    status,
+    ...(summary ? { summary } : {}),
+  };
+  const context = { entityCoreTask };
+  validateJson(context);
+  if (byteLength(context) > 2_048) throw new Error("The selected task reference exceeds the Android link limit.");
+  return Object.freeze({
+    canonicalTaskId,
+    entityTaskId: clientTaskId,
+    entityConversationId: conversationId,
+    context: Object.freeze({ entityCoreTask: Object.freeze(entityCoreTask) }),
+  });
+}
+
 function cleanStringArray(value, limit, maxChars) {
   if (!Array.isArray(value)) return [];
   return value.slice(0, limit).map((item) => cleanString(item, maxChars)).filter(Boolean);
