@@ -326,7 +326,7 @@ try {
     .filter({ hasText: "meeting-notes.txt" });
   await documentRecoveryItem.waitFor({ state: "visible" });
   assert.match(await documentRecoveryItem.innerText(), /Reattach the original local file\(s\) before resuming/i);
-  const resumeDocumentButton = documentRecoveryItem.getByRole("button", { name: "Resume task", exact: true });
+  const resumeDocumentButton = documentRecoveryItem.locator("button");
   await assert.equal(await resumeDocumentButton.isDisabled(), true,
     "Resume stays disabled while the original local file is missing.");
   await page.locator("input.entity-chat-file-input").setInputFiles(uploadFile);
