@@ -93,6 +93,10 @@ test("the universal runtime exposes six stable agent identities with separated r
   assert.equal(Object.keys(ENTITY_CORE_AGENT_PROFILES).length, 6);
   assert.match(ENTITY_CORE_AGENT_PROFILES["evolution-agent"].autonomy, /Advisory only/);
   assert.match(ENTITY_CORE_AGENT_PROFILES["quant-strategist"].autonomy, /cannot execute trades/);
+  for (const profile of Object.values(ENTITY_CORE_AGENT_PROFILES)) {
+    assert.ok(profile.permissions.includes("entity.workspace.read"));
+    assert.ok(profile.permissions.includes("entity.workspace.write"));
+  }
 });
 
 test("a role-scoped executor receives only its own private memory and saves agent checkpoints", async () => {
