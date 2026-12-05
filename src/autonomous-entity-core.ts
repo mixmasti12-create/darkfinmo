@@ -192,6 +192,25 @@ export interface EntityMemoryItem {
   verification: "system-observation" | "unverified-source" | "internal-reflection";
   recordedAt: string;
 }
+export interface EntityAgentMemoryItem extends EntityMemoryItem {
+  evidenceRefs: string[];
+}
+export interface EntityAgentMemoryDraft {
+  title: string;
+  content: string;
+  source?: string;
+  evidenceRefs?: string[];
+}
+export interface EntityAgentCheckpoint {
+  agentId: EntityCoreAgentId;
+  taskId: string;
+  traceId: string;
+  stepId: string;
+  phase: "started" | "completed" | "failed";
+  attempt: number;
+  recordedAt: string;
+  state: Record<string, unknown>;
+}
 export interface EntityMemoryRetrievalResult {
   memory: EntityMemoryItem;
   relevanceScore: number;
@@ -269,6 +288,10 @@ export interface EntityState {
   cycleCount: number;
   goals: EntityGoal[];
   memories: EntityMemoryItem[];
+  /** Private namespaces; these records are never added to shared Entity memory. */
+  agentMemories?: Partial<Record<EntityCoreAgentId, EntityAgentMemoryItem[]>>;
+  /** Latest per-agent checkpoint for each task step. */
+  agentCheckpoints?: EntityAgentCheckpoint[];
   hypotheses?: EntityHypothesis[];
   learningRecords?: EntityLearningRecord[];
   modelUsage?: EntityModelUsage;
@@ -568,6 +591,8 @@ export function createInitialEntityState(): EntityState {
     cycleCount: 0,
     goals: [],
     memories: [],
+    agentMemories: {},
+    agentCheckpoints: [],
     hypotheses: [],
     learningRecords: [],
     modelUsage: createInitialEntityModelUsage(),
@@ -1235,6 +1260,144 @@ export function appendEntityResearchMemories(
     verification: "unverified-source" as const,
   }));
   return { ...state, memories: addUniqueMemories(state.memories, incoming, recordedAt, makeId) };
+}
+
+export const ENTITY_MAX_AGENT_MEMORIES = 80;
+export const ENTITY_MAX_AGENT_CHECKPOINTS = 480;
+const ENTITY_AGENT_IDS = new Set<EntityCoreAgentId>([
+  "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
+]);
+
+function requireEntityAgentId(agentId: EntityCoreAgentId): EntityCoreAgentId {
+  if (!ENTITY_AGENT_IDS.has(agentId)) throw new Error("Unknown Entity Core agent memory namespace.");
+  return agentId;
+}
+
+export function appendEntityAgentMemories(
+  state: EntityState,
+  agentId: EntityCoreAgentId,
+  drafts: readonly EntityAgentMemoryDraft[],
+  retrievedAt: string,
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const owner = requireEntityAgentId(agentId);
+  if (!Array.isArray(drafts) || drafts.length > 6) {
+    throw new Error("An agent may append no more than six private memory records at once.");
+  }
+  const parsedTime = Date.parse(retrievedAt);
+  const recordedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : new Date().toISOString();
+  const current = [...(state.agentMemories?.[owner] ?? [])];
+  for (const draft of drafts) {
+    const title = cleanText(draft.title, 120);
+    const content = cleanText(draft.content, 1_800);
+    const source = cleanText(draft.source ?? "agent-reflection", 120);
+    const evidenceRefs = Array.isArray(draft.evidenceRefs)
+      ? draft.evidenceRefs.length > 20
+        ? (() => { throw new Error("Private agent memory may reference no more than twenty evidence records."); })()
+        : [...new Set(draft.evidenceRefs.map((item) => cleanText(item, 180)))]
+      : [];
+    const fingerprint = [title.toLowerCase(), content.toLowerCase().slice(0, 160), source].join("|");
+    if (current.some((item) =>
+      [item.title.toLowerCase(), item.content.toLowerCase().slice(0, 160), item.source].join("|") === fingerprint,
+    )) continue;
+    current.push({
+      id: makeId("agent-memory"),
+      kind: "reflection",
+      title,
+      content,
+      source,
+      sourceUrl: null,
+      confidence: 0.4,
+      verification: "internal-reflection",
+      recordedAt,
+      evidenceRefs,
+    });
+  }
+  const agentMemories = {
+    ...(state.agentMemories ?? {}),
+    [owner]: current.slice(-ENTITY_MAX_AGENT_MEMORIES),
+  };
+  return { ...state, agentMemories };
+}
+
+export function retrieveEntityAgentMemories(
+  state: EntityState,
+  agentId: EntityCoreAgentId,
+  query: string,
+  limit = 6,
+  now = new Date(),
+): EntityMemoryRetrievalResult[] {
+  const owner = requireEntityAgentId(agentId);
+  const privateRecords = state.agentMemories?.[owner] ?? [];
+  return retrieveEntityRelevantMemories({ ...state, memories: privateRecords }, query, limit, now);
+}
+
+function normalizeAgentCheckpointState(value: Record<string, unknown>): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Agent checkpoint state must be a structured object.");
+  }
+  let encoded: string;
+  try { encoded = JSON.stringify(value); } catch {
+    throw new Error("Agent checkpoint state must be serialisable JSON.");
+  }
+  if (new TextEncoder().encode(encoded).length > 40_000) {
+    throw new Error("Agent checkpoint state exceeds the 40 KB limit.");
+  }
+  return JSON.parse(encoded) as Record<string, unknown>;
+}
+
+export function recordEntityAgentCheckpoint(
+  state: EntityState,
+  input: Omit<EntityAgentCheckpoint, "attempt" | "recordedAt"> & { recordedAt?: string },
+  now = new Date(),
+): EntityState {
+  const agentId = requireEntityAgentId(input.agentId);
+  const taskId = cleanText(input.taskId, 120);
+  const traceId = cleanText(input.traceId, 120);
+  const stepId = cleanText(input.stepId, 100);
+  if (!["started", "completed", "failed"].includes(input.phase)) {
+    throw new Error("Agent checkpoint phase is invalid.");
+  }
+  const checkpointState = normalizeAgentCheckpointState(input.state);
+  const current = state.agentCheckpoints ?? [];
+  const existing = current.find((item) =>
+    item.agentId === agentId && item.taskId === taskId && item.stepId === stepId,
+  );
+  if (existing?.phase === "completed") return state;
+  const attempt = existing
+    ? existing.attempt + (input.phase === "started" && existing.phase !== "started" ? 1 : 0)
+    : 1;
+  const checkpoint: EntityAgentCheckpoint = {
+    agentId,
+    taskId,
+    traceId,
+    stepId,
+    phase: input.phase,
+    attempt,
+    recordedAt: Number.isFinite(Date.parse(input.recordedAt ?? "")) 
+      ? new Date(input.recordedAt as string).toISOString()
+      : now.toISOString(),
+    state: checkpointState,
+  };
+  const checkpoints = [
+    ...current.filter((item) => !(item.agentId === agentId && item.taskId === taskId && item.stepId === stepId)),
+    checkpoint,
+  ].slice(-ENTITY_MAX_AGENT_CHECKPOINTS);
+  return { ...state, agentCheckpoints: checkpoints };
+}
+
+export function getEntityAgentCheckpoint(
+  state: EntityState,
+  agentId: EntityCoreAgentId,
+  taskId: string,
+  stepId: string,
+): EntityAgentCheckpoint | null {
+  const owner = requireEntityAgentId(agentId);
+  const task = cleanText(taskId, 120);
+  const step = cleanText(stepId, 100);
+  return (state.agentCheckpoints ?? []).find((item) =>
+    item.agentId === owner && item.taskId === task && item.stepId === step,
+  ) ?? null;
 }
 
 const ENTITY_MEMORY_STOP_WORDS = new Set([
