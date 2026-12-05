@@ -196,19 +196,30 @@ export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, e
  * and capability identity even while callbacks share the transitional
  * first-party chat pipeline.
  */
-export function createEntityCoreCapabilityExecutors({ executeCapability, readOutcome }) {
+export function createEntityCoreCapabilityExecutors({ executeCapability, handlers = {}, readOutcome }) {
   if (typeof executeCapability !== "function") {
-    throw new Error("Capability executor registry requires an executeCapability function.");
+    throw new Error("Capability executor registry requires a fallback executeCapability function.");
   }
   if (typeof readOutcome !== "function") {
     throw new Error("Capability executor registry requires a readOutcome function.");
+  }
+  if (!handlers || typeof handlers !== "object" || Array.isArray(handlers)) {
+    throw new Error("Capability executor handlers must be an executor-ID map.");
+  }
+  for (const [executorId, handler] of Object.entries(handlers)) {
+    if (!CAPABILITY_BY_EXECUTOR.has(executorId)) {
+      throw new Error("Capability handler references an unregistered executor: " + executorId + ".");
+    }
+    if (typeof handler !== "function") {
+      throw new Error("Capability handler for " + executorId + " must be a function.");
+    }
   }
   return Object.fromEntries(CAPABILITIES.map((definition) => [
     definition.executorId,
     createEntityCoreCapabilityExecutor({
       executorId: definition.executorId,
       capabilityId: definition.capabilityId,
-      executeCapability,
+      executeCapability: handlers[definition.executorId] ?? executeCapability,
       readOutcome,
     }),
   ]));
