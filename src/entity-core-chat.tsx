@@ -4232,7 +4232,7 @@ export function EntityCoreChat() {
             ))}
           </section>
         )}
-        <section className="entity-chat-recent-tasks" aria-label="Account-wide task ledger">
+        <section className="entity-chat-account-tasks" aria-label="Account-wide task ledger">
           <div className="entity-chat-sidebar-head">
             <strong>Account-wide tasks</strong>
             <button type="button" className="entity-chat-new" onClick={() => void refreshCanonicalTaskLedger()}
@@ -4241,7 +4241,7 @@ export function EntityCoreChat() {
             </button>
           </div>
           {accountTasks.length ? accountTasks.slice(0, 6).map((task) => (
-            <div key={task.taskId}>
+            <div className="entity-chat-account-task-row" key={task.taskId}>
               <span>{task.objective}</span>
               <small>{task.status} · {task.sourceSurface.replace(/_/g, " ")} · v{task.version}</small>
               <small>{formatTime(task.updatedAt)}</small>
