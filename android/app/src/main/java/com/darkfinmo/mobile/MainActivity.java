@@ -222,6 +222,7 @@ public final class MainActivity extends Activity {
 
                 case "session.clear":
                 case "credentials.clear":
+                    if (deviceRunnerLoop != null) deviceRunnerLoop.stop();
                     credentialStore.clearAll();
                     response.put("credentialsCleared", true);
                     break;
@@ -372,7 +373,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        if (deviceRunnerLoop != null) deviceRunnerLoop.stop();
+        if (deviceRunnerLoop != null) deviceRunnerLoop.close();
         if (webView != null) {
             root.removeView(webView);
             webView.destroy();
