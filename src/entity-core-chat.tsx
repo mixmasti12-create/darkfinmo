@@ -1468,6 +1468,10 @@ export function EntityCoreChat() {
             evidenceRefs,
           }],
         ));
+        // Keep the outer task state synchronized with every checkpoint so a
+        // delegated handler entering the shared completion pipeline cannot
+        // restore a stale pre-checkpoint snapshot.
+        taskState = activeState;
         setStreamingText(summary);
       };
 
