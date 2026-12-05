@@ -417,9 +417,13 @@ try {
   const documentDispatch = await readLatestTaskDispatch("general.local-document-analysis");
   assert.ok(documentDispatch?.events.some((event) =>
     event.eventType === "step_started" && event.toolId === "entity-core-local-documents" && event.agentId === "data-scout"),
-  "Document analysis is dispatched through its scoped Data Scout adapter.");
+  "Data Scout executes local-file intake as its own graph step.");
+  assert.ok(documentDispatch?.events.some((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-local-documents-synthesis" && event.agentId === "commander"),
+  "Commander executes dependent document synthesis after Data Scout intake.");
   const documentCheckpoint = documentDispatch?.checkpoints.find((item) => item.stageId === "local-document-analysis");
   assert.equal(documentCheckpoint?.status, "completed", "Data Scout records a completed local-document intake checkpoint.");
+  assert.equal(documentCheckpoint?.agentId, "data-scout", "The local-document intake checkpoint retains Data Scout ownership.");
   assert.match(documentCheckpoint?.summary ?? "", /Data Scout validated 1 local file/);
   assert.doesNotMatch(JSON.stringify(documentCheckpoint), /Project update: API migration is in progress/,
     "The durable checkpoint stores bounded file metadata, not local file contents.");
