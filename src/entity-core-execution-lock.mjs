@@ -28,8 +28,8 @@ export function isEntityTaskExecutionLockError(value) {
 }
 
 export function entityTaskExecutionLockName(identity) {
-  const taskId = cleanIdentity(identity?.taskId, "Task ID");
-  const traceId = cleanIdentity(identity?.traceId, "Trace ID");
+  cleanIdentity(identity?.taskId, "Task ID");
+  cleanIdentity(identity?.traceId, "Trace ID");
   // The Entity Core browser store currently commits one shared state snapshot.
   // A profile-wide lock prevents two different tabs from overwriting each other's
   // task/evidence/workspace updates while they run different requests.
