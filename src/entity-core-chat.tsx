@@ -47,6 +47,9 @@ import {
   listCanonicalEntityCoreTasks,
   recordCanonicalEntityCoreTaskEvent,
   saveCanonicalEntityCoreTaskCheckpoint,
+  claimCanonicalEntityCoreTaskExecution,
+  renewCanonicalEntityCoreTaskExecutionClaim,
+  releaseCanonicalEntityCoreTaskExecutionClaim,
 } from "./entity-core-task-ledger.ts";
 import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
@@ -939,6 +942,7 @@ export function EntityCoreChat() {
   const speechGenerationRef = useRef(0);
   const entityStateRef = useRef<EntityState | null>(null);
   const canonicalTaskVersionsRef = useRef(new Map<string, number>());
+  const canonicalExecutionClaimsRef = useRef(new Map<string, { claimantId: string; generation: number; accountId: string }>());
   const canonicalTaskSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
   const canonicalTaskSyncDisabledRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -2156,6 +2160,9 @@ export function EntityCoreChat() {
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
     let heartbeatTimer: number | null = null;
+    let canonicalLeaseTimer: number | null = null;
+    let canonicalExecutionClaim: { taskId: string; claimantId: string; generation: number; accountId: string } | null = null;
+    let canonicalExecutionLeaseLost = false;
     let releaseExecutionLock: (() => Promise<void>) | null = null;
     try {
       // Acquire the browser-profile execution lane before writing either the
@@ -2362,6 +2369,74 @@ export function EntityCoreChat() {
           { summary: "Entity Core is processing this user request." },
         ));
       }
+      if (trackedTask?.canonicalTaskId && trackedTask.canonicalAccountId) {
+        const claimantId = globalThis.crypto?.randomUUID?.();
+        if (!claimantId) {
+          throw new EntityTaskExecutionLockError(
+            "unavailable",
+            "This device cannot create a secure execution-claim identity. No specialist execution was started.",
+          );
+        }
+        const claim = await claimCanonicalEntityCoreTaskExecution({
+          taskId: trackedTask.canonicalTaskId,
+          accountId: trackedTask.canonicalAccountId,
+          claimantId,
+          leaseSeconds: 120,
+          sourceSurface: "entity_core_web",
+        });
+        if (claim.status !== "claimed") {
+          const reason = claim.status === "denied" && claim.reason === "already_claimed"
+            ? "This account task is already running in another DarkFinMo session. No second execution was started."
+            : claim.status === "denied"
+              ? "This account task is not eligible for execution. Its approval or terminal state must be respected."
+              : claim.reason === "migration_not_installed"
+                ? "The account task ledger is installed, but its execution-claim migration is missing on this deployment. No execution was started."
+                : "A signed-in account and the canonical task ledger are required to claim this execution.";
+          throw new EntityTaskExecutionLockError("already_running", reason);
+        }
+        canonicalExecutionClaim = {
+          taskId: claim.taskId,
+          claimantId: claim.claimantId,
+          generation: claim.generation,
+          accountId: claim.accountId,
+        };
+        canonicalExecutionClaimsRef.current.set(claim.taskId, {
+          claimantId: claim.claimantId,
+          generation: claim.generation,
+          accountId: claim.accountId,
+        });
+        canonicalTaskVersionsRef.current.set(claim.taskId, claim.version);
+        trackedTask = { ...trackedTask, canonicalTaskVersion: claim.version };
+        if (taskState) {
+          taskState = await persistSharedEntityState({
+            ...taskState,
+            tasks: (taskState.tasks ?? []).map((item) => item.taskId === trackedTask!.taskId ? trackedTask! : item),
+          });
+        }
+        setAccountTasks((current) => current.map((item) => item.taskId === claim.taskId
+          ? { ...item, status: claim.taskStatus, version: claim.version }
+          : item));
+        if (typeof window !== "undefined") {
+          canonicalLeaseTimer = window.setInterval(() => {
+            const current = canonicalExecutionClaim;
+            if (!current || canonicalExecutionLeaseLost) return;
+            void renewCanonicalEntityCoreTaskExecutionClaim({
+              taskId: current.taskId,
+              accountId: current.accountId,
+              claimantId: current.claimantId,
+              generation: current.generation,
+              leaseSeconds: 120,
+            }).then((renewal) => {
+              if (renewal.status !== "renewed") canonicalExecutionLeaseLost = true;
+            }).catch(() => {
+              // An unconfirmed renewal is treated as loss of ownership. The next
+              // capability boundary stops rather than continuing on an expired lease.
+              canonicalExecutionLeaseLost = true;
+            });
+          }, 30_000);
+        }
+      }
+
       heartbeatTimer = typeof window !== "undefined" ? window.setInterval(() => {
         const activeTaskId = trackedTask?.taskId;
         if (!activeTaskId) return;
@@ -2446,6 +2521,12 @@ export function EntityCoreChat() {
         activeState, activeTask.taskId, stageId, capabilityInputFingerprint,
       );
       const beginCapabilityExecution = () => {
+        if (canonicalExecutionLeaseLost) {
+          throw new EntityTaskExecutionLockError(
+            "lease_lost",
+            "DarkFinMo lost the canonical execution lease. No further capability stage will be started.",
+          );
+        }
         if (!taskState || !trackedTask || trackedTask.taskId !== activeTask.taskId) {
           throw new Error("Entity Core task identity changed before capability execution.");
         }
@@ -2461,6 +2542,12 @@ export function EntityCoreChat() {
         stageStatus: EntityCapabilityCheckpointStatus = "started",
         checkpointOutput?: EntityCapabilityCheckpointOutput | null,
       ) => {
+        if (canonicalExecutionLeaseLost) {
+          throw new EntityTaskExecutionLockError(
+            "lease_lost",
+            "DarkFinMo could not renew ownership of this account task. The current stage was stopped before another capability checkpoint.",
+          );
+        }
         if (!activeState) return;
         taskState = activeState;
         await flushOrchestrationEvents();
@@ -4396,6 +4483,22 @@ export function EntityCoreChat() {
       await persist(working);
     } finally {
       if (heartbeatTimer !== null && typeof window !== "undefined") window.clearInterval(heartbeatTimer);
+      if (canonicalLeaseTimer !== null && typeof window !== "undefined") window.clearInterval(canonicalLeaseTimer);
+      if (canonicalExecutionClaim) {
+        const claim = canonicalExecutionClaim;
+        canonicalExecutionClaim = null;
+        canonicalExecutionClaimsRef.current.delete(claim.taskId);
+        try {
+          await releaseCanonicalEntityCoreTaskExecutionClaim({
+            taskId: claim.taskId,
+            accountId: claim.accountId,
+            claimantId: claim.claimantId,
+            generation: claim.generation,
+          });
+        } catch {
+          // The lease expires automatically if release cannot be confirmed.
+        }
+      }
       if (releaseExecutionLock) {
         const release = releaseExecutionLock;
         releaseExecutionLock = null;
