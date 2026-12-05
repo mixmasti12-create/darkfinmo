@@ -903,9 +903,9 @@ export function AutonomousEntityConsole() {
     }
   }, []);
 
-  const runCycle = useCallback(async () => {
+  const runCycle = useCallback(async (): Promise<boolean> => {
     const initial = stateRef.current;
-    if (!initial || initial.status !== "running" || runningRef.current) return;
+    if (!initial || initial.status !== "running" || runningRef.current) return true;
     runningRef.current = true;
     setCycleBusy(true);
     setStatusMessage("Observing DarkFinMo and deciding what to investigate next…");
@@ -959,7 +959,7 @@ export function AutonomousEntityConsole() {
       current = await loadEntityState() ?? initial;
       stateRef.current = current;
       setState(current);
-      if (current.status !== "running") return;
+      if (current.status !== "running") return true;
       const result = await runAutonomousEntityCycle(current, {
         observe: observePlatform,
         proposeGoals: browserReady ? proposeGoals : undefined,
@@ -985,10 +985,14 @@ export function AutonomousEntityConsole() {
         ? "Completed: " + (result.goal?.title ?? "an autonomous objective")
         : result.outcome === "idle" ? "No useful new task is available; the entity is waiting." : "Entity is paused.");
       if (result.modelProposalError) setBrowserMessage("Browser model reasoning failed; deterministic fallback remains available: " + result.modelProposalError);
+      return true;
     } catch (error) {
       if (error instanceof EntityTaskExecutionLockError) {
         setStatusMessage(error.message);
-        return;
+        // The start button or another foreground task may still be releasing
+        // the profile lock. Signal the scheduler to retry shortly, without
+        // recording an autonomous-cycle failure or waiting five minutes.
+        return error.code === "already_running" ? false : true;
       }
       const failed: EntityState = {
         ...current,
@@ -1000,6 +1004,7 @@ export function AutonomousEntityConsole() {
       };
       await persist(failed);
       setStatusMessage(failed.lastError ?? "Autonomous cycle failed.");
+      return true;
     } finally {
       if (executionLock) {
         try { await executionLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
@@ -1015,8 +1020,8 @@ export function AutonomousEntityConsole() {
     let timer: number | undefined;
     const tick = async () => {
       if (cancelled) return;
-      if (document.visibilityState === "visible") await runCycle();
-      if (!cancelled) timer = window.setTimeout(() => { void tick(); }, CYCLE_INTERVAL);
+      const shouldRetrySoon = document.visibilityState === "visible" ? !(await runCycle()) : false;
+      if (!cancelled) timer = window.setTimeout(() => { void tick(); }, shouldRetrySoon ? 1_000 : CYCLE_INTERVAL);
     };
     void tick();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
