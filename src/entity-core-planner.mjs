@@ -31,7 +31,7 @@ export function planEntityCoreRequest(input, now = new Date()) {
   const explicitExperienceIntent = experienceIntent(query) || input.pendingCapabilityId === C.experience;
   const codeIntent = codingIntent(query) || input.containsSourceCode === true;
   const explicitResearchIntent = input.researchEnabled === true || searchIntent(query);
-  const explicitCodeChangeIntent = /\\b(?:write|create|generate|build|implement|debug|fix|refactor)\\b/i.test(query);
+  const explicitCodeChangeIntent = /\b(?:write|create|generate|build|implement|debug|fix|refactor)\b/i.test(query);
   const experience = !connector && explicitExperienceIntent && !codingIntent(query);
   const activity = !connector && !experience && activityIntent(query);
   // A technical topic is not a code-generation request. Explicit research
