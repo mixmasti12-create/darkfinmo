@@ -3,6 +3,9 @@ import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 const migration = await readFile(new URL('../db/migrations/0016_device_runner_protocol.sql', import.meta.url), 'utf8');
+const ledgerMigration = await readFile(new URL('../db/migrations/0017_entity_core_canonical_task_ledger.sql', import.meta.url), 'utf8');
+const taskContract = await readFile(new URL('../src/device-runner-task-contract.mjs', import.meta.url), 'utf8');
+const entityCoreHome = await readFile(new URL('../src/entity-core-home.tsx', import.meta.url), 'utf8');
 
 test('device runner protocol creates owner-bound tables and bounded task types', () => {
   for (const part of [
@@ -75,4 +78,28 @@ test('enqueue records explicit approval and optional Entity Core linkage', () =>
   assert.match(migration, /paper\[\[:space:\]\]\+trade/);
   assert.match(migration, /repository_write/);
   assert.match(migration, /'deploy','deployment','merge','commit','trade','trading','order','broker'/);
+});
+
+test('Android companion can explicitly attach work to an existing account-owned Entity Core task', () => {
+  assert.match(entityCoreHome, /listCanonicalEntityCoreTasks/);
+  assert.match(entityCoreHome, /Attach to existing Entity Core task \\(optional\\)/);
+  assert.match(entityCoreHome, /normalizeEntityCoreTaskLink\\(selectedEntityTask\\)/);
+  assert.match(entityCoreHome, /entityTaskId: taskLink\\?\\.entityTaskId/);
+  assert.match(entityCoreHome, /entityConversationId: taskLink\\?\\.entityConversationId/);
+  assert.match(entityCoreHome, /darkfinmo:account-signed-in/);
+  assert.match(entityCoreHome, /darkfinmo:account-signed-out/);
+  assert.match(taskContract, /entityTaskId: clientTaskId/);
+  assert.match(taskContract, /canonicalTaskId/);
+  assert.match(taskContract, /conversationId/);
+  const linkHelper = taskContract.slice(
+    taskContract.indexOf('export function normalizeEntityCoreTaskLink'),
+    taskContract.indexOf('export function normalizeDeviceRunnerResult'),
+  );
+  assert.doesNotMatch(linkHelper, /accountId|attachments/);
+  const linkTrigger = ledgerMigration.slice(
+    ledgerMigration.indexOf('CREATE OR REPLACE FUNCTION public.link_device_runner_task_to_entity_core_task'),
+    ledgerMigration.indexOf('CREATE OR REPLACE FUNCTION public.mirror_agent_os_job_event_to_entity_core'),
+  );
+  assert.match(linkTrigger, /WHERE user_id = NEW\\.user_id AND client_task_id = NEW\\.entity_task_id/);
+  assert.match(linkTrigger, /NEW\\.entity_core_task_id := v_task_id/);
 });
