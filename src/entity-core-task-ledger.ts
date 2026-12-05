@@ -4,6 +4,7 @@ import {
 import type {
   EntityCoreTaskDraftInput,
   EntityCoreTaskLedgerCheckpointSaved,
+  EntityCoreTaskLedgerListed,
   EntityCoreTaskLedgerLinked,
   EntityCoreTaskLedgerRecorded,
   EntityCoreTaskLedgerUnavailable,
@@ -43,3 +44,13 @@ export async function saveCanonicalEntityCoreTaskCheckpoint(
   if (!current) return { status: "unavailable", reason: "signed_out" };
   return current.saveCheckpoint(input);
 }
+
+export async function listCanonicalEntityCoreTasks(
+  limit = 30,
+  cursor: { createdAt: string; taskId: string } | null = null,
+): Promise<LedgerResult<EntityCoreTaskLedgerListed>> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.listTasks(limit, cursor);
+}
+
