@@ -99,8 +99,8 @@ test("explicitly paired local companion uses its assigned local Model Gateway an
     isExplicitlyPaired: async () => paired,
     api: async (path, method, body) => {
       calls.push({ path, method, body });
-      if (path === "/models/status") {
-        return { connected: true, provider: "ollama", runtimeName: "Ollama", cloudFallbackEnabled: false };
+      if (path === "/models/inspect") {
+        return { connected: true, provider: "ollama", runtimeName: "Ollama", modelCount: 1, models: [{ name: "qwen2.5:0.5b" }], cloudFallbackEnabled: false };
       }
       if (path === "/models/chat") {
         return {
