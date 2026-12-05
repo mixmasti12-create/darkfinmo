@@ -173,7 +173,8 @@ test("checkpoints bind an allowed agent, step, bounded progress and safe payload
 
 test("task payloads enforce byte and nesting limits", () => {
   assert.throws(() => normalizeEntityCoreTaskDraft(draft({ plan: { text: "x".repeat(33_000) } })), /byte limit/);
-  assert.throws(() => normalizeEntityCoreTaskDraft(draft({ plan: { a: { b: { c: { d: { e: { f: { g: true } } } } } } })), /nesting depth/);
+  const deepPlan = { a: { b: { c: { d: { e: { f: { g: true } } } } } } };
+  assert.throws(() => normalizeEntityCoreTaskDraft(draft({ plan: deepPlan })), /nesting depth/);
   assert.throws(() => normalizeEntityCoreTaskEvent({
     eventId: uuid(2), taskId: uuid(3), sequence: 1, eventType: "task_progress",
     sourceSurface: "entity_core_web", actorType: "agent", details: { body: "x".repeat(3_000) },
