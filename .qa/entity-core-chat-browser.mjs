@@ -476,7 +476,8 @@ try {
 
   await assertNoHorizontalOverflow();
   // The browser Lock Manager must exclude a second tab for the same origin/task key.
-  assert.equal(typeof navigator === "undefined" ? "undefined" : typeof navigator.locks, "object",
+  const browserLockApiType = await page.evaluate(() => typeof navigator.locks);
+  assert.equal(browserLockApiType, "object",
     "The test browser must expose Web Locks so cross-tab task execution can fail closed safely.");
   const contenderPage = await context.newPage();
   contenderPage.setDefaultTimeout(15_000);
@@ -542,7 +543,6 @@ try {
 
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
   console.log("PASS: Entity Core cross-tab task exclusion, fail-closed durable persistence, general research/recovery, Finance & News graph, duplicate-submit suppression, UX review, local history and document recovery.");
-  console.log("PASS: Entity Core general research and recovery, Finance & News Data Scout/Risk Auditor/Commander graph, duplicate-submit suppression, UX review, local task history and local-document validation/recovery, trace isolation and mobile overflow.");
 } finally {
   await context.close();
   await browser.close();
