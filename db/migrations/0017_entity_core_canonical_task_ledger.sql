@@ -3,6 +3,17 @@
 -- to this parent ledger. This migration creates no worker, schedule or background grant.
 BEGIN;
 
+CREATE OR REPLACE FUNCTION public.entity_core_task_text_is_secret_free(p_value text)
+RETURNS boolean
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SET search_path = pg_catalog, public
+AS $function$
+  SELECT p_value IS NOT NULL
+    AND p_value !~* '((^|[^[:alnum:]_])(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})([^[:alnum:]_]|$)|(^|[^[:alnum:]_])(password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)[[:space:]]*[:=][[:space:]]*[^[:space:],;]{6,}|(^|[^[:alnum:]_])Bearer[[:space:]]+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----|([A-Za-z0-9_-]{10,}[.]){2}[A-Za-z0-9_-]{10,})';
+$function$;
+
 CREATE OR REPLACE FUNCTION public.entity_core_task_json_is_safe(p_value jsonb, p_depth integer DEFAULT 0)
 RETURNS boolean
 LANGUAGE plpgsql
@@ -40,8 +51,8 @@ BEGIN
       END LOOP;
       RETURN true;
     WHEN 'number' THEN RETURN p_value::text NOT IN ('NaN','Infinity','-Infinity');
-    WHEN 'string' THEN (p_value #>> '{}') !~* '(\\m(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\M|\\m(password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)[[:space:]]*[:=][[:space:]]*[^[:space:],;]{6,}|\\mBearer[[:space:]]+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----|([A-Za-z0-9_-]{16,}\\.){2}[A-Za-z0-9_-]{16,})'
-    WHEN 'boolean','null' THEN true;
+    WHEN 'string' THEN RETURN public.entity_core_task_text_is_secret_free(p_value #>> '{}');
+    WHEN 'boolean','null' THEN RETURN true;
     ELSE RETURN false;
   END CASE;
 END;
@@ -56,7 +67,7 @@ SET search_path = pg_catalog, public
 AS $function$
   SELECT p_objective IS NOT NULL
     AND length(trim(p_objective)) BETWEEN 1 AND 500
-    AND p_objective !~* '(\\m(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\M|\\m(password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)[[:space:]]*[:=][[:space:]]*[^[:space:],;]{6,}|\\mBearer[[:space:]]+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----|([A-Za-z0-9_-]{16,}\\.){2}[A-Za-z0-9_-]{16,})'
+    AND public.entity_core_task_text_is_secret_free(p_objective)
     AND p_objective !~* '(^|[^[:alnum:]_])(shell|terminal|run[[:space:]]+(a[[:space:]]+)?command|execute[[:space:]]+arbitrary[[:space:]]+code|arbitrary[[:space:]]+code[[:space:]]+execution|production[[:space:]]+deploy(ment)?|deploy[[:space:]]+to[[:space:]]+production|live[[:space:]_-]+trad(e|ing)|paper[[:space:]_-]+trad(e|ing)|place[[:space:]]+(a[[:space:]]+)?(live[[:space:]]+)?(buy|sell)[[:space:]]+order|broker[[:space:]]+order|read[[:space:]]+(api[[:space:]]+)?secrets?)([^[:alnum:]_]|$)';
 $function$;
 
@@ -285,6 +296,8 @@ AS $function$
   END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.entity_core_task_text_is_secret_free(text)
+  FROM PUBLIC, anonymous, authenticated;
 REVOKE ALL ON FUNCTION public.entity_core_task_json_is_safe(jsonb,integer)
   FROM PUBLIC, anonymous, authenticated;
 REVOKE ALL ON FUNCTION public.entity_core_task_objective_is_safe(text)
