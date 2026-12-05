@@ -483,3 +483,22 @@ test("Entity Core skills use the concrete executor map, not hard-coded handler a
   assert.match(skills, /requiredExecutorIds: readonly string\[\]/);
   assert.match(skills, /definition\.requiredExecutorIds\.every\(\(executorId\) => registeredExecutors\.has\(executorId\)\)/);
 });
+
+test("main chat acquires an origin-scoped cross-tab lock before task mutation and executor dispatch", async () => {
+  const [chat, lock] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-execution-lock.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /acquireEntityTaskExecutionLock/);
+  assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(interruptedTask\)/);
+  assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(pendingTask\)/);
+  assert.match(chat, /const lock = await acquireEntityTaskExecutionLock\(created\.task\)/);
+  assert.match(chat, /executionLockError[\s\S]*?status: executionLockError \? "needs-input" : "failed"/);
+  assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
+  assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
+  assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?applyEntityState\(latestState\)/);
+  assert.match(lock, /mode: "exclusive", ifAvailable: true/);
+  assert.match(lock, /darkfinmo:entity-core:task:/);
+  assert.match(lock, /if \(!lockManager[\s\S]*?no task execution was started/i);
+  assert.match(lock, /already_running/);
+});
