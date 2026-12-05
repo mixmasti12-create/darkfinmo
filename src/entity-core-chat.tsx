@@ -883,7 +883,7 @@ export function EntityCoreChat() {
     if (wantsHindi) {
       try {
         const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-        if (modelStatus.loaded) {
+        if (isEntityCoreModelStatusReady(modelStatus)) {
           const localized = await sharedEntityCoreModelCentre.generate([
             {
               role: "system",
@@ -895,7 +895,13 @@ export function EntityCoreChat() {
               ].join("\n"),
             },
             { role: "user", content: message.content.slice(0, 12_000) },
-          ], { temperature: 0.15, maxTokens: 512, system: "entity-core" });
+          ], {
+            temperature: 0.15,
+            maxTokens: 512,
+            system: "entity-core",
+            agentId: "commander",
+            responseSchema: ENTITY_CORE_VOICE_RESPONSE_SCHEMA,
+          });
           const parsed: unknown = JSON.parse(localized.content);
           if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
             const candidate = (parsed as Record<string, unknown>).speechText;
@@ -2349,7 +2355,7 @@ export function EntityCoreChat() {
           // deterministic unavailable-model disposition is to wait for the
           // user to opt in; never invent an answer without a loaded model.
           const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-          if (!modelStatus.loaded) {
+          if (!isEntityCoreModelStatusReady(modelStatus)) {
             const reason = "Load the shared local model before I can generate a conversational answer.";
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
               activeState,
@@ -2409,7 +2415,13 @@ export function EntityCoreChat() {
           const generated = await sharedEntityCoreModelCentre.generateStreaming([
             { role: "system", content: CHAT_SYSTEM_PROMPT },
             ...history,
-          ], { temperature: 0.25, maxTokens: 512, system: "entity-core" }, (partial) => setStreamingText(partial));
+          ], {
+            temperature: 0.25,
+            maxTokens: 512,
+            system: "entity-core",
+            agentId: "commander",
+            responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+          }, (partial) => setStreamingText(partial));
           const reply = parseModelReply(generated.content);
           setStreamingText("");
           await recordCapabilityProgress(
@@ -2558,7 +2570,7 @@ export function EntityCoreChat() {
           // A missing local model is an explicit wait state, never permission
           // to invent code, execute snippets or modify a repository.
           const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-          if (!modelStatus.loaded) {
+          if (!isEntityCoreModelStatusReady(modelStatus)) {
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
               activeState,
               activeTask.taskId,
@@ -2634,7 +2646,13 @@ export function EntityCoreChat() {
               content: CHAT_SYSTEM_PROMPT + "\n\n" + CODE_ASSISTANCE_SYSTEM_PROMPT,
             },
             ...history,
-          ], { temperature: 0.25, maxTokens: 768, system: "entity-core" }, (partial) => setStreamingText(partial));
+          ], {
+            temperature: 0.25,
+            maxTokens: 768,
+            system: "entity-core",
+            agentId: "commander",
+            responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+          }, (partial) => setStreamingText(partial));
           const reply = parseModelReply(generated.content);
           setStreamingText("");
           await recordCapabilityProgress(
@@ -2794,7 +2812,7 @@ export function EntityCoreChat() {
       // A fresh session must not download its multi-megabyte runtime just to show
       // the existing 'load a model first' response.
       const modelStatus = await sharedEntityCoreModelCentre.getStatus();
-      if (!modelStatus.loaded) {
+      if (!isEntityCoreModelStatusReady(modelStatus)) {
         activeState = await persistSharedEntityState(transitionEntityTaskRecord(
           activeState, activeTask.taskId, "waiting-for-input",
           {
@@ -2863,7 +2881,13 @@ export function EntityCoreChat() {
             : CHAT_SYSTEM_PROMPT,
         },
         ...history,
-      ], { temperature: 0.25, maxTokens: codeAssistanceRequested ? 768 : 512, system: "entity-core" }, (partial) => setStreamingText(partial));
+      ], {
+        temperature: 0.25,
+        maxTokens: codeAssistanceRequested ? 768 : 512,
+        system: "entity-core",
+        agentId: "commander",
+        responseSchema: ENTITY_CORE_CHAT_RESPONSE_SCHEMA,
+      }, (partial) => setStreamingText(partial));
       const reply = parseModelReply(generated.content);
       setStreamingText("");
       await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "The active local model returned a response for the originating conversation.", researchEvidence.memoryIds, "completed");
@@ -3490,7 +3514,7 @@ export function EntityCoreChat() {
           }
           const capabilities = getEntityCoreCapabilities({
             indexedDbSupported: typeof indexedDB !== "undefined",
-            localModelLoaded: getBrowserModelKernelStatus().loaded,
+            localModelLoaded: isEntityCoreModelStatusReady(await sharedEntityCoreModelCentre.getStatus()),
             browserWorkerSupported: typeof Worker !== "undefined",
             fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
             ...connectorAvailability,
