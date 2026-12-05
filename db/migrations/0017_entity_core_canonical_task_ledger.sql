@@ -297,7 +297,6 @@ DECLARE
   v_user_id uuid := public.current_user_id();
   v_task public.entity_core_tasks%ROWTYPE;
   v_agent text;
-  v_agent_count integer;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
@@ -313,10 +312,13 @@ BEGIN
     OR p_objective IS NULL OR length(trim(p_objective)) NOT BETWEEN 1 AND 500
     OR p_idempotency_key IS NULL
     OR p_execution_policy NOT IN ('foreground_user_initiated','manual_only')
-    OR jsonb_typeof(p_assigned_agent_ids) <> 'array'
-    OR jsonb_array_length(p_assigned_agent_ids) NOT BETWEEN 1 AND 6
-    OR (SELECT count(DISTINCT value) FROM jsonb_array_elements_text(p_assigned_agent_ids) AS agents(value))
-       <> jsonb_array_length(p_assigned_agent_ids)
+    OR CASE WHEN jsonb_typeof(p_assigned_agent_ids) = 'array' THEN
+      jsonb_array_length(p_assigned_agent_ids) NOT BETWEEN 1 AND 6
+      OR (SELECT count(DISTINCT agents.value)
+          FROM jsonb_array_elements_text(p_assigned_agent_ids) AS agents(value))
+         <> jsonb_array_length(p_assigned_agent_ids)
+      ELSE true
+    END
     OR (p_plan_json IS NOT NULL AND (
       jsonb_typeof(p_plan_json) <> 'object'
       OR pg_column_size(p_plan_json) > 32768
@@ -462,6 +464,16 @@ BEGIN
     FROM public.entity_core_task_events
    WHERE task_id = p_task_id AND idempotency_key = p_idempotency_key;
   IF FOUND THEN
+    IF v_existing.event_type <> p_event_type
+      OR (p_status IS NOT NULL AND v_existing.to_status IS DISTINCT FROM p_status)
+      OR v_existing.source_surface <> p_source_surface
+      OR v_existing.actor_type <> p_actor_type
+      OR v_existing.actor_id IS DISTINCT FROM p_actor_id
+      OR v_existing.summary IS DISTINCT FROM NULLIF(trim(p_summary), '')
+      OR v_existing.details_json <> p_details_json THEN
+      RAISE EXCEPTION 'Entity Core event idempotency key was reused for different event content.'
+        USING ERRCODE = '23505';
+    END IF;
     RETURN jsonb_build_object(
       'taskId', p_task_id, 'sequence', v_existing.sequence,
       'version', v_task.version, 'status', v_task.status, 'duplicate', true
@@ -562,6 +574,16 @@ BEGIN
   SELECT * INTO v_existing FROM public.entity_core_task_checkpoints
    WHERE task_id = p_task_id AND idempotency_key = p_idempotency_key;
   IF FOUND THEN
+    IF v_existing.source_surface <> p_source_surface
+      OR v_existing.source_sequence IS DISTINCT FROM p_source_sequence
+      OR v_existing.agent_id <> p_agent_id
+      OR v_existing.step_id <> trim(p_step_id)
+      OR v_existing.phase <> p_phase
+      OR v_existing.progress <> p_progress
+      OR v_existing.state_json <> p_state_json THEN
+      RAISE EXCEPTION 'Entity Core checkpoint idempotency key was reused for different checkpoint content.'
+        USING ERRCODE = '23505';
+    END IF;
     RETURN jsonb_build_object(
       'taskId', p_task_id, 'sequence', v_existing.sequence,
       'version', v_task.version, 'duplicate', true
