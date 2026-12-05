@@ -149,11 +149,19 @@ final class DeviceCredentialStore {
         }
 
         boolean isUsable() {
-            return sessionToken != null && deviceToken != null;
+            // Require time for a complete bounded task plus network and clock-skew margin.
+            return isJwtCurrent(sessionToken, 330L)
+                    && deviceToken != null
+                    && deviceToken.matches("^[0-9a-f]{64}$")
+                    && deviceId != null;
         }
     }
 
     private static boolean isJwtCurrent(String token) {
+        return isJwtCurrent(token, 30L);
+    }
+
+    private static boolean isJwtCurrent(String token, long minimumRemainingSeconds) {
         if (token == null) return false;
         String[] parts = token.split("\\.", -1);
         if (parts.length != 3 || parts[1].isEmpty()) return false;
@@ -166,7 +174,7 @@ final class DeviceCredentialStore {
             if (!(expiresClaim instanceof Number)) return false;
             long expiresAt = ((Number) expiresClaim).longValue();
             long now = System.currentTimeMillis() / 1000L;
-            return expiresAt > now + 30L;
+            return expiresAt > now + Math.max(30L, minimumRemainingSeconds);
         } catch (IllegalArgumentException | JSONException error) {
             return false;
         } finally {
