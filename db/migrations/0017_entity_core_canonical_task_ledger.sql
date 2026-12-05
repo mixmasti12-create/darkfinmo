@@ -865,6 +865,8 @@ DECLARE
   v_task_id uuid;
   v_client_task_id text;
   v_capability_id text;
+  v_agent_id text;
+  v_created boolean := false;
 BEGIN
   IF NEW.entity_core_task_id IS NOT NULL THEN
     IF NOT EXISTS (
@@ -885,6 +887,17 @@ BEGIN
     WHEN 'forecast_review' THEN 'finance-news.direct-research'
     ELSE 'general.public-web-research'
   END;
+  v_agent_id := CASE NEW.task_type
+    WHEN 'finance_research' THEN 'data-scout'
+    WHEN 'finance_calculation' THEN 'quant-strategist'
+    WHEN 'risk_review' THEN 'risk-auditor'
+    WHEN 'forecast_review' THEN 'risk-auditor'
+    ELSE NULL
+  END;
+  IF v_agent_id IS NULL OR NEW.requested_agent_id IS DISTINCT FROM v_agent_id THEN
+    RAISE EXCEPTION 'The Agent OS task type does not match its registered specialist identity.'
+      USING ERRCODE = '22023';
+  END IF;
 
   INSERT INTO public.entity_core_tasks (
     user_id, client_task_id, trace_id, source_surface, capability_id,
@@ -912,6 +925,18 @@ BEGIN
   IF v_task_id IS NULL THEN
     RAISE EXCEPTION 'Could not associate the Agent OS queue row with its canonical Entity Core task.';
   END IF;
+  IF v_created THEN
+    INSERT INTO public.entity_core_task_events (
+      task_id,user_id,sequence,idempotency_key,event_type,
+      from_status,to_status,source_surface,actor_type,actor_id,summary,details_json
+    ) VALUES (
+      v_task_id,NEW.user_id,1,NEW.idempotency_key,'task_created',
+      NULL,CASE WHEN NEW.status = 'cancelled' THEN 'cancelled' ELSE 'queued' END,
+      'agent_os_cloud','user',NEW.user_id::text,
+      'Agent OS task created in the canonical Entity Core ledger.',
+      jsonb_build_object('queueType','agent_os_job_queue','jobId',NEW.job_id,'taskType',NEW.task_type)
+    );
+  END IF;
   NEW.entity_core_task_id := v_task_id;
   RETURN NEW;
 END;
@@ -935,6 +960,7 @@ DECLARE
   v_trace_id text;
   v_capability_id text;
   v_agent_id text;
+  v_created boolean := false;
 BEGIN
   IF NEW.entity_core_task_id IS NOT NULL THEN
     IF NOT EXISTS (
@@ -1006,6 +1032,7 @@ BEGIN
   )
   ON CONFLICT DO NOTHING
   RETURNING task_id INTO v_task_id;
+  v_created := v_task_id IS NOT NULL;
   IF v_task_id IS NULL THEN
     SELECT task_id INTO v_task_id FROM public.entity_core_tasks
      WHERE user_id = NEW.user_id AND client_task_id = v_client_task_id
@@ -1013,6 +1040,17 @@ BEGIN
   END IF;
   IF v_task_id IS NULL THEN
     RAISE EXCEPTION 'Could not associate the Android queue row with its canonical Entity Core task.';
+  END IF;
+  IF v_created THEN
+    INSERT INTO public.entity_core_task_events (
+      task_id,user_id,sequence,idempotency_key,event_type,
+      from_status,to_status,source_surface,actor_type,actor_id,summary,details_json
+    ) VALUES (
+      v_task_id,NEW.user_id,1,NEW.idempotency_key,'task_created',
+      NULL,'queued','android_device','user',NEW.user_id::text,
+      'Android device task created in the canonical Entity Core ledger.',
+      jsonb_build_object('queueType','device_runner_tasks','taskType',NEW.task_type,'deviceId',NEW.device_id)
+    );
   END IF;
   NEW.entity_core_task_id := v_task_id;
   RETURN NEW;
