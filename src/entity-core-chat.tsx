@@ -1886,7 +1886,9 @@ export function EntityCoreChat() {
         const reasons = ["Load the shared local model before I can generate a conversational answer."];
         if (shouldResearch && research.sources.length) reasons.push("I retrieved and saved " + research.sources.length + " unverified public source lead(s) in this task; they are displayed below but have not been synthesized.");
         if (connectorSources.length) reasons.push("I retrieved " + connectorSources.length + " read-only records from the selected account connector; they have not been synthesized yet.");
-        if (localDocumentResult) reasons.push("Data Scout validated " + localDocumentResult.fileNames.length + " supplied file(s) locally. Their contents remain in this browser session; reattach them after reload for another analysis.");
+        if (attachmentsForPrompt.length) reasons.push(localDocumentResult
+          ? "Data Scout validated " + localDocumentResult.fileNames.length + " supplied file(s) locally. Their contents remain in this browser session; reattach them after reload for another analysis."
+          : "The attached file(s) were read locally for this request. Reattach them after a reload if you need another analysis; original files are not uploaded or saved by this chat.");
         const message = createEntityChatMessage({
           role: "assistant",
           content: "I have your request, but a generative model is not loaded. I have not invented an answer. Use the local model control above, then send the request again.",
@@ -1917,7 +1919,9 @@ export function EntityCoreChat() {
         : "";
       const context = [
         "User request:\n" + userText,
-        localDocumentResult ? "Supplied local file context (browser-local, read-only):\n" + localDocumentResult.prompt : "",
+        attachmentsForPrompt.length
+          ? "Supplied local file context (browser-local, read-only):\n" + (localDocumentResult?.prompt ?? attachmentPrompt(attachmentsForPrompt))
+          : "",
         memoryContext,
         research.sources.length ? "Retrieved public source leads (unverified):\n" + researchPrompt(research.sources) : "",
         research.warning ? "Research warning: " + research.warning : "",
