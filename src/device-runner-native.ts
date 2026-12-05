@@ -168,15 +168,6 @@ export async function pairNativeLocalAgentOS(bearerToken: string): Promise<Nativ
   await sendNativeRequest("session.store", { accountId, accessToken });
   const response = await sendNativeRequest("local-agent.pair", { accountId, bearerToken });
   if (response.localAgentPaired !== true) throw new Error("The native Android bridge did not confirm the local Agent OS pairing.");
-  try {
-    await requestNativeLocalAgentOS("/models/inspect", "POST", {});
-  } catch (error) {
-    return {
-      paired: true,
-      connected: false,
-      error: error instanceof Error ? error.message : "The local model inventory could not be inspected.",
-    };
-  }
   return await getNativeLocalAgentOSStatus();
 }
 
@@ -187,32 +178,46 @@ export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSS
   const response = await sendNativeRequest("local-agent.status", { accountId });
   if (response.localAgentPaired !== true) return { paired: false, connected: false };
   const localStatus = response.result ?? {};
+  let inventory: Record<string, unknown> = {};
   let assignments: NativeLocalAgentOSAssignment[] = [];
+  let inventoryError: string | undefined;
   if (localStatus.connected === true) {
-    const assignmentResult = await requestNativeLocalAgentOS("/models/assignments", "GET");
-    assignments = Array.isArray(assignmentResult.assignments)
-      ? assignmentResult.assignments.flatMap((value) => {
-          if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-          const item = value as Record<string, unknown>;
-          if (typeof item.agentId !== "string" || typeof item.modelAvailable !== "boolean") return [];
-          return [{
-            agentId: item.agentId,
-            modelName: typeof item.modelName === "string" ? item.modelName : null,
-            assignmentRole: typeof item.assignmentRole === "string" ? item.assignmentRole : undefined,
-            modelAvailable: item.modelAvailable,
-          }];
-        })
-      : [];
+    try {
+      inventory = await requestNativeLocalAgentOS("/models/inspect", "POST", {});
+      if (inventory.connected === true) {
+        const assignmentResult = await requestNativeLocalAgentOS("/models/assignments", "GET");
+        assignments = Array.isArray(assignmentResult.assignments)
+          ? assignmentResult.assignments.flatMap((value) => {
+              if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+              const item = value as Record<string, unknown>;
+              if (typeof item.agentId !== "string" || typeof item.modelAvailable !== "boolean") return [];
+              return [{
+                agentId: item.agentId,
+                modelName: typeof item.modelName === "string" ? item.modelName : null,
+                assignmentRole: typeof item.assignmentRole === "string" ? item.assignmentRole : undefined,
+                modelAvailable: item.modelAvailable,
+              }];
+            })
+          : [];
+      } else {
+        inventoryError = "The local Agent OS did not confirm a loaded model inventory.";
+      }
+    } catch (error) {
+      inventoryError = error instanceof Error ? error.message : "The local model inventory could not be inspected.";
+    }
   }
   return {
     paired: true,
-    connected: localStatus.connected === true,
-    provider: typeof localStatus.provider === "string" ? localStatus.provider : undefined,
-    runtimeName: typeof localStatus.runtimeName === "string" ? localStatus.runtimeName : undefined,
-    modelCount: typeof localStatus.modelCount === "number" ? localStatus.modelCount : undefined,
-    models: Array.isArray(localStatus.models) ? localStatus.models as Array<Record<string, unknown>> : undefined,
+    connected: inventory.connected === true,
+    provider: typeof inventory.provider === "string" ? inventory.provider
+      : typeof localStatus.provider === "string" ? localStatus.provider : undefined,
+    runtimeName: typeof inventory.runtimeName === "string" ? inventory.runtimeName
+      : typeof localStatus.runtimeName === "string" ? localStatus.runtimeName : undefined,
+    modelCount: typeof inventory.modelCount === "number" ? inventory.modelCount : undefined,
+    models: Array.isArray(inventory.models) ? inventory.models as Array<Record<string, unknown>> : undefined,
     assignments,
-    error: typeof localStatus.error === "string" ? localStatus.error : undefined,
+    error: inventoryError ?? (typeof inventory.error === "string" ? inventory.error
+      : typeof localStatus.error === "string" ? localStatus.error : undefined),
   };
 }
 
