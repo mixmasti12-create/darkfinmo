@@ -270,9 +270,8 @@ export async function selectEntityCoreModelProvider(providerId: string): Promise
       throw new Error("Assign an installed phone-local model to Commander in the Phone-local Model Centre before selecting Termux for chat.");
     }
   } else if (providerId === BROWSER_WEBLLM_PROVIDER_ID) {
-    if (status.loaded !== true) {
-      throw new Error("Load the approved browser-local model before selecting it.");
-    }
+    // Selecting the browser provider is safe before load. The chat readiness
+    // gate still blocks inference until the user explicitly loads WebLLM.
   } else {
     throw new Error("This Model Centre provider is not selectable.");
   }
