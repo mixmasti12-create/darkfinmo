@@ -83,6 +83,11 @@ const AUXILIARY_EXECUTORS = Object.freeze([
     executorId: "entity-core-public-research-synthesis",
     agentId: "commander",
   },
+  {
+    capabilityId: "general.local-document-analysis",
+    executorId: "entity-core-local-documents-synthesis",
+    agentId: "commander",
+  },
 ]);
 const ALL_EXECUTORS = [...CAPABILITIES, ...AUXILIARY_EXECUTORS];
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map((item) => [item.capabilityId, item]));
@@ -118,6 +123,7 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
     throw new Error("Capability dispatch plan contains an invalid agent selection.");
   }
   const isPublicResearch = capabilityId === "general.public-web-research";
+  const isLocalDocumentAnalysis = capabilityId === "general.local-document-analysis";
   const requiredAgentIds = isPublicResearch ? ["risk-auditor"] : [];
   const selectedAgentIds = [...new Set([
     "commander",
@@ -152,14 +158,33 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
           dependsOn: ["audit-public-evidence"],
         },
       ]
-    : [{
-        stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
-        instruction: "Execute the explicitly registered " + definition.agentId + " adapter for " + capabilityId + ".",
-        expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
-        agentId: definition.agentId,
-        executorId,
-        dependsOn: [],
-      }];
+    : isLocalDocumentAnalysis
+      ? [
+          {
+            stepId: "collect-local-document-context",
+            instruction: "Data Scout validates supported local attachments, extracts bounded text and records only safe file metadata in the task checkpoint.",
+            expectedOutcome: "A browser-local document context or an explicit input/file-validation wait state.",
+            agentId: "data-scout",
+            executorId,
+            dependsOn: [],
+          },
+          {
+            stepId: "synthesize-local-document-analysis",
+            instruction: "Commander analyzes the Data Scout-validated local document context and returns a sourced, bounded response in the originating conversation.",
+            expectedOutcome: "A model-backed analysis or an explicit local-model wait state.",
+            agentId: "commander",
+            executorId: "entity-core-local-documents-synthesis",
+            dependsOn: ["collect-local-document-context"],
+          },
+        ]
+      : [{
+          stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
+          instruction: "Execute the explicitly registered " + definition.agentId + " adapter for " + capabilityId + ".",
+          expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
+          agentId: definition.agentId,
+          executorId,
+          dependsOn: [],
+        }];
   return {
     version: 1,
     route,
