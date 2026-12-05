@@ -21,7 +21,8 @@ const schema = {
 function browserProvider(calls = {}) {
   return createBrowserWebLLMProvider({
     getStatus: () => ({ loaded: false, loading: false, modelId: null, cloudFallbackEnabled: false }),
-    generate: async (_messages, options) => {
+    generate: async (modelMessages, options) => {
+      calls.messages = modelMessages;
       calls.generate = (calls.generate ?? 0) + 1;
       return { content: JSON.stringify({ summary: "browser result" }), provider: "webllm-browser", system: options.system };
     },
@@ -43,7 +44,12 @@ test("shared Model Centre exposes the browser provider without loading it or con
   assert.equal(status.providerId, BROWSER_WEBLLM_PROVIDER_ID);
   assert.equal(status.loaded, false);
   assert.deepEqual(calls, {});
-  const result = await centre.generate(messages, { temperature: 0.2, maxTokens: 120 });
+  const result = await centre.generate([
+    { role: "user", content: "first line\\nsecond\\tline\\u0000marker" },
+  ], { temperature: 0.2, maxTokens: 120 });
+  assert.deepEqual(calls.messages, [
+    { role: "user", content: "first line\\nsecond\\tline marker" },
+  ], "Prompt newlines and tabs are preserved while unsafe control characters are removed.");
   assert.equal(result.provider, "webllm-browser");
   assert.equal(result.system, "entity-core");
   assert.equal(calls.generate, 1);
