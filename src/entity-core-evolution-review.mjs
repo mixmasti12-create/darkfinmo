@@ -125,10 +125,10 @@ function normalizeReferences(value, allowedReferences) {
 }
 function normalizeResearchPlan(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const objective = text(value.objective ?? "", 180, "Research objective");
-  const questions = list(value.questions, 3, 85);
-  const evidenceToCollect = list(value.evidenceToCollect, 3, 85);
-  const acceptanceCriteria = list(value.acceptanceCriteria, 2, 85);
+  const objective = text(value.objective ?? "", 120, "Research objective");
+  const questions = list(value.questions, 2, 70);
+  const evidenceToCollect = list(value.evidenceToCollect, 2, 70);
+  const acceptanceCriteria = list(value.acceptanceCriteria, 2, 70);
   if (!objective || (!questions.length && !evidenceToCollect.length)) return null;
   return { objective, questions, evidenceToCollect, acceptanceCriteria };
 }
