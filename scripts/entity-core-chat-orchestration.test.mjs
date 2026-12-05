@@ -111,8 +111,8 @@ test("coding assistance owns code generation and optional public technical resea
   assert.match(handler, /coding-assistance result was saved to the originating conversation/);
   assert.doesNotMatch(handler, /runStockIntelligenceResearch|runWorldBankResearch|runEntityConnectorRead|analyzeEntityDocument|CODE_EXECUTION|child_process|spawn\(/);
   assert.match(sharedPipeline, /taskCapability === "general\.coding-assistance"/);
-  assert.doesNotMatch(sharedPipeline, /CODE_ASSISTANCE_SYSTEM_PROMPT/,
-    "Coding-specific synthesis must no longer be hidden in the generic completion path.");
+  assert.match(sharedPipeline, /codeAssistanceRequested[\\s\\S]*?CODE_ASSISTANCE_SYSTEM_PROMPT/,
+    "Uploaded source reviews handled by the local-document executor must retain the read-only coding prompt.");
 });
 
 test("general conversation assistance is an independent Commander handler with explicit local-model fallback", async () => {
