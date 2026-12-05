@@ -104,7 +104,7 @@ function cleanStringArray(value, limit, maxChars) {
 
 function collectSuppliedUrls(value, urls = new Set()) {
   if (typeof value === "string") {
-    const matches = value.match(/https:\/\/[^\\s<>\"']+/g) ?? [];
+    const matches = value.match(/https:\/\/[^\s<>"']+/g) ?? [];
     for (const match of matches) {
       const cleaned = match.replace(/[),.;!?]+$/g, "");
       try {
