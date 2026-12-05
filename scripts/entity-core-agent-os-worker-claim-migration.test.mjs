@@ -97,3 +97,17 @@ test("Agent OS cancellation mirrors never-claimed jobs and cannot cancel a newer
   assert.match(cancelled, /INSERT INTO public\.entity_core_task_events/);
   assert.match(cancelled, /claim_generation=v_job\.entity_core_claim_generation/);
 });
+
+
+test("Agent OS claim retires superseded queue rows and skips active canonical owners", async () => {
+  const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  const claimStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.claim_agent_os_job");
+  const mirrorStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.mirror_agent_os_job_event_to_entity_core");
+  const claimBody = migration.slice(claimStart, mirrorStart);
+  assert.match(claimBody, /UPDATE public\.agent_os_job_queue q[\s\S]*?status='failed_terminal'[\s\S]*?FROM public\.entity_core_tasks t/);
+  assert.match(claimBody, /t\.status IN \('completed','failed','cancelled','expired'\)/);
+  assert.match(claimBody, /q\.entity_core_claim_generation IS DISTINCT FROM c\.claim_generation/);
+  assert.match(claimBody, /AND t\.status NOT IN \('waiting_for_approval','delegated','completed','failed','cancelled','expired'\)/);
+  assert.match(claimBody, /AND NOT EXISTS \([\s\S]*?FROM public\.entity_core_task_execution_claims c[\s\S]*?c\.lease_expires_at>clock_timestamp\(\)/);
+  assert.match(migration, /IF v_expiry_event AND v_task\.status IN \('completed','failed','cancelled','expired'\) THEN\s+RETURN NEW/);
+});
