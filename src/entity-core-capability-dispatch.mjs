@@ -1,0 +1,215 @@
+const AGENT_IDS = new Set([
+  "commander",
+  "data-scout",
+  "quant-strategist",
+  "risk-auditor",
+  "ux-intelligence",
+  "evolution-agent",
+]);
+
+// Each route is explicitly bound to one capability-scoped executor and lead
+// specialist. The implementation callback is still the transitional shared
+// chat pipeline; these adapters enforce the dispatch boundary before it runs.
+const CAPABILITIES = Object.freeze([
+  {
+    capabilityId: "general.conversation-assistance",
+    routes: ["conversation-assistance"],
+    executorId: "entity-core-general-assistance",
+    agentId: "commander",
+  },
+  {
+    capabilityId: "general.coding-assistance",
+    routes: ["coding-assistance"],
+    executorId: "entity-core-coding-assistance",
+    agentId: "commander",
+  },
+  {
+    capabilityId: "general.public-web-research",
+    routes: ["public-web-research"],
+    executorId: "entity-core-public-research",
+    agentId: "data-scout",
+  },
+  {
+    capabilityId: "general.local-document-analysis",
+    routes: ["local-document-analysis", "source-code-review"],
+    executorId: "entity-core-local-documents",
+    agentId: "data-scout",
+  },
+  {
+    capabilityId: "general.first-party-experience-review",
+    routes: ["first-party-experience-review"],
+    executorId: "entity-core-ux-review",
+    agentId: "ux-intelligence",
+  },
+  {
+    capabilityId: "general.local-evidence-memory",
+    routes: ["local-task-history"],
+    executorId: "entity-core-task-history",
+    agentId: "commander",
+  },
+  {
+    capabilityId: "general.github-readonly",
+    routes: ["github-readonly"],
+    executorId: "entity-core-github-readonly",
+    agentId: "data-scout",
+  },
+  {
+    capabilityId: "general.render-readonly",
+    routes: ["render-readonly"],
+    executorId: "entity-core-render-readonly",
+    agentId: "data-scout",
+  },
+  {
+    capabilityId: "general.connected-app-review",
+    routes: ["connected-app-readonly"],
+    executorId: "entity-core-connected-app-review",
+    agentId: "data-scout",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
+    routes: ["finance-news-direct-research"],
+    executorId: "entity-core-finance-news",
+    agentId: "data-scout",
+  },
+]);
+const CAPABILITY_BY_ID = new Map(CAPABILITIES.map((item) => [item.capabilityId, item]));
+const CAPABILITY_BY_EXECUTOR = new Map(CAPABILITIES.map((item) => [item.executorId, item]));
+
+function requiredText(value, field, max = 180) {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new Error(field + " must contain 1 to " + max + " characters.");
+  }
+  return value.trim();
+}
+
+export function getEntityCoreCapabilityExecutorId(capabilityId, route) {
+  const id = requiredText(capabilityId, "Capability ID");
+  const selectedRoute = requiredText(route, "Route");
+  const definition = CAPABILITY_BY_ID.get(id);
+  if (!definition || !definition.routes.includes(selectedRoute)) {
+    throw new Error("No registered Entity Core executor is available for capability " + id + " on route " + selectedRoute + ".");
+  }
+  return definition.executorId;
+}
+
+export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("Capability dispatch plan input must be an object.");
+  }
+  const route = requiredText(input.route, "Route");
+  const capabilityId = requiredText(input.capabilityId, "Capability ID");
+  const definition = CAPABILITY_BY_ID.get(capabilityId);
+  const executorId = getEntityCoreCapabilityExecutorId(capabilityId, route);
+  const selected = Array.isArray(input.selectedAgentIds) ? [...new Set(input.selectedAgentIds)] : ["commander"];
+  if (selected.length < 1 || selected.length > AGENT_IDS.size || selected.some((id) => !AGENT_IDS.has(id))) {
+    throw new Error("Capability dispatch plan contains an invalid agent selection.");
+  }
+  const selectedAgentIds = [...new Set([
+    "commander",
+    definition.agentId,
+    ...selected.filter((id) => id !== "commander" && id !== definition.agentId),
+  ])];
+  return {
+    version: 1,
+    route,
+    capabilityId,
+    approvalGate: "user-action",
+    createdAt: now.toISOString(),
+    selectedAgentIds,
+    steps: [{
+      stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
+      instruction: "Execute the explicitly registered " + definition.agentId + " adapter for " + capabilityId + ".",
+      expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
+      agentId: definition.agentId,
+      executorId,
+      dependsOn: [],
+    }],
+  };
+}
+
+function capabilityOutput(outcome) {
+  if (!outcome || typeof outcome !== "object" || Array.isArray(outcome)) {
+    return {
+      taskDisposition: "blocked",
+      summary: "The capability handler returned no task record.",
+      error: "No capability task state was available after execution.",
+      evidenceRefs: [],
+    };
+  }
+  const status = typeof outcome.status === "string" ? outcome.status : "";
+  const summary = typeof outcome.summary === "string" && outcome.summary.trim()
+    ? outcome.summary.trim().slice(0, 500)
+    : "The capability handler returned no task summary.";
+  const evidenceRefs = Array.isArray(outcome.evidenceMemoryIds)
+    ? [...new Set(outcome.evidenceMemoryIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))].slice(0, 40)
+    : [];
+  if (status === "completed") return { taskDisposition: "completed", summary, evidenceRefs };
+  if (status === "waiting-for-input") return { taskDisposition: "waiting-for-input", summary, evidenceRefs };
+  if (status === "waiting-for-approval") return { taskDisposition: "waiting-for-approval", summary, evidenceRefs };
+  if (status === "delegated") return { taskDisposition: "delegated", summary, evidenceRefs };
+  if (status === "failed") return { taskDisposition: "failed", summary, error: summary, evidenceRefs };
+  if (status === "interrupted") {
+    return {
+      taskDisposition: "blocked",
+      summary: "The capability was interrupted before completion. Its saved checkpoints are retained.",
+      error: "The capability task was interrupted.",
+      evidenceRefs,
+    };
+  }
+  return {
+    taskDisposition: "blocked",
+    summary: "The capability handler returned without a terminal task update.",
+    error: "Capability task status was " + (status || "missing") + ".",
+    evidenceRefs,
+  };
+}
+
+/**
+ * A route-scoped adapter for the universal orchestrator. It refuses a task
+ * whose capability or executor ID does not match this adapter, before the
+ * shared implementation callback can run.
+ */
+export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, executeCapability, readOutcome }) {
+  const id = requiredText(executorId, "Executor ID");
+  const cap = requiredText(capabilityId, "Capability ID");
+  const definition = CAPABILITY_BY_EXECUTOR.get(id);
+  if (!definition || definition.capabilityId !== cap) {
+    throw new Error("Executor ID is not registered for the requested capability.");
+  }
+  if (typeof executeCapability !== "function") {
+    throw new Error("Capability executor requires an executeCapability function.");
+  }
+  if (typeof readOutcome !== "function") {
+    throw new Error("Capability executor requires a readOutcome function.");
+  }
+  return async function executeScopedCapability(input) {
+    if (input?.task?.capabilityId !== cap || input?.step?.executorId !== id) {
+      throw new Error("Capability executor refused a task or step outside its registered scope.");
+    }
+    await executeCapability(input);
+    return capabilityOutput(await readOutcome());
+  };
+}
+
+/**
+ * Build the explicit adapter registry. Each entry has an immutable executor
+ * and capability identity even while callbacks share the transitional
+ * first-party chat pipeline.
+ */
+export function createEntityCoreCapabilityExecutors({ executeCapability, readOutcome }) {
+  if (typeof executeCapability !== "function") {
+    throw new Error("Capability executor registry requires an executeCapability function.");
+  }
+  if (typeof readOutcome !== "function") {
+    throw new Error("Capability executor registry requires a readOutcome function.");
+  }
+  return Object.fromEntries(CAPABILITIES.map((definition) => [
+    definition.executorId,
+    createEntityCoreCapabilityExecutor({
+      executorId: definition.executorId,
+      capabilityId: definition.capabilityId,
+      executeCapability,
+      readOutcome,
+    }),
+  ]));
+}

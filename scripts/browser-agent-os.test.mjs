@@ -392,6 +392,16 @@ test("Skill Centre registers connected GitHub and Render comparison as a read-on
   assert.match(consoleSource, /readConnectedApps: true/);
 });
 
+test("the optional tools console does not interrupt a task owned by the active chat tab", async () => {
+  const [consoleSource, chatSource] = await Promise.all([
+    read("src/autonomous-entity-console.tsx"),
+    read("src/entity-core-chat.tsx"),
+  ]);
+  assert.doesNotMatch(consoleSource, /interruptUnfinishedEntityTasks/);
+  assert.match(chatSource, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId\)/);
+  assert.match(chatSource, /ENTITY_CHAT_EXECUTION_SESSION_KEY/);
+});
+
 test("Entity Core uses the shared versioned planner and persists a visible plan before execution", async () => {
   const [chat, planner, core] = await Promise.all([
     read("src/entity-core-chat.tsx"),
@@ -408,7 +418,7 @@ test("Entity Core uses the shared versioned planner and persists a visible plan 
   assert.doesNotMatch(planner, /await-human-acceptance/);
   assert.match(planner, /preserve-source-provenance/);
   assert.match(core, /executionPlan\?: EntityExecutionPlan \| null/);
-  assert.match(core, /executionPlan,\s*createdAt: timestamp/);
+  assert.match(core, /executionPlan,\s*resumeAttempts: 0,\s*lastResumedAt: null,\s*executionSessionId: draft\.executionSessionId/);
 });
 
 test("Entity Core code assistance uses the local model without enabling code execution or repository writes", async () => {

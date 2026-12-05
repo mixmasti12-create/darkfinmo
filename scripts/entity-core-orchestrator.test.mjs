@@ -1,0 +1,457 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  ENTITY_CORE_AGENT_IDS,
+  createUniversalEntityTask,
+  createUniversalEntityOrchestrator,
+} from "../src/entity-core-orchestrator.mjs";
+
+function idFactory() {
+  let value = 0;
+  return (prefix) => prefix + "-" + (++value);
+}
+function clockFactory() {
+  let value = Date.parse("2026-12-05T12:00:00.000Z");
+  return () => new Date(value += 1000);
+}
+function financePlan() {
+  return {
+    version: 1,
+    route: "finance-news-direct-research",
+    capabilityId: "finance-news.direct-research",
+    approvalGate: "user-action",
+    steps: [
+      { stepId: "search-public-sources", instruction: "Search public sources.", expectedOutcome: "Timestamped source evidence." },
+      { stepId: "calculate-scenarios", instruction: "Calculate supported scenarios.", expectedOutcome: "Reproducible scenario calculations." },
+      { stepId: "verify-evidence", instruction: "Audit sources and assumptions.", expectedOutcome: "Risk review and evidence gaps." },
+      { stepId: "synthesize-answer", instruction: "Synthesize the final answer.", expectedOutcome: "One evidence-linked report." },
+    ],
+  };
+}
+
+test("one universal task envelope preserves chat ownership, route and ordered step dependencies", () => {
+  const task = createUniversalEntityTask({
+    query: "Research a company and analyse its risks.",
+    conversationId: "conversation-1",
+    ownerId: "account-1",
+    executionPlan: financePlan(),
+  }, { now: clockFactory(), makeId: idFactory() });
+
+  assert.equal(task.schemaVersion, 1);
+  assert.equal(task.status, "planned");
+  assert.equal(task.conversationId, "conversation-1");
+  assert.equal(task.ownerId, "account-1");
+  assert.deepEqual(task.selectedAgentIds, ["commander", "data-scout", "quant-strategist", "risk-auditor"]);
+  assert.deepEqual(task.steps.map((step) => step.dependsOn), [[], ["search-public-sources"], ["calculate-scenarios"], ["verify-evidence"]]);
+  assert.deepEqual(ENTITY_CORE_AGENT_IDS, [
+    "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
+  ]);
+});
+
+test("invalid requests, duplicate step IDs, unsupported gates and oversized plans are rejected", () => {
+  assert.throws(() => createUniversalEntityTask({ query: "", executionPlan: financePlan() }), /User request/);
+  assert.throws(() => createUniversalEntityTask({ query: "valid", executionPlan: { ...financePlan(), approvalGate: "automatic" } }), /approval gate/);
+  const duplicate = financePlan();
+  duplicate.steps[1].stepId = duplicate.steps[0].stepId;
+  assert.throws(() => createUniversalEntityTask({ query: "valid", executionPlan: duplicate }), /duplicate step ID/);
+  const tooMany = financePlan();
+  tooMany.steps = Array.from({ length: 13 }, (_, index) => ({
+    stepId: "step-" + index, instruction: "Do step.", expectedOutcome: "Step result.",
+  }));
+  assert.throws(() => createUniversalEntityTask({ query: "valid", executionPlan: tooMany }), /between one and twelve/);
+});
+
+test("simple tasks remain lightweight while multi-step requests select the relevant specialist roles", () => {
+  const simple = createUniversalEntityTask({
+    query: "Explain what a balance sheet is.",
+    executionPlan: {
+      version: 1, route: "conversation-assistance", capabilityId: "general.conversation-assistance",
+      approvalGate: "local-model-opt-in",
+      steps: [{ stepId: "understand-request", instruction: "Understand the question.", expectedOutcome: "A clear response objective." }],
+    },
+  }, { makeId: idFactory() });
+  assert.deepEqual(simple.selectedAgentIds, ["commander"]);
+
+  const complex = createUniversalEntityTask({ query: "Research and audit.", executionPlan: financePlan() }, { makeId: idFactory() });
+  assert.ok(complex.selectedAgentIds.includes("data-scout"));
+  assert.ok(complex.selectedAgentIds.includes("quant-strategist"));
+  assert.ok(complex.selectedAgentIds.includes("risk-auditor"));
+  assert.ok(complex.selectedAgentIds.includes("commander"));
+});
+
+test("planner is the one entry point and emits a durable task-planned event", () => {
+  const observed = [];
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => financePlan(),
+    now: clockFactory(),
+    makeId: idFactory(),
+    onEvent: (event) => observed.push(event),
+  });
+  const planned = orchestrator.plan({
+    query: "Analyse the company.",
+    conversationId: "chat-22",
+    ownerId: "user-7",
+  });
+  assert.equal(planned.task.objective, "Analyse the company.");
+  assert.equal(planned.task.conversationId, "chat-22");
+  assert.equal(planned.events[0].type, "task_planned");
+  assert.equal(observed.length, 1);
+  assert.equal(observed[0].taskId, planned.task.taskId);
+});
+
+test("approval and model gates stop execution before invoking tools", async () => {
+  let calls = 0;
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "finance-handoff", capabilityId: "finance-news.commander-handoff",
+      approvalGate: "commander-human-review",
+      steps: [{ stepId: "plan", instruction: "Prepare the mission.", expectedOutcome: "A reviewed mission plan." }],
+    }),
+    executors: { commander: async () => { calls += 1; return { ok: true }; } },
+    makeId: idFactory(),
+  });
+  const planned = orchestrator.plan({ query: "Review this research request." });
+  const result = await orchestrator.execute(planned.task);
+  assert.equal(result.status, "waiting_for_approval");
+  assert.equal(calls, 0);
+
+  const modelOrchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "conversation", capabilityId: "general.conversation-assistance",
+      approvalGate: "local-model-opt-in",
+      steps: [{ stepId: "answer", instruction: "Answer.", expectedOutcome: "A response." }],
+    }),
+    executors: { commander: async () => { calls += 1; return { answer: "ok" }; } },
+    makeId: idFactory(),
+  });
+  const modelTask = modelOrchestrator.plan({ query: "Explain this." });
+  const waiting = await modelOrchestrator.execute(modelTask.task);
+  assert.equal(waiting.status, "waiting_for_input");
+  assert.equal(calls, 0);
+});
+
+test("registered agent executors run in dependency order and return outputs to the same task", async () => {
+  const calls = [];
+  const observed = [];
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => financePlan(),
+    executors: {
+      "data-scout": async ({ step }) => { calls.push(step.stepId); return { evidenceRefs: ["source-1"], summary: "Sources collected." }; },
+      "quant-strategist": async ({ priorOutputs, step }) => { calls.push(step.stepId); assert.equal(priorOutputs.length, 1); return { calculation: 12 }; },
+      "risk-auditor": async ({ priorOutputs, step }) => { calls.push(step.stepId); assert.equal(priorOutputs.length, 2); return { reviewed: true }; },
+      commander: async ({ priorOutputs, task, step }) => { calls.push(step.stepId); assert.equal(task.conversationId, "conversation-8"); assert.equal(priorOutputs.length, 3); return { report: "Completed." }; },
+    },
+    authorize: async () => true,
+    now: clockFactory(),
+    makeId: idFactory(),
+    onEvent: (event) => observed.push(event),
+  });
+  const planned = orchestrator.plan({ query: "Research this company.", conversationId: "conversation-8" });
+  const result = await orchestrator.execute(planned.task);
+  assert.equal(result.status, "completed");
+  assert.deepEqual(calls, ["search-public-sources", "calculate-scenarios", "verify-evidence", "synthesize-answer"]);
+  assert.equal(result.task.result.outputs.length, 4);
+  assert.equal(result.task.steps.every((step) => step.status === "completed"), true);
+  assert.ok(observed.some((event) => event.type === "task_completed"));
+  const sequences = observed.map((event) => event.sequence);
+  assert.deepEqual(sequences, [...sequences].sort((a, b) => a - b));
+});
+
+test("missing executors fail closed and are never reported as completed", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => financePlan(),
+    executors: { "data-scout": async () => ({ evidenceRefs: [] }) },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const planned = orchestrator.plan({ query: "Research the issuer." });
+  const result = await orchestrator.execute(planned.task);
+  assert.equal(result.status, "blocked");
+  assert.equal(result.task.steps[0].status, "completed");
+  assert.equal(result.task.steps[1].status, "blocked");
+  assert.match(result.task.error, /No executor is registered/);
+  assert.equal(result.task.result, null);
+});
+
+test("permission denial blocks the step before its executor is called", async () => {
+  let called = false;
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "document-review", capabilityId: "general.local-document-analysis",
+      approvalGate: "user-action",
+      steps: [{ stepId: "extract", instruction: "Extract a document.", expectedOutcome: "Bounded text." }],
+    }),
+    executors: { "data-scout": async () => { called = true; return { content: "unexpected" }; } },
+    authorize: () => false,
+    makeId: idFactory(),
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Review the uploaded file." }).task);
+  assert.equal(result.status, "blocked");
+  assert.equal(result.task.steps[0].status, "blocked");
+  assert.equal(called, false);
+});
+
+test("executor failures are traced and prevent dependent steps from running", async () => {
+  let secondCalled = false;
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "two-step", capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [
+        { stepId: "collect", instruction: "Collect evidence.", expectedOutcome: "Evidence." , agentId: "data-scout" },
+        { stepId: "review", instruction: "Verify evidence.", expectedOutcome: "Review.", agentId: "risk-auditor" },
+      ],
+    }),
+    executors: {
+      "data-scout": async () => { throw new Error("provider timeout"); },
+      "risk-auditor": async () => { secondCalled = true; return { ok: true }; },
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Research." }).task);
+  assert.equal(result.status, "failed");
+  assert.equal(result.task.steps[0].status, "failed");
+  assert.equal(secondCalled, false);
+  assert.match(result.events.at(-1).summary, /step failed/i);
+});
+
+test("terminal tasks cannot be silently rerun", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "simple", capabilityId: "general.conversation-assistance",
+      approvalGate: "user-action",
+      steps: [{ stepId: "answer", instruction: "Answer.", expectedOutcome: "Response." }],
+    }),
+    executors: { commander: async () => ({ answer: "done" }) },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const completed = await orchestrator.execute(orchestrator.plan({ query: "Hello." }).task);
+  assert.equal(completed.status, "completed");
+  await assert.rejects(() => orchestrator.execute(completed.task), /terminal task/);
+});
+
+test("executor registry exposes only explicitly registered adapter IDs", () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => financePlan(),
+    executors: { "data-scout": async () => ({}) },
+  });
+  assert.deepEqual(orchestrator.getExecutorIds(), ["data-scout"]);
+});
+
+test("executor execution is denied by default when no Core authorizer is connected", async () => {
+  let called = false;
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "conversation", capabilityId: "general.conversation-assistance",
+      approvalGate: "user-action",
+      steps: [{ stepId: "respond", instruction: "Respond.", expectedOutcome: "Answer.", agentId: "commander" }],
+    }),
+    executors: { commander: async () => { called = true; return { answer: "unsafe" }; } },
+    makeId: idFactory(),
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Explain this." }).task);
+  assert.equal(result.status, "blocked");
+  assert.equal(result.task.steps[0].status, "blocked");
+  assert.equal(called, false);
+  assert.match(result.task.error, /permission/);
+});
+
+
+test("blocked tasks resume after a real executor is registered", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "research", capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [{ stepId: "collect", instruction: "Collect sources.", expectedOutcome: "Source records.", agentId: "data-scout" }],
+    }),
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const planned = orchestrator.plan({ query: "Research a current topic." });
+  const blocked = await orchestrator.execute(planned.task);
+  assert.equal(blocked.status, "blocked");
+  assert.match(blocked.task.error, /No executor is registered/);
+  orchestrator.registerExecutor("data-scout", async () => ({ evidenceRefs: ["source-7"], summary: "Collected." }));
+  const resumed = await orchestrator.resume(blocked.task);
+  assert.equal(resumed.status, "completed");
+  assert.deepEqual(resumed.task.evidenceRefs, ["source-7"]);
+  assert.ok(resumed.events.some((event) => event.type === "task_completed"));
+});
+
+test("approval-waiting tasks resume only after approval is explicitly provided", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "restricted-read", capabilityId: "general.github-readonly",
+      approvalGate: "commander-human-review",
+      steps: [{ stepId: "inspect", instruction: "Inspect selected read-only source.", expectedOutcome: "Bounded report.", agentId: "data-scout" }],
+    }),
+    executors: { "data-scout": async () => ({ report: "Read-only result." }) },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const waiting = await orchestrator.execute(orchestrator.plan({ query: "Review this selected resource." }).task);
+  assert.equal(waiting.status, "waiting_for_approval");
+  const result = await orchestrator.resume(waiting.task, { approvalGranted: true });
+  assert.equal(result.status, "completed");
+});
+
+test("planned and waiting tasks can be cancelled with an auditable reason", async () => {
+  const observed = [];
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => financePlan(),
+    makeId: idFactory(),
+    onEvent: (event) => observed.push(event),
+  });
+  const planned = orchestrator.plan({ query: "Research a market topic." });
+  const result = orchestrator.cancel(planned.task, "The user stopped this request.");
+  assert.equal(result.status, "cancelled");
+  assert.match(result.task.error, /user stopped/i);
+  assert.ok(result.task.steps.every((step) => step.status === "skipped"));
+  assert.equal(result.events[0].type, "task_cancelled");
+  assert.equal(observed.at(-1).taskId, planned.task.taskId);
+  await assert.rejects(() => orchestrator.execute(result.task), /terminal task/);
+});
+
+test("orchestrator refuses duplicate execution claims and unsafe cancellation of an in-flight task", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "simple", capabilityId: "general.conversation-assistance",
+      approvalGate: "user-action",
+      steps: [{ stepId: "respond", instruction: "Respond.", expectedOutcome: "Answer.", agentId: "commander" }],
+    }),
+    executors: { commander: async () => ({ answer: "done" }) },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const planned = orchestrator.plan({ query: "Hello." });
+  const running = { ...planned.task, status: "running" };
+  await assert.rejects(() => orchestrator.execute(running), /cannot be claimed a second time/);
+  assert.throws(() => orchestrator.cancel(running), /active executor cancellation signal/);
+});
+
+
+test("a capability executor can return waiting-for-input without being marked as a completed task", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "general-conversation", capabilityId: "general.conversation-assistance",
+      approvalGate: "user-action",
+      steps: [{ stepId: "dispatch", instruction: "Dispatch the active capability.", expectedOutcome: "Explicit capability disposition.", agentId: "commander", executorId: "capability" }],
+    }),
+    executors: {
+      capability: async () => ({
+        taskDisposition: "waiting-for-input",
+        summary: "The local model must be loaded first.",
+      }),
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Explain a topic." }).task);
+  assert.equal(result.status, "waiting_for_input");
+  assert.equal(result.task.status, "waiting_for_input");
+  assert.equal(result.task.steps[0].status, "blocked");
+  assert.match(result.task.steps[0].error, /local model must be loaded/i);
+  assert.equal(result.task.result, null);
+  assert.ok(result.events.some((event) => event.type === "task_waiting"));
+});
+
+test("a capability executor can report a failure disposition without a false successful task result", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "connector-read", capabilityId: "general.github-readonly",
+      approvalGate: "user-action",
+      steps: [{ stepId: "dispatch", instruction: "Read the selected resource.", expectedOutcome: "Explicit capability disposition.", agentId: "commander", executorId: "capability" }],
+    }),
+    executors: {
+      capability: async () => ({
+        taskDisposition: "failed",
+        summary: "The selected connector failed.",
+        error: "HTTP 503",
+      }),
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const result = await orchestrator.execute(orchestrator.plan({ query: "Inspect my selected resource." }).task);
+  assert.equal(result.status, "failed");
+  assert.equal(result.task.result, null);
+  assert.equal(result.task.error, "HTTP 503");
+  assert.ok(result.events.some((event) => event.type === "task_failed"));
+});
+
+
+test("waiting-for-input disposition keeps the capability step resumable after new input", async () => {
+  let calls = 0;
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "local-model-chat", capabilityId: "general.conversation-assistance",
+      approvalGate: "user-action",
+      steps: [{ stepId: "respond", instruction: "Generate an answer.", expectedOutcome: "A response.", agentId: "commander", executorId: "capability" }],
+    }),
+    executors: {
+      capability: async () => {
+        calls += 1;
+        return calls === 1
+          ? { taskDisposition: "waiting-for-input", summary: "Load a local model first." }
+          : { taskDisposition: "completed", summary: "Response generated.", answer: "Done." };
+      },
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const planned = orchestrator.plan({ query: "Explain this concept." });
+  const waiting = await orchestrator.execute(planned.task);
+  assert.equal(waiting.status, "waiting_for_input");
+  assert.equal(waiting.task.steps[0].status, "blocked");
+  const resumed = await orchestrator.resume(waiting.task, { modelReady: true });
+  assert.equal(resumed.status, "completed");
+  assert.equal(calls, 2);
+});
+
+test("waiting-for-approval handoff cannot be silently completed by a generic resume", async () => {
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "commander-handoff", capabilityId: "finance-news.commander-handoff",
+      approvalGate: "user-action",
+      steps: [{ stepId: "send-handoff", instruction: "Send a review handoff.", expectedOutcome: "Commander inbox entry.", agentId: "commander", executorId: "handoff" }],
+    }),
+    executors: {
+      handoff: async () => ({ taskDisposition: "waiting-for-approval", summary: "Waiting for Commander review." }),
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+  const waiting = await orchestrator.execute(orchestrator.plan({ query: "Please send this for review." }).task);
+  assert.equal(waiting.status, "waiting_for_approval");
+  assert.equal(waiting.task.steps[0].status, "completed");
+  await assert.rejects(() => orchestrator.resume(waiting.task, { approvalGranted: true }), /approved continuation step/);
+});
+
+
+test("restarted orchestration attempts continue the prior task event sequence", async () => {
+  const observed = [];
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => ({
+      version: 1, route: "public-research", capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [{ stepId: "search", instruction: "Search.", expectedOutcome: "Sources.", agentId: "data-scout" }],
+    }),
+    executors: { "data-scout": async () => ({ result: "done" }) },
+    authorize: () => true,
+    makeId: idFactory(),
+    onEvent: (event) => observed.push(event),
+  });
+  const planned = orchestrator.plan({
+    query: "Research the source.",
+    taskId: "same-task-after-recovery",
+    traceId: "same-trace-after-recovery",
+    initialEventSequence: 12,
+  });
+  assert.equal(planned.events[0].sequence, 13);
+  const result = await orchestrator.execute(planned.task);
+  assert.equal(result.events[0].sequence, 14);
+  assert.ok(result.events.every((event, index) => index === 0 || event.sequence > result.events[index - 1].sequence));
+  assert.equal(result.events.at(-1).sequence, 17);
+});

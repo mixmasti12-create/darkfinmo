@@ -5,7 +5,9 @@ import { reviewFirstPartyExperience } from '../src/entity-core-experience-review
 import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
-  appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, interruptUnfinishedEntityTasks,
+  appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
+  getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution, interruptUnfinishedEntityTasks,
+  recordEntityTaskCapabilityCheckpoint, resumeInterruptedEntityTask,
   createInitialEntityState, runAutonomousEntityCycle, setEntityStatus, transitionEntityTaskRecord,
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
@@ -87,6 +89,9 @@ test('universal Entity Core intake separates general tasks from Finance & News',
   assert.equal(classifyEntityTaskDomain('Find the latest news for AAPL'), 'finance-news');
   assert.equal(classifyEntityTaskDomain('US'), 'general');
   assert.equal(classifyEntityTaskDomain('AI'), 'general');
+  assert.equal(classifyEntityTaskDomain('Review the UX of this product flow'), 'general');
+  assert.equal(classifyEntityTaskDomain('Explain the UI, URL and HTTP status codes'), 'general');
+  assert.equal(classifyEntityTaskDomain('Debug the SQL query and inspect the CSS layout'), 'general');
   assert.equal(isAllowedEntityResearchQuery('Summarize the latest RBI policy-rate announcement'), false);
 });
 
@@ -1070,4 +1075,490 @@ test("Entity Core memory retrieval ranks relevant local records and preserves ve
   assert.ok(results[0].matchedTerms.includes("inflation"));
   assert.equal(retrieveEntityRelevantMemories(remembered, "marine biology fossils", 5).length, 0);
   assert.ok(retrieveEntityRelevantMemories(remembered, "RBI policy", 50).length <= 12);
+});
+
+
+test('Entity Core persists the universal orchestration task and trace IDs without creating a second identity', () => {
+  const initial = createInitialEntityState();
+  const plan = {
+    version: 1,
+    route: 'finance-news-direct-research',
+    capabilityId: 'finance-news.direct-research',
+    approvalGate: 'user-action',
+    createdAt: '2026-12-05T12:00:00.000Z',
+    selectedAgentIds: ['commander', 'data-scout', 'quant-strategist', 'risk-auditor'],
+    steps: [
+      {
+        stepId: 'collect-sources',
+        instruction: 'Collect current public sources.',
+        expectedOutcome: 'Timestamped source leads.',
+        agentId: 'data-scout',
+        executorId: 'data-scout',
+        dependsOn: [],
+      },
+      {
+        stepId: 'calculate-scenarios',
+        instruction: 'Calculate source-backed scenarios.',
+        expectedOutcome: 'Reproducible calculations.',
+        agentId: 'quant-strategist',
+        executorId: 'quant-strategist',
+        dependsOn: ['collect-sources'],
+      },
+      {
+        stepId: 'audit-evidence',
+        instruction: 'Audit sources and assumptions.',
+        expectedOutcome: 'Independent evidence review.',
+        agentId: 'risk-auditor',
+        executorId: 'risk-auditor',
+        dependsOn: ['calculate-scenarios'],
+      },
+    ],
+  };
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'entity-task-shared-1',
+    traceId: 'entity-trace-shared-1',
+    query: 'Research the latest RBI policy decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    executionPlan: plan,
+  }, new Date('2026-12-05T12:00:00.000Z'), ports().makeId);
+  assert.equal(created.task.taskId, 'entity-task-shared-1');
+  assert.equal(created.task.traceId, 'entity-trace-shared-1');
+  assert.deepEqual(created.task.executionPlan.selectedAgentIds, plan.selectedAgentIds);
+  assert.equal(created.task.executionPlan.steps[1].agentId, 'quant-strategist');
+  assert.deepEqual(created.task.executionPlan.steps[1].dependsOn, ['collect-sources']);
+  assert.equal(created.state.taskTrace.at(-1).taskId, 'entity-task-shared-1');
+  assert.equal(created.state.taskTrace.at(-1).traceId, 'entity-trace-shared-1');
+  assert.throws(() => createEntityTaskRecord(created.state, {
+    taskId: 'entity-task-shared-1',
+    traceId: 'another-trace',
+    query: 'Research the latest RBI policy decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+  }), /task ID already exists/);
+  assert.throws(() => createEntityTaskRecord(initial, {
+    query: 'Research the latest RBI policy decision',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.direct-research',
+    executionPlan: { ...plan, selectedAgentIds: ['commander', 'intruder'] },
+  }), /invalid agent assignments/);
+});
+
+
+test('universal orchestration events persist against the originating Entity Core task and trace', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'task-with-events',
+    traceId: 'trace-with-events',
+    query: 'Research a technology topic',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+  });
+  const saved = appendEntityTaskExecutionEvents(created.state, 'task-with-events', [
+    {
+      eventId: 'event-start', taskId: 'task-with-events', traceId: 'trace-with-events',
+      sequence: 1, type: 'task_started', occurredAt: '2026-12-05T12:00:00.000Z',
+      summary: 'Core started execution.', agentId: 'commander', stepId: null, toolId: null,
+    },
+    {
+      eventId: 'event-step', taskId: 'task-with-events', traceId: 'trace-with-events',
+      sequence: 2, type: 'step_completed', occurredAt: '2026-12-05T12:00:01.000Z',
+      summary: 'Data Scout collected public evidence.', agentId: 'data-scout',
+      stepId: 'collect-evidence', toolId: 'public-search',
+      evidenceRefs: ['memory-1', 'memory-2'],
+    },
+  ]);
+  assert.equal(saved.taskTrace.at(-2).eventType, 'execution_event');
+  assert.equal(saved.taskTrace.at(-2).status, 'running');
+  assert.equal(saved.taskTrace.at(-1).agentId, 'data-scout');
+  assert.equal(saved.taskTrace.at(-1).stepId, 'collect-evidence');
+  assert.deepEqual(saved.taskTrace.at(-1).evidenceMemoryIds, ['memory-1', 'memory-2']);
+  assert.equal(saved.taskTrace.at(-1).orchestrationEventType, 'step_completed');
+  assert.equal(appendEntityTaskExecutionEvents(saved, 'task-with-events', [
+    {
+      eventId: 'event-step', taskId: 'task-with-events', traceId: 'trace-with-events',
+      sequence: 2, type: 'step_completed', occurredAt: '2026-12-05T12:00:01.000Z',
+      summary: 'Duplicate must be ignored.',
+    },
+  ]).taskTrace.length, saved.taskTrace.length);
+  const unchanged = appendEntityTaskExecutionEvents(saved, 'task-with-events', [
+    {
+      eventId: 'bad-owner-event', taskId: 'other-task', traceId: 'trace-with-events',
+      sequence: 3, type: 'step_completed', occurredAt: '2026-12-05T12:00:02.000Z',
+      summary: 'Wrong task reference.',
+    },
+  ]);
+  assert.equal(unchanged.taskTrace.length, saved.taskTrace.length, "events from a different task must be ignored");
+});
+
+
+test('task session ownership prevents another active tab from being marked interrupted', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'tab-owned-task',
+    traceId: 'tab-owned-trace',
+    conversationId: 'tab-owned-conversation',
+    executionSessionId: 'tab-a',
+    query: 'Research a public technical topic',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1, route: 'public-web-research', capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action', createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'search', instruction: 'Search public sources.', expectedOutcome: 'Timestamped source leads.' }],
+    },
+  }, new Date('2026-12-05T12:00:00.000Z'));
+  const running = transitionEntityTaskRecord(
+    created.state, created.task.taskId, 'running', {}, new Date('2026-12-05T12:00:00.000Z'),
+  );
+  const foreignTab = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-b',
+  );
+  assert.equal(foreignTab.tasks[0].status, 'running', 'fresh work owned by another tab remains active');
+  const periodicSameTab = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a', false,
+  );
+  assert.equal(periodicSameTab.tasks[0].status, 'running', 'periodic checks do not interrupt a fresh lease owned by this tab');
+  const sameTabReload = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:00:30.000Z'), undefined, 'tab-a',
+  );
+  assert.equal(sameTabReload.tasks[0].status, 'interrupted', 'reload in the owning tab detects its previous page execution');
+  const staleForeignTab = interruptUnfinishedEntityTasks(
+    running, new Date('2026-12-05T12:06:00.000Z'), undefined, 'tab-b',
+  );
+  assert.equal(staleForeignTab.tasks[0].status, 'interrupted', 'a lease that stops heartbeating becomes recoverable');
+
+  const heartbeat = heartbeatEntityTaskExecution(
+    running, created.task.taskId, 'tab-a', new Date('2026-12-05T12:00:45.000Z'),
+  );
+  assert.equal(heartbeat.tasks[0].executionHeartbeatAt, '2026-12-05T12:00:45.000Z');
+  const rejectedHeartbeat = heartbeatEntityTaskExecution(
+    running, created.task.taskId, 'tab-b', new Date('2026-12-05T12:00:45.000Z'),
+  );
+  assert.equal(rejectedHeartbeat, running, 'a non-owning tab cannot refresh another session lease');
+
+  const waitingForInput = transitionEntityTaskRecord(running, created.task.taskId, 'waiting-for-input');
+  const resumedByOtherTab = transitionEntityTaskRecord(waitingForInput, created.task.taskId, 'running');
+  const claimedByTabB = heartbeatEntityTaskExecution(
+    resumedByOtherTab, created.task.taskId, 'tab-b', new Date('2026-12-05T12:01:00.000Z'), true,
+  );
+  assert.equal(claimedByTabB.tasks[0].executionSessionId, 'tab-b',
+    'an explicit user clarification may transfer a waiting task to the tab that received it');
+});
+
+test('interrupted task recovery preserves task identity, plan, evidence and chronological trace', () => {
+  const initial = createInitialEntityState();
+  const plan = {
+    version: 1,
+    route: 'public-web-research',
+    capabilityId: 'general.public-web-research',
+    approvalGate: 'user-action',
+    createdAt: '2026-12-05T12:00:00.000Z',
+    selectedAgentIds: ['commander', 'data-scout'],
+    steps: [{
+      stepId: 'collect-sources',
+      instruction: 'Collect public source evidence.',
+      expectedOutcome: 'Timestamped source leads.',
+      agentId: 'data-scout',
+      executorId: 'public-search',
+      dependsOn: [],
+    }],
+  };
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'recoverable-task-1',
+    traceId: 'recoverable-trace-1',
+    conversationId: 'conversation-owned-1',
+    executionSessionId: 'tab-before-recovery',
+    query: 'Research a public technology topic',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: plan,
+  }, new Date('2026-12-05T12:00:00.000Z'), ports().makeId);
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const interrupted = transitionEntityTaskRecord(running, created.task.taskId, 'interrupted', {
+    summary: 'Browser session stopped after the source retrieval checkpoint.',
+    evidenceMemoryIds: ['saved-evidence-1', 'saved-evidence-2'],
+  }, new Date('2026-12-05T12:01:00.000Z'));
+  assert.throws(() => transitionEntityTaskRecord(
+    interrupted, created.task.taskId, 'running', { resume: true },
+  ), /Invalid Entity Core task transition/,
+  'The generic transition function must not expose an interrupted-task resume bypass.');
+  const resumed = resumeInterruptedEntityTask(
+    interrupted,
+    created.task.taskId,
+    'conversation-owned-1',
+    new Date('2026-12-05T12:02:00.000Z'),
+    ports().makeId,
+    'tab-after-recovery',
+  );
+  const recovered = resumed.tasks.find((task) => task.taskId === created.task.taskId);
+  assert.equal(recovered.status, 'running');
+  assert.equal(recovered.taskId, created.task.taskId);
+  assert.equal(recovered.traceId, created.task.traceId);
+  assert.equal(recovered.conversationId, 'conversation-owned-1');
+  assert.equal(recovered.resumeAttempts, 1);
+  assert.equal(recovered.lastResumedAt, '2026-12-05T12:02:00.000Z');
+  assert.equal(recovered.executionSessionId, 'tab-after-recovery');
+  assert.equal(recovered.executionHeartbeatAt, '2026-12-05T12:02:00.000Z');
+  assert.equal(recovered.completedAt, null);
+  assert.deepEqual(recovered.evidenceMemoryIds, ['saved-evidence-1', 'saved-evidence-2']);
+  assert.deepEqual(recovered.executionPlan, plan);
+  assert.equal(resumed.taskTrace.at(-1).eventType, 'execution_event');
+  assert.equal(resumed.taskTrace.at(-1).orchestrationEventType, 'task_resumed');
+  assert.equal(resumed.taskTrace.at(-1).taskId, created.task.taskId);
+  assert.equal(resumed.taskTrace.at(-1).traceId, created.task.traceId);
+  assert.equal(resumed.taskTrace.at(-1).agentId, 'commander');
+  assert.equal(resumed.taskTrace.at(-3).status, 'interrupted');
+  assert.equal(resumed.taskTrace.at(-2).status, 'running');
+  assert.equal(resumed.taskTrace.at(-1).orchestrationEventType, 'task_resumed');
+  assert.throws(() => resumeInterruptedEntityTask(
+    resumed,
+    created.task.taskId,
+    'conversation-owned-1',
+  ), /Only interrupted tasks/);
+});
+
+test('interrupted task recovery rejects another conversation, non-interrupted state and invalid plans', () => {
+  const initial = createInitialEntityState();
+  const plan = {
+    version: 1, route: 'conversation-assistance',
+    capabilityId: 'general.conversation-assistance', approvalGate: 'local-model-opt-in',
+    createdAt: '2026-12-05T12:00:00.000Z',
+    steps: [{ stepId: 'answer', instruction: 'Answer.', expectedOutcome: 'Response.' }],
+  };
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'conversation-bound-task',
+    traceId: 'conversation-bound-trace',
+    conversationId: 'conversation-a',
+    query: 'Explain the purpose of a semaphore',
+    domain: 'general',
+    capabilityId: 'general.conversation-assistance',
+    executionPlan: plan,
+  });
+  const running = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  const interrupted = transitionEntityTaskRecord(running, created.task.taskId, 'interrupted');
+  assert.throws(() => resumeInterruptedEntityTask(interrupted, created.task.taskId, 'conversation-b'), /originating conversation/);
+  assert.throws(() => resumeInterruptedEntityTask(running, created.task.taskId, 'conversation-a'), /Only interrupted tasks/);
+
+  const noPlan = createEntityTaskRecord(initial, {
+    taskId: 'legacy-no-plan-task',
+    traceId: 'legacy-no-plan-trace',
+    conversationId: 'conversation-a',
+    query: 'Explain a simple concept',
+    domain: 'general',
+    capabilityId: 'general.conversation-assistance',
+  });
+  const noPlanInterrupted = transitionEntityTaskRecord(
+    transitionEntityTaskRecord(noPlan.state, noPlan.task.taskId, 'running'),
+    noPlan.task.taskId,
+    'interrupted',
+  );
+  assert.throws(() => resumeInterruptedEntityTask(noPlanInterrupted, noPlan.task.taskId, 'conversation-a'), /no validated execution plan/);
+});
+
+test('interrupted Commander handoffs cannot be automatically replayed because the send outcome may be uncertain', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'commander-handoff-task',
+    traceId: 'commander-handoff-trace',
+    conversationId: 'conversation-finance',
+    query: 'Send this finance research to the Commander for review',
+    domain: 'finance-news',
+    capabilityId: 'finance-news.commander-handoff',
+    executionPlan: {
+      version: 1, route: 'finance-news-commander-handoff',
+      capabilityId: 'finance-news.commander-handoff',
+      approvalGate: 'commander-human-review',
+      createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'handoff', instruction: 'Send a supervised handoff.', expectedOutcome: 'Commander inbox item.' }],
+    },
+  });
+  const interrupted = transitionEntityTaskRecord(
+    transitionEntityTaskRecord(created.state, created.task.taskId, 'running'),
+    created.task.taskId,
+    'interrupted',
+  );
+  assert.throws(() => resumeInterruptedEntityTask(interrupted, created.task.taskId, 'conversation-finance'), /may already have reached the Commander inbox/);
+});
+
+test('interrupted task recovery is bounded and requires a new task after three explicit retries', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'retry-bounded-task',
+    traceId: 'retry-bounded-trace',
+    conversationId: 'conversation-retry',
+    query: 'Research a free public documentation topic',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1, route: 'public-web-research', capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action', createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'search', instruction: 'Search public sources.', expectedOutcome: 'Source leads.' }],
+    },
+  });
+  let state = transitionEntityTaskRecord(created.state, created.task.taskId, 'running');
+  state = transitionEntityTaskRecord(state, created.task.taskId, 'interrupted');
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    state = resumeInterruptedEntityTask(state, created.task.taskId, 'conversation-retry');
+    assert.equal(state.tasks[0].resumeAttempts, attempt);
+    state = transitionEntityTaskRecord(state, created.task.taskId, 'interrupted');
+  }
+  assert.throws(() => resumeInterruptedEntityTask(state, created.task.taskId, 'conversation-retry'), /safe resume limit/);
+});
+
+
+test('capability checkpoints are typed, bounded, idempotent and tied to one input fingerprint', () => {
+  const initial = createInitialEntityState();
+  const created = createEntityTaskRecord(initial, {
+    taskId: 'checkpoint-task',
+    traceId: 'checkpoint-trace',
+    conversationId: 'checkpoint-conversation',
+    query: 'Research a public technical topic with sources',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1, route: 'public-web-research', capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action', createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'search', instruction: 'Search sources.', expectedOutcome: 'Saved public source leads.' }],
+    },
+  });
+  const inputFingerprint = 'a1b2c3d4';
+  let state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'started',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Public search started.',
+    evidenceMemoryIds: [],
+  }, new Date('2026-12-05T12:00:01.000Z'));
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Public sources saved.',
+    evidenceMemoryIds: ['evidence-public-1'],
+    output: {
+      sources: [
+        {
+          title: 'Verified URL shape',
+          url: 'https://example.org/research',
+          snippet: 'A bounded source snippet.',
+          publishedAt: '2026-12-01',
+          retrievedAt: '2026-12-05T12:00:02.000Z',
+          pageTitle: null,
+          pagePublishedAt: null,
+          pageRetrievedAt: null,
+          pageExcerpt: null,
+          pageStatus: 'search-snippet-only',
+        },
+        {
+          title: 'Unsafe URL',
+          url: 'javascript:alert(1)',
+          snippet: 'Must not be stored.',
+          publishedAt: null,
+          retrievedAt: '2026-12-05T12:00:02.000Z',
+          pageTitle: null,
+          pagePublishedAt: null,
+          pageRetrievedAt: null,
+          pageExcerpt: null,
+          pageStatus: 'search-snippet-only',
+        },
+      ],
+      warning: null,
+      analysis: null,
+      secret: 'this field must be discarded',
+    },
+  }, new Date('2026-12-05T12:00:02.000Z'));
+  const completed = getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', inputFingerprint);
+  assert.equal(completed.status, 'completed');
+  assert.equal(completed.attempt, 1);
+  assert.deepEqual(completed.evidenceMemoryIds, ['evidence-public-1']);
+  assert.equal(completed.output.sources.length, 1, 'unsafe source URLs are discarded');
+  assert.equal(completed.output.sources[0].url, 'https://example.org/research');
+  assert.equal(completed.output.secret, undefined, 'unrecognised output properties are not persisted');
+  assert.equal(state.tasks[0].evidenceMemoryIds.includes('evidence-public-1'), true);
+
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'started',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'A delayed start event must not downgrade a completed stage.',
+  }, new Date('2026-12-05T12:00:03.000Z'));
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', inputFingerprint).status, 'completed');
+
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'evidence-ledger',
+    stageIndex: 50,
+    status: 'completed',
+    inputFingerprint,
+    agentId: 'data-scout',
+    executorId: 'entity-evidence-ledger',
+    summary: 'The evidence ledger was committed.',
+    evidenceMemoryIds: ['evidence-public-1'],
+  });
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'evidence-ledger', inputFingerprint).status, 'completed');
+
+  // A changed request or reattached file invalidates reusable outputs, not the
+  // historical evidence links already retained on the task.
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    stageId: 'public-search',
+    stageIndex: 10,
+    status: 'started',
+    inputFingerprint: 'b2c3d4e5',
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Changed input requires new research.',
+  });
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', inputFingerprint), null);
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'evidence-ledger', inputFingerprint), null);
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', 'b2c3d4e5').status, 'started');
+  assert.deepEqual(state.tasks[0].evidenceMemoryIds, ['evidence-public-1']);
+});
+
+test('capability checkpoints retry failed stages with a new attempt and reject malformed records', () => {
+  const created = createEntityTaskRecord(createInitialEntityState(), {
+    taskId: 'checkpoint-retry-task',
+    traceId: 'checkpoint-retry-trace',
+    conversationId: 'checkpoint-retry-conversation',
+    query: 'Research a public technical topic with sources',
+    domain: 'general',
+    capabilityId: 'general.public-web-research',
+    executionPlan: {
+      version: 1, route: 'public-web-research', capabilityId: 'general.public-web-research',
+      approvalGate: 'user-action', createdAt: '2026-12-05T12:00:00.000Z',
+      steps: [{ stepId: 'search', instruction: 'Search.', expectedOutcome: 'Source leads.' }],
+    },
+  });
+  const checkpoint = {
+    stageId: 'public-search',
+    stageIndex: 10,
+    inputFingerprint: 'a1b2c3d4',
+    agentId: 'data-scout',
+    executorId: 'public-search',
+    summary: 'Search stage result.',
+    evidenceMemoryIds: [],
+  };
+  let state = recordEntityTaskCapabilityCheckpoint(created.state, created.task.taskId, {
+    ...checkpoint, status: 'failed',
+  });
+  state = recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    ...checkpoint, status: 'started',
+  });
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', 'a1b2c3d4').attempt, 2);
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, created.task.taskId, 'public-search', 'a1b2c3d4').status, 'started');
+  assert.throws(() => recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    ...checkpoint, stageId: '../unsafe', status: 'completed',
+  }), /schema validation/);
+  assert.throws(() => recordEntityTaskCapabilityCheckpoint(state, created.task.taskId, {
+    ...checkpoint, inputFingerprint: 'not-a-fingerprint', status: 'completed',
+  }), /schema validation/);
+  assert.equal(getEntityTaskCapabilityCheckpoint(state, 'another-task', 'public-search', 'a1b2c3d4'), null);
 });

@@ -1,0 +1,104 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+test("every new Entity Core chat task is planned through the universal envelope and keeps one task identity", async () => {
+  const [chat, taskCore] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /createUniversalEntityTask/);
+  assert.match(chat, /createUniversalEntityOrchestrator/);
+  assert.match(chat, /createEntityCoreCapabilityDispatchPlan/);
+  assert.match(chat, /createEntityCoreCapabilityExecutors/);
+  assert.doesNotMatch(chat, /entity-core-chat-capability/);
+  assert.match(chat, /dispatcherExecutorId/);
+  assert.match(chat, /step\.executorId === dispatcherExecutorId/);
+  assert.match(chat, /activeCapabilityExecutorId = dispatcherExecutorId/);
+  assert.match(chat, /appendEntityTaskExecutionEvents/);
+  assert.match(chat, /orchestrator\.execute\(dispatchedTask\.task/);
+  assert.match(chat, /conversationId: existing\.conversationId/);
+  assert.match(chat, /taskId: universalTask\.taskId,\s*traceId: universalTask\.traceId,\s*conversationId: existing\.conversationId/);
+  assert.match(chat, /selectedAgentIds: universalTask\.selectedAgentIds/);
+  assert.match(chat, /taskId: universalTask\.taskId/);
+  assert.match(chat, /traceId: universalTask\.traceId/);
+  assert.match(chat, /Planned agent roles:/);
+  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.match(chat, /createEntityCoreCapabilityExecutor/);
+  assert.match(taskCore, /taskId\?: string/);
+  assert.match(taskCore, /traceId\?: string/);
+  assert.match(taskCore, /Entity Core task ID already exists/);
+});
+
+test("the normal chat route still does not claim that planning alone has executed specialists", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /createUniversalEntityTask/);
+  assert.match(chat, /These are planned steps, not completed operations/);
+  assert.match(chat, /Only use the separate Commander inbox when the user explicitly asks/);
+});
+
+
+test("chat flushes orchestrator lifecycle events before capability checkpoints and after execution", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /pendingOrchestrationEvents: UniversalEntityExecutionEvent\[\]/);
+  assert.match(chat, /const flushOrchestrationEvents = async/);
+  assert.match(chat, /if \(event\.type !== "task_planned"\) pendingOrchestrationEvents\.push\(event\)/);
+  assert.match(chat, /if \(!activeState\) return;\s*taskState = activeState;\s*await flushOrchestrationEvents\(\);\s*if \(taskState\) activeState = taskState;/);
+  assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{ userInitiated: true \}\);\s*await flushOrchestrationEvents\(\);/);
+});
+
+
+test("the originating chat renders its own persisted execution trace", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /const \[entityTaskTrace, setEntityTaskTrace\]/);
+  assert.match(chat, /setEntityTaskTrace\(next\.taskTrace \?\? \[\]\)/);
+  assert.match(chat, /setEntityTaskTrace\(state\?\.taskTrace \?\? \[\]\)/);
+  assert.match(chat, /activeTaskIds = useMemo/);
+  assert.match(chat, /entityTaskTrace\s*\.filter\(\(event\) => activeTaskIds\.has\(event\.taskId\)\)/);
+  assert.match(chat, /aria-label="Task execution trace"/);
+  assert.match(chat, /event\.orchestrationEventType \?\? event\.eventType/);
+  assert.match(chat, /event\.agentId, event\.stepId, event\.toolId/);
+});
+
+
+test("interrupted tasks can be resumed only from their originating chat and require missing local files to be reattached", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const core = await readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8");
+  assert.match(chat, /resumeInterruptedEntityTask/);
+  assert.match(chat, /heartbeatEntityTaskExecution/);
+  assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId\)/);
+  assert.match(chat, /ENTITY_CHAT_EXECUTION_SESSION_KEY/);
+  assert.match(chat, /window\.setInterval\(\(\) =>/);
+  assert.match(chat, /interruptUnfinishedEntityTasks\(state, new Date\(\), undefined, executionSessionId, false\)/);
+  assert.match(chat, /setInterval\(checkStaleExecutionLeases, 30_000\)/);
+  assert.match(chat, /executionSessionId,/);
+  assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string\)/);
+  assert.match(chat, /resumeCandidate\.conversationId !== existing\.conversationId/);
+  assert.match(chat, /resumeCandidate\.status !== "interrupted"/);
+  assert.match(chat, /Reattach the original local file\(s\) before resuming this task/);
+  assert.match(chat, /The original user request is missing from this conversation/);
+  assert.match(chat, /missingOriginalRequest \|\| missingFileNames\.length > 0/);
+  assert.match(chat, /aria-label="Interrupted task recovery"/);
+  assert.match(chat, /onClick=\{\(\) => void submit\(undefined, task\.taskId\)\}/);
+  assert.match(chat, /Automatic replay is disabled to avoid creating duplicate handoffs/);
+  assert.match(core, /ENTITY_MAX_TASK_RESUMES = 3/);
+  assert.match(core, /ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES/);
+  assert.match(core, /Only interrupted tasks can be resumed through recovery/);
+  assert.match(core, /This task can only be resumed from its originating conversation/);
+});
+
+
+test("the chat reuses completed public search and evidence checkpoints for an unchanged request", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const core = await readFile(new URL("../src/autonomous-entity-core.ts", import.meta.url), "utf8");
+  assert.match(chat, /fingerprintEntityCapabilityInput\(userText, attachmentsForPrompt\)/);
+  assert.match(chat, /getSavedCheckpoint\("public-search"\)/);
+  assert.match(chat, /savedSearch\?\.status === "completed" && savedSearch\.output\?\.sources/);
+  assert.match(chat, /Reused .* source lead\(s\) from the completed checkpoint/);
+  assert.match(chat, /getSavedCheckpoint\("evidence-ledger"\)/);
+  assert.match(chat, /savedEvidence\?\.status === "completed"/);
+  assert.match(chat, /Reused .* previously saved evidence item\(s\)/);
+  assert.match(core, /recordEntityTaskCapabilityCheckpoint/);
+  assert.match(core, /getEntityTaskCapabilityCheckpoint/);
+  assert.match(core, /inputChanged = Boolean\(task\.capabilityInputFingerprint/);
+});

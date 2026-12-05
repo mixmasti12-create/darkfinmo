@@ -220,7 +220,7 @@ test("Finance handoff acceptance links the original message to one idempotent mi
   assert.match(panel, /status: "completed",\s*missionRef: mission\.missionId/);
   assert.match(core, /intakeSource: sourceEntityTaskId \? "entity-core-handoff" : "commander-created"/);
   assert.match(core, /Entity Core mission intake requires both its source task and coordination message references/);
-  assert.match(entityChat, /entityTaskRef: trackedTask\.taskId/);
+  assert.match(entityChat, /entityTaskRef: activeTask\.taskId/);
   assert.match(entityChat, /synchronizeAcceptedFinanceHandoffs/);
   assert.match(entityCore, /"waiting-for-approval": \["delegated"/);
 });

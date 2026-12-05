@@ -12,6 +12,10 @@ export type EntityGoalAction =
 export type EntityGoalStatus = "queued" | "in-progress" | "completed" | "blocked";
 export type EntityMemoryKind = "observation" | "research" | "reflection";
 export type EntityTaskDomain = "general" | "finance-news";
+export type EntityCoreAgentId = "commander" | "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence" | "evolution-agent";
+const ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS: ReadonlySet<EntityCoreAgentId> = new Set([
+  "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
+]);
 export interface EntityResearchMemoryDraft {
   title: string;
   content: string;
@@ -38,6 +42,9 @@ export interface EntityExecutionPlanStep {
   stepId: string;
   instruction: string;
   expectedOutcome: string;
+  agentId?: EntityCoreAgentId;
+  executorId?: string;
+  dependsOn?: string[];
 }
 export interface EntityExecutionPlan {
   version: 1;
@@ -45,6 +52,7 @@ export interface EntityExecutionPlan {
   capabilityId: EntityTaskCapabilityId;
   approvalGate: EntityExecutionApprovalGate;
   createdAt: string;
+  selectedAgentIds?: EntityCoreAgentId[];
   steps: EntityExecutionPlanStep[];
 }
 export interface EntityTaskBrief {
@@ -60,7 +68,7 @@ export interface EntityTaskBriefDraft {
   uncertainties: readonly string[];
   modelId: string;
 }
-export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved" | "mission_progress";
+export type EntityTaskTraceEventType = "task_created" | "status_changed" | "brief_saved" | "mission_progress" | "execution_event";
 export interface EntityTaskTraceEvent {
   eventId: string;
   taskId: string;
@@ -71,6 +79,11 @@ export interface EntityTaskTraceEvent {
   occurredAt: string;
   summary: string;
   evidenceMemoryIds: string[];
+  sequence?: number;
+  orchestrationEventType?: string;
+  agentId?: EntityCoreAgentId | null;
+  stepId?: string | null;
+  toolId?: string | null;
 }
 export interface EntityLinkedMissionProgress {
   missionStatus: string;
@@ -81,9 +94,45 @@ export interface EntityLinkedMissionProgress {
   latestSummary: string | null;
   updatedAt: string;
 }
+export type EntityCapabilityCheckpointStatus = "started" | "completed" | "waiting" | "failed";
+
+export interface EntityCapabilityCheckpointSource {
+  title: string;
+  url: string;
+  snippet: string;
+  publishedAt: string | null;
+  retrievedAt: string;
+  pageTitle?: string | null;
+  pagePublishedAt?: string | null;
+  pageRetrievedAt?: string | null;
+  pageExcerpt?: string | null;
+  pageStatus?: "search-snippet-only" | "retrieved-unverified" | null;
+}
+
+export interface EntityCapabilityCheckpointOutput {
+  sources?: EntityCapabilityCheckpointSource[];
+  warning?: string | null;
+  analysis?: string | null;
+}
+
+export interface EntityCapabilityCheckpoint {
+  stageId: string;
+  stageIndex: number;
+  status: EntityCapabilityCheckpointStatus;
+  inputFingerprint: string;
+  agentId: EntityCoreAgentId | null;
+  executorId: string;
+  summary: string;
+  evidenceMemoryIds: string[];
+  output?: EntityCapabilityCheckpointOutput | null;
+  attempt: number;
+  recordedAt: string;
+}
+
 export interface EntityTaskRecord {
   taskId: string;
   traceId: string;
+  conversationId?: string | null;
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
@@ -95,11 +144,21 @@ export interface EntityTaskRecord {
   linkedMissionId?: string | null;
   linkedMissionProgress?: EntityLinkedMissionProgress | null;
   executionPlan?: EntityExecutionPlan | null;
+  resumeAttempts?: number;
+  lastResumedAt?: string | null;
+  executionSessionId?: string | null;
+  executionHeartbeatAt?: string | null;
+  capabilityCheckpoints?: EntityCapabilityCheckpoint[];
+  capabilityInputFingerprint?: string | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
 }
 export interface EntityTaskDraft {
+  taskId?: string;
+  traceId?: string;
+  conversationId?: string | null;
+  executionSessionId?: string | null;
   query: string;
   domain: EntityTaskDomain;
   capabilityId: EntityTaskCapabilityId;
@@ -262,7 +321,11 @@ const DISALLOWED_QUERY_TERMS = /\b(password|secret|api key|credential|account nu
 const FINANCE_NEWS_QUERY_TERMS = /\b(financ(?:e|ial)|markets?|equities?|stocks?|shares?|tickers?|indices|index funds|etfs?|bonds?|yields?|interest rates?|forex|foreign exchange|currenc(?:y|ies)|commodit(?:y|ies)|crypto(?:currency)?|bitcoin|ethereum|options?|futures?|derivatives?|earnings|revenue|profit|inflation|gdp|central banks?|reserve banks?|rbi|federal reserve|the fed|monetary policy|economic(?:s| data)?|economy|macroeconomic|macro|gold prices?|silver prices?|crude oil|oil prices?|natural gas|copper prices?|energy markets?|banking|banks?|companies|company|corporate|business|businesses|institutions?|issuer|securities|regulators?|regulation|filings?|dividends?|mergers?|acquisitions?|m\s*&\s*a|fiscal|budget deficit|geopolitic(?:al)?|news|headlines?|breaking|press releases?|market outlook)\b/i;
 const FINANCE_TICKER_TOKEN_STOP_WORDS = new Set([
   "US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI",
-  "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"
+  "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI",
+  // Common interface, browser and developer acronyms are not stock symbols.
+  "UX", "UI", "URL", "URI", "HTTP", "HTTPS", "HTML", "CSS", "JS", "TS",
+  "SQL", "CSV", "JSON", "PDF", "DOCX", "XLSX", "XML", "YAML", "YML", "DOM",
+  "CI", "CD", "DB", "OS", "ID", "QA", "PR", "MR", "CLI", "IDE", "CPU", "GPU", "RAM", "SSD"
 ]);
 function containsFinanceTickerToken(query: string): boolean {
   if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return !FINANCE_TICKER_TOKEN_STOP_WORDS.has(query);
@@ -521,6 +584,19 @@ export function createInitialEntityState(): EntityState {
 }
 export const ENTITY_MAX_TASKS = 80;
 export const ENTITY_MAX_TASK_TRACE_EVENTS = 400;
+export const ENTITY_MAX_TASK_RESUMES = 3;
+const ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES = new Set<EntityTaskCapabilityId>([
+  "general.conversation-assistance",
+  "general.coding-assistance",
+  "general.public-web-research",
+  "general.local-document-analysis",
+  "general.first-party-experience-review",
+  "general.local-evidence-memory",
+  "general.github-readonly",
+  "general.render-readonly",
+  "general.connected-app-review",
+  "finance-news.direct-research",
+]);
 
 export function createEntityTaskRecord(
   state: EntityState,
@@ -554,9 +630,23 @@ export function createEntityTaskRecord(
     throw new Error("Entity Core execution plan is invalid or does not match the selected task capability.");
   }
   const timestamp = now.toISOString();
+  const taskId = draft.taskId === undefined ? makeId("task") : cleanText(draft.taskId, 120);
+  const traceId = draft.traceId === undefined ? makeId("trace") : cleanText(draft.traceId, 120);
+  if ((state.tasks ?? []).some((item) => item.taskId === taskId)) throw new Error("Entity Core task ID already exists.");
+  if ((state.tasks ?? []).some((item) => item.traceId === traceId)) throw new Error("Entity Core trace ID already exists.");
+  if (executionPlan?.selectedAgentIds && (
+    executionPlan.selectedAgentIds.length < 1
+    || executionPlan.selectedAgentIds.length > 6
+    || new Set(executionPlan.selectedAgentIds).size !== executionPlan.selectedAgentIds.length
+    || executionPlan.selectedAgentIds.some((agentId) => !["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"].includes(agentId))
+  )) throw new Error("Entity Core execution plan contains invalid agent assignments.");
+  if (executionPlan?.steps.some((step) => step.agentId && !["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"].includes(step.agentId))) {
+    throw new Error("Entity Core execution plan contains an unknown agent assignment.");
+  }
   const task: EntityTaskRecord = {
-    taskId: makeId("task"),
-    traceId: makeId("trace"),
+    taskId,
+    traceId,
+    conversationId: draft.conversationId == null ? null : cleanText(draft.conversationId, 160),
     query,
     domain: draft.domain,
     capabilityId: draft.capabilityId,
@@ -565,6 +655,12 @@ export function createEntityTaskRecord(
     evidenceMemoryIds: [],
     modelBrief: null,
     executionPlan,
+    resumeAttempts: 0,
+    lastResumedAt: null,
+    executionSessionId: draft.executionSessionId == null ? null : cleanText(draft.executionSessionId, 120),
+    executionHeartbeatAt: draft.executionSessionId == null ? null : timestamp,
+    capabilityCheckpoints: [],
+    capabilityInputFingerprint: null,
     createdAt: timestamp,
     updatedAt: timestamp,
     completedAt: null,
@@ -643,7 +739,7 @@ export function transitionEntityTaskRecord(
       ? current.linkedMissionId
       : updates.linkedMissionId === null ? null : cleanText(updates.linkedMissionId, 120),
     updatedAt: timestamp,
-    completedAt: terminal ? timestamp : current.completedAt,
+    completedAt: terminal ? timestamp : nextStatus === "running" ? null : current.completedAt,
   };
   const taskTrace = [
     ...(state.taskTrace ?? []),
@@ -660,6 +756,293 @@ export function transitionEntityTaskRecord(
     },
   ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS);
   return { ...state, tasks, taskTrace };
+}
+
+/**
+ * Resume an interrupted task only from its originating conversation and only
+ * for capabilities whose execution is read-only or local. A Commander handoff
+ * is deliberately excluded because the POST outcome may be uncertain.
+ */
+export function resumeInterruptedEntityTask(
+  state: EntityState,
+  taskId: string,
+  conversationId: string,
+  now = new Date(),
+  makeId: (prefix: string) => string = defaultId,
+  executionSessionId?: string | null,
+): EntityState {
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task) throw new Error("Interrupted Entity Core task was not found.");
+  if (task.status !== "interrupted") throw new Error("Only interrupted tasks can be resumed through recovery.");
+  const ownerConversationId = cleanText(conversationId, 160);
+  if (!task.conversationId || task.conversationId !== ownerConversationId) {
+    throw new Error("This task can only be resumed from its originating conversation.");
+  }
+  if (!task.executionPlan || task.executionPlan.version !== 1
+    || task.executionPlan.capabilityId !== task.capabilityId) {
+    throw new Error("This task has no validated execution plan to resume.");
+  }
+  if (task.capabilityId === "finance-news.commander-handoff"
+    || task.coordinationMessageId
+    || task.linkedMissionId) {
+    throw new Error("This handoff may already have reached the Commander inbox. Review Mission Control before taking another action.");
+  }
+  if (!ENTITY_RESUMABLE_READ_ONLY_CAPABILITIES.has(task.capabilityId)) {
+    throw new Error("This capability is not approved for automatic recovery.");
+  }
+  const resumeAttempts = Number.isInteger(task.resumeAttempts) ? task.resumeAttempts! : 0;
+  if (resumeAttempts >= ENTITY_MAX_TASK_RESUMES) {
+    throw new Error("This task reached its safe resume limit. Start a new task after reviewing its saved evidence.");
+  }
+
+  const timestamp = now.toISOString();
+  const resumeSummary = "Resumed explicitly by the user from saved task history. Earlier evidence and trace events were retained.";
+  const resumedState: EntityState = {
+    ...state,
+    tasks: (state.tasks ?? []).map((item) => item.taskId === taskId
+      ? {
+        ...item,
+        status: "running" as const,
+        summary: resumeSummary,
+        resumeAttempts: resumeAttempts + 1,
+        lastResumedAt: timestamp,
+        executionSessionId: executionSessionId == null ? item.executionSessionId ?? null : cleanText(executionSessionId, 120),
+        executionHeartbeatAt: timestamp,
+        updatedAt: timestamp,
+        completedAt: null,
+      }
+      : item),
+    taskTrace: [
+      ...(state.taskTrace ?? []),
+      {
+        eventId: makeId("task-event"),
+        taskId: task.taskId,
+        traceId: task.traceId,
+        eventType: "status_changed" as const,
+        fromStatus: "interrupted" as const,
+        status: "running" as const,
+        occurredAt: timestamp,
+        summary: resumeSummary,
+        evidenceMemoryIds: [...task.evidenceMemoryIds],
+      },
+    ].slice(-ENTITY_MAX_TASK_TRACE_EVENTS),
+  };
+  return appendEntityTaskExecutionEvents(resumedState, taskId, [{
+    eventId: makeId("task-event"),
+    taskId: task.taskId,
+    traceId: task.traceId,
+    type: "task_resumed",
+    occurredAt: timestamp,
+    summary: "User explicitly resumed this interrupted task from its saved conversation and evidence history.",
+    agentId: "commander",
+    stepId: "resume-interrupted-task",
+    toolId: "entity-core-chat",
+  }], makeId);
+}
+
+const ENTITY_MAX_CAPABILITY_CHECKPOINTS = 32;
+const ENTITY_MAX_CHECKPOINT_SOURCES = 6;
+
+function sanitizeCapabilityCheckpointOutput(
+  value: EntityCapabilityCheckpointOutput | null | undefined,
+): EntityCapabilityCheckpointOutput | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const sources = Array.isArray(value.sources)
+    ? value.sources.slice(0, ENTITY_MAX_CHECKPOINT_SOURCES).flatMap((item): EntityCapabilityCheckpointSource[] => {
+      if (!item || typeof item !== "object") return [];
+      let url: URL;
+      try { url = new URL(item.url); } catch { return []; }
+      if (url.protocol !== "https:" || url.username || url.password) return [];
+      const pageStatus: EntityCapabilityCheckpointSource["pageStatus"] = item.pageStatus === "retrieved-unverified" ? "retrieved-unverified" : "search-snippet-only";
+      return [{
+        title: cleanText(item.title, 220),
+        url: url.toString().slice(0, 500),
+        snippet: cleanText(item.snippet, 900),
+        publishedAt: item.publishedAt ? cleanText(item.publishedAt, 100) : null,
+        retrievedAt: Number.isFinite(Date.parse(item.retrievedAt)) ? new Date(item.retrievedAt).toISOString() : "",
+        pageTitle: item.pageTitle ? cleanText(item.pageTitle, 220) : null,
+        pagePublishedAt: item.pagePublishedAt ? cleanText(item.pagePublishedAt, 100) : null,
+        pageRetrievedAt: item.pageRetrievedAt && Number.isFinite(Date.parse(item.pageRetrievedAt))
+          ? new Date(item.pageRetrievedAt).toISOString() : null,
+        pageExcerpt: item.pageExcerpt ? cleanText(item.pageExcerpt, 2_200) : null,
+        pageStatus,
+      }].filter((source) => Boolean(source.title && source.retrievedAt));
+    })
+    : [];
+  return {
+    ...(sources.length ? { sources } : {}),
+    ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
+    ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
+  };
+}
+
+/**
+ * Persist a bounded, typed capability checkpoint on the originating task.
+ * Only source metadata/excerpts and evidence references are retained; secrets,
+ * local file contents and unbounded model output are never accepted here.
+ */
+export function recordEntityTaskCapabilityCheckpoint(
+  state: EntityState,
+  taskId: string,
+  input: Omit<EntityCapabilityCheckpoint, "attempt" | "recordedAt">,
+  now = new Date(),
+): EntityState {
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task) throw new Error("Entity Core task was not found for capability checkpoint.");
+  const stageId = cleanText(input.stageId, 80);
+  const executorId = cleanText(input.executorId, 120);
+  const summary = cleanText(input.summary, 500);
+  const fingerprint = cleanText(input.inputFingerprint, 32);
+  if (!/^[a-z0-9][a-z0-9:_-]{0,79}$/i.test(stageId)
+    || !executorId || !summary || !/^[a-f0-9]{8}$/i.test(fingerprint)
+    || !Number.isInteger(input.stageIndex) || input.stageIndex < 0 || input.stageIndex > 200
+    || !["started", "completed", "waiting", "failed"].includes(input.status)) {
+    throw new Error("Capability checkpoint failed schema validation.");
+  }
+  const timestamp = now.toISOString();
+  const inputChanged = Boolean(task.capabilityInputFingerprint && task.capabilityInputFingerprint !== fingerprint);
+  const priorCheckpoints = inputChanged ? [] : [...(task.capabilityCheckpoints ?? [])];
+  const existing = priorCheckpoints.find((item) => item.stageId === stageId && item.inputFingerprint === fingerprint);
+  // A completed stage is immutable within the same input version. Later
+  // progress notifications cannot accidentally downgrade it to 'started'.
+  const status = existing?.status === "completed" && input.status === "started"
+    ? "completed"
+    : input.status;
+  const evidenceMemoryIds = [...new Set([
+    ...(existing?.evidenceMemoryIds ?? []),
+    ...(input.evidenceMemoryIds ?? []).filter((id) => typeof id === "string").map((id) => cleanText(id, 140)).filter(Boolean),
+  ])].slice(0, 40);
+  const output = sanitizeCapabilityCheckpointOutput(input.output);
+  const checkpoint: EntityCapabilityCheckpoint = {
+    stageId,
+    stageIndex: input.stageIndex,
+    status,
+    inputFingerprint: fingerprint,
+    agentId: input.agentId && ENTITY_CAPABILITY_CHECKPOINT_AGENT_IDS.has(input.agentId) ? input.agentId : null,
+    executorId,
+    summary,
+    evidenceMemoryIds,
+    output: output ?? existing?.output ?? null,
+    attempt: existing
+      ? existing.attempt + (input.status === "started" && existing.status !== "completed" ? 1 : 0)
+      : 1,
+    recordedAt: timestamp,
+  };
+  const checkpoints = [
+    ...priorCheckpoints.filter((item) => item.stageId !== stageId),
+    checkpoint,
+  ].sort((left, right) => left.stageIndex - right.stageIndex || left.recordedAt.localeCompare(right.recordedAt))
+    .slice(-ENTITY_MAX_CAPABILITY_CHECKPOINTS);
+  const tasks = (state.tasks ?? []).map((item) => item.taskId === taskId
+    ? {
+      ...item,
+      capabilityInputFingerprint: fingerprint,
+      capabilityCheckpoints: checkpoints,
+      evidenceMemoryIds: [...new Set([
+        ...item.evidenceMemoryIds,
+        ...evidenceMemoryIds,
+      ])].slice(0, 40),
+      updatedAt: new Date(Math.max(Date.parse(item.updatedAt) || 0, now.getTime())).toISOString(),
+      executionHeartbeatAt: item.status === "running"
+        ? new Date(Math.max(Date.parse(item.executionHeartbeatAt ?? "") || 0, now.getTime())).toISOString()
+        : item.executionHeartbeatAt,
+    }
+    : item);
+  return { ...state, tasks };
+}
+
+export function getEntityTaskCapabilityCheckpoint(
+  state: EntityState,
+  taskId: string,
+  stageId: string,
+  inputFingerprint: string,
+): EntityCapabilityCheckpoint | null {
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task || task.capabilityInputFingerprint !== inputFingerprint) return null;
+  return (task.capabilityCheckpoints ?? []).find((item) =>
+    item.stageId === stageId && item.inputFingerprint === inputFingerprint,
+  ) ?? null;
+}
+
+export function appendEntityTaskExecutionEvents(
+  state: EntityState,
+  taskId: string,
+  events: readonly {
+    eventId: string;
+    taskId: string;
+    traceId: string;
+    sequence?: number;
+    type: string;
+    occurredAt: string;
+    summary: string;
+    agentId?: string | null;
+    stepId?: string | null;
+    toolId?: string | null;
+    evidenceRefs?: readonly string[];
+  }[],
+  makeId: (prefix: string) => string = defaultId,
+): EntityState {
+  const task = (state.tasks ?? []).find((item) => item.taskId === taskId);
+  if (!task) throw new Error("Entity Core task was not found for orchestration event persistence.");
+  const existing = new Set((state.taskTrace ?? []).map((item) => item.eventId));
+  const incoming = events.slice(0, 100).flatMap((event): EntityTaskTraceEvent[] => {
+    if (event.taskId !== task.taskId || event.traceId !== task.traceId || existing.has(event.eventId)) return [];
+    if (!Number.isFinite(Date.parse(event.occurredAt)) || !event.summary.trim()) return [];
+    existing.add(event.eventId);
+    const status: EntityTaskStatus = event.type === "task_planned"
+      ? "created"
+      : event.type === "task_completed"
+        ? "completed"
+      : event.type === "task_waiting"
+        ? task.status
+        : event.type === "step_failed" || event.type === "task_failed"
+          ? "failed"
+          : event.type === "task_cancelled"
+            ? "interrupted"
+            : event.type === "task_blocked"
+              ? "waiting-for-input"
+              : event.type === "capability_progress"
+                ? task.status
+                : "running";
+    return [{
+      eventId: event.eventId || makeId("task-event"),
+      taskId: task.taskId,
+      traceId: task.traceId,
+      eventType: "execution_event",
+      fromStatus: null,
+      status,
+      occurredAt: new Date(event.occurredAt).toISOString(),
+      summary: cleanText(event.summary, 500),
+      evidenceMemoryIds: Array.isArray(event.evidenceRefs)
+        ? [...new Set(event.evidenceRefs.filter((id): id is string => typeof id === "string").map((id) => cleanText(id, 140)).filter(Boolean))].slice(0, 8)
+        : [],
+      sequence: Number.isInteger(event.sequence) ? event.sequence : undefined,
+      orchestrationEventType: cleanText(event.type, 80),
+      agentId: event.agentId && ["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent"].includes(event.agentId)
+        ? event.agentId as EntityCoreAgentId : null,
+      stepId: event.stepId ? cleanText(event.stepId, 100) : null,
+      toolId: event.toolId ? cleanText(event.toolId, 120) : null,
+    }];
+  });
+  if (!incoming.length) return state;
+  const latestEventAt = incoming
+    .map((event) => Date.parse(event.occurredAt))
+    .filter(Number.isFinite)
+    .reduce((maximum, value) => Math.max(maximum, value), 0);
+  const tasks = latestEventAt > 0 && task.status === "running"
+    ? (state.tasks ?? []).map((item) => item.taskId === taskId
+      ? {
+        ...item,
+        updatedAt: new Date(Math.max(Date.parse(item.updatedAt) || 0, latestEventAt)).toISOString(),
+        executionHeartbeatAt: new Date(Math.max(Date.parse(item.executionHeartbeatAt ?? "") || 0, latestEventAt)).toISOString(),
+      }
+      : item)
+    : state.tasks;
+  return {
+    ...state,
+    ...(tasks ? { tasks } : {}),
+    taskTrace: [...(state.taskTrace ?? []), ...incoming].slice(-ENTITY_MAX_TASK_TRACE_EVENTS),
+  };
 }
 
 export function updateEntityTaskMissionProgress(
@@ -716,12 +1099,56 @@ export function updateEntityTaskMissionProgress(
   return { ...state, tasks, taskTrace };
 }
 
+export const ENTITY_TASK_HEARTBEAT_STALE_MS = 5 * 60 * 1000;
+
+/**
+ * Mark work left by this tab's previous page instance as interrupted. Work in
+ * another tab keeps its lease while heartbeats are fresh; a stale lease can be
+ * recovered after the owning tab stops updating it.
+ */
+export function heartbeatEntityTaskExecution(
+  state: EntityState,
+  taskId: string,
+  executionSessionId: string,
+  now = new Date(),
+  allowTakeover = false,
+): EntityState {
+  const sessionId = cleanText(executionSessionId, 120);
+  if (!sessionId) throw new Error("Entity Core execution session ID is required.");
+  const current = (state.tasks ?? []).find((task) => task.taskId === taskId);
+  if (!current || current.status !== "running"
+    || (current.executionSessionId !== sessionId && !allowTakeover)) return state;
+  const timestampMs = Math.max(Date.parse(current.executionHeartbeatAt ?? "") || 0, Date.parse(current.updatedAt) || 0, now.getTime());
+  const timestamp = new Date(timestampMs).toISOString();
+  return {
+    ...state,
+    tasks: (state.tasks ?? []).map((task) => task.taskId === taskId
+      ? {
+        ...task,
+        ...(allowTakeover ? { executionSessionId: sessionId } : {}),
+        executionHeartbeatAt: timestamp,
+        updatedAt: timestamp,
+      }
+      : task),
+  };
+}
+
 export function interruptUnfinishedEntityTasks(
   state: EntityState,
   now = new Date(),
   makeId: (prefix: string) => string = defaultId,
+  currentSessionId?: string,
+  interruptOwnedSessionImmediately = true,
 ): EntityState {
-  const pending = (state.tasks ?? []).filter((task) => task.status === "created" || task.status === "running");
+  const nowMs = now.getTime();
+  const pending = (state.tasks ?? []).filter((task) => {
+    if (task.status !== "created" && task.status !== "running") return false;
+    if (!currentSessionId) return true;
+    if (task.executionSessionId === currentSessionId && interruptOwnedSessionImmediately) return true;
+    const heartbeatValue = task.executionHeartbeatAt ?? task.updatedAt;
+    const heartbeatAt = typeof heartbeatValue === "string" ? Date.parse(heartbeatValue) : Number.NaN;
+    return !Number.isFinite(heartbeatAt) || nowMs - heartbeatAt > ENTITY_TASK_HEARTBEAT_STALE_MS;
+  });
   if (!pending.length) return state;
   let next = state;
   for (const task of pending) {

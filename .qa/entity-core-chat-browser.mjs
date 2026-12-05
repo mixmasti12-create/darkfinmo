@@ -1,0 +1,388 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+
+const baseUrl = (process.env.DARKFINMO_BASE_URL || "http://127.0.0.1:4173/").replace(/\/+$/, "");
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({
+  viewport: { width: 390, height: 844 },
+  isMobile: true,
+  hasTouch: true,
+  deviceScaleFactor: 2,
+});
+const page = await context.newPage();
+page.setDefaultTimeout(15_000);
+const pageErrors = [];
+let researchSearchCalls = 0;
+page.on("pageerror", (error) => pageErrors.push(error.message));
+await page.route("**/api/v1/research/search*", async (route) => {
+  researchSearchCalls += 1;
+  await route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      retrievedAt: "2026-12-05T12:00:00.000Z",
+      results: [{
+        title: "Mutex locks — programming guide",
+        url: "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Atomics",
+        snippet: "A mutex coordinates access to shared mutable state between concurrent tasks.",
+        publishedAt: "2026-12-01",
+      }],
+    }),
+  });
+});
+
+async function assertNoHorizontalOverflow() {
+  const metrics = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    document: document.documentElement.scrollWidth,
+  }));
+  assert.ok(
+    metrics.document - metrics.viewport <= 2,
+    "Entity Core chat must not overflow horizontally: " + JSON.stringify(metrics),
+  );
+}
+
+async function readLatestTaskDispatch(capabilityId) {
+  return page.evaluate(async (expectedCapabilityId) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const task = [...(state?.tasks ?? [])].reverse().find((item) => item.capabilityId === expectedCapabilityId);
+    if (!task) return null;
+    return {
+      taskId: task.taskId,
+      events: (state?.taskTrace ?? []).filter((event) => event.taskId === task.taskId).map((event) => ({
+        eventType: event.orchestrationEventType,
+        agentId: event.agentId,
+        toolId: event.toolId,
+      })),
+    };
+  }, capabilityId);
+}
+
+try {
+  const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  assert.equal(response?.status(), 200, "Entity Core test target must return HTTP 200.");
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" }).waitFor({ state: "visible" });
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+
+  const modelStatus = await page.locator(".entity-chat-model").innerText();
+  assert.match(modelStatus, /No model loaded/i, "A fresh browser profile should not silently start a local model.");
+
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Research mutex locks in programming and cite sources.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const trace = page.locator('[aria-label="Task execution trace"]');
+  await trace.waitFor({ state: "visible" });
+  await trace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  assert.equal(researchSearchCalls, 1, "The initial public research stage runs exactly once.");
+
+  const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
+  assert.ok(eventTypes.some((value) => value.includes("task planned")), "Trace records the original plan event.");
+  assert.ok(eventTypes.some((value) => value.includes("task started")), "Trace records task start.");
+  assert.ok(eventTypes.some((value) => value.includes("step started")), "Trace records executor start.");
+  assert.ok(eventTypes.some((value) => value.includes("task waiting")), "Trace records the real waiting state.");
+  assert.ok(eventTypes.some((value) => value.includes("capability progress")), "Trace records in-handler checkpoints.");
+
+  const recentActivity = page.locator(".entity-chat-recent-tasks");
+  await recentActivity.waitFor({ state: "visible" });
+  assert.match(await recentActivity.innerText(), /waiting-for-input/i, "The task ledger preserves the waiting status.");
+
+  await assertNoHorizontalOverflow();
+
+  // The conversation and task trace must survive a same-profile page reload.
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const userRequestMessage = page.locator(".entity-chat-message.is-user").filter({
+    hasText: "Research mutex locks in programming and cite sources.",
+  });
+  await userRequestMessage.waitFor({ state: "visible" });
+  assert.equal(await userRequestMessage.count(), 1, "The originating user request is present exactly once in the transcript.");
+  await page.locator('[aria-label="Task execution trace"]').waitFor({ state: "visible" });
+  const restoredEvents = await page.locator('[aria-label="Task execution trace"] li .entity-chat-execution-trace-meta span').allTextContents();
+  assert.ok(restoredEvents.some((value) => value.includes("task waiting")), "The saved task trace survives reload.");
+
+  // Simulate a browser/app interruption after a durable checkpoint, then use
+  // the explicit recovery control in the same originating conversation.
+  const interrupted = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    const task = state?.tasks?.slice().reverse().find((item) => item.status === "waiting-for-input");
+    if (!task) throw new Error("Could not find the waiting task to simulate interruption.");
+    // Model a hard page interruption while the task is running. The same tab
+    // session ID survives reload, so Entity Core must mark this run interrupted.
+    task.status = "running";
+    task.completedAt = null;
+    task.updatedAt = new Date().toISOString();
+    task.executionHeartbeatAt = task.updatedAt;
+    task.summary = "Browser session stopped after a saved checkpoint.";
+    task.resumeAttempts = task.resumeAttempts ?? 0;
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction("entity-state", "readwrite");
+      transaction.objectStore("entity-state").put({ key: "primary", state });
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+    return {
+      taskId: task.taskId,
+      traceId: task.traceId,
+      conversationId: task.conversationId,
+      evidenceMemoryIds: [...(task.evidenceMemoryIds ?? [])],
+    };
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const recoveryPanel = page.locator('[aria-label="Interrupted task recovery"]');
+  await recoveryPanel.waitFor({ state: "visible" });
+  await recoveryPanel.getByRole("button", { name: "Resume task", exact: true }).click();
+  const recoveryTrace = page.locator('[aria-label="Task execution trace"]');
+  await recoveryTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
+  await page.waitForFunction(() => {
+    const trace = document.querySelector('[aria-label="Task execution trace"]');
+    const lastEvent = trace?.querySelector("ol > li:last-child .entity-chat-execution-trace-meta span");
+    return (lastEvent?.textContent ?? "").includes("task waiting");
+  });
+  await page.locator(".entity-chat-recent-tasks").getByText(/waiting-for-input/i).waitFor({ state: "visible" });
+  // Verify through the exact task ID returned by the interruption checkpoint.
+  const persistedResume = await page.evaluate(async (taskId) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const task = state?.tasks?.find((item) => item.taskId === taskId);
+    const taskEvents = (state?.taskTrace ?? []).filter((event) => event.taskId === taskId);
+    const orderedSequences = taskEvents.map((event) => event.sequence).filter(Number.isInteger);
+    return task ? {
+      taskId: task.taskId,
+      traceId: task.traceId,
+      conversationId: task.conversationId,
+      status: task.status,
+      resumeAttempts: task.resumeAttempts,
+      evidenceMemoryIds: task.evidenceMemoryIds,
+      matchingTaskCount: (state?.tasks ?? []).filter((item) => item.taskId === taskId).length,
+      orderedSequences,
+      checkpointStages: (task.capabilityCheckpoints ?? []).map((item) => ({
+        stageId: item.stageId,
+        status: item.status,
+        inputFingerprint: item.inputFingerprint,
+        evidenceMemoryIds: item.evidenceMemoryIds,
+      })),
+    } : null;
+  }, interrupted.taskId);
+  assert.ok(persistedResume, "The resumed task remains in the local task ledger.");
+  assert.equal(persistedResume.taskId, interrupted.taskId, "Recovery keeps the original task ID.");
+  assert.equal(persistedResume.traceId, interrupted.traceId, "Recovery keeps the original trace ID.");
+  assert.equal(persistedResume.conversationId, interrupted.conversationId, "Recovery stays in the originating conversation.");
+  assert.equal(persistedResume.status, "waiting-for-input", "The request parks truthfully again because no local model was loaded.");
+  assert.equal(persistedResume.resumeAttempts, 1, "The explicit retry is counted.");
+  assert.equal(persistedResume.matchingTaskCount, 1, "Recovery does not create a duplicate task record.");
+  assert.ok(persistedResume.orderedSequences.every((value, index, all) => index === 0 || value > all[index - 1]),
+    "Execution event sequence remains strictly increasing across recovery.");
+  assert.deepEqual(persistedResume.evidenceMemoryIds, interrupted.evidenceMemoryIds, "Previously saved evidence links are preserved.");
+  assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "public-search")?.status, "completed",
+    "Completed public-search output remains reusable after interruption.");
+  assert.equal(persistedResume.checkpointStages.find((item) => item.stageId === "evidence-ledger")?.status, "completed",
+    "Completed evidence-ledger output remains linked after interruption.");
+  assert.equal(researchSearchCalls, 1, "Resume reuses the completed public-search output instead of issuing a duplicate read.");
+
+  // A new conversation must not display another conversation's execution events.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  assert.equal(await page.locator('[aria-label="Task execution trace"]').count(), 0,
+    "A new conversation must not inherit another conversation's trace.");
+
+  // Finance & News uses the same Entity Core entry point and returns a
+  // timestamped source report without requiring a local model.
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Research recent RBI monetary policy news and explain the likely economic transmission channels.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const financeTrace = page.locator('[aria-label="Task execution trace"]');
+  await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
+  const financeAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  assert.match(financeAnswer, /Finance & News research report/i, "Finance research returns its report in the same chat.");
+  assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
+  const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
+  assert.ok(financeDispatch?.events.some((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout"),
+  "Finance & News is dispatched through its scoped Data Scout adapter.");
+
+  // UX Intelligence reviews explicit first-party observations without
+  // claiming live-site inspection or accessibility conformance.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Review the UX of this product flow: A user opens the dashboard, selects a data source, grants read-only access, waits for a long-running research task, and returns to the same chat. Assess clarity, consent, accessibility, error recovery, loading states, and mobile navigation.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const uxTrace = page.locator('[aria-label="Task execution trace"]');
+  await uxTrace.getByText(/UX coverage review was added to the originating conversation/i).waitFor({ state: "visible" });
+  const uxAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  assert.match(uxAnswer, /UX|user experience|accessibility/i, "UX Intelligence returns its findings in the originating chat.");
+  const uxDispatch = await readLatestTaskDispatch("general.first-party-experience-review");
+  assert.ok(uxDispatch?.events.some((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-ux-review" && event.agentId === "ux-intelligence"),
+  "UX review is dispatched through its scoped UX Intelligence adapter.");
+
+  // Task history reads the local ledger and makes the device/profile boundary explicit.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Show my recent task history.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const historyTrace = page.locator('[aria-label="Task execution trace"]');
+  await historyTrace.getByText(/Task history report was added to the originating conversation/i).waitFor({ state: "visible" });
+  const historyAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  assert.match(historyAnswer, /Recent Entity Core activity/i);
+  assert.match(historyAnswer, /local task records only/i);
+  const historyDispatch = await readLatestTaskDispatch("general.local-evidence-memory");
+  assert.ok(historyDispatch?.events.some((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-task-history" && event.agentId === "commander"),
+  "Task history is dispatched through its scoped local-ledger adapter.");
+
+  // Local documents stay in this browser profile. After interruption, the
+  // original file must be explicitly reattached before the task can resume.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  const documentBytes = Buffer.from(
+    "Project update: API migration is in progress. The rollback plan is incomplete. Customer communication has no assigned owner. Release approval is on hold until both risks have named owners.",
+    "utf8",
+  );
+  const uploadFile = {
+    name: "meeting-notes.txt",
+    mimeType: "text/plain",
+    buffer: documentBytes,
+  };
+  await page.locator("input.entity-chat-file-input").setInputFiles(uploadFile);
+  await page.locator(".entity-chat-pending-files").getByText("meeting-notes.txt").waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Summarize the attached meeting notes and identify unresolved risks.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const documentTrace = page.locator('[aria-label="Task execution trace"]');
+  await documentTrace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  const localFileMessage = page.locator(".entity-chat-message.is-user").filter({ hasText: "meeting-notes.txt" });
+  await localFileMessage.waitFor({ state: "visible" });
+  assert.equal(await localFileMessage.locator(".entity-chat-attachment").count(), 1,
+    "The originating chat records the locally analyzed attachment.");
+
+  const interruptedDocument = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    const task = [...(state?.tasks ?? [])].reverse().find((item) => item.capabilityId === "general.local-document-analysis");
+    if (!task) throw new Error("The local document task was not persisted.");
+    task.status = "running";
+    task.completedAt = null;
+    task.updatedAt = new Date().toISOString();
+    task.executionHeartbeatAt = task.updatedAt;
+    task.summary = "Browser session stopped after local document intake.";
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction("entity-state", "readwrite");
+      transaction.objectStore("entity-state").put({ key: "primary", state });
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+    return { taskId: task.taskId, traceId: task.traceId, conversationId: task.conversationId };
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const documentRecovery = page.locator('[aria-label="Interrupted task recovery"]');
+  await documentRecovery.waitFor({ state: "visible" });
+  const documentRecoveryItem = documentRecovery.locator(".entity-chat-task-recovery-item")
+    .filter({ hasText: "Summarize the attached meeting notes" });
+  await documentRecoveryItem.waitFor({ state: "visible" });
+  assert.match(await documentRecoveryItem.innerText(), /Reattach the original local file\(s\) before resuming/i);
+  const resumeDocumentButton = documentRecoveryItem.locator("button");
+  await assert.equal(await resumeDocumentButton.isDisabled(), true,
+    "Resume stays disabled while the original local file is missing.");
+  await page.locator("input.entity-chat-file-input").setInputFiles(uploadFile);
+  await page.locator(".entity-chat-pending-files").getByText("meeting-notes.txt").waitFor({ state: "visible" });
+  await page.waitForFunction((taskIdPrefix) => {
+    const panel = document.querySelector('[aria-label="Interrupted task recovery"]');
+    const item = [...(panel?.querySelectorAll(".entity-chat-task-recovery-item") ?? [])]
+      .find((candidate) => candidate.textContent?.includes("Previous task " + taskIdPrefix));
+    return item?.querySelector('button[aria-label="Resume task"], button')?.disabled === false;
+  }, interruptedDocument.taskId.slice(0, 14));
+  await resumeDocumentButton.click();
+  const resumedDocumentTrace = page.locator('[aria-label="Task execution trace"]');
+  await resumedDocumentTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
+  await page.waitForFunction(() => {
+    const trace = document.querySelector('[aria-label="Task execution trace"]');
+    const lastEvent = trace?.querySelector("ol > li:last-child .entity-chat-execution-trace-meta span");
+    return (lastEvent?.textContent ?? "").includes("task waiting");
+  });
+  const resumedDocument = await page.evaluate(async (taskId) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const task = (state?.tasks ?? []).find((item) => item.taskId === taskId);
+    return task ? {
+      taskId: task.taskId,
+      traceId: task.traceId,
+      conversationId: task.conversationId,
+      status: task.status,
+      resumeAttempts: task.resumeAttempts,
+      count: (state?.tasks ?? []).filter((item) => item.taskId === taskId).length,
+    } : null;
+  }, interruptedDocument.taskId);
+  assert.ok(resumedDocument, "The resumed document task remains in the task ledger.");
+  assert.equal(resumedDocument.taskId, interruptedDocument.taskId);
+  assert.equal(resumedDocument.traceId, interruptedDocument.traceId);
+  assert.equal(resumedDocument.conversationId, interruptedDocument.conversationId);
+  assert.equal(resumedDocument.status, "waiting-for-input");
+  assert.equal(resumedDocument.resumeAttempts, 1);
+  assert.equal(resumedDocument.count, 1, "Reattachment resumes the original task without duplicating it.");
+  const documentDispatch = await readLatestTaskDispatch("general.local-document-analysis");
+  assert.ok(documentDispatch?.events.some((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-local-documents" && event.agentId === "data-scout"),
+  "Document analysis is dispatched through its scoped Data Scout adapter.");
+
+  await assertNoHorizontalOverflow();
+  assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
+  console.log("PASS: Entity Core general research, safe checkpoint recovery, Finance & News synthesis, UX review, local task history, trace isolation and mobile overflow.");
+} finally {
+  await context.close();
+  await browser.close();
+}

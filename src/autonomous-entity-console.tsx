@@ -3,7 +3,7 @@ import { CoordinationPanel } from "./coordination-bus/panel";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
 import {
   appendEntityResearchMemories, classifyEntityTaskDomain, createEntityTaskRecord, createInitialEntityState,
-  createInitialEntityModelUsage, interruptUnfinishedEntityTasks, isAllowedEntityUserQuery,
+  createInitialEntityModelUsage, isAllowedEntityUserQuery,
   runAutonomousEntityCycle, setEntityStatus, saveEntityTaskBrief, summarizeEntityLearning, transitionEntityTaskRecord,
   type EntityCycleContext, type EntityExecutionResult, type EntityGoal, type EntityTaskCapabilityId,
   type EntityModelUsage, type EntityObservation, type EntityState,
@@ -733,11 +733,8 @@ export function AutonomousEntityConsole() {
     window.addEventListener(ENTITY_STATE_CHANGED_EVENT, onSharedStateChanged);
     void loadEntityState().then((saved) => {
       if (!active) return;
-      const loaded = saved ?? createInitialEntityState();
-      const interruptedCount = (loaded.tasks ?? []).filter((task) => task.status === "created" || task.status === "running").length;
-      const next = interruptedCount ? interruptUnfinishedEntityTasks(loaded) : loaded;
+      const next = saved ?? createInitialEntityState();
       apply(next);
-      if (interruptedCount) setStatusMessage(interruptedCount + " unfinished task(s) from the previous page session were marked interrupted. Review their history and retry manually.");
       void saveEntityState(next).then((result) => { if (active) setStorageMessage(result.message); });
     }).catch((caught) => {
       if (active) setStorageMessage(caught instanceof Error ? caught.message : "Shared Entity Core state could not be loaded.");

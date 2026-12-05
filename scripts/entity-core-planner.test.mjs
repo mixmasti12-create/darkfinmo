@@ -65,6 +65,9 @@ test("planner recognizes local UX and task-history skills and preserves a pendin
   const ux = planEntityCoreRequest({ query: "Review the accessibility and mobile layout of this interface" }, fixedNow);
   assert.equal(ux.capabilityId, "general.first-party-experience-review");
   assert.equal(ux.shouldResearch, false);
+  const acronymOnly = planEntityCoreRequest({ query: "Explain the UI, URL and HTTP status codes" }, fixedNow);
+  assert.equal(acronymOnly.domain, "general");
+  assert.equal(acronymOnly.route, "conversation-assistance");
   const resumed = planEntityCoreRequest({
     query: "Here are the observations from the product flow and error states.",
     pendingCapabilityId: "general.first-party-experience-review",
