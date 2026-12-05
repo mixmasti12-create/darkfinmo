@@ -2,7 +2,12 @@ import { getEntityCoreCapabilities } from "../src/entity-core-capabilities.ts";
 import { getEntityCoreSkills } from "../src/entity-core-skills.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { runEntityConnectorRead, detectEntityConnectorIntent } from "../src/entity-chat-connectors.ts";
+import {
+  runEntityConnectorRead,
+  runEntityGithubReadOnly,
+  runEntityRenderReadOnly,
+  detectEntityConnectorIntent,
+} from "../src/entity-chat-connectors.ts";
 
 const githubStatus = {
   authentication: "verified",
@@ -92,6 +97,21 @@ test("GitHub code review reads only the selected repository and an explicitly id
   assert.ok(calls.every((call) => call.headers.authorization === "Bearer signed-in-token"));
 });
 
+test("an explicitly named unavailable GitHub repository is never replaced by the sole selected repository", async () => {
+  const routes = new Map([
+    ["/api/v1/connectors/status", githubStatus],
+    ["/api/v1/connectors/github/repositories", repoListing([{ id: 81, fullName: "acme/selected" }])],
+  ]);
+  const { fetchImpl, calls } = routesFetch(routes);
+  const result = await runEntityGithubReadOnly("Inspect GitHub repository acme/not-connected", {
+    accessToken: "signed-in-token",
+    fetchImpl,
+  });
+  assert.match(result.needsInput?.[0] ?? "", /not available in the connected account/);
+  assert.equal(calls.some((call) => call.path.includes("/metadata")), false);
+  assert.ok(calls.every((call) => call.method === "GET"));
+});
+
 test("multiple selected GitHub repositories require explicit disambiguation", async () => {
   const routes = new Map([
     ["/api/v1/connectors/status", githubStatus],
@@ -160,6 +180,91 @@ test("explicitly named but unselected Render service requires selection instead 
   assert.equal(calls.some((call) => call.path.includes("/metadata")), false);
 });
 
+test("provider-scoped GitHub handler reads only the selected repository without relying on query auto-detection", async () => {
+  const routes = new Map([
+    ["/api/v1/connectors/status", githubStatus],
+    ["/api/v1/connectors/github/repositories", repoListing([{ id: 71, fullName: "acme/selected" }])],
+    ["/api/v1/connectors/github/repositories/71/metadata", {
+      id: 71, fullName: "acme/selected", private: true, defaultBranch: "main",
+      url: "https://github.com/acme/selected", updatedAt: "2026-12-05T10:00:00Z",
+    }],
+    ["/api/v1/connectors/github/repositories/71/branches?perPage=30", {
+      branches: [{ name: "main", sha: "0123456789abcdef0123456789abcdef01234567", protected: true }],
+    }],
+    ["/api/v1/connectors/github/repositories/71/pulls?state=open&perPage=20", {
+      pullRequests: [{ number: 9, title: "Selected repo PR", state: "open", updatedAt: "2026-12-05T09:00:00Z" }],
+    }],
+  ]);
+  const { fetchImpl, calls } = routesFetch(routes);
+  const result = await runEntityGithubReadOnly("Inspect the selected project overview", {
+    accessToken: "signed-in-token",
+    fetchImpl,
+    now: () => new Date("2026-12-05T11:00:00Z"),
+  });
+  assert.equal(result.handled, true);
+  assert.match(result.context, /GitHub repository: acme\/selected/);
+  assert.match(result.context, /Branches:/);
+  assert.match(result.context, /Open pull requests:/);
+  assert.ok(result.sources.some((source) => source.url === "https://github.com/acme/selected"));
+  assert.ok(calls.every((call) => call.method === "GET"));
+  assert.ok(calls.some((call) => call.path.includes("/connectors/github/")));
+  assert.ok(calls.every((call) => !call.path.includes("/connectors/render/")),
+    "The provider-scoped GitHub adapter must never switch to Render.");
+});
+
+test("provider-scoped Render handler reads only the selected service when the request omits provider naming", async () => {
+  const routes = new Map([
+    ["/api/v1/connectors/status", renderStatus],
+    ["/api/v1/connectors/render/services", {
+      services: [{ id: "srv-selected", name: "selected-web", type: "web_service" }],
+      selected: ["srv-selected"],
+    }],
+    ["/api/v1/connectors/render/services/srv-selected/metadata", {
+      id: "srv-selected", name: "selected-web", type: "web_service", region: "singapore",
+      branch: "main", serviceUrl: "https://selected-web.onrender.com",
+      dashboardUrl: "https://dashboard.render.com/web/srv-selected",
+      suspended: "not_suspended", updatedAt: "2026-12-05T10:00:00Z",
+    }],
+    ["/api/v1/connectors/render/services/srv-selected/logs?limit=25", {
+      logs: [{ id: "fixture-log", timestamp: "2026-12-05T10:30:00Z", message: "Fixture boot completed." }],
+      hasMore: false, retrievedAt: "2026-12-05T11:00:00Z",
+    }],
+  ]);
+  const { fetchImpl, calls } = routesFetch(routes);
+  const result = await runEntityRenderReadOnly("Inspect the application logs", {
+    accessToken: "signed-in-token",
+    fetchImpl,
+    now: () => new Date("2026-12-05T11:00:00Z"),
+  });
+  assert.equal(result.handled, true);
+  assert.match(result.context, /Selected Render service: selected-web/);
+  assert.match(result.context, /Fixture boot completed/);
+  assert.match(result.context, /No environment variables, secrets/);
+  assert.ok(result.sources.some((source) => source.url.startsWith("https://selected-web.onrender.com")));
+  assert.ok(calls.every((call) => call.method === "GET"));
+  assert.ok(calls.some((call) => call.path.includes("/connectors/render/")));
+  assert.ok(calls.every((call) => !call.path.includes("/connectors/github/")),
+    "The provider-scoped Render adapter must never switch to GitHub.");
+});
+
+test("an explicitly named unavailable Render service is never replaced by the sole selected service", async () => {
+  const routes = new Map([
+    ["/api/v1/connectors/status", renderStatus],
+    ["/api/v1/connectors/render/services", {
+      services: [{ id: "srv-selected", name: "selected-web", type: "web_service" }],
+      selected: ["srv-selected"],
+    }],
+  ]);
+  const { fetchImpl, calls } = routesFetch(routes);
+  const result = await runEntityRenderReadOnly("Inspect Render logs for service missing-worker", {
+    accessToken: "signed-in-token",
+    fetchImpl,
+  });
+  assert.match(result.needsInput?.[0] ?? "", /not available in the connected workspace/);
+  assert.equal(calls.some((call) => call.path.includes("/metadata")), false);
+  assert.ok(calls.every((call) => call.method === "GET"));
+});
+
 test("requests mentioning both providers ask for one scoped provider at a time", async () => {
   assert.equal(detectEntityConnectorIntent("Inspect my GitHub repository and Render service"), "both");
   const result = await runEntityConnectorRead("Inspect GitHub and Render", { accessToken: "signed-in-token" });
@@ -211,5 +316,7 @@ test("Entity Core resumes a pending connector request when the user supplies a s
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /pendingConnectorIntent/);
   assert.match(chat, /priorRecord!\.query \+ "\\nUser clarification: "/);
-  assert.match(chat, /runEntityConnectorRead\(connectorQuery, \{ accessToken \}\)/);
+  assert.match(chat, /runEntityGithubReadOnly\(connectorQuery, \{ accessToken \}\)/);
+  assert.match(chat, /runEntityRenderReadOnly\(connectorQuery, \{ accessToken \}\)/);
+  assert.match(chat, /runEntityConnectorRead\(connectorQuery, \{ accessToken: null \}\)/);
 });

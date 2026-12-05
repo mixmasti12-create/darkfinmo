@@ -83,8 +83,21 @@ async function getJson(fetchImpl: typeof fetch, accessToken: string, path: strin
 function needsInput(message: string): EntityConnectorReadResult {
   return { handled: true, context: "", sources: [], needsInput: [message] };
 }
+function explicitGithubRepositoryName(query: string): string | null {
+  const named = query.match(/\b(?:github\s+)?(?:repository|repo)\s+([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\b/i);
+  if (named?.[1]) return named[1];
+  const afterProvider = query.match(/\bgithub\s+([A-Za-z0-9_-]{1,39}\/[A-Za-z0-9_.-]{1,100})\b/i);
+  return afterProvider?.[1] ?? null;
+}
+
 function selectedRepoMatch(query: string, all: Array<{ id: number; fullName: string }>, selected: Array<{ id: number; fullName: string }>) {
   const lowered = query.toLowerCase();
+  const explicitName = explicitGithubRepositoryName(query);
+  if (explicitName && !all.some((item) => item.fullName.toLowerCase() === explicitName.toLowerCase())
+    && !selected.some((item) => item.fullName.toLowerCase() === explicitName.toLowerCase())) {
+    return { repo: null, reason: "The explicitly named GitHub repository " + explicitName
+      + " is not available in the connected account. Select that repository in Connections; I will not substitute another repository." };
+  }
   const explicitFull = all.filter((item) => lowered.includes(item.fullName.toLowerCase()));
   if (explicitFull.length === 1 && !selected.some((item) => item.id === explicitFull[0].id)) {
     return { repo: null, reason: "The repository " + explicitFull[0].fullName + " is connected to GitHub but is not selected for DarkFinMo. Open Connections and select it with read-only access." };
@@ -238,6 +251,22 @@ async function readRender(query: string, token: string, fetcher: typeof fetch, r
   const selected = services.filter((item) => typeof item.id === "string" && selectedIds.has(item.id));
   if (!selected.length) return needsInput("No Render services are selected for DarkFinMo. Open Connections and select a service with read-only access.");
   const lowered = query.toLowerCase();
+  const explicitServiceName = (() => {
+    const afterRender = query.match(/\brender(?:\.com)?\s+(?:service\s+)?([A-Za-z0-9][A-Za-z0-9_-]{1,159})\b/i)?.[1];
+    const afterService = query.match(/\bservice\s+([A-Za-z0-9][A-Za-z0-9_-]{1,159})\b/i)?.[1];
+    const genericRenderTerms = new Set([
+      "service", "services", "log", "logs", "deploy", "deploys", "deployment", "deployments",
+      "release", "releases", "status", "health", "diagnose", "diagnostics", "error", "errors",
+      "and", "with", "from", "for", "in", "on", "my", "the", "a", "an", "this", "that",
+    ]);
+    return [afterRender, afterService].find((name) => name && !genericRenderTerms.has(name.toLowerCase())) ?? null;
+  })();
+  const requestedServiceName = explicitServiceName;
+  if (requestedServiceName && !services.some((item) =>
+    text(item.name, 160).toLowerCase() === requestedServiceName.toLowerCase())) {
+    return needsInput("The explicitly named Render service " + requestedServiceName
+      + " is not available in the connected workspace. Select that service in Connections; I will not substitute another service.");
+  }
   const namedAvailable = services.filter((item) => {
     const name = text(item.name, 160).toLowerCase();
     return name && lowered.includes(name);
@@ -311,10 +340,11 @@ async function readRender(query: string, token: string, fetcher: typeof fetch, r
   return { handled: true, context: lines.join("\n").slice(0, MAX_CONTEXT_CHARS), sources: sources.slice(0, MAX_SOURCE_COUNT) };
 }
 
-export async function runEntityConnectorRead(query: string, options: EntityConnectorReadOptions): Promise<EntityConnectorReadResult> {
-  const kind = detectEntityConnectorIntent(query);
-  if (!kind) return { handled: false, context: "", sources: [] };
-  if (kind === "both") return needsInput("Please inspect GitHub or Render in separate messages so I can keep each provider permission scope and evidence clearly separated.");
+async function runSelectedConnectorRead(
+  kind: Exclude<ConnectorKind, "both">,
+  query: string,
+  options: EntityConnectorReadOptions,
+): Promise<EntityConnectorReadResult> {
   if (!options || typeof options.accessToken !== "string" || !options.accessToken.trim()) {
     return needsInput("Sign in to DarkFinMo before using a private GitHub or Render connection.");
   }
@@ -329,4 +359,32 @@ export async function runEntityConnectorRead(query: string, options: EntityConne
   } catch (error) {
     return needsInput(error instanceof Error ? error.message : "The selected read-only connector is unavailable.");
   }
+}
+
+/**
+ * Provider-specific entry points for the registered Data Scout executors.
+ * The orchestrator chooses the provider; these methods never infer or switch
+ * the provider based on untrusted repository/service names in the request.
+ */
+export async function runEntityGithubReadOnly(
+  query: string,
+  options: EntityConnectorReadOptions,
+): Promise<EntityConnectorReadResult> {
+  return runSelectedConnectorRead("github", query, options);
+}
+
+export async function runEntityRenderReadOnly(
+  query: string,
+  options: EntityConnectorReadOptions,
+): Promise<EntityConnectorReadResult> {
+  return runSelectedConnectorRead("render", query, options);
+}
+
+export async function runEntityConnectorRead(query: string, options: EntityConnectorReadOptions): Promise<EntityConnectorReadResult> {
+  const kind = detectEntityConnectorIntent(query);
+  if (!kind) return { handled: false, context: "", sources: [] };
+  if (kind === "both") return needsInput("Please inspect GitHub or Render in separate messages so I can keep each provider permission scope and evidence clearly separated.");
+  return kind === "github"
+    ? runEntityGithubReadOnly(query, options)
+    : runEntityRenderReadOnly(query, options);
 }

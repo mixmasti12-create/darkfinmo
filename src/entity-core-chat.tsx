@@ -20,7 +20,13 @@ import {
 } from "./entity-chat-store";
 import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
-import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-chat-connectors";
+import {
+  detectEntityConnectorIntent,
+  runEntityConnectorRead,
+  runEntityGithubReadOnly,
+  runEntityRenderReadOnly,
+  type EntityConnectorReadResult,
+} from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent } from "./entity-core-orchestrator.mjs";
@@ -1395,6 +1401,7 @@ export function EntityCoreChat() {
       let capabilityStarted = false;
       let publicResearchResult: ResearchResponse | null = null;
       let localDocumentResult: { prompt: string; summary: string; fileNames: string[] } | null = null;
+      let connectorReadResult: EntityConnectorReadResult | null = null;
       const flushOrchestrationEvents = async () => {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
         const batch = pendingOrchestrationEvents.splice(0, 100);
@@ -1475,6 +1482,32 @@ export function EntityCoreChat() {
         // restore a stale pre-checkpoint snapshot.
         taskState = activeState;
         setStreamingText(summary);
+      };
+
+      const recordConnectorNeedsInput = async (needs: string[]) => {
+        const reason = needs.slice(0, 5);
+        activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+          activeState, activeTask.taskId, "waiting-for-input",
+          { summary: reason.join(" ") },
+        ));
+        const message = createEntityChatMessage({
+          role: "assistant",
+          content: reason.join(" "),
+          needs: reason,
+          taskId: activeTask.taskId,
+          taskStatus: "waiting-for-input",
+          status: "needs-input",
+        });
+        working = { ...working, messages: [...working.messages, message].slice(-200) };
+        await persist(working);
+        await recordCapabilityProgress(
+          "selected-connector-read",
+          "data-scout",
+          activeCapabilityExecutorId,
+          "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat.",
+          [],
+          "waiting",
+        );
       };
 
       const executeTaskHistoryCapability = async () => {
@@ -1604,7 +1637,9 @@ export function EntityCoreChat() {
         try {
           if (taskTraceReviewRequested || experienceReviewRequested
             || (taskCapability === "general.public-web-research" && !publicResearchResult)
-            || (taskCapability === "general.local-document-analysis" && !localDocumentResult)) {
+            || (taskCapability === "general.local-document-analysis" && !localDocumentResult)
+            || ((connectorIntent === "github" || connectorIntent === "render")
+              && (!connectorReadResult?.handled || connectorReadResult.needsInput?.length))) {
             throw new Error("This capability requires its dedicated registered handler; the legacy fallback is not permitted.");
           }
           if (!capabilityStarted) {
@@ -1718,11 +1753,20 @@ export function EntityCoreChat() {
         }
       }
 
+      const connectorEvidenceSources = connectorReadResult?.handled && !connectorReadResult.needsInput?.length
+        ? connectorReadResult.sources
+        : [];
+      const evidenceSources = [...research.sources, ...connectorEvidenceSources].slice(0, MAX_RESEARCH_SOURCES);
       const savedEvidence = getSavedCheckpoint("evidence-ledger");
-      const researchEvidence = savedEvidence?.status === "completed"
-        ? { state: activeState, memoryIds: savedEvidence.evidenceMemoryIds }
-        : appendRetrievedSourceEvidence(activeState, research.sources);
-      if (savedEvidence?.status !== "completed") {
+      // Selected-resource reads are freshly re-authorized and re-fetched on
+      // every resume. Re-link their newly timestamped sources instead of
+      // reusing a possibly stale evidence-only checkpoint.
+      const canReuseEvidenceCheckpoint = savedEvidence?.status === "completed"
+        && connectorIntent !== "github" && connectorIntent !== "render";
+      const researchEvidence = canReuseEvidenceCheckpoint
+        ? { state: activeState, memoryIds: savedEvidence!.evidenceMemoryIds }
+        : appendRetrievedSourceEvidence(activeState, evidenceSources);
+      if (!canReuseEvidenceCheckpoint) {
         activeState = await persistSharedEntityState(researchEvidence.state);
         await recordCapabilityProgress(
           "evidence-ledger",
@@ -1829,46 +1873,25 @@ export function EntityCoreChat() {
 
       let connectorContext = "";
       let connectorSources: EntityChatSource[] = [];
-      if (connectorIntent) {
-        await recordCapabilityProgress("selected-connector-read", "data-scout", "selected-connector", "Data Scout is reading the explicitly selected connected resource.");
-        let accessToken: string | null = null;
-        try {
-          if (authConfigured && neonClient) {
-            const session = await neonClient.auth.getSession();
-            const token = !session.error ? session.data?.session?.token : null;
-            if (!session.error && typeof token === "string" && token) accessToken = token;
-          }
-        } catch {
-          accessToken = null;
+      if (connectorIntent === "github" || connectorIntent === "render") {
+        const connectorRead = connectorReadResult;
+        if (!connectorRead?.handled || connectorRead.needsInput?.length) {
+          throw new Error("The selected-resource connector handler did not supply a completed read-only result.");
         }
-        const connectorRead = await runEntityConnectorRead(connectorQuery, { accessToken });
-        if (connectorRead.handled && !connectorRead.needsInput?.length) {
-          await recordCapabilityProgress("selected-connector-read", "data-scout", "selected-connector", "Connector returned read-only evidence for the selected resource.");
-        }
+        connectorContext = connectorRead.context;
+        connectorSources = connectorRead.sources.slice(0, MAX_RESEARCH_SOURCES);
+      } else if (connectorIntent === "both") {
+        // The combined-provider route is a deterministic clarification only:
+        // runEntityConnectorRead rejects it before any authenticated request.
+        await recordCapabilityProgress(
+          "selected-connector-read",
+          "data-scout",
+          "entity-core-connected-app-review",
+          "Entity Core is checking whether the request needs more than one provider.",
+        );
+        const connectorRead = await runEntityConnectorRead(connectorQuery, { accessToken: null });
         if (connectorRead.needsInput?.length) {
-          const reason = connectorRead.needsInput.slice(0, 5);
-          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-            activeState, activeTask.taskId, "waiting-for-input",
-            { summary: reason.join(" ") },
-          ));
-          const message = createEntityChatMessage({
-            role: "assistant",
-            content: reason.join(" "),
-            needs: reason,
-            taskId: activeTask.taskId,
-            taskStatus: "waiting-for-input",
-            status: "needs-input",
-          });
-          working = { ...working, messages: [...working.messages, message].slice(-200) };
-          await persist(working);
-          await recordCapabilityProgress(
-            "selected-connector-read",
-            "data-scout",
-            "selected-connector",
-            "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat.",
-            [],
-            "waiting",
-          );
+          await recordConnectorNeedsInput(connectorRead.needsInput);
           return;
         }
         if (connectorRead.handled) {
@@ -2186,9 +2209,76 @@ export function EntityCoreChat() {
         }
       };
 
+      const executeSelectedConnectorCapability = async (expectedKind: "github" | "render") => {
+        beginCapabilityExecution();
+        try {
+          if (connectorIntent !== expectedKind) {
+            throw new Error("The selected-resource handler received a request for a different provider.");
+          }
+          const providerLabel = expectedKind === "github" ? "GitHub repository" : "Render service";
+          await recordCapabilityProgress(
+            "capability-started",
+            "data-scout",
+            activeCapabilityExecutorId,
+            "Data Scout started the registered " + providerLabel + " read-only capability.",
+          );
+          capabilityStarted = true;
+          await recordCapabilityProgress(
+            "selected-connector-read",
+            "data-scout",
+            activeCapabilityExecutorId,
+            "Data Scout is resolving only the explicitly selected " + providerLabel + ".",
+          );
+
+          let accessToken: string | null = null;
+          try {
+            if (authConfigured && neonClient) {
+              const session = await neonClient.auth.getSession();
+              const token = !session.error ? session.data?.session?.token : null;
+              if (!session.error && typeof token === "string" && token) accessToken = token;
+            }
+          } catch {
+            accessToken = null;
+          }
+
+          const connectorRead = expectedKind === "github"
+            ? await runEntityGithubReadOnly(connectorQuery, { accessToken })
+            : await runEntityRenderReadOnly(connectorQuery, { accessToken });
+          if (!connectorRead.handled) {
+            throw new Error("The " + providerLabel + " read-only adapter did not handle its registered request.");
+          }
+          connectorReadResult = connectorRead;
+          if (connectorRead.needsInput?.length) {
+            await recordConnectorNeedsInput(connectorRead.needsInput);
+            return;
+          }
+
+          await recordCapabilityProgress(
+            "selected-connector-read",
+            "data-scout",
+            activeCapabilityExecutorId,
+            "Connector returned read-only evidence for the selected " + providerLabel + ".",
+            [],
+            "completed",
+          );
+          // Preserve the selected-provider result before the shared synthesis
+          // pipeline reads its bounded context and source citations.
+          taskState = activeState;
+          await executeConversationCompletionPipeline();
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeGithubReadOnlyCapability = async () =>
+        executeSelectedConnectorCapability("github");
+
+      const executeRenderReadOnlyCapability = async () =>
+        executeSelectedConnectorCapability("render");
+
       // Each route has an explicit executor identity and lead role.
-      // UX review, task history and public research have dedicated handlers;
-      // remaining routes use the transitional completion pipeline.
+      // UX review, task history, public research, local documents, GitHub and
+      // Render have dedicated handlers; remaining routes use the transitional completion pipeline.
       const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
@@ -2205,6 +2295,8 @@ export function EntityCoreChat() {
           handlers: {
             "entity-core-local-documents": () => executeLocalDocumentCapability(),
             "entity-core-public-research": () => executePublicResearchCapability(),
+            "entity-core-github-readonly": () => executeGithubReadOnlyCapability(),
+            "entity-core-render-readonly": () => executeRenderReadOnlyCapability(),
             "entity-core-task-history": () => executeTaskHistoryCapability(),
             "entity-core-ux-review": () => executeUxReviewCapability(),
           },

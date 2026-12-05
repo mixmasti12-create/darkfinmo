@@ -393,6 +393,31 @@ async function handleConnector(route) {
     });
     return;
   }
+  const githubBranches = path.match(/^\/api\/v1\/connectors\/github\/repositories\/(\d+)\/branches$/);
+  if (githubBranches && githubConnected) {
+    await jsonReply(route, 200, {
+      branches: [{
+        name: "main",
+        sha: "0123456789abcdef0123456789abcdef01234567",
+        protected: true,
+      }],
+    });
+    return;
+  }
+  const githubPulls = path.match(/^\/api\/v1\/connectors\/github\/repositories\/(\d+)\/pulls$/);
+  if (githubPulls && githubConnected) {
+    await jsonReply(route, 200, {
+      pullRequests: [{
+        number: 7,
+        title: "Fixture selected repository review",
+        state: "open",
+        draft: false,
+        updatedAt: "2026-12-05T00:00:00.000Z",
+        url: "https://github.com/fixture/success/pull/7",
+      }],
+    });
+    return;
+  }
 
   if (path === "/api/v1/connectors/render/services" && renderConnected) {
     await jsonReply(route, 200, {
@@ -425,7 +450,15 @@ async function handleConnector(route) {
     return;
   }
   if (/^\/api\/v1\/connectors\/render\/services\/[A-Za-z0-9_-]+\/logs$/.test(path) && renderConnected) {
-    await jsonReply(route, 200, { logs: [], hasMore: false, retrievedAt: "2026-12-05T00:00:00.000Z" });
+    await jsonReply(route, 200, {
+      logs: [{
+        id: "fixture-log",
+        timestamp: "2026-12-05T10:30:00.000Z",
+        message: "Fixture boot completed.",
+      }],
+      hasMore: false,
+      retrievedAt: "2026-12-05T11:00:00.000Z",
+    });
     return;
   }
 
@@ -448,15 +481,27 @@ async function latestConnectorTask(page, capabilityId, requestText) {
     const task = [...(state?.tasks ?? [])].reverse().find((item) =>
       item.capabilityId === expectedCapabilityId && String(item.query ?? "").includes(expectedText));
     if (!task) return null;
-    const traceSummaries = (state?.taskTrace ?? [])
-      .filter((event) => event.taskId === task.taskId)
-      .map((event) => String(event.summary ?? ""));
+    const taskEvents = (state?.taskTrace ?? [])
+      .filter((event) => event.taskId === task.taskId);
+    const traceSummaries = taskEvents.map((event) => String(event.summary ?? ""));
+    const evidenceIds = new Set(task.evidenceMemoryIds ?? []);
+    const evidenceItems = (state?.memories ?? []).filter((memory) => evidenceIds.has(memory.id))
+      .map((memory) => ({ title: memory.title, sourceUrl: memory.sourceUrl, content: memory.content }));
     return {
       taskId: task.taskId,
       capabilityId: task.capabilityId,
       status: task.status,
       summary: task.summary,
+      evidenceMemoryIds: [...evidenceIds],
+      evidenceItems,
       traceSummaries,
+      traceEvents: taskEvents.map((event) => ({
+        eventType: event.orchestrationEventType ?? event.eventType,
+        agentId: event.agentId,
+        stepId: event.stepId,
+        toolId: event.toolId,
+        summary: event.summary,
+      })),
     };
   }, { expectedCapabilityId: capabilityId, expectedText: requestText });
 }
@@ -467,6 +512,7 @@ async function submitConnectorChat(page, {
   capabilityId,
   scenario = null,
   authenticated = true,
+  expectEvidenceSuccess = false,
 }) {
   connectorScenario = scenario;
   const priorRequestCount = connectorRequests.length;
@@ -485,14 +531,39 @@ async function submitConnectorChat(page, {
   const task = await latestConnectorTask(page, capabilityId, prompt);
   assert.ok(task, "The connector request must remain linked to the originating task.");
   assert.equal(task.status, "waiting-for-input",
-    "A connector request without approved resource evidence must remain waiting for input.");
-  assert.ok(String(task.summary ?? "").includes(expectedText),
-    "The task ledger must retain the same connector blocker shown in the chat.");
-  assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected resource."), false,
-    "A denied or unselected connector read must never be logged as successful evidence retrieval.");
-  assert.ok(task.traceSummaries.some((summary) =>
-    summary === "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat."),
-  "The task trace must preserve the actual connector blocker as a waiting event.");
+    "Connector chat stays waiting while no local generative model is loaded.");
+  if (expectEvidenceSuccess) {
+    assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model/,
+      "Successful evidence retrieval must remain distinct from the later model-unavailable disposition.");
+    assert.ok(task.evidenceMemoryIds.length > 0,
+      "Selected GitHub/Render sources must be linked to the original task evidence ledger.");
+    assert.ok(task.evidenceItems.length > 0,
+      "Task evidence IDs must resolve to persisted source-memory records.");
+    assert.ok(task.evidenceItems.every((item) =>
+      typeof item.sourceUrl === "string" && item.sourceUrl.startsWith("https://")
+        && /Search retrieved: \d{4}-\d{2}-\d{2}T/.test(item.content)),
+    "Persisted connector evidence must retain its HTTPS source URL and retrieval timestamp.");
+    assert.ok(task.traceEvents.some((event) =>
+      event.summary === "Connector returned read-only evidence for the selected GitHub repository."
+        || event.summary === "Connector returned read-only evidence for the selected Render service."),
+    "A completed provider read must be visible as successful in the task trace.");
+    assert.ok(task.traceEvents.some((event) =>
+      event.eventType === "step_started"
+        && event.agentId === "data-scout"
+        && event.toolId === (capabilityId === "general.github-readonly"
+          ? "entity-core-github-readonly" : "entity-core-render-readonly")),
+    "The original task trace must identify the provider-specific Data Scout executor.");
+  } else {
+    assert.ok(String(task.summary ?? "").includes(expectedText),
+      "The task ledger must retain the same connector blocker shown in the chat.");
+    assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected GitHub repository."), false,
+      "A denied or unselected connector read must never be logged as successful evidence retrieval.");
+    assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected Render service."), false,
+      "A denied or unselected connector read must never be logged as successful evidence retrieval.");
+    assert.ok(task.traceSummaries.some((summary) =>
+      summary === "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat."),
+    "The task trace must preserve the actual connector blocker as a waiting event.");
+  }
 
   const calls = connectorRequests.slice(priorRequestCount);
   if (!authenticated) {
@@ -632,6 +703,19 @@ try {
   assert.equal(githubUnselected.calls.some((item) => item.path.endsWith("/12/metadata")), false,
     "A named but unselected GitHub repository must never be substituted or opened.");
 
+  const githubUnknownTarget = await submitConnectorChat(page, {
+    prompt: "Inspect GitHub repository fixture/not-connected",
+    expectedText: "not available in the connected account",
+    capabilityId: "general.github-readonly",
+    scenario: {
+      provider: "github",
+      repositories: [{ id: 11, fullName: "fixture/selected" }],
+      selectedRepositories: [{ id: 11, fullName: "fixture/selected" }],
+    },
+  });
+  assert.equal(githubUnknownTarget.calls.some((item) => item.path.endsWith("/11/metadata")), false,
+    "An unavailable explicit GitHub repository must not fall back to the sole selected repository.");
+
   for (const [label, statusCode, expectedText] of [
     ["forbidden", 403, "not authorized for this account"],
     ["missing", 404, "not found or is no longer shared"],
@@ -680,6 +764,19 @@ try {
   assert.equal(renderUnselected.calls.some((item) => item.path.includes("/srv-private/metadata")), false,
     "A named but unselected Render service must never be substituted or opened.");
 
+  const renderUnknownTarget = await submitConnectorChat(page, {
+    prompt: "Inspect Render logs for service missing-worker",
+    expectedText: "not available in the connected workspace",
+    capabilityId: "general.render-readonly",
+    scenario: {
+      provider: "render",
+      services: [{ id: "srv-selected", name: "selected-web" }],
+      selectedServiceIds: ["srv-selected"],
+    },
+  });
+  assert.equal(renderUnknownTarget.calls.some((item) => item.path.includes("/metadata")), false,
+    "An unavailable explicit Render service must not fall back to the sole selected service.");
+
   for (const [label, statusCode, expectedText] of [
     ["forbidden-service", 403, "not authorized for this account"],
     ["missing-service", 404, "not found or is no longer shared"],
@@ -698,6 +795,38 @@ try {
     assert.ok(outcome.calls.some((item) => item.path.endsWith("/metadata")),
       "The selected Render service must be checked and permission/not-found errors surfaced.");
   }
+  const githubSuccess = await submitConnectorChat(page, {
+    prompt: "Inspect GitHub repository fixture/success",
+    expectedText: "I have your request, but a generative model is not loaded.",
+    capabilityId: "general.github-readonly",
+    scenario: {
+      provider: "github",
+      repositories: [{ id: 31, fullName: "fixture/success" }],
+      selectedRepositories: [{ id: 31, fullName: "fixture/success" }],
+    },
+    expectEvidenceSuccess: true,
+  });
+  assert.ok(githubSuccess.calls.some((item) => item.path.endsWith("/31/branches")),
+    "The dedicated GitHub handler must read the selected repository's branches.");
+  assert.ok(githubSuccess.calls.some((item) => item.path.endsWith("/31/pulls")),
+    "The dedicated GitHub handler must read the selected repository's open pull requests.");
+
+  const renderSuccess = await submitConnectorChat(page, {
+    prompt: "Inspect Render fixture-web logs",
+    expectedText: "I have your request, but a generative model is not loaded.",
+    capabilityId: "general.render-readonly",
+    scenario: {
+      provider: "render",
+      services: [{ id: "srv-fixture-web", name: "fixture-web" }],
+      selectedServiceIds: ["srv-fixture-web"],
+    },
+    expectEvidenceSuccess: true,
+  });
+  assert.ok(renderSuccess.calls.some((item) => item.path.endsWith("/srv-fixture-web/metadata")),
+    "The dedicated Render handler must read selected service metadata.");
+  assert.ok(renderSuccess.calls.some((item) => item.path.endsWith("/srv-fixture-web/logs")),
+    "The dedicated Render handler must read selected service logs.");
+
   assert.ok(connectorRequests.length > 0, "The authenticated connector scenarios must exercise the chat connector adapter.");
   assert.deepEqual(connectorRequests.filter((item) => item.method !== "GET"), [],
     "The chat connector browser suite must never issue writes.");
