@@ -541,7 +541,7 @@ async function submitConnectorChat(page, {
       "Task evidence IDs must resolve to persisted source-memory records.");
     assert.ok(task.evidenceItems.every((item) =>
       typeof item.sourceUrl === "string" && item.sourceUrl.startsWith("https://")
-        && /Search retrieved: \\d{4}-\\d{2}-\\d{2}T/.test(item.content)),
+        && /Search retrieved: \d{4}-\d{2}-\d{2}T/.test(item.content)),
     "Persisted connector evidence must retain its HTTPS source URL and retrieval timestamp.");
     assert.ok(task.traceEvents.some((event) =>
       event.summary === "Connector returned read-only evidence for the selected GitHub repository."
