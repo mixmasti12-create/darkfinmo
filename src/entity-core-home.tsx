@@ -54,7 +54,7 @@ function NativeCompanionStatus() {
   const refresh = async () => {
     const [next, localAgent] = await Promise.all([
       getNativeDeviceRunnerStatus(),
-      getNativeLocalAgentOSStatus().catch(() => ({ paired: false, connected: false })),
+      getNativeLocalAgentOSStatus().catch((): NativeLocalAgentOSStatus => ({ paired: false, connected: false })),
     ]);
     setStatus(next);
     setLocalAgentStatus(localAgent);
