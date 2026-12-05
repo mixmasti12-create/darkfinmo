@@ -19,7 +19,7 @@ test("claims serialize on the account-owned parent task and deny a different act
   const body = migration.slice(start, end);
   assert.match(body, /v_user_id uuid := public\.current_user_id\(\)/);
   assert.match(body, /WHERE task_id = p_task_id AND user_id = v_user_id[\s\S]*?FOR UPDATE/);
-  assert.match(body, /v_claim\.lease_expires_at > now\(\) AND v_claim\.claimant_id <> p_claimant_id/);
+  assert.match(body, /v_claim\.lease_expires_at > now\(\)\s+AND\s+v_claim\.claimant_id <> p_claimant_id/);
   assert.match(body, /'acquired', false, 'reason', 'already_claimed'/);
   assert.match(body, /v_claim\.claim_generation \+ 1/);
   assert.match(body, /'task_claimed'/);
