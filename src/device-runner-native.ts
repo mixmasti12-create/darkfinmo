@@ -42,7 +42,7 @@ export function isNativeDeviceRunnerAvailable(): boolean {
 
 async function sendNativeRequest(
   type: string,
-  payload: Record<string, string> = {},
+  payload: Record<string, unknown> = {},
 ): Promise<NativeResponse> {
   const bridge = nativeBridge();
   if (!bridge) throw new Error("The DarkFinMo Android companion bridge is not available.");
@@ -249,6 +249,24 @@ export async function startNativeDeviceRunnerSession(): Promise<void> {
   await sendNativeRequest("session.store", { accountId, accessToken });
   const result = await sendNativeRequest("runner.start", { accountId });
   if (result.runnerRunning !== true) throw new Error("The Android foreground task session did not start.");
+}
+
+export async function resumeNativeDeviceRunnerTask(taskId: string): Promise<void> {
+  if (!neonClient) throw new Error("Account storage is not configured on this deployment.");
+  const current = await getNativeDeviceRunnerStatus();
+  if (current.devicePaired !== true || current.deviceOwnerMatches !== true || typeof current.deviceId !== "string") {
+    throw new Error("This Android device is not paired to the current account.");
+  }
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const result = await neonClient.rpc("resume_device_runner_task", {
+    p_device_id: current.deviceId,
+    p_task_id: taskId,
+  });
+  if (result.error) throw registrationError(result.error);
+  if (result.data !== true) throw new Error("The paused task could not be resumed. It may have expired or been cancelled.");
+  const started = await sendNativeRequest("runner.start", { accountId });
+  if (started.runnerRunning !== true) throw new Error("The Android foreground task session did not restart.");
 }
 
 export async function stopNativeDeviceRunnerSession(): Promise<void> {
