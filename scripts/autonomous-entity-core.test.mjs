@@ -156,7 +156,7 @@ test('Entity Core saves local model briefs only with citations inside the task e
   }), /completed general research or local document task/);
 });
 
-test('Entity Core skill registry maps skills to registered handlers and honest capability states', () => {
+test('Entity Core skill registry maps skills to registered executors and honest capability states', () => {
   const capabilities = getEntityCoreCapabilities({
     indexedDbSupported: false,
     localModelLoaded: false,
@@ -165,7 +165,8 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   });
   const skills = getEntityCoreSkills(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 13);\n  assert.equal(skills.filter((skill) => skill.registered).length, 11);
+  assert.equal(skills.length, 13);
+  assert.equal(skills.filter((skill) => skill.registered).length, 11);
   assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
   assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
   assert.equal(byId.get('general.coding-assistance').status, 'user-opt-in');
@@ -173,7 +174,8 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.coding-assistance').approvalGate, 'model-opt-in');
   assert.equal(byId.get('general.public-web-research').status, 'available');
   assert.equal(byId.get('general.local-document-analysis').status, 'available');
-  assert.equal(byId.get('general.source-linked-synthesis').status, 'unavailable');\n  assert.equal(byId.get('general.source-linked-synthesis').registered, false);
+  assert.equal(byId.get('general.source-linked-synthesis').status, 'unavailable');
+  assert.equal(byId.get('general.source-linked-synthesis').registered, false);
   assert.equal(byId.get('general.task-trace-review').status, 'session-only');
   assert.equal(byId.get('general.first-party-experience-review').status, 'available');
   assert.equal(byId.get('general.first-party-experience-review').handlerId, 'reviewFirstPartyUX');
@@ -189,7 +191,8 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.source-code-review').handlerId, 'analyzeLocalDocument');
   assert.equal(byId.get('general.source-code-review').approvalGate, 'user-action');
   assert.equal(byId.get('general.connected-app-review').handlerId, 'readConnectedApps');
-  assert.equal(byId.get('general.connected-app-review').registered, true);
+  assert.equal(byId.get('general.connected-app-review').registered, false);
+  assert.equal(byId.get('general.connected-app-review').status, 'unavailable');
   assert.match(byId.get('general.source-code-review').dataBoundary, /no shell, code execution, repository write or deployment/);
   assert.equal(byId.get('general.github-repository-review').status, 'not-enabled');
   assert.equal(byId.get('general.github-repository-review').registered, true);
@@ -198,19 +201,16 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.github-repository-review').statusLabel, 'Connect and select a repository');
   assert.equal(byId.get('general.render-service-diagnostics').statusLabel, 'Connect and select a service');
 
-  const missingHandlers = getEntityCoreSkills(capabilities, {
-    ...handlers,
-    analyzeLocalDocument: false,
-    generateCodeWithLocalModel: false,
-    renderTaskLedger: false,
-    reviewFirstPartyUX: false,
-  });
-  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.local-document-analysis').status, 'unavailable');
-  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.coding-assistance').status, 'unavailable');
-  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.source-code-review').status, 'unavailable');
-  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.task-trace-review').registered, false);
-  assert.equal(missingHandlers.find((skill) => skill.skillId === 'general.first-party-experience-review').status, 'unavailable');
-  assert.ok(missingHandlers.every((skill) => skill.approvalGate !== 'none'));
+  const missingExecutorIds = ENTITY_CORE_APPLICATION_EXECUTOR_IDS.filter((id) =>
+    !['entity-core-local-documents', 'entity-core-local-documents-synthesis',
+      'entity-core-coding-assistance', 'entity-core-task-history', 'entity-core-ux-review'].includes(id));
+  const missingExecutors = getEntityCoreSkills(capabilities, missingExecutorIds);
+  assert.equal(missingExecutors.find((skill) => skill.skillId === 'general.local-document-analysis').status, 'unavailable');
+  assert.equal(missingExecutors.find((skill) => skill.skillId === 'general.coding-assistance').status, 'unavailable');
+  assert.equal(missingExecutors.find((skill) => skill.skillId === 'general.source-code-review').status, 'unavailable');
+  assert.equal(missingExecutors.find((skill) => skill.skillId === 'general.task-trace-review').registered, false);
+  assert.equal(missingExecutors.find((skill) => skill.skillId === 'general.first-party-experience-review').status, 'unavailable');
+  assert.ok(missingExecutors.every((skill) => skill.approvalGate !== 'none'));
 });
 
 test('Entity Core indexes user-supplied UX observations without scoring or persisting raw input', () => {
