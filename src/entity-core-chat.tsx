@@ -31,6 +31,9 @@ import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
+import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
+import { getEntityCoreCapabilities } from "./entity-core-capabilities";
+import { getEntityCoreSkills } from "./entity-core-skills";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
@@ -3073,9 +3076,7 @@ export function EntityCoreChat() {
         activeCapabilityExecutorId = executorId;
         activeCapabilityLeadAgentId = agentId as EntityCoreAgentId;
       };
-      const orchestrator = createUniversalEntityOrchestrator({
-        planner: () => dispatcherPlan,
-        executors: createEntityCoreCapabilityExecutors({
+      const capabilityExecutors = createEntityCoreCapabilityExecutors({
           executeCapability: () => executeConversationCompletionPipeline(),
           handlers: {
             "entity-core-local-documents": (input) => {
@@ -3178,7 +3179,105 @@ export function EntityCoreChat() {
             }
             return currentTask;
           },
-        }),
+        });
+      const agentDispatch = createEntityCoreAgentCapabilityExecutors({
+        executionPlan: dispatcherPlan,
+        capabilityExecutors,
+        loadState: async () => taskState ?? activeState ?? entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
+        saveState: async (nextState: EntityState) => {
+          // Agent memory/checkpoint writes share the same canonical browser
+          // Entity Core state as task progress; keep every local snapshot aligned.
+          activeState = nextState;
+          taskState = nextState;
+          entityStateRef.current = nextState;
+          setEntityTasks(nextState.tasks ?? []);
+          setEntityTaskTrace(nextState.taskTrace ?? []);
+          const persistence = await saveEntityState(nextState);
+          setTaskStorageNotice(persistence.message);
+          return persistence;
+        },
+        authorize: (request) => {
+          const { operation, agentId, task, step, context } = request as {
+            operation?: unknown;
+            agentId?: unknown;
+            task?: { taskId?: unknown; traceId?: unknown; conversationId?: unknown; capabilityId?: unknown };
+            step?: { stepId?: unknown; agentId?: unknown; executorId?: unknown };
+            context?: Record<string, unknown>;
+          };
+          const plannedStep = typeof step?.stepId === "string" ? plannedCapabilitySteps.get(step.stepId) : undefined;
+          const capabilityExecutorId = context?.entityCoreCapabilityExecutorId;
+          const identityMatches = context?.userInitiated === true
+            && task?.taskId === trackedTask!.taskId
+            && task?.traceId === trackedTask!.traceId
+            && task?.conversationId === existing.conversationId
+            && task?.capabilityId === taskCapability
+            && plannedStep?.executorId === capabilityExecutorId
+            && plannedStep?.agentId === agentId
+            && step?.agentId === agentId
+            && step?.executorId === "entity-core-agent:" + agentId;
+          if (!identityMatches) return false;
+          // Private-memory writes remain denied until a separate explicit approval path exists.
+          return operation === "agent.execute" || operation === "memory.read";
+        },
+        loadSkills: async ({ agentId, taskId, capabilityId }) => {
+          const capabilities = getEntityCoreCapabilities({
+            indexedDbSupported: typeof indexedDB !== "undefined",
+            localModelLoaded: getBrowserModelKernelStatus().loaded,
+            browserWorkerSupported: typeof Worker !== "undefined",
+            fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
+            // A route being registered is not evidence that a provider is connected.
+            githubReadOnlyAvailable: false,
+            renderReadOnlyAvailable: false,
+          });
+          const skills = getEntityCoreSkills(capabilities, {
+            chatWithLocalModel: true,
+            generateCodeWithLocalModel: true,
+            submitEntityTask: true,
+            analyzeLocalDocument: true,
+            buildLocalResearchBrief: false,
+            renderTaskLedger: true,
+            reviewFirstPartyUX: true,
+            readGithubRepository: true,
+            inspectRenderService: true,
+            readConnectedApps: false,
+          });
+          return skills
+            .filter((skill) => skill.capabilityId === capabilityId && skill.registered)
+            .map((skill) => ({
+              skillId: skill.skillId,
+              name: skill.name,
+              description: skill.description,
+              permission: skill.permission,
+              executionMode: skill.executionMode,
+              approvalGate: skill.approvalGate,
+              dataBoundary: skill.dataBoundary,
+              status: skill.status,
+              assignedAgentId: agentId,
+              taskId,
+            }));
+        },
+        modelCentre: {
+          getStatus: () => getBrowserModelKernelStatus(),
+          generate: async (
+            messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+            options: { temperature: number; maxTokens: number },
+          ) => {
+            const model = await loadEntityBrowserModelKernel();
+            return model.generate(messages, { ...options, system: "entity-core" });
+          },
+          generateStreaming: async (
+            messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
+            options: { temperature: number; maxTokens: number },
+            onPartialText: (partial: string) => void,
+          ) => {
+            const model = await loadEntityBrowserModelKernel();
+            return model.generateStreaming(messages, { ...options, system: "entity-core" }, onPartialText);
+          },
+        },
+      });
+      const orchestrator = createUniversalEntityOrchestrator({
+        planner: () => dispatcherPlan,
+        executors: agentDispatch.executors,
         authorize: ({ task, step, context }) => {
           const plannedStep = plannedCapabilitySteps.get(step.stepId);
           return context.userInitiated === true
