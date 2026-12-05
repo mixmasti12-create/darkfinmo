@@ -1524,7 +1524,11 @@ export function EntityCoreChat() {
         persistedState = mergedState;
         entityStateRef.current = mergedState;
         setEntityTasks(mergedState.tasks ?? []);
-        await saveEntityState(mergedState);
+        const mergedPersistence = await saveEntityState(mergedState);
+        setTaskStorageNotice(mergedPersistence.message);
+        if (!mergedPersistence.supported) {
+          throw new Error("Entity Core could not durably commit its task event outbox. Execution is paused until browser storage is available.");
+        }
       });
       canonicalTaskSyncQueueRef.current = sync.then(() => undefined, () => undefined);
       await sync;
@@ -4136,6 +4140,9 @@ export function EntityCoreChat() {
           setEntityAgentWorkspaces(nextState.agentWorkspaces ?? []);
           const persistence = await saveEntityState(nextState);
           setTaskStorageNotice(persistence.message);
+          if (!persistence.supported) {
+            throw new Error("The agent checkpoint or workspace could not be durably saved. The current task step was stopped before it could report success.");
+          }
           return persistence;
         },
         authorize: (request) => {
