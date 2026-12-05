@@ -615,18 +615,30 @@ function attachmentPrompt(attachments: EntityDocumentAnalysis[]): string {
  */
 export async function isEntityCoreLocalModelReady(): Promise<boolean> {
   const status = await sharedEntityCoreModelCentre.getStatus();
-  return status.loaded === true
-    && status.providerKind === "browser-local"
+  const browserReady = status.providerKind === "browser-local"
     && status.executionLocation === "browser"
-    && typeof status.providerId === "string";
+    && status.loaded === true;
+  const companionReady = status.providerKind === "local-companion"
+    && status.executionLocation === "paired-local-device"
+    && status.connected === true
+    && typeof status.modelCount === "number"
+    && status.modelCount > 0;
+  return typeof status.providerId === "string" && (browserReady || companionReady);
 }
 
 export async function executeEntityCoreDeviceTask(value: unknown): Promise<Record<string, unknown>> {
   const task = validateDeviceRunnerTask(value);
   const status = await sharedEntityCoreModelCentre.getStatus();
-  if (status.loaded !== true || status.providerKind !== "browser-local"
-    || status.executionLocation !== "browser" || typeof status.providerId !== "string") {
-    throw new Error("Select and load the browser-local Model Centre provider before running Android tasks. Remote or paired-companion providers are not used by this executor.");
+  const browserReady = status.providerKind === "browser-local"
+    && status.executionLocation === "browser"
+    && status.loaded === true;
+  const companionReady = status.providerKind === "local-companion"
+    && status.executionLocation === "paired-local-device"
+    && status.connected === true
+    && typeof status.modelCount === "number"
+    && status.modelCount > 0;
+  if ((!browserReady && !companionReady) || typeof status.providerId !== "string") {
+    throw new Error("Load the browser-local model or pair and inspect a phone-local Termux model before running Android tasks. Cloud inference is not used.");
   }
   const agentId = getDeviceRunnerAgentForTask(task.taskType);
   if (!agentId) throw new Error("No specialist executor is registered for this Android task type.");
@@ -672,12 +684,14 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
     temperature: 0.15,
     maxTokens: 512,
     system: "entity-core",
+    agentId,
     providerId: status.providerId,
   });
 
-  if (response.providerKind !== "browser-local" || response.executionLocation !== "browser"
+  if (response.providerKind !== status.providerKind
+    || response.executionLocation !== status.executionLocation
     || response.providerId !== status.providerId) {
-    throw new Error("The task result did not come from the selected browser-local Model Centre provider.");
+    throw new Error("The task result did not come from the explicitly selected local Model Centre provider.");
   }
 
   let parsed: unknown;
