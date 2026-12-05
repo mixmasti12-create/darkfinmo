@@ -15,6 +15,7 @@ import {
   refreshNativeDeviceSession,
   completeNativeDeviceRunnerTask,
   failNativeDeviceRunnerTask,
+  resumeNativeDeviceRunnerTask,
   type DeviceRunnerTaskType,
   type NativeDeviceRunnerStatus,
 } from "./device-runner-native";
@@ -28,6 +29,7 @@ function NativeCompanionStatus() {
   const [taskType, setTaskType] = useState<DeviceRunnerTaskType>("research");
   const [objective, setObjective] = useState("");
   const [taskContext, setTaskContext] = useState("");
+  const [pausedTaskId, setPausedTaskId] = useState<string | null>(null);
   const activeTaskIds = useRef(new Set<string>());
 
   const refresh = async () => {
@@ -58,12 +60,14 @@ function NativeCompanionStatus() {
       try {
         const result = await executeEntityCoreDeviceTask(task);
         await completeNativeDeviceRunnerTask(taskId, result);
+        setPausedTaskId(null);
         setMessage("Task completed. Its structured result is saved in the account task ledger.");
       } catch (error) {
         const reason = error instanceof Error ? error.message : "The local task executor failed.";
         if (/Load an approved local model/i.test(reason)) {
           await stopNativeDeviceRunnerSession().catch(() => undefined);
-          setMessage(reason + " The unfinished task was paused; load the model and resume the queue.");
+          setPausedTaskId(taskId);
+          setMessage(reason + " The unfinished task was paused; load the model and resume it.");
         } else {
           await failNativeDeviceRunnerTask(taskId, "task_error").catch(() => undefined);
           setMessage(reason);
@@ -162,6 +166,25 @@ function NativeCompanionStatus() {
     }
   };
 
+  const resumeTask = async () => {
+    if (!pausedTaskId) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      if (!await isEntityCoreLocalModelReady()) {
+        throw new Error("Load an approved local model in Model Centre before resuming this task.");
+      }
+      await resumeNativeDeviceRunnerTask(pausedTaskId);
+      setPausedTaskId(null);
+      setRunnerRunning(true);
+      setMessage("Paused task was requeued and the foreground session restarted.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The paused task could not be resumed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const start = async () => {
     setBusy(true);
     setMessage("");
@@ -225,7 +248,7 @@ function NativeCompanionStatus() {
                 {busy ? "Starting…" : "Start queue"}
               </button>
             )}
-            <button type="button" className="btn btn-secondary" onClick={() => void revoke()} disabled={busy || runnerRunning}>
+            <button type="button" className="btn btn-secondary" onClick={() => void revoke()} disabled={busy}>
               {busy ? "Working…" : "Revoke device"}
             </button>
           </>
@@ -237,6 +260,13 @@ function NativeCompanionStatus() {
           </button>
         )}
       </div>
+      {pairedToCurrentAccount && pausedTaskId ? (
+        <div className="entity-core-native-task-actions">
+          <button type="button" className="btn" onClick={() => void resumeTask()} disabled={busy || runnerRunning}>
+            {busy ? "Resuming…" : "Resume paused task"}
+          </button>
+        </div>
+      ) : null}
       {pairedToCurrentAccount ? (
         <div className="entity-core-native-task-form">
           <label>
