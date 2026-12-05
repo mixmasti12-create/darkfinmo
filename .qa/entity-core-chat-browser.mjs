@@ -331,12 +331,12 @@ try {
     "Resume stays disabled while the original local file is missing.");
   await page.locator("input.entity-chat-file-input").setInputFiles(uploadFile);
   await page.locator(".entity-chat-pending-files").getByText("meeting-notes.txt").waitFor({ state: "visible" });
-  await page.waitForFunction(() => {
+  await page.waitForFunction((taskIdPrefix) => {
     const panel = document.querySelector('[aria-label="Interrupted task recovery"]');
     const item = [...(panel?.querySelectorAll(".entity-chat-task-recovery-item") ?? [])]
-      .find((candidate) => candidate.textContent?.includes("meeting-notes.txt"));
+      .find((candidate) => candidate.textContent?.includes("Previous task " + taskIdPrefix));
     return item?.querySelector('button[aria-label="Resume task"], button')?.disabled === false;
-  });
+  }, interruptedDocument.taskId.slice(0, 14));
   await resumeDocumentButton.click();
   const resumedDocumentTrace = page.locator('[aria-label="Task execution trace"]');
   await resumedDocumentTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
