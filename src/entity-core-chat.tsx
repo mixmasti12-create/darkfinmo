@@ -2022,6 +2022,11 @@ export function EntityCoreChat() {
             }
           }
           publicResearchResult = research;
+          // Keep Data Scout's just-persisted checkpoint snapshot when the
+          // shared completion pipeline re-enters beginCapabilityExecution.
+          // Without this handoff, that pipeline can reload a stale task state
+          // and discard the completed public-search checkpoint.
+          taskState = activeState;
           await executeConversationCompletionPipeline();
         } finally {
           taskState = activeState;
