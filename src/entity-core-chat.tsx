@@ -114,7 +114,7 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
       },
       generateStreaming: async (messages, options, onPartialText) => {
         const model = await loadEntityBrowserModelKernel();
-        const result = await sharedEntityCoreModelCentre.generateStreaming(messages, {
+        const result = await model.generateStreaming(messages, {
           temperature: options.temperature,
           maxTokens: options.maxTokens,
           system: "entity-core",
