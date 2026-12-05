@@ -493,9 +493,12 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   const submitStart = chat.indexOf("const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string)");
   const submitTry = chat.indexOf("try {", submitStart);
   const profileLock = chat.indexOf("await acquireEntityTaskExecutionLock({", submitTry);
+  const latestConversationRead = chat.indexOf("await loadEntityChatConversation(existing.conversationId)", profileLock);
   const firstTranscriptWrite = chat.indexOf("await persist(working);", submitTry);
-  assert.ok(submitStart >= 0 && submitTry > submitStart && profileLock > submitTry && firstTranscriptWrite > profileLock,
-    "The profile-wide execution lock must be acquired before writing the transcript or task state.");
+  assert.ok(submitStart >= 0 && submitTry > submitStart && profileLock > submitTry
+    && latestConversationRead > profileLock && firstTranscriptWrite > latestConversationRead,
+    "The profile-wide execution lock must be acquired before reloading the latest transcript and writing the next message.");
+  assert.match(chat, /pendingRecord && \(!pendingTask \|\| pendingTask\.taskId !== pendingRecord\.taskId\)/);
   const submitEnd = chat.indexOf("const reviewTaskWithEvolution = useCallback", submitStart);
   const submitSegment = chat.slice(submitStart, submitEnd);
   assert.equal((submitSegment.match(/await acquireEntityTaskExecutionLock\(/g) ?? []).length, 1,
