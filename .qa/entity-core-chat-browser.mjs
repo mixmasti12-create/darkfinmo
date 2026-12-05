@@ -323,7 +323,7 @@ try {
   const documentRecovery = page.locator('[aria-label="Interrupted task recovery"]');
   await documentRecovery.waitFor({ state: "visible" });
   const documentRecoveryItem = documentRecovery.locator(".entity-chat-task-recovery-item")
-    .filter({ hasText: "meeting-notes.txt" });
+    .filter({ hasText: "Summarize the attached meeting notes" });
   await documentRecoveryItem.waitFor({ state: "visible" });
   assert.match(await documentRecoveryItem.innerText(), /Reattach the original local file\(s\) before resuming/i);
   const resumeDocumentButton = documentRecoveryItem.locator("button");
