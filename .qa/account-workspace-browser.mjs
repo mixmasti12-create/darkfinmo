@@ -719,8 +719,12 @@ async function submitFinanceChat(page, prompt) {
     event.eventType === "step_started" && event.agentId === "data-scout"
       && event.toolId === "entity-core-finance-news"),
   "The originating task trace must identify the dedicated Finance & News Data Scout executor.");
-  assert.ok(task.traceSummaries.includes("Finance & News report was saved to the originating conversation."),
-    "The task trace must record the persisted direct report.");
+  assert.ok(task.traceEvents.some((event) =>
+    event.stepId === "finance-synthesis"
+      && event.agentId === "commander"
+      && event.toolId === "finance-report-builder"
+      && event.summary.includes("Finance & News report was completed and is ready")),
+  "The originating task must persist the completed Finance report disposition before the response is shown.");
 
   const calls = financeRequests.slice(priorRequestCount);
   assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
