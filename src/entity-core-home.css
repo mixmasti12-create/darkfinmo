@@ -270,3 +270,31 @@
     width: 100%;
   }
 }
+
+.entity-core-native-task-link {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line, rgba(148, 163, 184, 0.22));
+  border-radius: 12px;
+  background: rgba(148, 163, 184, 0.035);
+}
+.entity-core-native-task-link label {
+  display: grid;
+  gap: 6px;
+  color: var(--text-secondary, inherit);
+  font-size: 0.88rem;
+}
+.entity-core-native-task-link select {
+  width: 100%;
+  min-width: 0;
+}
+.entity-core-native-task-link small {
+  color: var(--text-muted, #8792a5);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.entity-core-native-task-link > .btn {
+  justify-self: start;
+}
