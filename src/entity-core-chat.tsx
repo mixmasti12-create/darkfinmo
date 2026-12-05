@@ -4290,6 +4290,50 @@ export function EntityCoreChat() {
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.latestSummary ? <small>{task.linkedMissionProgress.latestSummary}</small> : null}
+                {["completed", "failed", "interrupted"].includes(task.status) ? (
+                  <button
+                    type="button"
+                    className="entity-chat-evolution-review"
+                    onClick={() => void reviewTaskWithEvolution(task.taskId)}
+                    disabled={busy || evolutionReviewingTaskId !== null || modelStatus.loaded !== true}
+                    title={modelStatus.loaded === true
+                      ? "Run a local advisory review of this task's own trace and checkpoints"
+                      : "Load the browser-local model first"}
+                  >
+                    {evolutionReviewingTaskId === task.taskId
+                      ? "Evolution review running…"
+                      : modelStatus.loaded !== true
+                        ? "Load local model to review"
+                        : entityAgentWorkspaces.some((workspace) =>
+                          workspace.agentId === "evolution-agent"
+                          && workspace.taskId === task.taskId
+                          && workspace.traceId === task.traceId)
+                          ? "Review again with Evolution"
+                          : "Review with Evolution Agent"}
+                  </button>
+                ) : null}
+                {entityAgentWorkspaces.find((workspace) =>
+                  workspace.agentId === "evolution-agent"
+                  && workspace.taskId === task.taskId
+                  && workspace.traceId === task.traceId)?.artifacts.length ? (
+                    <details className="entity-chat-evolution-artifacts">
+                      <summary>Evolution review · {
+                        entityAgentWorkspaces.find((workspace) =>
+                          workspace.agentId === "evolution-agent"
+                          && workspace.taskId === task.taskId
+                          && workspace.traceId === task.traceId)?.artifacts.length
+                      } notes</summary>
+                      {entityAgentWorkspaces.find((workspace) =>
+                        workspace.agentId === "evolution-agent"
+                        && workspace.taskId === task.taskId
+                        && workspace.traceId === task.traceId)?.artifacts.map((artifact) => (
+                          <div key={artifact.id}>
+                            <strong>{artifact.title}</strong>
+                            <pre>{artifact.content}</pre>
+                          </div>
+                        ))}
+                    </details>
+                  ) : null}
               </div>
             ))}
           </section>
