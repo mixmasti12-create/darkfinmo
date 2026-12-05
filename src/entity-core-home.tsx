@@ -32,6 +32,9 @@ import {
   type NativeLocalAgentOSStatus,
 } from "./device-runner-native";
 import { BROWSER_WEBLLM_PROVIDER_ID, LOCAL_AGENT_OS_PROVIDER_ID } from "./entity-core-model-centre.mjs";
+import { listCanonicalEntityCoreTasks } from "./entity-core-task-ledger.ts";
+import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
+import { normalizeEntityCoreTaskLink } from "./device-runner-task-contract.mjs";
 import "./entity-core-home.css";
 
 function NativeCompanionStatus() {
@@ -49,7 +52,42 @@ function NativeCompanionStatus() {
   const [localAgentTargetAgentId, setLocalAgentTargetAgentId] = useState("commander");
   const [localAgentSelectedModelName, setLocalAgentSelectedModelName] = useState("");
   const [activeModelProviderId, setActiveModelProviderId] = useState(getEntityCoreModelProviderSelection);
+  const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
+  const [selectedEntityTaskId, setSelectedEntityTaskId] = useState("");
+  const [loadingAccountTasks, setLoadingAccountTasks] = useState(false);
+  const [accountTaskNotice, setAccountTaskNotice] = useState("Checking signed-in account task history…");
   const activeTaskIds = useRef(new Set<string>());
+
+
+  const refreshAccountTasks = async () => {
+    setLoadingAccountTasks(true);
+    try {
+      const result = await listCanonicalEntityCoreTasks(50);
+      if (result.status !== "listed") {
+        setAccountTasks([]);
+        setSelectedEntityTaskId("");
+        setAccountTaskNotice(result.reason === "signed_out"
+          ? "Sign in to view and link tasks from this account."
+          : "The shared account task ledger is not available on this deployment.");
+        return;
+      }
+      const tasks = result.tasks ?? [];
+      setAccountTasks(tasks);
+      setSelectedEntityTaskId((current) => tasks.some((task) => task.taskId === current) ? current : "");
+      const linkableCount = tasks.filter((task) => !["completed", "failed", "cancelled", "expired"].includes(task.status)).length;
+      setAccountTaskNotice(linkableCount
+        ? linkableCount + " active account task(s) can be linked. Terminal tasks are excluded."
+        : "No active canonical tasks are available to link yet.");
+    } catch (error) {
+      setAccountTasks([]);
+      setSelectedEntityTaskId("");
+      setAccountTaskNotice(error instanceof Error
+        ? "Account task history could not be loaded: " + error.message.slice(0, 160)
+        : "Account task history could not be loaded.");
+    } finally {
+      setLoadingAccountTasks(false);
+    }
+  };
 
   const refresh = async () => {
     const [next, localAgent] = await Promise.all([
@@ -143,6 +181,24 @@ function NativeCompanionStatus() {
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [runnerRunning]);
+
+
+  useEffect(() => {
+    if (!isNativeDeviceRunnerAvailable()) return;
+    void refreshAccountTasks();
+    const onSignedIn = () => { void refreshAccountTasks(); };
+    const onSignedOut = () => {
+      setAccountTasks([]);
+      setSelectedEntityTaskId("");
+      setAccountTaskNotice("Signed out. Sign in again to link account tasks.");
+    };
+    document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
+    document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
+    return () => {
+      document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+      document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+    };
+  }, []);
 
   const pair = async () => {
     setBusy(true);
@@ -256,6 +312,9 @@ function NativeCompanionStatus() {
     }
   };
 
+  const linkableAccountTasks = accountTasks.filter((task) => !["completed", "failed", "cancelled", "expired"].includes(task.status));
+  const selectedEntityTask = accountTasks.find((task) => task.taskId === selectedEntityTaskId) ?? null;
+
   const queueTask = async () => {
     setBusy(true);
     setMessage("");
@@ -263,15 +322,25 @@ function NativeCompanionStatus() {
       const modelReady = await isEntityCoreDeviceTaskModelReady(taskType);
       if (!modelReady) throw new Error("Load an approved local model in Model Centre before queueing an Android task.");
       if (!objective.trim()) throw new Error("Enter a task objective before approving the task.");
+      if (selectedEntityTaskId && !selectedEntityTask) {
+        throw new Error("The selected account task is no longer in the loaded task list. Refresh task history and select it again.");
+      }
+      const taskLink = selectedEntityTask ? normalizeEntityCoreTaskLink(selectedEntityTask) : null;
+      const suppliedContext = taskContext.trim() ? { context: taskContext.trim() } : {};
       const created = await enqueueNativeDeviceRunnerTask({
         taskType,
         objective: objective.trim(),
-        context: taskContext.trim() ? { context: taskContext.trim() } : {},
+        context: { ...(taskLink?.context ?? {}), ...suppliedContext },
+        entityConversationId: taskLink?.entityConversationId ?? null,
+        entityTaskId: taskLink?.entityTaskId ?? null,
       });
       setRunnerRunning(true);
-      setMessage("Task " + created.taskId + " was explicitly approved and queued on this Android device.");
+      setMessage(taskLink
+        ? "Android task " + created.taskId + " was explicitly approved and linked to Entity Core task " + taskLink.canonicalTaskId.slice(0, 8) + "."
+        : "Task " + created.taskId + " was explicitly approved and queued as a separate Android task.");
       setObjective("");
       setTaskContext("");
+      setSelectedEntityTaskId("");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The Android task could not be queued.");
       try { await refresh(); } catch { /* Keep the last verified status. */ }
@@ -504,6 +573,38 @@ function NativeCompanionStatus() {
               placeholder="Paste source excerpts, document text, code, or data. Do not include secrets." rows={3}
               disabled={busy || runnerRunning} />
           </label>
+          <div className="entity-core-native-task-link">
+            <label>
+              Attach to existing Entity Core task (optional)
+              <select value={selectedEntityTaskId}
+                onChange={(event) => {
+                  const taskId = event.target.value;
+                  setSelectedEntityTaskId(taskId);
+                  const selected = accountTasks.find((task) => task.taskId === taskId);
+                  if (selected && !objective.trim()) setObjective(selected.objective);
+                }}
+                disabled={busy || runnerRunning || loadingAccountTasks}>
+                <option value="">Create a separate Android task</option>
+                {linkableAccountTasks.map((task) => (
+                  <option key={task.taskId} value={task.taskId}>
+                    {task.status.replace(/_/g, " ")} · {task.objective.slice(0, 100)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" className="btn btn-secondary" onClick={() => void refreshAccountTasks()}
+              disabled={loadingAccountTasks || busy || runnerRunning}>
+              {loadingAccountTasks ? "Refreshing…" : "Refresh account tasks"}
+            </button>
+            <small>{accountTaskNotice}</small>
+            {selectedEntityTask ? (
+              <small>
+                Linked parent: {selectedEntityTask.taskId} · {selectedEntityTask.capabilityId}
+                {selectedEntityTask.summary ? " · " + selectedEntityTask.summary.slice(0, 180) : ""}
+              </small>
+            ) : null}
+            <small>Only the selected task identity, objective and brief metadata are attached. Conversation attachments, transcripts and evidence files are not copied.</small>
+          </div>
           <div className="entity-core-native-task-actions">
             <button type="button" className="btn" onClick={() => void queueTask()}
               disabled={busy || !objective.trim()}>

@@ -44,3 +44,28 @@ export function normalizeDeviceRunnerResult(
 export function getDeviceRunnerAgentForTask(
   taskType: string,
 ): string | null;
+
+export interface EntityCoreTaskLink {
+  readonly canonicalTaskId: string;
+  readonly entityTaskId: string;
+  readonly entityConversationId: string | null;
+  readonly context: {
+    readonly entityCoreTask: {
+      readonly taskId: string;
+      readonly clientTaskId: string;
+      readonly capabilityId: string;
+      readonly objective: string;
+      readonly status: string;
+      readonly summary?: string;
+    };
+  };
+}
+export function normalizeEntityCoreTaskLink(value: {
+  taskId?: unknown;
+  clientTaskId?: unknown;
+  conversationId?: unknown;
+  capabilityId?: unknown;
+  objective?: unknown;
+  status?: unknown;
+  summary?: unknown;
+}): EntityCoreTaskLink;
