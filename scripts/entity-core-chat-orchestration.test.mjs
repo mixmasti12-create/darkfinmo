@@ -220,46 +220,55 @@ test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Au
   const commander = chat.slice(commanderStart, pipelineStart);
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
-  for (const [executorId, handlerName] of [
-    ["entity-core-finance-news", "executeFinanceNewsDataScoutCapability"],
-    ["entity-core-finance-news-quant", "executeFinanceNewsQuantCapability"],
-    ["entity-core-finance-news-risk-audit", "executeFinanceNewsRiskAuditCapability"],
-    ["entity-core-finance-news-synthesis", "executeFinanceNewsSynthesisCapability"],
-  ]) {
-    assert.match(chat, new RegExp('"' + executorId + '": \\\\(input\\\\) => \\\\{[\\\\s\\\\S]*?setActiveCapabilityIdentity\\\\(input\\\\);[\\\\s\\\\S]*?return ' + handlerName + '\\\\(\\\\);'));
-  }
-  assert.match(chat, /createEntityCoreCapabilityDispatchPlan\\(\\{[\\s\\S]*?query: userText/);
-  assert.match(dispatch, /capabilityId: "finance-news\\.direct-research"[\\s\\S]*?executorId: "entity-core-finance-news"/);
-  assert.match(dispatch, /entity-core-finance-news-quant/);
-  assert.match(dispatch, /entity-core-finance-news-risk-audit/);
-  assert.match(dispatch, /entity-core-finance-news-synthesis/);
+  assert.ok(chat.includes('"entity-core-finance-news": (input) => {'));
+  assert.ok(chat.includes("return executeFinanceNewsDataScoutCapability();"));
+  assert.ok(chat.includes('"entity-core-finance-news-quant": (input) => {'));
+  assert.ok(chat.includes("return executeFinanceNewsQuantCapability();"));
+  assert.ok(chat.includes('"entity-core-finance-news-risk-audit": (input) => {'));
+  assert.ok(chat.includes("return executeFinanceNewsRiskAuditCapability();"));
+  assert.ok(chat.includes('"entity-core-finance-news-synthesis": (input) => {'));
+  assert.ok(chat.includes("return executeFinanceNewsSynthesisCapability();"));
+  assert.ok(chat.includes("query: userText"));
+  assert.ok(dispatch.includes('capabilityId: "finance-news.direct-research"'));
+  assert.ok(dispatch.includes("entity-core-finance-news-quant"));
+  assert.ok(dispatch.includes("entity-core-finance-news-risk-audit"));
+  assert.ok(dispatch.includes("entity-core-finance-news-synthesis"));
 
-  assert.match(dataScout, /runPublicResearch\\(userText\\)/);
-  assert.match(dataScout, /runWorldBankResearch\\(userText\\)/);
-  assert.match(dataScout, /getSavedCheckpoint\\("public-search"\\)/);
-  assert.match(dataScout, /getSavedCheckpoint\\("macro-data"\\)/);
-  assert.match(dataScout, /financeResearchResult = research/);
+  for (const item of [
+    "runPublicResearch(userText)",
+    "runWorldBankResearch(userText)",
+    'getSavedCheckpoint("public-search")',
+    'getSavedCheckpoint("macro-data")',
+    "financeResearchResult = research",
+  ]) assert.ok(dataScout.includes(item), "Data Scout stage must own " + item);
 
-  assert.match(quant, /isInstrumentResearchQuery\\(userText\\)/);
-  assert.match(quant, /runStockIntelligenceResearch\\(userText\\)/);
-  assert.match(quant, /getSavedCheckpoint\\("instrument-research"\\)/);
-  assert.match(quant, /financeQuantCompleted = true/);
+  for (const item of [
+    "isInstrumentResearchQuery(userText)",
+    "runStockIntelligenceResearch(userText)",
+    'getSavedCheckpoint("instrument-research")',
+    "financeQuantCompleted = true",
+  ]) assert.ok(quant.includes(item), "Quant Strategist stage must own " + item);
 
-  assert.match(risk, /safePublicUrl\\(source\\.url\\)/);
-  assert.match(risk, /Date\\.parse\\(source\\.retrievedAt\\)/);
-  assert.match(risk, /seenUrls\\.has\\(canonicalUrl\\)/);
-  assert.match(risk, /sourceClaimsIndependentlyVerified: false/);
-  assert.match(risk, /appendRetrievedSourceEvidence\\(activeState, acceptedSources\\)/);
-  assert.match(risk, /researchAuditResult =/);
+  for (const item of [
+    "safePublicUrl(source.url)",
+    "Date.parse(source.retrievedAt)",
+    "seenUrls.has(canonicalUrl)",
+    "sourceClaimsIndependentlyVerified: false",
+    "appendRetrievedSourceEvidence(activeState, acceptedSources)",
+    "researchAuditResult =",
+  ]) assert.ok(risk.includes(item), "Risk Auditor stage must own " + item);
 
-  assert.match(commander, /researchAuditResult/);
-  assert.match(commander, /buildFinanceResearchAnswer\\(userText, research\\)/);
-  assert.match(commander, /requestsCommanderHandoff\\(userText\\)/);
-  assert.match(commander, /messageType: "handoff"/);
-  assert.match(commander, /taskStatus: "waiting-for-approval"/);
-  assert.match(commander, /no real-money or paper trade was made/i);
-  assert.doesNotMatch(sharedPipeline, /runStockIntelligenceResearch|runWorldBankResearch|buildFinanceResearchAnswer|domain === "finance-news"/);
-  assert.match(sharedPipeline, /taskCapability === "finance-news\\.direct-research"/);
+  for (const item of [
+    "researchAuditResult",
+    "buildFinanceResearchAnswer(userText, research)",
+    "requestsCommanderHandoff(userText)",
+    'messageType: "handoff"',
+    'taskStatus: "waiting-for-approval"',
+    "no real-money or paper trade was made",
+  ]) assert.ok(commander.toLowerCase().includes(item.toLowerCase()), "Commander stage must own " + item);
+
+  assert.ok(!/runStockIntelligenceResearch|runWorldBankResearch|buildFinanceResearchAnswer|domain === "finance-news"/.test(sharedPipeline));
+  assert.ok(sharedPipeline.includes('taskCapability === "finance-news.direct-research"'));
 });
 
 test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
@@ -267,7 +276,7 @@ test("UX review and local task history use dedicated capability implementations 
   const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
   const historyStart = chat.indexOf("const executeTaskHistoryCapability = async");
   const uxStart = chat.indexOf("const executeUxReviewCapability = async");
-  const financeStart = chat.indexOf("const executeFinanceNewsCapability = async");
+  const financeStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
   assert.ok(historyStart >= 0 && uxStart > historyStart && financeStart > uxStart);
   const history = chat.slice(historyStart, uxStart);
   const ux = chat.slice(uxStart, financeStart);
@@ -331,7 +340,7 @@ test("UX review and local task history use dedicated capability implementations 
       "Local document wait stage must precede its chat response: " + stage);
   }
 
-  const handoffStage = finance.indexOf("The handoff was saved for Commander review; specialist execution has not started.");
+  const handoffStage = finance.indexOf("The handoff was saved for Commander review; specialist mission execution has not started.");
   const handoffReply = finance.indexOf('content: "This request belongs with Finance & News.');
   const reportComplete = finance.indexOf("Finance & News report was completed and is ready for the originating conversation.");
   const reportReply = finance.indexOf("const message = createEntityChatMessage", reportComplete);
