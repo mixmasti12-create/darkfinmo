@@ -2081,7 +2081,7 @@ export function EntityCoreChat() {
     const query = draft.trim();
     let existing = activeRef.current;
     if (busy || submitInFlightRef.current || !existing) return;
-    const conversationId = conversationId;
+    const conversationId = existing.conversationId;
     const resumeCandidate = resumeTaskId
       ? entityStateRef.current?.tasks?.find((task) => task.taskId === resumeTaskId)
       : undefined;
