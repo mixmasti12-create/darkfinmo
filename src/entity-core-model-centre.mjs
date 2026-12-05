@@ -299,10 +299,14 @@ export function createLocalAgentOSModelProvider(options = {}) {
         || typeof response.modelName !== "string") {
         throw new Error("Local Agent OS returned an invalid or non-local model response.");
       }
+      const usage = objectValue(response.usage) ?? {};
       return {
         content: response.content,
         output: response.output,
-        usage: objectValue(response.usage) ?? {},
+        usage,
+        promptTokens: typeof usage.promptTokens === "number" ? usage.promptTokens : null,
+        generatedTokens: typeof usage.generatedTokens === "number" ? usage.generatedTokens : null,
+        inferenceTimeMs: typeof usage.totalDurationMs === "number" ? usage.totalDurationMs : null,
         provider: response.provider,
         providerId,
         modelId: response.modelName,
