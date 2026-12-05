@@ -112,6 +112,10 @@ test("coding assistance owns code generation and optional public technical resea
   assert.match(handler, /modelId: model\.getStatus\(\)\.modelId/);
   assert.match(handler, /usage: generated/);
   assert.match(handler, /coding-assistance result was saved to the originating conversation/);
+  const codingWaitTrace = handler.indexOf("Coding assistance is waiting for an explicitly loaded local model");
+  const codingWaitMessage = handler.indexOf("I have your coding request, but a generative model is not loaded");
+  assert.ok(codingWaitTrace >= 0 && codingWaitMessage > codingWaitTrace,
+    "Coding wait trace must be persisted before its assistant response is visible.");
   assert.doesNotMatch(handler, /runStockIntelligenceResearch|runWorldBankResearch|runEntityConnectorRead|analyzeEntityDocument|CODE_EXECUTION|child_process|spawn\(/);
   assert.match(sharedPipeline, /taskCapability === "general\.coding-assistance"/);
   assert.ok(
@@ -155,6 +159,10 @@ test("general conversation assistance is an independent Commander handler with e
   assert.match(handler, /modelId: model\.getStatus\(\)\.modelId/);
   assert.match(handler, /usage: generated/);
   assert.match(handler, /general-assistance result was saved to the originating conversation/);
+  const generalWaitTrace = handler.indexOf("General conversation is waiting for an explicitly loaded local model");
+  const generalWaitMessage = handler.indexOf("I have your request, but a generative model is not loaded");
+  assert.ok(generalWaitTrace >= 0 && generalWaitMessage > generalWaitTrace,
+    "General-assistance wait trace must be persisted before its assistant response is visible.");
   assert.doesNotMatch(handler, /runPublicResearch|runStockIntelligenceResearch|runWorldBankResearch|runEntityConnectorRead|analyzeEntityDocument/);
   assert.doesNotMatch(handler, /CODE_ASSISTANCE_SYSTEM_PROMPT/);
 
