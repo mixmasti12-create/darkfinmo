@@ -206,9 +206,10 @@ test("Entity Core requires an explicitly loaded local model and user approval fo
   assert.match(nativeApi, /resume_device_runner_task/);
   assert.match(chat, /executeEntityCoreDeviceTask/);
   assert.match(chat, /sharedEntityCoreModelCentre\.generate/);
-  assert.match(chat, /const browserReady = status\.providerKind === "browser-local"/);
-  assert.match(chat, /const companionReady = status\.providerKind === "local-companion"/);
+  assert.match(chat, /function isEntityCoreModelStatusReady/);
+  assert.match(chat, /status\.providerKind === "local-companion"/);
   assert.match(chat, /status\.executionLocation === "paired-local-device"/);
+  assert.match(chat, /isEntityCoreAgentModelAssigned\(status, agentId\)/);
   assert.match(chat, /agentId,/);
   assert.match(chat, /providerId: status\.providerId/);
   assert.match(chat, /response\.providerKind !== status\.providerKind/);
