@@ -1,6 +1,6 @@
 # DarkFinMo Android companion — Phase 2
 
-Status: native shell and secure bridge scaffold. Background task execution is **not enabled**.
+Status: Phase 2 native shell and secure bridge, Phase 3 account-owned pairing, and Phase 4 foreground-only allowlisted task execution are implemented in source on `feat/android-device-runner-foreground`. This feature branch has not yet passed CI or been deployed. Background execution remains **disabled**.
 
 ## What this phase adds
 
@@ -13,12 +13,12 @@ Status: native shell and secure bridge scaffold. Background task execution is **
 
 ## What is deliberately not enabled yet
 
-- No WorkManager job, foreground service, boot receiver, polling loop or background executor.
+- No WorkManager job, foreground service, boot receiver or background executor. The new foreground poller is started only by an explicit user action and stops from Activity.onPause().
 - No arbitrary shell, application control, file-system access, repository write, commit, merge, deployment, secret access, broker order or trading.
-- No task is claimed or run by this APK. The status response explicitly reports backgroundExecutionEnabled: false.
+- The Phase 4 source branch includes a native foreground queue client and allowlisted task executor. The last built APK predates Phase 4, so it does not yet contain this executor. The status response continues to report backgroundExecutionEnabled: false.
 - No app-store signing or Play publication. A debug APK has been built and uploaded as a short-retention GitHub Actions artifact; it is not a signed Play release.
 
-The access token is stored only when a future explicit pairing/enable action invokes storeCurrentSessionOnDevice(). It is never called automatically. Both the JavaScript handoff and native vault require a compact three-part JWT and reject an opaque session-cookie identifier. The handoff reads Neon Auth SDK `session.token` and Date-valued `session.expiresAt`; the native vault also parses the JWT `exp` claim and refuses expired or nearly expired tokens. This is an expiring access-token snapshot only; no refresh token is exposed by the current Neon Auth session contract. It is not a durable background authentication mechanism. WorkManager and foreground task execution must remain disabled until native session renewal has a separately reviewed design and test. Device pairing data is accepted only when its account ID matches the stored session owner. A confirmed sign-out event clears the stored session and pairing credentials. The native bridge never sends credential values back to JavaScript.
+The access token is stored only after an explicit pairing/session-store action. Both the JavaScript handoff and native vault require a compact three-part JWT and reject an opaque session-cookie identifier. The handoff reads Neon Auth SDK `session.token` and Date-valued `session.expiresAt`; the native vault parses the JWT `exp` claim and rejects expired tokens. No refresh token is exposed by the current Neon Auth session contract. While the foreground queue is active, the visible web session refreshes the Keystore JWT snapshot once per minute; the native executor requires at least 330 seconds remaining before claiming work. This is a foreground refresh mechanism, not durable background authentication. Device pairing data is accepted only when its account ID matches the stored session owner. A confirmed sign-out event clears the stored session and pairing credentials. The native bridge never sends credential values back to JavaScript.
 
 ## Build
 
@@ -40,6 +40,20 @@ The Android companion now exposes an account-owned pairing panel inside Entity C
 
 Source CI, Android APK build, and automated browser acceptance have passed. The native debug artifact is built, but the current candidate website has not been redeployed with the Phase 3 web UI, so the APK will continue to load the older hosted UI until a reviewed candidate deployment occurs. The device-runner tables and account-owned RPCs are present on isolated Neon validation branches, but the exact Neon branch currently bound to the Render candidate has not yet been independently confirmed. Pairing must fail closed if its RPCs are missing. No migration has been applied to production.
 
-## Next phase
+## Phase 4 — bounded foreground task executor (source implementation)
 
-Only after Phase 3 is verified against a migrated isolated database and a physical Android device should Phase 4 add allowlisted task executors. WorkManager/foreground-session controls remain separate Phase 5 work. Background execution is still disabled; no task worker, service, scheduler, boot receiver or polling loop is added by Phase 3.
+The new feature branch adds:
+- A native Data API client pinned to the isolated candidate Neon endpoint and an allowlist of claim, start, complete and release RPCs.
+- Native account/device/lease validation. The five-minute lease token and per-device token remain in Android process memory/Keystore and are never transferred to the web page.
+- A manually started foreground queue poller. It claims one of the six database-allowlisted task types, enforces a four-minute task limit and releases unfinished work when the Activity pauses.
+- Explicit Entity Core task approval, supplied-context validation, and local model execution through the already-loaded browser WebLLM runtime. No automatic model load or cloud fallback.
+- Structured, bounded result normalization and explicit paused-task discovery/resume.
+
+The source does not yet send periodic checkpoint RPCs. The first tranche relies on the four-minute task ceiling under the five-minute lease. Only user-supplied context is analyzed; the executor does not independently fetch web pages, repository contents or local files. The last APK artifact predates these Phase 4 changes. No feature-branch CI or physical-device acceptance is claimed yet.
+
+## Remaining release gates
+
+1. Pass GitHub typecheck, full tests, production build, browser regression and Android debug APK build.
+2. Mirror/deploy the approved feature branch to the isolated Render candidate only.
+3. Install the new APK on a physical device and verify pairing, explicit enqueue, task claim, local inference, completion, pause/resume, token expiry, revocation and account isolation.
+4. Consider a separately reviewed foreground-service design only after physical-device acceptance. Background execution remains disabled; no WorkManager worker, foreground service or boot receiver is included.
