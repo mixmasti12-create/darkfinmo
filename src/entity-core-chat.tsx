@@ -1389,6 +1389,7 @@ export function EntityCoreChat() {
       await persist(working);
 
       const pendingOrchestrationEvents: UniversalEntityExecutionEvent[] = [];
+      let activeCapabilityExecutorId = "entity-core-capability-unresolved";
       const flushOrchestrationEvents = async () => {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
         const batch = pendingOrchestrationEvents.splice(0, 100);
@@ -1464,8 +1465,8 @@ export function EntityCoreChat() {
       await recordCapabilityProgress(
         "capability-started",
         "commander",
-        "entity-core-chat-capability",
-        "Core started the registered capability handler.",
+        activeCapabilityExecutorId,
+        "Core started the registered capability adapter.",
       );
       // Stock lookups use one instrument-aware search path to avoid duplicate metasearch calls.
       // Broad finance/news research uses the public search adapter; World Bank is called only for macro series.
@@ -1941,6 +1942,7 @@ export function EntityCoreChat() {
       });
       const dispatcherExecutorId = dispatcherPlan.steps[0]?.executorId;
       if (!dispatcherExecutorId) throw new Error("The selected Entity Core capability has no registered executor.");
+      activeCapabilityExecutorId = dispatcherExecutorId;
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
         executors: createEntityCoreCapabilityExecutors({
