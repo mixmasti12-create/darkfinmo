@@ -68,6 +68,7 @@ export function createBrowserWebLLMProvider(options: {
 }): EntityCoreModelProvider;
 
 export function createLocalAgentOSModelProvider(options: {
+  origin: string;
   api: (
     path: string,
     method?: "GET" | "POST",
