@@ -552,6 +552,11 @@ function attachmentPrompt(attachments: EntityDocumentAnalysis[]): string {
  * browser-local Model Centre. No task can load a model or switch to a cloud provider.
  * The native runner retains the device token and lease; this function sees neither.
  */
+export async function isEntityCoreLocalModelReady(): Promise<boolean> {
+  const status = await sharedEntityCoreModelCentre.getStatus();
+  return status.loaded === true;
+}
+
 export async function executeEntityCoreDeviceTask(value: unknown): Promise<Record<string, unknown>> {
   const task = validateDeviceRunnerTask(value);
   const status = await sharedEntityCoreModelCentre.getStatus();
