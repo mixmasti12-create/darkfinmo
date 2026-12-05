@@ -20,7 +20,13 @@ import {
 } from "./entity-chat-store";
 import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-chat-cloud";
 import { authConfigured, neonClient } from "./auth-client";
-import { detectEntityConnectorIntent, runEntityConnectorRead, type EntityConnectorReadResult } from "./entity-chat-connectors";
+import {
+  detectEntityConnectorIntent,
+  runEntityConnectorRead,
+  runEntityGithubReadOnly,
+  runEntityRenderReadOnly,
+  type EntityConnectorReadResult,
+} from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent } from "./entity-core-orchestrator.mjs";
@@ -2235,7 +2241,9 @@ export function EntityCoreChat() {
             accessToken = null;
           }
 
-          const connectorRead = await runEntityConnectorRead(connectorQuery, { accessToken });
+          const connectorRead = expectedKind === "github"
+            ? await runEntityGithubReadOnly(connectorQuery, { accessToken })
+            : await runEntityRenderReadOnly(connectorQuery, { accessToken });
           if (!connectorRead.handled) {
             throw new Error("The " + providerLabel + " read-only adapter did not handle its registered request.");
           }
