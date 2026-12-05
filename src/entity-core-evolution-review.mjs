@@ -16,7 +16,7 @@ function requiredText(value, max, label) {
 function list(value, maxItems, maxChars) {
   if (!Array.isArray(value)) return [];
   return [...new Set(value.filter((item) => typeof item === "string")
-    .map((item) => item.replace(/[\u0000-\u001f\u007f]/g, " ").trim())
+    .map((item) => item.replace(/[\u0000-\u001f\u007f]/g, " ").replace(SECRET_VALUE, "[redacted]").trim())
     .filter(Boolean).map((item) => item.slice(0, maxChars)))].slice(0, maxItems);
 }
 function parseOutput(content, label) {
@@ -49,6 +49,9 @@ function buildSnapshot(task, traceEvents, now) {
   allowedReferences.set("task:" + task.taskId, { type: "task", id: task.taskId });
   const trace = traceEvents.slice(-40).map((event) => {
     allowedReferences.set("trace:" + event.eventId, { type: "trace", id: event.eventId });
+    for (const evidenceId of list(event.evidenceMemoryIds, 8, 140)) {
+      allowedReferences.set("evidence:" + evidenceId, { type: "evidence", id: evidenceId });
+    }
     return {
       eventId: event.eventId, occurredAt: event.occurredAt, status: event.status,
       eventType: event.orchestrationEventType ?? event.eventType,
@@ -226,14 +229,42 @@ export async function runEntityCoreEvolutionReview(input) {
     "No follow-up task was created or executed. No doctrine, permissions, code or model weights were changed.",
   ].join("\n").slice(0, 790);
   const recordedAt = now.toISOString();
-  const sourceRefs = recommendations.flatMap((item) => item.sourceReferences);
+  const taskReference = [{ type: "task", id: taskId }];
   const artifacts = [
-    makeArtifact("Post-task diagnosis", summary, sourceRefs, recordedAt),
-    ...recommendations.map((item, index) => makeArtifact(
-      "Improvement proposal " + (index + 1) + ": " + item.title,
-      JSON.stringify(item), item.sourceReferences, recordedAt,
-    )),
+    makeArtifact("Post-task diagnosis", summary, taskReference, recordedAt),
   ];
+  for (let index = 0; index < recommendations.length; index += 1) {
+    const item = recommendations[index];
+    const recommendationText = [
+      "Target agent: " + item.targetAgentId,
+      "Observation: " + item.observation,
+      "Recommendation: " + item.recommendation,
+      "Risk Auditor: " + (item.riskReview.passed ? "passed · awaiting human approval" : "review required"),
+      "Doctrine activation: no · human approval required",
+    ].join("\n");
+    artifacts.push(makeArtifact(
+      "Improvement proposal " + (index + 1) + ": " + item.title,
+      recommendationText,
+      item.sourceReferences,
+      recordedAt,
+    ));
+    if (item.targetedResearchPlan) {
+      const plan = item.targetedResearchPlan;
+      const planText = [
+        "Suggested objective: " + plan.objective,
+        ...plan.questions.map((value) => "Question: " + value),
+        ...plan.evidenceToCollect.map((value) => "Evidence: " + value),
+        ...plan.acceptanceCriteria.map((value) => "Acceptance: " + value),
+        "This is a proposal only; no task was created or dispatched.",
+      ].join("\n");
+      artifacts.push(makeArtifact(
+        "Targeted re-research plan: " + item.title,
+        planText,
+        item.sourceReferences,
+        recordedAt,
+      ));
+    }
+  }
   return {
     taskId, traceId, reviewedAt: recordedAt, commanderSummary, evolutionSummary,
     diagnosticThemes, recommendations, artifacts, recommendationCount: recommendations.length,
