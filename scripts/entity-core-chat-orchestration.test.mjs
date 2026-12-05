@@ -10,8 +10,8 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(chat, /createUniversalEntityTask/);
   assert.match(chat, /createUniversalEntityOrchestrator/);
   assert.match(chat, /createEntityCoreCapabilityDispatchPlan/);
-  assert.match(chat, /createEntityCoreCapabilityExecutor/);
-  assert.match(chat, /entity-core-chat-capability/);
+  assert.match(chat, /createEntityCoreCapabilityExecutors/);
+  assert.doesNotMatch(chat, /entity-core-chat-capability/);\n  assert.match(chat, /dispatcherExecutorId/);\n  assert.match(chat, /step\\.executorId === dispatcherExecutorId/);\n  assert.match(chat, /activeCapabilityExecutorId = dispatcherExecutorId/);
   assert.match(chat, /appendEntityTaskExecutionEvents/);
   assert.match(chat, /orchestrator\.execute\(dispatchedTask\.task/);
   assert.match(chat, /conversationId: existing\.conversationId/);
