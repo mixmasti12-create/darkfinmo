@@ -297,11 +297,13 @@ DECLARE
   v_user_id uuid := public.current_user_id();
   v_task public.entity_core_tasks%ROWTYPE;
   v_agent text;
+  v_agent_count integer;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
   END IF;
-  IF p_source_surface IS NULL OR p_execution_policy IS NULL OR p_assigned_agent_ids IS NULL
+  IF p_source_surface IS NULL OR p_source_surface <> 'entity_core_web'
+    OR p_execution_policy IS NULL OR p_assigned_agent_ids IS NULL
     OR p_client_task_id IS NULL OR length(trim(p_client_task_id)) NOT BETWEEN 1 AND 120
     OR p_trace_id IS NULL OR length(trim(p_trace_id)) NOT BETWEEN 1 AND 120
     OR (p_conversation_id IS NOT NULL AND length(trim(p_conversation_id)) NOT BETWEEN 1 AND 120)
@@ -313,6 +315,8 @@ BEGIN
     OR p_execution_policy NOT IN ('foreground_user_initiated','manual_only')
     OR jsonb_typeof(p_assigned_agent_ids) <> 'array'
     OR jsonb_array_length(p_assigned_agent_ids) NOT BETWEEN 1 AND 6
+    OR (SELECT count(DISTINCT value) FROM jsonb_array_elements_text(p_assigned_agent_ids) AS agents(value))
+       <> jsonb_array_length(p_assigned_agent_ids)
     OR (p_plan_json IS NOT NULL AND (
       jsonb_typeof(p_plan_json) <> 'object'
       OR pg_column_size(p_plan_json) > 32768
@@ -322,7 +326,7 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
   FOR v_agent IN SELECT jsonb_array_elements_text(p_assigned_agent_ids) LOOP
-    IF v_agent NOT IN ('commander','data-scout','quant-strategist','risk-auditor','ux-intelligence','evolution-agent') THEN
+    IF v_agent IS NULL OR v_agent NOT IN ('commander','data-scout','quant-strategist','risk-auditor','ux-intelligence','evolution-agent') THEN
       RAISE EXCEPTION 'Entity Core task contains an unregistered agent.' USING ERRCODE = '22023';
     END IF;
   END LOOP;
@@ -356,6 +360,10 @@ BEGIN
       OR v_task.source_surface <> p_source_surface
       OR v_task.capability_id <> p_capability_id
       OR v_task.objective <> trim(p_objective)
+      OR v_task.conversation_id IS DISTINCT FROM NULLIF(trim(p_conversation_id), '')
+      OR v_task.execution_policy <> p_execution_policy
+      OR v_task.assigned_agent_ids <> p_assigned_agent_ids
+      OR v_task.plan_json IS DISTINCT FROM p_plan_json
       OR v_task.idempotency_key <> p_idempotency_key THEN
       RAISE EXCEPTION 'Entity Core idempotency key or client task ID was reused for different content.'
         USING ERRCODE = '23505';
@@ -431,8 +439,8 @@ BEGIN
       'running','paused','delegated','blocked','interrupted','completed',
       'failed','cancelled','expired'
     ))
-    OR p_source_surface NOT IN ('entity_core_web','agent_os_cloud','android_device','local_agent_os')
-    OR p_actor_type NOT IN ('user','agent','worker','device','system')
+    OR p_source_surface IS DISTINCT FROM 'entity_core_web'
+    OR p_actor_type NOT IN ('user','agent','system')
     OR (p_actor_id IS NOT NULL AND length(p_actor_id) NOT BETWEEN 1 AND 120)
     OR (p_summary IS NOT NULL AND length(p_summary) > 500)
     OR jsonb_typeof(p_details_json) <> 'object'
@@ -535,7 +543,7 @@ BEGIN
     OR p_step_id IS NULL OR length(trim(p_step_id)) NOT BETWEEN 1 AND 120
     OR p_phase NOT IN ('started','progress','completed','waiting','failed')
     OR p_progress IS NULL OR p_progress NOT BETWEEN 0 AND 100
-    OR p_source_surface NOT IN ('entity_core_web','agent_os_cloud','android_device','local_agent_os')
+    OR p_source_surface IS DISTINCT FROM 'entity_core_web'
     OR (p_source_sequence IS NOT NULL AND p_source_sequence < 1)
     OR jsonb_typeof(p_state_json) <> 'object'
     OR pg_column_size(p_state_json) > 8000
@@ -640,8 +648,7 @@ CREATE INDEX IF NOT EXISTS agent_os_job_queue_entity_core_task_idx
 CREATE INDEX IF NOT EXISTS device_runner_tasks_entity_core_task_idx
   ON public.device_runner_tasks (user_id, entity_core_task_id) WHERE entity_core_task_id IS NOT NULL;
 
--- The authenticated cloud queue client may optionally attach an existing Entity Core task.
-GRANT INSERT (entity_core_task_id) ON TABLE public.agent_os_job_queue TO authenticated;
+-- Queue links are set only by the SECURITY DEFINER trigger; clients cannot forge parent links.
 
 CREATE OR REPLACE FUNCTION public.link_agent_os_job_to_entity_core_task()
 RETURNS trigger
