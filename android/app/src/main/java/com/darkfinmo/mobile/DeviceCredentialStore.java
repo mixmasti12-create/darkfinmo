@@ -115,6 +115,18 @@ final class DeviceCredentialStore {
         remove(LOCAL_AGENT_TOKEN);
     }
 
+    synchronized void clearLocalAgentPairing(String activeAccountId)
+            throws GeneralSecurityException, IOException {
+        requireUuid(activeAccountId, "active account identifier");
+        String owner = read(LOCAL_AGENT_USER_ID);
+        if (owner == null) return;
+        if (!activeAccountId.equals(owner) || !activeAccountId.equals(read(SESSION_USER_ID))
+                || !isJwtCurrent(read(SESSION_TOKEN))) {
+            throw new SecurityException("Only the signed-in account that owns this local Agent OS pairing may clear it.");
+        }
+        clearLocalAgentPairing();
+    }
+
     /** Returns the bearer only to MainActivity's fixed loopback client, never to JavaScript. */
     synchronized String getLocalAgentToken(String activeAccountId)
             throws GeneralSecurityException, IOException {
