@@ -394,14 +394,17 @@ public final class MainActivity extends Activity {
             JavaScriptReplyProxy replyProxy
     ) {
         if (!("/models/status".equals(path) && "GET".equals(method))
+                && !("/models/assignments".equals(path) && "GET".equals(method))
                 && !("/models/chat".equals(path) && "POST".equals(method))
-                && !("/models/inspect".equals(path) && "POST".equals(method))) {
-            replyProxy.postMessage(errorResponse(requestId, "Only local model status and structured inference are allowed."));
+                && !("/models/inspect".equals(path) && "POST".equals(method))
+                && !("/models/assign".equals(path) && "POST".equals(method))) {
+            replyProxy.postMessage(errorResponse(requestId, "The local Agent OS route is not allowlisted."));
             return;
         }
-        if ("/models/chat".equals(path)) {
+        if ("/models/chat".equals(path) || "/models/assign".equals(path)) {
             try {
-                validateLocalAgentChatBody(body);
+                if ("/models/chat".equals(path)) validateLocalAgentChatBody(body);
+                else validateLocalAgentModelAssignmentBody(body);
             } catch (Exception error) {
                 replyProxy.postMessage(errorResponse(requestId, "The local model request is invalid or exceeds its limits."));
                 return;
@@ -484,6 +487,24 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static void validateLocalAgentModelAssignmentBody(JSONObject body) throws JSONException {
+        if (body == null) throw new IllegalArgumentException("Model assignment body is missing.");
+        String agentId = body.optString("agentId", "");
+        String modelName = body.optString("modelName", "").trim();
+        if (!("commander".equals(agentId) || "data-scout".equals(agentId)
+                || "quant-strategist".equals(agentId) || "risk-auditor".equals(agentId)
+                || "ux-intelligence".equals(agentId))) {
+            throw new IllegalArgumentException("The requested local Agent OS identity is not assignable.");
+        }
+        if (modelName.isEmpty() || modelName.length() > 160
+                || modelName.matches(".*[\\u0000-\\u001f\\u007f].*")) {
+            throw new IllegalArgumentException("The selected installed model identifier is invalid.");
+        }
+        if (body.toString().getBytes(StandardCharsets.UTF_8).length > 8_192) {
+            throw new IllegalArgumentException("The model assignment request exceeds its size limit.");
+        }
+    }
+
     private JSONObject requestLocalAgentOs(
             String path,
             String method,
@@ -491,8 +512,10 @@ public final class MainActivity extends Activity {
             String bearerToken
     ) throws IOException, JSONException {
         if (!("/models/status".equals(path) && "GET".equals(method))
+                && !("/models/assignments".equals(path) && "GET".equals(method))
                 && !("/models/chat".equals(path) && "POST".equals(method))
-                && !("/models/inspect".equals(path) && "POST".equals(method))) {
+                && !("/models/inspect".equals(path) && "POST".equals(method))
+                && !("/models/assign".equals(path) && "POST".equals(method))) {
             throw new SecurityException("The requested local Agent OS route is not allowlisted.");
         }
         HttpURLConnection connection = (HttpURLConnection) new URL(LOCAL_AGENT_OS_ORIGIN + path).openConnection();
