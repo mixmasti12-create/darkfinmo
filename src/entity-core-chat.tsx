@@ -1982,6 +1982,16 @@ export function EntityCoreChat() {
               "waiting-for-input",
               { summary: "Waiting for the user to load the shared local model before generating a response." },
             ));
+            // Persist the terminal wait-stage trace before making the response
+            // visible, so consumers cannot observe the answer ahead of its ledger event.
+            await recordCapabilityProgress(
+              "model-synthesis",
+              "commander",
+              "model-centre",
+              "General conversation is waiting for an explicitly loaded local model; no unsupported answer was generated.",
+              [],
+              "waiting",
+            );
             const message = createEntityChatMessage({
               role: "assistant",
               content: "I have your request, but a generative model is not loaded. I have not invented an answer. Use the local model control above, then send the request again.",
@@ -1992,14 +2002,6 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress(
-              "model-synthesis",
-              "commander",
-              "model-centre",
-              "General conversation is waiting for an explicitly loaded local model; no unsupported answer was generated.",
-              [],
-              "waiting",
-            );
             return;
           }
 
@@ -2199,6 +2201,16 @@ export function EntityCoreChat() {
               reasons.push("Data Scout retrieved and saved " + responseSources.length + " unverified technical source lead(s); they are displayed below but have not been synthesized.");
             }
             if (research.warning) reasons.push("Research note: " + research.warning);
+            // Persist the terminal wait-stage trace before making the response
+            // visible, so consumers cannot observe the answer ahead of its ledger event.
+            await recordCapabilityProgress(
+              "model-synthesis",
+              "commander",
+              "model-centre",
+              "Coding assistance is waiting for an explicitly loaded local model; retrieved references are preserved.",
+              researchEvidence.memoryIds,
+              "waiting",
+            );
             const message = createEntityChatMessage({
               role: "assistant",
               content: "I have your coding request, but a generative model is not loaded. I have not generated code, executed code or changed files. Load the shared local model above, then send the request again.",
@@ -2210,14 +2222,6 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress(
-              "model-synthesis",
-              "commander",
-              "model-centre",
-              "Coding assistance is waiting for an explicitly loaded local model; retrieved references are preserved.",
-              researchEvidence.memoryIds,
-              "waiting",
-            );
             return;
           }
 
