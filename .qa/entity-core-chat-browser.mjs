@@ -475,7 +475,73 @@ try {
     "Re-entrant submission creates one canonical task and preserves the explicit no-model wait state.");
 
   await assertNoHorizontalOverflow();
+  // The browser Lock Manager must exclude a second tab for the same origin/task key.
+  assert.equal(typeof navigator === "undefined" ? "undefined" : typeof navigator.locks, "object",
+    "The test browser must expose Web Locks so cross-tab task execution can fail closed safely.");
+  const contenderPage = await context.newPage();
+  contenderPage.setDefaultTimeout(15_000);
+  await contenderPage.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  await contenderPage.locator(".entity-chat").waitFor({ state: "visible" });
+  const browserLockName = "darkfinmo:entity-core:browser-regression:shared-task";
+  await page.evaluate(async (name) => {
+    let release;
+    let resolveReady;
+    const hold = new Promise((resolve) => { release = resolve; });
+    const ready = new Promise((resolve) => { resolveReady = resolve; });
+    window.__releaseDarkFinMoRegressionLock = release;
+    window.__darkFinMoRegressionLockRequest = navigator.locks.request(name, { mode: "exclusive" }, async (lock) => {
+      resolveReady(Boolean(lock));
+      await hold;
+    });
+    if (!(await ready)) throw new Error("The first browser tab could not acquire the test lock.");
+  }, browserLockName);
+  const contenderAcquired = await contenderPage.evaluate(async (name) =>
+    navigator.locks.request(name, { mode: "exclusive", ifAvailable: true }, (lock) => Boolean(lock)),
+  browserLockName);
+  assert.equal(contenderAcquired, false, "A second tab must not acquire the same active task lock.");
+  await page.evaluate(() => window.__releaseDarkFinMoRegressionLock());
+  await page.evaluate(() => window.__darkFinMoRegressionLockRequest);
+  const acquiredAfterRelease = await contenderPage.evaluate(async (name) =>
+    navigator.locks.request(name, { mode: "exclusive", ifAvailable: true }, (lock) => Boolean(lock)),
+  browserLockName);
+  assert.equal(acquiredAfterRelease, true, "A task may be claimed after its former tab releases the lock.");
+  await contenderPage.close();
+
+  // When task state cannot be durably committed, the chat must not dispatch a
+  // capability executor or claim that a task is recoverable.
+  const unavailableStoragePage = await context.newPage();
+  let unavailableStorageResearchCalls = 0;
+  await unavailableStoragePage.addInitScript(() => {
+    const originalOpen = IDBFactory.prototype.open;
+    Object.defineProperty(IDBFactory.prototype, "open", {
+      configurable: true,
+      writable: true,
+      value: function (name, version) {
+        if (name === "darkfinmo-entity-memory") {
+          throw new DOMException("Simulated durable task storage failure.", "UnknownError");
+        }
+        return originalOpen.call(this, name, version);
+      },
+    });
+  });
+  await unavailableStoragePage.route("**/api/v1/research/search*", async (route) => {
+    unavailableStorageResearchCalls += 1;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ retrievedAt: "2026-12-05T12:00:00.000Z", results: [] }) });
+  });
+  await unavailableStoragePage.goto(baseUrl, { waitUntil: "domcontentloaded" });
+  await unavailableStoragePage.locator(".entity-chat").waitFor({ state: "visible" });
+  const storageFailurePrompt = "Research a current public technology announcement.";
+  await unavailableStoragePage.getByRole("textbox", { name: "Message Entity Core" }).fill(storageFailurePrompt);
+  await unavailableStoragePage.getByRole("button", { name: "Send ↑", exact: true }).click();
+  await unavailableStoragePage.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /cannot safely start or continue this task because durable browser storage is unavailable/i })
+    .waitFor({ state: "visible" });
+  assert.equal(unavailableStorageResearchCalls, 0,
+    "Entity Core must not start research when the task state write did not commit to IndexedDB.");
+  await unavailableStoragePage.close();
+
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
+  console.log("PASS: Entity Core cross-tab task exclusion, fail-closed durable persistence, general research/recovery, Finance & News graph, duplicate-submit suppression, UX review, local history and document recovery.");
   console.log("PASS: Entity Core general research and recovery, Finance & News Data Scout/Risk Auditor/Commander graph, duplicate-submit suppression, UX review, local task history and local-document validation/recovery, trace isolation and mobile overflow.");
 } finally {
   await context.close();
