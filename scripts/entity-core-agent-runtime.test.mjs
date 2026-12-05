@@ -25,10 +25,6 @@ function makeRuntime(overrides = {}) {
       },
       ...(overrides.handlers ?? {}),
     },
-    authorize: async (request) => {
-      calls.authorization.push(request);
-      return overrides.authorize ? overrides.authorize(request) : true;
-    },
     memory: {
       read: async ({ agentId, taskId, limit }) => {
         calls.memoryReads.push({ agentId, taskId, limit });
@@ -57,6 +53,10 @@ function makeRuntime(overrides = {}) {
     },
     modelCentre: { id: "shared-model-centre" },
     ...overrides,
+    authorize: async (request) => {
+      calls.authorization.push(request);
+      return overrides.authorize ? overrides.authorize(request) : true;
+    },
   });
   return { runtime, calls };
 }
