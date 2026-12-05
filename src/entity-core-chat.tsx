@@ -32,6 +32,7 @@ import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
+import { createBrowserWebLLMProvider, createEntityCoreModelCentre } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
@@ -95,6 +96,34 @@ async function loadEntityBrowserModelKernel() {
   const module = await import("./browser-model-kernel");
   return module.getBrowserModelKernel();
 }
+
+const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
+  defaultProviderId: "browser-webgpu",
+  providers: [
+    createBrowserWebLLMProvider({
+      getStatus: () => getBrowserModelKernelStatus(),
+      // This adapter never loads a model. The user must load it in Model Centre first.
+      generate: async (messages, options) => {
+        const model = await loadEntityBrowserModelKernel();
+        const result = await model.generate(messages, {
+          temperature: options.temperature,
+          maxTokens: options.maxTokens,
+          system: "entity-core",
+        });
+        return { ...result, modelId: model.getStatus().modelId };
+      },
+      generateStreaming: async (messages, options, onPartialText) => {
+        const model = await loadEntityBrowserModelKernel();
+        const result = await model.generateStreaming(messages, {
+          temperature: options.temperature,
+          maxTokens: options.maxTokens,
+          system: "entity-core",
+        }, onPartialText);
+        return { ...result, modelId: model.getStatus().modelId };
+      },
+    }),
+  ],
+});
 const CHAT_SYSTEM_PROMPT = [
   "You are DarkFinMo Entity Core, one general-purpose assistant for this user's work.",
   "Answer clearly and directly. Ask only for information that is genuinely missing. When a file, repository, integration or permission is required, explain exactly what you need and why.",
@@ -638,9 +667,9 @@ export function EntityCoreChat() {
     let translationUsed = false;
     if (wantsHindi) {
       try {
-        const kernel = await loadEntityBrowserModelKernel();
-        if (kernel.getStatus().loaded) {
-          const localized = await kernel.generate([
+        const modelStatus = await sharedEntityCoreModelCentre.getStatus();
+        if (modelStatus.loaded) {
+          const localized = await sharedEntityCoreModelCentre.generate([
             {
               role: "system",
               content: [
@@ -2104,8 +2133,8 @@ export function EntityCoreChat() {
           // Check the lightweight status store before importing WebLLM. The
           // deterministic unavailable-model disposition is to wait for the
           // user to opt in; never invent an answer without a loaded model.
-          const model = getBrowserModelKernelStatus().loaded ? await loadEntityBrowserModelKernel() : null;
-          if (!model?.getStatus().loaded) {
+          const modelStatus = await sharedEntityCoreModelCentre.getStatus();
+          if (!modelStatus.loaded) {
             const reason = "Load the shared local model before I can generate a conversational answer.";
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
               activeState,
@@ -2162,7 +2191,7 @@ export function EntityCoreChat() {
             role: message.role,
             content: message.messageId === userMessage.messageId ? context : message.content,
           }));
-          const generated = await model.generateStreaming([
+          const generated = await sharedEntityCoreModelCentre.generateStreaming([
             { role: "system", content: CHAT_SYSTEM_PROMPT },
             ...history,
           ], { temperature: 0.25, maxTokens: 512, system: "entity-core" }, (partial) => setStreamingText(partial));
@@ -2186,7 +2215,7 @@ export function EntityCoreChat() {
             role: "assistant",
             content: reply.answer,
             needs: [...reply.needs, ...(reply.followUpQuestion ? [reply.followUpQuestion] : [])],
-            modelId: model.getStatus().modelId,
+            modelId: typeof generated.modelId === "string" ? generated.modelId : null,
             usage: generated,
             taskId: activeTask.taskId,
             taskStatus: "completed",
@@ -2313,8 +2342,8 @@ export function EntityCoreChat() {
           const responseSources = research.sources.slice(0, MAX_RESEARCH_SOURCES);
           // A missing local model is an explicit wait state, never permission
           // to invent code, execute snippets or modify a repository.
-          const model = getBrowserModelKernelStatus().loaded ? await loadEntityBrowserModelKernel() : null;
-          if (!model?.getStatus().loaded) {
+          const modelStatus = await sharedEntityCoreModelCentre.getStatus();
+          if (!modelStatus.loaded) {
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
               activeState,
               activeTask.taskId,
@@ -2384,7 +2413,7 @@ export function EntityCoreChat() {
             role: message.role,
             content: message.messageId === userMessage.messageId ? context : message.content,
           }));
-          const generated = await model.generateStreaming([
+          const generated = await sharedEntityCoreModelCentre.generateStreaming([
             {
               role: "system",
               content: CHAT_SYSTEM_PROMPT + "\n\n" + CODE_ASSISTANCE_SYSTEM_PROMPT,
@@ -2415,7 +2444,7 @@ export function EntityCoreChat() {
             content: reply.answer,
             needs: [...reply.needs, ...(reply.followUpQuestion ? [reply.followUpQuestion] : [])],
             sources: responseSources,
-            modelId: model.getStatus().modelId,
+            modelId: typeof generated.modelId === "string" ? generated.modelId : null,
             usage: generated,
             taskId: activeTask.taskId,
             taskStatus: "completed",
@@ -2549,8 +2578,8 @@ export function EntityCoreChat() {
       // Check the lightweight status store before importing the WebLLM kernel.
       // A fresh session must not download its multi-megabyte runtime just to show
       // the existing 'load a model first' response.
-      const model = getBrowserModelKernelStatus().loaded ? await loadEntityBrowserModelKernel() : null;
-      if (!model?.getStatus().loaded) {
+      const modelStatus = await sharedEntityCoreModelCentre.getStatus();
+      if (!modelStatus.loaded) {
         activeState = await persistSharedEntityState(transitionEntityTaskRecord(
           activeState, activeTask.taskId, "waiting-for-input",
           {
@@ -2611,7 +2640,7 @@ export function EntityCoreChat() {
         role: message.role,
         content: message.messageId === userMessage.messageId ? context : message.content,
       }));
-      const generated = await model.generateStreaming([
+      const generated = await sharedEntityCoreModelCentre.generateStreaming([
         {
           role: "system",
           content: codeAssistanceRequested
@@ -2635,7 +2664,7 @@ export function EntityCoreChat() {
         content: reply.answer,
         needs: [...reply.needs, ...(reply.followUpQuestion ? [reply.followUpQuestion] : [])],
         sources: responseSources,
-        modelId: model.getStatus().modelId,
+        modelId: typeof generated.modelId === "string" ? generated.modelId : null,
         usage: generated,
         taskId: activeTask.taskId,
         taskStatus: "completed",
@@ -3256,24 +3285,7 @@ export function EntityCoreChat() {
               taskId,
             }));
         },
-        modelCentre: {
-          getStatus: () => getBrowserModelKernelStatus(),
-          generate: async (
-            messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-            options: { temperature: number; maxTokens: number },
-          ) => {
-            const model = await loadEntityBrowserModelKernel();
-            return model.generate(messages, { ...options, system: "entity-core" });
-          },
-          generateStreaming: async (
-            messages: Array<{ role: "system" | "user" | "assistant"; content: string }>,
-            options: { temperature: number; maxTokens: number },
-            onPartialText: (partial: string) => void,
-          ) => {
-            const model = await loadEntityBrowserModelKernel();
-            return model.generateStreaming(messages, { ...options, system: "entity-core" }, onPartialText);
-          },
-        },
+        modelCentre: sharedEntityCoreModelCentre,
       });
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
