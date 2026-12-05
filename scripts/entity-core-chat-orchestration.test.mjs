@@ -13,7 +13,9 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(chat, /createEntityCoreCapabilityExecutors/);
   assert.doesNotMatch(chat, /entity-core-chat-capability/);
   assert.match(chat, /dispatcherExecutorId/);
-  assert.match(chat, /step\.executorId === dispatcherExecutorId/);
+  assert.match(chat, /plannedCapabilitySteps = new Map/);
+  assert.match(chat, /plannedStep\?\.executorId === step\.executorId/);
+  assert.match(chat, /plannedStep\?\.agentId === step\.agentId/);
   assert.match(chat, /activeCapabilityExecutorId = dispatcherExecutorId/);
   assert.match(chat, /appendEntityTaskExecutionEvents/);
   assert.match(chat, /orchestrator\.execute\(dispatchedTask\.task/);
@@ -57,17 +59,34 @@ test("local documents and source review are handled by an independent browser-lo
   assert.doesNotMatch(chat, /executeLocalDocumentCapability[\s\S]{0,9000}\b(?:eval|new Function|child_process|spawn|execFile)\b/);
 });
 
-test("Data Scout public research owns source retrieval and delegates only response completion after a saved checkpoint", async () => {
-  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+test("public research executes Data Scout, Risk Auditor and Commander as dependent chat executors", async () => {
+  const [chat, dispatch] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(dispatch, /stepId: "collect-public-evidence"[\s\S]*?agentId: "data-scout"[\s\S]*?executorId[\s\S]*?dependsOn: \[\]/);
+  assert.match(dispatch, /stepId: "audit-public-evidence"[\s\S]*?agentId: "risk-auditor"[\s\S]*?dependsOn: \["collect-public-evidence"\]/);
+  assert.match(dispatch, /stepId: "synthesize-public-evidence"[\s\S]*?agentId: "commander"[\s\S]*?dependsOn: \["audit-public-evidence"\]/);
+
   assert.match(chat, /const executePublicResearchCapability = async/);
-  assert.match(chat, /"entity-core-public-research": \(\) => executePublicResearchCapability\(\)/);
-  assert.match(chat, /const executePublicResearchCapability = async[\s\S]*?publicResearchResult = research;[\s\S]*?taskState = activeState;\s*await executeConversationCompletionPipeline\(\)/);
-  assert.match(chat, /taskCapability === "general\.public-web-research" && !publicResearchResult/);
+  assert.match(chat, /"entity-core-public-research": \(input\) =>/);
+  assert.match(chat, /"entity-core-public-research-risk-audit": \(input\) =>/);
+  assert.match(chat, /"entity-core-public-research-synthesis": \(input\) =>/);
+  assert.match(chat, /const executePublicResearchRiskAuditCapability = async/);
+  assert.match(chat, /const executePublicResearchSynthesisCapability = async/);
+  assert.match(chat, /publicResearchResult = research;[\s\S]*?taskState = activeState;\s*\}\s*finally/);
+  assert.match(chat, /Risk Auditor reviewed .* public source lead/);
+  assert.match(chat, /safePublicUrl\(source\.url\)/);
+  assert.match(chat, /Date\.parse\(source\.retrievedAt\)/);
+  assert.match(chat, /sourceClaimsIndependentlyVerified: false/);
+  assert.match(chat, /Risk Auditor saved .* source-linked evidence item/);
+  assert.match(chat, /Commander synthesis requires completed Data Scout collection and Risk Auditor review steps/);
   assert.match(chat, /getSavedCheckpoint\("public-search"\)/);
-  assert.match(chat, /Data Scout collected .* source lead\(s\)/);
-  assert.match(chat, /Reused .* source lead\(s\) from the completed checkpoint/);
-  assert.match(chat, /if \(shouldResearch && !connectorIntent && !publicResearchResult\)/);
+  assert.match(chat, /getSavedCheckpoint\("evidence-ledger"\)/);
   assert.match(chat, /savedEvidence\?\.status === "completed"/);
+  assert.match(chat, /readOutcome: \(input\) =>/);
+  assert.match(chat, /researchAuditResult\?\.summary/);
+  assert.match(chat, /Risk Auditor provenance review \(metadata checks only; source claims remain unverified\)/);
 });
 
 test("coding assistance owns code generation and optional public technical research", async () => {
