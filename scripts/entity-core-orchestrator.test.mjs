@@ -525,3 +525,73 @@ test("explicit dependency graphs reject unknown, duplicate, self and forward ref
   assert.throws(() => task([baseStep("first"), baseStep("second", ["first", "first"])]), /duplicate dependency/);
   assert.throws(() => task([baseStep("first", ["second"]), baseStep("second")]), /must precede dependent step/);
 });
+
+
+test("independent dependency-ready specialist steps execute concurrently before their review barrier", async () => {
+  const started = [];
+  const finished = [];
+  let releaseWave;
+  const release = new Promise((resolve) => { releaseWave = resolve; });
+  let resolveBothStarted;
+  const bothStarted = new Promise((resolve) => { resolveBothStarted = resolve; });
+  const plan = {
+    version: 1,
+    route: "parallel-specialist-review",
+    capabilityId: "finance-news.direct-research",
+    approvalGate: "user-action",
+    steps: [
+      { stepId: "research", instruction: "Collect source evidence.", expectedOutcome: "Verified source leads.", agentId: "data-scout", dependsOn: [] },
+      { stepId: "quantify", instruction: "Calculate scenarios.", expectedOutcome: "Reproducible calculations.", agentId: "quant-strategist", dependsOn: [] },
+      { stepId: "audit", instruction: "Audit both results.", expectedOutcome: "Independent verification.", agentId: "risk-auditor", dependsOn: ["research", "quantify"] },
+      { stepId: "synthesize", instruction: "Prepare the final answer.", expectedOutcome: "One verified report.", agentId: "commander", dependsOn: ["audit"] },
+    ],
+  };
+  const waitAtBarrier = async (stepId) => {
+    started.push(stepId);
+    if (started.length === 2) resolveBothStarted();
+    await release;
+    finished.push(stepId);
+    return { summary: stepId + " complete." };
+  };
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => plan,
+    maxConcurrentSteps: 2,
+    executors: {
+      "data-scout": async () => waitAtBarrier("research"),
+      "quant-strategist": async () => waitAtBarrier("quantify"),
+      "risk-auditor": async ({ priorOutputs }) => {
+        assert.deepEqual(priorOutputs.map((item) => item.stepId), ["research", "quantify"]);
+        return { summary: "Both outputs independently reviewed." };
+      },
+      commander: async ({ priorOutputs }) => {
+        assert.deepEqual(priorOutputs.map((item) => item.stepId), ["research", "quantify", "audit"]);
+        return { report: "Complete." };
+      },
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+
+  const execution = orchestrator.execute(orchestrator.plan({ query: "Research, quantify and independently audit." }).task);
+  let timeout;
+  await Promise.race([
+    bothStarted,
+    new Promise((resolve) => { timeout = setTimeout(resolve, 500); }),
+  ]);
+  clearTimeout(timeout);
+  const bothLanesStartedBeforeRelease = started.length === 2;
+  releaseWave();
+  const result = await execution;
+
+  assert.equal(bothLanesStartedBeforeRelease, true, "both independent specialists must start before either finishes");
+  assert.deepEqual(finished, ["research", "quantify"]);
+  assert.equal(result.status, "completed");
+  assert.equal(result.task.steps.every((step) => step.status === "completed"), true);
+});
+
+test("bounded concurrency rejects invalid worker limits", () => {
+  assert.throws(() => createUniversalEntityOrchestrator({
+    planner: () => financePlan(),
+    maxConcurrentSteps: 5,
+  }), /between one and four/);
+});
