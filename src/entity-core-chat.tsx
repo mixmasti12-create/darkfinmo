@@ -3183,7 +3183,7 @@ export function EntityCoreChat() {
       const agentDispatch = createEntityCoreAgentCapabilityExecutors({
         executionPlan: dispatcherPlan,
         capabilityExecutors,
-        loadState: async () => activeState ?? taskState ?? entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
+        loadState: async () => taskState ?? activeState ?? entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState(),
         saveState: async (nextState: EntityState) => {
           // Agent memory/checkpoint writes share the same canonical browser
           // Entity Core state as task progress; keep every local snapshot aligned.
