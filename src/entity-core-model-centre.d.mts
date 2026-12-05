@@ -1,0 +1,78 @@
+export type EntityCoreModelKind = "browser-local" | "local-companion";
+export type EntityCoreModelExecutionLocation = "browser" | "paired-local-device";
+export type EntityCoreModelSystem = "entity-core" | "agent-os";
+export type EntityCoreModelMessage = {
+  role: "system" | "user" | "assistant";
+  content: string;
+};
+export type EntityCoreModelStatus = Record<string, unknown> & {
+  providerId: string;
+  providerKind: EntityCoreModelKind;
+  executionLocation: EntityCoreModelExecutionLocation;
+};
+export type EntityCoreModelGenerateOptions = {
+  providerId?: string;
+  agentId?: string;
+  temperature: number;
+  maxTokens: number;
+  system: EntityCoreModelSystem;
+  responseSchema?: Record<string, unknown>;
+};
+export type EntityCoreModelResult = Record<string, unknown> & {
+  content: string;
+};
+export type EntityCoreModelProvider = {
+  providerId: string;
+  kind: EntityCoreModelKind;
+  executionLocation: EntityCoreModelExecutionLocation;
+  getStatus: () => Promise<Record<string, unknown>> | Record<string, unknown>;
+  generate: (
+    messages: EntityCoreModelMessage[],
+    options: EntityCoreModelGenerateOptions,
+  ) => Promise<EntityCoreModelResult>;
+  generateStreaming?: (
+    messages: EntityCoreModelMessage[],
+    options: EntityCoreModelGenerateOptions,
+    onPartialText: (partial: string) => void,
+  ) => Promise<EntityCoreModelResult>;
+};
+
+export const BROWSER_WEBLLM_PROVIDER_ID: "browser-webgpu";
+export const LOCAL_AGENT_OS_PROVIDER_ID: "local-agent-os-companion";
+
+export function createEntityCoreModelCentre(options: {
+  providers: EntityCoreModelProvider[];
+  defaultProviderId: string;
+}): {
+  readonly contractVersion: 1;
+  readonly defaultProviderId: string;
+  listProviders: () => Promise<EntityCoreModelStatus[]>;
+  getStatus: () => Promise<EntityCoreModelStatus>;
+  getProviderStatus: (providerId: string) => Promise<EntityCoreModelStatus>;
+  generate: (
+    messages: EntityCoreModelMessage[],
+    options?: Partial<EntityCoreModelGenerateOptions>,
+  ) => Promise<EntityCoreModelResult>;
+  generateStreaming: (
+    messages: EntityCoreModelMessage[],
+    options: Partial<EntityCoreModelGenerateOptions>,
+    onPartialText: (partial: string) => void,
+  ) => Promise<EntityCoreModelResult>;
+  getProviderIds: () => string[];
+};
+
+export function createBrowserWebLLMProvider(options: {
+  getStatus: EntityCoreModelProvider["getStatus"];
+  generate: EntityCoreModelProvider["generate"];
+  generateStreaming: NonNullable<EntityCoreModelProvider["generateStreaming"]>;
+}): EntityCoreModelProvider;
+
+export function createLocalAgentOSModelProvider(options: {
+  api: (
+    path: string,
+    method?: "GET" | "POST",
+    body?: Record<string, unknown>,
+  ) => Promise<unknown>;
+  isExplicitlyPaired: () => boolean | Promise<boolean>;
+  providerId?: typeof LOCAL_AGENT_OS_PROVIDER_ID;
+}): EntityCoreModelProvider;
