@@ -3402,9 +3402,7 @@ export function EntityCoreChat() {
         activeCapabilityExecutorId = executorId;
         activeCapabilityLeadAgentId = agentId as EntityCoreAgentId;
       };
-      const capabilityExecutors = createEntityCoreCapabilityExecutors({
-          executeCapability: () => executeConversationCompletionPipeline(),
-          handlers: {
+      const capabilityHandlerImplementations = {
             "entity-core-local-documents": (input) => {
               setActiveCapabilityIdentity(input);
               return executeLocalDocumentCapability();
@@ -3447,8 +3445,11 @@ export function EntityCoreChat() {
             "entity-core-render-readonly": () => executeRenderReadOnlyCapability(),
             "entity-core-task-history": () => executeTaskHistoryCapability(),
             "entity-core-ux-review": () => executeUxReviewCapability(),
-          },
-          readOutcome: (input) => {
+      };
+      const capabilityExecutors = createEntityCoreCapabilityExecutors({
+        executeCapability: () => executeConversationCompletionPipeline(),
+        handlers: capabilityHandlerImplementations,
+        readOutcome: (input) => {
             const currentTask = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
             if (taskCapability === "general.public-web-research"
               && input.step.executorId === "entity-core-public-research") {
@@ -3576,18 +3577,7 @@ export function EntityCoreChat() {
             fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
             ...connectorAvailability,
           });
-          const skills = getEntityCoreSkills(capabilities, {
-            chatWithLocalModel: true,
-            generateCodeWithLocalModel: true,
-            submitEntityTask: true,
-            analyzeLocalDocument: true,
-            buildLocalResearchBrief: false,
-            renderTaskLedger: true,
-            reviewFirstPartyUX: true,
-            readGithubRepository: true,
-            inspectRenderService: true,
-            readConnectedApps: false,
-          });
+          const skills = getEntityCoreSkills(capabilities, Object.keys(capabilityHandlerImplementations));
           return skills
             .filter((skill) => skill.capabilityId === capabilityId && skill.registered)
             .map((skill) => ({
