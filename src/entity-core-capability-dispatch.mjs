@@ -8,8 +8,8 @@ const AGENT_IDS = new Set([
 ]);
 
 // Each route is explicitly bound to one capability-scoped executor and lead
-// specialist. The implementation callback is still the transitional shared
-// chat pipeline; these adapters enforce the dispatch boundary before it runs.
+// specialist. Dedicated handlers override the fallback by executor ID; the
+// fallback remains only for routes that have not yet been extracted.
 const CAPABILITIES = Object.freeze([
   {
     capabilityId: "general.conversation-assistance",
@@ -193,8 +193,9 @@ export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, e
 
 /**
  * Build the explicit adapter registry. Each entry has an immutable executor
- * and capability identity even while callbacks share the transitional
- * first-party chat pipeline.
+ * and capability identity. A dedicated implementation is selected when one
+ * is supplied for that executor ID; the shared callback is a temporary
+ * fallback for capabilities still awaiting extraction.
  */
 export function createEntityCoreCapabilityExecutors({ executeCapability, handlers = {}, readOutcome }) {
   if (typeof executeCapability !== "function") {
