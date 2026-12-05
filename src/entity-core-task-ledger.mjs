@@ -1,0 +1,248 @@
+import {
+  normalizeEntityCoreTaskDraft,
+  normalizeEntityCoreTaskRecord,
+  normalizeEntityCoreTaskEvent,
+  normalizeEntityCoreTaskCheckpoint,
+} from "./entity-core-task-contract.mjs";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function unavailable(reason) {
+  return Object.freeze({ status: "unavailable", reason });
+}
+
+function resultObject(value, field) {
+  const item = Array.isArray(value) ? value[0] : value;
+  if (!item || typeof item !== "object" || Array.isArray(item)) {
+    throw new Error("The canonical task ledger returned an invalid " + field + " record.");
+  }
+  return item;
+}
+
+function isMissingFunction(error) {
+  const item = error && typeof error === "object" ? error : {};
+  const code = typeof item.code === "string" ? item.code : "";
+  const message = typeof item.message === "string" ? item.message : String(error ?? "");
+  return code === "PGRST202" || code === "42883"
+    || /could not find the function|function .* does not exist|schema cache/i.test(message);
+}
+
+function errorMessage(error, fallback) {
+  if (error && typeof error === "object" && typeof error.message === "string" && error.message.trim()) {
+    return error.message.replace(/[\r\n\u0000-\u001f]/g, " ").slice(0, 240);
+  }
+  return fallback;
+}
+
+export function createEntityCoreTaskLedgerAdapter(options = {}) {
+  const client = options.client;
+  const getSession = options.getSession ?? (() => client?.auth?.getSession?.());
+  const rpc = options.rpc ?? ((name, args) => client?.rpc?.(name, args));
+  const makeId = options.makeId ?? (() => globalThis.crypto?.randomUUID?.());
+
+  if (typeof getSession !== "function" || typeof rpc !== "function" || typeof makeId !== "function") {
+    throw new Error("The canonical task ledger adapter requires session, RPC and UUID providers.");
+  }
+
+  async function authenticatedAccount() {
+    const response = await getSession();
+    if (response?.error) throw new Error(errorMessage(response.error, "The account session could not be verified."));
+    const session = response?.data?.session;
+    const user = response?.data?.user;
+    if (!session || !user || typeof user.id !== "string" || !UUID.test(user.id)) return null;
+    return user.id.toLowerCase();
+  }
+
+  async function invoke(name, args, expectedAccountId) {
+    const before = await authenticatedAccount();
+    if (!before) return unavailable("signed_out");
+    if (expectedAccountId && before !== expectedAccountId) {
+      throw new Error("The active account changed before the canonical task operation.");
+    }
+    const response = await rpc(name, args);
+    const after = await authenticatedAccount();
+    if (!after || after !== before) {
+      throw new Error("The active account changed during the canonical task operation. Refresh account state before retrying.");
+    }
+    if (response?.error) {
+      if (isMissingFunction(response.error)) return unavailable("migration_not_installed");
+      throw new Error(errorMessage(response.error, "The canonical task operation failed."));
+    }
+    return { status: "ok", data: response?.data, accountId: before };
+  }
+
+  async function createTask(input) {
+    const expectedAccountId = input?.accountId ?? undefined;
+    if (expectedAccountId !== undefined && (typeof expectedAccountId !== "string" || !UUID.test(expectedAccountId))) {
+      throw new TypeError("accountId must be a UUID.");
+    }
+    const draft = normalizeEntityCoreTaskDraft({
+      ...input,
+      idempotencyKey: input?.idempotencyKey ?? makeId(),
+    });
+    const response = await invoke("create_entity_core_task", {
+      p_client_task_id: draft.clientTaskId,
+      p_trace_id: draft.traceId,
+      p_conversation_id: draft.conversationId,
+      p_source_surface: draft.sourceSurface,
+      p_capability_id: draft.capabilityId,
+      p_objective: draft.objective,
+      p_assigned_agent_ids: draft.assignedAgentIds,
+      p_plan_json: draft.plan,
+      p_idempotency_key: draft.idempotencyKey,
+      p_execution_policy: draft.executionPolicy,
+    }, expectedAccountId);
+    if (response.status !== "ok") return response;
+
+    const value = resultObject(response.data, "task");
+    if (typeof value.taskId !== "string" || !UUID.test(value.taskId)
+      || !Number.isSafeInteger(value.version) || !Number.isSafeInteger(value.eventSequence)
+      || typeof value.status !== "string" || typeof value.createdAt !== "string") {
+      throw new Error("The canonical task ledger did not confirm a valid task identity and version.");
+    }
+    const task = normalizeEntityCoreTaskRecord({
+      taskId: value.taskId,
+      clientTaskId: draft.clientTaskId,
+      traceId: draft.traceId,
+      conversationId: draft.conversationId,
+      sourceSurface: draft.sourceSurface,
+      capabilityId: draft.capabilityId,
+      objective: draft.objective,
+      status: value.status,
+      version: value.version,
+      eventSequence: value.eventSequence,
+      executionPolicy: draft.executionPolicy,
+      summary: null,
+      createdAt: value.createdAt,
+      updatedAt: value.createdAt,
+    });
+    return Object.freeze({
+      status: "linked",
+      task,
+      duplicate: value.duplicate === true,
+      accountId: response.accountId,
+    });
+  }
+
+  async function listTasks(limit = 30, cursor = null) {
+    const boundedLimit = Number.isInteger(limit) ? Math.max(1, Math.min(100, limit)) : 30;
+    if (cursor !== null && (!cursor || typeof cursor !== "object"
+      || typeof cursor.createdAt !== "string" || typeof cursor.taskId !== "string" || !UUID.test(cursor.taskId))) {
+      throw new TypeError("The canonical task pagination cursor is invalid.");
+    }
+    const response = await invoke("list_entity_core_tasks", {
+      p_limit: boundedLimit,
+      p_before_created_at: cursor?.createdAt ?? null,
+      p_before_task_id: cursor?.taskId ?? null,
+    });
+    if (response.status !== "ok") return response;
+    if (!Array.isArray(response.data)) throw new Error("The canonical ledger returned an invalid task list.");
+    return Object.freeze({
+      status: "listed",
+      tasks: response.data.map((row) => normalizeEntityCoreTaskRecord(row)),
+      accountId: response.accountId,
+    });
+  }
+
+  async function listEvents(taskId, afterSequence = 0, limit = 100) {
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    const response = await invoke("list_entity_core_task_events", {
+      p_task_id: taskId,
+      p_after_sequence: Number.isSafeInteger(afterSequence) ? Math.max(0, afterSequence) : 0,
+      p_limit: Number.isInteger(limit) ? Math.max(1, Math.min(200, limit)) : 100,
+    });
+    if (response.status !== "ok") return response;
+    if (!Array.isArray(response.data)) throw new Error("The canonical ledger returned an invalid task event list.");
+    return Object.freeze({
+      status: "listed",
+      events: response.data.map((row) => normalizeEntityCoreTaskEvent(row)),
+      accountId: response.accountId,
+    });
+  }
+
+  async function listCheckpoints(taskId, afterSequence = 0, limit = 100) {
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    const response = await invoke("list_entity_core_task_checkpoints", {
+      p_task_id: taskId,
+      p_after_sequence: Number.isSafeInteger(afterSequence) ? Math.max(0, afterSequence) : 0,
+      p_limit: Number.isInteger(limit) ? Math.max(1, Math.min(200, limit)) : 100,
+    });
+    if (response.status !== "ok") return response;
+    if (!Array.isArray(response.data)) throw new Error("The canonical ledger returned an invalid task checkpoint list.");
+    return Object.freeze({
+      status: "listed",
+      checkpoints: response.data.map((row) => normalizeEntityCoreTaskCheckpoint(row)),
+      accountId: response.accountId,
+    });
+  }
+
+  async function recordEvent(input) {
+    const taskId = input?.taskId;
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    const idempotencyKey = input.idempotencyKey ?? makeId();
+    if (typeof idempotencyKey !== "string" || !UUID.test(idempotencyKey)) throw new TypeError("idempotencyKey must be a UUID.");
+    const response = await invoke("record_entity_core_task_event", {
+      p_task_id: taskId,
+      p_expected_version: input.expectedVersion,
+      p_idempotency_key: idempotencyKey,
+      p_event_type: input.eventType,
+      p_status: input.status ?? null,
+      p_summary: input.summary ?? null,
+      p_details_json: input.details ?? {},
+      p_source_surface: input.sourceSurface ?? "entity_core_web",
+      p_actor_type: input.actorType ?? "system",
+      p_actor_id: input.actorId ?? null,
+    }, input.accountId);
+    if (response.status !== "ok") return response;
+    const value = resultObject(response.data, "task event");
+    if (value.taskId !== taskId || !Number.isSafeInteger(value.version)
+      || !Number.isSafeInteger(value.sequence) || typeof value.status !== "string") {
+      throw new Error("The canonical task ledger returned an invalid event acknowledgement.");
+    }
+    return Object.freeze({
+      status: "recorded",
+      taskId,
+      version: value.version,
+      sequence: value.sequence,
+      taskStatus: value.status,
+      duplicate: value.duplicate === true,
+      accountId: response.accountId,
+    });
+  }
+
+  async function saveCheckpoint(input) {
+    const taskId = input?.taskId;
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    const idempotencyKey = input.idempotencyKey ?? makeId();
+    if (typeof idempotencyKey !== "string" || !UUID.test(idempotencyKey)) throw new TypeError("idempotencyKey must be a UUID.");
+    const response = await invoke("save_entity_core_task_checkpoint", {
+      p_task_id: taskId,
+      p_expected_version: input.expectedVersion,
+      p_idempotency_key: idempotencyKey,
+      p_agent_id: input.agentId,
+      p_step_id: input.stepId,
+      p_phase: input.phase,
+      p_progress: input.progress,
+      p_state_json: input.state ?? {},
+      p_source_surface: input.sourceSurface ?? "entity_core_web",
+      p_source_sequence: input.sourceSequence ?? null,
+    }, input.accountId);
+    if (response.status !== "ok") return response;
+    const value = resultObject(response.data, "task checkpoint");
+    if (value.taskId !== taskId || !Number.isSafeInteger(value.version)
+      || !Number.isSafeInteger(value.sequence) || !Number.isSafeInteger(value.eventSequence)) {
+      throw new Error("The canonical task ledger returned an invalid checkpoint acknowledgement.");
+    }
+    return Object.freeze({
+      status: "saved",
+      taskId,
+      version: value.version,
+      sequence: value.sequence,
+      eventSequence: value.eventSequence,
+      duplicate: value.duplicate === true,
+      accountId: response.accountId,
+    });
+  }
+
+  return Object.freeze({ createTask, listTasks, listEvents, listCheckpoints, recordEvent, saveCheckpoint });
+}

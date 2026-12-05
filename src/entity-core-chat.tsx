@@ -40,6 +40,13 @@ import {
 } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
+import {
+  createCanonicalEntityCoreTask,
+  listCanonicalEntityCoreTasks,
+  recordCanonicalEntityCoreTaskEvent,
+  saveCanonicalEntityCoreTaskCheckpoint,
+} from "./entity-core-task-ledger.ts";
+import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
@@ -71,6 +78,27 @@ const ENTITY_CORE_VOICE_RESPONSE_SCHEMA = Object.freeze({
   required: ["speechText"],
   additionalProperties: false,
 });
+const ENTITY_TASK_CANONICAL_STATUS: Record<string, string> = {
+  created: "created",
+  running: "running",
+  "waiting-for-input": "waiting_for_input",
+  "waiting-for-approval": "waiting_for_approval",
+  delegated: "delegated",
+  completed: "completed",
+  failed: "failed",
+  interrupted: "interrupted",
+};
+const ENTITY_TASK_CANONICAL_EVENT: Record<string, string> = {
+  created: "task_created",
+  running: "task_started",
+  "waiting-for-input": "task_waiting_for_input",
+  "waiting-for-approval": "task_waiting_for_approval",
+  delegated: "task_delegated",
+  completed: "task_completed",
+  failed: "task_failed",
+  interrupted: "task_interrupted",
+};
+
 const DEVICE_RUNNER_RESPONSE_SCHEMA = Object.freeze({
   type: "object",
   properties: {
@@ -812,6 +840,9 @@ export function EntityCoreChat() {
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
   const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
+  const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
+  const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
+  const [loadingAccountTasks, setLoadingAccountTasks] = useState(false);
   const executionSessionId = useMemo(() => getEntityChatExecutionSessionId(), []);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [speechPaused, setSpeechPaused] = useState(false);
@@ -823,6 +854,9 @@ export function EntityCoreChat() {
   const speechInputRef = useRef<BrowserSpeechRecognition | null>(null);
   const speechGenerationRef = useRef(0);
   const entityStateRef = useRef<EntityState | null>(null);
+  const canonicalTaskVersionsRef = useRef(new Map<string, number>());
+  const canonicalTaskSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const canonicalTaskSyncDisabledRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<EntityChatConversation | null>(null);
@@ -1132,14 +1166,413 @@ export function EntityCoreChat() {
     setFiles([]);
   }, [setCurrent]);
 
-  const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
-    entityStateRef.current = next;
-    setEntityTasks(next.tasks ?? []);
-    setEntityTaskTrace(next.taskTrace ?? []);
-    const result = await saveEntityState(next);
-    setTaskStorageNotice(result.message);
-    return next;
+  const refreshCanonicalTaskLedger = useCallback(async () => {
+    setLoadingAccountTasks(true);
+    try {
+      const result = await listCanonicalEntityCoreTasks(20);
+      if (result.status === "listed") {
+        const tasks = result.tasks ?? [];
+        setAccountTasks(tasks);
+        setAccountTaskNotice(tasks.length
+          ? "Showing " + tasks.length + " recent tasks from the signed-in account."
+          : "No account-wide tasks have been recorded yet.");
+      } else if (result.reason === "migration_not_installed") {
+        setAccountTasks([]);
+        setAccountTaskNotice("The shared task ledger is not installed on this deployment yet. Browser-local task history remains available.");
+      } else {
+        setAccountTasks([]);
+        setAccountTaskNotice("Sign in to view tasks across the website and Android companion.");
+      }
+    } catch (error) {
+      setAccountTaskNotice(error instanceof Error
+        ? "Account task history could not be loaded: " + error.message.slice(0, 160)
+        : "Account task history could not be loaded.");
+    } finally {
+      setLoadingAccountTasks(false);
+    }
   }, []);
+
+  useEffect(() => {
+    const onSignedIn = () => { void refreshCanonicalTaskLedger(); };
+    const onSignedOut = () => {
+      setAccountTasks([]);
+      setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
+    };
+    document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
+    document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
+    void refreshCanonicalTaskLedger();
+    return () => {
+      document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+      document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+    };
+  }, [refreshCanonicalTaskLedger]);
+
+  const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
+    const previous = entityStateRef.current;
+    const previousById = new Map((previous?.tasks ?? []).map((task) => [task.taskId, task]));
+    let persistedState: EntityState = {
+      ...next,
+      tasks: (next.tasks ?? []).map((task) => {
+        if (!task.canonicalTaskId) return task;
+        const prior = previousById.get(task.taskId);
+        if (!prior) return task;
+        let pendingEvents = [...(task.canonicalPendingEvents ?? [])];
+        let pendingCheckpoints = [...(task.canonicalPendingCheckpoints ?? [])];
+        if (prior.status !== task.status) {
+          const status = ENTITY_TASK_CANONICAL_STATUS[task.status];
+          const eventType = ENTITY_TASK_CANONICAL_EVENT[task.status];
+          if (status && eventType && !pendingEvents.some((item) => item.status === status)) {
+            const idempotencyKey = globalThis.crypto?.randomUUID?.();
+            if (idempotencyKey) {
+              pendingEvents.push({
+                idempotencyKey,
+                eventType,
+                status,
+                summary: task.summary ?? "Entity Core task status changed.",
+                details: { clientTaskId: task.taskId, traceId: task.traceId },
+              });
+            }
+          }
+        }
+        const priorCheckpointCount = prior.capabilityCheckpoints?.length ?? 0;
+        const newCheckpoints = (task.capabilityCheckpoints ?? []).slice(priorCheckpointCount);
+        let nextSourceSequence = (task.canonicalCheckpointSequence ?? 0) + pendingCheckpoints.length;
+        const totalSteps = Math.max(1, task.executionPlan?.steps.length ?? 1);
+        for (const checkpoint of newCheckpoints) {
+          if (!checkpoint.agentId) continue;
+          const idempotencyKey = globalThis.crypto?.randomUUID?.();
+          if (!idempotencyKey) continue;
+          nextSourceSequence += 1;
+          const progress = checkpoint.status === "completed" || checkpoint.status === "failed"
+            ? 100
+            : Math.max(0, Math.min(99, Math.round(((checkpoint.stageIndex + 1) / totalSteps) * 100)));
+          pendingCheckpoints.push({
+            idempotencyKey,
+            sourceSequence: nextSourceSequence,
+            agentId: checkpoint.agentId,
+            stepId: checkpoint.stageId,
+            phase: checkpoint.status,
+            progress,
+            state: {
+              summary: checkpoint.summary.slice(0, 500),
+              executorId: checkpoint.executorId.slice(0, 120),
+              stageIndex: checkpoint.stageIndex,
+              attempt: checkpoint.attempt,
+              evidenceMemoryIds: checkpoint.evidenceMemoryIds.slice(0, 20),
+            },
+          });
+        }
+        return { ...task, canonicalPendingEvents: pendingEvents, canonicalPendingCheckpoints: pendingCheckpoints };
+      }),
+    };
+
+    entityStateRef.current = persistedState;
+    setEntityTasks(persistedState.tasks ?? []);
+    setEntityTaskTrace(next.taskTrace ?? []);
+    const result = await saveEntityState(persistedState);
+    setTaskStorageNotice(result.message);
+
+    if (!canonicalTaskSyncDisabledRef.current && persistedState.tasks?.some((task) =>
+      task.canonicalTaskId && ((task.canonicalPendingEvents?.length ?? 0) > 0
+        || (task.canonicalPendingCheckpoints?.length ?? 0) > 0))) {
+      const sync = canonicalTaskSyncQueueRef.current.then(async () => {
+        const acknowledgedByTask = new Map<string, {
+          eventIds: Set<string>;
+          checkpointIds: Set<string>;
+          version: number;
+          checkpointSequence: number;
+        }>();
+        const syncState = (taskId: string) => {
+          let item = acknowledgedByTask.get(taskId);
+          if (!item) {
+            item = { eventIds: new Set<string>(), checkpointIds: new Set<string>(), version: 0, checkpointSequence: 0 };
+            acknowledgedByTask.set(taskId, item);
+          }
+          return item;
+        };
+        for (const originalTask of [...(persistedState.tasks ?? [])]) {
+          if (!originalTask.canonicalTaskId || !originalTask.canonicalTaskVersion) continue;
+          let canonicalVersion = canonicalTaskVersionsRef.current.get(originalTask.canonicalTaskId)
+            ?? originalTask.canonicalTaskVersion;
+          let canonicalCheckpointSequence = originalTask.canonicalCheckpointSequence ?? 0;
+          let pendingEvents = [...(originalTask.canonicalPendingEvents ?? [])];
+          let pendingCheckpoints = [...(originalTask.canonicalPendingCheckpoints ?? [])];
+          let stopTaskSync = false;
+
+          for (const pending of pendingEvents) {
+            try {
+              const eventResult = await recordCanonicalEntityCoreTaskEvent({
+                taskId: originalTask.canonicalTaskId,
+                accountId: originalTask.canonicalAccountId,
+                expectedVersion: canonicalVersion,
+                idempotencyKey: pending.idempotencyKey,
+                eventType: pending.eventType,
+                status: pending.status,
+                sourceSurface: "entity_core_web",
+                actorType: "system",
+                actorId: "entity-core-web",
+                summary: pending.summary,
+                details: pending.details,
+              });
+              if (eventResult.status === "recorded") {
+                canonicalVersion = eventResult.version;
+                canonicalTaskVersionsRef.current.set(originalTask.canonicalTaskId, canonicalVersion);
+                pendingEvents = pendingEvents.filter((item) => item.idempotencyKey !== pending.idempotencyKey);
+                const acknowledged = syncState(originalTask.taskId);
+                acknowledged.eventIds.add(pending.idempotencyKey);
+                acknowledged.version = canonicalVersion;
+                setAccountTasks((current) => current.map((item) => item.taskId === originalTask.canonicalTaskId
+                  ? {
+                      ...item,
+                      status: eventResult.taskStatus,
+                      version: eventResult.version,
+                      eventSequence: eventResult.sequence,
+                      summary: pending.summary ?? item.summary,
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : item));
+                continue;
+              }
+              if (eventResult.reason === "migration_not_installed") {
+                canonicalTaskSyncDisabledRef.current = true;
+                setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
+              } else {
+                setTaskStorageNotice("Task history remains local while the canonical event waits for a signed-in account.");
+              }
+              stopTaskSync = true;
+              break;
+            } catch (error) {
+              setTaskStorageNotice("Task history remains saved locally; a canonical status event is pending: "
+                + (error instanceof Error ? error.message.slice(0, 140) : "ledger unavailable"));
+              stopTaskSync = true;
+              break;
+            }
+          }
+
+          if (!stopTaskSync && !canonicalTaskSyncDisabledRef.current) {
+            for (const pending of pendingCheckpoints) {
+              try {
+                const checkpointResult = await saveCanonicalEntityCoreTaskCheckpoint({
+                  taskId: originalTask.canonicalTaskId,
+                  accountId: originalTask.canonicalAccountId,
+                  expectedVersion: canonicalVersion,
+                  idempotencyKey: pending.idempotencyKey,
+                  agentId: pending.agentId,
+                  stepId: pending.stepId,
+                  phase: pending.phase,
+                  progress: pending.progress,
+                  sourceSurface: "entity_core_web",
+                  sourceSequence: pending.sourceSequence,
+                  state: pending.state,
+                });
+                if (checkpointResult.status === "saved") {
+                  canonicalVersion = checkpointResult.version;
+                  canonicalCheckpointSequence = checkpointResult.sequence;
+                  canonicalTaskVersionsRef.current.set(originalTask.canonicalTaskId, canonicalVersion);
+                  pendingCheckpoints = pendingCheckpoints.filter((item) => item.idempotencyKey !== pending.idempotencyKey);
+                  const acknowledged = syncState(originalTask.taskId);
+                  acknowledged.checkpointIds.add(pending.idempotencyKey);
+                  acknowledged.version = canonicalVersion;
+                  acknowledged.checkpointSequence = canonicalCheckpointSequence;
+                  setAccountTasks((current) => current.map((item) => item.taskId === originalTask.canonicalTaskId
+                    ? {
+                        ...item,
+                        version: checkpointResult.version,
+                        eventSequence: checkpointResult.eventSequence,
+                        updatedAt: new Date().toISOString(),
+                      }
+                    : item));
+                  continue;
+                }
+                if (checkpointResult.reason === "migration_not_installed") {
+                  canonicalTaskSyncDisabledRef.current = true;
+                  setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
+                } else {
+                  setTaskStorageNotice("Task history remains local while a canonical checkpoint waits for a signed-in account.");
+                }
+                stopTaskSync = true;
+                break;
+              } catch (error) {
+                setTaskStorageNotice("Task history remains saved locally; an agent checkpoint is pending: "
+                  + (error instanceof Error ? error.message.slice(0, 140) : "ledger unavailable"));
+                stopTaskSync = true;
+                break;
+              }
+            }
+          }
+
+          persistedState = {
+            ...persistedState,
+            tasks: (persistedState.tasks ?? []).map((item) => item.taskId === originalTask.taskId
+              ? {
+                  ...item,
+                  canonicalTaskVersion: canonicalVersion,
+                  canonicalCheckpointSequence,
+                  canonicalPendingEvents: pendingEvents,
+                  canonicalPendingCheckpoints: pendingCheckpoints,
+                }
+              : item),
+          };
+          if (canonicalTaskSyncDisabledRef.current) break;
+        }
+        // Merge acknowledgement metadata into the newest local state. A later heartbeat,
+        // checkpoint or user interaction may have advanced IndexedDB while this sync ran.
+        const latestState = entityStateRef.current ?? persistedState;
+        const mergedState: EntityState = {
+          ...latestState,
+          tasks: (latestState.tasks ?? []).map((item) => {
+            const acknowledged = acknowledgedByTask.get(item.taskId);
+            if (!acknowledged) return item;
+            return {
+              ...item,
+              canonicalTaskVersion: acknowledged.version || item.canonicalTaskVersion,
+              canonicalCheckpointSequence: acknowledged.checkpointSequence || item.canonicalCheckpointSequence,
+              canonicalPendingEvents: (item.canonicalPendingEvents ?? [])
+                .filter((pending) => !acknowledged.eventIds.has(pending.idempotencyKey)),
+              canonicalPendingCheckpoints: (item.canonicalPendingCheckpoints ?? [])
+                .filter((pending) => !acknowledged.checkpointIds.has(pending.idempotencyKey)),
+            };
+          }),
+        };
+        persistedState = mergedState;
+        entityStateRef.current = mergedState;
+        setEntityTasks(mergedState.tasks ?? []);
+        await saveEntityState(mergedState);
+      });
+      canonicalTaskSyncQueueRef.current = sync.then(() => undefined, () => undefined);
+      await sync;
+    }
+    return persistedState;
+  }, []);
+
+  useEffect(() => {
+    const flushCanonicalOutbox = async () => {
+      const state = await loadEntityState();
+      if (!state) return;
+      let nextState = state;
+      for (const task of state.tasks ?? []) {
+        if (task.canonicalTaskId || !task.canonicalAccountId || !task.canonicalCreateIdempotencyKey) continue;
+        const plan = task.executionPlan;
+        const assignedAgentIds = [...new Set(
+          plan?.selectedAgentIds?.length
+            ? plan.selectedAgentIds
+            : (plan?.steps ?? []).map((step) => step.agentId).filter((agentId): agentId is EntityCoreAgentId => Boolean(agentId)),
+        )].slice(0, 6);
+        if (!assignedAgentIds.length) assignedAgentIds.push("commander");
+        try {
+          const canonical = await createCanonicalEntityCoreTask({
+            accountId: task.canonicalAccountId,
+            clientTaskId: task.taskId,
+            traceId: task.traceId,
+            conversationId: task.conversationId ?? null,
+            sourceSurface: "entity_core_web",
+            capabilityId: task.capabilityId,
+            objective: task.query,
+            idempotencyKey: task.canonicalCreateIdempotencyKey,
+            executionPolicy: "foreground_user_initiated",
+            assignedAgentIds,
+            plan: (plan ?? null) as unknown as Record<string, unknown> | null,
+          });
+          if (canonical.status === "linked") {
+            const pendingEvents = [...(task.canonicalPendingEvents ?? [])];
+            const currentCanonicalStatus = ENTITY_TASK_CANONICAL_STATUS[task.status];
+            const currentCanonicalEvent = ENTITY_TASK_CANONICAL_EVENT[task.status];
+            if (["completed", "failed", "interrupted", "delegated"].includes(task.status)
+              && !pendingEvents.some((item) => item.status === "running")) {
+              const startedIdempotencyKey = globalThis.crypto?.randomUUID?.();
+              if (startedIdempotencyKey) pendingEvents.push({
+                idempotencyKey: startedIdempotencyKey,
+                eventType: "task_started",
+                status: "running",
+                summary: "Recovered task execution history before its latest outcome.",
+                details: { clientTaskId: task.taskId, traceId: task.traceId, recovered: true },
+              });
+            }
+            if (currentCanonicalStatus && currentCanonicalEvent
+              && !pendingEvents.some((item) => item.status === currentCanonicalStatus)) {
+              const idempotencyKey = globalThis.crypto?.randomUUID?.();
+              if (idempotencyKey) pendingEvents.push({
+                idempotencyKey,
+                eventType: currentCanonicalEvent,
+                status: currentCanonicalStatus,
+                summary: task.summary ?? "Recovered Entity Core task status.",
+                details: { clientTaskId: task.taskId, traceId: task.traceId, recovered: true },
+              });
+            }
+            const totalSteps = Math.max(1, task.executionPlan?.steps.length ?? 1);
+            const pendingCheckpoints = [...(task.canonicalPendingCheckpoints ?? [])];
+            for (const checkpoint of task.capabilityCheckpoints ?? []) {
+              if (!checkpoint.agentId) continue;
+              const idempotencyKey = globalThis.crypto?.randomUUID?.();
+              if (!idempotencyKey) continue;
+              const sourceSequence = pendingCheckpoints.length + 1;
+              const progress = checkpoint.status === "completed" || checkpoint.status === "failed"
+                ? 100
+                : Math.max(0, Math.min(99, Math.round(((checkpoint.stageIndex + 1) / totalSteps) * 100)));
+              pendingCheckpoints.push({
+                idempotencyKey,
+                sourceSequence,
+                agentId: checkpoint.agentId,
+                stepId: checkpoint.stageId,
+                phase: checkpoint.status,
+                progress,
+                state: {
+                  summary: checkpoint.summary.slice(0, 500),
+                  executorId: checkpoint.executorId.slice(0, 120),
+                  stageIndex: checkpoint.stageIndex,
+                  attempt: checkpoint.attempt,
+                  evidenceMemoryIds: checkpoint.evidenceMemoryIds.slice(0, 20),
+                  recovered: true,
+                },
+              });
+            }
+            nextState = {
+              ...nextState,
+              tasks: (nextState.tasks ?? []).map((item) => item.taskId === task.taskId
+                ? {
+                    ...item,
+                    canonicalTaskId: canonical.task.taskId,
+                    canonicalAccountId: canonical.accountId,
+                    canonicalCreateIdempotencyKey: null,
+                    canonicalTaskVersion: canonical.task.version,
+                    canonicalCheckpointSequence: 0,
+                    canonicalPendingEvents: pendingEvents,
+                    canonicalPendingCheckpoints: pendingCheckpoints,
+                  }
+                : item),
+            };
+            canonicalTaskVersionsRef.current.set(canonical.task.taskId, canonical.task.version);
+            setAccountTasks((current) => [
+              canonical.task,
+              ...current.filter((item) => item.taskId !== canonical.task.taskId),
+            ].slice(0, 20));
+            setAccountTaskNotice("A pending local task was recovered into the account-wide ledger.");
+          } else if (canonical.reason === "migration_not_installed") {
+            setTaskStorageNotice("The task remains in local history. The account-wide task ledger has not been installed on this deployment.");
+            break;
+          } else {
+            break;
+          }
+        } catch {
+          // The adapter rejects attempts made under a different account. Keep the outbox bound.
+          break;
+        }
+      }
+      if (nextState !== state) {
+        entityStateRef.current = nextState;
+        setEntityTasks(nextState.tasks ?? []);
+        await saveEntityState(nextState);
+      }
+      if (!canonicalTaskSyncDisabledRef.current) {
+        try { await persistSharedEntityState(nextState); }
+        catch { /* Keep the account-bound outbox for the next authenticated retry. */ }
+      }
+    };
+    const onSignedIn = () => { void flushCanonicalOutbox(); };
+    document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
+    void flushCanonicalOutbox();
+    return () => document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+  }, [persistSharedEntityState]);
 
   const synchronizeAcceptedFinanceHandoffs = useCallback(async (stateOverride?: EntityState | null): Promise<EntityState | null> => {
     try {
@@ -1653,8 +2086,86 @@ export function EntityCoreChat() {
           capabilityId: taskCapability,
           executionPlan: coordinatedPlan,
         });
-        trackedTask = created.task;
+        // Persist the browser task before calling the account ledger. A reload or
+        // network failure must not erase the user's request from local history.
         taskState = await persistSharedEntityState(created.state);
+        let createdState = taskState;
+        let ledgerNotice = "";
+        let canonicalAccountId: string | null = null;
+        const ledgerIdempotencyKey = globalThis.crypto?.randomUUID?.() ?? null;
+        if (authConfigured && neonClient) {
+          try {
+            const session = await neonClient.auth.getSession();
+            if (!session.error && typeof session.data?.user?.id === "string") {
+              canonicalAccountId = session.data.user.id;
+            }
+          } catch {
+            canonicalAccountId = null;
+          }
+        }
+        if (canonicalAccountId && ledgerIdempotencyKey) {
+          const accountBoundTask = {
+            ...created.task,
+            canonicalAccountId,
+            canonicalCreateIdempotencyKey: ledgerIdempotencyKey,
+          };
+          createdState = {
+            ...taskState,
+            tasks: (taskState.tasks ?? []).map((item) => item.taskId === created.task.taskId ? accountBoundTask : item),
+          };
+          trackedTask = accountBoundTask;
+          taskState = await persistSharedEntityState(createdState);
+          createdState = taskState;
+          try {
+            const canonical = await createCanonicalEntityCoreTask({
+              accountId: canonicalAccountId,
+              clientTaskId: universalTask.taskId,
+              traceId: universalTask.traceId,
+              conversationId: existing.conversationId,
+              sourceSurface: "entity_core_web",
+              capabilityId: taskCapability,
+              objective: created.task.query,
+              idempotencyKey: ledgerIdempotencyKey,
+              executionPolicy: "foreground_user_initiated",
+              assignedAgentIds: universalTask.selectedAgentIds,
+              plan: coordinatedPlan as unknown as Record<string, unknown>,
+            });
+            if (canonical.status === "linked") {
+              trackedTask = {
+                ...created.task,
+                canonicalTaskId: canonical.task.taskId,
+                canonicalAccountId: canonical.accountId,
+                canonicalCreateIdempotencyKey: null,
+                canonicalTaskVersion: canonical.task.version,
+              };
+              canonicalTaskVersionsRef.current.set(canonical.task.taskId, canonical.task.version);
+              createdState = {
+                ...taskState,
+                tasks: (taskState.tasks ?? []).map((item) => item.taskId === created.task.taskId ? trackedTask! : item),
+              };
+              setAccountTasks((current) => [
+                canonical.task,
+                ...current.filter((item) => item.taskId !== canonical.task.taskId),
+              ].slice(0, 20));
+              setAccountTaskNotice("Task linked to the signed-in account's canonical ledger.");
+              ledgerNotice = "Task linked to the signed-in account's canonical Entity Core ledger.";
+            } else if (canonical.reason === "migration_not_installed") {
+              ledgerNotice = "The shared account task ledger is not installed on this deployment. This task remains available in local browser history.";
+            } else {
+              ledgerNotice = "Sign in to link this task across DarkFinMo surfaces. The local task remains saved in this browser.";
+            }
+          } catch (ledgerError) {
+            ledgerNotice = "Task saved locally; account-wide task linking is pending for the original account: "
+              + (ledgerError instanceof Error ? ledgerError.message.slice(0, 140) : "ledger unavailable");
+          }
+        } else if (!canonicalAccountId) {
+          ledgerNotice = "Sign in to link this task to the account-wide task ledger. The local task remains saved in this browser.";
+        } else {
+          ledgerNotice = "Secure task idempotency is unavailable here. The task remains saved in local browser history.";
+        }
+        trackedTask ??= created.task;
+        if (createdState !== taskState) taskState = await persistSharedEntityState(createdState);
+        if (ledgerNotice) setTaskStorageNotice(ledgerNotice);
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "running",
           { summary: "Entity Core is processing this user request." },
@@ -3721,6 +4232,22 @@ export function EntityCoreChat() {
             ))}
           </section>
         )}
+        <section className="entity-chat-account-tasks" aria-label="Account-wide task ledger">
+          <div className="entity-chat-sidebar-head">
+            <strong>Account-wide tasks</strong>
+            <button type="button" className="entity-chat-new" onClick={() => void refreshCanonicalTaskLedger()}
+              disabled={loadingAccountTasks}>
+              {loadingAccountTasks ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
+          {accountTasks.length ? accountTasks.slice(0, 6).map((task) => (
+            <div className="entity-chat-account-task-row" key={task.taskId}>
+              <span>{task.objective}</span>
+              <small>{task.status} · {task.sourceSurface.replace(/_/g, " ")} · v{task.version}</small>
+              <small>{formatTime(task.updatedAt)}</small>
+            </div>
+          )) : <p className="entity-chat-empty">{accountTaskNotice}</p>}
+        </section>
         <EntityChatCloud activeConversation={active} onRestored={onCloudRestored} />
         <div className="entity-chat-local-note">Local conversation history · this browser only</div>
         <div className="entity-chat-local-note">{taskStorageNotice}</div>
