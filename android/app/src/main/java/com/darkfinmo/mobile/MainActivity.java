@@ -43,6 +43,7 @@ public final class MainActivity extends Activity {
     private FrameLayout root;
     private WebView webView;
     private DeviceCredentialStore credentialStore;
+    private DeviceRunnerLoop deviceRunnerLoop;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -56,6 +57,20 @@ public final class MainActivity extends Activity {
         getWindow().getDecorView().setSystemUiVisibility(systemUiFlags);
 
         credentialStore = new DeviceCredentialStore(this);
+        deviceRunnerLoop = new DeviceRunnerLoop(credentialStore, new DeviceRunnerLoop.Listener() {
+            @Override
+            public void onTaskClaimed(JSONObject task) {
+                postRunnerEvent("darkfinmo:device-runner-task", task);
+            }
+
+            @Override
+            public void onStatus(String status, boolean running) {
+                try {
+                    postRunnerEvent("darkfinmo:device-runner-status",
+                            new JSONObject().put("status", status).put("runnerRunning", running));
+                } catch (JSONException ignored) { }
+            }
+        });
         root = new FrameLayout(this);
         setContentView(root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
@@ -183,6 +198,8 @@ public final class MainActivity extends Activity {
                             .put("devicePaired", status.hasDevice)
                             .put("deviceOwnerMatches", status.deviceOwnerMatches)
                             .put("deviceId", status.deviceId == null ? JSONObject.NULL : status.deviceId)
+                            .put("runnerRunning", deviceRunnerLoop != null && deviceRunnerLoop.isRunning())
+                            .put("foregroundTaskExecutionEnabled", true)
                             .put("backgroundExecutionEnabled", false);
                     break;
 
@@ -210,9 +227,70 @@ public final class MainActivity extends Activity {
                     break;
 
                 case "device.clear":
+                    if (deviceRunnerLoop != null) deviceRunnerLoop.stop();
                     credentialStore.clearDevicePairing();
                     response.put("devicePaired", false);
                     break;
+
+                case "runner.start":
+                    String runnerAccountId = payload.optString("accountId", "");
+                    DeviceCredentialStore.Status runnerStatus = credentialStore.getStatus(runnerAccountId);
+                    if (!runnerStatus.hasSession || !runnerStatus.deviceOwnerMatches) {
+                        throw new SecurityException("Refresh the signed-in account and confirm this device pairing before starting tasks.");
+                    }
+                    deviceRunnerLoop.start(runnerAccountId);
+                    response.put("runnerRunning", true)
+                            .put("backgroundExecutionEnabled", false)
+                            .put("message", "Foreground task session started.");
+                    break;
+
+                case "runner.stop":
+                    deviceRunnerLoop.stop();
+                    response.put("runnerRunning", false)
+                            .put("backgroundExecutionEnabled", false);
+                    break;
+
+                case "runner.complete":
+                    String completedTaskId = payload.optString("taskId", "");
+                    JSONObject taskResult = payload.optJSONObject("result");
+                    if (taskResult == null || taskResult.length() == 0) {
+                        replyProxy.postMessage(errorResponse(requestId, "The task result is invalid."));
+                        return;
+                    }
+                    final String completeRequestId = requestId;
+                    deviceRunnerLoop.completeTask(completedTaskId, taskResult, (success, messageText) ->
+                            runOnUiThread(() -> {
+                                try {
+                                    replyProxy.postMessage(new JSONObject()
+                                            .put("requestId", completeRequestId)
+                                            .put("ok", success)
+                                            .put("message", messageText)
+                                            .put("runnerRunning", deviceRunnerLoop.isRunning())
+                                            .toString());
+                                } catch (JSONException ignored) {
+                                    replyProxy.postMessage(errorResponse(completeRequestId, "The task completion response could not be created."));
+                                }
+                            }));
+                    return;
+
+                case "runner.fail":
+                    String failedTaskId = payload.optString("taskId", "");
+                    String failureCode = payload.optString("failureCode", "task_error");
+                    final String failRequestId = requestId;
+                    deviceRunnerLoop.failTask(failedTaskId, failureCode, (success, messageText) ->
+                            runOnUiThread(() -> {
+                                try {
+                                    replyProxy.postMessage(new JSONObject()
+                                            .put("requestId", failRequestId)
+                                            .put("ok", success)
+                                            .put("message", messageText)
+                                            .put("runnerRunning", deviceRunnerLoop.isRunning())
+                                            .toString());
+                                } catch (JSONException ignored) {
+                                    replyProxy.postMessage(errorResponse(failRequestId, "The task failure response could not be created."));
+                                }
+                            }));
+                    return;
 
                 default:
                     replyProxy.postMessage(errorResponse(requestId, "Native operation is not supported."));
@@ -225,6 +303,19 @@ public final class MainActivity extends Activity {
         } catch (SecurityException error) {
             replyProxy.postMessage(errorResponse(requestId, "The device credential does not belong to this account."));
         }
+    }
+
+    private void postRunnerEvent(String eventName, JSONObject detail) {
+        WebView current = webView;
+        if (current == null || detail == null) return;
+        String script = "window.dispatchEvent(new CustomEvent("
+                + JSONObject.quote(eventName)
+                + ", { detail: JSON.parse("
+                + JSONObject.quote(detail.toString())
+                + ") }));";
+        runOnUiThread(() -> {
+            if (webView == current) current.evaluateJavascript(script, null);
+        });
     }
 
     private static String errorResponse(String requestId, String message) {
@@ -274,7 +365,14 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        if (deviceRunnerLoop != null) deviceRunnerLoop.stop();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (deviceRunnerLoop != null) deviceRunnerLoop.stop();
         if (webView != null) {
             root.removeView(webView);
             webView.destroy();
