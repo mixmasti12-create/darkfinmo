@@ -19,7 +19,8 @@ BEGIN
   CASE jsonb_typeof(p_value)
     WHEN 'object' THEN
       FOR v_key, v_item IN SELECT key, value FROM jsonb_each(p_value) LOOP
-        v_normalized_key := lower(replace(replace(v_key, '-', '_'), ' ', '_'));
+        v_normalized_key := lower(regexp_replace(v_key, '([a-z0-9])([A-Z])', '\1_\2', 'g'));
+        v_normalized_key := regexp_replace(v_normalized_key, '[- ]', '_', 'g');
         IF v_normalized_key = ANY (ARRAY[
           'password','secret','secrets','api_key','apikey','access_token','accesstoken',
           'refresh_token','refreshtoken','authorization','credentials','private_key',
