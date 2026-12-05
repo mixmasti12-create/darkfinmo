@@ -96,6 +96,8 @@
 }
 .entity-core-native-task-form label:nth-of-type(2),
 .entity-core-native-task-form label:nth-of-type(3),
+.entity-core-native-task-form label:nth-of-type(4),
+.entity-core-native-task-form .entity-core-native-task-link-status,
 .entity-core-native-task-form .entity-core-native-task-actions,
 .entity-core-native-task-form .entity-core-native-footnote {
   grid-column: 1 / -1;
@@ -120,6 +122,19 @@
 .entity-core-native-task-form textarea:focus-visible {
   outline: 2px solid var(--accent, #8b6be8);
   outline-offset: 2px;
+}
+.entity-core-native-task-link-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary, #5e6070);
+  font-size: 10px;
+  line-height: 1.45;
+}
+.entity-core-native-task-link-status span {
+  min-width: 0;
 }
 .entity-core-native-task-actions {
   display: flex;
