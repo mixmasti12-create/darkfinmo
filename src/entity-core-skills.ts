@@ -207,9 +207,9 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
 ]);
 
 /**
- * Resolve only skills whose named UI handler is registered. The resulting
- * status is descriptive; handlers still validate user input, capabilities
- * and approvals before doing any work.
+ * Resolve only skills whose complete set of dedicated executor IDs is present
+ * in the live chat registry. Registration is descriptive; invocation still
+ * passes through the task-specific permission and adapter checks.
  */
 export function getEntityCoreSkills(
   capabilities: readonly EntityCoreCapability[],
