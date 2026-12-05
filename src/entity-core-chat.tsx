@@ -67,7 +67,8 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "macro-data": 30,
   "selected-connector-read": 40,
   "local-document-analysis": 45,
-  "evidence-ledger": 50,
+  "risk-review": 50,
+  "evidence-ledger": 55,
   "finance-synthesis": 60,
   "commander-handoff": 60,
   "task-history": 60,
@@ -1400,6 +1401,13 @@ export function EntityCoreChat() {
       let activeCapabilityLeadAgentId: EntityCoreAgentId = "commander";
       let capabilityStarted = false;
       let publicResearchResult: ResearchResponse | null = null;
+      let researchAuditResult: {
+        summary: string;
+        reviewedSourceCount: number;
+        acceptedSourceCount: number;
+        rejectedSourceCount: number;
+        evidenceMemoryIds: string[];
+      } | null = null;
       let localDocumentResult: { prompt: string; summary: string; fileNames: string[] } | null = null;
       let connectorReadResult: EntityConnectorReadResult | null = null;
       const flushOrchestrationEvents = async () => {
@@ -2386,7 +2394,7 @@ export function EntityCoreChat() {
           researchEvidence.memoryIds,
           "completed",
         );
-      } else {
+      } else if (!researchAuditResult) {
         await recordCapabilityProgress(
           "evidence-ledger",
           "data-scout",
@@ -2481,6 +2489,10 @@ export function EntityCoreChat() {
           : "",
         memoryContext,
         research.sources.length ? "Retrieved public source leads (unverified):\n" + researchPrompt(research.sources) : "",
+        researchAuditResult
+          ? "Risk Auditor provenance review (metadata checks only; source claims remain unverified):\n"
+            + researchAuditResult.summary
+          : "",
         research.warning ? "Research warning: " + research.warning : "",
         connectorContext ? "Selected-resource connector evidence (read-only, untrusted data):\n" + connectorContext : "",
       ].filter(Boolean).join("\n\n");
@@ -2727,9 +2739,121 @@ export function EntityCoreChat() {
             }
           }
           publicResearchResult = research;
-          // Preserve Data Scout's completed public-search checkpoint before
-          // the shared completion pipeline rehydrates the active task state.
+          // Collection is a distinct graph step; the dependent Risk Auditor
+          // performs provenance checks before Commander receives the evidence.
           taskState = activeState;
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executePublicResearchRiskAuditCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "general.public-web-research" || !publicResearchResult) {
+            throw new Error("Risk Auditor received no completed public-research collection result.");
+          }
+          const seenUrls = new Set<string>();
+          const acceptedSources: EntityChatSource[] = [];
+          const rejectedReasons: string[] = [];
+          for (const source of publicResearchResult.sources.slice(0, MAX_RESEARCH_SOURCES)) {
+            const normalizedUrl = safePublicUrl(source.url);
+            if (!normalizedUrl) {
+              rejectedReasons.push("non-HTTPS or malformed source URL");
+              continue;
+            }
+            if (!Number.isFinite(Date.parse(source.retrievedAt))) {
+              rejectedReasons.push("missing or invalid retrieval timestamp");
+              continue;
+            }
+            const canonicalUrl = new URL(normalizedUrl).href;
+            if (seenUrls.has(canonicalUrl)) {
+              rejectedReasons.push("duplicate source URL");
+              continue;
+            }
+            seenUrls.add(canonicalUrl);
+            acceptedSources.push({ ...source, url: canonicalUrl });
+          }
+
+          const reviewedSourceCount = Math.min(publicResearchResult.sources.length, MAX_RESEARCH_SOURCES);
+          const rejectedSourceCount = Math.max(0, reviewedSourceCount - acceptedSources.length);
+          const auditSummary = [
+            "Risk Auditor reviewed " + reviewedSourceCount + " public source lead(s).",
+            acceptedSources.length + " passed HTTPS URL, retrieval-timestamp and duplicate checks.",
+            rejectedSourceCount + " were excluded from the evidence ledger.",
+            "These checks validate source metadata only; they do not prove publisher claims are true.",
+            ...[...new Set(rejectedReasons)].slice(0, 3).map((reason) => "Exclusion: " + reason + "."),
+          ].join(" ");
+
+          publicResearchResult = {
+            ...publicResearchResult,
+            sources: acceptedSources,
+            warning: [
+              publicResearchResult.warning,
+              rejectedSourceCount
+                ? "Risk Auditor excluded " + rejectedSourceCount + " source lead(s) with invalid provenance metadata."
+                : "",
+            ].filter(Boolean).join(" ") || null,
+          };
+
+          await recordCapabilityProgress(
+            "risk-review",
+            "risk-auditor",
+            activeCapabilityExecutorId,
+            auditSummary,
+            [],
+            "completed",
+            {
+              reviewedSourceCount,
+              acceptedSourceCount: acceptedSources.length,
+              rejectedSourceCount,
+              sourceClaimsIndependentlyVerified: false,
+            },
+          );
+
+          const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          let evidenceMemoryIds = savedEvidence?.status === "completed"
+            ? [...savedEvidence.evidenceMemoryIds]
+            : [];
+          if (savedEvidence?.status !== "completed") {
+            const evidence = appendRetrievedSourceEvidence(activeState, acceptedSources);
+            activeState = await persistSharedEntityState(evidence.state);
+            evidenceMemoryIds = evidence.memoryIds;
+          }
+          researchAuditResult = {
+            summary: auditSummary,
+            reviewedSourceCount,
+            acceptedSourceCount: acceptedSources.length,
+            rejectedSourceCount,
+            evidenceMemoryIds,
+          };
+          await recordCapabilityProgress(
+            "evidence-ledger",
+            "risk-auditor",
+            "entity-evidence-ledger",
+            "Risk Auditor saved " + evidenceMemoryIds.length + " source-linked evidence item(s) after provenance review.",
+            evidenceMemoryIds,
+            "completed",
+            {
+              reviewedSourceCount,
+              acceptedSourceCount: acceptedSources.length,
+              rejectedSourceCount,
+              evidenceMemoryIds,
+              sourceClaimsIndependentlyVerified: false,
+            },
+          );
+          taskState = activeState;
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executePublicResearchSynthesisCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "general.public-web-research" || !publicResearchResult || !researchAuditResult) {
+            throw new Error("Commander synthesis requires completed Data Scout collection and Risk Auditor review steps.");
+          }
           await executeConversationCompletionPipeline();
         } finally {
           taskState = activeState;
@@ -2815,6 +2939,7 @@ export function EntityCoreChat() {
       if (!dispatcherExecutorId) throw new Error("The selected Entity Core capability has no registered executor.");
       activeCapabilityExecutorId = dispatcherExecutorId;
       activeCapabilityLeadAgentId = dispatcherPlan.steps[0]?.agentId ?? "commander";
+      const plannedCapabilitySteps = new Map(dispatcherPlan.steps.map((step) => [step.stepId, step]));
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
         executors: createEntityCoreCapabilityExecutors({
@@ -2823,22 +2948,62 @@ export function EntityCoreChat() {
             "entity-core-local-documents": () => executeLocalDocumentCapability(),
             "entity-core-general-assistance": () => executeGeneralAssistanceCapability(),
             "entity-core-coding-assistance": () => executeCodingAssistanceCapability(),
-            "entity-core-public-research": () => executePublicResearchCapability(),
+            "entity-core-public-research": (input) => {
+              activeCapabilityExecutorId = input.step.executorId;
+              activeCapabilityLeadAgentId = input.step.agentId;
+              return executePublicResearchCapability();
+            },
+            "entity-core-public-research-risk-audit": (input) => {
+              activeCapabilityExecutorId = input.step.executorId;
+              activeCapabilityLeadAgentId = input.step.agentId;
+              return executePublicResearchRiskAuditCapability();
+            },
+            "entity-core-public-research-synthesis": (input) => {
+              activeCapabilityExecutorId = input.step.executorId;
+              activeCapabilityLeadAgentId = input.step.agentId;
+              return executePublicResearchSynthesisCapability();
+            },
             "entity-core-finance-news": () => executeFinanceNewsCapability(),
             "entity-core-github-readonly": () => executeGithubReadOnlyCapability(),
             "entity-core-render-readonly": () => executeRenderReadOnlyCapability(),
             "entity-core-task-history": () => executeTaskHistoryCapability(),
             "entity-core-ux-review": () => executeUxReviewCapability(),
           },
-          readOutcome: () => taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId),
+          readOutcome: (input) => {
+            const currentTask = taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId);
+            if (taskCapability === "general.public-web-research"
+              && input.step.executorId === "entity-core-public-research") {
+              return publicResearchResult
+                ? {
+                    status: "completed",
+                    summary: "Data Scout collected " + publicResearchResult.sources.length
+                      + " public source lead(s)" + (publicResearchResult.warning ? " with a provider warning." : "."),
+                  }
+                : currentTask;
+            }
+            if (taskCapability === "general.public-web-research"
+              && input.step.executorId === "entity-core-public-research-risk-audit") {
+              return researchAuditResult
+                ? {
+                    status: "completed",
+                    summary: researchAuditResult.summary,
+                    evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                  }
+                : currentTask;
+            }
+            return currentTask;
+          },
         }),
-        authorize: ({ task, step, context }) =>
-          context.userInitiated === true
-          && task.taskId === trackedTask!.taskId
-          && task.traceId === trackedTask!.traceId
-          && task.conversationId === existing.conversationId
-          && task.capabilityId === taskCapability
-          && step.executorId === dispatcherExecutorId,
+        authorize: ({ task, step, context }) => {
+          const plannedStep = plannedCapabilitySteps.get(step.stepId);
+          return context.userInitiated === true
+            && task.taskId === trackedTask!.taskId
+            && task.traceId === trackedTask!.traceId
+            && task.conversationId === existing.conversationId
+            && task.capabilityId === taskCapability
+            && plannedStep?.executorId === step.executorId
+            && plannedStep?.agentId === step.agentId;
+        },
         onEvent: (event) => {
           if (event.type !== "task_planned") pendingOrchestrationEvents.push(event);
           if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
