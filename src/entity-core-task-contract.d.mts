@@ -24,6 +24,30 @@ export interface EntityCoreTaskDraft extends Omit<EntityCoreTaskDraftInput, "ass
   assignedAgentIds: string[];
   plan: Record<string, unknown> | null;
 }
+export interface EntityCoreTaskEvent {
+  eventId: string;
+  taskId: string;
+  sequence: number;
+  eventType: string;
+  fromStatus: string | null;
+  status: string | null;
+  sourceSurface: string;
+  actorType: "user" | "agent" | "worker" | "device" | "system";
+  actorId: string | null;
+  summary: string | null;
+  details: Record<string, unknown>;
+  occurredAt: string;
+}
+export interface EntityCoreTaskCheckpoint {
+  taskId: string;
+  sequence: number;
+  agentId: string;
+  stepId: string;
+  phase: "started" | "progress" | "completed" | "waiting" | "failed";
+  progress: number;
+  state: Record<string, unknown>;
+  recordedAt: string;
+}
 export interface EntityCoreTaskRecord {
   taskId: string;
   clientTaskId: string;
@@ -66,6 +90,8 @@ export interface EntityCoreTaskCheckpoint {
 }
 export function normalizeEntityCoreTaskDraft(input: EntityCoreTaskDraftInput): EntityCoreTaskDraft;
 export function normalizeEntityCoreTaskRecord(input: Record<string, unknown>): EntityCoreTaskRecord;
+export function normalizeEntityCoreTaskEvent(input: Record<string, unknown>): EntityCoreTaskEvent;
+export function normalizeEntityCoreTaskCheckpoint(input: Record<string, unknown>): EntityCoreTaskCheckpoint;
 export function validateEntityCoreTaskTransition(fromStatus: string, toStatus: string): true;
 export function isEntityCoreTaskTransitionAllowed(fromStatus: string, toStatus: string): boolean;
 export function normalizeEntityCoreTaskEvent(input: Record<string, unknown>): EntityCoreTaskEvent;
