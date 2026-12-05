@@ -251,15 +251,17 @@ async function readRender(query: string, token: string, fetcher: typeof fetch, r
   const selected = services.filter((item) => typeof item.id === "string" && selectedIds.has(item.id));
   if (!selected.length) return needsInput("No Render services are selected for DarkFinMo. Open Connections and select a service with read-only access.");
   const lowered = query.toLowerCase();
-  const explicitServiceMatch = query.match(/\brender\s+(?:service\s+)?([A-Za-z0-9][A-Za-z0-9_-]{1,159})\b/i);
-  const explicitServiceName = explicitServiceMatch?.[1] ?? null;
-  const genericRenderTerms = new Set([
-    "service", "services", "log", "logs", "deploy", "deploys", "deployment", "deployments",
-    "release", "releases", "status", "health", "diagnose", "diagnostics", "error", "errors",
-  ]);
-  const requestedServiceName = explicitServiceName && !genericRenderTerms.has(explicitServiceName.toLowerCase())
-    ? explicitServiceName
-    : null;
+  const explicitServiceName = (() => {
+    const afterRender = query.match(/\brender(?:\.com)?\s+(?:service\s+)?([A-Za-z0-9][A-Za-z0-9_-]{1,159})\b/i)?.[1];
+    const afterService = query.match(/\bservice\s+([A-Za-z0-9][A-Za-z0-9_-]{1,159})\b/i)?.[1];
+    const genericRenderTerms = new Set([
+      "service", "services", "log", "logs", "deploy", "deploys", "deployment", "deployments",
+      "release", "releases", "status", "health", "diagnose", "diagnostics", "error", "errors",
+      "and", "with", "from", "for", "in", "on", "my", "the", "a", "an", "this", "that",
+    ]);
+    return [afterRender, afterService].find((name) => name && !genericRenderTerms.has(name.toLowerCase())) ?? null;
+  })();
+  const requestedServiceName = explicitServiceName;
   if (requestedServiceName && !services.some((item) =>
     text(item.name, 160).toLowerCase() === requestedServiceName.toLowerCase())) {
     return needsInput("The explicitly named Render service " + requestedServiceName
