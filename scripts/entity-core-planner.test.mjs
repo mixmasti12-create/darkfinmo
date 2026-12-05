@@ -116,6 +116,23 @@ test("Finance plan states that attached file content stays in Entity Core", () =
   assert.ok(result.plan.steps.some((step) => step.stepId === "keep-attachments-local"));
 });
 
+test("explicit research about programming topics routes to Data Scout unless a code change is requested", () => {
+  const technicalResearch = planEntityCoreRequest({
+    query: "Research mutex locks in programming and cite sources.",
+  }, fixedNow);
+  assert.equal(technicalResearch.route, "public-web-research");
+  assert.equal(technicalResearch.capabilityId, "general.public-web-research");
+  assert.equal(technicalResearch.shouldResearch, true);
+  assert.equal(technicalResearch.codeRelated, false);
+
+  const mixedTask = planEntityCoreRequest({
+    query: "Research the latest Python API and write a migration example.",
+  }, fixedNow);
+  assert.equal(mixedTask.route, "coding-assistance");
+  assert.equal(mixedTask.shouldResearch, true);
+  assert.equal(mixedTask.codeRelated, true);
+});
+
 test("planner selects local coding assistance for code generation and read-only review for attached source", () => {
   const generated = planEntityCoreRequest({ query: "Write a Python function that validates an email address" }, fixedNow);
   assert.equal(generated.route, "coding-assistance");
