@@ -210,6 +210,52 @@ export type DeviceRunnerTaskType =
   | "data_processing"
   | "patch_proposal";
 
+export type DeviceRunnerTaskSummary = {
+  taskId: string;
+  deviceId: string;
+  taskType: string;
+  objective: string;
+  status: string;
+  progress: number;
+  stage: string;
+  createdAt: string;
+  expiresAt: string;
+};
+
+export async function listNativeDeviceRunnerTasks(): Promise<DeviceRunnerTaskSummary[]> {
+  if (!neonClient) throw new Error("Account storage is not configured on this deployment.");
+  const status = await getNativeDeviceRunnerStatus();
+  if (status.devicePaired !== true || status.deviceOwnerMatches !== true || typeof status.deviceId !== "string") {
+    return [];
+  }
+  const result = await neonClient.rpc("list_device_runner_tasks", {
+    p_device_id: status.deviceId,
+    p_limit: 50,
+    p_before_created_at: null,
+    p_before_task_id: null,
+  });
+  if (result.error) throw registrationError(result.error);
+  if (!Array.isArray(result.data)) return [];
+  return result.data.slice(0, 50).flatMap((row: unknown) => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return [];
+    const item = row as Record<string, unknown>;
+    if (typeof item.task_id !== "string" || typeof item.device_id !== "string"
+      || typeof item.task_type !== "string" || typeof item.objective !== "string"
+      || typeof item.status !== "string") return [];
+    return [{
+      taskId: item.task_id,
+      deviceId: item.device_id,
+      taskType: item.task_type,
+      objective: item.objective,
+      status: item.status,
+      progress: typeof item.progress === "number" ? item.progress : 0,
+      stage: typeof item.stage === "string" ? item.stage : "",
+      createdAt: typeof item.created_at === "string" ? item.created_at : "",
+      expiresAt: typeof item.expires_at === "string" ? item.expires_at : "",
+    }];
+  });
+}
+
 export async function enqueueNativeDeviceRunnerTask(input: {
   taskType: DeviceRunnerTaskType;
   objective: string;
