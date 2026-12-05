@@ -255,7 +255,7 @@ export function createLocalAgentOsServer(options = {}) {
       }
       if (req.method === "POST" && path === "/skills") { send(res, 201, core.proposeSkill(await readBody(req))); return; }
       if (req.method === "POST" && path === "/skills/review") { send(res, 200, core.reviewSkill(await readBody(req))); return; }
-      if (req.method === "GET" && path === "/models/catalog") { send(res, 200, { provider: modelCentre.catalogStatus(), models: modelCentre.listCatalog() }); return; }
+      if (req.method === "GET" && path === "/models/catalog") { send(res, 200, modelCentre.catalog()); return; }
       if (req.method === "GET" && path === "/models") { send(res, 200, { models: modelCentre.listModels() }); return; }
       if (req.method === "GET" && path === "/models/status") { send(res, 200, modelCentre.status()); return; }
       if (req.method === "POST" && path === "/models/inspect") { send(res, 200, await modelCentre.inspect()); return; }
