@@ -548,7 +548,7 @@ async function handleConnector(route) {
 }
 
 async function latestConnectorTask(page, capabilityId, requestText, expectedForbiddenText = null) {
-  return page.evaluate(async ({ expectedCapabilityId, expectedText, forbiddenText }) => {
+  const task = await page.evaluate(async ({ expectedCapabilityId, expectedText, forbiddenText }) => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open("darkfinmo-entity-memory", 1);
       request.onsuccess = () => resolve(request.result);
@@ -560,9 +560,11 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
       request.onerror = () => reject(request.error);
     });
     db.close();
-    const task = [...(state?.tasks ?? [])].reverse().find((item) =>
+    const matchingTasks = (state?.tasks ?? []).filter((item) =>
       item.capabilityId === expectedCapabilityId && String(item.query ?? "").includes(expectedText));
+    const task = matchingTasks.at(-1);
     if (!task) return null;
+    const conversationTasks = matchingTasks.filter((item) => item.conversationId === task.conversationId);
     const taskEvents = (state?.taskTrace ?? [])
       .filter((event) => event.taskId === task.taskId);
     const traceSummaries = taskEvents.map((event) => String(event.summary ?? ""));
@@ -571,6 +573,9 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
       .map((memory) => ({ title: memory.title, sourceUrl: memory.sourceUrl, content: memory.content }));
     return {
       taskId: task.taskId,
+      traceId: task.traceId,
+      conversationId: task.conversationId,
+      matchingTaskCount: conversationTasks.length,
       capabilityId: task.capabilityId,
       status: task.status,
       summary: task.summary,
@@ -589,6 +594,16 @@ async function latestConnectorTask(page, capabilityId, requestText, expectedForb
       })),
     };
   }, { expectedCapabilityId: capabilityId, expectedText: requestText, forbiddenText: expectedForbiddenText });
+  if (task) {
+    assert.equal(typeof task.taskId, "string", "Every main-chat route must create a task ID.");
+    assert.ok(task.taskId.length > 0, "The canonical task ID must not be empty.");
+    assert.equal(typeof task.traceId, "string", "Every main-chat route must create a stable trace ID.");
+    assert.ok(task.traceId.length > 0, "The canonical trace ID must not be empty.");
+    assert.equal(typeof task.conversationId, "string", "Every main-chat route must retain its originating conversation ID.");
+    assert.ok(task.conversationId.length > 0, "The originating conversation ID must not be empty.");
+    assert.equal(task.matchingTaskCount, 1, "Each tested request must map to exactly one canonical task in its conversation.");
+  }
+  return task;
 }
 
 async function submitCodingConversation(page, prompt, { expectResearch = false } = {}) {
