@@ -433,3 +433,10 @@ test("connector readiness fails closed for expired sessions, missing tokens and 
     renderReadOnlyAvailable: false,
   });
 });
+
+
+test("combined GitHub and Render intent defers connector capability discovery until the user chooses a provider", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /if \(connectorIntent !== "both"[\s\S]*?capabilityId === "general\.connected-app-review"/);
+});
