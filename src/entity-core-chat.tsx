@@ -2081,12 +2081,13 @@ export function EntityCoreChat() {
     const query = draft.trim();
     let existing = activeRef.current;
     if (busy || submitInFlightRef.current || !existing) return;
+    const conversationId = conversationId;
     const resumeCandidate = resumeTaskId
       ? entityStateRef.current?.tasks?.find((task) => task.taskId === resumeTaskId)
       : undefined;
     if (resumeTaskId && (!resumeCandidate
       || resumeCandidate.status !== "interrupted"
-      || resumeCandidate.conversationId !== existing.conversationId
+      || resumeCandidate.conversationId !== conversationId
       || !resumeCandidate.executionPlan
       || resumeCandidate.capabilityId === "finance-news.commander-handoff"
       || resumeCandidate.coordinationMessageId
@@ -2161,13 +2162,13 @@ export function EntityCoreChat() {
       // transcript or task snapshot; otherwise two tabs could race on the same
       // conversation before one of them discovers the active execution.
       const executionLock = await acquireEntityTaskExecutionLock({
-        taskId: existing.conversationId,
+        taskId: conversationId,
         traceId: "entity-core-chat-submit",
       });
       releaseExecutionLock = executionLock.release;
       // The active tab may have advanced this conversation before this tab
       // acquired the profile lock. Always append to the latest persisted row.
-      const latestConversation = await loadEntityChatConversation(existing.conversationId);
+      const latestConversation = await loadEntityChatConversation(conversationId);
       if (!latestConversation) throw new Error("This conversation no longer exists in browser history. Reopen it before sending another request.");
       existing = latestConversation;
       working = latestConversation;
@@ -2221,7 +2222,7 @@ export function EntityCoreChat() {
       if (resumeTaskId) {
         if (!interruptedTask
           || interruptedTask.status !== "interrupted"
-          || interruptedTask.conversationId !== existing.conversationId
+          || interruptedTask.conversationId !== conversationId
           || interruptedTask.capabilityId !== taskCapability) {
           throw new Error("The interrupted task changed or no longer matches this conversation. Review its history and start a new request.");
         }
@@ -2229,7 +2230,7 @@ export function EntityCoreChat() {
         taskState = await persistSharedEntityState(resumeInterruptedEntityTask(
           initialState,
           interruptedTask.taskId,
-          existing.conversationId,
+          conversationId,
           new Date(),
           undefined,
           executionSessionId,
@@ -2250,7 +2251,7 @@ export function EntityCoreChat() {
       } else {
         const universalTask = createUniversalEntityTask({
           query: userText,
-          conversationId: existing.conversationId,
+          conversationId: conversationId,
           executionPlan: executionPlan.plan,
         });
         const coordinatedPlan: EntityExecutionPlan = {
@@ -2268,7 +2269,7 @@ export function EntityCoreChat() {
         const created = createEntityTaskRecord(initialState, {
           taskId: universalTask.taskId,
           traceId: universalTask.traceId,
-          conversationId: existing.conversationId,
+          conversationId: conversationId,
           executionSessionId,
           query: userText.slice(0, 220),
           domain,
@@ -2311,7 +2312,7 @@ export function EntityCoreChat() {
               accountId: canonicalAccountId,
               clientTaskId: universalTask.taskId,
               traceId: universalTask.traceId,
-              conversationId: existing.conversationId,
+              conversationId: conversationId,
               sourceSurface: "entity_core_web",
               capabilityId: taskCapability,
               objective: created.task.query,
@@ -4247,7 +4248,7 @@ export function EntityCoreChat() {
           const identityMatches = context?.userInitiated === true
             && task?.taskId === trackedTask!.taskId
             && task?.traceId === trackedTask!.traceId
-            && task?.conversationId === existing.conversationId
+            && task?.conversationId === conversationId
             && task?.capabilityId === taskCapability
             && plannedStep?.executorId === capabilityExecutorId
             && plannedStep?.agentId === agentId
@@ -4318,7 +4319,7 @@ export function EntityCoreChat() {
           return context.userInitiated === true
             && task.taskId === trackedTask!.taskId
             && task.traceId === trackedTask!.traceId
-            && task.conversationId === existing.conversationId
+            && task.conversationId === conversationId
             && task.capabilityId === taskCapability
             && plannedStep?.executorId === step.executorId
             && plannedStep?.agentId === step.agentId;
@@ -4336,7 +4337,7 @@ export function EntityCoreChat() {
         query: userText,
         taskId: trackedTask.taskId,
         traceId: trackedTask.traceId,
-        conversationId: existing.conversationId,
+        conversationId: conversationId,
         initialEventSequence: lastOrchestrationSequence,
       });
       taskState = await persistSharedEntityState(appendEntityTaskExecutionEvents(
@@ -4366,7 +4367,10 @@ export function EntityCoreChat() {
           );
           if (latestState && latestTask) {
             taskState = latestState;
-            applyEntityState(latestState);
+            entityStateRef.current = latestState;
+            setEntityTasks(latestState.tasks ?? []);
+            setEntityTaskTrace(latestState.taskTrace ?? []);
+            setEntityAgentWorkspaces(latestState.agentWorkspaces ?? []);
           }
         } catch { /* The active tab remains the task owner; do not create a local failure. */ }
         return;
