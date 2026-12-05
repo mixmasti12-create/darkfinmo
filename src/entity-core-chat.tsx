@@ -2031,7 +2031,7 @@ export function EntityCoreChat() {
           await recordCapabilityProgress(
             "finance-synthesis",
             "commander",
-            activeCapabilityExecutorId,
+            "finance-report-builder",
             "Commander is synthesizing the Risk Auditor-reviewed Finance & News evidence.",
           );
           const answer = buildFinanceResearchAnswer(userText, research);
@@ -2047,7 +2047,7 @@ export function EntityCoreChat() {
           await recordCapabilityProgress(
             "finance-synthesis",
             "commander",
-            activeCapabilityExecutorId,
+            "finance-report-builder",
             "Finance & News report was completed and is ready for the originating conversation.",
             researchEvidence.memoryIds,
             "completed",
