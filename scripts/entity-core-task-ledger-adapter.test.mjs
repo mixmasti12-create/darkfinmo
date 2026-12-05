@@ -61,6 +61,22 @@ test("signed-out clients and missing migration are reported as unavailable witho
   assert.deepEqual(await missing.createTask(createInput()), { status: "unavailable", reason: "migration_not_installed" });
 });
 
+test("task creation refuses to attach a previously account-bound task to another signed-in user", async () => {
+  let rpcCalls = 0;
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(otherUserId),
+    rpc: async () => {
+      rpcCalls += 1;
+      return { data: { taskId, status: "planned", version: 1, eventSequence: 1, createdAt: "2026-12-05T10:00:00.000Z" } };
+    },
+  });
+  await assert.rejects(
+    adapter.createTask(createInput({ accountId: userId })),
+    /active account changed before/,
+  );
+  assert.equal(rpcCalls, 0);
+});
+
 test("account changes during a request fail closed even if the RPC returns a task", async () => {
   let calls = 0;
   const adapter = createEntityCoreTaskLedgerAdapter({
