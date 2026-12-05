@@ -149,8 +149,8 @@ final class DeviceRunnerLoop {
 
                 DeviceCredentialStore.RunnerCredentials credentials =
                         credentialStore.getRunnerCredentials(accountId);
-                if (credentials == null || !credentials.isUsable()) {
-                    throw new SecurityException("The signed-in session expired. Refresh the account session to continue.");
+                if (credentials == null || !credentials.hasLeaseWindow()) {
+                    throw new SecurityException("Refresh the signed-in session before claiming a five-minute task lease.");
                 }
 
                 JSONObject claimRequest = new JSONObject()
@@ -166,6 +166,10 @@ final class DeviceRunnerLoop {
                 }
                 JSONObject claimed = (JSONObject) claimResponse;
                 ActiveTask current = validateClaim(claimed, credentials.deviceId, credentials.userId);
+                if (!running.get()) {
+                    release(current, credentials, null);
+                    break;
+                }
                 JSONObject startRequest = new JSONObject()
                         .put("p_device_id", credentials.deviceId)
                         .put("p_task_id", current.taskId)
@@ -177,8 +181,16 @@ final class DeviceRunnerLoop {
                     sleep(1_000L);
                     continue;
                 }
+                if (!running.get()) {
+                    release(current, credentials, null);
+                    break;
+                }
 
                 activeTask = current;
+                if (!running.get()) {
+                    failActiveTask(current, "task_error");
+                    break;
+                }
                 listener.onStatus("Running an explicitly approved task on this device.", true);
                 listener.onTaskClaimed(current.toPagePayload(claimed));
                 while (running.get() && activeTask == current
