@@ -96,7 +96,7 @@ function cloneJson(value, field, maxBytes) {
   } catch {
     throw new Error(field + " must be serialisable JSON.");
   }
-  if (typeof encoded !== "string" || Buffer.byteLength(encoded, "utf8") > maxBytes) {
+  if (typeof encoded !== "string" || new TextEncoder().encode(encoded).length > maxBytes) {
     throw new Error(field + " exceeds the runtime size limit.");
   }
   try {
