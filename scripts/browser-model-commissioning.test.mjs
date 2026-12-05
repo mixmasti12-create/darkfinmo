@@ -53,6 +53,7 @@ test("browser and Node Model Centres publish the same provider-neutral descripto
   assert.match(contract, /browser-device/);
   assert.match(contract, /node-loopback/);
   assert.match(browserCore, /createModelDescriptor\("webllm-browser"/);
+  assert.match(browserCore, /route === "\/models\/catalog"/);
   assert.match(browserCore, /loaded: false/);
   assert.match(nodeCentre, /createModelDescriptor\(modelProviderId/);
   assert.match(nodeCentre, /function listCatalog\(/);
