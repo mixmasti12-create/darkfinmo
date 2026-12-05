@@ -3753,7 +3753,7 @@ export function EntityCoreChat() {
                     : "Termux model unavailable"
                   : isEntityCoreModelStatusReady(activeModelCentreStatus)
                     ? "Browser-local model ready"
-                    : modelStatus.loading ? "Loading browser model" : "No browser model loaded"}
+                    : modelStatus.loading ? "Loading browser model" : "No model loaded"}
             </span>
             {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID
               && !isEntityCoreModelStatusReady(activeModelCentreStatus) ? (
