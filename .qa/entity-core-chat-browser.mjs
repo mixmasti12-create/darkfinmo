@@ -265,7 +265,13 @@ try {
   const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
   assert.ok(financeDispatch?.events.some((event) =>
     event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout"),
-  "Finance & News is dispatched through its scoped Data Scout adapter.");
+  "Data Scout collects Finance & News evidence as its own graph step.");
+  assert.ok(financeDispatch?.events.some((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-finance-news-risk-audit" && event.agentId === "risk-auditor"),
+  "Risk Auditor validates Finance & News source metadata as a dependent graph step.");
+  assert.ok(financeDispatch?.events.some((event) =>
+    event.eventType === "step_started" && event.toolId === "entity-core-finance-news-synthesis" && event.agentId === "commander"),
+  "Commander synthesizes the report only after the Risk Auditor step.");
 
   // UX Intelligence reviews explicit first-party observations without
   // claiming live-site inspection or accessibility conformance.
@@ -430,7 +436,7 @@ try {
 
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
-  console.log("PASS: Entity Core general research and recovery, Finance & News synthesis, UX review, local task history and local-document validation/recovery, trace isolation and mobile overflow.");
+  console.log("PASS: Entity Core general research and recovery, Finance & News Data Scout/Risk Auditor/Commander graph, UX review, local task history and local-document validation/recovery, trace isolation and mobile overflow.");
 } finally {
   await context.close();
   await browser.close();
