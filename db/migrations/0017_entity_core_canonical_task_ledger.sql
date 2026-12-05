@@ -310,7 +310,7 @@ BEGIN
     OR p_capability_id !~ '^[a-z][a-z0-9]*([.-][a-z0-9]+)+$'
     OR p_objective IS NULL OR length(trim(p_objective)) NOT BETWEEN 1 AND 500
     OR p_idempotency_key IS NULL
-    OR p_execution_policy NOT IN ('foreground_user_initiated','manual_only','background_authorized')
+    OR p_execution_policy NOT IN ('foreground_user_initiated','manual_only')
     OR jsonb_typeof(p_assigned_agent_ids) <> 'array'
     OR jsonb_array_length(p_assigned_agent_ids) NOT BETWEEN 1 AND 6
     OR (p_plan_json IS NOT NULL AND (
