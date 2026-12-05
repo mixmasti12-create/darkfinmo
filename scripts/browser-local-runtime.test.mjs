@@ -13,10 +13,11 @@ function fakeClient(content) {
     get request() { return request; },
   };
 }
-test("Finance & News chat researches first, then the dedicated handler hands evidence to Commander", async () => {
-  const [chat, plannerSource] = await Promise.all([
+test("Finance & News chat uses dependency-linked Data Scout, optional Quant, Risk Auditor and Commander stages", async () => {
+  const [chat, plannerSource, dispatchSource] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-planner.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
   ]);
   const { planEntityCoreRequest } = await import("../src/entity-core-planner.mjs");
   const tickerPlan = planEntityCoreRequest({ query: "SBC" });
@@ -29,33 +30,56 @@ test("Finance & News chat researches first, then the dedicated handler hands evi
   assert.ok(chat.includes("const executionPlan = planEntityCoreRequest({"));
   assert.ok(chat.includes("const shouldResearch = executionPlan.shouldResearch;"));
 
-  const financeStart = chat.indexOf("const executeFinanceNewsCapability = async");
+  const dataScoutStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
+  const quantStart = chat.indexOf("const executeFinanceNewsQuantCapability = async");
+  const riskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const commanderStart = chat.indexOf("const executeFinanceNewsSynthesisCapability = async");
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
-  assert.ok(financeStart >= 0 && pipelineStart > financeStart,
-    "Finance & News must execute in a dedicated handler before the generic completion pipeline.");
-  const financeHandler = chat.slice(financeStart, pipelineStart);
-  const publicSearchPosition = financeHandler.indexOf("if (shouldResearch && !instrumentQuery)");
-  const instrumentSearchPosition = financeHandler.indexOf("if (instrumentQuery)");
-  const macroSearchPosition = financeHandler.indexOf("if (isWorldBankMacroQuery(userText))");
-  const evidencePosition = financeHandler.indexOf('getSavedCheckpoint("evidence-ledger")');
-  const handoffPosition = financeHandler.indexOf("if (requestsCommanderHandoff(userText))");
-  assert.ok(
-    publicSearchPosition >= 0
-      && instrumentSearchPosition > publicSearchPosition
-      && macroSearchPosition > instrumentSearchPosition
-      && evidencePosition > macroSearchPosition
-      && handoffPosition > evidencePosition,
-    "Public and instrument research, macro data and evidence persistence must precede an explicit Commander handoff.",
-  );
-  assert.ok(chat.includes('"entity-core-finance-news": () => executeFinanceNewsCapability()'));
-  const handoffEnd = financeHandler.indexOf('await recordCapabilityProgress(\n            "finance-synthesis"', handoffPosition);
-  const handoff = financeHandler.slice(handoffPosition, handoffEnd);
-  assert.ok(handoff.includes("researchPrompt(research.sources)"));
-  assert.ok(handoff.includes("evidenceMemoryIds: researchEvidence.memoryIds"));
-  assert.ok(handoff.includes("sources: research.sources"));
-  assert.ok(handoff.includes("Public research leads (unverified):"));
-  assert.ok(handoff.includes("no real-money or paper trade was made"));
+  assert.ok(dataScoutStart >= 0 && quantStart > dataScoutStart && riskStart > quantStart
+    && commanderStart > riskStart && pipelineStart > commanderStart,
+  "Finance & News stages must have separate real handlers before the generic completion pipeline.");
+
+  const dataScout = chat.slice(dataScoutStart, quantStart);
+  const quant = chat.slice(quantStart, riskStart);
+  const risk = chat.slice(riskStart, commanderStart);
+  const commander = chat.slice(commanderStart, pipelineStart);
   const sharedPipeline = chat.slice(pipelineStart);
+
+  assert.ok(dataScout.includes("runPublicResearch(userText)"));
+  assert.ok(dataScout.includes("runWorldBankResearch(userText)"));
+  assert.ok(dataScout.includes('getSavedCheckpoint("public-search")'));
+  assert.ok(dataScout.includes('getSavedCheckpoint("macro-data")'));
+  assert.ok(dataScout.includes("financeResearchResult = research"));
+
+  assert.ok(quant.includes("isInstrumentResearchQuery(userText)"));
+  assert.ok(quant.includes("runStockIntelligenceResearch(userText)"));
+  assert.ok(quant.includes('getSavedCheckpoint("instrument-research")'));
+  assert.ok(quant.includes("financeQuantCompleted = true"));
+
+  assert.ok(risk.includes("safePublicUrl(source.url)"));
+  assert.ok(risk.includes("Date.parse(source.retrievedAt)"));
+  assert.ok(risk.includes("seenUrls.has(canonicalUrl)"));
+  assert.ok(risk.includes("sourceClaimsIndependentlyVerified: false"));
+  assert.ok(risk.includes("appendRetrievedSourceEvidence(activeState, acceptedSources)"));
+  assert.ok(risk.includes("researchAuditResult ="));
+
+  assert.ok(commander.includes("researchAuditResult"));
+  assert.ok(commander.includes("requestsCommanderHandoff(userText)"));
+  assert.ok(commander.includes("researchPrompt(research.sources)"));
+  assert.ok(commander.includes("evidenceMemoryIds: researchEvidence.memoryIds"));
+  assert.ok(commander.includes('messageType: "handoff"'));
+  assert.ok(commander.includes("Public research leads (unverified):"));
+  assert.ok(commander.includes("no real-money or paper trade was made"));
+  assert.ok(commander.includes("The specialists have not started work"));
+  assert.ok(commander.includes('buildFinanceResearchAnswer(userText, research)'));
+
+  for (const executorId of [
+    "entity-core-finance-news",
+    "entity-core-finance-news-quant",
+    "entity-core-finance-news-risk-audit",
+    "entity-core-finance-news-synthesis",
+  ]) assert.ok(dispatchSource.includes(executorId), "Missing registered Finance & News executor " + executorId);
+
   assert.ok(sharedPipeline.includes('taskCapability === "finance-news.direct-research"'),
     "The shared completion pipeline must fail closed for Finance & News.");
   assert.equal(sharedPipeline.includes("buildFinanceResearchAnswer(userText, research)"), false);
