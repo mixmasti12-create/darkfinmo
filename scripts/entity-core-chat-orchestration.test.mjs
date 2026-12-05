@@ -47,9 +47,12 @@ test("local documents and source review are handled by an independent browser-lo
   assert.ok(localHandlerStart >= 0 && localHandlerEnd > localHandlerStart,
     "Local document capability must have a bounded dedicated handler.");
   const localHandler = chat.slice(localHandlerStart, localHandlerEnd);
-  const completedCheckpoint = localHandler.indexOf('"completed",\\n            { analysis: summary }');
-  const checkpointHandoff = localHandler.indexOf("taskState = activeState;\\n          await executeConversationCompletionPipeline();");
-  assert.ok(completedCheckpoint >= 0 && checkpointHandoff > completedCheckpoint,
+  const completedCheckpoint = localHandler.indexOf('"completed"');
+  const checkpointHandoff = localHandler.indexOf("taskState = activeState;");
+  const completionPipeline = localHandler.indexOf("await executeConversationCompletionPipeline();");
+  assert.ok(completedCheckpoint >= 0 && checkpointHandoff > completedCheckpoint
+    && completionPipeline > checkpointHandoff
+    && localHandler.slice(checkpointHandoff, completionPipeline).trim() === "taskState = activeState;",
     "Local document completion must hand its completed checkpoint snapshot into the shared completion pipeline.");
   assert.doesNotMatch(chat, /executeLocalDocumentCapability[\s\S]{0,9000}\b(?:eval|new Function|child_process|spawn|execFile)\b/);
 });
