@@ -5,10 +5,17 @@ export type EntityCoreModelMessage = {
   role: "system" | "user" | "assistant";
   content: string;
 };
+export type EntityCoreModelAssignmentStatus = {
+  agentId: string;
+  modelName: string | null;
+  assignmentRole?: string;
+  modelAvailable: boolean;
+};
 export type EntityCoreModelStatus = Record<string, unknown> & {
   providerId: string;
   providerKind: EntityCoreModelKind;
   executionLocation: EntityCoreModelExecutionLocation;
+  assignments?: EntityCoreModelAssignmentStatus[];
 };
 export type EntityCoreModelGenerateOptions = {
   providerId?: string;
