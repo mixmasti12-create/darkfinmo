@@ -64,6 +64,12 @@ async function readLatestTaskDispatch(capabilityId) {
         agentId: event.agentId,
         toolId: event.toolId,
       })),
+      checkpoints: (task.capabilityCheckpoints ?? []).map((item) => ({
+        stageId: item.stageId,
+        status: item.status,
+        summary: item.summary,
+        output: item.output ?? null,
+      })),
     };
   }, capabilityId);
 }
@@ -393,6 +399,11 @@ try {
   assert.ok(documentDispatch?.events.some((event) =>
     event.eventType === "step_started" && event.toolId === "entity-core-local-documents" && event.agentId === "data-scout"),
   "Document analysis is dispatched through its scoped Data Scout adapter.");
+  const documentCheckpoint = documentDispatch?.checkpoints.find((item) => item.stageId === "local-document-analysis");
+  assert.equal(documentCheckpoint?.status, "completed", "Data Scout records a completed local-document intake checkpoint.");
+  assert.match(documentCheckpoint?.summary ?? "", /Data Scout validated 1 local file/);
+  assert.doesNotMatch(JSON.stringify(documentCheckpoint), /Project update: API migration is in progress/,
+    "The durable checkpoint stores bounded file metadata, not local file contents.");
 
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
