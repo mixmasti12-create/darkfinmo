@@ -102,6 +102,25 @@ function cleanStringArray(value, limit, maxChars) {
   return value.slice(0, limit).map((item) => cleanString(item, maxChars)).filter(Boolean);
 }
 
+function collectSuppliedUrls(value, urls = new Set()) {
+  if (typeof value === "string") {
+    const matches = value.match(/https:\/\/[^\\s<>\"']+/g) ?? [];
+    for (const match of matches) {
+      const cleaned = match.replace(/[),.;!?]+$/g, "");
+      try {
+        const url = new URL(cleaned);
+        if (url.protocol === "https:" && !url.username && !url.password) urls.add(url.toString());
+      } catch {
+        // Malformed or non-public URLs are not source evidence.
+      }
+    }
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectSuppliedUrls(item, urls);
+  } else if (value && typeof value === "object") {
+    for (const item of Object.values(value)) collectSuppliedUrls(item, urls);
+  }
+  return urls;
+}
 /**
  * Keep only the database-safe result fields. The database independently checks
  * the JSON object, size and blocked-key rules before accepting completion.
@@ -110,6 +129,7 @@ export function normalizeDeviceRunnerResult(value, task, model = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("The local model returned an invalid task report.");
   }
+  const suppliedUrls = collectSuppliedUrls(task.input);
   const result = {
     summary: cleanString(value.summary, 1_200),
     findings: Array.isArray(value.findings) ? value.findings.slice(0, 6).map((item) => ({
@@ -121,8 +141,8 @@ export function normalizeDeviceRunnerResult(value, task, model = {}) {
     sources: Array.isArray(value.sources) ? value.sources.slice(0, 6).map((item) => ({
       title: cleanString(item?.title, 140),
       url: cleanString(item?.url, 500),
-      status: cleanString(item?.status, 40, "user_supplied_not_verified"),
-    })).filter((item) => item.title || item.url) : [],
+      status: "user_supplied_not_verified",
+    })).filter((item) => item.title && item.url && suppliedUrls.has(item.url)) : [],
     recommendations: cleanStringArray(value.recommendations, 6, 240),
     limitations: cleanStringArray(value.limitations, 8, 240),
     proposedPatch: task.taskType === "patch_proposal"
