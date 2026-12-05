@@ -24,7 +24,7 @@ import { detectEntityConnectorIntent, runEntityConnectorRead } from "./entity-ch
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent } from "./entity-core-orchestrator.mjs";
-import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutor } from "./entity-core-capability-dispatch.mjs";
+import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
@@ -1931,30 +1931,29 @@ export function EntityCoreChat() {
         }
       };
 
-      // Transitional universal dispatch: one Core capability executor owns the
-      // current first-party handler pipeline. Its route-specific adapters retain
-      // their own resource and permission checks; specialist execution remains
-      // separate until the six-agent runtime is connected in Phase 3.
+      // Route-scoped adapters give each registered capability its own
+      // executor ID and lead role. They still share the legacy implementation
+      // callback until the remaining handler extraction is completed.
       const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
         selectedAgentIds: trackedTask.executionPlan?.selectedAgentIds ?? ["commander"],
       });
+      const dispatcherExecutorId = dispatcherPlan.steps[0]?.executorId;
+      if (!dispatcherExecutorId) throw new Error("The selected Entity Core capability has no registered executor.");
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
-        executors: {
-          "entity-core-chat-capability": createEntityCoreCapabilityExecutor({
-            executeCapability: executeLegacyCapability,
-            readOutcome: () => taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId),
-          }),
-        },
+        executors: createEntityCoreCapabilityExecutors({
+          executeCapability: () => executeLegacyCapability(),
+          readOutcome: () => taskState?.tasks?.find((task) => task.taskId === trackedTask?.taskId),
+        }),
         authorize: ({ task, step, context }) =>
           context.userInitiated === true
           && task.taskId === trackedTask!.taskId
           && task.traceId === trackedTask!.traceId
           && task.conversationId === existing.conversationId
           && task.capabilityId === taskCapability
-          && step.executorId === "entity-core-chat-capability",
+          && step.executorId === dispatcherExecutorId,
         onEvent: (event) => {
           if (event.type !== "task_planned") pendingOrchestrationEvents.push(event);
           if (event.type === "task_started") setStreamingText("Entity Core is coordinating this request…");
