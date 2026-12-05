@@ -111,12 +111,32 @@ const DEVICE_RUNNER_RESPONSE_SCHEMA = Object.freeze({
   additionalProperties: false,
 });
 
-function isEntityCoreModelStatusReady(status: EntityCoreModelStatus | Record<string, unknown>): boolean {
+function isEntityCoreAgentModelAssigned(
+  status: EntityCoreModelStatus | Record<string, unknown>,
+  agentId: string,
+): boolean {
+  if (!Array.isArray(status.assignments)) return false;
+  return status.assignments.some((value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    const assignment = value as Record<string, unknown>;
+    return assignment.agentId === agentId
+      && typeof assignment.modelName === "string"
+      && assignment.modelAvailable === true;
+  });
+}
+
+function isEntityCoreModelStatusReady(
+  status: EntityCoreModelStatus | Record<string, unknown>,
+  agentId = "commander",
+): boolean {
   if (status.providerKind === "browser-local" && status.executionLocation === "browser") {
     return status.loaded === true;
   }
   if (status.providerKind === "local-companion" && status.executionLocation === "paired-local-device") {
-    return status.connected === true && typeof status.modelCount === "number" && status.modelCount > 0;
+    return status.connected === true
+      && typeof status.modelCount === "number"
+      && status.modelCount > 0
+      && isEntityCoreAgentModelAssigned(status, agentId);
   }
   return false;
 }
@@ -214,10 +234,14 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
         }
       },
       api: async (path, method = "GET", body) => {
-        if (path !== "/models/status" && path !== "/models/chat") {
+        if (path !== "/models/status" && path !== "/models/assignments" && path !== "/models/chat") {
           throw new Error("The selected local Agent OS route is not allowed.");
         }
-        const allowedPath = path === "/models/status" ? "/models/status" : "/models/chat";
+        const allowedPath = path === "/models/status"
+          ? "/models/status"
+          : path === "/models/assignments"
+            ? "/models/assignments"
+            : "/models/chat";
         return requestNativeLocalAgentOS(
           allowedPath,
           method as "GET" | "POST",
@@ -241,6 +265,9 @@ export async function selectEntityCoreModelProvider(providerId: string): Promise
   if (providerId === LOCAL_AGENT_OS_PROVIDER_ID) {
     if (status.connected !== true || !(typeof status.modelCount === "number" && status.modelCount > 0)) {
       throw new Error("Pair Termux, start a supported local model and inspect its model inventory before selecting it.");
+    }
+    if (!isEntityCoreAgentModelAssigned(status, "commander")) {
+      throw new Error("Assign an installed phone-local model to Commander in the Phone-local Model Centre before selecting Termux for chat.");
     }
   } else if (providerId === BROWSER_WEBLLM_PROVIDER_ID) {
     if (status.loaded !== true) {
@@ -683,19 +710,24 @@ function attachmentPrompt(attachments: EntityDocumentAnalysis[]): string {
  * browser-local or paired phone-local Model Centre. No task can load a model or switch to a cloud provider.
  * The native runner retains the device token and lease; this function sees neither.
  */
-export async function isEntityCoreLocalModelReady(): Promise<boolean> {
+export async function isEntityCoreLocalModelReady(agentId = "commander"): Promise<boolean> {
   const status = await sharedEntityCoreModelCentre.getStatus();
-  return typeof status.providerId === "string" && isEntityCoreModelStatusReady(status);
+  return typeof status.providerId === "string" && isEntityCoreModelStatusReady(status, agentId);
+}
+
+export async function isEntityCoreDeviceTaskModelReady(taskType: string): Promise<boolean> {
+  const agentId = getDeviceRunnerAgentForTask(taskType);
+  return Boolean(agentId && await isEntityCoreLocalModelReady(agentId));
 }
 
 export async function executeEntityCoreDeviceTask(value: unknown): Promise<Record<string, unknown>> {
   const task = validateDeviceRunnerTask(value);
   const status = await sharedEntityCoreModelCentre.getStatus();
-  if (!isEntityCoreModelStatusReady(status) || typeof status.providerId !== "string") {
-    throw new Error("Load the browser-local model or pair and inspect a phone-local Termux model before running Android tasks. Cloud inference is not used.");
-  }
   const agentId = getDeviceRunnerAgentForTask(task.taskType);
   if (!agentId) throw new Error("No specialist executor is registered for this Android task type.");
+  if (!isEntityCoreModelStatusReady(status, agentId) || typeof status.providerId !== "string") {
+    throw new Error("Load the browser-local model or assign an installed phone-local Termux model to " + agentId + " before running this Android task. Cloud inference is not used.");
+  }
 
   const agentNames: Record<string, string> = {
     "data-scout": "Data Scout",
