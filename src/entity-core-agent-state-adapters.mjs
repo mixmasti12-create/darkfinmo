@@ -2,7 +2,9 @@ import {
   appendEntityAgentMemories,
   createInitialEntityState,
   getEntityAgentCheckpoint,
+  getEntityAgentWorkspace,
   recordEntityAgentCheckpoint,
+  recordEntityAgentWorkspaceArtifacts,
   retrieveEntityAgentMemories,
 } from "./autonomous-entity-core.ts";
 
@@ -80,6 +82,30 @@ export function createEntityCoreAgentStateAdapters(options = {}) {
           state: input.state,
           recordedAt: timestamp.toISOString(),
         }, timestamp));
+      },
+    }),
+    workspaces: Object.freeze({
+      async load({ agentId, taskId, traceId }) {
+        const state = await readConsistentState();
+        const workspace = getEntityAgentWorkspace(state, agentId, taskId, traceId);
+        return workspace
+          ? JSON.parse(JSON.stringify(workspace))
+          : {
+            agentId,
+            taskId,
+            traceId,
+            artifacts: [],
+            updatedAt: now().toISOString(),
+          };
+      },
+      async append(input) {
+        return updateState((state) => recordEntityAgentWorkspaceArtifacts(state, {
+          agentId: input.agentId,
+          taskId: input.taskId,
+          traceId: input.traceId,
+          stepId: input.stepId,
+          entries: input.entries,
+        }, now(), makeId));
       },
     }),
   });
