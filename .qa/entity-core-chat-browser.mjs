@@ -67,6 +67,8 @@ async function readLatestTaskDispatch(capabilityId) {
       checkpoints: (task.capabilityCheckpoints ?? []).map((item) => ({
         stageId: item.stageId,
         status: item.status,
+        agentId: item.agentId,
+        executorId: item.executorId,
         summary: item.summary,
         output: item.output ?? null,
       })),
@@ -98,6 +100,23 @@ try {
       && event.toolId === "entity-core-public-research"
       && event.agentId === "data-scout"),
   "Public research is executed by Data Scout's dedicated registered handler.");
+
+  assert.ok(publicResearchDispatch?.events.some((event) =>
+    event.eventType === "step_started"
+      && event.toolId === "entity-core-public-research-risk-audit"
+      && event.agentId === "risk-auditor"),
+  "Risk Auditor must execute a separate dependency-gated public-evidence review step.");
+  assert.ok(publicResearchDispatch?.events.some((event) =>
+    event.eventType === "step_started"
+      && event.toolId === "entity-core-public-research-synthesis"
+      && event.agentId === "commander"),
+  "Commander must execute a separate synthesis step after Risk Auditor.");
+  const riskCheckpoint = publicResearchDispatch?.checkpoints.find((item) => item.stageId === "evidence-ledger");
+  assert.equal(riskCheckpoint?.agentId, "risk-auditor",
+    "The persisted public-research evidence ledger must retain Risk Auditor ownership.");
+  assert.equal(riskCheckpoint?.executorId, "entity-evidence-ledger");
+  assert.equal(riskCheckpoint?.output?.sourceClaimsIndependentlyVerified, false,
+    "Source metadata checks must not be represented as proof that external claims are true.");
 
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(eventTypes.some((value) => value.includes("task planned")), "Trace records the original plan event.");
