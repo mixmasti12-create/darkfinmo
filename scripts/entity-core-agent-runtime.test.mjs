@@ -5,6 +5,8 @@ import {
   ENTITY_CORE_AGENT_PROFILES,
   createEntityCoreAgentRuntime,
 } from "../src/entity-core-agent-runtime.mjs";
+import { createInitialEntityState } from "../src/autonomous-entity-core.ts";
+import { createEntityCoreAgentCapabilityExecutors } from "../src/entity-core-agent-dispatch.mjs";
 
 function makeRuntime(overrides = {}) {
   const calls = { memoryReads: [], memoryWrites: [], checkpointLoads: [], checkpoints: [], skills: [], workspaces: [], authorization: [] };
@@ -213,5 +215,211 @@ test("unknown handlers and malformed private-memory records are rejected", async
   await assert.rejects(
     () => runtime.getExecutors()["entity-core-agent:data-scout"](invocation()),
     /invalid number of records/,
+  );
+});
+
+
+test("chat capability steps execute inside the matching universal agent runtime", async () => {
+  let state = createInitialEntityState();
+  const capabilityCalls = [];
+  const executionPlan = {
+    version: 1,
+    route: "public-web-research",
+    capabilityId: "general.public-web-research",
+    approvalGate: "user-action",
+    steps: [{
+      stepId: "collect-public-evidence",
+      instruction: "Collect timestamped public evidence.",
+      expectedOutcome: "A bounded evidence set.",
+      agentId: "data-scout",
+      executorId: "entity-core-public-research",
+      dependsOn: [],
+    }],
+  };
+  const bridge = createEntityCoreAgentCapabilityExecutors({
+    executionPlan,
+    capabilityExecutors: {
+      "entity-core-public-research": async (input) => {
+        capabilityCalls.push({
+          taskId: input.task.taskId,
+          capabilityId: input.task.capabilityId,
+          stepId: input.step.stepId,
+          agentId: input.step.agentId,
+          executorId: input.step.executorId,
+          entityAgentId: input.context.entityAgent.agentId,
+          workspace: input.context.entityAgent.workspace,
+          modelCentre: input.context.entityAgent.modelCentre,
+        });
+        return {
+          taskDisposition: "completed",
+          summary: "Collected two timestamped source leads.",
+          evidenceRefs: ["source-1", "source-2"],
+          memoryEntries: [{
+            title: "Research preference",
+            content: "Preserve source URLs and retrieval timestamps.",
+            evidenceRefs: ["source-1"],
+          }],
+        };
+      },
+    },
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb", message: "saved" };
+    },
+    authorize: async ({ operation, agentId, task, step, context }) => (
+      context.userInitiated === true
+      && task.taskId === "task-bridge-1"
+      && task.traceId === "trace-bridge-1"
+      && task.conversationId === "conversation-bridge-1"
+      && task.capabilityId === "general.public-web-research"
+      && step.agentId === agentId
+      && step.executorId === "entity-core-agent:" + agentId
+      && context.entityCoreCapabilityExecutorId === "entity-core-public-research"
+      && ["agent.execute", "memory.read", "memory.write"].includes(operation)
+    ),
+    loadSkills: async ({ agentId, capabilityId }) => [{
+      agentId,
+      capabilityId,
+      skillId: "general.public-web-research",
+    }],
+    modelCentre: { id: "shared-browser-model-kernel" },
+  });
+
+  assert.deepEqual(bridge.getAgentIds(), ["data-scout"]);
+  assert.deepEqual(bridge.getExecutorIds(), ["entity-core-public-research"]);
+  const result = await bridge.executors["entity-core-public-research"]({
+    task: {
+      taskId: "task-bridge-1",
+      traceId: "trace-bridge-1",
+      conversationId: "conversation-bridge-1",
+      objective: "Research the selected topic.",
+      capabilityId: "general.public-web-research",
+      status: "running",
+    },
+    step: {
+      stepId: "collect-public-evidence",
+      instruction: "Collect timestamped public evidence.",
+      expectedOutcome: "A bounded evidence set.",
+      agentId: "data-scout",
+      executorId: "entity-core-public-research",
+      attempt: 1,
+      status: "running",
+    },
+    context: { userInitiated: true },
+    priorOutputs: [],
+  });
+
+  assert.equal(result.agentId, "data-scout");
+  assert.equal(result.taskDisposition, "completed");
+  assert.equal(result.memoryWriteStatus, "saved");
+  assert.deepEqual(result.evidenceRefs, ["source-1", "source-2"]);
+  assert.equal(capabilityCalls.length, 1);
+  assert.equal(capabilityCalls[0].executorId, "entity-core-public-research", "the underlying handler receives its original capability identity");
+  assert.equal(capabilityCalls[0].agentId, "data-scout");
+  assert.equal(capabilityCalls[0].entityAgentId, "data-scout");
+  assert.equal(capabilityCalls[0].modelCentre.id, "shared-browser-model-kernel");
+  assert.equal(state.agentMemories["data-scout"].length, 1);
+  assert.equal(state.agentMemories["data-scout"][0].evidenceRefs[0], "source-1");
+  assert.equal(state.agentCheckpoints.length, 1);
+  assert.equal(state.agentCheckpoints[0].agentId, "data-scout");
+  assert.equal(state.agentCheckpoints[0].phase, "completed");
+});
+
+test("chat agent bridge blocks capability execution when the Core agent permission check is denied", async () => {
+  let state = createInitialEntityState();
+  let capabilityCalls = 0;
+  const bridge = createEntityCoreAgentCapabilityExecutors({
+    executionPlan: {
+      version: 1,
+      route: "public-web-research",
+      capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [{
+        stepId: "collect-public-evidence",
+        instruction: "Collect public evidence.",
+        expectedOutcome: "Evidence records.",
+        agentId: "data-scout",
+        executorId: "entity-core-public-research",
+        dependsOn: [],
+      }],
+    },
+    capabilityExecutors: {
+      "entity-core-public-research": async () => {
+        capabilityCalls += 1;
+        return { taskDisposition: "completed", summary: "Should not run." };
+      },
+    },
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true };
+    },
+    authorize: async () => false,
+  });
+
+  await assert.rejects(
+    () => bridge.executors["entity-core-public-research"]({
+      task: {
+        taskId: "task-denied",
+        traceId: "trace-denied",
+        conversationId: "conversation-denied",
+        objective: "Research.",
+        capabilityId: "general.public-web-research",
+      },
+      step: {
+        stepId: "collect-public-evidence",
+        instruction: "Collect public evidence.",
+        expectedOutcome: "Evidence records.",
+        agentId: "data-scout",
+        executorId: "entity-core-public-research",
+      },
+      context: { userInitiated: true },
+      priorOutputs: [],
+    }),
+    /permission check denied/,
+  );
+  assert.equal(capabilityCalls, 0);
+  assert.equal(state.agentCheckpoints.length, 0);
+});
+
+test("chat agent bridge rejects a capability step whose role or executor does not match the immutable plan", async () => {
+  const state = createInitialEntityState();
+  const bridge = createEntityCoreAgentCapabilityExecutors({
+    executionPlan: {
+      version: 1,
+      route: "public-web-research",
+      capabilityId: "general.public-web-research",
+      approvalGate: "user-action",
+      steps: [{
+        stepId: "collect-public-evidence",
+        instruction: "Collect public evidence.",
+        expectedOutcome: "Evidence records.",
+        agentId: "data-scout",
+        executorId: "entity-core-public-research",
+        dependsOn: [],
+      }],
+    },
+    capabilityExecutors: {
+      "entity-core-public-research": async () => ({ taskDisposition: "completed", summary: "Should not run." }),
+    },
+    loadState: async () => state,
+    saveState: async () => ({ supported: true }),
+    authorize: async () => true,
+  });
+  await assert.rejects(
+    () => bridge.executors["entity-core-public-research"]({
+      task: { taskId: "task-mismatch", traceId: "trace-mismatch", objective: "Research.", capabilityId: "general.public-web-research" },
+      step: {
+        stepId: "collect-public-evidence",
+        instruction: "Collect public evidence.",
+        expectedOutcome: "Evidence records.",
+        agentId: "risk-auditor",
+        executorId: "entity-core-public-research",
+      },
+      context: { userInitiated: true },
+      priorOutputs: [],
+    }),
+    /outside its planned specialist binding/,
   );
 });
