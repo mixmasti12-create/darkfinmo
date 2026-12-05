@@ -1291,10 +1291,10 @@ export function appendEntityAgentMemories(
     const title = cleanText(draft.title, 120);
     const content = cleanText(draft.content, 1_800);
     const source = cleanText(draft.source ?? "agent-reflection", 120);
-    const evidenceRefs = Array.isArray(draft.evidenceRefs)
+    const evidenceRefs: string[] = Array.isArray(draft.evidenceRefs)
       ? draft.evidenceRefs.length > 20
         ? (() => { throw new Error("Private agent memory may reference no more than twenty evidence records."); })()
-        : [...new Set(draft.evidenceRefs.map((item) => cleanText(item, 180)))]
+        : [...new Set<string>((draft.evidenceRefs as string[]).map((item: string) => cleanText(item, 180)))]
       : [];
     const fingerprint = [title.toLowerCase(), content.toLowerCase().slice(0, 160), source].join("|");
     if (current.some((item) =>
