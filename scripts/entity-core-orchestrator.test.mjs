@@ -455,3 +455,73 @@ test("restarted orchestration attempts continue the prior task event sequence", 
   assert.ok(result.events.every((event, index) => index === 0 || event.sequence > result.events[index - 1].sequence));
   assert.equal(result.events.at(-1).sequence, 17);
 });
+
+
+test("explicit task dependencies preserve independent specialist lanes and shared downstream dependencies", async () => {
+  const calls = [];
+  const plan = {
+    version: 1,
+    route: "finance-multi-agent-review",
+    capabilityId: "finance-news.direct-research",
+    approvalGate: "user-action",
+    steps: [
+      { stepId: "collect", instruction: "Collect source evidence.", expectedOutcome: "Timestamped evidence.", agentId: "data-scout", dependsOn: [] },
+      { stepId: "calculate", instruction: "Calculate scenarios.", expectedOutcome: "Reproducible calculations.", agentId: "quant-strategist", dependsOn: [] },
+      { stepId: "review", instruction: "Audit both work products.", expectedOutcome: "Independent risk review.", agentId: "risk-auditor", dependsOn: ["collect", "calculate"] },
+      { stepId: "synthesize", instruction: "Prepare the final answer.", expectedOutcome: "One verified report.", agentId: "commander", dependsOn: ["review"] },
+    ],
+  };
+  const orchestrator = createUniversalEntityOrchestrator({
+    planner: () => plan,
+    executors: {
+      "data-scout": async ({ step }) => { calls.push(step.stepId); return { evidenceRefs: ["source-1"] }; },
+      "quant-strategist": async ({ step }) => { calls.push(step.stepId); return { calculation: 42 }; },
+      "risk-auditor": async ({ priorOutputs, step }) => {
+        calls.push(step.stepId);
+        assert.deepEqual(priorOutputs.map((item) => item.stepId), ["collect", "calculate"]);
+        return { reviewed: true };
+      },
+      commander: async ({ priorOutputs, step }) => {
+        calls.push(step.stepId);
+        assert.deepEqual(priorOutputs.map((item) => item.stepId), ["collect", "calculate", "review"]);
+        return { report: "Verified report." };
+      },
+    },
+    authorize: () => true,
+    makeId: idFactory(),
+  });
+
+  const planned = orchestrator.plan({ query: "Research, calculate and audit this finance topic." });
+  assert.deepEqual(planned.task.steps.map((step) => step.dependsOn), [
+    [], [], ["collect", "calculate"], ["review"],
+  ]);
+  const result = await orchestrator.execute(planned.task);
+  assert.equal(result.status, "completed");
+  assert.deepEqual(calls, ["collect", "calculate", "review", "synthesize"]);
+  assert.equal(result.task.steps.every((step) => step.status === "completed"), true);
+});
+
+test("explicit dependency graphs reject unknown, duplicate, self and forward references", () => {
+  const baseStep = (stepId, dependsOn = []) => ({
+    stepId,
+    instruction: "Execute this step.",
+    expectedOutcome: "A structured result.",
+    dependsOn,
+  });
+  const makePlan = (steps) => ({
+    version: 1,
+    route: "dependency-validation",
+    capabilityId: "general.public-web-research",
+    approvalGate: "user-action",
+    steps,
+  });
+  const task = (steps) => createUniversalEntityTask({
+    query: "Validate the task dependency graph.",
+    executionPlan: makePlan(steps),
+  }, { makeId: idFactory() });
+
+  assert.throws(() => task([baseStep("first", ["missing"])]), /unknown dependency/);
+  assert.throws(() => task([baseStep("first", ["first"])]), /cannot depend on itself/);
+  assert.throws(() => task([baseStep("first"), baseStep("second", ["first", "first"])]), /duplicate dependency/);
+  assert.throws(() => task([baseStep("first", ["second"]), baseStep("second")]), /must precede dependent step/);
+});
