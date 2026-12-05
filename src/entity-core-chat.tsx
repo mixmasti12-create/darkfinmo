@@ -2011,7 +2011,7 @@ export function EntityCoreChat() {
                 (research.sources.length
                   ? "I searched public sources first and attached " + research.sources.length + " reviewed source lead(s) below. "
                   : "I attempted public search but found no usable source leads. " + (research.warning ? "Search note: " + research.warning + " " : "")) +
-                "I sent the request and its evidence leads to the Commander inbox for review. The specialists have not started a mission, and no trades or external actions were made." +
+                "I sent the request and its evidence leads to the Commander inbox for review. The specialists have not started work; a human must approve the Commander handoff before any Agent OS mission begins. No trades or external actions were made." +
                 (attachmentsForPrompt.length ? "\n\nYour attached files stayed in this browser and were not shared with the inbox." : "") +
                 "\n\nYou can follow its status in Mission Control.",
               taskId: activeTask.taskId,
