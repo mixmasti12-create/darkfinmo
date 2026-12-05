@@ -1474,6 +1474,46 @@ export function EntityCoreChat() {
             plan: (plan ?? null) as unknown as Record<string, unknown> | null,
           });
           if (canonical.status === "linked") {
+            const pendingEvents = [...(task.canonicalPendingEvents ?? [])];
+            const currentCanonicalStatus = ENTITY_TASK_CANONICAL_STATUS[task.status];
+            const currentCanonicalEvent = ENTITY_TASK_CANONICAL_EVENT[task.status];
+            if (currentCanonicalStatus && currentCanonicalEvent) {
+              const idempotencyKey = globalThis.crypto?.randomUUID?.();
+              if (idempotencyKey) pendingEvents.push({
+                idempotencyKey,
+                eventType: currentCanonicalEvent,
+                status: currentCanonicalStatus,
+                summary: task.summary ?? "Recovered Entity Core task status.",
+                details: { clientTaskId: task.taskId, traceId: task.traceId, recovered: true },
+              });
+            }
+            const totalSteps = Math.max(1, task.executionPlan?.steps.length ?? 1);
+            const pendingCheckpoints = [...(task.canonicalPendingCheckpoints ?? [])];
+            for (const checkpoint of task.capabilityCheckpoints ?? []) {
+              if (!checkpoint.agentId) continue;
+              const idempotencyKey = globalThis.crypto?.randomUUID?.();
+              if (!idempotencyKey) continue;
+              const sourceSequence = pendingCheckpoints.length + 1;
+              const progress = checkpoint.status === "completed" || checkpoint.status === "failed"
+                ? 100
+                : Math.max(0, Math.min(99, Math.round(((checkpoint.stageIndex + 1) / totalSteps) * 100)));
+              pendingCheckpoints.push({
+                idempotencyKey,
+                sourceSequence,
+                agentId: checkpoint.agentId,
+                stepId: checkpoint.stageId,
+                phase: checkpoint.status,
+                progress,
+                state: {
+                  summary: checkpoint.summary.slice(0, 500),
+                  executorId: checkpoint.executorId.slice(0, 120),
+                  stageIndex: checkpoint.stageIndex,
+                  attempt: checkpoint.attempt,
+                  evidenceMemoryIds: checkpoint.evidenceMemoryIds.slice(0, 20),
+                  recovered: true,
+                },
+              });
+            }
             nextState = {
               ...nextState,
               tasks: (nextState.tasks ?? []).map((item) => item.taskId === task.taskId
@@ -1483,6 +1523,9 @@ export function EntityCoreChat() {
                     canonicalAccountId: canonical.accountId,
                     canonicalCreateIdempotencyKey: null,
                     canonicalTaskVersion: canonical.task.version,
+                    canonicalCheckpointSequence: 0,
+                    canonicalPendingEvents: pendingEvents,
+                    canonicalPendingCheckpoints: pendingCheckpoints,
                   }
                 : item),
             };
