@@ -42,8 +42,15 @@ test("local documents and source review are handled by an independent browser-lo
   assert.match(chat, /attachmentsForPrompt\.length[\s\S]*?localDocumentResult\?\.prompt \?\? attachmentPrompt\(attachmentsForPrompt\)/);
   assert.match(chat, /Data Scout validated .* supplied file\(s\) locally/);
   assert.match(chat, /localDocumentResult\.fileNames\.length/);
-  assert.match(chat, /const executeLocalDocumentCapability = async \\(\\) => \\{[\\s\\S]*?taskState = activeState;\\s*await executeConversationCompletionPipeline\\(\\)/,
-    "Local document completion must hand its checkpoint snapshot into the shared completion pipeline.");
+  const localHandlerStart = chat.indexOf("const executeLocalDocumentCapability = async");
+  const localHandlerEnd = chat.indexOf("const executePublicResearchCapability = async", localHandlerStart);
+  assert.ok(localHandlerStart >= 0 && localHandlerEnd > localHandlerStart,
+    "Local document capability must have a bounded dedicated handler.");
+  const localHandler = chat.slice(localHandlerStart, localHandlerEnd);
+  const completedCheckpoint = localHandler.indexOf('"completed",\\n            { analysis: summary }');
+  const checkpointHandoff = localHandler.indexOf("taskState = activeState;\\n          await executeConversationCompletionPipeline();");
+  assert.ok(completedCheckpoint >= 0 && checkpointHandoff > completedCheckpoint,
+    "Local document completion must hand its completed checkpoint snapshot into the shared completion pipeline.");
   assert.doesNotMatch(chat, /executeLocalDocumentCapability[\s\S]{0,9000}\b(?:eval|new Function|child_process|spawn|execFile)\b/);
 });
 
