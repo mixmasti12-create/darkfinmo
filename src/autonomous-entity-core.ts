@@ -177,6 +177,7 @@ export interface EntityTaskRecord {
   capabilityInputFingerprint?: string | null;
   canonicalTaskId?: string | null;
   canonicalAccountId?: string | null;
+  canonicalCreateIdempotencyKey?: string | null;
   canonicalTaskVersion?: number;
   canonicalCheckpointSequence?: number;
   canonicalPendingEvents?: EntityCanonicalPendingTaskEvent[];
@@ -719,6 +720,7 @@ export function createEntityTaskRecord(
     capabilityInputFingerprint: null,
     canonicalTaskId: null,
     canonicalAccountId: null,
+    canonicalCreateIdempotencyKey: null,
     canonicalTaskVersion: undefined,
     canonicalCheckpointSequence: 0,
     canonicalPendingEvents: [],
