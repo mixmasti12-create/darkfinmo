@@ -3,6 +3,7 @@ import { getEntityCoreSkills } from "../src/entity-core-skills.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  getEntityConnectorAvailability,
   runEntityConnectorRead,
   runEntityGithubReadOnly,
   runEntityRenderReadOnly,
@@ -319,4 +320,123 @@ test("Entity Core resumes a pending connector request when the user supplies a s
   assert.match(chat, /runEntityGithubReadOnly\(connectorQuery, \{ accessToken \}\)/);
   assert.match(chat, /runEntityRenderReadOnly\(connectorQuery, \{ accessToken \}\)/);
   assert.match(chat, /runEntityConnectorRead\(connectorQuery, \{ accessToken: null \}\)/);
+});
+
+
+test("connector readiness is based on verified read-only access and selected resources", async () => {
+  const status = {
+    authentication: "verified",
+    connectors: {
+      github: { state: "connected_read_only", access: "read_only" },
+      render: { state: "connected_read_only", access: "read_only" },
+    },
+  };
+  const routes = new Map([
+    ["/api/v1/connectors/status", status],
+    ["/api/v1/connectors/github/repositories", repoListing([{ id: 17, fullName: "acme/darkfinmo" }])],
+    ["/api/v1/connectors/render/services", {
+      services: [{ id: "srv-darkfinmo", name: "darkfinmo-web" }],
+      selected: ["srv-darkfinmo"],
+    }],
+  ]);
+  const { fetchImpl, calls } = routesFetch(routes);
+  const availability = await getEntityConnectorAvailability({
+    accessToken: "signed-in-token",
+    fetchImpl,
+  });
+  assert.deepEqual(availability, {
+    githubReadOnlyAvailable: true,
+    renderReadOnlyAvailable: true,
+  });
+  assert.deepEqual(calls.map((call) => call.path), [
+    "/api/v1/connectors/status",
+    "/api/v1/connectors/github/repositories",
+    "/api/v1/connectors/render/services",
+  ]);
+  assert.ok(calls.every((call) => call.method === "GET"));
+  assert.ok(calls.every((call) => call.headers.authorization === "Bearer signed-in-token"));
+});
+
+test("connector readiness stays unavailable when no resource is explicitly selected", async () => {
+  const status = {
+    authentication: "verified",
+    connectors: {
+      github: { state: "connected_read_only", access: "read_only" },
+      render: { state: "connected_read_only", access: "read_only" },
+    },
+  };
+  const routes = new Map([
+    ["/api/v1/connectors/status", status],
+    ["/api/v1/connectors/github/repositories", repoListing([], [{ id: 17, fullName: "acme/darkfinmo" }])],
+    ["/api/v1/connectors/render/services", {
+      services: [{ id: "srv-darkfinmo", name: "darkfinmo-web" }],
+      selected: [],
+    }],
+  ]);
+  const { fetchImpl } = routesFetch(routes);
+  const availability = await getEntityConnectorAvailability({
+    accessToken: "signed-in-token",
+    fetchImpl,
+  });
+  assert.deepEqual(availability, {
+    githubReadOnlyAvailable: false,
+    renderReadOnlyAvailable: false,
+  });
+});
+
+test("connector readiness fails closed for expired sessions, missing tokens and unavailable listings", async () => {
+  const expired = routesFetch(new Map([
+    ["/api/v1/connectors/status", {
+      authentication: "expired",
+      connectors: {
+        github: { state: "connected_read_only", access: "read_only" },
+        render: { state: "connected_read_only", access: "read_only" },
+      },
+    }],
+  ]));
+  const expiredAvailability = await getEntityConnectorAvailability({
+    accessToken: "expired-token",
+    fetchImpl: expired.fetchImpl,
+  });
+  assert.deepEqual(expiredAvailability, {
+    githubReadOnlyAvailable: false,
+    renderReadOnlyAvailable: false,
+  });
+  assert.equal(expired.calls.length, 1, "An unverified session must not trigger resource listing requests.");
+
+  const missingToken = routesFetch(new Map());
+  const missingAvailability = await getEntityConnectorAvailability({
+    accessToken: null,
+    fetchImpl: missingToken.fetchImpl,
+  });
+  assert.deepEqual(missingAvailability, {
+    githubReadOnlyAvailable: false,
+    renderReadOnlyAvailable: false,
+  });
+  assert.equal(missingToken.calls.length, 0);
+
+  const brokenListings = routesFetch(new Map([
+    ["/api/v1/connectors/status", {
+      authentication: "verified",
+      connectors: {
+        github: { state: "connected_read_only", access: "read_only" },
+        render: { state: "connected_read_only", access: "read_only" },
+      },
+    }],
+  ]));
+  const unavailable = await getEntityConnectorAvailability({
+    accessToken: "signed-in-token",
+    fetchImpl: brokenListings.fetchImpl,
+  });
+  assert.deepEqual(unavailable, {
+    githubReadOnlyAvailable: false,
+    renderReadOnlyAvailable: false,
+  });
+});
+
+
+test("combined GitHub and Render intent defers connector capability discovery until the user chooses a provider", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /if \(connectorIntent !== "both"[\s\S]*?capabilityId === "general\.connected-app-review"/);
 });

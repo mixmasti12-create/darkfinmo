@@ -22,6 +22,7 @@ import { EntityChatCloud, syncEntityChatConversationIfEnabled } from "./entity-c
 import { authConfigured, neonClient } from "./auth-client";
 import {
   detectEntityConnectorIntent,
+  getEntityConnectorAvailability,
   runEntityConnectorRead,
   runEntityGithubReadOnly,
   runEntityRenderReadOnly,
@@ -3181,6 +3182,7 @@ export function EntityCoreChat() {
       activeCapabilityExecutorId = dispatcherExecutorId;
       activeCapabilityLeadAgentId = dispatcherPlan.steps[0]?.agentId ?? "commander";
       const plannedCapabilitySteps = new Map(dispatcherPlan.steps.map((step) => [step.stepId, step]));
+      let connectorAvailabilityPromise: ReturnType<typeof getEntityConnectorAvailability> | null = null;
       const setActiveCapabilityIdentity = (input: UniversalEntityExecutorInput) => {
         const executorId = input.step.executorId;
         const agentId = input.step.agentId;
@@ -3334,14 +3336,35 @@ export function EntityCoreChat() {
           return operation === "agent.execute" || operation === "memory.read";
         },
         loadSkills: async ({ agentId, taskId, capabilityId }) => {
+          let connectorAvailability = {
+            githubReadOnlyAvailable: false,
+            renderReadOnlyAvailable: false,
+          };
+          if (connectorIntent !== "both"
+            && (capabilityId === "general.github-readonly"
+              || capabilityId === "general.render-readonly"
+              || capabilityId === "general.connected-app-review")) {
+            connectorAvailabilityPromise ??= (async () => {
+              let accessToken: string | null = null;
+              try {
+                if (authConfigured && neonClient) {
+                  const session = await neonClient.auth.getSession();
+                  const token = !session.error ? session.data?.session?.token : null;
+                  if (!session.error && typeof token === "string" && token) accessToken = token;
+                }
+              } catch {
+                accessToken = null;
+              }
+              return getEntityConnectorAvailability({ accessToken });
+            })();
+            connectorAvailability = await connectorAvailabilityPromise;
+          }
           const capabilities = getEntityCoreCapabilities({
             indexedDbSupported: typeof indexedDB !== "undefined",
             localModelLoaded: getBrowserModelKernelStatus().loaded,
             browserWorkerSupported: typeof Worker !== "undefined",
             fileApiSupported: typeof File !== "undefined" && typeof FileReader !== "undefined",
-            // A route being registered is not evidence that a provider is connected.
-            githubReadOnlyAvailable: false,
-            renderReadOnlyAvailable: false,
+            ...connectorAvailability,
           });
           const skills = getEntityCoreSkills(capabilities, {
             chatWithLocalModel: true,
