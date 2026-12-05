@@ -16,7 +16,12 @@ export type EntityCoreEvolutionReviewRecommendation = {
   observation: string;
   recommendation: string;
   targetAgentId: "data-scout" | "quant-strategist" | "risk-auditor" | "ux-intelligence";
-  sourceReferences: Array<{ type: "task" | "trace" | "checkpoint" | "evidence"; id: string }>;
+  sourceReferences: Array<{
+    type: "task" | "trace" | "checkpoint" | "evidence"
+      | "mission-task" | "mission-run" | "mission-trace" | "mission-evidence"
+      | "mission-calculation" | "mission-artifact" | "mission-verification" | "mission-veto";
+    id: string;
+  }>;
   targetedResearchPlan: {
     objective: string;
     questions: string[];
@@ -35,6 +40,7 @@ export type EntityCoreEvolutionReviewRecommendation = {
 export type EntityCoreEvolutionReviewResult = {
   taskId: string;
   traceId: string;
+  linkedMissionId: string | null;
   reviewedAt: string;
   commanderSummary: string;
   evolutionSummary: string;
@@ -51,5 +57,6 @@ export function runEntityCoreEvolutionReview(input: {
   task: EntityTaskRecord;
   traceEvents: EntityTaskTraceEvent[];
   model: EntityCoreEvolutionModel;
+  linkedMissionSnapshot?: Record<string, unknown>;
   now?: Date;
 }): Promise<EntityCoreEvolutionReviewResult>;
