@@ -138,6 +138,13 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(chat, /origin: "http:\/\/127\.0\.0\.1:4317"/);
   assert.match(chat, /defaultProviderId: "browser-webgpu"/);
   assert.match(chat, /setDefaultProviderId\(providerId\)/);
+  const browserProviderSelection = chat.slice(
+    chat.indexOf('} else if (providerId === BROWSER_WEBLLM_PROVIDER_ID) {'),
+    chat.indexOf('} else {', chat.indexOf('} else if (providerId === BROWSER_WEBLLM_PROVIDER_ID) {')),
+  );
+  assert.doesNotMatch(browserProviderSelection, /status\.loaded !== true/);
+  assert.match(chat, /sharedEntityCoreModelCentre\.setDefaultProviderId\(providerId\)/);
+  assert.match(home, /Browser-local WebLLM is selected\. Load a model before submitting model-backed requests/);
   assert.match(termuxStart, /agent-os-token/);
   assert.match(termuxStart, /chmod 700 "\$DARKFINMO_HOME"/);
   assert.match(termuxStart, /chmod 600 "\$LOCAL_AGENT_TOKEN_FILE"/);
