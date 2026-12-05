@@ -64,7 +64,7 @@ for (const asset of assets) assetBodies.set(asset, await assertAsset(asset));
 assert.ok(expectedNeonAuthHost, "Expected isolated Neon Auth host must be configured for this probe.");
 assert.ok(expectedNeonDataApiHost, "Expected isolated Neon Data API host must be configured for this probe.");
 const javascript = [...assetBodies.entries()]
-  .filter(([path]) => /\\.m?js$/.test(path))
+  .filter(([path]) => /\.m?js$/.test(path))
   .map(([, body]) => body)
   .join("\\n");
 assert.ok(javascript.length > 0, "Homepage must expose at least one compiled JavaScript asset.");
