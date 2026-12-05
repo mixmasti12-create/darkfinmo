@@ -29,9 +29,9 @@ export interface EntityCoreTaskLedgerCheckpointSaved {
   readonly accountId: string;
 }
 export function createEntityCoreTaskLedgerAdapter(options?: {
-  client?: { auth?: { getSession?: () => Promise<unknown> }; rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown> };
-  getSession?: () => Promise<unknown>;
-  rpc?: (name: string, args: Record<string, unknown>) => Promise<unknown>;
+  client?: { auth?: { getSession?: () => PromiseLike<unknown> }; rpc?: (name: string, args: Record<string, unknown>) => PromiseLike<unknown> };
+  getSession?: () => PromiseLike<unknown>;
+  rpc?: (name: string, args: Record<string, unknown>) => PromiseLike<unknown>;
   makeId?: () => string | undefined;
 }): {
   createTask(input: EntityCoreTaskDraftInput): Promise<EntityCoreTaskLedgerLinked | EntityCoreTaskLedgerUnavailable>;
