@@ -8,6 +8,10 @@ import type {
   EntityCoreTaskLedgerLinked,
   EntityCoreTaskLedgerRecorded,
   EntityCoreTaskLedgerUnavailable,
+  EntityCoreTaskExecutionClaimed,
+  EntityCoreTaskExecutionClaimDenied,
+  EntityCoreTaskExecutionLeaseRenewed,
+  EntityCoreTaskExecutionLeaseReleased,
 } from "./entity-core-task-ledger.mjs";
 import { authConfigured, neonClient } from "./auth-client";
 
@@ -54,3 +58,44 @@ export async function listCanonicalEntityCoreTasks(
   return current.listTasks(limit, cursor);
 }
 
+
+export async function claimCanonicalEntityCoreTaskExecution(
+  input: {
+    taskId: string;
+    claimantId: string;
+    accountId?: string;
+    leaseSeconds?: number;
+    sourceSurface?: "entity_core_web" | "android_device" | "local_agent_os" | "agent_os_cloud";
+  },
+): Promise<EntityCoreTaskExecutionClaimed | EntityCoreTaskExecutionClaimDenied | EntityCoreTaskLedgerUnavailable> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.claimExecution(input);
+}
+
+export async function renewCanonicalEntityCoreTaskExecutionClaim(
+  input: {
+    taskId: string;
+    claimantId: string;
+    generation: number;
+    accountId?: string;
+    leaseSeconds?: number;
+  },
+): Promise<EntityCoreTaskExecutionLeaseRenewed | EntityCoreTaskLedgerUnavailable> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.renewExecutionClaim(input);
+}
+
+export async function releaseCanonicalEntityCoreTaskExecutionClaim(
+  input: {
+    taskId: string;
+    claimantId: string;
+    generation: number;
+    accountId?: string;
+  },
+): Promise<EntityCoreTaskExecutionLeaseReleased | EntityCoreTaskLedgerUnavailable> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.releaseExecutionClaim(input);
+}
