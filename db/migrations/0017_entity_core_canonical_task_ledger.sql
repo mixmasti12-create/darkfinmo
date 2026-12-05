@@ -301,7 +301,8 @@ BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
   END IF;
-  IF p_client_task_id IS NULL OR length(trim(p_client_task_id)) NOT BETWEEN 1 AND 120
+  IF p_source_surface IS NULL OR p_execution_policy IS NULL OR p_assigned_agent_ids IS NULL
+    OR p_client_task_id IS NULL OR length(trim(p_client_task_id)) NOT BETWEEN 1 AND 120
     OR p_trace_id IS NULL OR length(trim(p_trace_id)) NOT BETWEEN 1 AND 120
     OR (p_conversation_id IS NOT NULL AND length(trim(p_conversation_id)) NOT BETWEEN 1 AND 120)
     OR p_source_surface NOT IN ('entity_core_web','agent_os_cloud','android_device','local_agent_os')
@@ -415,7 +416,8 @@ BEGIN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
   END IF;
   IF p_task_id IS NULL OR p_expected_version IS NULL OR p_expected_version < 1
-    OR p_idempotency_key IS NULL
+    OR p_idempotency_key IS NULL OR p_event_type IS NULL OR p_source_surface IS NULL
+    OR p_actor_type IS NULL
     OR p_event_type NOT IN (
       'task_created','task_planned','task_queued','task_claimed','task_started',
       'task_progress','task_paused','task_resumed','task_delegated',
@@ -527,7 +529,8 @@ BEGIN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
   END IF;
   IF p_task_id IS NULL OR p_expected_version IS NULL OR p_expected_version < 1
-    OR p_idempotency_key IS NULL
+    OR p_idempotency_key IS NULL OR p_agent_id IS NULL OR p_step_id IS NULL
+    OR p_phase IS NULL OR p_source_surface IS NULL
     OR p_agent_id NOT IN ('commander','data-scout','quant-strategist','risk-auditor','ux-intelligence','evolution-agent')
     OR p_step_id IS NULL OR length(trim(p_step_id)) NOT BETWEEN 1 AND 120
     OR p_phase NOT IN ('started','progress','completed','waiting','failed')
@@ -732,6 +735,14 @@ BEGIN
     RETURN NEW;
   END IF;
 
+  SELECT entity_core_task_id INTO v_task_id
+    FROM public.device_runner_tasks
+   WHERE user_id = NEW.user_id AND idempotency_key = NEW.idempotency_key;
+  IF v_task_id IS NOT NULL THEN
+    NEW.entity_core_task_id := v_task_id;
+    RETURN NEW;
+  END IF;
+
   IF NEW.entity_task_id IS NOT NULL THEN
     SELECT task_id INTO v_task_id
       FROM public.entity_core_tasks
@@ -814,6 +825,7 @@ DECLARE
   v_status text;
   v_event_type text;
   v_sequence bigint;
+  v_previous_status text;
 BEGIN
   SELECT * INTO v_job FROM public.agent_os_job_queue
    WHERE job_id = NEW.job_id AND user_id = NEW.user_id;
@@ -822,6 +834,7 @@ BEGIN
    WHERE task_id = v_job.entity_core_task_id AND user_id = NEW.user_id
    FOR UPDATE;
   IF NOT FOUND THEN RETURN NEW; END IF;
+  v_previous_status := v_task.status;
 
   v_status := CASE v_job.status
     WHEN 'queued' THEN 'queued'
@@ -872,8 +885,7 @@ BEGIN
     from_status, to_status, source_surface, actor_type, actor_id, summary, details_json
   ) VALUES (
     v_task.task_id, NEW.user_id, v_sequence, NEW.event_id, v_event_type,
-    CASE WHEN v_status = v_task.status THEN v_task.status ELSE NULL END,
-    v_task.status, 'agent_os_cloud', 'worker', NEW.job_id::text,
+    v_previous_status, v_task.status, 'agent_os_cloud', 'worker', NEW.job_id::text,
     'Mirrored an Agent OS cloud queue event into the canonical task ledger.',
     jsonb_build_object('queueType','agent_os_job_queue','queueEventId',NEW.event_id,'queueEventType',NEW.event_type)
   ) ON CONFLICT (task_id, idempotency_key) DO NOTHING;
@@ -899,6 +911,7 @@ DECLARE
   v_status text;
   v_event_type text;
   v_sequence bigint;
+  v_previous_status text;
 BEGIN
   IF NEW.task_id IS NULL THEN RETURN NEW; END IF;
   SELECT * INTO v_device_task FROM public.device_runner_tasks
@@ -908,6 +921,7 @@ BEGIN
    WHERE task_id = v_device_task.entity_core_task_id AND user_id = NEW.user_id
    FOR UPDATE;
   IF NOT FOUND THEN RETURN NEW; END IF;
+  v_previous_status := v_task.status;
 
   v_status := CASE v_device_task.status
     WHEN 'queued' THEN 'queued'
@@ -955,7 +969,7 @@ BEGIN
     from_status, to_status, source_surface, actor_type, actor_id, summary, details_json
   ) VALUES (
     v_task.task_id, NEW.user_id, v_sequence, NEW.event_id, v_event_type,
-    v_task.status, v_task.status, 'android_device', 'device', NEW.device_id::text,
+    v_previous_status, v_task.status, 'android_device', 'device', NEW.device_id::text,
     'Mirrored an Android device-runner event into the canonical task ledger.',
     jsonb_build_object('queueType','device_runner_tasks','queueEventId',NEW.event_id,'queueEventType',NEW.event_type)
   ) ON CONFLICT (task_id, idempotency_key) DO NOTHING;
