@@ -53,6 +53,15 @@ export interface ModelProviderStatus {
   networkPolicy: "download-after-explicit-user-action; inference-local" | "loopback-only";
 }
 
+export function getModelProviderDefinition(providerId: ModelProviderId): {
+  providerId: ModelProviderId;
+  runtimeName: string;
+  executionLocation: ModelExecutionLocation;
+  locality: ModelLocality;
+  capabilities: ModelCapabilitySet;
+  activationPolicy: ModelDescriptor["activationPolicy"];
+  networkPolicy: ModelDescriptor["networkPolicy"];
+};
 export function listModelProviderDefinitions(): Array<{
   providerId: ModelProviderId;
   runtimeName: string;
