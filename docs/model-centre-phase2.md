@@ -1,24 +1,36 @@
-# DarkFinMo Model Centre — Phase 2 (Browser-native)
+# DarkFinMo Model Centre — browser and phone-local providers
 
-Status: the browser Model Centre is implemented on the isolated feature branch. This page supersedes the previous Ollama/loopback companion design.
+Status: PR #173 adds an optional, explicit Termux/llama.cpp provider to the Android companion. Browser WebLLM remains the default provider. The Termux bridge is source-reviewed and covered by automated Android/Model Centre tests; physical-device installation and inference remain release gates.
 
-## Shared browser model
+## Provider architecture
 
-Entity Core and Agent OS use the same page-level `BrowserModelKernel`. The kernel creates one WebLLM inference worker and serializes all inference requests, avoiding competing model engines on the phone. Each system keeps separate instructions, memory, task context and execution history.
+Entity Core uses one page-level Model Centre contract with provider adapters. Current providers are:
 
-Only these small starter model variants are approved:
+- **Browser WebLLM** — browser-local inference through the shared Web Worker. The user must explicitly load a supported model; model files remain in the browser-managed cache.
+- **Termux Agent OS** — optional phone-local inference through the Android native bridge. Termux runs llama.cpp on loopback and exposes a local Agent OS Model Centre. The user must explicitly pair the 64-character bearer token, inspect installed models, assign a model to a registered agent, and select Termux as the active provider.
 
-- `SmolLM2-360M-Instruct-q4f16_1-MLC`
-- `SmolLM2-360M-Instruct-q4f32_1-MLC`
+The default provider is Browser WebLLM. Selecting Termux is an explicit choice. Requests never silently fall back between providers or to a hosted API. Provider identity, runtime location, model name and invocation provenance are preserved in Model Centre results.
 
-The browser checks HTTPS, IndexedDB, Web Workers, WebGPU and shader-f16 support before recommending the compatible quantization. The user must explicitly load the model. Model files are downloaded into browser-managed cache on first load and inference thereafter runs locally in the browser.
+## Termux/Android boundary
+
+The native Android bridge talks only to `http://127.0.0.1:4317`. It allows model status, live model inventory inspection, assignment listing, an explicit per-agent model assignment, and structured model inference. The native bearer token is account-bound and stored in Android Keystore; it is not exposed to JavaScript, browser storage, application logs or remote services.
+
+Android network security keeps cleartext traffic disabled except for the exact loopback IP. The Termux Agent OS binds to loopback only and its CORS origin list is limited to the isolated DarkFinMo candidate website. No public listener, LAN listener, arbitrary shell bridge or remote model endpoint is introduced.
+
+The companion currently exposes five persisted finance-only Agent OS identities: Commander, Data Scout, Quant Strategist, Risk Auditor and the legacy UX/News Intelligence identity. A model must be installed and explicitly assigned before that identity can use the Termux provider. Commander must have an available assignment before Termux can become the main Entity Core chat provider. This local Agent OS roster does not add or replace the separate Evolution Agent or the broader Entity Core agent roster.
 
 ## Assignments and commissioning
 
-The model inventory and each agent assignment are persisted in Agent OS IndexedDB. Assignment is per identity, even though inference is shared. The commissioning flow records hashes and results for structured JSON output, evidence abstention and refusal of prohibited actions.
+Assignments are per registered identity, even though the local inference runtime may be shared. The native UI displays installed local models and assignment readiness. Model assignment is a permission-checked Agent OS operation recorded in the local Agent OS trace. An assignment is only selectable when the local runtime reports the model as installed.
 
-A passing benchmark demonstrates only that the tested workflow behaved as recorded. It does not establish financial reasoning quality, factual accuracy, forecast calibration or profitability.
+A passing commissioning benchmark demonstrates only that the tested workflow behaved as recorded. It does not establish financial reasoning quality, factual accuracy, forecast calibration or profitability.
+
+## Operational instructions
+
+Run `scripts/termux-install.sh`, download a compatible GGUF model with `scripts/termux-download-small-model.sh`, then start `scripts/termux-phone-start.sh` in Termux. Keep that session active while using the Android companion on the same phone. Copy the local bearer token printed in the Termux session into the explicit pairing field in the APK. Do not share screenshots or logs containing this token.
+
+The Termux runtime is foreground-only. Android background workers, WorkManager scheduling, a foreground service and unattended task execution remain disabled. The local provider is not a substitute for the shared persistent production Core; it is a user-controlled inference companion.
 
 ## Explicit non-goals
 
-No Ollama service, Termux setup, loopback URL, bearer token, cloud inference API, model auto-download, remote provider fallback, shell tool, background model process or trade execution is used by this browser workflow.
+No hosted inference API, paid model, automatic model download, remote provider fallback, arbitrary shell access, broad phone-file access, production deployment, broker order or real-money trading is enabled by this bridge.
