@@ -256,7 +256,7 @@ test("an explicitly named unavailable Render service is never replaced by the so
     }],
   ]);
   const { fetchImpl, calls } = routesFetch(routes);
-  const result = await runEntityRenderReadOnly("Inspect Render missing-worker logs", {
+  const result = await runEntityRenderReadOnly("Inspect Render logs for service missing-worker", {
     accessToken: "signed-in-token",
     fetchImpl,
   });
