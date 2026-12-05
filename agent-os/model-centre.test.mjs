@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAgentOS } from "./core.mjs";
 import { createModelCentre, DEFAULT_OLLAMA_ORIGIN } from "./model-centre.mjs";
+import { createModelDescriptor, createModelRef, listModelProviderDefinitions, modelSupportsCapabilities, parseModelRef } from "../src/model-centre-contract.mjs";
 
 function fixture(t, overrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), "darkfinmo-model-centre-"));
@@ -65,6 +66,21 @@ test("inspects installed Ollama models and persists verified local inventory and
   assert.equal(centre.status().connected, true);
   assert.equal(centre.status().hostProfile.gpu, "not_detected_by_this_runtime");
   assert.equal(fake.calls.every(call => call.url.startsWith(DEFAULT_OLLAMA_ORIGIN + "/")), true);
+
+  const [descriptor] = centre.listCatalog();
+  assert.equal(descriptor.providerId, "ollama-loopback");
+  assert.equal(descriptor.modelRef, "ollama-loopback:qwen2.5:0.5b");
+  assert.equal(descriptor.executionLocation, "node-loopback");
+  assert.equal(descriptor.locality, "node-local");
+  assert.equal(descriptor.availability.installed, true);
+  assert.equal(descriptor.availability.loaded, false, "An installed model is not necessarily resident in memory.");
+  assert.equal(descriptor.capabilities.chat, true);
+  assert.equal(descriptor.capabilities.streaming, false);
+  assert.deepEqual(descriptor.capabilities.structuredOutput, ["json-schema"]);
+  assert.equal(descriptor.capabilities.toolCalling, false);
+  assert.equal(centre.catalogStatus().providerId, "ollama-loopback");
+  assert.equal(centre.catalogStatus().connected, true);
+  assert.equal(Object.hasOwn(centre.catalogStatus(), "origin"), false, "The normalized status must not expose a loopback origin.");
 });
 
 test("reports local runtime failure without cloud fallback or false connected status", async (t) => {
@@ -211,6 +227,13 @@ test("llama.cpp on-device runtime inspects a GGUF model and records schema-const
   assert.equal(inspected.models[0].modelName, "qwen3.5-phone");
   assert.equal(inspected.models[0].family, "GGUF");
 
+  const [descriptor] = centre.listCatalog();
+  assert.equal(descriptor.providerId, "llama-cpp-loopback");
+  assert.equal(descriptor.modelRef, "llama-cpp-loopback:qwen3.5-phone");
+  assert.equal(descriptor.executionLocation, "node-loopback");
+  assert.equal(descriptor.capabilities.streaming, false);
+  assert.deepEqual(descriptor.capabilities.structuredOutput, ["json-schema"]);
+
   const assignment = centre.assignModel({ agentId: "data-scout", modelName: "qwen3.5-phone" });
   assert.equal(assignment.modelAvailable, true);
   const result = await centre.generate({
@@ -257,4 +280,43 @@ test("llama.cpp provider refuses remote runtimes and does not fall back to cloud
   assert.equal(status.connected, false);
   assert.equal(status.cloudFallbackEnabled, false);
   assert.equal(status.downloadsEnabled, false);
+});
+
+
+test("provider-neutral model references and capabilities remain location-aware and fail closed", () => {
+  const definitions = listModelProviderDefinitions();
+  assert.deepEqual(definitions.map(item => item.providerId), [
+    "webllm-browser",
+    "ollama-loopback",
+    "llama-cpp-loopback",
+  ]);
+
+  const ref = createModelRef("ollama-loopback", "qwen2.5:0.5b");
+  assert.equal(ref, "ollama-loopback:qwen2.5:0.5b");
+  assert.deepEqual(parseModelRef(ref), {
+    providerId: "ollama-loopback",
+    modelId: "qwen2.5:0.5b",
+    modelRef: ref,
+  });
+  assert.equal(parseModelRef("untrusted-cloud:model-x"), null);
+
+  const browserModel = createModelDescriptor("webllm-browser", {
+    modelId: "SmolLM2-360M-Instruct-q4f32_1-MLC",
+    installed: true,
+    loaded: true,
+    compatible: true,
+    requiredFeatures: [],
+  });
+  const nodeModel = createModelDescriptor("llama-cpp-loopback", {
+    modelId: "qwen3.5-phone",
+    installed: true,
+  });
+  assert.equal(browserModel.executionLocation, "browser-device");
+  assert.equal(browserModel.capabilities.streaming, true);
+  assert.deepEqual(browserModel.capabilities.structuredOutput, ["json-object"]);
+  assert.equal(nodeModel.executionLocation, "node-loopback");
+  assert.equal(nodeModel.capabilities.streaming, false);
+  assert.equal(modelSupportsCapabilities(browserModel, { streaming: true, executionLocation: "browser-device" }), true);
+  assert.equal(modelSupportsCapabilities(nodeModel, { streaming: true }), false);
+  assert.equal(modelSupportsCapabilities(nodeModel, { toolCalling: true }), false);
 });
