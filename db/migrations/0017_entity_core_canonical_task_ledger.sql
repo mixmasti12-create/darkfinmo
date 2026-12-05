@@ -906,11 +906,11 @@ BEGIN
   ) VALUES (
     NEW.user_id, v_client_task_id, v_client_task_id, 'agent_os_cloud',
     v_capability_id, NEW.objective, NEW.idempotency_key, NEW.execution_policy,
-    CASE WHEN NEW.status = 'cancelled' THEN 'cancelled' ELSE 'queued' END,
-    jsonb_build_array(NEW.requested_agent_id), 1, 1
+    'queued', jsonb_build_array(v_agent_id), 1, 1
   )
   ON CONFLICT DO NOTHING
   RETURNING task_id INTO v_task_id;
+  v_created := v_task_id IS NOT NULL;
 
   IF v_task_id IS NULL THEN
     SELECT task_id INTO v_task_id FROM public.entity_core_tasks
@@ -931,7 +931,7 @@ BEGIN
       from_status,to_status,source_surface,actor_type,actor_id,summary,details_json
     ) VALUES (
       v_task_id,NEW.user_id,1,NEW.idempotency_key,'task_created',
-      NULL,CASE WHEN NEW.status = 'cancelled' THEN 'cancelled' ELSE 'queued' END,
+      NULL,'queued',
       'agent_os_cloud','user',NEW.user_id::text,
       'Agent OS task created in the canonical Entity Core ledger.',
       jsonb_build_object('queueType','agent_os_job_queue','jobId',NEW.job_id,'taskType',NEW.task_type)
