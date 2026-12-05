@@ -3166,6 +3166,9 @@ export function EntityCoreChat() {
               researchEvidence.memoryIds,
               "waiting",
             );
+            // Keep the wait trace in the task ledger, not in the streaming-message slot.
+            // The streaming slot is labelled as model generation and would misrepresent this state.
+            setStreamingText("");
             const message = createEntityChatMessage({
               role: "assistant",
               content: "I have your coding request, but a generative model is not loaded. I have not generated code, executed code or changed files. Load the shared local model above, then send the request again.",
