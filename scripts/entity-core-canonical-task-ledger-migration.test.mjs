@@ -129,6 +129,9 @@ test("safe payload guards reject credentials, privileged operation fields and un
   assert.match(migration, /'password','secret','secrets','api_key','apikey','access_token'/);
   assert.match(migration, /'shell','command','cmd','run_command'/);
   assert.match(migration, /entity_core_task_objective_is_safe/);
+  assert.match(migration, /entity_core_tasks_summary_check CHECK/);
+  assert.match(migration, /entity_core_task_events_summary_check CHECK/);
+  assert.match(migration, /NOT public\.entity_core_task_text_is_secret_free\(p_summary\)/);
   assert.ok(migration.includes("paper[[:space:]_-]+trad(e|ing)"));
   assert.ok(migration.includes("live[[:space:]_-]+trad(e|ing)"));
   assert.ok(migration.includes("client_task_id is the stable browser task identity."));
