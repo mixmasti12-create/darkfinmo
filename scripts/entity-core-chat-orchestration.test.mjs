@@ -496,8 +496,36 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   const firstTranscriptWrite = chat.indexOf("await persist(working);", submitTry);
   assert.ok(submitStart >= 0 && submitTry > submitStart && profileLock > submitTry && firstTranscriptWrite > profileLock,
     "The profile-wide execution lock must be acquired before writing the transcript or task state.");
-  assert.equal((chat.match(/await acquireEntityTaskExecutionLock\(/g) ?? []).length, 1,
+  const submitEnd = chat.indexOf("const reviewTaskWithEvolution = useCallback", submitStart);
+  const submitSegment = chat.slice(submitStart, submitEnd);
+  assert.equal((submitSegment.match(/await acquireEntityTaskExecutionLock\(/g) ?? []).length, 1,
     "One browser-profile lock must cover the complete submit lifecycle.");
+
+  const startupLock = chat.indexOf('recoveryLock = await acquireEntityTaskExecutionLock({', chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT"));
+  const startupInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId)", startupLock);
+  assert.ok(startupLock >= 0 && startupInterrupt > startupLock,
+    "Startup interruption recovery must acquire the profile lock before examining or mutating task states.");
+
+  const staleWatcher = chat.indexOf("const checkStaleExecutionLeases =");
+  const staleLock = chat.indexOf("recoveryLock = await acquireEntityTaskExecutionLock({", staleWatcher);
+  const staleInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, false)", staleLock);
+  assert.ok(staleWatcher >= 0 && staleLock > staleWatcher && staleInterrupt > staleLock,
+    "The periodic stale-task watcher must acquire the profile lock before interrupting stale leases.");
+
+  const missionRefresh = chat.indexOf("const refreshMissionProgress =");
+  const missionLock = chat.indexOf("refreshLock = await acquireEntityTaskExecutionLock({", missionRefresh);
+  const missionSync = chat.indexOf("synchronizeAcceptedFinanceHandoffs()", missionLock);
+  assert.ok(missionRefresh >= 0 && missionLock > missionRefresh && missionSync > missionLock,
+    "Finance mission reconciliation must acquire the profile lock before writing shared task state.");
+
+  const evolutionStart = chat.indexOf("const reviewTaskWithEvolution = useCallback");
+  const evolutionLock = chat.indexOf("reviewLock = await acquireEntityTaskExecutionLock({", evolutionStart);
+  const evolutionRead = chat.indexOf("const sourceState = entityStateRef.current ?? await loadEntityState()", evolutionLock);
+  assert.ok(evolutionStart >= 0 && evolutionLock > evolutionStart && evolutionRead > evolutionLock,
+    "Evolution workspace review must acquire the profile lock before reading and writing shared Entity Core state.");
+  assert.match(chat.slice(evolutionStart), /if \(reviewLock\)[\s\S]*?await reviewLock\.release\(\)/);
+  assert.match(chat, /setLoadingEntityState\(false\)/);
+  assert.match(chat, /loadingHistory \|\| loadingEntityState/);
   assert.match(chat, /if \(executionLockError\)[\s\S]*?applyEntityState\(latestState\)[\s\S]*?return;/);
   assert.match(chat, /if \(!persistence\.supported\)[\s\S]*?agent checkpoint or workspace could not be durably saved/);
   assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
