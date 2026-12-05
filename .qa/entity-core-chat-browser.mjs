@@ -366,8 +366,15 @@ try {
   });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator(".entity-chat").waitFor({ state: "visible" });
+  // The chat shell renders before the independent history and task-ledger
+  // hydration effects finish. Wait for the composer to become enabled before
+  // asserting on a recovery panel derived from both hydrated stores.
+  await page.waitForFunction(() => {
+    const composer = document.querySelector('textarea[aria-label="Message Entity Core"]');
+    return composer instanceof HTMLTextAreaElement && !composer.disabled;
+  }, null, { timeout: 30_000 });
   const documentRecovery = page.locator('[aria-label="Interrupted task recovery"]');
-  await documentRecovery.waitFor({ state: "visible" });
+  await documentRecovery.waitFor({ state: "visible", timeout: 10_000 });
   const documentRecoveryItem = documentRecovery.locator(".entity-chat-task-recovery-item")
     .filter({ hasText: "Summarize the attached meeting notes" });
   await documentRecoveryItem.waitFor({ state: "visible" });
