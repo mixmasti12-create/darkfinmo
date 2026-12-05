@@ -65,6 +65,8 @@ test("canonical objectives reject shell, privileged execution, deployment and pa
     "Execute arbitrary code on the user's device.",
     "Deploy to production after the review.",
     "Research paper trading signals.",
+    "Research a paper-trading simulator.",
+    "Review a live-trading platform.",
     "Place a live buy order through a broker.",
     "Read API secrets from the environment.",
   ]) assert.throws(() => normalizeEntityCoreTaskDraft(draft({ objective })), /prohibited operation/);
