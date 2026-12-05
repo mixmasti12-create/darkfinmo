@@ -434,9 +434,49 @@ try {
   assert.doesNotMatch(JSON.stringify(documentCheckpoint), /Project update: API migration is in progress/,
     "The durable checkpoint stores bounded file metadata, not local file contents.");
 
+  // Two form submissions dispatched in the same JavaScript turn must be
+  // serialized before React has a chance to render the busy state.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  const duplicatePrompt = "Explain what a database transaction is.";
+  await page.getByRole("textbox", { name: "Message Entity Core" }).fill(duplicatePrompt);
+  await page.evaluate(() => {
+    const form = document.querySelector(".entity-chat-composer");
+    if (!(form instanceof HTMLFormElement)) throw new Error("Entity Core composer form is missing.");
+    form.requestSubmit();
+    form.requestSubmit();
+  });
+  const duplicateAnswer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /I have not invented an answer/i }).last();
+  await duplicateAnswer.waitFor({ state: "visible" });
+  assert.equal(
+    await page.locator(".entity-chat-message.is-user").filter({ hasText: duplicatePrompt }).count(),
+    1,
+    "A rapid duplicate form submission must create one user transcript message.",
+  );
+  const duplicateTaskState = await page.evaluate(async (query) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const tasks = (state?.tasks ?? []).filter((task) =>
+      task.query === query && task.capabilityId === "general.conversation-assistance"
+    );
+    return { count: tasks.length, status: tasks[0]?.status ?? null };
+  }, duplicatePrompt);
+  assert.deepEqual(duplicateTaskState, { count: 1, status: "waiting-for-input" },
+    "Re-entrant submission creates one canonical task and preserves the explicit no-model wait state.");
+
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
-  console.log("PASS: Entity Core general research and recovery, Finance & News Data Scout/Risk Auditor/Commander graph, UX review, local task history and local-document validation/recovery, trace isolation and mobile overflow.");
+  console.log("PASS: Entity Core general research and recovery, Finance & News Data Scout/Risk Auditor/Commander graph, duplicate-submit suppression, UX review, local task history and local-document validation/recovery, trace isolation and mobile overflow.");
 } finally {
   await context.close();
   await browser.close();
