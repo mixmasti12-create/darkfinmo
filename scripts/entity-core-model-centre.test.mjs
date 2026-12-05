@@ -190,11 +190,25 @@ test("local companion refuses non-local results and cannot fall back to the brow
   assert.equal(browserCalls, 0);
 });
 
-test("local companion requires an object response schema and does not advertise unsupported streaming", async () => {
+test("local companion requires an object response schema and supports buffered streaming", async () => {
+  const calls = [];
   const companion = createLocalAgentOSModelProvider({
     origin: "http://127.0.0.1:8765",
     isExplicitlyPaired: () => true,
-    api: async () => ({ connected: true }),
+    api: async (path, method, body) => {
+      calls.push({ path, method, body });
+      if (path === "/models/status") return { connected: true, cloudFallbackEnabled: false };
+      return {
+        runId: "run-stream-001",
+        modelName: "qwen2.5:0.5b",
+        provider: "local_llama_cpp",
+        content: JSON.stringify({ summary: "local streamed result" }),
+        output: { summary: "local streamed result" },
+        usage: { promptTokens: 15, generatedTokens: 7, totalDurationMs: 80 },
+        outputHash: "sha256:local-stream-result",
+        cloudFallbackUsed: false,
+      };
+    },
   });
   await assert.rejects(
     () => companion.generate(messages, { agentId: "data-scout" }),
@@ -204,10 +218,18 @@ test("local companion requires an object response schema and does not advertise 
     providers: [companion, browserProvider()],
     defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
   });
-  await assert.rejects(
-    () => centre.generateStreaming(messages, { providerId: LOCAL_AGENT_OS_PROVIDER_ID }, () => undefined),
-    /Streaming inference is not supported/,
-  );
+  const partials = [];
+  const result = await centre.generateStreaming(messages, {
+    providerId: LOCAL_AGENT_OS_PROVIDER_ID,
+    agentId: "data-scout",
+    responseSchema: schema,
+    temperature: 0.1,
+    maxTokens: 180,
+    system: "entity-core",
+  }, (partial) => partials.push(partial));
+  assert.equal(result.content, JSON.stringify({ summary: "local streamed result" }));
+  assert.deepEqual(partials, [result.content]);
+  assert.equal(calls.some((call) => call.path === "/models/chat" && call.method === "POST"), true);
 });
 
 
@@ -227,4 +249,59 @@ test("local companion rejects remote, LAN and non-HTTP origins before creating a
       /HTTP loopback origin|valid loopback URL/,
     );
   }
+});
+
+
+test("default Model Centre provider changes only after explicit selection", async () => {
+  const calls = [];
+  const browser = createBrowserWebLLMProvider({
+    getStatus: () => ({ loaded: true, modelId: "browser-model" }),
+    generate: async () => {
+      calls.push("browser");
+      return { content: JSON.stringify({ summary: "browser result" }), cloudFallbackUsed: false };
+    },
+    generateStreaming: async () => ({ content: "browser stream", cloudFallbackUsed: false }),
+  });
+  const companion = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
+    isExplicitlyPaired: () => true,
+    api: async (path) => {
+      if (path === "/models/status") return { connected: true, cloudFallbackEnabled: false };
+      calls.push("local-agent-os");
+      return {
+        runId: "run-explicit-001",
+        modelName: "qwen2.5:0.5b",
+        provider: "local_ollama",
+        content: JSON.stringify({ summary: "local result" }),
+        output: { summary: "local result" },
+        usage: {},
+        outputHash: "sha256:local",
+        cloudFallbackUsed: false,
+      };
+    },
+  });
+  const centre = createEntityCoreModelCentre({
+    providers: [browser, companion],
+    defaultProviderId: BROWSER_WEBLLM_PROVIDER_ID,
+  });
+  const request = {
+    agentId: "data-scout",
+    responseSchema: schema,
+    temperature: 0.1,
+    maxTokens: 100,
+    system: "entity-core",
+  };
+  await centre.generate(messages, request);
+  assert.equal(centre.defaultProviderId, BROWSER_WEBLLM_PROVIDER_ID);
+  assert.deepEqual(calls, ["browser"]);
+
+  assert.equal(centre.setDefaultProviderId(LOCAL_AGENT_OS_PROVIDER_ID), LOCAL_AGENT_OS_PROVIDER_ID);
+  assert.equal(centre.defaultProviderId, LOCAL_AGENT_OS_PROVIDER_ID);
+  const result = await centre.generate(messages, request);
+  assert.equal(result.providerId, LOCAL_AGENT_OS_PROVIDER_ID);
+  assert.deepEqual(calls, ["browser", "local-agent-os"]);
+  await assert.rejects(
+    async () => centre.setDefaultProviderId("unknown-provider"),
+    /not registered/,
+  );
 });
