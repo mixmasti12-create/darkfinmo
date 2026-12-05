@@ -105,41 +105,6 @@ test("Finance & News direct research owns instrument, macro, evidence and report
   assert.match(sharedPipeline, /taskCapability === "finance-news\.direct-research"/);
 });
 
-test("Finance & News direct research owns instrument, macro, evidence and report execution", async () => {
-  const [chat, dispatch] = await Promise.all([
-    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
-  ]);
-  const financeStart = chat.indexOf("const executeFinanceNewsCapability = async");
-  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
-  const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
-  assert.ok(financeStart >= 0 && pipelineStart > financeStart && publicResearchStart > pipelineStart,
-    "Finance & News must be a dedicated handler outside the shared completion pipeline.");
-  const financeHandler = chat.slice(financeStart, pipelineStart);
-  const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
-
-  assert.match(chat, /"entity-core-finance-news": \(\) => executeFinanceNewsCapability\(\)/);
-  assert.match(chat, /taskCapability === "finance-news\.direct-research"/);
-  assert.match(dispatch, /capabilityId: "finance-news\.direct-research"[\s\S]*?executorId: "entity-core-finance-news"[\s\S]*?agentId: "data-scout"/);
-  assert.match(financeHandler, /taskCapability !== "finance-news\.direct-research"/);
-  assert.match(financeHandler, /isInstrumentResearchQuery\(userText\)/);
-  assert.match(financeHandler, /runStockIntelligenceResearch\(userText\)/);
-  assert.match(financeHandler, /isWorldBankMacroQuery\(userText\)/);
-  assert.match(financeHandler, /runWorldBankResearch\(userText\)/);
-  assert.match(financeHandler, /getSavedCheckpoint\("public-search"\)/);
-  assert.match(financeHandler, /getSavedCheckpoint\("instrument-research"\)/);
-  assert.match(financeHandler, /getSavedCheckpoint\("macro-data"\)/);
-  assert.match(financeHandler, /getSavedCheckpoint\("evidence-ledger"\)/);
-  assert.match(financeHandler, /appendRetrievedSourceEvidence\(activeState, research\.sources\)/);
-  assert.match(financeHandler, /buildFinanceResearchAnswer\(userText, research\)/);
-  assert.match(financeHandler, /transitionEntityTaskRecord\([\s\S]*?"completed"/);
-  assert.match(financeHandler, /requestsCommanderHandoff\(userText\)/);
-  assert.match(financeHandler, /messageType: "handoff"/);
-  assert.match(financeHandler, /no real-money or paper trade was made/i);
-  assert.doesNotMatch(sharedPipeline, /runStockIntelligenceResearch|runWorldBankResearch|buildFinanceResearchAnswer|domain === "finance-news"/);
-  assert.match(sharedPipeline, /taskCapability === "finance-news\.direct-research"/);
-});
-
 test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
