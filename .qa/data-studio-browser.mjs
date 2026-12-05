@@ -226,7 +226,7 @@ try {
   const mlWorkbenchPostBaseline = postRequests.length;
   await page.getByRole("button", { name: "ML Workbench" }).click();
   await page.locator("#page-ml-workbench").waitFor({ state: "visible" });
-  await page.getByLabel("Task", { exact: true }).selectOption("regression");
+  await page.locator("#page-ml-workbench").getByLabel("Task").selectOption("regression");
   await page.getByLabel("Target column").selectOption("revenue");
   await page.getByRole("button", { name: "Run model" }).click();
   await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
@@ -242,14 +242,14 @@ try {
     "ML Workbench should have no WCAG 2.1 AA axe violations",
   );
 
-  await page.getByLabel("Task", { exact: true }).selectOption("classification");
+  await page.locator("#page-ml-workbench").getByLabel("Task").selectOption("classification");
   await page.getByLabel("Target column").selectOption("segment");
   await page.getByRole("button", { name: "Run model" }).click();
   await page.getByText("Model evaluation completed locally. Review the baseline and warnings before interpreting the result.", { exact: true }).waitFor({ timeout: 15000 });
   await page.getByText("Softmax logistic regression", { exact: true }).waitFor();
   await page.getByText("Beats baseline on macro F1", { exact: true }).waitFor();
 
-  await page.getByLabel("Task", { exact: true }).selectOption("forecast");
+  await page.locator("#page-ml-workbench").getByLabel("Task").selectOption("forecast");
   await page.getByLabel("Target column").selectOption("revenue");
   await page.locator("#page-ml-workbench").getByLabel(/Forecast horizon/).selectOption("3");
   await page.getByRole("button", { name: "Run model" }).click();
@@ -293,7 +293,7 @@ try {
     "Multi-horizon ML Workbench should have no WCAG 2.1 AA axe violations",
   );
 
-  await page.getByLabel("Task", { exact: true }).selectOption("forecast");
+  await page.locator("#page-ml-workbench").getByLabel("Task").selectOption("forecast");
   await page.getByLabel("Target column").selectOption("revenue");
   await page.locator("#page-ml-workbench").getByLabel(/Forecast horizon/).selectOption("1");
   await page.getByLabel("Time column (optional)").selectOption("date");
