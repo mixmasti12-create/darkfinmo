@@ -776,6 +776,7 @@ export function EntityCoreChat() {
   const [error, setError] = useState("");
   const [storageNotice, setStorageNotice] = useState("Loading browser conversation history…");
   const [modelStatus, setModelStatus] = useState(getBrowserModelKernelStatus());
+  const [activeModelCentreStatus, setActiveModelCentreStatus] = useState<EntityCoreModelStatus | null>(null);
   const [historyFilter, setHistoryFilter] = useState("");
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
   const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
@@ -798,6 +799,31 @@ export function EntityCoreChat() {
   const speechSupported = typeof window !== "undefined"
     && "speechSynthesis" in window
     && typeof SpeechSynthesisUtterance !== "undefined";
+  useEffect(() => {
+    let mounted = true;
+    const refreshActiveProvider = async () => {
+      try {
+        const status = await sharedEntityCoreModelCentre.getStatus();
+        if (mounted) setActiveModelCentreStatus(status);
+      } catch {
+        if (mounted) setActiveModelCentreStatus(null);
+      }
+    };
+    const onProviderChanged = () => { void refreshActiveProvider(); };
+    const unsubscribeBrowser = subscribeBrowserModelKernelStatus(() => {
+      void refreshActiveProvider();
+    });
+    window.addEventListener("darkfinmo:entity-core-model-provider-changed", onProviderChanged);
+    document.addEventListener("visibilitychange", onProviderChanged);
+    void refreshActiveProvider();
+    return () => {
+      mounted = false;
+      unsubscribeBrowser();
+      window.removeEventListener("darkfinmo:entity-core-model-provider-changed", onProviderChanged);
+      document.removeEventListener("visibilitychange", onProviderChanged);
+    };
+  }, []);
+
   const speechWindow = typeof window !== "undefined" ? window as SpeechCapableWindow : null;
   const speechInputSupported = Boolean(speechWindow?.SpeechRecognition ?? speechWindow?.webkitSpeechRecognition);
   const availableSpeechVoices = useMemo(() => speechVoices
@@ -3686,11 +3712,24 @@ export function EntityCoreChat() {
             <h2>{active?.title || "New chat"}</h2>
           </div>
           <div className="entity-chat-model">
-            <span className={"entity-chat-dot" + (modelStatus.loaded ? " is-ready" : modelStatus.loading ? " is-loading" : "")} />
-            <span>{modelStatus.loaded ? "Local model ready" : modelStatus.loading ? "Loading model" : "No model loaded"}</span>
-            {!modelStatus.loaded && <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel || modelStatus.loading}>
-              {loadingModel || modelStatus.loading ? "Loading…" : "Load local model"}
-            </button>}
+            <span className={"entity-chat-dot" + (isEntityCoreModelStatusReady(activeModelCentreStatus ?? {}) ? " is-ready" : modelStatus.loading ? " is-loading" : "")} />
+            <span>
+              {!activeModelCentreStatus
+                ? "Checking Model Centre"
+                : activeModelCentreStatus.providerKind === "local-companion"
+                  ? activeModelCentreStatus.connected === true && isEntityCoreModelStatusReady(activeModelCentreStatus)
+                    ? "Termux model ready"
+                    : "Termux model unavailable"
+                  : isEntityCoreModelStatusReady(activeModelCentreStatus)
+                    ? "Browser-local model ready"
+                    : modelStatus.loading ? "Loading browser model" : "No browser model loaded"}
+            </span>
+            {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID
+              && !isEntityCoreModelStatusReady(activeModelCentreStatus) ? (
+                <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel || modelStatus.loading}>
+                  {loadingModel || modelStatus.loading ? "Loading…" : "Load browser model"}
+                </button>
+              ) : null}
           </div>
         </header>
 
