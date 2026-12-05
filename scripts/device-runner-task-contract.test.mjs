@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   getDeviceRunnerAgentForTask,
   normalizeDeviceRunnerResult,
+  normalizeEntityCoreTaskLink,
   validateDeviceRunnerEnqueue,
   validateDeviceRunnerTask,
 } from "../src/device-runner-task-contract.mjs";
@@ -126,4 +127,48 @@ test("oversized or missing model summaries are rejected", () => {
     recommendations: Array(6).fill("x".repeat(240)),
     limitations: Array(8).fill("x".repeat(240)),
   }, task), /safe result limit/);
+});
+
+test("Android task linking resolves the canonical client task reference without copying private conversation data", () => {
+  const link = normalizeEntityCoreTaskLink({
+    taskId: "9d2f7a6e-2be4-43b9-98d3-c28b21b77f8a",
+    clientTaskId: "entity-chat-task-42",
+    conversationId: "conversation-42",
+    capabilityId: "general.public-web-research",
+    objective: "Research the supplied public filing.",
+    status: "running",
+    summary: "The Data Scout is collecting public sources.",
+    accountId: "must-not-be-copied",
+    attachments: [{ fileName: "private.pdf", content: "not copied" }],
+  });
+  assert.equal(link.canonicalTaskId, "9d2f7a6e-2be4-43b9-98d3-c28b21b77f8a");
+  assert.equal(link.entityTaskId, "entity-chat-task-42");
+  assert.notEqual(link.entityTaskId, link.canonicalTaskId);
+  assert.equal(link.entityConversationId, "conversation-42");
+  assert.deepEqual(link.context, {
+    entityCoreTask: {
+      taskId: "9d2f7a6e-2be4-43b9-98d3-c28b21b77f8a",
+      clientTaskId: "entity-chat-task-42",
+      capabilityId: "general.public-web-research",
+      objective: "Research the supplied public filing.",
+      status: "running",
+      summary: "The Data Scout is collecting public sources.",
+    },
+  });
+  assert.equal("accountId" in link, false);
+  assert.equal("attachments" in link.context, false);
+  assert.equal("content" in link.context.entityCoreTask, false);
+  assert.ok(!JSON.stringify(link).includes("private.pdf"));
+});
+
+test("Android task linking rejects malformed canonical IDs and incomplete parent identity", () => {
+  assert.throws(() => normalizeEntityCoreTaskLink({
+    taskId: "not-a-uuid", clientTaskId: "client-1", objective: "Review.", status: "planned", capabilityId: "general.review",
+  }), /invalid canonical ID/);
+  assert.throws(() => normalizeEntityCoreTaskLink({
+    taskId: "9d2f7a6e-2be4-43b9-98d3-c28b21b77f8a", clientTaskId: "", objective: "Review.", status: "planned", capabilityId: "general.review",
+  }), /invalid client reference/);
+  assert.throws(() => normalizeEntityCoreTaskLink({
+    taskId: "9d2f7a6e-2be4-43b9-98d3-c28b21b77f8a", clientTaskId: "client-1", objective: "", status: "planned", capabilityId: "general.review",
+  }), /missing required link metadata/);
 });
