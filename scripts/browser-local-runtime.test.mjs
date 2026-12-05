@@ -48,7 +48,7 @@ test("Finance & News chat researches first, then the dedicated handler hands evi
     "Public and instrument research, macro data and evidence persistence must precede an explicit Commander handoff.",
   );
   assert.ok(chat.includes('"entity-core-finance-news": () => executeFinanceNewsCapability()'));
-  const handoffEnd = financeHandler.indexOf("await recordCapabilityProgress(", handoffPosition);
+  const handoffEnd = financeHandler.indexOf('await recordCapabilityProgress(\n            "finance-synthesis"', handoffPosition);
   const handoff = financeHandler.slice(handoffPosition, handoffEnd);
   assert.ok(handoff.includes("researchPrompt(research.sources)"));
   assert.ok(handoff.includes("evidenceMemoryIds: researchEvidence.memoryIds"));
