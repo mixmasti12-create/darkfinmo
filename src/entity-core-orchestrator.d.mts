@@ -122,6 +122,7 @@ export interface UniversalEntityOrchestratorOptions {
     context: Record<string, unknown>;
   }) => boolean | Promise<boolean>;
   onEvent?: (event: UniversalEntityExecutionEvent) => void;
+  maxConcurrentSteps?: 1 | 2 | 3 | 4;
   now?: () => Date;
   makeId?: (prefix: string) => string;
 }

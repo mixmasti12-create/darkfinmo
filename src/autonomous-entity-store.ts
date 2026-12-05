@@ -4,6 +4,27 @@ import type { EntityState } from "./autonomous-entity-core";
 const DATABASE_NAME = "darkfinmo-entity-memory";
 const DATABASE_VERSION = 1;
 const STORE_NAME = "entity-state";
+const ENTITY_AGENT_MEMORY_OWNERS = new Set([
+  "commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence", "evolution-agent",
+]);
+function normalizeAgentMemories(value: unknown): EntityState["agentMemories"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value)
+    .filter(([agentId, records]) => ENTITY_AGENT_MEMORY_OWNERS.has(agentId) && Array.isArray(records))
+    .map(([agentId, records]) => [agentId, records.slice(-80)])) as EntityState["agentMemories"];
+}
+function normalizeAgentCheckpoints(value: unknown): NonNullable<EntityState["agentCheckpoints"]> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item) => item && typeof item === "object"
+    && ENTITY_AGENT_MEMORY_OWNERS.has(item.agentId)
+    && typeof item.taskId === "string"
+    && typeof item.traceId === "string"
+    && typeof item.stepId === "string"
+    && ["started", "completed", "failed"].includes(item.phase)
+    && Number.isInteger(item.attempt)
+    && typeof item.recordedAt === "string"
+    && item.state && typeof item.state === "object" && !Array.isArray(item.state)).slice(-480);
+}
 const PRIMARY_KEY = "primary";
 export const ENTITY_STATE_CHANGED_EVENT = "darkfinmo:entity-state-changed";
 export interface EntityPersistenceStatus { supported: boolean; backend: "indexeddb" | "memory-only"; message: string }
@@ -43,6 +64,8 @@ export async function loadEntityState(): Promise<EntityState | null> {
             ...state,
             tasks: Array.isArray(state.tasks) ? state.tasks : [],
             taskTrace: Array.isArray(state.taskTrace) ? state.taskTrace : [],
+            agentMemories: normalizeAgentMemories(state.agentMemories),
+            agentCheckpoints: normalizeAgentCheckpoints(state.agentCheckpoints),
             modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
           };
           memoryFallback = hydrated; resolve(hydrated);
@@ -57,6 +80,8 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
     ...state,
     tasks: Array.isArray(state.tasks) ? state.tasks : [],
     taskTrace: Array.isArray(state.taskTrace) ? state.taskTrace : [],
+    agentMemories: normalizeAgentMemories(state.agentMemories),
+    agentCheckpoints: normalizeAgentCheckpoints(state.agentCheckpoints),
     modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
   };
   memoryFallback = normalized;
