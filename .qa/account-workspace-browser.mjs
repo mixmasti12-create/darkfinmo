@@ -484,12 +484,16 @@ async function latestConnectorTask(page, capabilityId, requestText) {
     const taskEvents = (state?.taskTrace ?? [])
       .filter((event) => event.taskId === task.taskId);
     const traceSummaries = taskEvents.map((event) => String(event.summary ?? ""));
+    const evidenceIds = new Set(task.evidenceMemoryIds ?? []);
+    const evidenceItems = (state?.memories ?? []).filter((memory) => evidenceIds.has(memory.id))
+      .map((memory) => ({ title: memory.title, sourceUrl: memory.sourceUrl, content: memory.content }));
     return {
       taskId: task.taskId,
       capabilityId: task.capabilityId,
       status: task.status,
       summary: task.summary,
-      evidenceMemoryIds: task.evidenceMemoryIds ?? [],
+      evidenceMemoryIds: [...evidenceIds],
+      evidenceItems,
       traceSummaries,
       traceEvents: taskEvents.map((event) => ({
         eventType: event.orchestrationEventType ?? event.eventType,
@@ -533,6 +537,12 @@ async function submitConnectorChat(page, {
       "Successful evidence retrieval must remain distinct from the later model-unavailable disposition.");
     assert.ok(task.evidenceMemoryIds.length > 0,
       "Selected GitHub/Render sources must be linked to the original task evidence ledger.");
+    assert.ok(task.evidenceItems.length > 0,
+      "Task evidence IDs must resolve to persisted source-memory records.");
+    assert.ok(task.evidenceItems.every((item) =>
+      typeof item.sourceUrl === "string" && item.sourceUrl.startsWith("https://")
+        && /Search retrieved: \\d{4}-\\d{2}-\\d{2}T/.test(item.content)),
+    "Persisted connector evidence must retain its HTTPS source URL and retrieval timestamp.");
     assert.ok(task.traceEvents.some((event) =>
       event.summary === "Connector returned read-only evidence for the selected GitHub repository."
         || event.summary === "Connector returned read-only evidence for the selected Render service."),
