@@ -504,7 +504,51 @@ BEGIN
      WHERE task_id=v_task.task_id AND user_id=NEW.user_id;
     RETURN NEW;
   END IF;
-  IF v_job.status='cancelled' AND v_task.status='cancelled' THEN RETURN NEW; END IF;
+
+  -- Cancellation of a job that was never claimed still needs to cancel its
+  -- canonical parent. If it was claimed before, only that exact generation
+  -- may cancel the parent; an older queue row must not cancel a newer owner.
+  IF v_job.status='cancelled' THEN
+    IF v_task.status='cancelled' THEN RETURN NEW; END IF;
+    SELECT * INTO v_claim FROM public.entity_core_task_execution_claims
+     WHERE task_id=v_task.task_id AND user_id=NEW.user_id FOR UPDATE;
+    v_claim_found:=FOUND;
+    v_claim_matches:=v_claim_found
+      AND v_job.entity_core_claimant_id IS NOT NULL
+      AND v_job.entity_core_claim_generation IS NOT NULL
+      AND v_claim.claimant_id=v_job.entity_core_claimant_id
+      AND v_claim.claim_generation=v_job.entity_core_claim_generation;
+    IF NOT v_claim_matches
+      AND NOT (v_job.entity_core_claim_generation IS NULL AND NOT v_claim_found) THEN
+      -- Queue event belongs to an obsolete generation or another active surface.
+      RETURN NEW;
+    END IF;
+    IF public.entity_core_task_transition_allowed(v_task.status,'cancelled') THEN
+      UPDATE public.entity_core_tasks
+         SET status='cancelled',version=version+1,event_sequence=event_sequence+1,
+             completed_at=COALESCE(completed_at,clock_timestamp()),updated_at=clock_timestamp()
+       WHERE task_id=v_task.task_id AND user_id=NEW.user_id
+       RETURNING * INTO v_task;
+      INSERT INTO public.entity_core_task_events(
+        task_id,user_id,sequence,idempotency_key,event_type,from_status,to_status,
+        source_surface,actor_type,actor_id,summary,details_json
+      ) VALUES(
+        v_task.task_id,NEW.user_id,v_task.event_sequence,NEW.event_id,'task_cancelled',
+        v_previous_status,v_task.status,'agent_os_cloud','user',NEW.user_id::text,
+        'The account owner cancelled the queued Agent OS task.',
+        jsonb_build_object('queueType','agent_os_job_queue','queueEventId',NEW.event_id,
+          'claimGeneration',v_job.entity_core_claim_generation)
+      ) ON CONFLICT(task_id,idempotency_key) DO NOTHING;
+    END IF;
+    IF v_claim_matches THEN
+      UPDATE public.entity_core_task_execution_claims
+         SET lease_expires_at=LEAST(lease_expires_at,clock_timestamp()),updated_at=clock_timestamp()
+       WHERE task_id=v_task.task_id AND user_id=NEW.user_id
+         AND claimant_id=v_job.entity_core_claimant_id
+         AND claim_generation=v_job.entity_core_claim_generation;
+    END IF;
+    RETURN NEW;
+  END IF;
 
   SELECT * INTO v_claim FROM public.entity_core_task_execution_claims
    WHERE task_id=v_task.task_id AND user_id=NEW.user_id FOR UPDATE;
