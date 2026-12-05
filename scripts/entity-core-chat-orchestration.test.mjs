@@ -598,4 +598,8 @@ test("the legacy Autonomous Entity Console uses the same profile lock for all sh
   }
   assert.match(consoleSource, /const start = useCallback[\s\S]*?await acquireEntityTaskExecutionLock[\s\S]*?await persist\(setEntityStatus\(current, "running"\)\)/);
   assert.match(consoleSource, /const pause = useCallback[\s\S]*?await acquireEntityTaskExecutionLock[\s\S]*?await persist\(setEntityStatus\(latest, "paused"\)\)/);
+  assert.match(consoleSource, /const runCycle = useCallback\(async \(\): Promise<boolean> =>/);
+  assert.match(consoleSource, /return error\.code === "already_running" \? false : true/);
+  assert.match(consoleSource, /shouldRetrySoon \? 1_000 : CYCLE_INTERVAL/,
+    "A transient profile-lock conflict must retry without waiting for the five-minute autonomy interval.");
 });
