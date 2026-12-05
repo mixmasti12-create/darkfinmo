@@ -19,15 +19,14 @@ BEGIN
   CASE jsonb_typeof(p_value)
     WHEN 'object' THEN
       FOR v_key, v_item IN SELECT key, value FROM jsonb_each(p_value) LOOP
-        v_normalized_key := lower(regexp_replace(v_key, '([a-z0-9])([A-Z])', '\1_\2', 'g'));
-        v_normalized_key := regexp_replace(v_normalized_key, '[- ]', '_', 'g');
+        v_normalized_key := lower(replace(replace(v_key, '-', '_'), ' ', '_'));
         IF v_normalized_key = ANY (ARRAY[
           'password','secret','secrets','api_key','apikey','access_token','accesstoken',
           'refresh_token','refreshtoken','authorization','credentials','private_key',
           'privatekey','service_role','servicerole','shell','command','cmd','run_command',
-          'exec','eval','script','file_write','write_file','repository_write',
+          'exec','eval','script','file_write','filewrite','write_file','writefile','runcommand','repository_write','repositorywrite',
           'deploy','deployment','merge','commit','trade','trading','order','broker'
-        ]) OR v_normalized_key ~ '(^|_)(password|secret|secrets|api_key|apikey|access_token|accesstoken|refresh_token|refreshtoken|authorization|credentials|private_key|privatekey|service_role|servicerole|shell|command|cmd|run_command|exec|eval|script|file_write|write_file|repository_write|deploy|deployment|merge|commit|trade|trading|order|broker)(_|$)' THEN
+        ]) OR v_normalized_key ~ '(^|_)(password|secret|secrets|api_key|apikey|access_token|accesstoken|refresh_token|refreshtoken|authorization|credentials|private_key|privatekey|service_role|servicerole|shell|command|cmd|run_command|exec|eval|script|file_write|filewrite|write_file|writefile|runcommand|repository_write|repositorywrite|deploy|deployment|merge|commit|trade|trading|order|broker)(_|$)' THEN
           RETURN false;
         END IF;
         IF NOT public.entity_core_task_json_is_safe(v_item, p_depth + 1) THEN RETURN false; END IF;
@@ -57,7 +56,7 @@ AS $function$
   SELECT p_objective IS NOT NULL
     AND length(trim(p_objective)) BETWEEN 1 AND 500
     AND p_objective !~* '(\\m(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\M|\\m(password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)[[:space:]]*[:=][[:space:]]*[^[:space:],;]{6,}|\\mBearer[[:space:]]+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----|([A-Za-z0-9_-]{16,}\\.){2}[A-Za-z0-9_-]{16,})'
-    AND p_objective !~* '(^|[^[:alnum:]_])(shell|terminal|run[[:space:]]+(a[[:space:]]+)?command|execute[[:space:]]+arbitrary[[:space:]]+code|arbitrary[[:space:]]+code[[:space:]]+execution|production[[:space:]]+deploy(ment)?|deploy[[:space:]]+to[[:space:]]+production|live[[:space:]]+trad(e|ing)|paper[[:space:]]+trad(e|ing)|place[[:space:]]+(a[[:space:]]+)?(live[[:space:]]+)?(buy|sell)[[:space:]]+order|broker[[:space:]]+order|read[[:space:]]+(api[[:space:]]+)?secrets?)([^[:alnum:]_]|$)';
+    AND p_objective !~* '(^|[^[:alnum:]_])(shell|terminal|run[[:space:]]+(a[[:space:]]+)?command|execute[[:space:]]+arbitrary[[:space:]]+code|arbitrary[[:space:]]+code[[:space:]]+execution|production[[:space:]]+deploy(ment)?|deploy[[:space:]]+to[[:space:]]+production|live[[:space:]_-]+trad(e|ing)|paper[[:space:]_-]+trad(e|ing)|place[[:space:]]+(a[[:space:]]+)?(live[[:space:]]+)?(buy|sell)[[:space:]]+order|broker[[:space:]]+order|read[[:space:]]+(api[[:space:]]+)?secrets?)([^[:alnum:]_]|$)';
 $function$;
 
 CREATE TABLE IF NOT EXISTS public.entity_core_tasks (
