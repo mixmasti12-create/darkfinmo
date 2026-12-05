@@ -41,7 +41,7 @@ test("a second tab cannot acquire a task already held by the first tab", async (
     () => acquireEntityTaskExecutionLock(identity, lockManager),
     (error) => error instanceof EntityTaskExecutionLockError
       && error.code === "already_running"
-      && /another DarkFinMo tab/i.test(error.message),
+      && /another tab in this browser profile/i.test(error.message),
   );
   assert.equal(lockManager.held.size, 1, "the rejected contender must not release the first tab's lock");
 
