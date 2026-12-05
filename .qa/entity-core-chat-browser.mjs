@@ -60,7 +60,7 @@ async function readLatestTaskDispatch(capabilityId) {
     return {
       taskId: task.taskId,
       events: (state?.taskTrace ?? []).filter((event) => event.taskId === task.taskId).map((event) => ({
-        type: event.type,
+        eventType: event.orchestrationEventType,
         agentId: event.agentId,
         toolId: event.toolId,
       })),
@@ -230,7 +230,7 @@ try {
   assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
   const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
   assert.ok(financeDispatch?.events.some((event) =>
-    event.type === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout"),
+    event.eventType === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout"),
   "Finance & News is dispatched through its scoped Data Scout adapter.");
 
   // UX Intelligence reviews explicit first-party observations without
@@ -246,7 +246,7 @@ try {
   assert.match(uxAnswer, /UX|user experience|accessibility/i, "UX Intelligence returns its findings in the originating chat.");
   const uxDispatch = await readLatestTaskDispatch("general.first-party-experience-review");
   assert.ok(uxDispatch?.events.some((event) =>
-    event.type === "step_started" && event.toolId === "entity-core-ux-review" && event.agentId === "ux-intelligence"),
+    event.eventType === "step_started" && event.toolId === "entity-core-ux-review" && event.agentId === "ux-intelligence"),
   "UX review is dispatched through its scoped UX Intelligence adapter.");
 
   // Task history reads the local ledger and makes the device/profile boundary explicit.
@@ -262,7 +262,7 @@ try {
   assert.match(historyAnswer, /local task records only/i);
   const historyDispatch = await readLatestTaskDispatch("general.local-evidence-memory");
   assert.ok(historyDispatch?.events.some((event) =>
-    event.type === "step_started" && event.toolId === "entity-core-task-history" && event.agentId === "commander"),
+    event.eventType === "step_started" && event.toolId === "entity-core-task-history" && event.agentId === "commander"),
   "Task history is dispatched through its scoped local-ledger adapter.");
 
   // Local documents stay in this browser profile. After interruption, the
@@ -376,7 +376,7 @@ try {
   assert.equal(resumedDocument.count, 1, "Reattachment resumes the original task without duplicating it.");
   const documentDispatch = await readLatestTaskDispatch("general.local-document-analysis");
   assert.ok(documentDispatch?.events.some((event) =>
-    event.type === "step_started" && event.toolId === "entity-core-local-documents" && event.agentId === "data-scout"),
+    event.eventType === "step_started" && event.toolId === "entity-core-local-documents" && event.agentId === "data-scout"),
   "Document analysis is dispatched through its scoped Data Scout adapter.");
 
   await assertNoHorizontalOverflow();
