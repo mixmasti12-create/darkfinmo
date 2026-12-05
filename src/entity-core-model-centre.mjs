@@ -8,7 +8,7 @@ export const LOCAL_AGENT_OS_PROVIDER_ID = "local-agent-os-companion";
 
 function cleanText(value, field, max = 180) {
   if (typeof value !== "string") throw new TypeError(field + " must be text.");
-  const result = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  const result = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ").trim();
   if (!result || result.length > max) throw new Error(field + " must contain 1 to " + max + " characters.");
   return result;
 }
