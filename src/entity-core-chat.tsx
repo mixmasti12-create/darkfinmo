@@ -4197,19 +4197,22 @@ export function EntityCoreChat() {
 
   const reviewTaskWithEvolution = useCallback(async (taskId: string) => {
     if (busy || evolutionReviewingTaskId) return;
-    const sourceState = entityStateRef.current ?? await loadEntityState();
-    const task = sourceState?.tasks?.find((item) => item.taskId === taskId);
-    if (!task || !["completed", "failed", "interrupted"].includes(task.status)) {
-      setError("Evolution review requires a completed, failed or interrupted Entity Core task.");
-      return;
-    }
-    if (getBrowserModelKernelStatus().loaded !== true) {
-      setError("Load the browser-local model in Model Centre before running an Evolution review. The review will not load it automatically.");
-      return;
-    }
     setEvolutionReviewingTaskId(taskId);
     setError("");
     try {
+      const sourceState = entityStateRef.current ?? await loadEntityState();
+      const task = sourceState?.tasks?.find((item) => item.taskId === taskId);
+      if (!task || !["completed", "failed", "interrupted"].includes(task.status)) {
+        throw new Error("Evolution review requires a completed, failed or interrupted Entity Core task.");
+      }
+      if (getBrowserModelKernelStatus().loaded !== true) {
+        throw new Error("Load the browser-local model in Model Centre before running an Evolution review. The review will not load it automatically.");
+      }
+      const existingReview = sourceState?.agentWorkspaces?.find((workspace) =>
+        workspace.agentId === "evolution-agent"
+        && workspace.taskId === task.taskId
+        && workspace.traceId === task.traceId)?.artifacts.some((artifact) => artifact.stepId === "evolution-review");
+      if (existingReview) throw new Error("This task already has an Evolution review saved. The saved findings remain in its task workspace.");
       const model = await loadEntityBrowserModelKernel();
       if (model.getStatus().loaded !== true) {
         throw new Error("The browser-local model is no longer loaded. No review was run.");
@@ -4223,6 +4226,12 @@ export function EntityCoreChat() {
         || !["completed", "failed", "interrupted"].includes(latestTask.status)) {
         throw new Error("The task changed while the review was running. Review output was not saved.");
       }
+      const alreadySaved = latestState.agentWorkspaces?.some((workspace) =>
+        workspace.agentId === "evolution-agent"
+        && workspace.taskId === task.taskId
+        && workspace.traceId === task.traceId
+        && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"));
+      if (alreadySaved) throw new Error("An Evolution review for this task was saved in another tab. No duplicate was written.");
       const nextState = recordEntityAgentWorkspaceArtifacts(latestState, {
         agentId: "evolution-agent",
         taskId: task.taskId,
@@ -4295,21 +4304,26 @@ export function EntityCoreChat() {
                     type="button"
                     className="entity-chat-evolution-review"
                     onClick={() => void reviewTaskWithEvolution(task.taskId)}
-                    disabled={busy || evolutionReviewingTaskId !== null || modelStatus.loaded !== true}
+                    disabled={busy || evolutionReviewingTaskId !== null || modelStatus.loaded !== true
+                      || entityAgentWorkspaces.some((workspace) =>
+                        workspace.agentId === "evolution-agent"
+                        && workspace.taskId === task.taskId
+                        && workspace.traceId === task.traceId
+                        && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"))}
                     title={modelStatus.loaded === true
                       ? "Run a local advisory review of this task's own trace and checkpoints"
                       : "Load the browser-local model first"}
                   >
                     {evolutionReviewingTaskId === task.taskId
                       ? "Evolution review running…"
-                      : modelStatus.loaded !== true
-                        ? "Load local model to review"
-                        : entityAgentWorkspaces.some((workspace) =>
-                          workspace.agentId === "evolution-agent"
-                          && workspace.taskId === task.taskId
-                          && workspace.traceId === task.traceId)
-                          ? "Review again with Evolution"
-                          : "Review with Evolution Agent"}
+                      : entityAgentWorkspaces.some((workspace) =>
+                        workspace.agentId === "evolution-agent"
+                        && workspace.taskId === task.taskId
+                        && workspace.traceId === task.traceId)
+                          ? "Evolution review saved"
+                          : modelStatus.loaded !== true
+                            ? "Load local model to review"
+                            : "Review with Evolution Agent"}
                   </button>
                 ) : null}
                 {entityAgentWorkspaces.find((workspace) =>
@@ -4330,6 +4344,7 @@ export function EntityCoreChat() {
                           <div key={artifact.id}>
                             <strong>{artifact.title}</strong>
                             <pre>{artifact.content}</pre>
+                            {artifact.evidenceRefs.length ? <small>Task references: {artifact.evidenceRefs.join(", ")}</small> : null}
                           </div>
                         ))}
                     </details>
