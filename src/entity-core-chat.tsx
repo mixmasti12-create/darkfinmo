@@ -1390,6 +1390,9 @@ export function EntityCoreChat() {
 
       const pendingOrchestrationEvents: UniversalEntityExecutionEvent[] = [];
       let activeCapabilityExecutorId = "entity-core-capability-unresolved";
+      let activeCapabilityLeadAgentId: EntityCoreAgentId = "commander";
+      let capabilityStarted = false;
+      let publicResearchResult: ResearchResponse | null = null;
       const flushOrchestrationEvents = async () => {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
         const batch = pendingOrchestrationEvents.splice(0, 100);
@@ -1590,18 +1593,22 @@ export function EntityCoreChat() {
         }
       };
 
-      const executeLegacyCapability = async () => {
+      const executeConversationCompletionPipeline = async () => {
         beginCapabilityExecution();
         try {
-          if (taskTraceReviewRequested || experienceReviewRequested) {
+          if (taskTraceReviewRequested || experienceReviewRequested
+            || (taskCapability === "general.public-web-research" && !publicResearchResult)) {
             throw new Error("This capability requires its dedicated registered handler; the legacy fallback is not permitted.");
           }
-          await recordCapabilityProgress("capability-started", "commander", activeCapabilityExecutorId, "Core started the registered capability adapter.");
+          if (!capabilityStarted) {
+            await recordCapabilityProgress("capability-started", activeCapabilityLeadAgentId, activeCapabilityExecutorId, "Core started the registered capability adapter.");
+            capabilityStarted = true;
+          }
       // Stock lookups use one instrument-aware search path to avoid duplicate metasearch calls.
       // Broad finance/news research uses the public search adapter; World Bank is called only for macro series.
-      let research: ResearchResponse = { sources: [], warning: null, analysis: null };
+      let research: ResearchResponse = publicResearchResult ?? { sources: [], warning: null, analysis: null };
       const instrumentQuery = domain === "finance-news" && !connectorIntent && isInstrumentResearchQuery(userText);
-      if (shouldResearch && !connectorIntent && !instrumentQuery) {
+      if (shouldResearch && !connectorIntent && !instrumentQuery && !publicResearchResult) {
         const savedSearch = getSavedCheckpoint("public-search");
         if (savedSearch?.status === "completed" && savedSearch.output?.sources) {
           research = {
@@ -1950,9 +1957,76 @@ export function EntityCoreChat() {
         }
       };
 
+      const executePublicResearchCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          if (domain === "finance-news" || connectorIntent || !shouldResearch || isInstrumentResearchQuery(userText)) {
+            throw new Error("The public-research executor received a request outside its registered general-research capability.");
+          }
+          await recordCapabilityProgress(
+            "capability-started",
+            "data-scout",
+            activeCapabilityExecutorId,
+            "Data Scout started the registered public-research capability.",
+          );
+          capabilityStarted = true;
+          let research: ResearchResponse = { sources: [], warning: null, analysis: null };
+          const savedSearch = getSavedCheckpoint("public-search");
+          if (savedSearch?.status === "completed" && savedSearch.output?.sources) {
+            research = {
+              sources: savedSearch.output.sources as EntityChatSource[],
+              warning: savedSearch.output.warning ?? null,
+              analysis: savedSearch.output.analysis ?? null,
+            };
+            await recordCapabilityProgress(
+              "public-search",
+              "data-scout",
+              "public-search",
+              "Reused " + research.sources.length + " source lead(s) from the completed checkpoint.",
+              savedSearch.evidenceMemoryIds,
+              "completed",
+              savedSearch.output,
+            );
+          } else {
+            await recordCapabilityProgress(
+              "public-search",
+              "data-scout",
+              "public-search",
+              "Data Scout is searching public sources.",
+            );
+            try {
+              research = await runPublicResearch(userText);
+              await recordCapabilityProgress(
+                "public-search",
+                "data-scout",
+                "public-search",
+                "Data Scout collected " + research.sources.length + " public source lead(s).",
+                [],
+                "completed",
+                research,
+              );
+            } catch (caught) {
+              research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
+              await recordCapabilityProgress(
+                "public-search",
+                "data-scout",
+                "public-search",
+                "Public search was unavailable: " + research.warning,
+                [],
+                "failed",
+              );
+            }
+          }
+          publicResearchResult = research;
+          await executeConversationCompletionPipeline();
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       // Each route has an explicit executor identity and lead role.
-      // UX review and task history have dedicated implementations; remaining
-      // routes temporarily use the bounded legacy handler until extracted.
+      // UX review, task history and public research have dedicated handlers;
+      // remaining routes use the transitional completion pipeline.
       const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
@@ -1961,11 +2035,13 @@ export function EntityCoreChat() {
       const dispatcherExecutorId = dispatcherPlan.steps[0]?.executorId;
       if (!dispatcherExecutorId) throw new Error("The selected Entity Core capability has no registered executor.");
       activeCapabilityExecutorId = dispatcherExecutorId;
+      activeCapabilityLeadAgentId = dispatcherPlan.steps[0]?.agentId ?? "commander";
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
         executors: createEntityCoreCapabilityExecutors({
-          executeCapability: () => executeLegacyCapability(),
+          executeCapability: () => executeConversationCompletionPipeline(),
           handlers: {
+            "entity-core-public-research": () => executePublicResearchCapability(),
             "entity-core-task-history": () => executeTaskHistoryCapability(),
             "entity-core-ux-review": () => executeUxReviewCapability(),
           },
