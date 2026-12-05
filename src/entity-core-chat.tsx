@@ -3759,7 +3759,7 @@ export function EntityCoreChat() {
             {activeModelCentreStatus?.providerId === BROWSER_WEBLLM_PROVIDER_ID
               && !isEntityCoreModelStatusReady(activeModelCentreStatus) ? (
                 <button type="button" onClick={() => void loadLocalModel()} disabled={loadingModel || modelStatus.loading}>
-                  {loadingModel || modelStatus.loading ? "Loading…" : "Load browser model"}
+                  {loadingModel || modelStatus.loading ? "Loading…" : "Load local model"}
                 </button>
               ) : null}
           </div>
