@@ -263,3 +263,76 @@ Nine capability areas have distinct behavioral implementations registered with t
 6. If work is interrupted, leave the active phase, current task and resume instructions accurate.
 7. Do not touch production, databases, secrets, permissions, paid providers or worker activation without explicit phase-specific review and authorization.
 8. Delete this checkpoint only after Phase 8 is accepted and a final release record captures full website + Android acceptance. Do not delete it merely because an individual phase is complete.
+
+
+---
+
+## Current continuation update — 2026-12-05 16:12 UTC
+
+This section supersedes older current-head, resume-pointer and completion statements above where they conflict. Historical commit and deployment records are retained for auditability.
+
+### Current repository and latest durable change
+
+- **GitHub main:** 6e89aee033005349aa7a6e497a2d1858187c46c2.
+- **Merged PR #183:** https://github.com/mixmasti12-create/darkfinmo/pull/183 — fix(core): deduplicate concurrent Entity Core task execution; squash-merged at 2026-12-05 16:11:34 UTC.
+- Changed src/entity-core-orchestrator.mjs and scripts/entity-core-orchestrator.test.mjs.
+- The orchestrator now shares one in-flight promise for repeated execute() calls with the same task ID and trace ID in the same orchestrator instance. Waiting callers receive independent structured-clone result snapshots. Different task/trace identities can continue concurrently.
+- PR-head validation on c911f70f5bfadf29a9496e103f2c9dae9d11ed1c passed: GitHub CI 47540251266, browser smoke 47540251130, and required CircleCI status ci/circleci: verify.
+- Post-merge workflows on 6e89aee033005349aa7a6e497a2d1858187c46c2 were still running at the time of this checkpoint refresh: GitHub CI 47540564003, browser smoke 47540563977, and CircleCI was pending. Recheck these before treating the post-merge commit as fully verified.
+- Scope limitation: PR #183 is an in-memory, single-orchestrator-instance execution claim. It does not coordinate claims between browser tabs, separate browser instances, server workers or Android devices. It is not a durable distributed lease.
+
+### Recent integration milestones now on main
+
+- **PR #169 — Entity Core chat dispatch:** connects the normal chat capability executors through the Universal Agent Runtime while preserving task-scoped memory and checkpoints.
+- **PR #170 — Model Centre:** adds a provider-neutral Model Centre boundary and browser WebLLM integration for Entity Core chat and related local-model tasks. Agent OS model adapters remain distinct and require runtime pairing/configuration; this does not yet prove one fully unified cross-device inference gateway.
+- **PR #171 and #173 — Android foreground/local model path:** add a restricted foreground device runner and opt-in local Agent OS pairing bridge. This is not a background worker or unrestricted device executor; physical-device acceptance remains outstanding.
+- **PR #172 and #174 — Connectors/capability readiness:** connect the GitHub and Render read-only integration path and derive skill availability from registered executors, failing closed where a real handler is missing.
+- **PR #175–#178 — Task ledger and Android task linkage:** add the canonical account-owned task/event/checkpoint schema and authenticated RPC/adapter path, local durable outbox, and explicit Android-to-Entity-Core task linkage. The new ledger migration is source code only until the exact candidate database branch and migration state are reviewed and verified. Do not apply it to production.
+- **PR #179 — No-model progress state:** corrects the stalled/empty progress behavior when no local model is enabled.
+- **PR #180 — Agent workspaces:** adds bounded task-scoped, per-agent browser-local workspaces with isolation and sensitive-value checks. These workspaces are not cross-device/cloud-synced storage.
+- **PR #181–#182 — Evolution reviews:** add user-triggered post-task and completed Finance-mission reviews with task/mission scoping, evidence validation, secret redaction and Risk Auditor/human-review boundaries. These are governed review actions, not continuous automatic self-modification or background learning.
+- **PR #183 — Runtime duplicate execution claim:** prevents repeated same-task execution inside one live orchestrator instance, as described above.
+
+### Phase 1 — current acceptance status
+
+- [x] Main chat creates the universal task envelope and dispatches through registered real capability executors.
+- [x] The supported main-chat handlers preserve task ID, trace ID and originating conversation linkage in authenticated browser acceptance.
+- [x] General public research has the dependency-linked Data Scout → Risk Auditor → Commander workflow.
+- [x] Local document analysis has Data Scout intake → Commander synthesis; documents remain bounded and browser-local.
+- [x] Finance & News has Data Scout → optional instrument-specific Quant Strategist → Risk Auditor → Commander.
+- [x] Selected GitHub and Render reads enforce explicit resource choice, account authorization and read-only scope.
+- [x] Model-unavailable routes use explicit wait states rather than fabricating model output; task progress is persisted before dependent visible responses.
+- [x] Same-turn repeated chat form submissions are suppressed by the chat-level submission guard.
+- [x] Same-task/trace concurrent orchestrator calls are now deduplicated within one orchestrator instance by PR #183.
+- [x] Separate task identities retain independent concurrent execution; PR #183 adds a regression test for this behavior.
+- [x] Combined GitHub+Render requests are handled deterministically by asking the user to choose a provider before any connector read. This is safe clarification, not a multi-provider comparison executor.
+- [ ] Actual user-loaded browser-model behavior and device compatibility are not yet independently verified on the user's target environment.
+- [ ] Cross-tab and cross-device duplicate claims are not solved by PR #183. Browser IndexedDB still stores a shared state snapshot under a single key; simultaneous writes from separate tabs need explicit conflict/merge or transactional version handling and acceptance tests.
+- [ ] Full interruption/reconnect/retry/concurrent-session behavior still needs one end-to-end close-out run. Existing component/unit/browser tests cover many individual states but do not replace cross-tab and real deployment acceptance.
+- [ ] Account-ledger integration must be revalidated against the exact candidate Neon branch with the new migration state. A migration's presence in GitHub source does not mean it has been applied to a live database.
+- [ ] Candidate public UI, loaded-model execution and Android task return must pass independent acceptance on the same release.
+- **Phase 1 remains ACTIVE and is not accepted.**
+
+### Later phase status
+
+- **Phase 2 — Universal Tool/Skill Registry: PARTIAL.** Dedicated capability handlers and executor-derived skill registration exist. A complete normalized registry for every adapter, including consistent schemas, auth/permission contract, execution location, health, cost/rate limits, observability and provenance, is not complete.
+- **Phase 3 — six independently runnable agents: PARTIAL.** The runtime and all six identities exist; public research, local-document and Finance & News have real multi-step specialist DAGs. Every role does not yet have a complete, independently verifiable reasoning loop, private memory/workspace/permissions and broad task delegation across all routes.
+- **Phase 4 — unified Model Centre: PARTIAL.** Browser WebLLM and provider-adapter seams exist; Node Agent OS has local Ollama/llama.cpp paths, and an Android/Termux bridge is opt-in. Model loading, assignment, structured/tool capability, fallback and tracing are not yet proven through one shared live website + APK gateway.
+- **Phase 5 — shared persistence/event bus: PARTIAL.** Canonical task/event/checkpoint RPCs and an authenticated account-scoped adapter/outbox exist in source. Exact isolated-database migration application, runtime binding, cross-device history and cross-tab state conflict handling are not yet accepted.
+- **Phase 6 — Android companion: PARTIAL.** Pairing UI, restricted foreground runner, local inference bridge and task linkage exist in source. Physical Android pairing/task execution/recovery/revocation, release signing and shared release version are outstanding. Background service/WorkManager support is not active.
+- **Phase 7 — Evolution: PARTIAL.** User-triggered task and Finance-mission review is implemented with bounded, governed artifacts. Continuous evaluation, automatic failure-driven targeted re-research, versioned improvement trials and approved promotion are not complete.
+- **Phase 8 — end-to-end release: NOT ACCEPTED.** Passing GitHub/CircleCI/browser workflows do not prove that the public candidate UI is reachable or that the APK and website run the same verified release.
+
+### Candidate and production release boundary
+
+- The last specifically documented candidate deployment in the earlier checkpoint was built from the code line at 3e89f304d143c4f9ea903474ddbe8823da157a1b (GitLab candidate mirror commit 8c0a682e56a8c4fc894a8425f0f142c9b7c68d7c). That snapshot predates the later PR #169–#183 integrations. **Do not claim that the current main head is deployed to the candidate website until a new Render deploy is observed and independently checked.**
+- The prior external HTTP checks of the candidate root and /api/health returned Internal Error, while Render's recorded deployment state was live. Independent public HTTP/UI inspection remains a release blocker.
+- Production remains on its older historical snapshot and must remain untouched until explicit release authorization.
+- No database migration, worker activation, background autonomy, paid provider, permission expansion, production deployment, real-money trading or paper trading is authorized by this checkpoint.
+
+### Exact resume pointer
+
+- **Active phase:** Phase 1 — Universal Core execution contract and chat orchestration.
+- **Next task:** design and test deterministic cross-tab local-state conflict handling and canonical task claim semantics. Start by inspecting IndexedDB state read/write call sites, the current task outbox/version fields, and browser multi-page test harness. Prefer a narrow revision/CAS or merge strategy with explicit ownership boundaries; do not solve it by making IndexedDB a competing master ledger. Add deterministic two-tab duplicate-submit, independent-task concurrency, interrupted-write and reload/recovery browser acceptance.
+- **Do not move to Phase 2 or call Phase 1 accepted until the outstanding acceptance items above are evidenced.**
+- **Before any public release work:** verify the selected Render workspace/service and exact candidate branch/commit, independently inspect public endpoints/UI, review exact Neon candidate database branch and pending migrations, then test the matching APK on a physical Android device. Production remains a separate explicitly approved release action.
