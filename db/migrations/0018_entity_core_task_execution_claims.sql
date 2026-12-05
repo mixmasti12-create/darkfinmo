@@ -50,6 +50,7 @@ BEGIN
   END IF;
   IF p_task_id IS NULL OR p_claimant_id IS NULL
     OR p_lease_seconds IS NULL OR p_lease_seconds NOT BETWEEN 30 AND 180
+    OR p_source_surface IS NULL
     OR p_source_surface NOT IN ('entity_core_web','android_device','local_agent_os','agent_os_cloud') THEN
     RAISE EXCEPTION 'The Entity Core execution claim request is invalid.' USING ERRCODE = '22023';
   END IF;
