@@ -45,10 +45,10 @@ test("shared Model Centre exposes the browser provider without loading it or con
   assert.equal(status.loaded, false);
   assert.deepEqual(calls, {});
   const result = await centre.generate([
-    { role: "user", content: "first line\\nsecond\\tline\\u0000marker" },
+    { role: "user", content: "first line\nsecond\tline\u0000marker" },
   ], { temperature: 0.2, maxTokens: 120 });
   assert.deepEqual(calls.messages, [
-    { role: "user", content: "first line\\nsecond\\tline marker" },
+    { role: "user", content: "first line\nsecond\tline marker" },
   ], "Prompt newlines and tabs are preserved while unsafe control characters are removed.");
   assert.equal(result.provider, "webllm-browser");
   assert.equal(result.system, "entity-core");
