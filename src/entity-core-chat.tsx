@@ -842,6 +842,7 @@ export function EntityCoreChat() {
   const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
   const [entityAgentWorkspaces, setEntityAgentWorkspaces] = useState<EntityAgentWorkspace[]>([]);
   const [evolutionReviewingTaskId, setEvolutionReviewingTaskId] = useState<string | null>(null);
+  const evolutionReviewInFlightRef = useRef<string | null>(null);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
   const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
   const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
@@ -4196,7 +4197,8 @@ export function EntityCoreChat() {
   }, [busy, draft, executionSessionId, files, persist, persistSharedEntityState, researchEnabled]);
 
   const reviewTaskWithEvolution = useCallback(async (taskId: string) => {
-    if (busy || evolutionReviewingTaskId) return;
+    if (busy || evolutionReviewInFlightRef.current) return;
+    evolutionReviewInFlightRef.current = taskId;
     setEvolutionReviewingTaskId(taskId);
     setError("");
     try {
@@ -4245,9 +4247,10 @@ export function EntityCoreChat() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Evolution review could not be saved.");
     } finally {
+      evolutionReviewInFlightRef.current = null;
       setEvolutionReviewingTaskId(null);
     }
-  }, [busy, evolutionReviewingTaskId, persistSharedEntityState]);
+  }, [busy, persistSharedEntityState]);
 
   const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
@@ -4319,7 +4322,8 @@ export function EntityCoreChat() {
                       : entityAgentWorkspaces.some((workspace) =>
                         workspace.agentId === "evolution-agent"
                         && workspace.taskId === task.taskId
-                        && workspace.traceId === task.traceId)
+                        && workspace.traceId === task.traceId
+                        && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"))
                           ? "Evolution review saved"
                           : modelStatus.loaded !== true
                             ? "Load local model to review"
