@@ -136,6 +136,12 @@ test("native runner binds claimed work to the current account and device and kee
   assert.match(activity, /onPause\(\)[\s\S]*deviceRunnerLoop\.stop\(\)/);
   assert.match(activity, /backgroundExecutionEnabled", false/);
   assert.match(vault, /isJwtCurrent\(sessionToken, 330L\)/);
+  assert.match(vault, /boolean hasLeaseWindow\(\)/);
+  assert.match(runnerLoop, /credentials\.hasLeaseWindow\(\)/);
+  assert.match(runnerLoop, /previous\.isAlive\(\)/);
+  assert.match(runnerLoop, /actionExecutor\.shutdownNow\(\)/);
+  assert.match(activity, /case "credentials\.clear":[\s\S]*deviceRunnerLoop\.stop\(\)/);
+  assert.match(activity, /onDestroy\(\)[\s\S]*deviceRunnerLoop\.close\(\)/);
 });
 
 test("Entity Core requires an explicitly loaded local model and user approval for foreground tasks", () => {
