@@ -132,6 +132,7 @@ test("Agent OS queue eligibility helpers preserve direct table-deny boundaries",
   assert.ok(cleanup.includes("SET search_path = pg_catalog, public"));
   assert.ok(runnable.includes("SECURITY DEFINER"));
   assert.ok(runnable.includes("SET search_path = pg_catalog, public"));
+  assert.ok(!runnable.includes("STABLE"));
   assert.ok(migration.includes("REVOKE ALL ON FUNCTION public.retire_superseded_agent_os_jobs()"));
   assert.ok(migration.includes("REVOKE ALL ON FUNCTION public.agent_os_entity_core_task_is_claimable(uuid,uuid)"));
   assert.ok(migration.includes("GRANT EXECUTE ON FUNCTION public.retire_superseded_agent_os_jobs()"));
