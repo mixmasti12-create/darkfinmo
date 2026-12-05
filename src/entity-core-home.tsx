@@ -589,7 +589,7 @@ function NativeCompanionStatus() {
             </button>
           </div>
           <p className="entity-core-native-footnote">
-            Queueing is explicit approval. Selecting an active Entity Core task links this Android work and its conversation to that canonical parent. Leaving the selector unchanged creates a new canonical Android task. Only the six allowlisted task types can run, using supplied context and the loaded local model.
+            Queueing is explicit approval. Selecting an active Entity Core task links this Android work and its conversation to that canonical parent. Leaving the selector unchanged creates a new canonical Android task. Only the six allowlisted task types can run, using supplied context and the loaded local model. Sources must be supplied in the task context; this executor does not claim independent web access.
           </p>
         </div>
       ) : null}
