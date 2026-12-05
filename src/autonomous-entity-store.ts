@@ -108,6 +108,134 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
   }
   return result;
 }
+
+export interface EntityTaskExecutionClaimOptions {
+  leaseMs?: number;
+  now?: () => number;
+}
+
+interface StoredEntityTaskExecutionClaim {
+  key: string;
+  taskId: string;
+  traceId: string;
+  ownerId: string;
+  expiresAt: number;
+  updatedAt: number;
+}
+
+function normalizeClaimIdentity(value: unknown, field: string, max = 160): string {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
+    throw new TypeError(field + " must contain 1 to " + max + " characters.");
+  }
+  return value.trim();
+}
+
+function entityTaskClaimKey(taskId: string, traceId: string): string {
+  return "task-claim:" + encodeURIComponent(taskId) + ":" + encodeURIComponent(traceId);
+}
+
+function claimLease(options: EntityTaskExecutionClaimOptions = {}): { now: number; leaseMs: number } {
+  const now = options.now?.() ?? Date.now();
+  const leaseMs = options.leaseMs ?? 120_000;
+  if (!Number.isFinite(now) || now < 0) throw new TypeError("Task claim clock must return a non-negative timestamp.");
+  if (!Number.isInteger(leaseMs) || leaseMs < 1_000 || leaseMs > 600_000) {
+    throw new RangeError("Task claim lease must be between 1,000 and 600,000 milliseconds.");
+  }
+  return { now, leaseMs };
+}
+
+async function updateEntityTaskClaim(
+  taskIdInput: string,
+  traceIdInput: string,
+  ownerIdInput: string,
+  mode: "acquire" | "renew" | "release",
+  options: EntityTaskExecutionClaimOptions = {},
+): Promise<boolean> {
+  const taskId = normalizeClaimIdentity(taskIdInput, "Task ID");
+  const traceId = normalizeClaimIdentity(traceIdInput, "Trace ID");
+  const ownerId = normalizeClaimIdentity(ownerIdInput, "Claim owner ID");
+  const key = entityTaskClaimKey(taskId, traceId);
+  const { now, leaseMs } = claimLease(options);
+  const db = await openDatabase();
+
+  return new Promise<boolean>((resolve, reject) => {
+    const transaction = db.transaction(STORE_NAME, "readwrite");
+    const store = transaction.objectStore(STORE_NAME);
+    const request = store.get(key);
+    let changed = false;
+
+    request.onsuccess = () => {
+      const row = request.result as { claim?: StoredEntityTaskExecutionClaim } | undefined;
+      const current = row?.claim;
+      if (mode === "acquire") {
+        const heldByAnotherOwner = current
+          && current.expiresAt > now
+          && current.ownerId !== ownerId;
+        if (!heldByAnotherOwner) {
+          const claim: StoredEntityTaskExecutionClaim = {
+            key, taskId, traceId, ownerId,
+            expiresAt: now + leaseMs,
+            updatedAt: now,
+          };
+          store.put({ key, claim });
+          changed = true;
+        }
+      } else if (mode === "renew") {
+        if (current?.ownerId === ownerId && current.expiresAt > now) {
+          store.put({
+            key,
+            claim: { ...current, expiresAt: now + leaseMs, updatedAt: now },
+          });
+          changed = true;
+        }
+      } else if (current?.ownerId === ownerId) {
+        store.delete(key);
+        changed = true;
+      }
+    };
+
+    request.onerror = () => {
+      try { transaction.abort(); } catch { /* Transaction may already be inactive. */ }
+    };
+    transaction.oncomplete = () => resolve(changed);
+    transaction.onerror = () => reject(transaction.error ?? new Error("Entity task claim transaction failed."));
+    transaction.onabort = () => reject(transaction.error ?? new Error("Entity task claim transaction was aborted."));
+  });
+}
+
+/**
+ * Atomically claims one task/trace identity across tabs in this browser profile.
+ * This IndexedDB lease is intentionally local; it is not a server/distributed lock.
+ */
+export function acquireEntityTaskExecutionClaim(
+  taskId: string,
+  traceId: string,
+  ownerId: string,
+  options: EntityTaskExecutionClaimOptions = {},
+): Promise<boolean> {
+  return updateEntityTaskClaim(taskId, traceId, ownerId, "acquire", options);
+}
+
+/** Extends a live claim only while it is still owned by the caller. */
+export function renewEntityTaskExecutionClaim(
+  taskId: string,
+  traceId: string,
+  ownerId: string,
+  options: EntityTaskExecutionClaimOptions = {},
+): Promise<boolean> {
+  return updateEntityTaskClaim(taskId, traceId, ownerId, "renew", options);
+}
+
+/** Releases only the matching owner's claim; stale owners cannot release a newer claim. */
+export function releaseEntityTaskExecutionClaim(
+  taskId: string,
+  traceId: string,
+  ownerId: string,
+  options: EntityTaskExecutionClaimOptions = {},
+): Promise<boolean> {
+  return updateEntityTaskClaim(taskId, traceId, ownerId, "release", options);
+}
+
 export async function clearEntityState(): Promise<void> {
   memoryFallback = null;
   try {
