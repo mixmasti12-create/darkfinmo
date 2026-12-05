@@ -901,10 +901,39 @@ function sanitizeCapabilityCheckpointOutput(
       }].filter((source) => Boolean(source.title && source.retrievedAt));
     })
     : [];
+  const evidenceMemoryIds = Array.isArray(value.evidenceMemoryIds)
+    ? [...new Set(value.evidenceMemoryIds.slice(0, 40)
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => cleanText(item, 140)))]
+    : [];
+  const rawAudit = value.audit && typeof value.audit === "object" && !Array.isArray(value.audit)
+    ? value.audit
+    : null;
+  const audit = rawAudit
+    && Number.isInteger(rawAudit.reviewedSourceCount)
+    && rawAudit.reviewedSourceCount >= 0
+    && rawAudit.reviewedSourceCount <= 100
+    && Number.isInteger(rawAudit.acceptedSourceCount)
+    && rawAudit.acceptedSourceCount >= 0
+    && rawAudit.acceptedSourceCount <= rawAudit.reviewedSourceCount
+    && Number.isInteger(rawAudit.rejectedSourceCount)
+    && rawAudit.rejectedSourceCount >= 0
+    && rawAudit.rejectedSourceCount <= rawAudit.reviewedSourceCount
+    && rawAudit.acceptedSourceCount + rawAudit.rejectedSourceCount === rawAudit.reviewedSourceCount
+    && rawAudit.sourceClaimsIndependentlyVerified === false
+    ? {
+        reviewedSourceCount: rawAudit.reviewedSourceCount,
+        acceptedSourceCount: rawAudit.acceptedSourceCount,
+        rejectedSourceCount: rawAudit.rejectedSourceCount,
+        sourceClaimsIndependentlyVerified: false as const,
+      }
+    : null;
   return {
     ...(sources.length ? { sources } : {}),
     ...(value.warning === null || typeof value.warning === "string" ? { warning: value.warning === null ? null : cleanText(value.warning, 500) } : {}),
     ...(value.analysis === null || typeof value.analysis === "string" ? { analysis: value.analysis === null ? null : cleanText(value.analysis, 1_200) } : {}),
+    ...(evidenceMemoryIds.length ? { evidenceMemoryIds } : {}),
+    ...(audit ? { audit } : {}),
   };
 }
 
