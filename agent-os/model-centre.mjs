@@ -428,6 +428,14 @@ export function createModelCentre(options = {}) {
     });
   }
   function listCatalog() {
+    const current = core.getModelCentreStatus();
+    // The SQLite inventory is shared by the Node companion, but provider
+    // identity is not stored per model row. Never relabel an inventory that
+    // was last populated by a different runtime or loopback origin.
+    const runtimeMatches = provider === "llama.cpp"
+      ? current.ollamaVersion === "llama.cpp"
+      : current.ollamaVersion !== "llama.cpp";
+    if (current.origin !== origin || !runtimeMatches) return [];
     return core.listLocalModels().map(model => createModelDescriptor(modelProviderId, {
       modelId: model.modelName,
       displayName: model.modelName,
