@@ -145,9 +145,10 @@ test("authenticated local companion exposes Model Centre inspection, assignment,
   const catalogueResponse = await fetch(base + "/models/catalog", { headers });
   assert.equal(catalogueResponse.status, 200);
   const catalogue = await catalogueResponse.json();
+  assert.equal(catalogue.schemaVersion, 1);
   assert.equal(catalogue.provider.providerId, "ollama-loopback");
   assert.equal(catalogue.provider.executionLocation, "node-loopback");
-  assert.equal(catalogue.provider.connected, true);
+  assert.equal(catalogue.status.connected, true);
   assert.equal(catalogue.models[0].modelRef, "ollama-loopback:qwen2.5:0.5b");
   assert.equal(catalogue.models[0].capabilities.toolCalling, false);
 
