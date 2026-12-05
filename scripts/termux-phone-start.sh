@@ -25,6 +25,7 @@ if [ ! -s "$LOCAL_AGENT_TOKEN_FILE" ]; then
   od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$LOCAL_AGENT_TOKEN_FILE"
   chmod 600 "$LOCAL_AGENT_TOKEN_FILE"
 fi
+chmod 600 "$LOCAL_AGENT_TOKEN_FILE"
 DARKFINMO_AGENT_OS_TOKEN="$(tr -d '\r\n' < "$LOCAL_AGENT_TOKEN_FILE")"
 if ! [[ "$DARKFINMO_AGENT_OS_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then
   echo "The stored local Agent OS token is invalid. Remove $LOCAL_AGENT_TOKEN_FILE and restart to generate a new one." >&2
