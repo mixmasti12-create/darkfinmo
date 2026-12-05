@@ -89,6 +89,9 @@ test('universal Entity Core intake separates general tasks from Finance & News',
   assert.equal(classifyEntityTaskDomain('Find the latest news for AAPL'), 'finance-news');
   assert.equal(classifyEntityTaskDomain('US'), 'general');
   assert.equal(classifyEntityTaskDomain('AI'), 'general');
+  assert.equal(classifyEntityTaskDomain('Review the UX of this product flow'), 'general');
+  assert.equal(classifyEntityTaskDomain('Explain the UI, URL and HTTP status codes'), 'general');
+  assert.equal(classifyEntityTaskDomain('Debug the SQL query and inspect the CSS layout'), 'general');
   assert.equal(isAllowedEntityResearchQuery('Summarize the latest RBI policy-rate announcement'), false);
 });
 
