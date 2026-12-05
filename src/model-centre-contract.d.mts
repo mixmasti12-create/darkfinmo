@@ -66,4 +66,4 @@ export function createModelRef(providerId: ModelProviderId, modelId: string): st
 export function parseModelRef(value: string): { providerId: ModelProviderId; modelId: string; modelRef: string } | null;
 export function createModelDescriptor(providerId: ModelProviderId, input?: Record<string, unknown>): ModelDescriptor;
 export function normalizeModelProviderStatus(providerId: ModelProviderId, input?: Record<string, unknown>): ModelProviderStatus;
-export function modelSupportsCapabilities(model: ModelDescriptor, requirements?: Partial<ModelCapabilitySet> & { executionLocation?: ModelExecutionLocation }): boolean;
+export function modelSupportsCapabilities(model: ModelDescriptor, requirements?: { chat?: boolean; streaming?: boolean; structuredOutput?: StructuredOutputMode; toolCalling?: boolean; vision?: boolean; embeddings?: boolean; executionLocation?: ModelExecutionLocation }): boolean;
