@@ -42,9 +42,11 @@ import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
 import {
   createCanonicalEntityCoreTask,
+  listCanonicalEntityCoreTasks,
   recordCanonicalEntityCoreTaskEvent,
   saveCanonicalEntityCoreTaskCheckpoint,
 } from "./entity-core-task-ledger";
+import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
@@ -838,6 +840,9 @@ export function EntityCoreChat() {
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
   const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
+  const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
+  const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
+  const [loadingAccountTasks, setLoadingAccountTasks] = useState(false);
   const executionSessionId = useMemo(() => getEntityChatExecutionSessionId(), []);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [speechPaused, setSpeechPaused] = useState(false);
@@ -1160,6 +1165,47 @@ export function EntityCoreChat() {
     setDraft("");
     setFiles([]);
   }, [setCurrent]);
+
+  const refreshCanonicalTaskLedger = useCallback(async () => {
+    setLoadingAccountTasks(true);
+    try {
+      const result = await listCanonicalEntityCoreTasks(20);
+      if (result.status === "listed") {
+        const tasks = result.tasks ?? [];
+        setAccountTasks(tasks);
+        setAccountTaskNotice(tasks.length
+          ? "Showing " + tasks.length + " recent tasks from the signed-in account."
+          : "No account-wide tasks have been recorded yet.");
+      } else if (result.reason === "migration_not_installed") {
+        setAccountTasks([]);
+        setAccountTaskNotice("The shared task ledger is not installed on this deployment yet. Browser-local task history remains available.");
+      } else {
+        setAccountTasks([]);
+        setAccountTaskNotice("Sign in to view tasks across the website and Android companion.");
+      }
+    } catch (error) {
+      setAccountTaskNotice(error instanceof Error
+        ? "Account task history could not be loaded: " + error.message.slice(0, 160)
+        : "Account task history could not be loaded.");
+    } finally {
+      setLoadingAccountTasks(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const onSignedIn = () => { void refreshCanonicalTaskLedger(); };
+    const onSignedOut = () => {
+      setAccountTasks([]);
+      setAccountTaskNotice("Signed out. Account-wide task history is hidden.");
+    };
+    document.addEventListener("darkfinmo:account-signed-in", onSignedIn);
+    document.addEventListener("darkfinmo:account-signed-out", onSignedOut);
+    void refreshCanonicalTaskLedger();
+    return () => {
+      document.removeEventListener("darkfinmo:account-signed-in", onSignedIn);
+      document.removeEventListener("darkfinmo:account-signed-out", onSignedOut);
+    };
+  }, [refreshCanonicalTaskLedger]);
 
   const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
     const previous = entityStateRef.current;
