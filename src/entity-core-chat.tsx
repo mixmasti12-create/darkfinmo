@@ -1268,7 +1268,7 @@ export function EntityCoreChat() {
 
     entityStateRef.current = persistedState;
     setEntityTasks(persistedState.tasks ?? []);
-    setEntityTaskTrace(persistedState.taskTrace ?? []);
+    setEntityTaskTrace(next.taskTrace ?? []);
     const result = await saveEntityState(persistedState);
     setTaskStorageNotice(result.message);
 
