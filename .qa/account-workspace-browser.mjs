@@ -32,6 +32,7 @@ const tokenProblems = [];
 const pageErrors = [];
 const authDebugMessages = [];
 const unexpectedExternalRequests = [];
+const localFileUploadRequests = [];
 
 function corsHeaders(request) {
   const requestHeaders = request.headers();
@@ -338,13 +339,19 @@ async function handleFinanceResearch(route) {
   const url = new URL(request.url());
   financeRequests.push({ method: request.method(), path: url.pathname });
   if (url.pathname === "/api/v1/research/search" && request.method() === "GET") {
+    const query = (url.searchParams.get("q") ?? "").toLowerCase();
+    const macroFixture = /gdp|inflation|macroeconomic/.test(query);
     await jsonReply(route, 200, {
       retrievedAt: "2026-12-05T10:45:00.000Z",
       warning: null,
       results: [{
-        title: "Fixture macroeconomic briefing",
-        url: "https://research.example.test/fixture-macro-brief",
-        snippet: "Fixture public-source lead for the macroeconomic question.",
+        title: macroFixture ? "Fixture macroeconomic briefing" : "Fixture public research source",
+        url: macroFixture
+          ? "https://research.example.test/fixture-macro-brief"
+          : "https://research.example.test/fixture-public-source",
+        snippet: macroFixture
+          ? "Fixture public-source lead for the macroeconomic question."
+          : "Fixture public-source lead for the explicit current research request.",
         publishedDate: "2026-12-04T00:00:00.000Z",
       }],
     });
@@ -352,11 +359,14 @@ async function handleFinanceResearch(route) {
   }
   if (url.pathname === "/api/v1/research/page" && request.method() === "POST") {
     const body = requestJson(request);
+    const macroFixture = typeof body.url === "string" && body.url.includes("fixture-macro-brief");
     await jsonReply(route, 200, {
-      title: "Fixture macroeconomic briefing",
+      title: macroFixture ? "Fixture macroeconomic briefing" : "Fixture public research source",
       publishedAt: "2026-12-04T00:00:00.000Z",
       retrievedAt: "2026-12-05T10:46:00.000Z",
-      text: "Fixture page excerpt. These are discovery leads and must be independently verified.",
+      text: macroFixture
+        ? "Fixture macroeconomic page excerpt. These are discovery leads and must be independently verified."
+        : "Fixture current public research excerpt. These are discovery leads and must be independently verified.",
     });
     return;
   }
@@ -537,8 +547,8 @@ async function handleConnector(route) {
   await jsonReply(route, 404, { error: "fixture_route_not_found" });
 }
 
-async function latestConnectorTask(page, capabilityId, requestText) {
-  return page.evaluate(async ({ expectedCapabilityId, expectedText }) => {
+async function latestConnectorTask(page, capabilityId, requestText, expectedForbiddenText = null) {
+  return page.evaluate(async ({ expectedCapabilityId, expectedText, forbiddenText }) => {
     const db = await new Promise((resolve, reject) => {
       const request = indexedDB.open("darkfinmo-entity-memory", 1);
       request.onsuccess = () => resolve(request.result);
@@ -567,6 +577,9 @@ async function latestConnectorTask(page, capabilityId, requestText) {
       evidenceMemoryIds: [...evidenceIds],
       evidenceItems,
       traceSummaries,
+      entityStateContainsForbiddenText: typeof forbiddenText === "string"
+        ? JSON.stringify(state ?? {}).includes(forbiddenText)
+        : false,
       traceEvents: taskEvents.map((event) => ({
         eventType: event.orchestrationEventType ?? event.eventType,
         agentId: event.agentId,
@@ -575,7 +588,7 @@ async function latestConnectorTask(page, capabilityId, requestText) {
         summary: event.summary,
       })),
     };
-  }, { expectedCapabilityId: capabilityId, expectedText: requestText });
+  }, { expectedCapabilityId: capabilityId, expectedText: requestText, forbiddenText: expectedForbiddenText });
 }
 
 async function submitCodingConversation(page, prompt, { expectResearch = false } = {}) {
@@ -706,8 +719,12 @@ async function submitFinanceChat(page, prompt) {
     event.eventType === "step_started" && event.agentId === "data-scout"
       && event.toolId === "entity-core-finance-news"),
   "The originating task trace must identify the dedicated Finance & News Data Scout executor.");
-  assert.ok(task.traceSummaries.includes("Finance & News report was saved to the originating conversation."),
-    "The task trace must record the persisted direct report.");
+  assert.ok(task.traceEvents.some((event) =>
+    event.stepId === "finance-synthesis"
+      && event.agentId === "commander"
+      && event.toolId === "finance-report-builder"
+      && event.summary.includes("Finance & News report was completed and is ready")),
+  "The originating task must persist the completed Finance report disposition before the response is shown.");
 
   const calls = financeRequests.slice(priorRequestCount);
   assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
@@ -716,6 +733,216 @@ async function submitFinanceChat(page, prompt) {
   assert.equal(calls.some((item) => item.path === "/api/v1/intelligence/search"), false,
     "A macro-only task must not be misrouted to instrument lookup.");
   return { responseText, task, calls };
+}
+
+async function submitPublicResearchChat(page, prompt) {
+  const priorResearchCalls = financeRequests.length;
+  const priorConnectorCalls = connectorRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const answer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "I have your request, but a generative model is not loaded." }).last();
+  await answer.waitFor({ state: "visible" });
+  const responseText = await answer.innerText();
+  assert.match(responseText, /I have not invented an answer/);
+  assert.match(responseText, /Fixture public research source/);
+  assert.match(responseText, /Search retrieved: 2026-12-05T10:45:00.000Z/);
+
+  const task = await latestConnectorTask(page, "general.public-web-research", prompt);
+  assert.ok(task, "Public research must preserve the original Entity Core task.");
+  assert.equal(task.status, "waiting-for-input",
+    "Public research evidence must be saved even when synthesis waits for the user-loaded local model.");
+  assert.ok(task.evidenceMemoryIds.length >= 1);
+  assert.ok(task.evidenceItems.some((item) =>
+    item.sourceUrl === "https://research.example.test/fixture-public-source"
+      && /Search retrieved: 2026-12-05T10:45:00.000Z/.test(item.content)),
+  "The original public URL and retrieval timestamp must be linked to the task evidence ledger.");
+  assert.ok(task.traceEvents.some((event) =>
+    event.eventType === "step_started"
+      && event.agentId === "data-scout"
+      && event.toolId === "entity-core-public-research"),
+  "The original task must identify the dedicated public-research Data Scout executor.");
+  assert.ok(task.traceEvents.some((event) => event.stepId === "public-search" && event.toolId === "public-search"));
+  assert.ok(task.traceEvents.some((event) => event.stepId === "evidence-ledger" && event.toolId === "entity-evidence-ledger"));
+  assert.ok(task.traceEvents.some((event) => event.stepId === "model-synthesis" && event.toolId === "model-centre"));
+  const calls = financeRequests.slice(priorResearchCalls);
+  assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
+  assert.ok(calls.some((item) => item.path === "/api/v1/research/page" && item.method === "POST"));
+  assert.equal(calls.some((item) => item.path.includes("/world-bank")), false);
+  assert.equal(connectorRequests.length, priorConnectorCalls,
+    "Public research must not call account connectors.");
+  return { responseText, task, calls };
+}
+
+async function submitLocalDocumentChat(page, prompt) {
+  const privateMarker = "PRIVATE_LOCAL_DOCUMENT_CONTENT_SHOULD_NOT_BE_PERSISTED_165";
+  const priorResearchCalls = financeRequests.length;
+  const priorConnectorCalls = connectorRequests.length;
+  const priorFileUploads = localFileUploadRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const fileInput = page.locator(".entity-chat-file-input");
+  await fileInput.setInputFiles({
+    name: "local-research-notes.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from(
+      privateMarker + "\nThe project notes describe a primary action, a loading state, retry instructions and a privacy retention notice.",
+      "utf8",
+    ),
+  });
+  await page.getByText("local-research-notes.txt", { exact: true }).waitFor({ state: "visible" });
+  assert.match(await page.locator(".entity-chat-pending-files").innerText(), /read in this browser/i);
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const answer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "I have your request, but a generative model is not loaded." }).last();
+  await answer.waitFor({ state: "visible" });
+  const responseText = await answer.innerText();
+  assert.match(responseText, /I have not invented an answer/);
+  assert.match(responseText, /Data Scout validated 1 supplied file\(s\) locally/);
+  assert.match(responseText, /contents remain in this browser session/);
+  assert.doesNotMatch(responseText, new RegExp(privateMarker));
+
+  const task = await latestConnectorTask(page, "general.local-document-analysis", prompt, privateMarker);
+  assert.ok(task, "Local document analysis must remain linked to the originating Entity Core task.");
+  assert.equal(task.status, "waiting-for-input");
+  assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model/);
+  assert.equal(task.evidenceMemoryIds.length, 0,
+    "Local document text must not be copied into the public-source evidence ledger.");
+  assert.equal(task.entityStateContainsForbiddenText, false,
+    "Durable Entity Core state must not contain the private text extracted from a local attachment.");
+  assert.ok(task.traceEvents.some((event) =>
+    event.eventType === "step_started"
+      && event.agentId === "data-scout"
+      && event.toolId === "entity-core-local-documents"),
+  "The original task must identify the dedicated local-document Data Scout executor.");
+  assert.ok(task.traceEvents.some((event) => event.stepId === "local-document-analysis"
+    && event.toolId === "entity-core-local-documents"),
+  "The completed browser-local file validation must be present in the originating task trace.");
+  assert.ok(task.traceEvents.some((event) => event.stepId === "model-synthesis" && event.toolId === "model-centre"));
+  assert.equal(financeRequests.length, priorResearchCalls,
+    "Local-document analysis must not silently initiate public research.");
+  assert.equal(connectorRequests.length, priorConnectorCalls,
+    "Local-document analysis must not call GitHub or Render.");
+  assert.equal(localFileUploadRequests.length, priorFileUploads,
+    "Selected local files must not be sent to an upload, file or attachment endpoint.");
+  return { responseText, task };
+}
+
+async function submitUxReviewConversation(page, initialPrompt, observations) {
+  const priorResearchCalls = financeRequests.length;
+  const priorConnectorCalls = connectorRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.fill(initialPrompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const waiting = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "Please provide at least 60 characters of first-party product-flow or interface observations" }).last();
+  await waiting.waitFor({ state: "visible" });
+  const firstTask = await latestConnectorTask(page, "general.first-party-experience-review", initialPrompt);
+  assert.ok(firstTask);
+  assert.equal(firstTask.status, "waiting-for-input");
+  assert.ok(firstTask.traceEvents.some((event) => event.stepId === "ux-review"
+    && event.toolId === "first-party-experience-review"),
+  "The short-observation UX wait state must be saved before asking for more evidence.");
+
+  // A second user turn in the same conversation must resume the existing UX task,
+  // not create a duplicate task or switch to ordinary conversation.
+  await composer.fill(observations);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const report = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "First-party experience review" }).last();
+  await report.waitFor({ state: "visible" });
+  const reportText = await report.innerText();
+  assert.match(reportText, /Task clarity and next action: mentioned/);
+  assert.match(reportText, /Accessibility and input support: mentioned/);
+  assert.match(reportText, /Mobile and responsive layout: mentioned/);
+  assert.match(reportText, /Errors, loading and empty states: mentioned/);
+  assert.match(reportText, /Privacy, permission and consent: mentioned/);
+  assert.match(reportText, /Evidence, uncertainty and risk disclosure: mentioned/);
+  assert.match(reportText, /did not inspect the live website/);
+
+  const completed = await latestConnectorTask(page, "general.first-party-experience-review", initialPrompt);
+  assert.ok(completed);
+  assert.equal(completed.taskId, firstTask.taskId,
+    "UX follow-up input must resume the same task identity in the same conversation.");
+  assert.equal(completed.status, "completed");
+  assert.ok(completed.traceEvents.some((event) =>
+    event.eventType === "step_started"
+      && event.agentId === "ux-intelligence"
+      && event.toolId === "entity-core-ux-review"),
+  "The task trace must identify UX Intelligence as the executing agent.");
+  assert.ok(completed.traceEvents.some((event) => event.stepId === "ux-review"
+    && event.agentId === "ux-intelligence"
+    && event.toolId === "first-party-experience-review"));
+  assert.ok(completed.traceSummaries.includes("UX coverage review is ready for the originating conversation."));
+  assert.equal(financeRequests.length, priorResearchCalls,
+    "The deterministic UX review must not trigger public research.");
+  assert.equal(connectorRequests.length, priorConnectorCalls,
+    "The UX review must not access GitHub or Render.");
+  return { reportText, task: completed };
+}
+
+async function submitTaskHistoryChat(page, prompt, expectedPriorText) {
+  const priorResearchCalls = financeRequests.length;
+  const priorConnectorCalls = connectorRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const report = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "Recent Entity Core activity" }).last();
+  await report.waitFor({ state: "visible" });
+  const reportText = await report.innerText();
+  assert.match(reportText, /This view uses local task records only/);
+  assert.ok(reportText.includes(expectedPriorText),
+    "Task history should include the earlier task in this browser profile.");
+
+  const task = await latestConnectorTask(page, "general.local-evidence-memory", prompt);
+  assert.ok(task);
+  assert.equal(task.status, "completed");
+  assert.ok(task.traceEvents.some((event) =>
+    event.eventType === "step_started"
+      && event.agentId === "commander"
+      && event.toolId === "entity-core-task-history"),
+  "The task-history task must identify the dedicated Commander executor.");
+  assert.ok(task.traceEvents.some((event) => event.stepId === "task-history"
+    && event.toolId === "entity-task-ledger"));
+  assert.ok(task.traceSummaries.includes("Task history report is ready for the originating conversation."));
+  assert.equal(financeRequests.length, priorResearchCalls);
+  assert.equal(connectorRequests.length, priorConnectorCalls);
+  return { reportText, task };
+}
+
+async function submitCombinedProviderClarification(page, prompt) {
+  const priorConnectorCalls = connectorRequests.length;
+  const priorResearchCalls = financeRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const answer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "Please inspect GitHub or Render in separate messages" }).last();
+  await answer.waitFor({ state: "visible" });
+  const responseText = await answer.innerText();
+  const task = await latestConnectorTask(page, "general.connected-app-review", prompt);
+  assert.ok(task);
+  assert.equal(task.status, "waiting-for-input");
+  assert.match(String(task.summary ?? ""), /Please inspect GitHub or Render in separate messages/);
+  assert.ok(task.traceEvents.some((event) => event.stepId === "selected-connector-read"
+    && event.toolId === "entity-core-connected-app-review"),
+  "The combined-provider branch must remain a clarification, not claim a completed cross-provider read.");
+  assert.equal(connectorRequests.length, priorConnectorCalls,
+    "Combined-provider clarification must not issue partial connector requests.");
+  assert.equal(financeRequests.length, priorResearchCalls);
+  return { responseText, task };
 }
 
 async function submitConnectorChat(page, {
@@ -834,7 +1061,12 @@ try {
   });
   const browserTraffic = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).origin !== appOrigin) {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.origin === appOrigin
+      && /^\/api\/v1\/(?:uploads?|attachments|files)(?:\/|$)/i.test(requestUrl.pathname)) {
+      localFileUploadRequests.push({ method: request.method(), path: requestUrl.pathname });
+    }
+    if (requestUrl.origin !== appOrigin) {
       browserTraffic.push({ kind: "request", method: request.method(), url: request.url() });
     }
   });
@@ -907,6 +1139,34 @@ try {
   // Sign-up above provides a disposable mocked account session. Close the
   // account popover before testing selected-resource connector prompts.
   await page.locator("#accountButton").click();
+
+  await submitPublicResearchChat(
+    page,
+    "Research current guidance for accessible keyboard navigation and cite the source URLs.",
+  );
+
+  await submitLocalDocumentChat(
+    page,
+    "Analyze the attached local document and summarize its key points.",
+  );
+
+  await submitUxReviewConversation(
+    page,
+    "Review the UX",
+    "The primary action button has a clear label and visible keyboard focus with sufficient contrast. On mobile the viewport fits without horizontal scrolling. During loading a progress message appears, and errors provide a retry button. The account consent panel explains privacy and retention. The risk view displays source timestamps and uncertainty warnings.",
+  );
+
+  await submitTaskHistoryChat(
+    page,
+    "Show my recent task activity",
+    "Analyze the attached local document and summarize its key points.",
+  );
+
+  await submitCombinedProviderClarification(
+    page,
+    "Compare my GitHub repository and Render service diagnostics.",
+  );
+
   const githubNoSelection = await submitConnectorChat(page, {
     prompt: "Inspect my GitHub repository",
     expectedText: "No GitHub repositories are selected",

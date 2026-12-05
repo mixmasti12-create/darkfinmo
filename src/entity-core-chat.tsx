@@ -1490,6 +1490,15 @@ export function EntityCoreChat() {
           activeState, activeTask.taskId, "waiting-for-input",
           { summary: reason.join(" ") },
         ));
+        // Save the blocker trace before exposing the waiting response.
+        await recordCapabilityProgress(
+          "selected-connector-read",
+          "data-scout",
+          activeCapabilityExecutorId,
+          "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat.",
+          [],
+          "waiting",
+        );
         const message = createEntityChatMessage({
           role: "assistant",
           content: reason.join(" "),
@@ -1500,14 +1509,6 @@ export function EntityCoreChat() {
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
-        await recordCapabilityProgress(
-          "selected-connector-read",
-          "data-scout",
-          activeCapabilityExecutorId,
-          "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat.",
-          [],
-          "waiting",
-        );
       };
 
       const executeTaskHistoryCapability = async () => {
@@ -1540,6 +1541,8 @@ export function EntityCoreChat() {
             activeState, activeTask.taskId, "completed",
             { summary: "Displayed " + recent.length + " recent local task record(s)." },
           ));
+          // Persist the completed task-history stage before exposing its report.
+          await recordCapabilityProgress("task-history", "commander", "entity-task-ledger", "Task history report is ready for the originating conversation.", [], "completed");
           const message = createEntityChatMessage({
             role: "assistant",
             content: answer,
@@ -1548,7 +1551,6 @@ export function EntityCoreChat() {
           });
           working = { ...working, messages: [...working.messages, message].slice(-200) };
           await persist(working);
-          await recordCapabilityProgress("task-history", "commander", "entity-task-ledger", "Task history report was added to the originating conversation.", [], "completed");
         } finally {
           taskState = activeState;
         }
@@ -1569,6 +1571,7 @@ export function EntityCoreChat() {
               activeState, activeTask.taskId, "waiting-for-input",
               { summary: reason },
             ));
+            await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX review is waiting for sufficient first-party observations.", [], "waiting");
             const message = createEntityChatMessage({
               role: "assistant",
               content: reason,
@@ -1579,7 +1582,6 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX review is waiting for sufficient first-party observations.", [], "waiting");
             return;
           }
           try {
@@ -1600,6 +1602,7 @@ export function EntityCoreChat() {
               activeState, activeTask.taskId, "completed",
               { summary: "Indexed " + review.dimensions.length + " first-party experience dimensions from user-supplied observations." },
             ));
+            await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX coverage review is ready for the originating conversation.", [], "completed");
             const message = createEntityChatMessage({
               role: "assistant",
               content: answer,
@@ -1608,13 +1611,13 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX coverage review was added to the originating conversation.", [], "completed");
           } catch (caught) {
             const reason = caught instanceof Error ? caught.message : "The supplied observations could not be reviewed.";
             activeState = await persistSharedEntityState(transitionEntityTaskRecord(
               activeState, activeTask.taskId, "waiting-for-input",
               { summary: reason },
             ));
+            await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX review is waiting for corrected first-party observations.", [], "waiting");
             const message = createEntityChatMessage({
               role: "assistant",
               content: reason + " Remove credentials and personal contact details, then submit the observations again.",
@@ -1625,7 +1628,6 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress("ux-review", "ux-intelligence", "first-party-experience-review", "UX review is waiting for corrected first-party observations.", [], "waiting");
           }
         } finally {
           taskState = activeState;
@@ -1879,6 +1881,16 @@ export function EntityCoreChat() {
                 coordinationMessageId: handoffMessage.messageId,
               },
             ));
+            // The coordination-bus message and task disposition are durable.
+            // Save the completed handoff trace before surfacing the chat response.
+            await recordCapabilityProgress(
+              "commander-handoff",
+              "commander",
+              "coordination-bus",
+              "The handoff was saved for Commander review; specialist execution has not started.",
+              researchEvidence.memoryIds,
+              "completed",
+            );
             const message = createEntityChatMessage({
               role: "assistant",
               content: "This request belongs with Finance & News. " +
@@ -1899,14 +1911,6 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress(
-              "commander-handoff",
-              "commander",
-              "coordination-bus",
-              "The handoff was saved for Commander review; specialist execution has not started.",
-              researchEvidence.memoryIds,
-              "completed",
-            );
             return;
           }
 
@@ -1926,6 +1930,14 @@ export function EntityCoreChat() {
               evidenceMemoryIds: researchEvidence.memoryIds,
             },
           ));
+          await recordCapabilityProgress(
+            "finance-synthesis",
+            "commander",
+            "finance-report-builder",
+            "Finance & News report was completed and is ready for the originating conversation.",
+            researchEvidence.memoryIds,
+            "completed",
+          );
           const message = createEntityChatMessage({
             role: "assistant",
             content: answer,
@@ -1937,9 +1949,9 @@ export function EntityCoreChat() {
           working = { ...working, messages: [...working.messages, message].slice(-200) };
           await persist(working);
           await recordCapabilityProgress(
-            "finance-synthesis",
+            "chat-result-saved",
             "commander",
-            "finance-report-builder",
+            "entity-chat-store",
             "Finance & News report was saved to the originating conversation.",
             researchEvidence.memoryIds,
             "completed",
@@ -2433,6 +2445,8 @@ export function EntityCoreChat() {
         if (attachmentsForPrompt.length) reasons.push(localDocumentResult
           ? "Data Scout validated " + localDocumentResult.fileNames.length + " supplied file(s) locally. Their contents remain in this browser session; reattach them after reload for another analysis."
           : "The attached file(s) were read locally for this request. Reattach them after a reload if you need another analysis; original files are not uploaded or saved by this chat.");
+        // Persist the model-unavailable disposition before exposing the response.
+        await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "This request is waiting for an explicitly loaded local model; collected evidence is preserved.", researchEvidence.memoryIds, "waiting");
         const message = createEntityChatMessage({
           role: "assistant",
           content: "I have your request, but a generative model is not loaded. I have not invented an answer. Use the local model control above, then send the request again.",
@@ -2444,7 +2458,6 @@ export function EntityCoreChat() {
         });
         working = { ...working, messages: [...working.messages, message].slice(-200) };
         await persist(working);
-        await recordCapabilityProgress("model-synthesis", "commander", "model-centre", "This request is waiting for an explicitly loaded local model; collected evidence is preserved.", researchEvidence.memoryIds, "waiting");
         return;
       }
 
@@ -2521,6 +2534,14 @@ export function EntityCoreChat() {
               activeState, activeTask.taskId, "waiting-for-input",
               { summary: reason },
             ));
+            await recordCapabilityProgress(
+              "local-document-analysis",
+              "data-scout",
+              activeCapabilityExecutorId,
+              "Local document analysis is waiting for supported files.",
+              [],
+              "waiting",
+            );
             const message = createEntityChatMessage({
               role: "assistant",
               content: reason,
@@ -2531,14 +2552,6 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress(
-              "local-document-analysis",
-              "data-scout",
-              activeCapabilityExecutorId,
-              "Local document analysis is waiting for supported files.",
-              [],
-              "waiting",
-            );
             return;
           }
 
@@ -2566,6 +2579,14 @@ export function EntityCoreChat() {
               activeState, activeTask.taskId, "waiting-for-input",
               { summary: reason },
             ));
+            await recordCapabilityProgress(
+              "local-document-analysis",
+              "data-scout",
+              activeCapabilityExecutorId,
+              "A local file failed the registered format or size validation.",
+              [],
+              "waiting",
+            );
             const message = createEntityChatMessage({
               role: "assistant",
               content: reason,
@@ -2576,14 +2597,6 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress(
-              "local-document-analysis",
-              "data-scout",
-              activeCapabilityExecutorId,
-              "A local file failed the registered format or size validation.",
-              [],
-              "waiting",
-            );
             return;
           }
 
@@ -2594,6 +2607,14 @@ export function EntityCoreChat() {
               activeState, activeTask.taskId, "waiting-for-input",
               { summary: reason },
             ));
+            await recordCapabilityProgress(
+              "local-document-analysis",
+              "data-scout",
+              activeCapabilityExecutorId,
+              "Local file intake is waiting for extractable text.",
+              [],
+              "waiting",
+            );
             const message = createEntityChatMessage({
               role: "assistant",
               content: reason,
@@ -2604,14 +2625,6 @@ export function EntityCoreChat() {
             });
             working = { ...working, messages: [...working.messages, message].slice(-200) };
             await persist(working);
-            await recordCapabilityProgress(
-              "local-document-analysis",
-              "data-scout",
-              activeCapabilityExecutorId,
-              "Local file intake is waiting for extractable text.",
-              [],
-              "waiting",
-            );
             return;
           }
 

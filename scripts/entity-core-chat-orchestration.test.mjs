@@ -214,8 +214,23 @@ test("Finance & News direct research owns instrument, macro, evidence and report
 test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
-  assert.match(chat, /const executeTaskHistoryCapability = async/);
-  assert.match(chat, /const executeUxReviewCapability = async/);
+  const historyStart = chat.indexOf("const executeTaskHistoryCapability = async");
+  const uxStart = chat.indexOf("const executeUxReviewCapability = async");
+  const financeStart = chat.indexOf("const executeFinanceNewsCapability = async");
+  assert.ok(historyStart >= 0 && uxStart > historyStart && financeStart > uxStart);
+  const history = chat.slice(historyStart, uxStart);
+  const ux = chat.slice(uxStart, financeStart);
+  const generalStart = chat.indexOf("const executeGeneralAssistanceCapability = async");
+  const finance = chat.slice(financeStart, generalStart);
+  const connectorWaitStart = chat.indexOf("const recordConnectorNeedsInput = async");
+  const connectorWaitEnd = chat.indexOf("const executeTaskHistoryCapability = async", connectorWaitStart);
+  const connectorWait = chat.slice(connectorWaitStart, connectorWaitEnd);
+  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
+  const localStart = chat.indexOf("const executeLocalDocumentCapability = async");
+  const pipeline = chat.slice(pipelineStart, localStart);
+  const localEnd = chat.indexOf("const executePublicResearchCapability = async", localStart);
+  const local = chat.slice(localStart, localEnd);
+
   assert.match(chat, /"entity-core-task-history": \(\) => executeTaskHistoryCapability\(\)/);
   assert.match(chat, /"entity-core-ux-review": \(\) => executeUxReviewCapability\(\)/);
   assert.match(chat, /This capability requires its dedicated registered handler; the legacy fallback is not permitted/);
@@ -223,7 +238,62 @@ test("UX review and local task history use dedicated capability implementations 
   assert.doesNotMatch(chat, /if \(experienceReviewRequested\) \{/);
   assert.match(dispatch, /handlers\[definition\.executorId\] \?\? executeCapability/);
   assert.match(dispatch, /Capability handler references an unregistered executor/);
+
+  assert.ok(
+    history.indexOf("Task history report is ready for the originating conversation.")
+      >= 0
+      && history.indexOf("Task history report is ready for the originating conversation.")
+        < history.indexOf("content: answer"),
+    "Task-history completion must be persisted before its report is exposed in chat.",
+  );
+  const uxWait = ux.indexOf("UX review is waiting for sufficient first-party observations.");
+  const uxWaitReply = ux.indexOf("content: reason", uxWait);
+  const uxDone = ux.indexOf("UX coverage review is ready for the originating conversation.");
+  const uxDoneReply = ux.indexOf("content: answer", uxDone);
+  const uxRejected = ux.indexOf("UX review is waiting for corrected first-party observations.");
+  const uxRejectedReply = ux.indexOf("content: reason +", uxRejected);
+  assert.ok(uxWait >= 0 && uxWaitReply > uxWait,
+    "UX insufficient-input disposition must precede its chat response.");
+  assert.ok(uxDone >= 0 && uxDoneReply > uxDone,
+    "UX completion trace must precede its report.");
+  assert.ok(uxRejected >= 0 && uxRejectedReply > uxRejected,
+    "UX validation-failure disposition must precede its waiting response.");
+
+  assert.ok(
+    connectorWait.indexOf("The connector read did not complete; it is waiting for the account")
+      < connectorWait.indexOf("content: reason.join"),
+    "Connector blocker state must be persisted before the waiting chat response.",
+  );
+  assert.ok(
+    pipeline.indexOf("This request is waiting for an explicitly loaded local model; collected evidence is preserved.")
+      < pipeline.indexOf("content: \"I have your request, but a generative model is not loaded."),
+    "Shared research/document/connector model-unavailable state must be persisted before its response.",
+  );
+  for (const stage of [
+    "Local document analysis is waiting for supported files.",
+    "A local file failed the registered format or size validation.",
+    "Local file intake is waiting for extractable text.",
+  ]) {
+    const trace = local.indexOf(stage);
+    const response = local.indexOf("content: reason", trace);
+    assert.ok(trace >= 0 && response > trace,
+      "Local document wait stage must precede its chat response: " + stage);
+  }
+
+  const handoffStage = finance.indexOf("The handoff was saved for Commander review; specialist execution has not started.");
+  const handoffReply = finance.indexOf('content: "This request belongs with Finance & News.');
+  const reportComplete = finance.indexOf("Finance & News report was completed and is ready for the originating conversation.");
+  const reportReply = finance.indexOf("const message = createEntityChatMessage", reportComplete);
+  const reportPersisted = finance.indexOf("Finance & News report was saved to the originating conversation.", reportReply);
+  assert.ok(handoffStage >= 0 && handoffReply > handoffStage,
+    "Finance Commander handoff disposition must be persisted before the chat response.");
+  assert.ok(reportComplete >= 0 && reportReply > reportComplete,
+    "Finance report completion must be persisted before the report response.");
+  assert.ok(reportPersisted > finance.indexOf("await persist(working);", reportReply),
+    "The separate chat-result-saved event must confirm the report after its conversation message is persisted.");
 });
+
+
 
 test("GitHub and Render are separately registered Data Scout handlers with task-linked source evidence", async () => {
   const [chat, dispatch, connector] = await Promise.all([
