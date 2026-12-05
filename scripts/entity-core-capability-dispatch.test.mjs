@@ -114,6 +114,7 @@ test("the registry registers separate executor identities for supported capabili
   });
   assert.equal(Object.keys(registry).length, routes.length - 1);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
+  assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
   assert.equal(typeof registry["entity-core-finance-news"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
