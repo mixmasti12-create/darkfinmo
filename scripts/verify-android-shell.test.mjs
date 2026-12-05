@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-const [activity, vault, manifest, build, nativeApi, home, main, workflow] = await Promise.all([
+const [activity, vault, manifest, build, nativeApi, home, main, workflow, runnerApi, runnerLoop, chat] = await Promise.all([
   read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
   read("android/app/src/main/java/com/darkfinmo/mobile/DeviceCredentialStore.java"),
   read("android/app/src/main/AndroidManifest.xml"),
@@ -13,6 +13,9 @@ const [activity, vault, manifest, build, nativeApi, home, main, workflow] = awai
   read("src/entity-core-home.tsx"),
   read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
   read(".github/workflows/android-companion.yml"),
+  read("android/app/src/main/java/com/darkfinmo/mobile/DeviceRunnerApi.java"),
+  read("android/app/src/main/java/com/darkfinmo/mobile/DeviceRunnerLoop.java"),
+  read("src/entity-core-chat.tsx"),
 ]);
 
 test("Android WebView is pinned to the isolated DarkFinMo candidate origin", () => {
@@ -97,6 +100,56 @@ test("Phase 2 has no worker, service, scheduler or broad file permission", () =>
   assert.match(build, /targetSdk 36/);
   assert.doesNotMatch(manifest, /FOREGROUND_SERVICE|READ_MEDIA|MANAGE_EXTERNAL_STORAGE/);
   assert.match(activity, /backgroundExecutionEnabled", false/);
+});
+
+test("foreground runner API is pinned to the isolated Neon candidate and allowlisted RPCs", () => {
+  assert.match(build, /ep-wandering-star-aohabc9j\.apirest\.c-2\.ap-southeast-1\.aws\.neon\.tech/);
+  assert.match(runnerApi, /ep-wandering-star-aohabc9j\.apirest\.c-2\.ap-southeast-1\.aws\.neon\.tech/);
+  assert.match(runnerApi, /claim_device_runner_task/);
+  assert.match(runnerApi, /start_device_runner_task/);
+  assert.match(runnerApi, /complete_device_runner_task/);
+  assert.match(runnerApi, /release_device_runner_task/);
+  assert.match(runnerApi, /ALLOWED_RPCS/);
+  assert.match(runnerApi, /setInstanceFollowRedirects\(false\)/);
+  assert.match(runnerApi, /MAX_RESPONSE_BYTES = 16_384/);
+  assert.match(runnerApi, /credentials\.sessionToken/);
+  assert.doesNotMatch(runnerApi, /darkfinmo-production|http:\/\//);
+  assert.match(build, /darkfinmo-entity-core-release-candidate\.onrender\.com/);
+});
+
+test("native runner binds claimed work to the current account and device and keeps lease secrets native", () => {
+  assert.match(runnerLoop, /expectedAccountId\.equals\(accountId\)/);
+  assert.match(runnerLoop, /expectedDeviceId\.equals\(deviceId\)/);
+  assert.match(runnerLoop, /leaseOwner\.equals\(expectedDeviceId\)/);
+  assert.match(runnerLoop, /ALLOWED_TASK_TYPES/);
+  assert.match(runnerLoop, /MAX_TASK_RUNTIME_MS = 4 \* 60_000/);
+  const payloadBuilder = runnerLoop.slice(runnerLoop.indexOf("JSONObject toPagePayload"), runnerLoop.indexOf("\n        }", runnerLoop.indexOf("JSONObject toPagePayload")));
+  assert.match(payloadBuilder, /taskId/);
+  assert.match(payloadBuilder, /input/);
+  assert.doesNotMatch(payloadBuilder, /leaseToken|deviceToken|leaseExpiresAt/);
+  assert.match(activity, /case "runner\.start"/);
+  assert.match(activity, /case "runner\.stop"/);
+  assert.match(activity, /case "runner\.complete"/);
+  assert.match(activity, /case "runner\.fail"/);
+  assert.match(activity, /onPause\(\)[\s\S]*deviceRunnerLoop\.stop\(\)/);
+  assert.match(activity, /backgroundExecutionEnabled", false/);
+  assert.match(vault, /isJwtCurrent\(sessionToken, 330L\)/);
+});
+
+test("Entity Core requires an explicitly loaded local model and user approval for foreground tasks", () => {
+  assert.match(home, /Approve and queue task/);
+  assert.match(home, /Resume paused task/);
+  assert.match(home, /Load an approved local model/);
+  assert.match(home, /listNativeDeviceRunnerTasks/);
+  assert.match(nativeApi, /enqueue_device_runner_task/);
+  assert.match(nativeApi, /list_device_runner_tasks/);
+  assert.match(nativeApi, /resume_device_runner_task/);
+  assert.match(chat, /executeEntityCoreDeviceTask/);
+  assert.match(chat, /sharedEntityCoreModelCentre\.generate/);
+  assert.match(chat, /cloudFallbackUsed: false/);
+  assert.match(home, /Sources must be supplied in the task context/);
+  assert.match(home, /Background execution is not enabled/);
+  assert.doesNotMatch(home, /FOREGROUND_SERVICE|WorkManager/);
 });
 
 test("Android CI uses pinned actions and builds a debug APK artifact", () => {
