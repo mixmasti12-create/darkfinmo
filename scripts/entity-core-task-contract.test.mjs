@@ -75,6 +75,18 @@ test("canonical task policy does not allow background execution by implication",
   assert.throws(() => normalizeEntityCoreTaskDraft(draft({ executionPolicy: "automatic" })), /background execution/);
 });
 
+test("canonical task objectives and nested plan strings reject credential-like values", () => {
+  for (const objective of [
+    "Review this token: ghp_123456789012345678901234567890123456",
+    "Check this header: Bearer abcdefghijklmnopqrstuvwxyz123456",
+    "Use password=hunter2 to log in.",
+    "Inspect JWT eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijklmnop",
+  ]) assert.throws(() => normalizeEntityCoreTaskDraft(draft({ objective })), /credential-like value/);
+  assert.throws(() => normalizeEntityCoreTaskDraft(draft({
+    plan: { userText: "Authorization: Bearer abcdefghijklmnopqrstuvwxyz123456" },
+  })), /credential-like value/);
+});
+
 test("task plans and event details reject credential and privileged-operation keys", () => {
   assert.throws(() => normalizeEntityCoreTaskDraft(draft({ plan: { steps: [{ apiKey: "secret" }] } })), /blocked credential/);
   assert.throws(() => normalizeEntityCoreTaskDraft(draft({ plan: { nested: { shell: "run" } } })), /blocked credential/);
