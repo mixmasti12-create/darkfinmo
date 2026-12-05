@@ -476,7 +476,8 @@ async function submitConnectorChat(page, {
   assert.ok(task, "The connector request must remain linked to the originating task.");
   assert.equal(task.status, "waiting-for-input",
     "A connector request without approved resource evidence must remain waiting for input.");
-  assert.match(String(task.summary ?? ""), new RegExp(expectedText.replace(/[.*+?^${}()|[\]\\]/g, "\\const browser = await chromium.launch({ headless: true });")));
+  assert.ok(String(task.summary ?? "").includes(expectedText),
+    "The task ledger must retain the same connector blocker shown in the chat.");
 
   const calls = connectorRequests.slice(priorRequestCount);
   if (!authenticated) {
@@ -543,6 +544,13 @@ try {
   await page.goto(appUrl, { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle");
   await page.locator("#accountButton").waitFor();
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  await submitConnectorChat(page, {
+    prompt: "Inspect my GitHub repository",
+    expectedText: "Sign in to DarkFinMo before using a private GitHub or Render connection.",
+    capabilityId: "general.github-readonly",
+    authenticated: false,
+  });
 
   // Account A: sign-up, profile creation, and account-owned watchlist save.
   await page.locator("#accountButton").click();
@@ -577,18 +585,8 @@ try {
   }
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
-  // The chat itself must fail closed before any connector request when signed out.
-  await page.locator("#accountButton").click();
-  await page.locator(".entity-chat").waitFor({ state: "visible" });
-  await submitConnectorChat(page, {
-    prompt: "Inspect my GitHub repository",
-    expectedText: "Sign in to DarkFinMo before using a private GitHub or Render connection.",
-    capabilityId: "general.github-readonly",
-    authenticated: false,
-  });
-
-  // Sign-up above provides a disposable mocked account session. The following
-  // provider responses are fixtures intercepted in this browser only.
+  // Sign-up above provides a disposable mocked account session. Close the
+  // account popover before testing selected-resource connector prompts.
   await page.locator("#accountButton").click();
   const githubNoSelection = await submitConnectorChat(page, {
     prompt: "Inspect my GitHub repository",
