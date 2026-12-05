@@ -220,6 +220,8 @@ test("UX review and local task history use dedicated capability implementations 
   assert.ok(historyStart >= 0 && uxStart > historyStart && financeStart > uxStart);
   const history = chat.slice(historyStart, uxStart);
   const ux = chat.slice(uxStart, financeStart);
+  const generalStart = chat.indexOf("const executeGeneralAssistanceCapability = async");
+  const finance = chat.slice(financeStart, generalStart);
   const connectorWaitStart = chat.indexOf("const recordConnectorNeedsInput = async");
   const connectorWaitEnd = chat.indexOf("const executeTaskHistoryCapability = async", connectorWaitStart);
   const connectorWait = chat.slice(connectorWaitStart, connectorWaitEnd);
@@ -277,21 +279,21 @@ test("UX review and local task history use dedicated capability implementations 
     assert.ok(trace >= 0 && response > trace,
       "Local document wait stage must precede its chat response: " + stage);
   }
+
+  const handoffStage = finance.indexOf("The handoff was saved for Commander review; specialist execution has not started.");
+  const handoffReply = finance.indexOf('content: "This request belongs with Finance & News.');
+  const reportComplete = finance.indexOf("Finance & News report was completed and is ready for the originating conversation.");
+  const reportReply = finance.indexOf("const message = createEntityChatMessage", reportComplete);
+  const reportPersisted = finance.indexOf("Finance & News report was saved to the originating conversation.", reportReply);
+  assert.ok(handoffStage >= 0 && handoffReply > handoffStage,
+    "Finance Commander handoff disposition must be persisted before the chat response.");
+  assert.ok(reportComplete >= 0 && reportReply > reportComplete,
+    "Finance report completion must be persisted before the report response.");
+  assert.ok(reportPersisted > finance.indexOf("await persist(working);", reportReply),
+    "The separate chat-result-saved event must confirm the report after its conversation message is persisted.");
 });
 
 
-  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
-  const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
-  assert.match(chat, /const executeTaskHistoryCapability = async/);
-  assert.match(chat, /const executeUxReviewCapability = async/);
-  assert.match(chat, /"entity-core-task-history": \(\) => executeTaskHistoryCapability\(\)/);
-  assert.match(chat, /"entity-core-ux-review": \(\) => executeUxReviewCapability\(\)/);
-  assert.match(chat, /This capability requires its dedicated registered handler; the legacy fallback is not permitted/);
-  assert.doesNotMatch(chat, /if \(taskTraceReviewRequested\) \{/);
-  assert.doesNotMatch(chat, /if \(experienceReviewRequested\) \{/);
-  assert.match(dispatch, /handlers\[definition\.executorId\] \?\? executeCapability/);
-  assert.match(dispatch, /Capability handler references an unregistered executor/);
-});
 
 test("GitHub and Render are separately registered Data Scout handlers with task-linked source evidence", async () => {
   const [chat, dispatch, connector] = await Promise.all([
