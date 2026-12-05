@@ -259,12 +259,16 @@ test("executor execution is denied by default when no Core authorizer is connect
 });
 
 
-test("blocked tasks resume after a real executor is registered", async () => {
+test("blocked tasks resume prerequisites before their dependent steps", async () => {
+  const calls = [];
   const orchestrator = createUniversalEntityOrchestrator({
     planner: () => ({
       version: 1, route: "research", capabilityId: "general.public-web-research",
       approvalGate: "user-action",
-      steps: [{ stepId: "collect", instruction: "Collect sources.", expectedOutcome: "Source records.", agentId: "data-scout" }],
+      steps: [
+        { stepId: "collect", instruction: "Collect sources.", expectedOutcome: "Source records.", agentId: "data-scout" },
+        { stepId: "verify", instruction: "Verify collected evidence.", expectedOutcome: "Evidence review.", agentId: "risk-auditor" },
+      ],
     }),
     authorize: () => true,
     makeId: idFactory(),
@@ -273,9 +277,20 @@ test("blocked tasks resume after a real executor is registered", async () => {
   const blocked = await orchestrator.execute(planned.task);
   assert.equal(blocked.status, "blocked");
   assert.match(blocked.task.error, /No executor is registered/);
-  orchestrator.registerExecutor("data-scout", async () => ({ evidenceRefs: ["source-7"], summary: "Collected." }));
+  assert.equal(blocked.task.steps[0].status, "blocked");
+  assert.equal(blocked.task.steps[1].status, "pending");
+  orchestrator.registerExecutor("data-scout", async () => {
+    calls.push("collect");
+    return { evidenceRefs: ["source-7"], summary: "Collected." };
+  });
+  orchestrator.registerExecutor("risk-auditor", async ({ priorOutputs }) => {
+    calls.push("verify");
+    assert.equal(priorOutputs.length, 1);
+    return { summary: "Evidence verified." };
+  });
   const resumed = await orchestrator.resume(blocked.task);
   assert.equal(resumed.status, "completed");
+  assert.deepEqual(calls, ["collect", "verify"]);
   assert.deepEqual(resumed.task.evidenceRefs, ["source-7"]);
   assert.ok(resumed.events.some((event) => event.type === "task_completed"));
 });
