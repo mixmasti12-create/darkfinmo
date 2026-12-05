@@ -17,10 +17,14 @@ export interface EntityCoreCapabilityTaskOutcome {
   evidenceMemoryIds?: string[];
 }
 
+export type EntityCoreCapabilityHandler = (
+  input: UniversalEntityExecutorInput,
+) => void | Promise<void>;
+
 export interface EntityCoreCapabilityExecutorOptions {
   executorId: string;
   capabilityId: string;
-  executeCapability: (input: UniversalEntityExecutorInput) => void | Promise<void>;
+  executeCapability: EntityCoreCapabilityHandler;
   readOutcome: () => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
 }
 
@@ -36,6 +40,9 @@ export function createEntityCoreCapabilityExecutor(
 ): UniversalEntityExecutor;
 
 export function createEntityCoreCapabilityExecutors(options: {
-  executeCapability: (input: UniversalEntityExecutorInput) => void | Promise<void>;
+  /** Fallback only for capabilities without an extracted dedicated implementation. */
+  executeCapability: EntityCoreCapabilityHandler;
+  /** Optional independent implementations, keyed by their registered executor ID. */
+  handlers?: Record<string, EntityCoreCapabilityHandler>;
   readOutcome: () => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
 }): Record<string, UniversalEntityExecutor>;

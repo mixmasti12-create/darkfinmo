@@ -225,7 +225,10 @@ try {
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const financeTrace = page.locator('[aria-label="Task execution trace"]');
   await financeTrace.getByText(/Finance & News report was saved to the originating conversation/i).waitFor({ state: "visible" });
-  const financeAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  const financeAssistantMessage = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Finance & News research report/i });
+  await financeAssistantMessage.waitFor({ state: "visible" });
+  const financeAnswer = await financeAssistantMessage.last().innerText();
   assert.match(financeAnswer, /Finance & News research report/i, "Finance research returns its report in the same chat.");
   assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
   const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
@@ -242,7 +245,10 @@ try {
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const uxTrace = page.locator('[aria-label="Task execution trace"]');
   await uxTrace.getByText(/UX coverage review was added to the originating conversation/i).waitFor({ state: "visible" });
-  const uxAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  const uxAssistantMessage = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /First-party experience review/i });
+  await uxAssistantMessage.waitFor({ state: "visible" });
+  const uxAnswer = await uxAssistantMessage.last().innerText();
   assert.match(uxAnswer, /UX|user experience|accessibility/i, "UX Intelligence returns its findings in the originating chat.");
   const uxDispatch = await readLatestTaskDispatch("general.first-party-experience-review");
   assert.ok(uxDispatch?.events.some((event) =>
@@ -257,7 +263,10 @@ try {
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const historyTrace = page.locator('[aria-label="Task execution trace"]');
   await historyTrace.getByText(/Task history report was added to the originating conversation/i).waitFor({ state: "visible" });
-  const historyAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
+  const historyAssistantMessage = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: /Recent Entity Core activity/i });
+  await historyAssistantMessage.waitFor({ state: "visible" });
+  const historyAnswer = await historyAssistantMessage.last().innerText();
   assert.match(historyAnswer, /Recent Entity Core activity/i);
   assert.match(historyAnswer, /local task records only/i);
   const historyDispatch = await readLatestTaskDispatch("general.local-evidence-memory");

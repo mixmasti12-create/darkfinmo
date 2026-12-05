@@ -122,6 +122,44 @@ test("the registry registers separate executor identities for supported capabili
   assert.equal(output.taskDisposition, "completed");
 });
 
+test("the registry selects independent per-capability implementations and keeps fallback isolated", async () => {
+  let fallbackCalls = 0;
+  let historyCalls = 0;
+  const registry = createEntityCoreCapabilityExecutors({
+    executeCapability: async () => { fallbackCalls += 1; },
+    handlers: {
+      "entity-core-task-history": async (input) => {
+        historyCalls += 1;
+        assert.equal(input.task.capabilityId, "general.local-evidence-memory");
+        assert.equal(input.step.executorId, "entity-core-task-history");
+      },
+    },
+    readOutcome: () => ({ status: "completed", summary: "Completed by the selected handler." }),
+  });
+
+  const history = await registry["entity-core-task-history"](
+    invocation("general.local-evidence-memory", "entity-core-task-history"),
+  );
+  const research = await registry["entity-core-public-research"](
+    invocation("general.public-web-research", "entity-core-public-research"),
+  );
+
+  assert.equal(history.taskDisposition, "completed");
+  assert.equal(research.taskDisposition, "completed");
+  assert.equal(historyCalls, 1, "Task history must execute its dedicated handler exactly once.");
+  assert.equal(fallbackCalls, 1, "The legacy fallback must run only for a capability without a dedicated handler.");
+  assert.throws(() => createEntityCoreCapabilityExecutors({
+    executeCapability: async () => undefined,
+    handlers: { "entity-core-not-registered": async () => undefined },
+    readOutcome: () => ({ status: "completed" }),
+  }), /unregistered executor/);
+  assert.throws(() => createEntityCoreCapabilityExecutors({
+    executeCapability: async () => undefined,
+    handlers: { "entity-core-ux-review": null },
+    readOutcome: () => ({ status: "completed" }),
+  }), /must be a function/);
+});
+
 test("capability executors preserve waiting and delegation states", async () => {
   for (const [status, expected] of [
     ["waiting-for-input", "waiting-for-input"],

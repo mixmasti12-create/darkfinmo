@@ -30,6 +30,20 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(taskCore, /Entity Core task ID already exists/);
 });
 
+test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
+  assert.match(chat, /const executeTaskHistoryCapability = async/);
+  assert.match(chat, /const executeUxReviewCapability = async/);
+  assert.match(chat, /"entity-core-task-history": \(\) => executeTaskHistoryCapability\(\)/);
+  assert.match(chat, /"entity-core-ux-review": \(\) => executeUxReviewCapability\(\)/);
+  assert.match(chat, /This capability requires its dedicated registered handler; the legacy fallback is not permitted/);
+  assert.doesNotMatch(chat, /if \(taskTraceReviewRequested\) \{/);
+  assert.doesNotMatch(chat, /if \(experienceReviewRequested\) \{/);
+  assert.match(dispatch, /handlers\[definition\.executorId\] \?\? executeCapability/);
+  assert.match(dispatch, /Capability handler references an unregistered executor/);
+});
+
 test("the normal chat route still does not claim that planning alone has executed specialists", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /createUniversalEntityTask/);

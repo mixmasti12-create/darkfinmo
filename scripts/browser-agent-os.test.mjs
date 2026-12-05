@@ -350,7 +350,8 @@ test("Entity Core chat dispatches user-supplied experience observations through 
     read("src/entity-core-skills.ts"),
   ]);
   assert.match(chat, /experienceReviewRequested = executionPlan\.experienceReviewRequested/);
-  assert.match(chat, /if \(experienceReviewRequested\)/);
+  assert.match(chat, /const executeUxReviewCapability = async/);
+  assert.match(chat, /"entity-core-ux-review": \(\) => executeUxReviewCapability\(\)/);
   assert.match(chat, /reviewFirstPartyExperience\(observation\)/);
   assert.match(planner, /experienceReviewRequested: experience/);
   assert.match(planner, /experience: "general\.first-party-experience-review"/);
@@ -365,7 +366,9 @@ test("Entity Core chat routes connector and local-activity work through the shar
   ]);
   assert.match(chat, /connectorIntent = detectEntityConnectorIntent\(userText\)/);
   assert.match(chat, /planEntityCoreRequest\(\{/);
-  assert.match(chat, /if \(taskTraceReviewRequested\)/);
+  assert.match(chat, /if \(taskTraceReviewRequested \|\| experienceReviewRequested\)/);
+  assert.match(chat, /const executeTaskHistoryCapability = async/);
+  assert.match(chat, /"entity-core-task-history": \(\) => executeTaskHistoryCapability\(\)/);
   assert.match(chat, /Recent Entity Core activity/);
   assert.match(chat, /This view uses local task records only/);
   assert.match(planner, /github: "general\.github-readonly"/);
