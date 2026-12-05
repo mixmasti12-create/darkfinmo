@@ -45,6 +45,7 @@ import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.t
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import {
   getNativeLocalAgentOSStatus,
+  hasNativeLocalAgentOSPairing,
   requestNativeLocalAgentOS,
 } from "./device-runner-native";
 import {
@@ -228,18 +229,17 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
       origin: "http://127.0.0.1:4317",
       isExplicitlyPaired: async () => {
         try {
-          const status = await getNativeLocalAgentOSStatus();
-          return status.paired === true && status.connected === true;
+          return await hasNativeLocalAgentOSPairing();
         } catch {
           return false;
         }
       },
       api: async (path, method = "GET", body) => {
-        if (path !== "/models/status" && path !== "/models/assignments" && path !== "/models/chat") {
+        if (path !== "/models/inspect" && path !== "/models/assignments" && path !== "/models/chat") {
           throw new Error("The selected local Agent OS route is not allowed.");
         }
-        const allowedPath = path === "/models/status"
-          ? "/models/status"
+        const allowedPath = path === "/models/inspect"
+          ? "/models/inspect"
           : path === "/models/assignments"
             ? "/models/assignments"
             : "/models/chat";
