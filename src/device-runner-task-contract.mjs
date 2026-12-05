@@ -55,7 +55,7 @@ export function validateDeviceRunnerEnqueue(taskType, objective, input = {}) {
   if (typeof objective !== "string" || !objective.trim() || objective.trim().length > 500) {
     throw new Error("The task objective must contain 1 to 500 characters.");
   }
-  if (/(^|[^a-z0-9_])(shell|terminal|run\\s+(a\\s+)?command|execute\\s+arbitrary\\s+code|production\\s+deploy(ment)?|live\\s+trade|paper\\s+trade|broker\\s+order|read\\s+(api\\s+)?secrets?)([^a-z0-9_]|$)/i.test(objective)) {
+  if (/(^|[^a-z0-9_])(shell|terminal|run\s+(a\s+)?command|execute\s+arbitrary\s+code|arbitrary\s+code\s+execution|production\s+deploy(ment)?|deploy\s+to\s+production|deploy(ment)?[a-z0-9_\s-]{0,80}production|live\s+trade|paper\s+trade|place\s+(a\s+)?(live\s+)?(buy|sell)\s+order|broker\s+order|read\s+(?:(?:api|account|private)\s+)?secrets?)([^a-z0-9_]|$)/i.test(objective)) {
     throw new Error("The task objective asks for a blocked execution or trading operation.");
   }
   if (!input || typeof input !== "object" || Array.isArray(input)) {
