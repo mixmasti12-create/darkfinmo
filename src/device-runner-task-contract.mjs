@@ -48,6 +48,25 @@ function validateJson(value, depth = 0) {
   }
 }
 
+export function validateDeviceRunnerEnqueue(taskType, objective, input = {}) {
+  if (typeof taskType !== "string" || !TASK_TYPES.has(taskType)) {
+    throw new Error("Select one of the approved Android task types.");
+  }
+  if (typeof objective !== "string" || !objective.trim() || objective.trim().length > 500) {
+    throw new Error("The task objective must contain 1 to 500 characters.");
+  }
+  if (/(^|[^a-z0-9_])(shell|terminal|run\\s+(a\\s+)?command|execute\\s+arbitrary\\s+code|production\\s+deploy(ment)?|live\\s+trade|paper\\s+trade|broker\\s+order|read\\s+(api\\s+)?secrets?)([^a-z0-9_]|$)/i.test(objective)) {
+    throw new Error("The task objective asks for a blocked execution or trading operation.");
+  }
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error("Task context must be a JSON object.");
+  }
+  validateJson(input);
+  const clean = JSON.parse(JSON.stringify(input));
+  if (byteLength(clean) > 12_000) throw new Error("Task context exceeds the 12 KiB database limit.");
+  return Object.freeze({ taskType, objective: objective.trim(), input: clean });
+}
+
 export function validateDeviceRunnerTask(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("The Android runner returned an invalid task.");
