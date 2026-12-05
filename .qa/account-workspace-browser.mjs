@@ -689,6 +689,8 @@ try {
   assert.deepEqual(tokenProblems, [], "Connector requests must use the active mock account's JWT.");
   assert.deepEqual(unexpectedExternalRequests, [], "No real GitHub, Render or other external provider may be contacted.");
 
+  // Restore the account popover expected by the existing private-export flow.
+  await page.locator("#accountButton").click();
   await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
