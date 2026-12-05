@@ -8,7 +8,7 @@ import {
   type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
 } from "./autonomous-entity-core";
-import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
+import { acquireEntityTaskExecutionClaim, loadEntityState, releaseEntityTaskExecutionClaim, renewEntityTaskExecutionClaim, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
 import { getBrowserModelKernelStatus, subscribeBrowserModelKernelStatus } from "./browser-model-kernel-status";
 import { inspectBrowserRuntime } from "./browser-local-runtime";
 import { getBrowserCoordinationBusClient } from "./coordination-bus/client";
@@ -2081,7 +2081,26 @@ export function EntityCoreChat() {
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
     let heartbeatTimer: number | null = null;
+    let executionClaimOwnerId: string | null = null;
+    let executionClaimTaskId: string | null = null;
+    let executionClaimTraceId: string | null = null;
+    let executionClaimConflict = false;
+    let executionClaimLost = false;
     try {
+      const acquireTaskExecutionClaim = async (task: Pick<EntityTaskRecord, "taskId" | "traceId">) => {
+        const ownerId = globalThis.crypto?.randomUUID?.();
+        if (typeof ownerId !== "string" || !ownerId) {
+          throw new Error("Secure browser task ownership is unavailable. Reload this browser before retrying.");
+        }
+        const acquired = await acquireEntityTaskExecutionClaim(task.taskId, task.traceId, ownerId);
+        if (!acquired) {
+          executionClaimConflict = true;
+          throw new Error("This task is already active in another DarkFinMo tab. Continue in the tab that currently owns the task, or retry after it releases the task.");
+        }
+        executionClaimOwnerId = ownerId;
+        executionClaimTaskId = task.taskId;
+        executionClaimTraceId = task.traceId;
+      };
       const userContent = attachmentsForPrompt.length
         ? userText + "\n\nAttached locally: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
         : userText;
@@ -2121,6 +2140,7 @@ export function EntityCoreChat() {
           || interruptedTask.capabilityId !== taskCapability) {
           throw new Error("The interrupted task changed or no longer matches this conversation. Review its history and start a new request.");
         }
+        await acquireTaskExecutionClaim(interruptedTask);
         taskState = await persistSharedEntityState(resumeInterruptedEntityTask(
           initialState,
           interruptedTask.taskId,
@@ -2134,6 +2154,7 @@ export function EntityCoreChat() {
       } else if (pendingTask) {
         // A new user turn satisfies the outstanding input request in this chat.
         // Reuse the task ID and original capability; do not fork a duplicate task.
+        await acquireTaskExecutionClaim(pendingTask);
         trackedTask = pendingTask;
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           initialState, pendingTask.taskId, "running",
@@ -2250,6 +2271,7 @@ export function EntityCoreChat() {
         trackedTask ??= created.task;
         if (createdState !== taskState) taskState = await persistSharedEntityState(createdState);
         if (ledgerNotice) setTaskStorageNotice(ledgerNotice);
+        await acquireTaskExecutionClaim(trackedTask);
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "running",
           { summary: "Entity Core is processing this user request." },
@@ -2258,6 +2280,19 @@ export function EntityCoreChat() {
       heartbeatTimer = typeof window !== "undefined" ? window.setInterval(() => {
         const activeTaskId = trackedTask?.taskId;
         if (!activeTaskId) return;
+        if (executionClaimOwnerId && executionClaimTaskId && executionClaimTraceId) {
+          void renewEntityTaskExecutionClaim(executionClaimTaskId, executionClaimTraceId, executionClaimOwnerId)
+            .then((owned) => {
+              if (!owned) {
+                executionClaimLost = true;
+                setError("Entity Core lost this task's browser-tab execution lease. No further specialist step will be authorized from this tab.");
+              }
+            })
+            .catch(() => {
+              executionClaimLost = true;
+              setError("Entity Core could not renew this task's browser-tab execution lease. No further specialist step will be authorized from this tab.");
+            });
+        }
         void loadEntityState().then((state) => {
           if (!state) return;
           const next = heartbeatEntityTaskExecution(state, activeTaskId, executionSessionId);
@@ -4204,7 +4239,20 @@ export function EntityCoreChat() {
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
         executors: agentDispatch.executors,
-        authorize: ({ task, step, context }) => {
+        authorize: async ({ task, step, context }) => {
+          if (!executionClaimOwnerId || !executionClaimTaskId || !executionClaimTraceId || executionClaimLost) return false;
+          let ownsLease = false;
+          try {
+            ownsLease = await renewEntityTaskExecutionClaim(
+              executionClaimTaskId, executionClaimTraceId, executionClaimOwnerId,
+            );
+          } catch {
+            ownsLease = false;
+          }
+          if (!ownsLease) {
+            executionClaimLost = true;
+            return false;
+          }
           const plannedStep = plannedCapabilitySteps.get(step.stepId);
           return context.userInitiated === true
             && task.taskId === trackedTask!.taskId
@@ -4246,7 +4294,7 @@ export function EntityCoreChat() {
       const message = caught instanceof Error ? caught.message : "The assistant request failed.";
       setError(message);
       setStreamingText("");
-      if (trackedTask && taskState) {
+      if (!executionClaimConflict && !executionClaimLost && trackedTask && taskState) {
         const currentTask = taskState.tasks?.find((item) => item.taskId === trackedTask?.taskId);
         if (currentTask && !["completed", "failed", "interrupted"].includes(currentTask.status)) {
           try {
@@ -4256,10 +4304,16 @@ export function EntityCoreChat() {
           } catch { /* Preserve the original request error; task persistence may itself be unavailable. */ }
         }
       }
+      const ownershipWait = executionClaimConflict || executionClaimLost;
       const failed = createEntityChatMessage({
         role: "assistant",
-        content: "I could not complete this request: " + message,
-        status: "failed",
+        content: executionClaimConflict
+          ? "This task is already active in another DarkFinMo tab. Continue in the tab that owns it; this tab did not start a second execution."
+          : executionClaimLost
+            ? "This tab lost the task execution lease. It stopped authorizing further specialist steps; check the other tab's task status before retrying."
+            : "I could not complete this request: " + message,
+        needs: ownershipWait ? ["Use the tab currently holding the task lease, then refresh this tab before retrying."] : undefined,
+        status: ownershipWait ? "needs-input" : "failed",
         taskId: trackedTask?.taskId,
         taskStatus: trackedTask ? taskState?.tasks?.find((item) => item.taskId === trackedTask?.taskId)?.status : undefined,
       });
@@ -4267,6 +4321,11 @@ export function EntityCoreChat() {
       await persist(working);
     } finally {
       if (heartbeatTimer !== null && typeof window !== "undefined") window.clearInterval(heartbeatTimer);
+      if (executionClaimOwnerId && executionClaimTaskId && executionClaimTraceId) {
+        try {
+          await releaseEntityTaskExecutionClaim(executionClaimTaskId, executionClaimTraceId, executionClaimOwnerId);
+        } catch { /* The lease expires safely if IndexedDB release is unavailable. */ }
+      }
       submitInFlightRef.current = false;
       setStreamingText("");
       setBusy(false);
