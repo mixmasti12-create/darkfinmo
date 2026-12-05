@@ -171,6 +171,14 @@ export async function pairNativeLocalAgentOS(bearerToken: string): Promise<Nativ
   return await getNativeLocalAgentOSStatus();
 }
 
+export async function hasNativeLocalAgentOSPairing(): Promise<boolean> {
+  if (!nativeBridge()) return false;
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const response = await sendNativeRequest("local-agent.status", { accountId });
+  return response.localAgentPaired === true;
+}
+
 export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSStatus> {
   if (!nativeBridge()) return { paired: false, connected: false };
   const { accountId, accessToken } = await currentAccountSession();
