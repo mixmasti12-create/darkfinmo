@@ -60,11 +60,15 @@ function normalizeGenerateOptions(options = {}) {
 
 function normalizeProviderStatus(provider, value) {
   const status = objectValue(value) ?? {};
+  if (status.cloudFallbackEnabled === true) {
+    throw new Error("Local Model Centre providers cannot enable cloud fallback.");
+  }
   return {
     ...status,
     providerId: provider.providerId,
     providerKind: provider.kind,
     executionLocation: provider.executionLocation,
+    cloudFallbackEnabled: false,
   };
 }
 
@@ -149,7 +153,18 @@ export function createEntityCoreModelCentre(options = {}) {
     const options = normalizeGenerateOptions(inputOptions);
     const provider = resolveProvider(options.providerId);
     const safeMessages = validateMessages(messages);
-    return provider.generate(safeMessages, options);
+    const result = objectValue(await provider.generate(safeMessages, options));
+    if (!result || typeof result.content !== "string" || !result.content.trim()
+      || result.cloudFallbackUsed === true) {
+      throw new Error("The selected Model Centre provider returned an invalid or non-local result.");
+    }
+    return {
+      ...result,
+      providerId: provider.providerId,
+      providerKind: provider.kind,
+      executionLocation: provider.executionLocation,
+      cloudFallbackUsed: false,
+    };
   }
 
   async function generateStreaming(messages, inputOptions = {}, onPartialText) {
@@ -159,7 +174,17 @@ export function createEntityCoreModelCentre(options = {}) {
       throw new Error("Streaming inference is not supported by " + provider.providerId + ".");
     }
     if (typeof onPartialText !== "function") throw new Error("Streaming inference requires a partial-text callback.");
-    return provider.generateStreaming(validateMessages(messages), options, onPartialText);
+    const result = objectValue(await provider.generateStreaming(validateMessages(messages), options, onPartialText));
+    if (!result || typeof result.content !== "string" || result.cloudFallbackUsed === true) {
+      throw new Error("The selected Model Centre provider returned an invalid streaming result.");
+    }
+    return {
+      ...result,
+      providerId: provider.providerId,
+      providerKind: provider.kind,
+      executionLocation: provider.executionLocation,
+      cloudFallbackUsed: false,
+    };
   }
 
   return Object.freeze({
