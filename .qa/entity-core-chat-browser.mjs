@@ -274,7 +274,7 @@ try {
     .fill("Show my recent task history.");
   await page.getByRole("button", { name: "Send ↑", exact: true }).click();
   const historyTrace = page.locator('[aria-label="Task execution trace"]');
-  await historyTrace.getByText(/Task history report was added to the originating conversation/i).waitFor({ state: "visible" });
+  await historyTrace.getByText(/Task history report is ready for the originating conversation/i).waitFor({ state: "visible" });
   const historyAssistantMessage = page.locator(".entity-chat-message.is-assistant")
     .filter({ hasText: /Recent Entity Core activity/i });
   await historyAssistantMessage.waitFor({ state: "visible" });
