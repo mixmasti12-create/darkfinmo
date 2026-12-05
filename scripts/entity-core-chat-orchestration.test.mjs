@@ -85,7 +85,7 @@ test("public research executes Data Scout, Risk Auditor and Commander as depende
   assert.match(chat, /getSavedCheckpoint\("evidence-ledger"\)/);
   assert.match(chat, /savedEvidence\?\.status === "completed"/);
   assert.match(chat, /readOutcome: \(input\) =>/);
-  assert.match(chat, /researchAuditResult\?\.summary/);
+  assert.match(chat, /summary: researchAuditResult\.summary/);
   assert.match(chat, /Risk Auditor provenance review \(metadata checks only; source claims remain unverified\)/);
 });
 
