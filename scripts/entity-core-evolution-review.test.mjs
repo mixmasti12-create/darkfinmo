@@ -43,6 +43,11 @@ function fixture(overrides = {}) {
           url: "javascript:alert(1)",
           retrievedAt: "2026-12-05T06:00:30.000Z",
           snippet: "Must not be included",
+        }, {
+          title: "Credential URL",
+          url: "https://example.com/filings?access_token=very-secret-token-value",
+          retrievedAt: "2026-12-05T06:00:30.000Z",
+          snippet: "Must not be included",
         }],
       },
     }],
@@ -119,6 +124,7 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.ok(seen.every((call) => call.options.system === "agent-os"));
   assert.equal(JSON.stringify(seen).includes("super-secret-value"), false);
   assert.equal(JSON.stringify(seen).includes("javascript:alert(1)"), false);
+  assert.equal(JSON.stringify(seen).includes("very-secret-token-value"), false);
   assert.equal(result.recommendationCount, 1);
   assert.equal(result.recommendations[0].sourceReferences.length, 2);
   assert.deepEqual(result.recommendations[0].sourceReferences, [
