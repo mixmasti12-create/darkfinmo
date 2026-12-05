@@ -20,6 +20,13 @@ type NativeResponse = NativeDeviceRunnerStatus & {
   result?: Record<string, unknown>;
 };
 
+export type NativeLocalAgentOSAssignment = {
+  agentId: string;
+  modelName: string | null;
+  assignmentRole?: string;
+  modelAvailable: boolean;
+};
+
 export type NativeLocalAgentOSStatus = {
   paired: boolean;
   connected: boolean;
@@ -27,6 +34,7 @@ export type NativeLocalAgentOSStatus = {
   runtimeName?: string;
   modelCount?: number;
   models?: Array<Record<string, unknown>>;
+  assignments?: NativeLocalAgentOSAssignment[];
   error?: string;
 };
 
@@ -179,6 +187,23 @@ export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSS
   const response = await sendNativeRequest("local-agent.status", { accountId });
   if (response.localAgentPaired !== true) return { paired: false, connected: false };
   const localStatus = response.result ?? {};
+  let assignments: NativeLocalAgentOSAssignment[] = [];
+  if (localStatus.connected === true) {
+    const assignmentResult = await requestNativeLocalAgentOS("/models/assignments", "GET");
+    assignments = Array.isArray(assignmentResult.assignments)
+      ? assignmentResult.assignments.flatMap((value) => {
+          if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+          const item = value as Record<string, unknown>;
+          if (typeof item.agentId !== "string" || typeof item.modelAvailable !== "boolean") return [];
+          return [{
+            agentId: item.agentId,
+            modelName: typeof item.modelName === "string" ? item.modelName : null,
+            assignmentRole: typeof item.assignmentRole === "string" ? item.assignmentRole : undefined,
+            modelAvailable: item.modelAvailable,
+          }];
+        })
+      : [];
+  }
   return {
     paired: true,
     connected: localStatus.connected === true,
@@ -186,12 +211,13 @@ export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSS
     runtimeName: typeof localStatus.runtimeName === "string" ? localStatus.runtimeName : undefined,
     modelCount: typeof localStatus.modelCount === "number" ? localStatus.modelCount : undefined,
     models: Array.isArray(localStatus.models) ? localStatus.models as Array<Record<string, unknown>> : undefined,
+    assignments,
     error: typeof localStatus.error === "string" ? localStatus.error : undefined,
   };
 }
 
 export async function requestNativeLocalAgentOS(
-  path: "/models/status" | "/models/chat" | "/models/inspect",
+  path: "/models/status" | "/models/chat" | "/models/inspect" | "/models/assignments" | "/models/assign",
   method: "GET" | "POST" = "GET",
   body?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -203,6 +229,32 @@ export async function requestNativeLocalAgentOS(
     throw new Error("The local Agent OS returned an invalid response.");
   }
   return response.result;
+}
+
+export async function assignNativeLocalAgentOSModel(
+  agentId: string,
+  modelName: string,
+): Promise<NativeLocalAgentOSAssignment> {
+  const allowedAgents = new Set(["commander", "data-scout", "quant-strategist", "risk-auditor", "ux-intelligence"]);
+  if (!allowedAgents.has(agentId)) throw new Error("Select one of the registered local Agent OS roles.");
+  if (typeof modelName !== "string" || !modelName.trim() || modelName.length > 160) {
+    throw new Error("Select an installed local model.");
+  }
+  const result = await requestNativeLocalAgentOS("/models/assign", "POST", {
+    agentId,
+    modelName: modelName.trim(),
+  });
+  const assignment = result && typeof result === "object" ? result as Record<string, unknown> : null;
+  if (!assignment || assignment.agentId !== agentId || assignment.modelName !== modelName.trim()
+    || assignment.modelAvailable !== true) {
+    throw new Error("The local Agent OS did not confirm this model assignment.");
+  }
+  return {
+    agentId,
+    modelName: modelName.trim(),
+    assignmentRole: typeof assignment.assignmentRole === "string" ? assignment.assignmentRole : undefined,
+    modelAvailable: true,
+  };
 }
 
 export async function clearNativeLocalAgentOSPairing(): Promise<void> {
