@@ -272,7 +272,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
       // Propagate a blocked or skipped dependency before considering new work.
       const dependencyBlocked = unfinished.find((step) => dependencyIdsFor(step).some((dependencyId) => {
         const dependency = task.steps.find((item) => item.stepId === dependencyId);
-        return !dependency || ["blocked", "failed", "skipped"].includes(dependency.status);
+        return !dependency || ["failed", "skipped"].includes(dependency.status);
       }));
       if (dependencyBlocked) {
         const unmet = dependencyIdsFor(dependencyBlocked).filter((dependencyId) => {
