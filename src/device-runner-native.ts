@@ -181,30 +181,30 @@ export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSS
   let inventory: Record<string, unknown> = {};
   let assignments: NativeLocalAgentOSAssignment[] = [];
   let inventoryError: string | undefined;
-  if (localStatus.connected === true) {
-    try {
-      inventory = await requestNativeLocalAgentOS("/models/inspect", "POST", {});
-      if (inventory.connected === true) {
-        const assignmentResult = await requestNativeLocalAgentOS("/models/assignments", "GET");
-        assignments = Array.isArray(assignmentResult.assignments)
-          ? assignmentResult.assignments.flatMap((value) => {
-              if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-              const item = value as Record<string, unknown>;
-              if (typeof item.agentId !== "string" || typeof item.modelAvailable !== "boolean") return [];
-              return [{
-                agentId: item.agentId,
-                modelName: typeof item.modelName === "string" ? item.modelName : null,
-                assignmentRole: typeof item.assignmentRole === "string" ? item.assignmentRole : undefined,
-                modelAvailable: item.modelAvailable,
-              }];
-            })
-          : [];
-      } else {
-        inventoryError = "The local Agent OS did not confirm a loaded model inventory.";
-      }
-    } catch (error) {
-      inventoryError = error instanceof Error ? error.message : "The local model inventory could not be inspected.";
+  try {
+    // Inspect the live runtime even when its persisted status has never been
+    // initialized; a fresh Termux database intentionally starts disconnected.
+    inventory = await requestNativeLocalAgentOS("/models/inspect", "POST", {});
+    if (inventory.connected === true) {
+      const assignmentResult = await requestNativeLocalAgentOS("/models/assignments", "GET");
+      assignments = Array.isArray(assignmentResult.assignments)
+        ? assignmentResult.assignments.flatMap((value) => {
+            if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+            const item = value as Record<string, unknown>;
+            if (typeof item.agentId !== "string" || typeof item.modelAvailable !== "boolean") return [];
+            return [{
+              agentId: item.agentId,
+              modelName: typeof item.modelName === "string" ? item.modelName : null,
+              assignmentRole: typeof item.assignmentRole === "string" ? item.assignmentRole : undefined,
+              modelAvailable: item.modelAvailable,
+            }];
+          })
+        : [];
+    } else {
+      inventoryError = "The local Agent OS did not confirm a loaded model inventory.";
     }
+  } catch (error) {
+    inventoryError = error instanceof Error ? error.message : "The local model inventory could not be inspected.";
   }
   return {
     paired: true,
