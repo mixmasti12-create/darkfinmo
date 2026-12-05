@@ -38,3 +38,25 @@ test("A benchmark does not claim financial accuracy or profitability", async () 
   assert.match(core, /financialAccuracyProven: false/);
   assert.match(core, /profitabilityProven: false/);
 });
+
+
+test("browser and Node Model Centres publish the same provider-neutral descriptor without collapsing execution locations", async () => {
+  const [contract, browserCore, nodeCentre, browserKernel] = await Promise.all([
+    read("src/model-centre-contract.mjs"),
+    read("src/browser-agent-os/core.ts"),
+    read("agent-os/model-centre.mjs"),
+    read("src/browser-model-kernel.ts"),
+  ]);
+  assert.match(contract, /webllm-browser/);
+  assert.match(contract, /ollama-loopback/);
+  assert.match(contract, /llama-cpp-loopback/);
+  assert.match(contract, /browser-device/);
+  assert.match(contract, /node-loopback/);
+  assert.match(browserCore, /createModelDescriptor\("webllm-browser"/);
+  assert.match(browserCore, /loaded: false/);
+  assert.match(nodeCentre, /createModelDescriptor\(modelProviderId/);
+  assert.match(nodeCentre, /function listCatalog\(/);
+  assert.match(nodeCentre, /function catalogStatus\(/);
+  assert.match(browserKernel, /CreateWebWorkerMLCEngine/);
+  assert.match(browserKernel, /PREBUILT_MODEL_IDS/);
+});
