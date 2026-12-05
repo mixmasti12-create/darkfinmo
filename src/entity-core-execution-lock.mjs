@@ -95,7 +95,7 @@ export async function acquireEntityTaskExecutionLock(identity, lockManager = glo
     }
     throw new EntityTaskExecutionLockError(
       "already_running",
-      "Another tab in this browser profile is currently executing an Entity Core task. This profile runs one foreground task at a time to protect shared task memory. I did not start a second execution. Switch to the active tab or retry after it finishes.",
+      "A foreground Entity Core operation is already active in this browser profile. This profile runs one foreground task at a time to protect shared task memory. I did not start a second operation. Switch to the active task or retry after it finishes.",
     );
   }
 
