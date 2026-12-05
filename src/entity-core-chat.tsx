@@ -3216,7 +3216,8 @@ export function EntityCoreChat() {
             && step?.agentId === agentId
             && step?.executorId === "entity-core-agent:" + agentId;
           if (!identityMatches) return false;
-          return operation === "agent.execute" || operation === "memory.read" || operation === "memory.write";
+          // Private-memory writes remain denied until a separate explicit approval path exists.
+          return operation === "agent.execute" || operation === "memory.read";
         },
         loadSkills: async ({ agentId, taskId, capabilityId }) => {
           const capabilities = getEntityCoreCapabilities({
