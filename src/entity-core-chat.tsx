@@ -821,6 +821,84 @@ export async function executeEntityCoreDeviceTask(value: unknown): Promise<Recor
   });
 }
 
+const LINKED_MISSION_TERMINAL_STATUSES = new Set([
+  "completed", "failed", "blocked", "cancelled", "needs_review",
+]);
+
+function isEntityCoreEvolutionReviewAvailable(task: EntityTaskRecord): boolean {
+  if (["completed", "failed", "interrupted"].includes(task.status)) return true;
+  const progress = task.linkedMissionProgress;
+  return task.status === "delegated"
+    && Boolean(task.linkedMissionId && task.coordinationMessageId && progress)
+    && Number(progress?.totalTasks ?? 0) > 0
+    && Number(progress?.activeTasks ?? 0) === 0
+    && Number(progress?.completedTasks ?? 0) + Number(progress?.failedTasks ?? 0) >= Number(progress?.totalTasks ?? 0);
+}
+
+async function loadLinkedMissionEvolutionSnapshot(task: EntityTaskRecord): Promise<{
+  snapshot: Record<string, unknown>;
+  fingerprint: string;
+}> {
+  if (task.status !== "delegated" || !task.linkedMissionId || !task.coordinationMessageId) {
+    throw new Error("A delegated Entity Core task with an accepted mission and coordination link is required.");
+  }
+  const client = getBrowserAgentOSClient();
+  await client.health();
+  const missionResult = await client.request<{
+    missions: Array<Record<string, unknown> & {
+      missionId: string;
+      sourceEntityTaskId?: string | null;
+      sourceCoordinationMessageId?: string | null;
+      tasks?: unknown[];
+    }>;
+  }>("/missions?limit=200");
+  const mission = missionResult.missions.find((item) => item.missionId === task.linkedMissionId);
+  if (!mission || mission.sourceEntityTaskId !== task.taskId
+    || mission.sourceCoordinationMessageId !== task.coordinationMessageId) {
+    throw new Error("The linked Finance mission does not match this Entity Core task and coordination handoff.");
+  }
+  const missionTasks = (Array.isArray(mission.tasks) ? mission.tasks : []).filter((value): value is Record<string, unknown> => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+    return (value as Record<string, unknown>).missionId === mission.missionId;
+  });
+  if (!missionTasks.length) {
+    throw new Error("The linked Finance mission has no specialist task outcomes to review.");
+  }
+  if (missionTasks.some((item) => !LINKED_MISSION_TERMINAL_STATUSES.has(String(item.status ?? "")))) {
+    throw new Error("The linked Finance mission still has queued, active or unfinished specialist tasks.");
+  }
+  const encodedMissionId = encodeURIComponent(mission.missionId);
+  const [runResult, traceResult, evidenceResult, calculationResult, artifactResult, verificationResult, vetoResult] = await Promise.all([
+    client.request<{ runs: Array<Record<string, unknown>> }>("/runs?limit=100"),
+    client.request<{ trace: Array<Record<string, unknown>> }>("/trace?missionId=" + encodedMissionId + "&limit=120"),
+    client.request<{ evidence: Array<Record<string, unknown>> }>("/evidence?missionId=" + encodedMissionId + "&limit=100"),
+    client.request<{ calculations: Array<Record<string, unknown>> }>("/calculations?missionId=" + encodedMissionId + "&limit=100"),
+    client.request<{ artifacts: Array<Record<string, unknown>> }>("/artifacts?missionId=" + encodedMissionId + "&limit=100"),
+    client.request<{ verifications: Array<Record<string, unknown>> }>("/verifications?missionId=" + encodedMissionId + "&limit=100"),
+    client.request<{ vetoes: Array<Record<string, unknown>> }>("/risk-vetoes?missionId=" + encodedMissionId + "&limit=100"),
+  ]);
+  const scope = (records: Array<Record<string, unknown>>) =>
+    records.filter((item) => item.missionId === mission.missionId);
+  const snapshot: Record<string, unknown> = {
+    mission: {
+      missionId: mission.missionId,
+      status: mission.status ?? "unknown",
+      objective: mission.objective ?? "",
+      sourceEntityTaskId: mission.sourceEntityTaskId,
+      sourceCoordinationMessageId: mission.sourceCoordinationMessageId,
+    },
+    tasks: missionTasks,
+    runs: scope(runResult.runs ?? []),
+    trace: scope(traceResult.trace ?? []),
+    evidence: scope(evidenceResult.evidence ?? []),
+    calculations: scope(calculationResult.calculations ?? []),
+    artifacts: scope(artifactResult.artifacts ?? []),
+    verifications: scope(verificationResult.verifications ?? []),
+    riskVetoes: scope(vetoResult.vetoes ?? []),
+  };
+  return { snapshot, fingerprint: JSON.stringify(snapshot) };
+}
+
 export function EntityCoreChat() {
   const [conversations, setConversations] = useState<EntityChatConversation[]>([]);
   const [active, setActive] = useState<EntityChatConversation | null>(null);
@@ -4204,12 +4282,16 @@ export function EntityCoreChat() {
     try {
       const sourceState = entityStateRef.current ?? await loadEntityState();
       const task = sourceState?.tasks?.find((item) => item.taskId === taskId);
-      if (!task || !["completed", "failed", "interrupted"].includes(task.status)) {
-        throw new Error("Evolution review requires a completed, failed or interrupted Entity Core task.");
+      const standaloneTerminal = Boolean(task && ["completed", "failed", "interrupted"].includes(task.status));
+      const delegatedMissionTask = task?.status === "delegated";
+      if (!task || (!standaloneTerminal && !delegatedMissionTask)) {
+        throw new Error("Evolution review requires a terminal Entity Core task or a delegated task with a completed linked Finance mission.");
       }
       if (getBrowserModelKernelStatus().loaded !== true) {
         throw new Error("Load the browser-local model in Model Centre before running an Evolution review. The review will not load it automatically.");
       }
+      let linkedMission: { snapshot: Record<string, unknown>; fingerprint: string } | null = null;
+      if (delegatedMissionTask) linkedMission = await loadLinkedMissionEvolutionSnapshot(task);
       const existingReview = sourceState?.agentWorkspaces?.find((workspace) =>
         workspace.agentId === "evolution-agent"
         && workspace.taskId === task.taskId
@@ -4221,12 +4303,27 @@ export function EntityCoreChat() {
       }
       const traceEvents = (sourceState?.taskTrace ?? []).filter((event) =>
         event.taskId === task.taskId && event.traceId === task.traceId);
-      const review = await runEntityCoreEvolutionReview({ task, traceEvents, model });
+      const review = await runEntityCoreEvolutionReview({
+        task, traceEvents, model,
+        ...(linkedMission ? { linkedMissionSnapshot: linkedMission.snapshot } : {}),
+      });
       const latestState = entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState();
       const latestTask = latestState.tasks?.find((item) => item.taskId === task.taskId);
-      if (!latestTask || latestTask.traceId !== task.traceId
-        || !["completed", "failed", "interrupted"].includes(latestTask.status)) {
+      const taskUnchanged = latestTask !== undefined
+        && latestTask.traceId === task.traceId
+        && (delegatedMissionTask
+          ? latestTask.status === "delegated"
+            && latestTask.linkedMissionId === task.linkedMissionId
+            && latestTask.coordinationMessageId === task.coordinationMessageId
+          : ["completed", "failed", "interrupted"].includes(latestTask.status));
+      if (!latestTask || !taskUnchanged) {
         throw new Error("The task changed while the review was running. Review output was not saved.");
+      }
+      if (delegatedMissionTask && linkedMission) {
+        const latestLinkedMission = await loadLinkedMissionEvolutionSnapshot(latestTask);
+        if (latestLinkedMission.fingerprint !== linkedMission.fingerprint) {
+          throw new Error("The linked Finance mission changed while the review was running. Review output was not saved.");
+        }
       }
       const alreadySaved = latestState.agentWorkspaces?.some((workspace) =>
         workspace.agentId === "evolution-agent"
@@ -4251,7 +4348,6 @@ export function EntityCoreChat() {
       setEvolutionReviewingTaskId(null);
     }
   }, [busy, persistSharedEntityState]);
-
   const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
@@ -4302,7 +4398,7 @@ export function EntityCoreChat() {
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.latestSummary ? <small>{task.linkedMissionProgress.latestSummary}</small> : null}
-                {["completed", "failed", "interrupted"].includes(task.status) ? (
+                {isEntityCoreEvolutionReviewAvailable(task) ? (
                   <button
                     type="button"
                     className="entity-chat-evolution-review"
@@ -4314,7 +4410,9 @@ export function EntityCoreChat() {
                         && workspace.traceId === task.traceId
                         && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"))}
                     title={modelStatus.loaded === true
-                      ? "Run a local advisory review of this task's own trace and checkpoints"
+                      ? task.status === "delegated"
+                        ? "Review this accepted Entity Core handoff and its completed linked Finance mission"
+                        : "Run a local advisory review of this task's own trace and checkpoints"
                       : "Load the browser-local model first"}
                   >
                     {evolutionReviewingTaskId === task.taskId
@@ -4327,7 +4425,9 @@ export function EntityCoreChat() {
                           ? "Evolution review saved"
                           : modelStatus.loaded !== true
                             ? "Load local model to review"
-                            : "Review with Evolution Agent"}
+                            : task.status === "delegated"
+                              ? "Review linked mission with Evolution Agent"
+                              : "Review with Evolution Agent"}
                   </button>
                 ) : null}
                 {entityAgentWorkspaces.find((workspace) =>

@@ -190,11 +190,155 @@ test("Risk Auditor failure keeps a recommendation pending without activation", a
   assert.equal(result.doctrineActivated, false);
 });
 
+function delegatedFixture() {
+  const base = fixture();
+  const task = {
+    ...base.task,
+    status: "delegated",
+    linkedMissionId: "mission-linked-1",
+    coordinationMessageId: "coordination-linked-1",
+    linkedMissionProgress: {
+      missionStatus: "queued",
+      totalTasks: 1,
+      completedTasks: 1,
+      failedTasks: 0,
+      activeTasks: 0,
+      latestSummary: "Data Scout completed the linked mission task.",
+      updatedAt: "2026-12-05T06:05:00.000Z",
+    },
+  };
+  const linkedMissionSnapshot = {
+    mission: {
+      missionId: "mission-linked-1",
+      sourceEntityTaskId: task.taskId,
+      sourceCoordinationMessageId: task.coordinationMessageId,
+      status: "queued",
+      objective: "Review official issuer disclosures.",
+    },
+    tasks: [{
+      taskId: "mission-task-1", missionId: "mission-linked-1",
+      agentId: "data-scout", taskType: "finance_research",
+      objective: "Collect official issuer disclosure sources.",
+      status: "completed", verificationStatus: "passed",
+      summary: "Official issuer disclosure evidence was collected.",
+      completedAt: "2026-12-05T06:04:00.000Z", outputHash: "task-output-hash",
+    }],
+    runs: [{
+      runId: "mission-run-1", missionId: "mission-linked-1",
+      taskId: "mission-task-1", agentId: "data-scout", status: "completed",
+      summary: "Data Scout completed the research run.",
+      startedAt: "2026-12-05T06:02:00.000Z", finishedAt: "2026-12-05T06:04:00.000Z",
+    }],
+    trace: [{
+      traceId: "mission-trace-1", missionId: "mission-linked-1",
+      taskId: "mission-task-1", agentId: "data-scout",
+      eventType: "task_completed", summary: "The issuer disclosure research task completed.",
+      createdAt: "2026-12-05T06:04:00.000Z",
+    }, {
+      traceId: "cross-mission-trace", missionId: "another-mission",
+      taskId: "other-task", agentId: "data-scout",
+      eventType: "task_completed", summary: "Must not be exposed to this review.",
+      createdAt: "2026-12-05T06:04:00.000Z",
+    }],
+    evidence: [{
+      factId: "mission-fact-1", missionId: "mission-linked-1",
+      claim: "An issuer filing was published on the official disclosure site.",
+      sourceLocation: "https://example.com/issuer-filings",
+      retrievedAtUtc: "2026-12-05T06:03:00.000Z",
+      freshness: { status: "fresh" }, verificationStatus: "verified",
+      content: "Official issuer filing index.",
+    }, {
+      factId: "cross-mission-fact", missionId: "another-mission",
+      claim: "This fact belongs to a different mission.",
+      sourceLocation: "https://example.com/other",
+      retrievedAtUtc: "2026-12-05T06:03:00.000Z",
+      freshness: { status: "fresh" }, verificationStatus: "verified",
+      content: "Must not be exposed to this review.",
+    }],
+    calculations: [],
+    artifacts: [],
+    verifications: [{
+      verificationId: "mission-verification-1", missionId: "mission-linked-1",
+      taskId: "mission-task-1", passed: true, critical: false,
+      reason: "Task artifact and evidence integrity checks passed.",
+    }],
+    riskVetoes: [],
+  };
+  return { task, traceEvents: base.traceEvents, linkedMissionSnapshot };
+}
+
+test("delegated Entity Core review includes only the exact completed linked Finance mission", async () => {
+  const { task, traceEvents, linkedMissionSnapshot } = delegatedFixture();
+  const seen = [];
+  const model = responseModel([
+    { summary: "The accepted handoff led to one completed specialist research task.", diagnosticThemes: ["The linked mission contains verified source evidence."] },
+    { summary: "The mission has a clear source-provenance record.", recommendations: [{
+      ...candidate,
+      sourceReferences: [
+        { type: "mission-evidence", id: "mission-fact-1" },
+        { type: "mission-task", id: "mission-task-1" },
+        { type: "mission-trace", id: "mission-trace-1" },
+        { type: "mission-evidence", id: "cross-mission-fact" },
+      ],
+    }] },
+    { passed: true, explanation: "The recommendation is supported by the linked mission's source and completion records.", objections: [] },
+  ], seen);
+  const result = await runEntityCoreEvolutionReview({
+    task, traceEvents, linkedMissionSnapshot, model,
+    now: new Date("2026-12-05T06:06:00.000Z"),
+  });
+  assert.equal(result.linkedMissionId, "mission-linked-1");
+  assert.equal(result.recommendationCount, 1);
+  assert.deepEqual(result.recommendations[0].sourceReferences, [
+    { type: "mission-evidence", id: "mission-fact-1" },
+    { type: "mission-task", id: "mission-task-1" },
+    { type: "mission-trace", id: "mission-trace-1" },
+  ]);
+  assert.equal(JSON.stringify(seen).includes("cross-mission-fact"), false);
+  assert.equal(JSON.stringify(seen).includes("Must not be exposed to this review."), false);
+  assert.ok(result.artifacts[0].evidenceRefs.some((ref) => ref === "mission-evidence:mission-fact-1"));
+  assert.equal(result.followUpTasksCreated, 0);
+  assert.equal(result.doctrineActivated, false);
+  assert.equal(result.modelWeightsChanged, false);
+});
+
+test("delegated review rejects mismatched handoff IDs and unfinished mission tasks", async () => {
+  const base = delegatedFixture();
+  const mismatched = structuredClone(base.linkedMissionSnapshot);
+  mismatched.mission.sourceCoordinationMessageId = "another-coordination-message";
+  await assert.rejects(
+    () => runEntityCoreEvolutionReview({
+      task: base.task, traceEvents: base.traceEvents,
+      linkedMissionSnapshot: mismatched, model: responseModel([]),
+    }),
+    /does not match this Entity Core task and coordination handoff/,
+  );
+
+  const unfinished = structuredClone(base.linkedMissionSnapshot);
+  unfinished.tasks.push({
+    taskId: "mission-task-running", missionId: "mission-linked-1",
+    agentId: "quant-strategist", status: "running",
+  });
+  await assert.rejects(
+    () => runEntityCoreEvolutionReview({
+      task: base.task, traceEvents: base.traceEvents,
+      linkedMissionSnapshot: unfinished, model: responseModel([]),
+    }),
+    /still has queued, active or unfinished specialist tasks/,
+  );
+  await assert.rejects(
+    () => runEntityCoreEvolutionReview({
+      task: base.task, traceEvents: base.traceEvents, model: responseModel([]),
+    }),
+    /verified, completed linked Finance mission/,
+  );
+});
+
 test("review refuses nonterminal tasks, mismatched traces and absent local model", async () => {
   const { task, traceEvents } = fixture();
   await assert.rejects(
     () => runEntityCoreEvolutionReview({ task: { ...task, status: "running" }, traceEvents, model: responseModel([]) }),
-    /completed, failed or interrupted/,
+    /terminal Entity Core task/,
   );
   await assert.rejects(
     () => runEntityCoreEvolutionReview({ task, traceEvents: traceEvents.map((item) => ({ ...item, traceId: "other-trace" })), model: responseModel([]) }),
@@ -210,7 +354,12 @@ test("Entity Core chat exposes review only as an explicit local-model action and
   const { readFile } = await import("node:fs/promises");
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /Review with Evolution Agent/);
-  assert.match(chat, /runEntityCoreEvolutionReview\(\{ task, traceEvents, model \}\)/);
+  assert.match(chat, /runEntityCoreEvolutionReview\(\{/);
+  assert.match(chat, /linkedMissionSnapshot: linkedMission\.snapshot/);
+  assert.match(chat, /sourceCoordinationMessageId !== task\.coordinationMessageId/);
+  assert.match(chat, /LINKED_MISSION_TERMINAL_STATUSES/);
+  assert.match(chat, /latestLinkedMission\.fingerprint !== linkedMission\.fingerprint/);
+  assert.match(chat, /isEntityCoreEvolutionReviewAvailable\(task\)/);
   assert.match(chat, /getBrowserModelKernelStatus\(\)\.loaded !== true/);
   assert.match(chat, /agentId: "evolution-agent"/);
   assert.match(chat, /stepId: "evolution-review"/);
