@@ -74,6 +74,21 @@ const CAPABILITIES = Object.freeze([
 ]);
 const AUXILIARY_EXECUTORS = Object.freeze([
   {
+    capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-quant",
+    agentId: "quant-strategist",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-risk-audit",
+    agentId: "risk-auditor",
+  },
+  {
+    capabilityId: "finance-news.direct-research",
+    executorId: "entity-core-finance-news-synthesis",
+    agentId: "commander",
+  },
+  {
     capabilityId: "general.public-web-research",
     executorId: "entity-core-public-research-risk-audit",
     agentId: "risk-auditor",
@@ -110,6 +125,17 @@ export function getEntityCoreCapabilityExecutorId(capabilityId, route) {
   return definition.executorId;
 }
 
+function isInstrumentResearchRequest(value) {
+  if (typeof value !== "string") return false;
+  const query = value.trim();
+  if (/\b(?:stock|stocks|share|shares|equity|ticker|issuer|market cap|market capitalization|nse|bse|nasdaq|nyse|sensex|nifty)\b/i.test(query)) {
+    return true;
+  }
+  if (/^[A-Z][A-Z0-9.^-]{1,11}$/.test(query)) return true;
+  const stopWords = new Set(["US", "USA", "USD", "INR", "EUR", "GBP", "GDP", "CPI", "PCE", "RBI", "SEBI", "NSE", "BSE", "NYSE", "NASDAQ", "ETF", "CEO", "IPO", "API", "AI"]);
+  return (query.match(/\b[A-Z][A-Z0-9.^-]{1,11}\b/g) ?? []).some((token) => !stopWords.has(token));
+}
+
 export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new Error("Capability dispatch plan input must be an object.");
@@ -124,7 +150,13 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   }
   const isPublicResearch = capabilityId === "general.public-web-research";
   const isLocalDocumentAnalysis = capabilityId === "general.local-document-analysis";
-  const requiredAgentIds = isPublicResearch ? ["risk-auditor"] : [];
+  const isFinanceNews = capabilityId === "finance-news.direct-research";
+  const isFinanceInstrumentQuery = isFinanceNews && isInstrumentResearchRequest(input.query);
+  const requiredAgentIds = isPublicResearch
+    ? ["risk-auditor"]
+    : isFinanceNews
+      ? ["risk-auditor", ...(isFinanceInstrumentQuery ? ["quant-strategist"] : [])]
+      : [];
   const selectedAgentIds = [...new Set([
     "commander",
     definition.agentId,
@@ -177,14 +209,49 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
             dependsOn: ["collect-local-document-context"],
           },
         ]
-      : [{
-          stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
-          instruction: "Execute the explicitly registered " + definition.agentId + " adapter for " + capabilityId + ".",
-          expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
-          agentId: definition.agentId,
-          executorId,
-          dependsOn: [],
-        }];
+      : isFinanceNews
+        ? [
+            {
+              stepId: "collect-finance-evidence",
+              instruction: "Data Scout collects timestamped public finance/news leads and any relevant structured public macroeconomic records.",
+              expectedOutcome: "A bounded finance evidence set with source dates, retrieval timestamps and explicit provider warnings.",
+              agentId: "data-scout",
+              executorId,
+              dependsOn: [],
+            },
+            ...(isFinanceInstrumentQuery ? [{
+              stepId: "analyze-finance-instrument",
+              instruction: "Quant Strategist runs the existing instrument-aware research adapter and deterministic quantitative summary for the requested instrument.",
+              expectedOutcome: "Issuer-aware research and available quantitative status, or an explicit provider limitation without invented metrics.",
+              agentId: "quant-strategist",
+              executorId: "entity-core-finance-news-quant",
+              dependsOn: ["collect-finance-evidence"],
+            }] : []),
+            {
+              stepId: "audit-finance-evidence",
+              instruction: "Risk Auditor checks finance source URL safety, retrieval timestamp integrity and duplicate records, then writes only accepted source leads to the evidence ledger.",
+              expectedOutcome: "A provenance review, accepted/rejected counts, an evidence ledger reference set and a clear statement that metadata checks do not verify publisher claims.",
+              agentId: "risk-auditor",
+              executorId: "entity-core-finance-news-risk-audit",
+              dependsOn: [isFinanceInstrumentQuery ? "analyze-finance-instrument" : "collect-finance-evidence"],
+            },
+            {
+              stepId: "synthesize-finance-report",
+              instruction: "Commander composes the Finance & News report from Risk Auditor-reviewed evidence and the Quant Strategist result, or saves an explicitly requested human-reviewed handoff.",
+              expectedOutcome: "A bounded, evidence-linked report in the originating conversation or an explicit waiting-for-approval handoff.",
+              agentId: "commander",
+              executorId: "entity-core-finance-news-synthesis",
+              dependsOn: ["audit-finance-evidence"],
+            },
+          ]
+        : [{
+            stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
+            instruction: "Execute the explicitly registered " + definition.agentId + " adapter for " + capabilityId + ".",
+            expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
+            agentId: definition.agentId,
+            executorId,
+            dependsOn: [],
+          }];
   return {
     version: 1,
     route,
