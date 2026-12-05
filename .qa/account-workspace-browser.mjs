@@ -32,6 +32,7 @@ const tokenProblems = [];
 const pageErrors = [];
 const authDebugMessages = [];
 const unexpectedExternalRequests = [];
+const localFileUploadRequests = [];
 
 function corsHeaders(request) {
   const requestHeaders = request.headers();
@@ -776,6 +777,7 @@ async function submitLocalDocumentChat(page, prompt) {
   const privateMarker = "PRIVATE_LOCAL_DOCUMENT_CONTENT_SHOULD_NOT_BE_PERSISTED_165";
   const priorResearchCalls = financeRequests.length;
   const priorConnectorCalls = connectorRequests.length;
+  const priorFileUploads = localFileUploadRequests.length;
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
   const fileInput = page.locator(".entity-chat-file-input");
   await fileInput.setInputFiles({
@@ -822,6 +824,8 @@ async function submitLocalDocumentChat(page, prompt) {
     "Local-document analysis must not silently initiate public research.");
   assert.equal(connectorRequests.length, priorConnectorCalls,
     "Local-document analysis must not call GitHub or Render.");
+  assert.equal(localFileUploadRequests.length, priorFileUploads,
+    "Selected local files must not be sent to an upload, file or attachment endpoint.");
   return { responseText, task };
 }
 
@@ -1053,7 +1057,12 @@ try {
   });
   const browserTraffic = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).origin !== appOrigin) {
+    const requestUrl = new URL(request.url());
+    if (requestUrl.origin === appOrigin
+      && /^\/api\/v1\/(?:uploads?|attachments|files)(?:\/|$)/i.test(requestUrl.pathname)) {
+      localFileUploadRequests.push({ method: request.method(), path: requestUrl.pathname });
+    }
+    if (requestUrl.origin !== appOrigin) {
       browserTraffic.push({ kind: "request", method: request.method(), url: request.url() });
     }
   });
