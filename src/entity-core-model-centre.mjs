@@ -284,7 +284,20 @@ export function createLocalAgentOSModelProvider(options = {}) {
       if (status.cloudFallbackEnabled === true) {
         throw new Error("Local Agent OS reported an unsupported cloud fallback configuration.");
       }
-      return { ...status, cloudFallbackEnabled: false };
+      const assignmentResponse = objectValue(await api("/models/assignments")) ?? {};
+      const assignments = Array.isArray(assignmentResponse.assignments)
+        ? assignmentResponse.assignments.flatMap((value) => {
+            const row = objectValue(value);
+            if (!row || typeof row.agentId !== "string" || typeof row.modelAvailable !== "boolean") return [];
+            return [{
+              agentId: row.agentId,
+              modelName: typeof row.modelName === "string" ? row.modelName : null,
+              assignmentRole: typeof row.assignmentRole === "string" ? row.assignmentRole : undefined,
+              modelAvailable: row.modelAvailable,
+            }];
+          })
+        : [];
+      return { ...status, assignments, cloudFallbackEnabled: false };
     },
     async generate(messages, request = {}) {
       await requirePairing();
