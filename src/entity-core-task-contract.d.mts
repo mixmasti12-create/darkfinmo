@@ -7,6 +7,7 @@ export const ENTITY_CORE_TASK_MAX_EVENT_BYTES: number;
 export const ENTITY_CORE_TASK_MAX_CHECKPOINT_BYTES: number;
 
 export export interface EntityCoreTaskDraftInput {
+  accountId?: string;
   clientTaskId: string;
   traceId: string;
   conversationId?: string | null;
