@@ -578,6 +578,45 @@ async function latestConnectorTask(page, capabilityId, requestText) {
   }, { expectedCapabilityId: capabilityId, expectedText: requestText });
 }
 
+async function submitGeneralConversation(page, prompt) {
+  const priorFinanceRequests = financeRequests.length;
+  const priorConnectorRequests = connectorRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.waitFor({ state: "visible" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const answer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "I have your request, but a generative model is not loaded." }).last();
+  await answer.waitFor({ state: "visible" });
+  const responseText = await answer.innerText();
+  assert.match(responseText, /I have not invented an answer/);
+  assert.match(responseText, /Use the local model control above/);
+
+  const task = await latestConnectorTask(page, "general.conversation-assistance", prompt);
+  assert.ok(task, "The general conversation must remain linked to its originating Entity Core task.");
+  assert.equal(task.status, "waiting-for-input",
+    "Without an explicitly loaded local model, general conversation waits instead of fabricating a response.");
+  assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model/);
+  assert.deepEqual(task.evidenceMemoryIds, [],
+    "An ordinary conversational prompt must not invent retrieved-source evidence.");
+  assert.ok(task.traceEvents.some((event) =>
+    event.eventType === "step_started"
+      && event.agentId === "commander"
+      && event.toolId === "entity-core-general-assistance"),
+  "The originating task trace must identify the dedicated Commander executor.");
+  assert.ok(task.traceEvents.some((event) =>
+    event.stepId === "model-synthesis" && event.summary
+      && event.summary.includes("waiting for an explicitly loaded local model")),
+  "The local-model-unavailable disposition must be recorded in the task trace.");
+  assert.equal(financeRequests.length, priorFinanceRequests,
+    "General conversation must not call public research, World Bank or instrument endpoints.");
+  assert.equal(connectorRequests.length, priorConnectorRequests,
+    "General conversation must not call GitHub or Render connectors.");
+  return { responseText, task };
+}
+
 async function submitFinanceChat(page, prompt) {
   const priorRequestCount = financeRequests.length;
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
@@ -762,6 +801,8 @@ try {
     capabilityId: "general.github-readonly",
     authenticated: false,
   });
+
+  await submitGeneralConversation(page, "Explain how photosynthesis works in simple terms.");
 
   // Account A: sign-up, profile creation, and account-owned watchlist save.
   await page.locator("#accountButton").click();
