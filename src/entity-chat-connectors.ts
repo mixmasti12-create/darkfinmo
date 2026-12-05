@@ -311,10 +311,11 @@ async function readRender(query: string, token: string, fetcher: typeof fetch, r
   return { handled: true, context: lines.join("\n").slice(0, MAX_CONTEXT_CHARS), sources: sources.slice(0, MAX_SOURCE_COUNT) };
 }
 
-export async function runEntityConnectorRead(query: string, options: EntityConnectorReadOptions): Promise<EntityConnectorReadResult> {
-  const kind = detectEntityConnectorIntent(query);
-  if (!kind) return { handled: false, context: "", sources: [] };
-  if (kind === "both") return needsInput("Please inspect GitHub or Render in separate messages so I can keep each provider permission scope and evidence clearly separated.");
+async function runSelectedConnectorRead(
+  kind: Exclude<ConnectorKind, "both">,
+  query: string,
+  options: EntityConnectorReadOptions,
+): Promise<EntityConnectorReadResult> {
   if (!options || typeof options.accessToken !== "string" || !options.accessToken.trim()) {
     return needsInput("Sign in to DarkFinMo before using a private GitHub or Render connection.");
   }
@@ -329,4 +330,32 @@ export async function runEntityConnectorRead(query: string, options: EntityConne
   } catch (error) {
     return needsInput(error instanceof Error ? error.message : "The selected read-only connector is unavailable.");
   }
+}
+
+/**
+ * Provider-specific entry points for the registered Data Scout executors.
+ * The orchestrator chooses the provider; these methods never infer or switch
+ * the provider based on untrusted repository/service names in the request.
+ */
+export async function runEntityGithubReadOnly(
+  query: string,
+  options: EntityConnectorReadOptions,
+): Promise<EntityConnectorReadResult> {
+  return runSelectedConnectorRead("github", query, options);
+}
+
+export async function runEntityRenderReadOnly(
+  query: string,
+  options: EntityConnectorReadOptions,
+): Promise<EntityConnectorReadResult> {
+  return runSelectedConnectorRead("render", query, options);
+}
+
+export async function runEntityConnectorRead(query: string, options: EntityConnectorReadOptions): Promise<EntityConnectorReadResult> {
+  const kind = detectEntityConnectorIntent(query);
+  if (!kind) return { handled: false, context: "", sources: [] };
+  if (kind === "both") return needsInput("Please inspect GitHub or Render in separate messages so I can keep each provider permission scope and evidence clearly separated.");
+  return kind === "github"
+    ? runEntityGithubReadOnly(query, options)
+    : runEntityRenderReadOnly(query, options);
 }
