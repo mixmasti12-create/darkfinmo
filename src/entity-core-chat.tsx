@@ -44,7 +44,6 @@ import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerA
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
 import {
-  getNativeLocalAgentOSStatus,
   hasNativeLocalAgentOSPairing,
   requestNativeLocalAgentOS,
 } from "./device-runner-native";
