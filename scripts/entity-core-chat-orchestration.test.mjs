@@ -200,39 +200,66 @@ test("general conversation assistance is an independent Commander handler with e
     "Plain-text local-model output remains a deterministic parsing fallback; it is not an offline factual fallback.");
 });
 
-test("Finance & News direct research owns instrument, macro, evidence and report execution", async () => {
+test("Finance & News is decomposed into real Data Scout, optional Quant, Risk Auditor and Commander executors", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
   ]);
-  const financeStart = chat.indexOf("const executeFinanceNewsCapability = async");
+  const dataScoutStart = chat.indexOf("const executeFinanceNewsDataScoutCapability = async");
+  const quantStart = chat.indexOf("const executeFinanceNewsQuantCapability = async");
+  const riskStart = chat.indexOf("const executeFinanceNewsRiskAuditCapability = async");
+  const commanderStart = chat.indexOf("const executeFinanceNewsSynthesisCapability = async");
   const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
   const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
-  assert.ok(financeStart >= 0 && pipelineStart > financeStart && publicResearchStart > pipelineStart,
-    "Finance & News must be a dedicated handler outside the shared completion pipeline.");
-  const financeHandler = chat.slice(financeStart, pipelineStart);
+  assert.ok(dataScoutStart >= 0 && quantStart > dataScoutStart && riskStart > quantStart
+    && commanderStart > riskStart && pipelineStart > commanderStart && publicResearchStart > pipelineStart,
+  "Finance & News specialists must be separate handlers before the shared completion pipeline.");
+  const dataScout = chat.slice(dataScoutStart, quantStart);
+  const quant = chat.slice(quantStart, riskStart);
+  const risk = chat.slice(riskStart, commanderStart);
+  const commander = chat.slice(commanderStart, pipelineStart);
   const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
 
-  assert.match(chat, /"entity-core-finance-news": \(\) => executeFinanceNewsCapability\(\)/);
-  assert.match(chat, /taskCapability === "finance-news\.direct-research"/);
-  assert.match(dispatch, /capabilityId: "finance-news\.direct-research"[\s\S]*?executorId: "entity-core-finance-news"[\s\S]*?agentId: "data-scout"/);
-  assert.match(financeHandler, /taskCapability !== "finance-news\.direct-research"/);
-  assert.match(financeHandler, /isInstrumentResearchQuery\(userText\)/);
-  assert.match(financeHandler, /runStockIntelligenceResearch\(userText\)/);
-  assert.match(financeHandler, /isWorldBankMacroQuery\(userText\)/);
-  assert.match(financeHandler, /runWorldBankResearch\(userText\)/);
-  assert.match(financeHandler, /getSavedCheckpoint\("public-search"\)/);
-  assert.match(financeHandler, /getSavedCheckpoint\("instrument-research"\)/);
-  assert.match(financeHandler, /getSavedCheckpoint\("macro-data"\)/);
-  assert.match(financeHandler, /getSavedCheckpoint\("evidence-ledger"\)/);
-  assert.match(financeHandler, /appendRetrievedSourceEvidence\(activeState, research\.sources\)/);
-  assert.match(financeHandler, /buildFinanceResearchAnswer\(userText, research\)/);
-  assert.match(financeHandler, /transitionEntityTaskRecord\([\s\S]*?"completed"/);
-  assert.match(financeHandler, /requestsCommanderHandoff\(userText\)/);
-  assert.match(financeHandler, /messageType: "handoff"/);
-  assert.match(financeHandler, /no real-money or paper trade was made/i);
+  for (const [executorId, handlerName] of [
+    ["entity-core-finance-news", "executeFinanceNewsDataScoutCapability"],
+    ["entity-core-finance-news-quant", "executeFinanceNewsQuantCapability"],
+    ["entity-core-finance-news-risk-audit", "executeFinanceNewsRiskAuditCapability"],
+    ["entity-core-finance-news-synthesis", "executeFinanceNewsSynthesisCapability"],
+  ]) {
+    assert.match(chat, new RegExp('"' + executorId + '": \\\\(input\\\\) => \\\\{[\\\\s\\\\S]*?setActiveCapabilityIdentity\\\\(input\\\\);[\\\\s\\\\S]*?return ' + handlerName + '\\\\(\\\\);'));
+  }
+  assert.match(chat, /createEntityCoreCapabilityDispatchPlan\\(\\{[\\s\\S]*?query: userText/);
+  assert.match(dispatch, /capabilityId: "finance-news\\.direct-research"[\\s\\S]*?executorId: "entity-core-finance-news"/);
+  assert.match(dispatch, /entity-core-finance-news-quant/);
+  assert.match(dispatch, /entity-core-finance-news-risk-audit/);
+  assert.match(dispatch, /entity-core-finance-news-synthesis/);
+
+  assert.match(dataScout, /runPublicResearch\\(userText\\)/);
+  assert.match(dataScout, /runWorldBankResearch\\(userText\\)/);
+  assert.match(dataScout, /getSavedCheckpoint\\("public-search"\\)/);
+  assert.match(dataScout, /getSavedCheckpoint\\("macro-data"\\)/);
+  assert.match(dataScout, /financeResearchResult = research/);
+
+  assert.match(quant, /isInstrumentResearchQuery\\(userText\\)/);
+  assert.match(quant, /runStockIntelligenceResearch\\(userText\\)/);
+  assert.match(quant, /getSavedCheckpoint\\("instrument-research"\\)/);
+  assert.match(quant, /financeQuantCompleted = true/);
+
+  assert.match(risk, /safePublicUrl\\(source\\.url\\)/);
+  assert.match(risk, /Date\\.parse\\(source\\.retrievedAt\\)/);
+  assert.match(risk, /seenUrls\\.has\\(canonicalUrl\\)/);
+  assert.match(risk, /sourceClaimsIndependentlyVerified: false/);
+  assert.match(risk, /appendRetrievedSourceEvidence\\(activeState, acceptedSources\\)/);
+  assert.match(risk, /researchAuditResult =/);
+
+  assert.match(commander, /researchAuditResult/);
+  assert.match(commander, /buildFinanceResearchAnswer\\(userText, research\\)/);
+  assert.match(commander, /requestsCommanderHandoff\\(userText\\)/);
+  assert.match(commander, /messageType: "handoff"/);
+  assert.match(commander, /taskStatus: "waiting-for-approval"/);
+  assert.match(commander, /no real-money or paper trade was made/i);
   assert.doesNotMatch(sharedPipeline, /runStockIntelligenceResearch|runWorldBankResearch|buildFinanceResearchAnswer|domain === "finance-news"/);
-  assert.match(sharedPipeline, /taskCapability === "finance-news\.direct-research"/);
+  assert.match(sharedPipeline, /taskCapability === "finance-news\\.direct-research"/);
 });
 
 test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
