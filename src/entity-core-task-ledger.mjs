@@ -1,4 +1,9 @@
-import { normalizeEntityCoreTaskDraft, normalizeEntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
+import {
+  normalizeEntityCoreTaskDraft,
+  normalizeEntityCoreTaskRecord,
+  normalizeEntityCoreTaskEvent,
+  normalizeEntityCoreTaskCheckpoint,
+} from "./entity-core-task-contract.mjs";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -115,6 +120,58 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
     });
   }
 
+  async function listTasks(limit = 30, cursor = null) {
+    const boundedLimit = Number.isInteger(limit) ? Math.max(1, Math.min(100, limit)) : 30;
+    if (cursor !== null && (!cursor || typeof cursor !== "object"
+      || typeof cursor.createdAt !== "string" || typeof cursor.taskId !== "string" || !UUID.test(cursor.taskId))) {
+      throw new TypeError("The canonical task pagination cursor is invalid.");
+    }
+    const response = await invoke("list_entity_core_tasks", {
+      p_limit: boundedLimit,
+      p_before_created_at: cursor?.createdAt ?? null,
+      p_before_task_id: cursor?.taskId ?? null,
+    });
+    if (response.status !== "ok") return response;
+    if (!Array.isArray(response.data)) throw new Error("The canonical ledger returned an invalid task list.");
+    return Object.freeze({
+      status: "listed",
+      tasks: response.data.map((row) => normalizeEntityCoreTaskRecord(row)),
+      accountId: response.accountId,
+    });
+  }
+
+  async function listEvents(taskId, afterSequence = 0, limit = 100) {
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    const response = await invoke("list_entity_core_task_events", {
+      p_task_id: taskId,
+      p_after_sequence: Number.isSafeInteger(afterSequence) ? Math.max(0, afterSequence) : 0,
+      p_limit: Number.isInteger(limit) ? Math.max(1, Math.min(200, limit)) : 100,
+    });
+    if (response.status !== "ok") return response;
+    if (!Array.isArray(response.data)) throw new Error("The canonical ledger returned an invalid task event list.");
+    return Object.freeze({
+      status: "listed",
+      events: response.data.map((row) => normalizeEntityCoreTaskEvent(row)),
+      accountId: response.accountId,
+    });
+  }
+
+  async function listCheckpoints(taskId, afterSequence = 0, limit = 100) {
+    if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
+    const response = await invoke("list_entity_core_task_checkpoints", {
+      p_task_id: taskId,
+      p_after_sequence: Number.isSafeInteger(afterSequence) ? Math.max(0, afterSequence) : 0,
+      p_limit: Number.isInteger(limit) ? Math.max(1, Math.min(200, limit)) : 100,
+    });
+    if (response.status !== "ok") return response;
+    if (!Array.isArray(response.data)) throw new Error("The canonical ledger returned an invalid task checkpoint list.");
+    return Object.freeze({
+      status: "listed",
+      checkpoints: response.data.map((row) => normalizeEntityCoreTaskCheckpoint(row)),
+      accountId: response.accountId,
+    });
+  }
+
   async function recordEvent(input) {
     const taskId = input?.taskId;
     if (typeof taskId !== "string" || !UUID.test(taskId)) throw new TypeError("taskId must be a UUID.");
@@ -183,5 +240,5 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
     });
   }
 
-  return Object.freeze({ createTask, recordEvent, saveCheckpoint });
+  return Object.freeze({ createTask, listTasks, listEvents, listCheckpoints, recordEvent, saveCheckpoint });
 }
