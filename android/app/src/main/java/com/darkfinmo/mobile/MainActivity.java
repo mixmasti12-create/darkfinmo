@@ -394,7 +394,8 @@ public final class MainActivity extends Activity {
             JavaScriptReplyProxy replyProxy
     ) {
         if (!("/models/status".equals(path) && "GET".equals(method))
-                && !("/models/chat".equals(path) && "POST".equals(method))) {
+                && !("/models/chat".equals(path) && "POST".equals(method))
+                && !("/models/inspect".equals(path) && "POST".equals(method))) {
             replyProxy.postMessage(errorResponse(requestId, "Only local model status and structured inference are allowed."));
             return;
         }
@@ -422,10 +423,26 @@ public final class MainActivity extends Activity {
                         .put("localAgentPaired", true)
                         .put("result", result);
                 postLocalAgentReply(replyProxy, response);
-            } catch (Exception error) {
-                postLocalAgentReply(replyProxy, errorResponseObject(
-                        requestId, "The local Agent OS is unavailable or rejected the request. Check that Termux is running and paired."
-                ));
+                } catch (Exception error) {
+                if ("/models/status".equals(path)) {
+                    try {
+                        JSONObject response = new JSONObject()
+                                .put("requestId", requestId)
+                                .put("ok", true)
+                                .put("localAgentPaired", true)
+                                .put("result", new JSONObject()
+                                        .put("connected", false)
+                                        .put("cloudFallbackEnabled", false)
+                                        .put("error", "The Termux Agent OS is not responding on this phone."));
+                        postLocalAgentReply(replyProxy, response);
+                    } catch (JSONException ignored) {
+                        postLocalAgentReply(replyProxy, errorResponseObject(requestId, "The local Agent OS is unavailable."));
+                    }
+                } else {
+                    postLocalAgentReply(replyProxy, errorResponseObject(
+                            requestId, "The local Agent OS is unavailable or rejected the request. Check that Termux is running and paired."
+                    ));
+                }
             }
         });
     }
@@ -474,7 +491,8 @@ public final class MainActivity extends Activity {
             String bearerToken
     ) throws IOException, JSONException {
         if (!("/models/status".equals(path) && "GET".equals(method))
-                && !("/models/chat".equals(path) && "POST".equals(method))) {
+                && !("/models/chat".equals(path) && "POST".equals(method))
+                && !("/models/inspect".equals(path) && "POST".equals(method))) {
             throw new SecurityException("The requested local Agent OS route is not allowlisted.");
         }
         HttpURLConnection connection = (HttpURLConnection) new URL(LOCAL_AGENT_OS_ORIGIN + path).openConnection();
