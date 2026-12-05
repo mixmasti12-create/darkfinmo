@@ -22,11 +22,11 @@ function createLockManager() {
   };
 }
 
-test("task lock names bind both stable task and trace identities without delimiter collisions", () => {
-  assert.notEqual(
-    entityTaskExecutionLockName({ taskId: "task:a", traceId: "trace:b" }),
-    entityTaskExecutionLockName({ taskId: "task", traceId: "a:trace:b" }),
-  );
+test("all task identities share one browser-profile execution lock to prevent snapshot write races", () => {
+  const first = entityTaskExecutionLockName({ taskId: "task:a", traceId: "trace:b" });
+  const second = entityTaskExecutionLockName({ taskId: "task", traceId: "a:trace:b" });
+  assert.equal(first, "darkfinmo:entity-core:browser-profile-execution");
+  assert.equal(second, first);
   assert.throws(() => entityTaskExecutionLockName({ taskId: "", traceId: "trace" }), /Task ID/);
   assert.throws(() => entityTaskExecutionLockName({ taskId: "task", traceId: "x".repeat(161) }), /Trace ID/);
 });
@@ -52,21 +52,18 @@ test("a second tab cannot acquire a task already held by the first tab", async (
   await resumed.release();
 });
 
-test("different task identities remain concurrent", async () => {
+test("a second distinct task is blocked while another tab owns the profile execution lock", async () => {
   const lockManager = createLockManager();
   const first = await acquireEntityTaskExecutionLock({ taskId: "task_1", traceId: "trace_1" }, lockManager);
-  const second = await acquireEntityTaskExecutionLock({ taskId: "task_2", traceId: "trace_2" }, lockManager);
-  assert.equal(lockManager.held.size, 2);
-  await Promise.all([first.release(), second.release()]);
+  await assert.rejects(
+    () => acquireEntityTaskExecutionLock({ taskId: "task_2", traceId: "trace_2" }, lockManager),
+    (error) => error instanceof EntityTaskExecutionLockError
+      && error.code === "already_running"
+      && /one foreground task at a time/i.test(error.message),
+  );
+  assert.equal(lockManager.held.size, 1);
+  await first.release();
   assert.equal(lockManager.held.size, 0);
-});
-
-test("distinct trace identities do not share an execution lock", async () => {
-  const lockManager = createLockManager();
-  const first = await acquireEntityTaskExecutionLock({ taskId: "task_same", traceId: "trace_1" }, lockManager);
-  const second = await acquireEntityTaskExecutionLock({ taskId: "task_same", traceId: "trace_2" }, lockManager);
-  assert.equal(lockManager.held.size, 2);
-  await Promise.all([first.release(), second.release()]);
 });
 
 test("execution fails closed when the Web Locks API is unavailable or broken", async () => {
