@@ -46,7 +46,7 @@ final class DeviceRunnerLoop {
         this.listener = listener;
     }
 
-    synchronized boolean start(String ownerAccountId) {
+    synchronized boolean start(String ownerAccountId) throws java.security.GeneralSecurityException, IOException {
         if (ownerAccountId == null || ownerAccountId.trim().isEmpty()) {
             throw new SecurityException("Sign in before starting the Android task session.");
         }
