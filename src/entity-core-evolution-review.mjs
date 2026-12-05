@@ -135,7 +135,7 @@ function normalizeResearchPlan(value) {
 function makeArtifact(title, content, references, recordedAt) {
   return {
     title: title.slice(0, 120), content: content.slice(0, 790),
-    evidenceRefs: [...new Set(references.map((reference) => reference.id))].slice(0, 6), recordedAt,
+    evidenceRefs: [...new Set(references.map((reference) => reference.type + ":" + reference.id))].slice(0, 6), recordedAt,
   };
 }
 
