@@ -128,10 +128,11 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
   assert.equal(result.recommendations[0].status, "awaiting-human-approval");
   assert.equal(result.artifacts.length, 2);
   assert.equal(result.artifacts[0].title, "Post-task diagnosis");
-  assert.ok(result.artifacts.some((item) => item.title.startsWith("Targeted re-research plan:")));
+  assert.ok(result.artifacts.some((item) => item.content.includes("Suggested re-research objective:")));
   assert.equal(result.followUpTasksCreated, 0);
   assert.equal(result.doctrineActivated, false);
   assert.equal(result.modelWeightsChanged, false);
+  assert.ok(result.artifacts.length <= 4, "One review append must fit the existing workspace writer limit.");
   assert.ok(result.artifacts.every((item) => item.content.length <= 790));
 });
 
