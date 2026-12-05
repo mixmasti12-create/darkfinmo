@@ -34,7 +34,8 @@ test("Data Scout public research owns source retrieval and delegates only respon
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /const executePublicResearchCapability = async/);
   assert.match(chat, /"entity-core-public-research": \(\) => executePublicResearchCapability\(\)/);
-  assert.match(chat, /publicResearchResult = research;\s*await executeConversationCompletionPipeline\(\)/);
+  assert.match(chat, /publicResearchResult = research;[\s\S]*?taskState = activeState;[\s\S]*?await executeConversationCompletionPipeline\(\)/);
+  assert.match(chat, /Keep Data Scout's just-persisted checkpoint snapshot/);
   assert.match(chat, /taskCapability === "general\.public-web-research" && !publicResearchResult/);
   assert.match(chat, /getSavedCheckpoint\("public-search"\)/);
   assert.match(chat, /Data Scout collected .* source lead\(s\)/);
