@@ -89,6 +89,29 @@ test("all user-facing task and checkpoint mutations use owner checks, optimistic
   assert.match(migration, /event_sequence = v_event_sequence/);
 });
 
+test("canonical task history read RPCs enforce account ownership and bounded cursors", () => {
+  const definitions = [
+    ["list_entity_core_tasks", "public\.list_entity_core_tasks", "t\.user_id = v_user_id"],
+    ["list_entity_core_task_events", "public\.list_entity_core_task_events", "e\.user_id = v_user_id"],
+    ["list_entity_core_task_checkpoints", "public\.list_entity_core_task_checkpoints", "c\.user_id = v_user_id"],
+  ];
+  for (const [name, fn, ownerFilter] of definitions) {
+    const start = migration.indexOf("CREATE OR REPLACE FUNCTION " + fn);
+    assert.ok(start >= 0, name + " must be defined");
+    const next = migration.indexOf("CREATE OR REPLACE FUNCTION public.", start + 40);
+    const body = migration.slice(start, next < 0 ? migration.length : next);
+    assert.match(body, /SECURITY DEFINER/);
+    assert.match(body, /public\.current_user_id\(\)/);
+    assert.match(body, new RegExp(ownerFilter));
+    assert.match(body, /LEAST\(GREATEST\(COALESCE\(p_limit/);
+    assert.doesNotMatch(body, /device_token|lease_token|password|api_key/i);
+  }
+  assert.match(migration, /Both task pagination cursor fields must be provided together/);
+  assert.match(migration, /ORDER BY t\.created_at DESC,t\.task_id DESC/);
+  assert.match(migration, /e\.sequence > p_after_sequence/);
+  assert.match(migration, /c\.sequence > p_after_sequence/);
+});
+
 test("canonical lifecycle rejects terminal resurrection and records ordered state transitions", () => {
   const transition = migration.slice(
     migration.indexOf("CREATE OR REPLACE FUNCTION public.entity_core_task_transition_allowed"),
