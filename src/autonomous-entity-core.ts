@@ -1368,7 +1368,7 @@ function requireEntityAgentId(agentId: EntityCoreAgentId): EntityCoreAgentId {
 export const ENTITY_MAX_AGENT_WORKSPACES = 80;
 export const ENTITY_MAX_AGENT_WORKSPACE_ARTIFACTS = 12;
 export const ENTITY_AGENT_WORKSPACE_MAX_BYTES = 20_000;
-const ENTITY_AGENT_WORKSPACE_SECRET_PATTERN = /(?:\\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\\b|\\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\\s*[:=]\\s*[^\\s,;]{6,}|\\bBearer\\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
+const ENTITY_AGENT_WORKSPACE_SECRET_PATTERN = /(?:\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})\b|\b(?:password|secret|api[_-]?key|access[_-]?token|refresh[_-]?token)\s*[:=]\s*[^\s,;]{6,}|\bBearer\s+[A-Za-z0-9._~+/-]{20,}|-----BEGIN [A-Z ]+PRIVATE KEY-----)/i;
 
 function normalizeAgentWorkspaceArtifact(value: unknown): EntityAgentWorkspaceArtifact {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -1381,7 +1381,7 @@ function normalizeAgentWorkspaceArtifact(value: unknown): EntityAgentWorkspaceAr
   const content = cleanText(input.content, 800);
   if (!id || !stepId || !title || !content
     || id.length > 120 || stepId.length > 100 || title.length > 120 || content.length > 800
-    || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(title + "\\n" + content)) {
+    || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(title + "\n" + content)) {
     throw new Error("Agent workspace artifact failed text or sensitive-value validation.");
   }
   const rawRefs = input.evidenceRefs === undefined ? [] : input.evidenceRefs;
@@ -1477,7 +1477,7 @@ export function recordEntityAgentWorkspaceArtifacts(
     const content = cleanText(draft.content, 800);
     const rawRefs = draft.evidenceRefs ?? [];
     if (!title || title.length > 120 || !content || content.length > 800
-      || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(title + "\\n" + content)) {
+      || ENTITY_AGENT_WORKSPACE_SECRET_PATTERN.test(title + "\n" + content)) {
       throw new Error("Agent workspace artifact failed text or sensitive-value validation.");
     }
     if (!Array.isArray(rawRefs) || rawRefs.length > 6) {
