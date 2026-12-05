@@ -207,6 +207,29 @@ const SKILL_DEFINITIONS: readonly SkillDefinition[] = Object.freeze([
 ]);
 
 /**
+ * Dedicated executor IDs declared by the application-level Entity Core catalogue.
+ * The chat runtime supplies its live handler map directly; the Autonomous Entity
+ * Console uses this manifest to render the shared catalogue without boolean flags.
+ */
+export const ENTITY_CORE_APPLICATION_EXECUTOR_IDS: readonly string[] = Object.freeze([
+  "entity-core-general-assistance",
+  "entity-core-coding-assistance",
+  "entity-core-public-research",
+  "entity-core-public-research-risk-audit",
+  "entity-core-public-research-synthesis",
+  "entity-core-local-documents",
+  "entity-core-local-documents-synthesis",
+  "entity-core-github-readonly",
+  "entity-core-render-readonly",
+  "entity-core-task-history",
+  "entity-core-ux-review",
+  "entity-core-finance-news",
+  "entity-core-finance-news-quant",
+  "entity-core-finance-news-risk-audit",
+  "entity-core-finance-news-synthesis",
+]);
+
+/**
  * Resolve only skills whose complete set of dedicated executor IDs is present
  * in the live chat registry. Registration is descriptive; invocation still
  * passes through the task-specific permission and adapter checks.
