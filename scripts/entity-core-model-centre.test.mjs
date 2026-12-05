@@ -317,6 +317,14 @@ test("local companion Model Centre exposes installed per-agent assignments from 
       if (path === "/models/status") {
         return {
           connected: true,
+          provider: "llama.cpp",
+          cloudFallbackEnabled: false,
+        };
+      }
+      if (path === "/models/inspect") {
+        return {
+          connected: true,
+          provider: "llama.cpp",
           runtimeName: "llama.cpp",
           modelCount: 2,
           models: [{ name: "qwen2.5-0.5b-q4_k_m.gguf" }],
@@ -343,6 +351,7 @@ test("local companion Model Centre exposes installed per-agent assignments from 
   assert.equal(status.assignments[1].modelAvailable, false);
   assert.deepEqual(calls, [
     { path: "/models/status", method: "GET" },
+    { path: "/models/inspect", method: "POST" },
     { path: "/models/assignments", method: "GET" },
   ]);
 });
