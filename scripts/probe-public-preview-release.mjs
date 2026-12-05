@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 const baseUrl = (process.env.DARKFINMO_PREVIEW_URL || "https://darkfinmo-entity-core-release-candidate.onrender.com").replace(/\/+$/, "");
 const expectedBranch = process.env.DARKFINMO_EXPECTED_RENDER_BRANCH || "release/entity-core-main-2026-12-04";
 const expectedCommit = process.env.DARKFINMO_EXPECTED_RENDER_COMMIT || "";
+const expectedNeonAuthHost = process.env.DARKFINMO_EXPECTED_NEON_AUTH_HOST || "";
+const expectedNeonDataApiHost = process.env.DARKFINMO_EXPECTED_NEON_DATA_API_HOST || "";
 const timeoutMs = 30_000;
 
 async function request(path, options = {}) {
@@ -35,8 +37,9 @@ async function json(path, options = {}) {
 async function assertAsset(path) {
   const response = await request(path, { headers: { accept: "*/*" } });
   assert.equal(response.status, 200, "Built asset must load: " + path);
-  const body = await response.arrayBuffer();
-  assert.ok(body.byteLength > 0, "Built asset must not be empty: " + path);
+  const body = await response.text();
+  assert.ok(body.length > 0, "Built asset must not be empty: " + path);
+  return body;
 }
 
 const homepage = await request("/");
@@ -55,7 +58,24 @@ for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/gi)) {
   assets.add(url.pathname);
 }
 assert.ok(assets.size >= 2, "Homepage must reference its compiled JS and CSS assets.");
-for (const asset of assets) await assertAsset(asset);
+const assetBodies = new Map();
+for (const asset of assets) assetBodies.set(asset, await assertAsset(asset));
+
+assert.ok(expectedNeonAuthHost, "Expected isolated Neon Auth host must be configured for this probe.");
+assert.ok(expectedNeonDataApiHost, "Expected isolated Neon Data API host must be configured for this probe.");
+const javascript = [...assetBodies.entries()]
+  .filter(([path]) => /\\.m?js$/.test(path))
+  .map(([, body]) => body)
+  .join("\\n");
+assert.ok(javascript.length > 0, "Homepage must expose at least one compiled JavaScript asset.");
+assert.ok(
+  javascript.includes(expectedNeonAuthHost),
+  "Live browser bundle must use the approved isolated Neon Auth host."
+);
+assert.ok(
+  javascript.includes(expectedNeonDataApiHost),
+  "Live browser bundle must use the approved isolated Neon Data API host."
+);
 
 const health = await json("/api/health");
 assert.equal(health.response.status, 200, "Health endpoint must return HTTP 200.");
