@@ -265,6 +265,120 @@ try {
     event.type === "step_started" && event.toolId === "entity-core-task-history" && event.agentId === "commander"),
   "Task history is dispatched through its scoped local-ledger adapter.");
 
+  // Local documents stay in this browser profile. After interruption, the
+  // original file must be explicitly reattached before the task can resume.
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  await page.getByText("What are we working on?", { exact: true }).waitFor({ state: "visible" });
+  const documentBytes = Buffer.from(
+    "Project update: API migration is in progress. The rollback plan is incomplete. Customer communication has no assigned owner. Release approval is on hold until both risks have named owners.",
+    "utf8",
+  );
+  const uploadFile = {
+    name: "meeting-notes.txt",
+    mimeType: "text/plain",
+    buffer: documentBytes,
+  };
+  await page.locator("input.entity-chat-file-input").setInputFiles(uploadFile);
+  await page.locator(".entity-chat-pending-files").getByText("meeting-notes.txt").waitFor({ state: "visible" });
+  await page.getByRole("textbox", { name: "Message Entity Core" })
+    .fill("Summarize the attached meeting notes and identify unresolved risks.");
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+  const documentTrace = page.locator('[aria-label="Task execution trace"]');
+  await documentTrace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
+  const localFileMessage = page.locator(".entity-chat-message.is-user").filter({ hasText: "meeting-notes.txt" });
+  await localFileMessage.waitFor({ state: "visible" });
+  assert.equal(await localFileMessage.locator(".entity-chat-attachment").count(), 1,
+    "The originating chat records the locally analyzed attachment.");
+
+  const interruptedDocument = await page.evaluate(async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    const task = [...(state?.tasks ?? [])].reverse().find((item) => item.capabilityId === "general.local-document-analysis");
+    if (!task) throw new Error("The local document task was not persisted.");
+    task.status = "running";
+    task.completedAt = null;
+    task.updatedAt = new Date().toISOString();
+    task.executionHeartbeatAt = task.updatedAt;
+    task.summary = "Browser session stopped after local document intake.";
+    await new Promise((resolve, reject) => {
+      const transaction = db.transaction("entity-state", "readwrite");
+      transaction.objectStore("entity-state").put({ key: "primary", state });
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+    return { taskId: task.taskId, traceId: task.traceId, conversationId: task.conversationId };
+  });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  const documentRecovery = page.locator('[aria-label="Interrupted task recovery"]');
+  await documentRecovery.waitFor({ state: "visible" });
+  const documentRecoveryItem = documentRecovery.locator(".entity-chat-task-recovery-item")
+    .filter({ hasText: "meeting-notes.txt" });
+  await documentRecoveryItem.waitFor({ state: "visible" });
+  assert.match(await documentRecoveryItem.innerText(), /Reattach the original local file\(s\) before resuming/i);
+  const resumeDocumentButton = documentRecoveryItem.getByRole("button", { name: "Resume task", exact: true });
+  await assert.equal(await resumeDocumentButton.isDisabled(), true,
+    "Resume stays disabled while the original local file is missing.");
+  await page.locator("input.entity-chat-file-input").setInputFiles(uploadFile);
+  await page.locator(".entity-chat-pending-files").getByText("meeting-notes.txt").waitFor({ state: "visible" });
+  await page.waitForFunction(() => {
+    const panel = document.querySelector('[aria-label="Interrupted task recovery"]');
+    const item = [...(panel?.querySelectorAll(".entity-chat-task-recovery-item") ?? [])]
+      .find((candidate) => candidate.textContent?.includes("meeting-notes.txt"));
+    return item?.querySelector('button[aria-label="Resume task"], button')?.disabled === false;
+  });
+  await resumeDocumentButton.click();
+  const resumedDocumentTrace = page.locator('[aria-label="Task execution trace"]');
+  await resumedDocumentTrace.getByText(/User explicitly resumed this interrupted task/i).waitFor({ state: "visible" });
+  await page.waitForFunction(() => {
+    const trace = document.querySelector('[aria-label="Task execution trace"]');
+    const lastEvent = trace?.querySelector("ol > li:last-child .entity-chat-execution-trace-meta span");
+    return (lastEvent?.textContent ?? "").includes("task waiting");
+  });
+  const resumedDocument = await page.evaluate(async (taskId) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const task = (state?.tasks ?? []).find((item) => item.taskId === taskId);
+    return task ? {
+      taskId: task.taskId,
+      traceId: task.traceId,
+      conversationId: task.conversationId,
+      status: task.status,
+      resumeAttempts: task.resumeAttempts,
+      count: (state?.tasks ?? []).filter((item) => item.taskId === taskId).length,
+    } : null;
+  }, interruptedDocument.taskId);
+  assert.ok(resumedDocument, "The resumed document task remains in the task ledger.");
+  assert.equal(resumedDocument.taskId, interruptedDocument.taskId);
+  assert.equal(resumedDocument.traceId, interruptedDocument.traceId);
+  assert.equal(resumedDocument.conversationId, interruptedDocument.conversationId);
+  assert.equal(resumedDocument.status, "waiting-for-input");
+  assert.equal(resumedDocument.resumeAttempts, 1);
+  assert.equal(resumedDocument.count, 1, "Reattachment resumes the original task without duplicating it.");
+  const documentDispatch = await readLatestTaskDispatch("general.local-document-analysis");
+  assert.ok(documentDispatch?.events.some((event) =>
+    event.type === "step_started" && event.toolId === "entity-core-local-documents" && event.agentId === "data-scout"),
+  "Document analysis is dispatched through its scoped Data Scout adapter.");
+
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
   console.log("PASS: Entity Core general research, safe checkpoint recovery, Finance & News synthesis, UX review, local task history, trace isolation and mobile overflow.");
