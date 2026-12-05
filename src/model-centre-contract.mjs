@@ -89,6 +89,12 @@ export function listModelProviderDefinitions() {
   });
 }
 
+export function getModelProviderDefinition(providerId) {
+  const definition = listModelProviderDefinitions().find(item => item.providerId === providerId);
+  if (!definition) fail("Unknown local model provider.");
+  return definition;
+}
+
 export function createModelRef(providerId, modelId) {
   if (!Object.hasOwn(PROVIDER_DEFINITIONS, providerId)) fail("Unknown local model provider.");
   const safeModelId = cleanText(modelId, "Model ID");
