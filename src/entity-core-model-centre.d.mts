@@ -20,12 +20,16 @@ export type EntityCoreModelGenerateOptions = {
 };
 export type EntityCoreModelResult = Record<string, unknown> & {
   content: string;
+  promptTokens: number | null;
+  generatedTokens: number | null;
+  inferenceTimeMs: number | null;
+  usage?: Record<string, unknown>;
 };
 export type EntityCoreModelProvider = {
   providerId: string;
   kind: EntityCoreModelKind;
   executionLocation: EntityCoreModelExecutionLocation;
-  getStatus: () => Promise<Record<string, unknown>> | Record<string, unknown>;
+  getStatus: () => Promise<unknown> | unknown;
   generate: (
     messages: EntityCoreModelMessage[],
     options: EntityCoreModelGenerateOptions,
