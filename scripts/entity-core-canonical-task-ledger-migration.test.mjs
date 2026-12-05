@@ -105,8 +105,8 @@ test("safe payload guards reject credentials, privileged operation fields and un
   assert.match(migration, /'password','secret','secrets','api_key','apikey','access_token'/);
   assert.match(migration, /'shell','command','cmd','run_command'/);
   assert.match(migration, /entity_core_task_objective_is_safe/);
-  assert.match(migration, /paper\\[[:space:]\\]\\+trad\\(e\\|ing\\)/);
-  assert.match(migration, /live\\[[:space:]\\]\\+trad\\(e\\|ing\\)/);
+  assert.ok(migration.includes("paper[[:space:]]+trad(e|ing)"));
+  assert.ok(migration.includes("live[[:space:]]+trad(e|ing)"));
 });
 
 test("Agent OS and Android queue rows link to the canonical parent within the same account", () => {
