@@ -307,11 +307,15 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
   assert.ok(entityCore.includes("await import(\"./browser-model-kernel\")"));
   assert.ok(entityCore.includes("const kernel = await loadEntityBrowserModelKernel();"));
   assert.ok(entityCore.includes("await kernel.load(runtime.recommendedModelId)"));
-  const guardedChatKernelLoad = entityCore.indexOf("const model = getBrowserModelKernelStatus().loaded ? await loadEntityBrowserModelKernel() : null;");
-  const guardedChatKernelCheck = entityCore.indexOf("if (!model?.getStatus().loaded)", guardedChatKernelLoad);
-  assert.ok(guardedChatKernelLoad >= 0 && guardedChatKernelCheck > guardedChatKernelLoad,
-    "A fresh chat session must check the lightweight model status store before importing the heavy WebLLM kernel.");
-  assert.ok(entityCore.includes("model.generateStreaming("));
+  const generalHandlerStart = entityCore.indexOf("const executeGeneralAssistanceCapability = async");
+  const codingHandlerStart = entityCore.indexOf("const executeCodingAssistanceCapability = async", generalHandlerStart);
+  const generalHandler = entityCore.slice(generalHandlerStart, codingHandlerStart);
+  const modelCentreStatusCheck = generalHandler.indexOf("const modelStatus = await sharedEntityCoreModelCentre.getStatus();");
+  const modelCentreLoadedCheck = generalHandler.indexOf("if (!modelStatus.loaded)", modelCentreStatusCheck);
+  const modelCentreInference = generalHandler.indexOf("sharedEntityCoreModelCentre.generateStreaming(", modelCentreLoadedCheck);
+  assert.ok(modelCentreStatusCheck >= 0 && modelCentreLoadedCheck > modelCentreStatusCheck && modelCentreInference > modelCentreLoadedCheck,
+    "A fresh chat session must inspect the lightweight shared provider status before any inference can import WebLLM.");
+  assert.ok(entityCore.includes("model.generateStreaming("), "The registered browser provider delegates to the same shared browser kernel.");
   assert.ok(kernel.includes("getBrowserModelKernel"));
   const scripts = JSON.parse(packageJson).scripts;
   assert.equal(scripts["agent-os:start"], undefined);
