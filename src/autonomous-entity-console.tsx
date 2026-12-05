@@ -10,7 +10,7 @@ import {
 } from "./autonomous-entity-core";
 import { ENTITY_STATE_CHANGED_EVENT, inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
-import { getEntityCoreSkills } from "./entity-core-skills";
+import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS, getEntityCoreSkills } from "./entity-core-skills";
 import { authConfigured, neonClient } from "./auth-client";
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from "./entity-core-documents";
 import { reviewFirstPartyExperience, type EntityExperienceReview } from "./entity-core-experience-review";
@@ -976,18 +976,7 @@ export function AutonomousEntityConsole() {
     fileApiSupported: typeof File !== "undefined",
     ...connectorAvailability,
   });
-  const skillRows = getEntityCoreSkills(capabilityRows, {
-    chatWithLocalModel: true,
-    generateCodeWithLocalModel: true,
-    submitEntityTask: true,
-    analyzeLocalDocument: true,
-    buildLocalResearchBrief: true,
-    renderTaskLedger: true,
-    reviewFirstPartyUX: true,
-    readGithubRepository: true,
-    inspectRenderService: true,
-    readConnectedApps: true,
-  });
+  const skillRows = getEntityCoreSkills(capabilityRows, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
   const recentTasks = [...(state.tasks ?? [])].slice(-6).reverse();
   const currentTaskId = typeof taskResponse?.taskId === "string" ? taskResponse.taskId : "";
   const currentTaskBrief = currentTaskId
