@@ -30,6 +30,20 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(taskCore, /Entity Core task ID already exists/);
 });
 
+test("local documents and source review are handled by an independent browser-local Data Scout executor", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /const executeLocalDocumentCapability = async/);
+  assert.match(chat, /"entity-core-local-documents": \(\) => executeLocalDocumentCapability\(\)/);
+  assert.match(chat, /taskCapability === "general\.local-document-analysis" && !localDocumentResult/);
+  assert.match(chat, /const usableFiles = attachmentsForPrompt\.filter\(\(file\) => file\.chunks\.length > 0\)/);
+  assert.match(chat, /const prompt = attachmentPrompt\(usableFiles\)/);
+  assert.match(chat, /localDocumentResult = \{\s*prompt,\s*summary,\s*fileNames:/);
+  assert.match(chat, /"local-document-analysis",\s*"data-scout",\s*activeCapabilityExecutorId,[\s\S]*?"completed",[\s\S]*?\{ analysis: summary \}/);
+  assert.match(chat, /localDocumentResult \? "Supplied local file context \(browser-local, read-only\):\\n" \+ localDocumentResult\.prompt/);
+  assert.match(chat, /localDocumentResult\.fileNames\.length/);
+  assert.doesNotMatch(chat, /executeLocalDocumentCapability[\s\S]{0,9000}\b(?:eval|new Function|child_process|spawn|execFile)\b/);
+});
+
 test("Data Scout public research owns source retrieval and delegates only response completion after a saved checkpoint", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /const executePublicResearchCapability = async/);
