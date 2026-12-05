@@ -86,9 +86,10 @@ test("Agent OS cancellation mirrors never-claimed jobs and cannot cancel a newer
   const end = migration.indexOf("$function$;", start);
   const body = migration.slice(start, end);
   const cancelledStart = body.indexOf("IF v_job.status='cancelled' THEN");
-  const cancelledEnd = body.indexOf("IF v_job.entity_core_claimant_id IS NOT NULL", cancelledStart);
+  const firstClaimLookup = body.indexOf("SELECT * INTO v_claim FROM public.entity_core_task_execution_claims", cancelledStart);
+  const cancelledEnd = body.indexOf("SELECT * INTO v_claim FROM public.entity_core_task_execution_claims", firstClaimLookup + 10);
   const cancelled = body.slice(cancelledStart, cancelledEnd);
-  assert.ok(cancelledStart >= 0 && cancelledEnd > cancelledStart);
+  assert.ok(cancelledStart >= 0 && firstClaimLookup > cancelledStart && cancelledEnd > firstClaimLookup);
   assert.match(cancelled, /v_job\.entity_core_claim_generation IS NULL AND NOT v_claim_found/);
   assert.match(cancelled, /v_claim\.claim_generation=v_job\.entity_core_claim_generation/);
   assert.match(cancelled, /IF NOT v_claim_matches[\s\S]*?RETURN NEW/);
