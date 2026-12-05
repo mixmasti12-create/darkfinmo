@@ -56,14 +56,39 @@ function validatePlan(plan) {
   if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 12) {
     throw new Error("Execution plan must contain between one and twelve steps.");
   }
-  const ids = new Set();
+  const ids = new Map();
   for (const [index, step] of plan.steps.entries()) {
     if (!step || typeof step !== "object" || Array.isArray(step)) throw new Error("Execution step " + (index + 1) + " is invalid.");
     const stepId = cleanText(step.stepId, "Step ID", 100);
     cleanText(step.instruction, "Step instruction", 600);
     cleanText(step.expectedOutcome, "Expected outcome", 400);
     if (ids.has(stepId)) throw new Error("Execution plan contains a duplicate step ID: " + stepId + ".");
-    ids.add(stepId);
+    ids.set(stepId, index);
+  }
+  for (const [index, step] of plan.steps.entries()) {
+    const dependencies = step.dependsOn === undefined
+      ? (index === 0 ? [] : [plan.steps[index - 1].stepId])
+      : step.dependsOn;
+    if (!Array.isArray(dependencies) || dependencies.length > plan.steps.length) {
+      throw new Error("Execution dependencies must be an array containing no more than twelve step IDs.");
+    }
+    const seenDependencies = new Set();
+    for (const dependency of dependencies) {
+      const dependencyId = cleanText(dependency, "Dependency step ID", 100);
+      if (seenDependencies.has(dependencyId)) {
+        throw new Error("Execution step " + step.stepId + " contains a duplicate dependency: " + dependencyId + ".");
+      }
+      seenDependencies.add(dependencyId);
+      if (!ids.has(dependencyId)) {
+        throw new Error("Execution step " + step.stepId + " references an unknown dependency: " + dependencyId + ".");
+      }
+      if (dependencyId === step.stepId) {
+        throw new Error("Execution step " + step.stepId + " cannot depend on itself.");
+      }
+      if (ids.get(dependencyId) >= index) {
+        throw new Error("Execution dependency " + dependencyId + " must precede dependent step " + step.stepId + ".");
+      }
+    }
   }
 }
 
@@ -85,7 +110,11 @@ export function createUniversalEntityTask(input, options = {}) {
       executorId: typeof step.executorId === "string" && step.executorId.trim()
         ? cleanText(step.executorId, "Executor ID", 120)
         : agentId,
-      dependsOn: index === 0 ? [] : [plan.steps[index - 1].stepId],
+      // Omitted dependencies preserve legacy sequential plans. An explicit
+      // array defines the task graph, including independent specialist lanes.
+      dependsOn: step.dependsOn === undefined
+        ? (index === 0 ? [] : [plan.steps[index - 1].stepId])
+        : [...step.dependsOn],
       status: "pending",
       attempt: 0,
       startedAt: null,
