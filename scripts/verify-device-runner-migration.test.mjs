@@ -82,10 +82,10 @@ test('enqueue records explicit approval and optional Entity Core linkage', () =>
 
 test('Android companion can explicitly attach work to an existing account-owned Entity Core task', () => {
   assert.match(entityCoreHome, /listCanonicalEntityCoreTasks/);
-  assert.match(entityCoreHome, /Attach to existing Entity Core task \\(optional\\)/);
-  assert.match(entityCoreHome, /normalizeEntityCoreTaskLink\\(selectedEntityTask\\)/);
-  assert.match(entityCoreHome, /entityTaskId: taskLink\\?\\.entityTaskId/);
-  assert.match(entityCoreHome, /entityConversationId: taskLink\\?\\.entityConversationId/);
+  assert.ok(entityCoreHome.includes("Attach to existing Entity Core task (optional)"));
+  assert.ok(entityCoreHome.includes("normalizeEntityCoreTaskLink(selectedEntityTask)"));
+  assert.ok(entityCoreHome.includes("entityTaskId: taskLink?.entityTaskId"));
+  assert.ok(entityCoreHome.includes("entityConversationId: taskLink?.entityConversationId"));
   assert.match(entityCoreHome, /darkfinmo:account-signed-in/);
   assert.match(entityCoreHome, /darkfinmo:account-signed-out/);
   assert.match(taskContract, /entityTaskId: clientTaskId/);
