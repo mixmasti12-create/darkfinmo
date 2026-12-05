@@ -111,6 +111,9 @@ export function normalizeEntityCoreTaskDraft(input) {
   const capabilityId = cleanText(input.capabilityId, "capabilityId", 120);
   if (!/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)+$/.test(capabilityId)) fail("capabilityId", "is not a valid capability identifier.");
   const objective = cleanText(input.objective, "objective", 500);
+  if (/(^|[^a-z0-9_])(shell|terminal|run\\s+(a\\s+)?command|execute\\s+arbitrary\\s+code|arbitrary\\s+code\\s+execution|production\\s+deploy(ment)?|deploy\\s+to\\s+production|live\\s+trade|paper\\s+trade|place\\s+(a\\s+)?(live\\s+)?(buy|sell)\\s+order|broker\\s+order|read\\s+(?:api\\s+)?secrets?)([^a-z0-9_]|$)/i.test(objective)) {
+    fail("objective", "requests a prohibited operation or execution boundary.");
+  }
   const idempotencyKey = assertUuid(input.idempotencyKey, "idempotencyKey");
   const executionPolicy = input.executionPolicy ?? "foreground_user_initiated";
   if (!["foreground_user_initiated", "manual_only"].includes(executionPolicy)) {
@@ -155,6 +158,10 @@ export function normalizeEntityCoreTaskRecord(input) {
   if (!Number.isSafeInteger(eventSequence) || eventSequence < 1) fail("eventSequence", "must be a positive safe integer.");
   const sourceSurface = cleanText(get("sourceSurface", "source_surface"), "sourceSurface", 40);
   if (!SURFACES.has(sourceSurface)) fail("sourceSurface", "is not a registered DarkFinMo surface.");
+  const executionPolicy = get("executionPolicy", "execution_policy");
+  if (!["foreground_user_initiated", "manual_only", "background_authorized"].includes(executionPolicy)) {
+    fail("executionPolicy", "is not a registered execution policy.");
+  }
   return Object.freeze({
     taskId,
     clientTaskId: cleanText(get("clientTaskId", "client_task_id"), "clientTaskId", 120),
@@ -166,7 +173,7 @@ export function normalizeEntityCoreTaskRecord(input) {
     status,
     version,
     eventSequence,
-    executionPolicy: get("executionPolicy", "execution_policy"),
+    executionPolicy,
     summary: cleanText(input.summary, "summary", 500, true),
     createdAt: cleanText(get("createdAt", "created_at"), "createdAt", 40),
     updatedAt: cleanText(get("updatedAt", "updated_at"), "updatedAt", 40),
