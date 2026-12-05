@@ -1,4 +1,4 @@
-import { createInitialEntityModelUsage } from "./autonomous-entity-core";
+import { createInitialEntityModelUsage, normalizeEntityAgentWorkspaces } from "./autonomous-entity-core";
 import type { EntityState } from "./autonomous-entity-core";
 
 const DATABASE_NAME = "darkfinmo-entity-memory";
@@ -66,6 +66,7 @@ export async function loadEntityState(): Promise<EntityState | null> {
             taskTrace: Array.isArray(state.taskTrace) ? state.taskTrace : [],
             agentMemories: normalizeAgentMemories(state.agentMemories),
             agentCheckpoints: normalizeAgentCheckpoints(state.agentCheckpoints),
+            agentWorkspaces: normalizeEntityAgentWorkspaces(state.agentWorkspaces),
             modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
           };
           memoryFallback = hydrated; resolve(hydrated);
@@ -82,6 +83,7 @@ export async function saveEntityState(state: EntityState): Promise<EntityPersist
     taskTrace: Array.isArray(state.taskTrace) ? state.taskTrace : [],
     agentMemories: normalizeAgentMemories(state.agentMemories),
     agentCheckpoints: normalizeAgentCheckpoints(state.agentCheckpoints),
+    agentWorkspaces: normalizeEntityAgentWorkspaces(state.agentWorkspaces),
     modelUsage: { ...createInitialEntityModelUsage(), ...(state.modelUsage ?? {}) },
   };
   memoryFallback = normalized;

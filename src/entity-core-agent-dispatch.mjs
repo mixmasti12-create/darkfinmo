@@ -12,10 +12,11 @@ function requireText(value, field, max = 180) {
 
 /**
  * Wraps the chat's already-authorized capability executors in the universal
- * per-agent runtime. The runtime gets role-scoped memory and checkpoints,
+ * per-agent runtime. The runtime gets role-scoped memory, checkpoints,
  * capability skill descriptors, and a lazy adapter for the user-loaded browser
- * model. Its workspace remains the runtime's empty default until a task-local
- * workspace store is wired into chat; no filesystem workspace is implied.
+ * model. Each planned role also receives a bounded workspace isolated by agent
+ * and task, backed by the existing browser-local Entity Core state. It stores
+ * concise step artifacts and evidence references, not filesystem paths or files.
  */
 export function createEntityCoreAgentCapabilityExecutors(options = {}) {
   const plan = options.executionPlan;
@@ -109,9 +110,9 @@ export function createEntityCoreAgentCapabilityExecutors(options = {}) {
     handlers,
     memory: stateAdapters.memory,
     checkpoints: stateAdapters.checkpoints,
+    workspaces: stateAdapters.workspaces,
     authorize: options.authorize,
     ...(typeof options.loadSkills === "function" ? { loadSkills: options.loadSkills } : {}),
-    ...(typeof options.createWorkspace === "function" ? { createWorkspace: options.createWorkspace } : {}),
     ...(options.modelCentre !== undefined ? { modelCentre: options.modelCentre } : {}),
     ...(typeof options.getAgentStatus === "function" ? { getAgentStatus: options.getAgentStatus } : {}),
     ...(typeof options.now === "function" ? { now: options.now } : {}),

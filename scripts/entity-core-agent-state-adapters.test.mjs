@@ -49,6 +49,68 @@ test("state adapters persist per-agent memory and checkpoint data through inject
   assert.equal(saves.length, 2);
 });
 
+test("task workspaces persist bounded artifacts by agent, task and trace", async () => {
+  let state = createInitialEntityState();
+  const adapters = createEntityCoreAgentStateAdapters({
+    loadState: async () => state,
+    saveState: async (next) => {
+      state = next;
+      return { supported: true, backend: "indexeddb" };
+    },
+    now: () => new Date("2026-12-05T03:40:00.000Z"),
+    makeId: (prefix) => prefix + "-workspace-test",
+  });
+
+  const empty = await adapters.workspaces.load({
+    agentId: "data-scout", taskId: "task-workspace-1", traceId: "trace-workspace-1",
+  });
+  assert.deepEqual(empty.artifacts, []);
+
+  await adapters.workspaces.append({
+    agentId: "data-scout",
+    taskId: "task-workspace-1",
+    traceId: "trace-workspace-1",
+    stepId: "collect",
+    entries: [{
+      title: "Evidence summary",
+      content: "Collected current filings and exchange disclosures.",
+      evidenceRefs: ["filing-1", "exchange-1"],
+    }],
+  });
+
+  const scoutWorkspace = await adapters.workspaces.load({
+    agentId: "data-scout", taskId: "task-workspace-1", traceId: "trace-workspace-1",
+  });
+  assert.equal(scoutWorkspace.artifacts.length, 1);
+  assert.equal(scoutWorkspace.artifacts[0].content, "Collected current filings and exchange disclosures.");
+  assert.deepEqual(scoutWorkspace.artifacts[0].evidenceRefs, ["filing-1", "exchange-1"]);
+  assert.equal((await adapters.workspaces.load({
+    agentId: "risk-auditor", taskId: "task-workspace-1", traceId: "trace-workspace-1",
+  })).artifacts.length, 0);
+  assert.equal((await adapters.workspaces.load({
+    agentId: "data-scout", taskId: "different-task", traceId: "trace-workspace-1",
+  })).artifacts.length, 0);
+  assert.equal((await adapters.workspaces.load({
+    agentId: "data-scout", taskId: "task-workspace-1", traceId: "different-trace",
+  })).artifacts.length, 0);
+
+  await assert.rejects(() => adapters.workspaces.append({
+    agentId: "data-scout",
+    taskId: "task-workspace-1",
+    traceId: "trace-workspace-2",
+    stepId: "collect",
+    entries: [{ title: "Trace mismatch", content: "Must not overwrite a different task trace." }],
+  }), /task trace does not match/);
+  await assert.rejects(() => adapters.workspaces.append({
+    agentId: "data-scout",
+    taskId: "task-workspace-1",
+    traceId: "trace-workspace-1",
+    stepId: "collect",
+    entries: [{ title: "Credential leak", content: "api_key=sk_test_very_long_sensitive_value" }],
+  }), /sensitive-value validation/);
+  assert.equal(state.agentWorkspaces.length, 1);
+});
+
 test("parallel agent state writes are serialized and do not overwrite sibling updates", async () => {
   let state = createInitialEntityState();
   const adapters = createEntityCoreAgentStateAdapters({
@@ -75,12 +137,18 @@ test("parallel agent state writes are serialized and do not overwrite sibling up
       agentId: "risk-auditor", taskId: "task-1", traceId: "trace-1", stepId: "audit",
       phase: "started", recordedAt: "2026-12-05T03:40:00.000Z", state: { reviewed: false },
     }),
+    adapters.workspaces.append({
+      agentId: "ux-intelligence", taskId: "task-1", traceId: "trace-1", stepId: "review",
+      entries: [{ title: "UX notes", content: "Keep the task status explicit." }],
+    }),
   ]);
 
   assert.equal(state.agentMemories["data-scout"].length, 1);
   assert.equal(state.agentMemories["quant-strategist"].length, 1);
   assert.equal(state.agentCheckpoints.length, 1);
   assert.equal(state.agentCheckpoints[0].agentId, "risk-auditor");
+  assert.equal(state.agentWorkspaces.length, 1);
+  assert.equal(state.agentWorkspaces[0].agentId, "ux-intelligence");
 });
 
 test("state adapters surface non-persistent storage failures instead of reporting durable writes", async () => {

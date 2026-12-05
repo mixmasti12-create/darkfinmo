@@ -12,6 +12,7 @@ import {
   validateEntityGoalProposals, isAllowedEntityResearchQuery, isAllowedEntityUserQuery, saveEntityTaskBrief,
   validateEntityHypothesisProposals, mergeEntityHypotheses,
   summarizeEntityLearning, scoreEntityGoalForLearning, updateEntityTaskMissionProgress, retrieveEntityRelevantMemories,
+  getEntityAgentWorkspace, recordEntityAgentWorkspaceArtifacts, normalizeEntityAgentWorkspaces,
 } from '../src/autonomous-entity-core.ts';
 
 const observations = [
@@ -44,6 +45,68 @@ test('entity begins paused with an empty versioned memory state', () => {
     lastCallAt: null, lastModelName: null,
   });
 });
+test('agent task workspaces isolate identities and traces, bound artifacts, and reject credential-like text', () => {
+  let state = createInitialEntityState();
+  state = recordEntityAgentWorkspaceArtifacts(state, {
+    agentId: 'data-scout',
+    taskId: 'workspace-task-1',
+    traceId: 'workspace-trace-1',
+    stepId: 'research',
+    entries: [{
+      title: 'Source inventory',
+      content: 'Issuer filings and exchange notices were collected.',
+      evidenceRefs: ['filing-1', 'exchange-1'],
+    }],
+  }, new Date('2026-12-05T04:00:00.000Z'), (prefix) => prefix + '-fixed');
+
+  const prior = getEntityAgentWorkspace(state, 'data-scout', 'workspace-task-1', 'workspace-trace-1');
+  assert.equal(prior.artifacts.length, 1);
+  assert.equal(prior.artifacts[0].id, 'agent-workspace-artifact-fixed');
+  assert.equal(getEntityAgentWorkspace(state, 'risk-auditor', 'workspace-task-1'), null);
+  assert.equal(getEntityAgentWorkspace(state, 'data-scout', 'workspace-task-1', 'other-trace'), null);
+
+  state = recordEntityAgentWorkspaceArtifacts(state, {
+    agentId: 'data-scout',
+    taskId: 'workspace-task-1',
+    traceId: 'workspace-trace-1',
+    stepId: 'research',
+    entries: [{
+      title: 'Source inventory',
+      content: 'The inventory was checked for duplicate disclosures.',
+      evidenceRefs: ['filing-1'],
+    }, {
+      title: 'Verification notes',
+      content: 'Publication timestamps were preserved.',
+    }],
+  }, new Date('2026-12-05T04:01:00.000Z'), (prefix) => prefix + '-new');
+  const updated = getEntityAgentWorkspace(state, 'data-scout', 'workspace-task-1');
+  assert.equal(updated.artifacts.length, 2, 'same step/title replaces rather than duplicates an artifact');
+  assert.equal(updated.artifacts[0].id, 'agent-workspace-artifact-fixed');
+  assert.equal(updated.artifacts[0].content, 'The inventory was checked for duplicate disclosures.');
+  assert.throws(() => recordEntityAgentWorkspaceArtifacts(state, {
+    agentId: 'data-scout',
+    taskId: 'workspace-task-1',
+    traceId: 'different-trace',
+    stepId: 'research',
+    entries: [{ title: 'Trace mismatch', content: 'This cannot replace another trace.' }],
+  }), /task trace does not match/);
+  assert.throws(() => recordEntityAgentWorkspaceArtifacts(state, {
+    agentId: 'data-scout',
+    taskId: 'workspace-task-1',
+    traceId: 'workspace-trace-1',
+    stepId: 'research',
+    entries: [{ title: 'Credential leak', content: 'api_key=sk_test_very_long_sensitive_value' }],
+  }), /sensitive-value validation/);
+
+  const hydrated = normalizeEntityAgentWorkspaces([
+    ...state.agentWorkspaces,
+    { agentId: 'unknown-agent', taskId: 'bad-task', traceId: 'bad-trace', artifacts: [], updatedAt: '2026-12-05T04:00:00.000Z' },
+    { agentId: 'risk-auditor', taskId: 'bad-task', traceId: 'bad-trace', artifacts: [{ id: 'bad', stepId: 'x', title: 'Secret', content: 'Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', evidenceRefs: [], recordedAt: '2026-12-05T04:00:00.000Z' }], updatedAt: '2026-12-05T04:00:00.000Z' },
+  ]);
+  assert.equal(hydrated.length, 1, 'hydration drops unknown agents and malformed or sensitive artifacts');
+  assert.equal(hydrated[0].agentId, 'data-scout');
+});
+
 test('paused entity cannot observe, generate goals or execute actions', async () => {
   let calls = 0;
   const result = await runAutonomousEntityCycle(createInitialEntityState(), ports({

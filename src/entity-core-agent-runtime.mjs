@@ -22,7 +22,7 @@ const PROFILE_ROWS = [
     displayName: "Commander",
     role: "coordination-and-synthesis",
     objective: "Coordinate task execution, resolve dependencies and synthesize verified specialist outputs.",
-    permissions: ["entity.task.coordinate", "entity.task.synthesize"],
+    permissions: ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Coordinates only through registered task executors; does not bypass permission gates.",
   },
   {
@@ -30,7 +30,7 @@ const PROFILE_ROWS = [
     displayName: "Data Scout",
     role: "research-and-evidence",
     objective: "Find, retrieve and organize relevant public or user-supplied evidence with provenance and timestamps.",
-    permissions: ["entity.research.read", "entity.document.read", "entity.evidence.record"],
+    permissions: ["entity.research.read", "entity.document.read", "entity.evidence.record", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Uses only explicitly registered research and document adapters.",
   },
   {
@@ -38,7 +38,7 @@ const PROFILE_ROWS = [
     displayName: "Quant Strategist",
     role: "quantitative-analysis",
     objective: "Produce reproducible calculations, statistical analysis and clearly labelled scenarios from supplied evidence.",
-    permissions: ["entity.analysis.calculate", "entity.scenario.model"],
+    permissions: ["entity.analysis.calculate", "entity.scenario.model", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Separates deterministic calculations from uncertain forecasts; cannot execute trades.",
   },
   {
@@ -46,7 +46,7 @@ const PROFILE_ROWS = [
     displayName: "Risk Auditor",
     role: "independent-verification",
     objective: "Independently verify evidence, calculations, assumptions, uncertainty and policy boundaries.",
-    permissions: ["entity.evidence.review", "entity.risk.veto"],
+    permissions: ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "May block unsupported work; cannot silently override another agent or a human decision.",
   },
   {
@@ -54,7 +54,7 @@ const PROFILE_ROWS = [
     displayName: "UX Intelligence",
     role: "experience-and-communication-review",
     objective: "Review usability, accessibility, clarity and user-facing communication against supplied evidence.",
-    permissions: ["entity.experience.review"],
+    permissions: ["entity.experience.review", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Reviews supplied product and experience evidence; does not modify production interfaces.",
   },
   {
@@ -62,7 +62,7 @@ const PROFILE_ROWS = [
     displayName: "Evolution Agent",
     role: "bounded-meta-improvement",
     objective: "Identify recurring failures and propose measurable, reversible improvements for human review.",
-    permissions: ["entity.improvement.propose", "entity.agent.evaluate"],
+    permissions: ["entity.improvement.propose", "entity.agent.evaluate", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Advisory only; cannot modify its own code, change permissions, deploy or alter model weights.",
   },
 ];
@@ -145,6 +145,20 @@ function normalizeMemoryItems(value, limit) {
   return value.map((item, index) => cloneJsonObject(item, "Private memory record " + (index + 1), 4_000));
 }
 
+function normalizeWorkspaceArtifact(value, index) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Agent workspace artifact " + (index + 1) + " must be a structured object.");
+  }
+  const title = cleanText(value.title, "Workspace artifact title", 120);
+  const content = cleanText(value.content, "Workspace artifact content", 800);
+  const rawRefs = value.evidenceRefs === undefined ? [] : value.evidenceRefs;
+  if (!Array.isArray(rawRefs) || rawRefs.length > 6) {
+    throw new Error("Workspace artifacts may reference no more than six evidence records.");
+  }
+  const evidenceRefs = [...new Set(rawRefs.map((item) => cleanText(item, "Workspace evidence reference", 180)))];
+  return { title, content, evidenceRefs };
+}
+
 function normalizeSkills(value) {
   if (!Array.isArray(value) || value.length > MAX_SKILLS) {
     throw new Error("Agent skills adapter returned an invalid skill list.");
@@ -178,6 +192,10 @@ export function createEntityCoreAgentRuntime(options = {}) {
   const getAgentStatus = options.getAgentStatus ?? (() => "active");
   const loadSkills = options.loadSkills ?? (async () => []);
   const createWorkspace = options.createWorkspace ?? (async () => ({}));
+  const workspaces = options.workspaces ?? null;
+  if (workspaces && (typeof workspaces.load !== "function" || typeof workspaces.append !== "function")) {
+    throw new Error("Universal Agent Runtime requires valid workspace load and append adapters.");
+  }
 
   async function permitted(request) {
     try {
@@ -259,11 +277,31 @@ export function createEntityCoreAgentRuntime(options = {}) {
         taskId: task.taskId,
         capabilityId: task.capabilityId,
       }));
-      const workspace = cloneJsonObject(await createWorkspace({
-        agentId,
-        taskId: task.taskId,
-        traceId: task.traceId,
-      }), "Agent workspace", 8_000);
+      let workspace;
+      if (workspaces) {
+        const workspaceReadAllowed = await permitted({
+          operation: "workspace.read",
+          agentId,
+          permissionKeys: ["entity.workspace.read"],
+          task,
+          step,
+          context,
+        });
+        if (!workspaceReadAllowed) {
+          throw new Error("The Core permission check denied " + agentId + " task workspace access.");
+        }
+        workspace = cloneJsonObject(await workspaces.load({
+          agentId,
+          taskId: task.taskId,
+          traceId: task.traceId,
+        }), "Agent workspace", 20_000);
+      } else {
+        workspace = cloneJsonObject(await createWorkspace({
+          agentId,
+          taskId: task.taskId,
+          traceId: task.traceId,
+        }), "Agent workspace", 20_000);
+      }
 
       const attempt = Number.isInteger(step.attempt) && step.attempt > 0 ? step.attempt : 1;
       await options.checkpoints.save({
@@ -302,6 +340,20 @@ export function createEntityCoreAgentRuntime(options = {}) {
         }
         delete output.memoryEntries;
 
+        const workspaceEntries = output.workspaceEntries === undefined ? [] : output.workspaceEntries;
+        if (!Array.isArray(workspaceEntries) || workspaceEntries.length > 3) {
+          throw new Error("Agent workspace proposals must contain no more than three additional artifacts per task step.");
+        }
+        delete output.workspaceEntries;
+        const normalizedWorkspaceEntries = workspaceEntries.map(normalizeWorkspaceArtifact);
+        if (typeof output.summary === "string" && output.summary.trim()) {
+          normalizedWorkspaceEntries.unshift(normalizeWorkspaceArtifact({
+            title: "Step result: " + String(step.stepId).slice(0, 100),
+            content: output.summary.slice(0, 800),
+            evidenceRefs: Array.isArray(output.evidenceRefs) ? output.evidenceRefs.slice(0, 6) : [],
+          }, 0));
+        }
+
         let memoryWriteStatus = "not-requested";
         if (memoryEntries.length) {
           const writeAllowed = await permitted({
@@ -333,8 +385,42 @@ export function createEntityCoreAgentRuntime(options = {}) {
           }
         }
 
+        let workspaceWriteStatus = "not-configured";
+        if (workspaces) {
+          const workspaceWriteAllowed = await permitted({
+            operation: "workspace.write",
+            agentId,
+            permissionKeys: ["entity.workspace.write"],
+            task,
+            step,
+            context,
+          });
+          if (!workspaceWriteAllowed) {
+            workspaceWriteStatus = "denied";
+          } else if (normalizedWorkspaceEntries.length) {
+            try {
+              await workspaces.append({
+                agentId,
+                taskId: task.taskId,
+                traceId: task.traceId,
+                stepId: step.stepId,
+                entries: normalizedWorkspaceEntries,
+              });
+              workspaceWriteStatus = "saved";
+            } catch (workspaceError) {
+              workspaceWriteStatus = "failed";
+              output.workspaceWriteError = workspaceError instanceof Error
+                ? workspaceError.message.slice(0, 300)
+                : "Task-local workspace persistence failed.";
+            }
+          } else {
+            workspaceWriteStatus = "not-requested";
+          }
+        }
+
         output.agentId = agentId;
         output.memoryWriteStatus = memoryWriteStatus;
+        output.workspaceWriteStatus = workspaceWriteStatus;
         await options.checkpoints.save({
           agentId,
           taskId: task.taskId,

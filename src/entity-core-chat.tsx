@@ -4060,8 +4060,12 @@ export function EntityCoreChat() {
             && step?.agentId === agentId
             && step?.executorId === "entity-core-agent:" + agentId;
           if (!identityMatches) return false;
+          // Workspace access is limited to this user-initiated task and immutable planned role.
           // Private-memory writes remain denied until a separate explicit approval path exists.
-          return operation === "agent.execute" || operation === "memory.read";
+          return operation === "agent.execute"
+            || operation === "memory.read"
+            || operation === "workspace.read"
+            || operation === "workspace.write";
         },
         loadSkills: async ({ agentId, taskId, capabilityId }) => {
           let connectorAvailability = {
