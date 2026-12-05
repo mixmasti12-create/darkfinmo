@@ -327,7 +327,7 @@ test("Entity Core offers browser-native Hindi speech and review-before-send dict
   const chat = await read("src/entity-core-chat.tsx");
   const css = await read("src/entity-core-chat.css");
   assert.match(chat, /utterance\.lang = selectedVoice\?\.lang \|\| speechLanguage/);
-  assert.match(chat, /kernel\.generate\(\[/);
+  assert.match(chat, /sharedEntityCoreModelCentre\.generate\(\[/);
   assert.match(chat, /speechText/);
   assert.match(chat, /Hindi translation generated locally/);
   assert.match(chat, /recognition\.lang = speechLanguage/);
