@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
+
+const entityCoreHome = await readFile(new URL("../src/entity-core-home.tsx", import.meta.url), "utf8");
 import {
   getDeviceRunnerAgentForTask,
   normalizeDeviceRunnerResult,
@@ -126,4 +129,16 @@ test("oversized or missing model summaries are rejected", () => {
     recommendations: Array(6).fill("x".repeat(240)),
     limitations: Array(8).fill("x".repeat(240)),
   }, task), /safe result limit/);
+});
+
+test("Android queue can explicitly attach a task to the signed-in Entity Core ledger", () => {
+  assert.match(entityCoreHome, /listCanonicalEntityCoreTasks/);
+  assert.match(entityCoreHome, /selectedEntityTaskClientId/);
+  assert.match(entityCoreHome, /latest\.status !== "listed"/);
+  assert.match(entityCoreHome, /linkedTask\.clientTaskId/);
+  assert.match(entityCoreHome, /linkedTask\.conversationId/);
+  assert.match(entityCoreHome, /entityTaskId:\s*linkedTask\.clientTaskId/);
+  assert.match(entityCoreHome, /entityConversationId:\s*linkedTask\.conversationId/);
+  assert.match(entityCoreHome, /Create a new standalone Android task/);
+  assert.match(entityCoreHome, /no longer active/);
 });
