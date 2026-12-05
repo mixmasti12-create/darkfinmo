@@ -1,0 +1,53 @@
+name: Candidate signed-session Entity Core ledger acceptance
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".qa/entity-core-candidate-signed-session.mjs"
+      - ".github/workflows/entity-core-candidate-signed-session.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: darkfinmo-candidate-signed-session-e2e
+  cancel-in-progress: false
+
+jobs:
+  candidate-signed-session:
+    name: Two-account signed-session task/event/checkpoint acceptance
+    runs-on: ubuntu-24.04
+    container:
+      image: mcr.microsoft.com/playwright:v1.62.0-noble
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: 1
+      DARKFINMO_VALIDATION_URL: https://darkfinmo-entity-core-release-candidate.onrender.com/
+      DARKFINMO_EXPECTED_RENDER_BRANCH: release/entity-core-main-2026-12-04
+      DARKFINMO_EXPECTED_RENDER_COMMIT: 8ec10edeea5888655b28b941d12dba1bcbd09c1f
+      NEON_VALIDATION_AUTH_HOST: ep-wandering-star-aohabc9j.neonauth.c-2.ap-southeast-1.aws.neon.tech
+      NEON_VALIDATION_DATA_API_HOST: ep-wandering-star-aohabc9j.apirest.c-2.ap-southeast-1.aws.neon.tech
+      NEON_PRODUCTION_AUTH_HOST: ep-cold-haze-biolua19.neonauth.c-5.ap-southeast-1.aws.neon.tech
+      NEON_PRODUCTION_DATA_API_HOST: ep-cold-haze-biolua19.apirest.c-5.ap-southeast-1.aws.neon.tech
+    steps:
+      - name: Checkout candidate test source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      - name: Install isolated Playwright runner
+        run: npm install --prefix .qa --no-save --no-package-lock --no-audit --no-fund playwright@1.62.0
+
+      - name: Syntax-check candidate acceptance script
+        run: node --check .qa/entity-core-candidate-signed-session.mjs
+
+      - name: Run candidate-only signed-session acceptance
+        run: node .qa/entity-core-candidate-signed-session.mjs
