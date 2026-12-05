@@ -33,12 +33,25 @@ import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
 import { createEntityCoreAgentCapabilityExecutors } from "./entity-core-agent-dispatch.mjs";
-import { createBrowserWebLLMProvider, createEntityCoreModelCentre } from "./entity-core-model-centre.mjs";
+import {
+  createBrowserWebLLMProvider,
+  createEntityCoreModelCentre,
+  createLocalAgentOSModelProvider,
+} from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
+import {
+  getNativeLocalAgentOSStatus,
+  requestNativeLocalAgentOS,
+} from "./device-runner-native";
+import {
+  BROWSER_WEBLLM_PROVIDER_ID,
+  LOCAL_AGENT_OS_PROVIDER_ID,
+  type EntityCoreModelStatus,
+} from "./entity-core-model-centre.mjs";
 import { readBrowserVoicePreferences, saveBrowserVoicePreferences, subscribeBrowserVoicePreferences, type BrowserVoiceLanguage } from "./browser-voice-preferences";
 import "./entity-core-chat.css";
 
@@ -124,8 +137,55 @@ const sharedEntityCoreModelCentre = createEntityCoreModelCentre({
         return { ...result, modelId: model.getStatus().modelId };
       },
     }),
+    createLocalAgentOSModelProvider({
+      origin: "http://127.0.0.1:4317",
+      isExplicitlyPaired: async () => {
+        try {
+          const status = await getNativeLocalAgentOSStatus();
+          return status.paired === true && status.connected === true;
+        } catch {
+          return false;
+        }
+      },
+      api: async (path, method = "GET", body) => {
+        if (path !== "/models/status" && path !== "/models/chat") {
+          throw new Error("The selected local Agent OS route is not allowed.");
+        }
+        return requestNativeLocalAgentOS(
+          path,
+          method as "GET" | "POST",
+          body,
+        );
+      },
+    }),
   ],
 });
+
+export function getEntityCoreModelProviderSelection(): string {
+  return sharedEntityCoreModelCentre.defaultProviderId;
+}
+
+export async function getEntityCoreModelProviderStatuses(): Promise<EntityCoreModelStatus[]> {
+  return sharedEntityCoreModelCentre.listProviders();
+}
+
+export async function selectEntityCoreModelProvider(providerId: string): Promise<EntityCoreModelStatus> {
+  const status = await sharedEntityCoreModelCentre.getProviderStatus(providerId);
+  if (providerId === LOCAL_AGENT_OS_PROVIDER_ID) {
+    if (status.connected !== true || !(typeof status.modelCount === "number" && status.modelCount > 0)) {
+      throw new Error("Pair Termux, start a supported local model and inspect its model inventory before selecting it.");
+    }
+  } else if (providerId === BROWSER_WEBLLM_PROVIDER_ID) {
+    if (status.loaded !== true) {
+      throw new Error("Load the approved browser-local model before selecting it.");
+    }
+  } else {
+    throw new Error("This Model Centre provider is not selectable.");
+  }
+  sharedEntityCoreModelCentre.setDefaultProviderId(providerId);
+  return status;
+}
+
 const CHAT_SYSTEM_PROMPT = [
   "You are DarkFinMo Entity Core, one general-purpose assistant for this user's work.",
   "Answer clearly and directly. Ask only for information that is genuinely missing. When a file, repository, integration or permission is required, explain exactly what you need and why.",
