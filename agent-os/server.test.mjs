@@ -132,6 +132,8 @@ test("authenticated local companion exposes Model Centre inspection, assignment,
   const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
   const unauthorized = await fetch(base + "/models/status");
   assert.equal(unauthorized.status, 401);
+  const unauthorizedCatalog = await fetch(base + "/models/catalog");
+  assert.equal(unauthorizedCatalog.status, 401, "The normalized catalog must retain the companion's authentication boundary.");
 
   const inspected = await fetch(base + "/models/inspect", { method: "POST", headers, body: "{}" });
   assert.equal(inspected.status, 200);
@@ -139,6 +141,15 @@ test("authenticated local companion exposes Model Centre inspection, assignment,
   assert.equal(inventory.connected, true);
   assert.equal(inventory.modelCount, 1);
   assert.equal(inventory.models[0].modelName, "qwen2.5:0.5b");
+
+  const catalogueResponse = await fetch(base + "/models/catalog", { headers });
+  assert.equal(catalogueResponse.status, 200);
+  const catalogue = await catalogueResponse.json();
+  assert.equal(catalogue.provider.providerId, "ollama-loopback");
+  assert.equal(catalogue.provider.executionLocation, "node-loopback");
+  assert.equal(catalogue.provider.connected, true);
+  assert.equal(catalogue.models[0].modelRef, "ollama-loopback:qwen2.5:0.5b");
+  assert.equal(catalogue.models[0].capabilities.toolCalling, false);
 
   const assigned = await fetch(base + "/models/assign", {
     method: "POST", headers,
