@@ -45,3 +45,5 @@ jobs:
         env:
           DARKFINMO_PREVIEW_URL: https://darkfinmo-entity-core-release-candidate.onrender.com
           DARKFINMO_EXPECTED_RENDER_BRANCH: release/entity-core-main-2026-12-04
+          DARKFINMO_EXPECTED_NEON_AUTH_HOST: ep-wandering-star-aohabc9j.neonauth.c-2.ap-southeast-1.aws.neon.tech
+          DARKFINMO_EXPECTED_NEON_DATA_API_HOST: ep-wandering-star-aohabc9j.apirest.c-2.ap-southeast-1.aws.neon.tech
