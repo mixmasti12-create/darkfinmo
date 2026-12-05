@@ -107,12 +107,12 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(vault, /clearLocalAgentPairing/);
   assert.match(vault, /clearLocalAgentPairing\(String activeAccountId\)/);
   assert.match(vault, /Only the signed-in account that owns this local Agent OS pairing may clear it/);
-  assert.match(activity, /case "local-agent\\.clear":[\\s\\S]*clearLocalAgentPairing\\(payload\\.optString\\("accountId", ""\\)\\)/);
-  assert.match(nativeApi, /inventory = await requestNativeLocalAgentOS\\("\\/models\\/inspect", "POST", \\{\\}\\)/);
-  assert.match(nativeApi, /assignmentResult = await requestNativeLocalAgentOS\\("\\/models\\/assignments", "GET"\\)/);
-  assert.match(termuxStart, /printf "Termux pairing token/);
-  assert.match(termuxStart, /DARKFINMO_AGENT_OS_ALLOWED_ORIGINS="https:\\/\\/darkfinmo-entity-core-release-candidate\\.onrender\\.com"/);
-  assert.doesNotMatch(termuxStart, /darkfinmo-production\\.onrender\\.com/);
+  assert.ok(activity.includes('credentialStore.clearLocalAgentPairing(payload.optString("accountId", ""));'));
+  assert.ok(nativeApi.includes('inventory = await requestNativeLocalAgentOS("/models/inspect", "POST", {});'));
+  assert.ok(nativeApi.includes('assignmentResult = await requestNativeLocalAgentOS("/models/assignments", "GET");'));
+  assert.ok(termuxStart.includes('printf "Termux pairing token'));
+  assert.ok(termuxStart.includes('DARKFINMO_AGENT_OS_ALLOWED_ORIGINS="https://darkfinmo-entity-core-release-candidate.onrender.com"'));
+  assert.equal(termuxStart.includes("darkfinmo-production.onrender.com"), false);
   assert.match(activity, /LOCAL_AGENT_OS_ORIGIN = "http:\/\/127\.0\.0\.1:4317"/);
   assert.match(activity, /case "local-agent\.pair"/);
   assert.match(activity, /case "local-agent\.status"/);
