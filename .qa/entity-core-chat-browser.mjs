@@ -407,7 +407,7 @@ try {
 
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
-  console.log("PASS: Entity Core general research, safe checkpoint recovery, Finance & News synthesis, UX review, local task history, trace isolation and mobile overflow.");
+  console.log("PASS: Entity Core general research and recovery, Finance & News synthesis, UX review, local task history and local-document validation/recovery, trace isolation and mobile overflow.");
 } finally {
   await context.close();
   await browser.close();
