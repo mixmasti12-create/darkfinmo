@@ -24,6 +24,7 @@ final class DeviceRunnerApi {
     private static final Set<String> ALLOWED_RPCS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "claim_device_runner_task",
             "start_device_runner_task",
+            "heartbeat_device_runner_task",
             "complete_device_runner_task",
             "release_device_runner_task"
     )));
