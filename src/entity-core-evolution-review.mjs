@@ -41,6 +41,11 @@ function safeSourceUrl(value) {
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" || url.username || url.password) return null;
+    const sensitiveParameter = [...url.searchParams.keys()].some((key) =>
+      /(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|secret|password|auth|session|signature|credential)/i.test(key),
+    );
+    if (sensitiveParameter || new RegExp(SECRET_VALUE.source, "i").test(url.toString())) return null;
+    url.hash = "";
     return url.toString().slice(0, 500);
   } catch { return null; }
 }
