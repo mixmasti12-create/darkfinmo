@@ -50,6 +50,7 @@ export function createEntityCoreModelCentre(options: {
 }): {
   readonly contractVersion: 1;
   readonly defaultProviderId: string;
+  setDefaultProviderId: (providerId: string) => string;
   listProviders: () => Promise<EntityCoreModelStatus[]>;
   getStatus: () => Promise<EntityCoreModelStatus>;
   getProviderStatus: (providerId: string) => Promise<EntityCoreModelStatus>;
