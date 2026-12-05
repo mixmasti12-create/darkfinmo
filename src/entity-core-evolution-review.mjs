@@ -49,7 +49,142 @@ function safeSourceUrl(value) {
     return url.toString().slice(0, 500);
   } catch { return null; }
 }
-function buildSnapshot(task, traceEvents, now) {
+const LINKED_MISSION_TERMINAL_TASK_STATUSES = new Set([
+  "completed", "failed", "blocked", "cancelled", "needs_review",
+]);
+
+function buildLinkedMissionSnapshot(task, value, allowedReferences) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("A linked Finance mission snapshot is required for delegated-task review.");
+  }
+  const mission = value.mission;
+  if (!mission || typeof mission !== "object" || Array.isArray(mission)) {
+    throw new Error("The linked Finance mission record is missing.");
+  }
+  const missionId = requiredText(mission.missionId, 120, "Linked mission ID");
+  const sourceEntityTaskId = requiredText(mission.sourceEntityTaskId, 120, "Linked mission source task ID");
+  const sourceCoordinationMessageId = requiredText(mission.sourceCoordinationMessageId, 120, "Linked mission coordination message ID");
+  if (task.status !== "delegated" || missionId !== task.linkedMissionId
+    || sourceEntityTaskId !== task.taskId
+    || sourceCoordinationMessageId !== task.coordinationMessageId) {
+    throw new Error("The linked Finance mission does not match this Entity Core task and coordination handoff.");
+  }
+
+  const rawTasks = Array.isArray(value.tasks) ? value.tasks : [];
+  const missionTasks = rawTasks.filter((item) => item && typeof item === "object" && !Array.isArray(item)
+    && item.missionId === missionId);
+  if (!missionTasks.length) {
+    throw new Error("The linked Finance mission has no specialist task outcomes to review.");
+  }
+  if (missionTasks.some((item) => !LINKED_MISSION_TERMINAL_TASK_STATUSES.has(String(item.status ?? "")))) {
+    throw new Error("The linked Finance mission still has queued, active or otherwise unfinished specialist tasks.");
+  }
+
+  const sourceReferences = [];
+  const addReference = (type, rawId) => {
+    if (typeof rawId !== "string" || !rawId.trim()) return null;
+    const reference = { type, id: rawId.trim().slice(0, 160) };
+    const key = reference.type + ":" + reference.id;
+    if (!allowedReferences.has(key)) {
+      allowedReferences.set(key, reference);
+      sourceReferences.push(reference);
+    }
+    return reference;
+  };
+  const tasks = missionTasks.slice(0, 40).flatMap((item) => {
+    if (typeof item.taskId !== "string" || !item.taskId.trim()) return [];
+    addReference("mission-task", item.taskId);
+    return [{
+      taskId: item.taskId.slice(0, 120),
+      agentId: text(item.agentId ?? "", 60, "Mission task agent"),
+      taskType: text(item.taskType ?? "", 60, "Mission task type"),
+      objective: text(item.objective ?? "", 260, "Mission task objective"),
+      status: String(item.status ?? ""),
+      verificationStatus: text(item.verificationStatus ?? "", 40, "Mission task verification status"),
+      summary: text(item.summary ?? "", 360, "Mission task summary"),
+      completedAt: item.completedAt ? text(item.completedAt, 50, "Mission task completion timestamp") : null,
+      outputHash: typeof item.outputHash === "string" ? item.outputHash.slice(0, 80) : null,
+    }];
+  });
+  const scopedRecords = (key, idField, refType, maxItems, project) => {
+    const rows = Array.isArray(value[key]) ? value[key] : [];
+    return rows.filter((item) => item && typeof item === "object" && !Array.isArray(item)
+      && item.missionId === missionId && typeof item[idField] === "string" && item[idField].trim())
+      .slice(-maxItems).map((item) => {
+        addReference(refType, item[idField]);
+        return project(item);
+      });
+  };
+  const runs = scopedRecords("runs", "runId", "mission-run", 24, (item) => ({
+    runId: String(item.runId).slice(0, 120),
+    taskId: text(item.taskId ?? "", 120, "Mission run task ID"),
+    agentId: text(item.agentId ?? "", 60, "Mission run agent"),
+    status: text(item.status ?? "", 40, "Mission run status"),
+    summary: text(item.summary ?? "", 300, "Mission run summary"),
+    startedAt: item.startedAt ? text(item.startedAt, 50, "Mission run start timestamp") : null,
+    finishedAt: item.finishedAt ? text(item.finishedAt, 50, "Mission run finish timestamp") : null,
+  }));
+  const trace = scopedRecords("trace", "traceId", "mission-trace", 32, (item) => ({
+    traceId: String(item.traceId).slice(0, 120),
+    taskId: text(item.taskId ?? "", 120, "Mission trace task ID"),
+    eventType: text(item.eventType ?? "", 80, "Mission trace event type"),
+    agentId: text(item.agentId ?? "", 60, "Mission trace agent"),
+    summary: text(item.summary ?? "", 280, "Mission trace summary"),
+    createdAt: item.createdAt ? text(item.createdAt, 50, "Mission trace timestamp") : null,
+  }));
+  const evidence = scopedRecords("evidence", "factId", "mission-evidence", 20, (item) => ({
+    factId: String(item.factId).slice(0, 120),
+    claim: text(item.claim ?? "", 260, "Mission evidence claim"),
+    sourceLocation: safeSourceUrl(item.sourceLocation),
+    retrievedAtUtc: item.retrievedAtUtc ? text(item.retrievedAtUtc, 50, "Mission evidence retrieval timestamp") : null,
+    freshness: item.freshness && typeof item.freshness === "object"
+      ? text(item.freshness.status ?? "", 40, "Mission evidence freshness") : "unknown",
+    verificationStatus: text(item.verificationStatus ?? "", 60, "Mission evidence verification status"),
+    excerpt: item.content ? text(item.content, 240, "Mission evidence excerpt") : null,
+  }));
+  const calculations = scopedRecords("calculations", "calcId", "mission-calculation", 20, (item) => ({
+    calcId: String(item.calcId).slice(0, 120),
+    operation: text(item.operation ?? "", 80, "Mission calculation operation"),
+    formula: text(item.formula ?? "", 280, "Mission calculation formula"),
+    inputHash: text(item.inputHash ?? "", 80, "Mission calculation input hash"),
+    resultHash: text(item.resultHash ?? "", 80, "Mission calculation result hash"),
+  }));
+  const artifacts = scopedRecords("artifacts", "artifactId", "mission-artifact", 20, (item) => ({
+    artifactId: String(item.artifactId).slice(0, 120),
+    taskId: text(item.taskId ?? "", 120, "Mission artifact task ID"),
+    agentId: text(item.agentId ?? "", 60, "Mission artifact agent"),
+    artifactType: text(item.artifactType ?? "", 80, "Mission artifact type"),
+    summary: text(item.summary ?? "", 300, "Mission artifact summary"),
+    contentHash: text(item.contentHash ?? "", 80, "Mission artifact content hash"),
+  }));
+  const verifications = scopedRecords("verifications", "verificationId", "mission-verification", 16, (item) => ({
+    verificationId: String(item.verificationId).slice(0, 120),
+    taskId: text(item.taskId ?? "", 120, "Mission verification task ID"),
+    passed: item.passed === true,
+    critical: item.critical === true,
+    reason: text(item.reason ?? "", 300, "Mission verification reason"),
+  }));
+  const riskVetoes = scopedRecords("riskVetoes", "vetoId", "mission-veto", 16, (item) => ({
+    vetoId: String(item.vetoId).slice(0, 120),
+    taskId: text(item.taskId ?? "", 120, "Mission veto task ID"),
+    critical: item.critical === true,
+    status: text(item.status ?? "", 40, "Mission veto status"),
+    reason: text(item.reason ?? "", 300, "Mission veto reason"),
+  }));
+  return {
+    mission: {
+      missionId,
+      status: text(mission.status ?? "unknown", 50, "Mission status"),
+      objective: text(mission.objective ?? "", 360, "Mission objective"),
+      specialistTaskCount: missionTasks.length,
+      terminalTaskCount: missionTasks.length,
+    },
+    tasks, runs, trace, evidence, calculations, artifacts, verifications, riskVetoes,
+    availableSourceReferences: sourceReferences.slice(0, 120),
+  };
+}
+
+function buildSnapshot(task, traceEvents, now, linkedMissionInput = null) {
   const allowedReferences = new Map();
   allowedReferences.set("task:" + task.taskId, { type: "task", id: task.taskId });
   const trace = traceEvents.slice(-40).map((event) => {
@@ -102,9 +237,12 @@ function buildSnapshot(task, traceEvents, now) {
     steps: (Array.isArray(task.executionPlan.steps) ? task.executionPlan.steps : []).slice(0, 8).map((step) => ({
       stepId: text(step.stepId ?? "", 80, "Step ID"), agentId: step.agentId ?? null,
       executorId: step.executorId ?? null, instruction: text(step.instruction ?? "", 180, "Step instruction"),
-      expectedOutcome: text(step.expectedOutcome ?? "", 180, "Expected outcome"),
+      expectedOutcome: text(step.expectedOutcome ?? "", 180, "Step expected outcome"),
     })),
   } : null;
+  const linkedMission = linkedMissionInput
+    ? buildLinkedMissionSnapshot(task, linkedMissionInput, allowedReferences)
+    : null;
   return {
     generatedAt: now.toISOString(),
     task: {
@@ -113,7 +251,8 @@ function buildSnapshot(task, traceEvents, now) {
       summary: task.summary ? text(task.summary, 500, "Task summary") : null,
       evidenceRefs: evidenceIds, createdAt: task.createdAt, completedAt: task.completedAt ?? null, executionPlan,
     },
-    trace, checkpoints, availableSourceReferences: [...allowedReferences.values()].slice(0, 100),
+    trace, checkpoints, linkedMission,
+    availableSourceReferences: [...allowedReferences.values()].slice(0, 140),
   };
 }
 function normalizeReferences(value, allowedReferences) {
@@ -151,8 +290,16 @@ function makeArtifact(title, content, references, recordedAt) {
 export async function runEntityCoreEvolutionReview(input) {
   const task = input?.task;
   if (!task || typeof task !== "object") throw new Error("A recorded Entity Core task is required.");
-  if (!["completed", "failed", "interrupted"].includes(task.status)) {
-    throw new Error("Evolution review is available only after a task is completed, failed or interrupted.");
+  const standaloneTerminal = ["completed", "failed", "interrupted"].includes(task.status);
+  const delegatedMissionTask = task.status === "delegated";
+  if (!standaloneTerminal && !delegatedMissionTask) {
+    throw new Error("Evolution review requires a terminal Entity Core task or a delegated task with a completed linked Finance mission.");
+  }
+  if (delegatedMissionTask && !input?.linkedMissionSnapshot) {
+    throw new Error("A verified, completed linked Finance mission is required to review a delegated task.");
+  }
+  if (!delegatedMissionTask && input?.linkedMissionSnapshot) {
+    throw new Error("A linked mission snapshot can be used only for the matching delegated Entity Core task.");
   }
   const taskId = requiredText(task.taskId, 120, "Task ID");
   const traceId = requiredText(task.traceId, 120, "Trace ID");
@@ -163,14 +310,14 @@ export async function runEntityCoreEvolutionReview(input) {
       && typeof event.eventId === "string" && typeof event.summary === "string");
   if (!traceEvents.length) throw new Error("This task has no matching trace records to review.");
   const now = input.now instanceof Date && Number.isFinite(input.now.getTime()) ? input.now : new Date();
-  const snapshot = buildSnapshot(task, traceEvents, now);
+  const snapshot = buildSnapshot(task, traceEvents, now, input.linkedMissionSnapshot ?? null);
   const allowedReferences = new Map(snapshot.availableSourceReferences.map((reference) => [
     reference.type + ":" + reference.id, reference,
   ]));
 
   const commander = await infer(model, "Commander", [
     "You are Commander conducting an accountable post-task review for DarkFinMo Entity Core.",
-    "Diagnose the task outcome from its own trace and checkpoints. Separate observed failure from likely causes and missing evidence. Do not invent events or claim external verification.",
+    "Diagnose the Entity Core task from its own trace and checkpoints. When a linked Finance mission is supplied, distinguish the accepted handoff from the later specialist mission outcomes. Separate observed failure from likely causes and missing evidence. Do not invent events or claim external verification.",
     "Return JSON only with keys summary (one concise paragraph) and diagnosticThemes (zero to five short observations).",
     "Do not propose tasks, tools, schedules, permissions, code changes, deployments, trades or model changes.",
   ].join("\n"), snapshot, 220);
@@ -179,7 +326,7 @@ export async function runEntityCoreEvolutionReview(input) {
 
   const evolution = await infer(model, "Evolution Agent", [
     "You are Evolution Agent, DarkFinMo's advisory-only meta-improvement analyst.",
-    "Use only this one Entity Core task, its own trace events and its own capability checkpoints. Identify a concrete process weakness or conclude that evidence is insufficient.",
+    "Use only this Entity Core task, its own trace events and checkpoints, and the exact linked Finance mission snapshot when supplied. Identify a concrete process weakness or conclude that evidence is insufficient. Distinguish handoff failures from specialist execution outcomes.",
     "Return JSON only with keys summary and recommendations. Propose zero to three narrow, reversible process improvements.",
     "Each recommendation must contain title, observation, recommendation, targetAgentId, sourceReferences and optional targetedResearchPlan.",
     "Allowed targetAgentId values: data-scout, quant-strategist, risk-auditor, ux-intelligence. Research plans must target data-scout and must be suggestions only.",
@@ -218,6 +365,7 @@ export async function runEntityCoreEvolutionReview(input) {
       "Passing this review does not activate doctrine. Human approval is still required.",
     ].join("\n"), {
       task: snapshot.task, trace: snapshot.trace, checkpoints: snapshot.checkpoints,
+      linkedMission: snapshot.linkedMission,
       candidate: { title, observation, recommendation, targetAgentId, sourceReferences, targetedResearchPlan },
     }, 160);
     const riskExplanation = text(risk.explanation ?? "Risk Auditor did not provide an explanation.", 260, "Risk review explanation");
@@ -239,11 +387,17 @@ export async function runEntityCoreEvolutionReview(input) {
     "Commander: " + commanderSummary,
     "Evolution Agent: " + evolutionSummary,
     "Diagnostic themes: " + (diagnosticThemes.join(" | ") || "None recorded."),
+    snapshot.linkedMission
+      ? "Linked Finance mission: " + snapshot.linkedMission.mission.missionId + " · " + snapshot.linkedMission.mission.terminalTaskCount + " terminal specialist task(s) reviewed."
+      : "",
     "Recommendations: " + recommendations.length + " · all require explicit human review.",
     "No follow-up task was created or executed. No doctrine, permissions, code or model weights were changed.",
   ].join("\n").slice(0, 790);
   const recordedAt = now.toISOString();
-  const taskReference = [{ type: "task", id: taskId }];
+  const taskReference = [
+    { type: "task", id: taskId },
+    ...(snapshot.linkedMission?.availableSourceReferences ?? []).slice(0, 5),
+  ];
   const artifacts = [
     makeArtifact("Post-task diagnosis", summary, taskReference, recordedAt),
   ];
@@ -274,7 +428,8 @@ export async function runEntityCoreEvolutionReview(input) {
     ));
   }
   return {
-    taskId, traceId, reviewedAt: recordedAt, commanderSummary, evolutionSummary,
+    taskId, traceId, linkedMissionId: snapshot.linkedMission?.mission.missionId ?? null,
+    reviewedAt: recordedAt, commanderSummary, evolutionSummary,
     diagnosticThemes, recommendations, artifacts, recommendationCount: recommendations.length,
     modelWeightsChanged: false, followUpTasksCreated: 0, doctrineActivated: false,
   };
