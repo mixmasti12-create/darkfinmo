@@ -1,4 +1,4 @@
-import { createModelDescriptor, getModelProviderDefinition, normalizeModelProviderStatus, type ModelDescriptor } from "../model-centre-contract.mjs";
+import { createModelDescriptor, getModelProviderDefinition, normalizeModelProviderStatus, type ModelDescriptor, type ModelProviderStatus } from "../model-centre-contract.mjs";
 import { getBrowserModelKernelStatus } from "../browser-model-kernel-status";
 
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
@@ -1464,7 +1464,7 @@ export class BrowserAgentOSCore {
     }));
   }
 
-  async getModelProviderStatus(): Promise<ReturnType<typeof normalizeModelProviderStatus>> {
+  async getModelProviderStatus(): Promise<ModelProviderStatus> {
     const kernel = getBrowserModelKernelStatus();
     const models = await this.listModelCatalog();
     return normalizeModelProviderStatus("webllm-browser", {
@@ -1479,7 +1479,7 @@ export class BrowserAgentOSCore {
   async getModelCatalog(): Promise<{
     schemaVersion: 1;
     provider: ReturnType<typeof getModelProviderDefinition>;
-    status: Awaited<ReturnType<typeof this.getModelProviderStatus>>;
+    status: ModelProviderStatus;
     models: ModelDescriptor[];
   }> {
     const [status, models] = await Promise.all([
