@@ -98,8 +98,9 @@ const DEVICE_RUNNER_RESPONSE_SCHEMA = Object.freeze({
         properties: {
           title: { type: "string" },
           url: { type: "string" },
+          status: { type: "string" },
         },
-        required: ["title", "url"],
+        required: ["title", "url", "status"],
         additionalProperties: false,
       },
     },
