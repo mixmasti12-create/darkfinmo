@@ -223,3 +223,50 @@
     width: 100%;
   }
 }
+
+
+.entity-core-native-local-agent-assign {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.8fr) minmax(140px, 1.2fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding: 9px 0;
+  border-top: 1px solid var(--border, #dedee8);
+}
+.entity-core-native-local-agent-assign label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-secondary, #5e6070);
+  font-size: 11px;
+  font-weight: 650;
+}
+.entity-core-native-local-agent-assign select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border, #dedee8);
+  border-radius: 9px;
+  padding: 8px 9px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #242432);
+  font: inherit;
+}
+.entity-core-native-local-agent-assign select:focus-visible {
+  outline: 2px solid var(--accent, #8b6be8);
+  outline-offset: 2px;
+}
+.entity-core-native-local-agent-assign .btn {
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 11px;
+}
+@media (max-width: 520px) {
+  .entity-core-native-local-agent-assign {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .entity-core-native-local-agent-assign label,
+  .entity-core-native-local-agent-assign select {
+    width: 100%;
+  }
+}
