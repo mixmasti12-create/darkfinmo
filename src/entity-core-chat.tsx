@@ -40,7 +40,11 @@ import {
 } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
-import { createCanonicalEntityCoreTask, recordCanonicalEntityCoreTaskEvent } from "./entity-core-task-ledger";
+import {
+  createCanonicalEntityCoreTask,
+  recordCanonicalEntityCoreTaskEvent,
+  saveCanonicalEntityCoreTaskCheckpoint,
+} from "./entity-core-task-ledger";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
@@ -1172,45 +1176,92 @@ export function EntityCoreChat() {
         for (const task of persistedState.tasks ?? []) {
           if (!task.canonicalTaskId || !task.canonicalTaskVersion) continue;
           const prior = previousById.get(task.taskId);
-          if (!prior || prior.status === task.status) continue;
+          if (!prior) continue;
+          let canonicalVersion = canonicalTaskVersionsRef.current.get(task.canonicalTaskId)
+            ?? task.canonicalTaskVersion;
           const canonicalStatus = ENTITY_TASK_CANONICAL_STATUS[task.status];
           const eventType = ENTITY_TASK_CANONICAL_EVENT[task.status];
-          if (!canonicalStatus || !eventType) continue;
-          const knownVersion = canonicalTaskVersionsRef.current.get(task.canonicalTaskId)
-            ?? task.canonicalTaskVersion;
           try {
-            const eventResult = await recordCanonicalEntityCoreTaskEvent({
-              taskId: task.canonicalTaskId,
-              accountId: undefined,
-              expectedVersion: knownVersion,
-              idempotencyKey: globalThis.crypto?.randomUUID?.(),
-              eventType,
-              status: canonicalStatus,
-              sourceSurface: "entity_core_web",
-              actorType: "system",
-              actorId: "entity-core-web",
-              summary: task.summary ?? "Entity Core task status changed.",
-              details: { clientTaskId: task.taskId, traceId: task.traceId },
-            });
-            if (eventResult.status === "recorded") {
-              canonicalTaskVersionsRef.current.set(task.canonicalTaskId, eventResult.version);
-              persistedState = {
-                ...persistedState,
-                tasks: (persistedState.tasks ?? []).map((item) => item.taskId === task.taskId
-                  ? { ...item, canonicalTaskVersion: eventResult.version }
-                  : item),
-              };
-              continue;
+            if (prior.status !== task.status && canonicalStatus && eventType) {
+              const eventResult = await recordCanonicalEntityCoreTaskEvent({
+                taskId: task.canonicalTaskId,
+                expectedVersion: canonicalVersion,
+                idempotencyKey: globalThis.crypto?.randomUUID?.(),
+                eventType,
+                status: canonicalStatus,
+                sourceSurface: "entity_core_web",
+                actorType: "system",
+                actorId: "entity-core-web",
+                summary: task.summary ?? "Entity Core task status changed.",
+                details: { clientTaskId: task.taskId, traceId: task.traceId },
+              });
+              if (eventResult.status === "recorded") {
+                canonicalVersion = eventResult.version;
+                canonicalTaskVersionsRef.current.set(task.canonicalTaskId, canonicalVersion);
+                persistedState = {
+                  ...persistedState,
+                  tasks: (persistedState.tasks ?? []).map((item) => item.taskId === task.taskId
+                    ? { ...item, canonicalTaskVersion: canonicalVersion }
+                    : item),
+                };
+              } else if (eventResult.reason === "migration_not_installed") {
+                canonicalTaskSyncDisabledRef.current = true;
+                setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
+                break;
+              }
             }
-            if (eventResult.reason === "migration_not_installed") {
-              canonicalTaskSyncDisabledRef.current = true;
-              setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
-              break;
+
+            const priorCheckpointCount = prior.capabilityCheckpoints?.length ?? 0;
+            const newCheckpoints = (task.capabilityCheckpoints ?? []).slice(priorCheckpointCount);
+            for (const checkpoint of newCheckpoints) {
+              if (!checkpoint.agentId) continue;
+              const sourceSequence = (task.canonicalCheckpointSequence ?? 0) + 1;
+              const totalSteps = Math.max(1, task.executionPlan?.steps.length ?? 1);
+              const progress = checkpoint.status === "completed" || checkpoint.status === "failed"
+                ? 100
+                : Math.max(0, Math.min(99, Math.round(((checkpoint.stageIndex + 1) / totalSteps) * 100)));
+              const checkpointResult = await saveCanonicalEntityCoreTaskCheckpoint({
+                taskId: task.canonicalTaskId,
+                expectedVersion: canonicalVersion,
+                idempotencyKey: globalThis.crypto?.randomUUID?.(),
+                agentId: checkpoint.agentId,
+                stepId: checkpoint.stageId,
+                phase: checkpoint.status,
+                progress,
+                sourceSurface: "entity_core_web",
+                sourceSequence,
+                state: {
+                  summary: checkpoint.summary.slice(0, 500),
+                  executorId: checkpoint.executorId.slice(0, 120),
+                  stageIndex: checkpoint.stageIndex,
+                  attempt: checkpoint.attempt,
+                  evidenceMemoryIds: checkpoint.evidenceMemoryIds.slice(0, 20),
+                },
+              });
+              if (checkpointResult.status === "saved") {
+                canonicalVersion = checkpointResult.version;
+                canonicalTaskVersionsRef.current.set(task.canonicalTaskId, canonicalVersion);
+                persistedState = {
+                  ...persistedState,
+                  tasks: (persistedState.tasks ?? []).map((item) => item.taskId === task.taskId
+                    ? {
+                        ...item,
+                        canonicalTaskVersion: canonicalVersion,
+                        canonicalCheckpointSequence: checkpointResult.sequence,
+                      }
+                    : item),
+                };
+              } else if (checkpointResult.reason === "migration_not_installed") {
+                canonicalTaskSyncDisabledRef.current = true;
+                setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
+                break;
+              }
             }
           } catch (error) {
             setTaskStorageNotice("Task history remains saved locally; the canonical account ledger could not be updated: "
               + (error instanceof Error ? error.message.slice(0, 160) : "unknown ledger error"));
           }
+          if (canonicalTaskSyncDisabledRef.current) break;
         }
         if (persistedState !== next) {
           entityStateRef.current = persistedState;
