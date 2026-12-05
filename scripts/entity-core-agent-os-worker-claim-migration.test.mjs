@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const read = path => readFile(new URL("../" + path, import.meta.url), "utf8");
+
+test("Agent OS jobs store the canonical claimant and fencing generation separately from the worker lease", async () => {
+  const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS entity_core_claimant_id uuid/);
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS entity_core_claim_generation bigint/);
+  assert.match(migration, /agent_os_job_queue_entity_core_claim_shape/);
+  const claim = migration.slice(
+    migration.indexOf("CREATE OR REPLACE FUNCTION public.claim_agent_os_job"),
+    migration.indexOf("CREATE OR REPLACE FUNCTION public.renew_agent_os_job_lease"),
+  );
+  assert.match(claim, /public\.claim_entity_core_task_execution_for_agent_os\(/);
+  assert.match(claim, /v_job\.entity_core_task_id,v_job\.user_id,v_claimant_id/);
+  assert.match(claim, /entity_core_claimant_id=v_claimant_id/);
+  assert.match(claim, /entity_core_claim_generation=v_claim_generation/);
+  assert.ok(claim.indexOf("public.claim_entity_core_task_execution_for_agent_os") < claim.indexOf("UPDATE public.agent_os_job_queue q"));
+});
+
+test("Agent OS worker-only claim helpers enforce owner-scoped task locking and stay unavailable to API users", async () => {
+  const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  const claimStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.claim_entity_core_task_execution_for_agent_os");
+  const renewStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.renew_entity_core_task_execution_claim_for_agent_os");
+  const releaseStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.release_entity_core_task_execution_claim_for_agent_os");
+  const claim = migration.slice(claimStart, renewStart);
+  const renew = migration.slice(renewStart, releaseStart);
+  for (const body of [claim, renew]) {
+    assert.match(body, /SECURITY DEFINER/);
+    assert.match(body, /WHERE task_id=p_task_id AND user_id=p_user_id[\s\S]*?FOR UPDATE/);
+    assert.match(body, /claim_generation/);
+  }
+  assert.match(claim, /v_claim\.claim_generation\+1/);
+  assert.match(claim, /'task_claimed'/);
+  assert.match(renew, /lease_expires_at<=clock_timestamp\(\)/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.claim_entity_core_task_execution_for_agent_os\(uuid,uuid,uuid,integer\)[\s\S]*?FROM PUBLIC, anonymous, authenticated, agent_os_worker/);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.claim_entity_core_task_execution_for_agent_os\(uuid,uuid,uuid,integer\)[\s\S]*?TO agent_os_execution_owner, neondb_owner/);
+  assert.match(migration, /GRANT EXECUTE ON FUNCTION public\.renew_entity_core_task_execution_claim_for_agent_os\(uuid,uuid,uuid,bigint,integer\)[\s\S]*?TO agent_os_execution_owner, neondb_owner/);
+});
+
+test("Agent OS job lease renewal extends the canonical claim and fails closed if its generation has been replaced", async () => {
+  const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION public.renew_agent_os_job_lease");
+  const end = migration.indexOf("CREATE OR REPLACE FUNCTION public.mirror_agent_os_job_event_to_entity_core", start);
+  const body = migration.slice(start, end);
+  assert.match(body, /entity_core_claimant_id/);
+  assert.match(body, /entity_core_claim_generation/);
+  assert.match(body, /public\.renew_entity_core_task_execution_claim_for_agent_os\(/);
+  assert.match(body, /LEAST\(p_lease_seconds,180\)/);
+  assert.match(body, /IF NOT v_renewed THEN RETURN false/);
+  assert.match(body, /release_entity_core_task_execution_claim_for_agent_os/);
+});
+
+test("Agent OS queue mirror requires the current active generation and safely handles explicit cancellation", async () => {
+  const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION public.mirror_agent_os_job_event_to_entity_core");
+  const body = migration.slice(start, migration.indexOf("$function$;", start));
+  assert.match(body, /NEW\.event_type IN \('queued','leased'\)/);
+  assert.match(body, /FOR UPDATE/);
+  assert.match(body, /entity_core_claimant_id/);
+  assert.match(body, /entity_core_claim_generation/);
+  assert.match(body, /claim_generation=v_job\.entity_core_claim_generation/);
+  assert.match(body, /lease_expires_at<=clock_timestamp\(\)/);
+  assert.match(body, /SQLSTATE/); // SQLSTATE is emitted by the exception branches below.
+  assert.match(body, /v_job\.status='cancel_requested'[\s\S]*?task_cancelled/);
+  assert.match(body, /v_expiry_event[\s\S]*?RETURN NEW/);
+  assert.match(body, /release_entity_core_task_execution_claim_for_agent_os/);
+});
+
+test("Agent OS database integration adds no worker activation, new scheduler or external side effect", async () => {
+  const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  assert.doesNotMatch(migration, /CREATE TRIGGER/);
+  assert.doesNotMatch(migration, /cron\.schedule|CREATE EXTENSION[^;]*pg_cron/i);
+  assert.doesNotMatch(migration, /CREATE FUNCTION public\.dispatch_agent_os_job/i);
+  assert.doesNotMatch(migration, /DATABASE_URL|api_key|broker_order|place_order/i);
+});
