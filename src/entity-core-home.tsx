@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 
 const diagnosticsEnabled = import.meta.env.VITE_ENABLE_DEVICE_DIAGNOSTICS === "true";
 import { AutonomousEntityConsole } from "./autonomous-entity-console";
-import { EntityCoreChat, executeEntityCoreDeviceTask, isEntityCoreLocalModelReady } from "./entity-core-chat";
+import {
+  EntityCoreChat,
+  executeEntityCoreDeviceTask,
+  getEntityCoreModelProviderSelection,
+  isEntityCoreLocalModelReady,
+  selectEntityCoreModelProvider,
+} from "./entity-core-chat";
 import { EntityCoreDiagnostics } from "./entity-core-diagnostics";
 import {
   getNativeDeviceRunnerStatus,
@@ -17,9 +23,14 @@ import {
   failNativeDeviceRunnerTask,
   resumeNativeDeviceRunnerTask,
   listNativeDeviceRunnerTasks,
+  getNativeLocalAgentOSStatus,
+  pairNativeLocalAgentOS,
+  clearNativeLocalAgentOSPairing,
   type DeviceRunnerTaskType,
   type NativeDeviceRunnerStatus,
+  type NativeLocalAgentOSStatus,
 } from "./device-runner-native";
+import { BROWSER_WEBLLM_PROVIDER_ID, LOCAL_AGENT_OS_PROVIDER_ID } from "./entity-core-model-centre.mjs";
 import "./entity-core-home.css";
 
 function NativeCompanionStatus() {
@@ -31,11 +42,19 @@ function NativeCompanionStatus() {
   const [objective, setObjective] = useState("");
   const [taskContext, setTaskContext] = useState("");
   const [pausedTaskId, setPausedTaskId] = useState<string | null>(null);
+  const [localAgentStatus, setLocalAgentStatus] = useState<NativeLocalAgentOSStatus | null>(null);
+  const [localAgentToken, setLocalAgentToken] = useState("");
+  const [activeModelProviderId, setActiveModelProviderId] = useState(getEntityCoreModelProviderSelection);
   const activeTaskIds = useRef(new Set<string>());
 
   const refresh = async () => {
-    const next = await getNativeDeviceRunnerStatus();
+    const [next, localAgent] = await Promise.all([
+      getNativeDeviceRunnerStatus(),
+      getNativeLocalAgentOSStatus().catch(() => ({ paired: false, connected: false })),
+    ]);
     setStatus(next);
+    setLocalAgentStatus(localAgent);
+    setActiveModelProviderId(getEntityCoreModelProviderSelection());
     setRunnerRunning(next.runnerRunning === true);
     if (next.devicePaired === true && next.deviceOwnerMatches === true) {
       const tasks = await listNativeDeviceRunnerTasks();
@@ -141,6 +160,70 @@ function NativeCompanionStatus() {
         : "Device access revoked and local credentials cleared.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Device revocation failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pairLocalAgent = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      const next = await pairNativeLocalAgentOS(localAgentToken.trim());
+      setLocalAgentStatus(next);
+      setLocalAgentToken("");
+      setMessage(next.connected
+        ? "Termux Agent OS paired. " + (next.modelCount ?? 0) + " local model(s) are available."
+        : "Termux Agent OS credential is stored in Android Keystore, but its model runtime is not ready yet. Start Termux and inspect again.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Local Agent OS pairing failed.");
+      try { await refresh(); } catch { /* Keep the last verified status. */ }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unpairLocalAgent = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      if (activeModelProviderId === LOCAL_AGENT_OS_PROVIDER_ID) {
+        await selectEntityCoreModelProvider(BROWSER_WEBLLM_PROVIDER_ID).catch(() => undefined);
+        setActiveModelProviderId(BROWSER_WEBLLM_PROVIDER_ID);
+      }
+      await clearNativeLocalAgentOSPairing();
+      setLocalAgentStatus({ paired: false, connected: false });
+      setMessage("Termux Agent OS pairing removed from Android Keystore.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Local Agent OS disconnection failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const useLocalAgentModel = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await selectEntityCoreModelProvider(LOCAL_AGENT_OS_PROVIDER_ID);
+      setActiveModelProviderId(LOCAL_AGENT_OS_PROVIDER_ID);
+      setMessage("Entity Core is now using the paired phone-local Termux model. No cloud fallback is enabled.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The Termux model could not be selected.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const useBrowserModel = async () => {
+    setBusy(true);
+    setMessage("");
+    try {
+      await selectEntityCoreModelProvider(BROWSER_WEBLLM_PROVIDER_ID);
+      setActiveModelProviderId(BROWSER_WEBLLM_PROVIDER_ID);
+      setMessage("Entity Core is now using the loaded browser-local WebLLM model.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "The browser-local model could not be selected.");
     } finally {
       setBusy(false);
     }
@@ -263,6 +346,67 @@ function NativeCompanionStatus() {
             {busy ? "Pairing…" : "Pair this Android device"}
           </button>
         )}
+      </div>
+      <div className="entity-core-native-local-agent">
+        <div className="entity-core-native-local-agent-copy">
+          <strong>Phone-local Model Centre</strong>
+          <p>
+            {localAgentStatus === null
+              ? "Checking the Termux Agent OS companion…"
+              : !localAgentStatus.paired
+                ? "Not paired. Start the local Agent OS in Termux on this same phone."
+                : localAgentStatus.connected
+                  ? (localAgentStatus.runtimeName || localAgentStatus.provider || "Local runtime")
+                    + " connected · " + (localAgentStatus.modelCount ?? 0) + " model(s)"
+                  : "Paired in Android Keystore · local runtime currently unavailable"}
+          </p>
+          <p>Local inference stays on this phone. The bearer token is stored in Android Keystore, not browser storage.</p>
+          {localAgentStatus?.models?.length ? (
+            <p className="entity-core-native-local-agent-models">
+              {localAgentStatus.models.slice(0, 4).map((model) =>
+                typeof model.name === "string" ? model.name : "Local model"
+              ).join(" · ")}
+            </p>
+          ) : null}
+        </div>
+        {localAgentStatus?.paired ? (
+          <div className="entity-core-native-local-agent-actions">
+            {activeModelProviderId === LOCAL_AGENT_OS_PROVIDER_ID ? (
+              <span>Active in Entity Core</span>
+            ) : (
+              <button type="button" className="btn" onClick={() => void useLocalAgentModel()}
+                disabled={busy || !localAgentStatus.connected || (localAgentStatus.modelCount ?? 0) < 1}>
+                {busy ? "Selecting…" : "Use Termux model"}
+              </button>
+            )}
+            {activeModelProviderId === BROWSER_WEBLLM_PROVIDER_ID ? (
+              <span>Browser model selected</span>
+            ) : (
+              <button type="button" className="btn btn-secondary" onClick={() => void useBrowserModel()} disabled={busy}>
+                Use browser model
+              </button>
+            )}
+            <button type="button" className="btn btn-secondary" onClick={() => void unpairLocalAgent()} disabled={busy}>
+              Disconnect Termux
+            </button>
+          </div>
+        ) : (
+          <div className="entity-core-native-local-agent-pair">
+            <label>
+              Termux Agent OS bearer token
+              <input type="password" value={localAgentToken} maxLength={64} autoComplete="off"
+                placeholder="Paste the 64-character token printed by Termux"
+                onChange={(event) => setLocalAgentToken(event.target.value)} disabled={busy} />
+            </label>
+            <button type="button" className="btn" onClick={() => void pairLocalAgent()}
+              disabled={busy || localAgentToken.trim().length !== 64}>
+              {busy ? "Pairing…" : "Pair Termux model"}
+            </button>
+          </div>
+        )}
+        <p className="entity-core-native-local-agent-footnote">
+          Start Termux with scripts/termux-phone-start.sh and keep its session running. Pairing is explicit; model selection is separate. No cloud provider, background worker or automatic task execution is enabled.
+        </p>
       </div>
       {pairedToCurrentAccount && pausedTaskId ? (
         <div className="entity-core-native-task-actions">
