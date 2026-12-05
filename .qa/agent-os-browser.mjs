@@ -232,10 +232,12 @@ try {
     "Render service skill must disclose its connection and resource-selection prerequisite.");
   assert.match(entityText, /Select both GitHub and Render resources/i,
     "Connected-app comparison must disclose that both read-only resources are required.");
-  assert.match(entityText, /13 Handlers Registered/i,
+  assert.match(entityText, /11 Handlers Registered/i,
     "The rendered skill registry must report its actual registered handler count.");
   assert.doesNotMatch(entityText, /Handler unavailable/i,
     "Every rendered skill must map to a registered handler.");
+  assert.equal((entityText.match(/Executor unavailable/g) || []).length, 2,
+    "Connected-app comparison and standalone evidence synthesis must remain visibly unregistered until dedicated handlers exist.");
   assert.match(entityText, /Evidence-linked synthesis/);
   assert.match(entityText, /Task and trace review/);
   assert.match(entityText, /Finance & News handoff/);
