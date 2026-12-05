@@ -1,4 +1,5 @@
 import type { EntityCoreTaskDraftInput, EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
+export type { EntityCoreTaskDraftInput, EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 
 export interface EntityCoreTaskLedgerUnavailable {
   readonly status: "unavailable";
