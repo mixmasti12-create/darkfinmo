@@ -78,3 +78,21 @@ test("Agent OS database integration adds no worker activation, new scheduler or 
   assert.doesNotMatch(migration, /CREATE FUNCTION public\.dispatch_agent_os_job/i);
   assert.doesNotMatch(migration, /DATABASE_URL|api_key|broker_order|place_order/i);
 });
+
+
+test("Agent OS cancellation mirrors never-claimed jobs and cannot cancel a newer claim generation", async () => {
+  const migration = await read("db/migrations/0021_agent_os_worker_canonical_execution_claims.sql");
+  const start = migration.indexOf("CREATE OR REPLACE FUNCTION public.mirror_agent_os_job_event_to_entity_core");
+  const end = migration.indexOf("$function$;", start);
+  const body = migration.slice(start, end);
+  const cancelledStart = body.indexOf("IF v_job.status='cancelled' THEN");
+  const cancelledEnd = body.indexOf("IF v_job.entity_core_claimant_id IS NOT NULL", cancelledStart);
+  const cancelled = body.slice(cancelledStart, cancelledEnd);
+  assert.ok(cancelledStart >= 0 && cancelledEnd > cancelledStart);
+  assert.match(cancelled, /v_job\.entity_core_claim_generation IS NULL AND NOT v_claim_found/);
+  assert.match(cancelled, /v_claim\.claim_generation=v_job\.entity_core_claim_generation/);
+  assert.match(cancelled, /IF NOT v_claim_matches[\s\S]*?RETURN NEW/);
+  assert.match(cancelled, /SET status='cancelled'/);
+  assert.match(cancelled, /INSERT INTO public\.entity_core_task_events/);
+  assert.match(cancelled, /claim_generation=v_job\.entity_core_claim_generation/);
+});
