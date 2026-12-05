@@ -44,5 +44,5 @@ export function createEntityCoreCapabilityExecutors(options: {
   executeCapability: EntityCoreCapabilityHandler;
   /** Optional independent implementations, keyed by their registered executor ID. */
   handlers?: Record<string, EntityCoreCapabilityHandler>;
-  readOutcome: () => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
+  readOutcome: (input: UniversalEntityExecutorInput) => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
 }): Record<string, UniversalEntityExecutor>;
