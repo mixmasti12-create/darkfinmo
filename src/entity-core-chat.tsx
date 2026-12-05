@@ -40,6 +40,7 @@ import {
 } from "./entity-core-model-centre.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { getEntityCoreSkills } from "./entity-core-skills";
+import { createCanonicalEntityCoreTask, recordCanonicalEntityCoreTaskEvent } from "./entity-core-task-ledger";
 import { normalizeDeviceRunnerResult, validateDeviceRunnerTask, getDeviceRunnerAgentForTask } from "./device-runner-task-contract.mjs";
 import { summarizeInstrumentIntelligence } from "./entity-core-finance-summary.ts";
 import { reviewFirstPartyExperience } from "./entity-core-experience-review";
@@ -71,6 +72,27 @@ const ENTITY_CORE_VOICE_RESPONSE_SCHEMA = Object.freeze({
   required: ["speechText"],
   additionalProperties: false,
 });
+const ENTITY_TASK_CANONICAL_STATUS: Record<string, string> = {
+  created: "created",
+  running: "running",
+  "waiting-for-input": "waiting_for_input",
+  "waiting-for-approval": "waiting_for_approval",
+  delegated: "delegated",
+  completed: "completed",
+  failed: "failed",
+  interrupted: "interrupted",
+};
+const ENTITY_TASK_CANONICAL_EVENT: Record<string, string> = {
+  created: "task_created",
+  running: "task_started",
+  "waiting-for-input": "task_waiting_for_input",
+  "waiting-for-approval": "task_waiting_for_approval",
+  delegated: "task_delegated",
+  completed: "task_completed",
+  failed: "task_failed",
+  interrupted: "task_interrupted",
+};
+
 const DEVICE_RUNNER_RESPONSE_SCHEMA = Object.freeze({
   type: "object",
   properties: {
@@ -823,6 +845,9 @@ export function EntityCoreChat() {
   const speechInputRef = useRef<BrowserSpeechRecognition | null>(null);
   const speechGenerationRef = useRef(0);
   const entityStateRef = useRef<EntityState | null>(null);
+  const canonicalTaskVersionsRef = useRef(new Map<string, number>());
+  const canonicalTaskSyncQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const canonicalTaskSyncDisabledRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<EntityChatConversation | null>(null);
@@ -1133,12 +1158,70 @@ export function EntityCoreChat() {
   }, [setCurrent]);
 
   const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
-    entityStateRef.current = next;
-    setEntityTasks(next.tasks ?? []);
-    setEntityTaskTrace(next.taskTrace ?? []);
-    const result = await saveEntityState(next);
+    const previous = entityStateRef.current;
+    let persistedState = next;
+    entityStateRef.current = persistedState;
+    setEntityTasks(persistedState.tasks ?? []);
+    setEntityTaskTrace(persistedState.taskTrace ?? []);
+    const result = await saveEntityState(persistedState);
     setTaskStorageNotice(result.message);
-    return next;
+
+    if (!canonicalTaskSyncDisabledRef.current && previous) {
+      const previousById = new Map((previous.tasks ?? []).map((task) => [task.taskId, task]));
+      const sync = canonicalTaskSyncQueueRef.current.then(async () => {
+        for (const task of persistedState.tasks ?? []) {
+          if (!task.canonicalTaskId || !task.canonicalTaskVersion) continue;
+          const prior = previousById.get(task.taskId);
+          if (!prior || prior.status === task.status) continue;
+          const canonicalStatus = ENTITY_TASK_CANONICAL_STATUS[task.status];
+          const eventType = ENTITY_TASK_CANONICAL_EVENT[task.status];
+          if (!canonicalStatus || !eventType) continue;
+          const knownVersion = canonicalTaskVersionsRef.current.get(task.canonicalTaskId)
+            ?? task.canonicalTaskVersion;
+          try {
+            const eventResult = await recordCanonicalEntityCoreTaskEvent({
+              taskId: task.canonicalTaskId,
+              accountId: undefined,
+              expectedVersion: knownVersion,
+              idempotencyKey: globalThis.crypto?.randomUUID?.(),
+              eventType,
+              status: canonicalStatus,
+              sourceSurface: "entity_core_web",
+              actorType: "system",
+              actorId: "entity-core-web",
+              summary: task.summary ?? "Entity Core task status changed.",
+              details: { clientTaskId: task.taskId, traceId: task.traceId },
+            });
+            if (eventResult.status === "recorded") {
+              canonicalTaskVersionsRef.current.set(task.canonicalTaskId, eventResult.version);
+              persistedState = {
+                ...persistedState,
+                tasks: (persistedState.tasks ?? []).map((item) => item.taskId === task.taskId
+                  ? { ...item, canonicalTaskVersion: eventResult.version }
+                  : item),
+              };
+              continue;
+            }
+            if (eventResult.reason === "migration_not_installed") {
+              canonicalTaskSyncDisabledRef.current = true;
+              setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
+              break;
+            }
+          } catch (error) {
+            setTaskStorageNotice("Task history remains saved locally; the canonical account ledger could not be updated: "
+              + (error instanceof Error ? error.message.slice(0, 160) : "unknown ledger error"));
+          }
+        }
+        if (persistedState !== next) {
+          entityStateRef.current = persistedState;
+          setEntityTasks(persistedState.tasks ?? []);
+          await saveEntityState(persistedState);
+        }
+      });
+      canonicalTaskSyncQueueRef.current = sync.then(() => undefined, () => undefined);
+      await sync;
+    }
+    return persistedState;
   }, []);
 
   const synchronizeAcceptedFinanceHandoffs = useCallback(async (stateOverride?: EntityState | null): Promise<EntityState | null> => {
