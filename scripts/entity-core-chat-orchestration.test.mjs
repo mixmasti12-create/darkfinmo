@@ -539,3 +539,63 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.match(lock, /if \(!lockManager[\s\S]*?no task execution was started/i);
   assert.match(lock, /already_running/);
 });
+
+test("startup recovery, stale-task repair, mission sync and Evolution reviews share the profile lock", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const startup = chat.slice(
+    chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT"),
+    chat.indexOf("void listEntityChatConversations()", chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT")),
+  );
+  const startupLock = startup.indexOf("await acquireEntityTaskExecutionLock");
+  const startupInterrupt = startup.indexOf("interruptUnfinishedEntityTasks(");
+  const startupMissionSync = startup.indexOf("synchronizeAcceptedFinanceHandoffs(");
+  assert.ok(startupLock >= 0 && startupInterrupt > startupLock && startupMissionSync > startupLock,
+    "Startup must claim the profile lock before interruption recovery and handoff reconciliation.");
+  assert.match(startup, /already_running[\s\S]*?applyEntityState\(state\)/);
+  assert.match(startup, /setLoadingEntityState\(false\)/);
+
+  const staleStart = chat.indexOf("const checkStaleExecutionLeases =");
+  const staleEnd = chat.indexOf("const timer = window.setInterval(checkStaleExecutionLeases", staleStart);
+  const staleWatcher = chat.slice(staleStart, staleEnd);
+  assert.ok(staleWatcher.indexOf("await acquireEntityTaskExecutionLock") >= 0);
+  assert.ok(staleWatcher.indexOf("await acquireEntityTaskExecutionLock") < staleWatcher.indexOf("interruptUnfinishedEntityTasks"));
+  assert.match(staleWatcher, /already_running/);
+
+  const refreshStart = chat.indexOf("const refreshMissionProgress =");
+  const refreshEnd = chat.indexOf("const client = getBrowserCoordinationBusClient()", refreshStart);
+  const missionRefresh = chat.slice(refreshStart, refreshEnd);
+  assert.ok(missionRefresh.indexOf("await acquireEntityTaskExecutionLock") >= 0);
+  assert.ok(missionRefresh.indexOf("await acquireEntityTaskExecutionLock") < missionRefresh.indexOf("synchronizeAcceptedFinanceHandoffs()"));
+
+  const evolutionStart = chat.indexOf("const reviewTaskWithEvolution = useCallback");
+  const evolutionEnd = chat.indexOf("const onDrop =", evolutionStart);
+  const evolution = chat.slice(evolutionStart, evolutionEnd);
+  assert.ok(evolution.indexOf("await acquireEntityTaskExecutionLock") >= 0);
+  assert.ok(evolution.indexOf("await acquireEntityTaskExecutionLock") < evolution.indexOf("const sourceState ="));
+  assert.match(evolution, /await reviewLock\.release\(\)/);
+});
+
+test("the legacy Autonomous Entity Console uses the same profile lock for all shared-state mutation paths", async () => {
+  const consoleSource = await readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8");
+  assert.match(consoleSource, /acquireEntityTaskExecutionLock/);
+  assert.match(consoleSource, /if \(!saved\.supported\)/);
+  assert.doesNotMatch(consoleSource, /void saveEntityState\(next\)/);
+  for (const [startMarker, endMarker, label] of [
+    ["const submitEntityTask = useCallback", "const analyzeLocalDocument = useCallback", "public research task"],
+    ["const analyzeLocalDocument = useCallback", "const reviewFirstPartyUX = useCallback", "local document analysis"],
+    ["const reviewFirstPartyUX = useCallback", "const buildLocalResearchBrief = useCallback", "UX review"],
+    ["const buildLocalResearchBrief = useCallback", "useEffect(() => {\n    let active = true;", "local-model brief"],
+    ["const runCycle = useCallback", "useEffect(() => {\n    if (!state || state.status !== \"running\") return;", "autonomous cycle"],
+  ]) {
+    const start = consoleSource.indexOf(startMarker);
+    const end = consoleSource.indexOf(endMarker, start);
+    assert.ok(start >= 0 && end > start, "Expected " + label + " handler boundaries.");
+    const handler = consoleSource.slice(start, end);
+    assert.ok(handler.indexOf("await acquireEntityTaskExecutionLock") >= 0, label + " must acquire the profile lock.");
+    assert.ok(handler.indexOf("await acquireEntityTaskExecutionLock") < handler.indexOf("await persist("),
+      label + " must acquire the profile lock before the first shared-state write.");
+    assert.match(handler, /await executionLock\.release\(\)/, label + " must release the profile lock.");
+  }
+  assert.match(consoleSource, /const start = useCallback[\s\S]*?await acquireEntityTaskExecutionLock[\s\S]*?await persist\(setEntityStatus\(current, "running"\)\)/);
+  assert.match(consoleSource, /const pause = useCallback[\s\S]*?await acquireEntityTaskExecutionLock[\s\S]*?await persist\(setEntityStatus\(latest, "paused"\)\)/);
+});
