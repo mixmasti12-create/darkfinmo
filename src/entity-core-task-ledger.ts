@@ -34,7 +34,7 @@ export async function createCanonicalEntityCoreTask(
 }
 
 export async function recordCanonicalEntityCoreTaskEvent(
-  input: Record<string, unknown>,
+  input: Record<string, unknown> & { claimantId: string; claimGeneration: number },
 ): Promise<LedgerResult<EntityCoreTaskLedgerRecorded>> {
   const current = getAdapter();
   if (!current) return { status: "unavailable", reason: "signed_out" };
@@ -42,7 +42,7 @@ export async function recordCanonicalEntityCoreTaskEvent(
 }
 
 export async function saveCanonicalEntityCoreTaskCheckpoint(
-  input: Record<string, unknown>,
+  input: Record<string, unknown> & { claimantId: string; claimGeneration: number },
 ): Promise<LedgerResult<EntityCoreTaskLedgerCheckpointSaved>> {
   const current = getAdapter();
   if (!current) return { status: "unavailable", reason: "signed_out" };
