@@ -116,6 +116,24 @@ test("canonical task history read RPCs enforce account ownership and bounded cur
   assert.match(migration, /c\.sequence > p_after_sequence/);
 });
 
+
+test("task event and checkpoint history RPC owner checks qualify PL/pgSQL output-column names", () => {
+  for (const [name, alias] of [
+    ["list_entity_core_task_events", "t"],
+    ["list_entity_core_task_checkpoints", "t"],
+  ]) {
+    const start = migration.indexOf("CREATE OR REPLACE FUNCTION public." + name);
+    const next = migration.indexOf("CREATE OR REPLACE FUNCTION public.", start + 40);
+    const body = migration.slice(start, next < 0 ? migration.length : next);
+    assert.match(body, new RegExp(
+      "FROM public\\\\.entity_core_tasks " + alias
+      + "[\\\\s\\\\S]*?WHERE " + alias + "\\\\.task_id = p_task_id AND "
+      + alias + "\\\\.user_id = v_user_id",
+    ));
+    assert.doesNotMatch(body, /WHERE task_id = p_task_id AND user_id = v_user_id/);
+  }
+});
+
 test("canonical lifecycle rejects terminal resurrection and records ordered state transitions", () => {
   const transition = migration.slice(
     migration.indexOf("CREATE OR REPLACE FUNCTION public.entity_core_task_transition_allowed"),
