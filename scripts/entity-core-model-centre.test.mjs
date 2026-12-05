@@ -70,6 +70,7 @@ test("Model Centre requires unique, known providers and never silently reroutes 
 test("an unpaired local companion reports pairing_required and is never contacted", async () => {
   const calls = [];
   const companion = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
     isExplicitlyPaired: async () => false,
     api: async (...args) => { calls.push(args); throw new Error("must not be called"); },
   });
@@ -88,6 +89,7 @@ test("explicitly paired local companion uses its assigned local Model Gateway an
   const calls = [];
   let paired = true;
   const companion = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
     isExplicitlyPaired: async () => paired,
     api: async (path, method, body) => {
       calls.push({ path, method, body });
@@ -148,6 +150,7 @@ test("local companion refuses non-local results and cannot fall back to the brow
     generateStreaming: async () => ({ content: "browser fallback" }),
   });
   const companion = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
     isExplicitlyPaired: () => true,
     api: async (path) => {
       companionCalls += 1;
@@ -180,6 +183,7 @@ test("local companion refuses non-local results and cannot fall back to the brow
 
 test("local companion requires an object response schema and does not advertise unsupported streaming", async () => {
   const companion = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
     isExplicitlyPaired: () => true,
     api: async () => ({ connected: true }),
   });
@@ -195,4 +199,23 @@ test("local companion requires an object response schema and does not advertise 
     () => centre.generateStreaming(messages, { providerId: LOCAL_AGENT_OS_PROVIDER_ID }, () => undefined),
     /Streaming inference is not supported/,
   );
+});
+
+
+test("local companion rejects remote, LAN and non-HTTP origins before creating an adapter", () => {
+  const options = {
+    isExplicitlyPaired: () => true,
+    api: async () => ({ connected: true }),
+  };
+  for (const origin of [
+    "https://model.example",
+    "http://192.168.1.50:8765",
+    "http://127.0.0.1:8765/api",
+    "https://localhost:8765",
+  ]) {
+    assert.throws(
+      () => createLocalAgentOSModelProvider({ ...options, origin }),
+      /HTTP loopback origin|valid loopback URL/,
+    );
+  }
 });
