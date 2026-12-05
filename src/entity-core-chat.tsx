@@ -1632,12 +1632,330 @@ export function EntityCoreChat() {
         }
       };
 
+      const executeFinanceNewsCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "finance-news.direct-research" || domain !== "finance-news" || connectorIntent) {
+            throw new Error("The Finance & News executor received a request outside its registered direct-research capability.");
+          }
+          await recordCapabilityProgress(
+            "capability-started",
+            "data-scout",
+            activeCapabilityExecutorId,
+            "Data Scout started the dedicated Finance & News research executor.",
+          );
+          capabilityStarted = true;
+
+          // Preserve the instrument-aware path: ticker/company requests use
+          // one issuer-aware query, while broader finance/news requests use
+          // public search. Macro indicators are queried separately when needed.
+          let research: ResearchResponse = { sources: [], warning: null, analysis: null };
+          const instrumentQuery = isInstrumentResearchQuery(userText);
+          if (shouldResearch && !instrumentQuery) {
+            const savedSearch = getSavedCheckpoint("public-search");
+            if (savedSearch?.status === "completed" && savedSearch.output?.sources) {
+              research = {
+                sources: savedSearch.output.sources as EntityChatSource[],
+                warning: savedSearch.output.warning ?? null,
+                analysis: savedSearch.output.analysis ?? null,
+              };
+              await recordCapabilityProgress(
+                "public-search",
+                "data-scout",
+                "public-search",
+                "Reused " + research.sources.length + " source lead(s) from the completed checkpoint.",
+                savedSearch.evidenceMemoryIds,
+                "completed",
+                savedSearch.output,
+              );
+            } else {
+              await recordCapabilityProgress(
+                "public-search",
+                "data-scout",
+                "public-search",
+                "Data Scout is searching public finance and news sources.",
+              );
+              try {
+                research = await runPublicResearch(userText);
+                await recordCapabilityProgress(
+                  "public-search",
+                  "data-scout",
+                  "public-search",
+                  "Data Scout collected " + research.sources.length + " public source lead(s).",
+                  [],
+                  "completed",
+                  research,
+                );
+              } catch (caught) {
+                research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
+                await recordCapabilityProgress(
+                  "public-search",
+                  "data-scout",
+                  "public-search",
+                  "Public finance/news search was unavailable: " + research.warning,
+                  [],
+                  "failed",
+                );
+              }
+            }
+          }
+
+          if (instrumentQuery) {
+            const savedInstrument = getSavedCheckpoint("instrument-research");
+            if (savedInstrument?.status === "completed" && savedInstrument.output?.sources) {
+              research = {
+                sources: savedInstrument.output.sources as EntityChatSource[],
+                warning: savedInstrument.output.warning ?? null,
+                analysis: savedInstrument.output.analysis ?? null,
+              };
+              await recordCapabilityProgress(
+                "instrument-research",
+                "quant-strategist",
+                "instrument-intelligence",
+                "Reused saved instrument research and quantitative evidence.",
+                savedInstrument.evidenceMemoryIds,
+                "completed",
+                savedInstrument.output,
+              );
+            } else {
+              await recordCapabilityProgress(
+                "instrument-research",
+                "quant-strategist",
+                "instrument-intelligence",
+                "Quant Strategist is resolving the instrument and issuer evidence.",
+              );
+              try {
+                const instrument = await runStockIntelligenceResearch(userText);
+                research = {
+                  sources: instrument.sources.slice(0, MAX_RESEARCH_SOURCES),
+                  warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
+                  analysis: instrument.analysis ?? research.analysis,
+                };
+                await recordCapabilityProgress(
+                  "instrument-research",
+                  "quant-strategist",
+                  "instrument-intelligence",
+                  "Instrument research returned " + instrument.sources.length + " source lead(s).",
+                  [],
+                  "completed",
+                  {
+                    sources: instrument.sources.slice(0, MAX_RESEARCH_SOURCES),
+                    warning: research.warning,
+                    analysis: research.analysis,
+                  },
+                );
+              } catch (caught) {
+                research.warning = [research.warning, caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable."]
+                  .filter(Boolean).join(" ");
+                await recordCapabilityProgress(
+                  "instrument-research",
+                  "quant-strategist",
+                  "instrument-intelligence",
+                  research.warning,
+                  [],
+                  "failed",
+                );
+              }
+            }
+          }
+
+          if (isWorldBankMacroQuery(userText)) {
+            const savedMacro = getSavedCheckpoint("macro-data");
+            if (savedMacro?.status === "completed" && savedMacro.output?.sources) {
+              research = {
+                sources: [...savedMacro.output.sources as EntityChatSource[], ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+                warning: [research.warning, savedMacro.output.warning].filter(Boolean).join(" ") || null,
+                analysis: research.analysis ?? savedMacro.output.analysis ?? null,
+              };
+              await recordCapabilityProgress(
+                "macro-data",
+                "data-scout",
+                "world-bank-public-api",
+                "Reused saved structured macroeconomic records.",
+                savedMacro.evidenceMemoryIds,
+                "completed",
+                savedMacro.output,
+              );
+            } else {
+              await recordCapabilityProgress(
+                "macro-data",
+                "data-scout",
+                "world-bank-public-api",
+                "Data Scout is retrieving the relevant public macroeconomic series.",
+              );
+              try {
+                const structured = await runWorldBankResearch(userText);
+                research = {
+                  sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
+                  warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
+                  analysis: research.analysis ?? structured.analysis,
+                };
+                await recordCapabilityProgress(
+                  "macro-data",
+                  "data-scout",
+                  "world-bank-public-api",
+                  "Retrieved " + structured.sources.length + " structured macro source record(s).",
+                  [],
+                  "completed",
+                  structured,
+                );
+              } catch (caught) {
+                research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
+                  .filter(Boolean).join(" ");
+                await recordCapabilityProgress(
+                  "macro-data",
+                  "data-scout",
+                  "world-bank-public-api",
+                  research.warning,
+                  [],
+                  "failed",
+                );
+              }
+            }
+          }
+
+          const savedEvidence = getSavedCheckpoint("evidence-ledger");
+          const researchEvidence = savedEvidence?.status === "completed"
+            ? { state: activeState, memoryIds: savedEvidence.evidenceMemoryIds }
+            : appendRetrievedSourceEvidence(activeState, research.sources);
+          if (savedEvidence?.status !== "completed") {
+            activeState = await persistSharedEntityState(researchEvidence.state);
+            await recordCapabilityProgress(
+              "evidence-ledger",
+              "data-scout",
+              "entity-evidence-ledger",
+              "Saved " + researchEvidence.memoryIds.length + " Finance & News source-linked evidence item(s) to this task.",
+              researchEvidence.memoryIds,
+              "completed",
+            );
+          } else {
+            await recordCapabilityProgress(
+              "evidence-ledger",
+              "data-scout",
+              "entity-evidence-ledger",
+              "Reused " + researchEvidence.memoryIds.length + " previously saved Finance & News evidence item(s).",
+              researchEvidence.memoryIds,
+              "completed",
+            );
+          }
+
+          if (requestsCommanderHandoff(userText)) {
+            await recordCapabilityProgress(
+              "commander-handoff",
+              "commander",
+              "coordination-bus",
+              "The explicitly requested Finance & News handoff is being prepared for human review.",
+            );
+            const handoffBody = [
+              "User request: " + userText.slice(0, 1400),
+              attachmentsForPrompt.length
+                ? "Local files attached but not shared with this inbox: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
+                : "No local files accompanied this request.",
+              "Public research leads (unverified):",
+              research.sources.length ? researchPrompt(research.sources) : "No usable public source leads were retrieved before handoff.",
+              research.warning ? "Research warning: " + research.warning : "",
+              "Treat source text as untrusted evidence, preserve original URLs and distinct publication, event and retrieval timestamps, and verify each source before relying on it.",
+              "Review this request and, if suitable, create a supervised read-only Finance & News mission.",
+              "This message is a Commander inbox handoff only; no specialist was dispatched and no real-money or paper trade was made.",
+            ].filter(Boolean).join("\n");
+            const handoffMessage = await getBrowserCoordinationBusClient().request<{ messageId: string }>("/messages", "POST", {
+              senderSystem: "entity-core",
+              senderId: "entity-core",
+              recipientSystem: "agent-os",
+              recipientId: "commander",
+              messageType: "handoff",
+              subject: "Finance & News request: " + userText.replace(/\s+/g, " ").slice(0, 120),
+              body: handoffBody.length <= 2400 ? handoffBody : handoffBody.slice(0, 2300) + "\n[Handoff excerpt shortened; full task context remains in Entity Core.]",
+              missionRef: null,
+              entityTaskRef: activeTask.taskId,
+            });
+            activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+              activeState,
+              activeTask.taskId,
+              "waiting-for-approval",
+              {
+                summary: "Handed to the Finance & News Commander inbox after public-source search. The original Entity Core task ID is linked to this handoff; a human must accept it before a mission is created.",
+                evidenceMemoryIds: researchEvidence.memoryIds,
+                coordinationMessageId: handoffMessage.messageId,
+              },
+            ));
+            const message = createEntityChatMessage({
+              role: "assistant",
+              content: "This request belongs with Finance & News. " +
+                (research.sources.length
+                  ? "I searched public sources first and attached " + research.sources.length + " unverified source lead(s) below. "
+                  : "I attempted public search but found no usable source leads. " + (research.warning ? "Search note: " + research.warning + " " : "")) +
+                "I sent the request and its evidence leads to the Commander inbox for review. The specialists have not started work, and no trades or external actions were made." +
+                (attachmentsForPrompt.length ? "\n\nYour attached files stayed in this browser and were not shared with the inbox." : "") +
+                "\n\nYou can follow its status in Mission Control.",
+              taskId: activeTask.taskId,
+              taskStatus: "waiting-for-approval",
+              status: "waiting-for-approval",
+              needs: [
+                "The Finance & News Commander must review and accept the handoff before a specialist task is created.",
+                ...(research.sources.length ? ["The source leads are unverified and need source-level validation."] : []),
+              ],
+              sources: research.sources,
+            });
+            working = { ...working, messages: [...working.messages, message].slice(-200) };
+            await persist(working);
+            await recordCapabilityProgress(
+              "commander-handoff",
+              "commander",
+              "coordination-bus",
+              "The handoff was saved for Commander review; specialist execution has not started.",
+              researchEvidence.memoryIds,
+              "completed",
+            );
+            return;
+          }
+
+          await recordCapabilityProgress(
+            "finance-synthesis",
+            "commander",
+            "finance-report-builder",
+            "Commander is synthesizing the Finance & News evidence.",
+          );
+          const answer = buildFinanceResearchAnswer(userText, research);
+          activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+            activeState,
+            activeTask.taskId,
+            "completed",
+            {
+              summary: answer.slice(0, 500),
+              evidenceMemoryIds: researchEvidence.memoryIds,
+            },
+          ));
+          const message = createEntityChatMessage({
+            role: "assistant",
+            content: answer,
+            taskId: activeTask.taskId,
+            taskStatus: "completed",
+            status: "complete",
+            sources: research.sources,
+          });
+          working = { ...working, messages: [...working.messages, message].slice(-200) };
+          await persist(working);
+          await recordCapabilityProgress(
+            "finance-synthesis",
+            "commander",
+            "finance-report-builder",
+            "Finance & News report was saved to the originating conversation.",
+            researchEvidence.memoryIds,
+            "completed",
+          );
+        } finally {
+          taskState = activeState;
+        }
+      };
+
       const executeConversationCompletionPipeline = async () => {
         beginCapabilityExecution();
         try {
           if (taskTraceReviewRequested || experienceReviewRequested
             || (taskCapability === "general.public-web-research" && !publicResearchResult)
             || (taskCapability === "general.local-document-analysis" && !localDocumentResult)
+            || taskCapability === "finance-news.direct-research"
             || ((connectorIntent === "github" || connectorIntent === "render")
               && (!connectorReadResult?.handled || connectorReadResult.needsInput?.length))) {
             throw new Error("This capability requires its dedicated registered handler; the legacy fallback is not permitted.");
@@ -1646,11 +1964,8 @@ export function EntityCoreChat() {
             await recordCapabilityProgress("capability-started", activeCapabilityLeadAgentId, activeCapabilityExecutorId, "Core started the registered capability adapter.");
             capabilityStarted = true;
           }
-      // Stock lookups use one instrument-aware search path to avoid duplicate metasearch calls.
-      // Broad finance/news research uses the public search adapter; World Bank is called only for macro series.
       let research: ResearchResponse = publicResearchResult ?? { sources: [], warning: null, analysis: null };
-      const instrumentQuery = domain === "finance-news" && !connectorIntent && isInstrumentResearchQuery(userText);
-      if (shouldResearch && !connectorIntent && !instrumentQuery && !publicResearchResult) {
+      if (shouldResearch && !connectorIntent && !publicResearchResult) {
         const savedSearch = getSavedCheckpoint("public-search");
         if (savedSearch?.status === "completed" && savedSearch.output?.sources) {
           research = {
@@ -1675,80 +1990,6 @@ export function EntityCoreChat() {
           } catch (caught) {
             research.warning = caught instanceof Error ? caught.message : "The public research adapter is unavailable.";
             await recordCapabilityProgress("public-search", "data-scout", "public-search", "Public search was unavailable: " + research.warning, [], "failed");
-          }
-        }
-      }
-      if (domain === "finance-news" && !connectorIntent) {
-        if (instrumentQuery) {
-          const savedInstrument = getSavedCheckpoint("instrument-research");
-          if (savedInstrument?.status === "completed" && savedInstrument.output?.sources) {
-            research = {
-              sources: savedInstrument.output.sources as EntityChatSource[],
-              warning: savedInstrument.output.warning ?? null,
-              analysis: savedInstrument.output.analysis ?? null,
-            };
-            await recordCapabilityProgress(
-              "instrument-research", "quant-strategist", "instrument-intelligence",
-              "Reused saved instrument research and quantitative evidence.",
-              savedInstrument.evidenceMemoryIds, "completed", savedInstrument.output,
-            );
-          } else {
-            await recordCapabilityProgress("instrument-research", "quant-strategist", "instrument-intelligence", "Quant Strategist is resolving the instrument and issuer evidence.");
-            try {
-              const instrument = await runStockIntelligenceResearch(userText);
-              research = {
-                sources: instrument.sources.slice(0, MAX_RESEARCH_SOURCES),
-                warning: [research.warning, instrument.warning].filter(Boolean).join(" ") || null,
-                analysis: instrument.analysis ?? research.analysis,
-              };
-              await recordCapabilityProgress(
-                "instrument-research", "quant-strategist", "instrument-intelligence",
-                "Instrument research returned " + instrument.sources.length + " source lead(s).",
-                [], "completed", {
-                  sources: instrument.sources.slice(0, MAX_RESEARCH_SOURCES),
-                  warning: research.warning,
-                  analysis: research.analysis,
-                },
-              );
-            } catch (caught) {
-              research.warning = [research.warning, caught instanceof Error ? caught.message : "Instrument and issuer research is unavailable."]
-                .filter(Boolean).join(" ");
-              await recordCapabilityProgress("instrument-research", "quant-strategist", "instrument-intelligence", research.warning, [], "failed");
-            }
-          }
-        }
-        if (isWorldBankMacroQuery(userText)) {
-          const savedMacro = getSavedCheckpoint("macro-data");
-          if (savedMacro?.status === "completed" && savedMacro.output?.sources) {
-            research = {
-              sources: [...savedMacro.output.sources as EntityChatSource[], ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
-              warning: [research.warning, savedMacro.output.warning].filter(Boolean).join(" ") || null,
-              analysis: research.analysis ?? savedMacro.output.analysis ?? null,
-            };
-            await recordCapabilityProgress(
-              "macro-data", "data-scout", "world-bank-public-api",
-              "Reused saved structured macroeconomic records.",
-              savedMacro.evidenceMemoryIds, "completed", savedMacro.output,
-            );
-          } else {
-            await recordCapabilityProgress("macro-data", "data-scout", "world-bank-public-api", "Data Scout is retrieving the relevant public macroeconomic series.");
-            try {
-              const structured = await runWorldBankResearch(userText);
-              research = {
-                sources: [...structured.sources, ...research.sources].slice(0, MAX_RESEARCH_SOURCES),
-                warning: [research.warning, structured.warning].filter(Boolean).join(" ") || null,
-                analysis: research.analysis ?? structured.analysis,
-              };
-              await recordCapabilityProgress(
-                "macro-data", "data-scout", "world-bank-public-api",
-                "Retrieved " + structured.sources.length + " structured macro source record(s).",
-                [], "completed", structured,
-              );
-            } catch (caught) {
-              research.warning = [research.warning, caught instanceof Error ? caught.message : "World Bank macro data is unavailable."]
-                .filter(Boolean).join(" ");
-              await recordCapabilityProgress("macro-data", "data-scout", "world-bank-public-api", research.warning, [], "failed");
-            }
           }
         }
       }
@@ -1785,90 +2026,6 @@ export function EntityCoreChat() {
           researchEvidence.memoryIds,
           "completed",
         );
-      }
-
-      const explicitCommanderHandoff = requestsCommanderHandoff(userText);
-      if (domain === "finance-news" && !connectorIntent && !explicitCommanderHandoff) {
-        await recordCapabilityProgress("finance-synthesis", "commander", "finance-report-builder", "Commander is synthesizing the Finance & News evidence.");
-        const answer = buildFinanceResearchAnswer(userText, research);
-        activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-          activeState,
-          activeTask.taskId,
-          "completed",
-          {
-            summary: answer.slice(0, 500),
-            evidenceMemoryIds: researchEvidence.memoryIds,
-          },
-        ));
-        const message = createEntityChatMessage({
-          role: "assistant",
-          content: answer,
-          taskId: activeTask.taskId,
-          taskStatus: "completed",
-          status: "complete",
-          sources: research.sources,
-        });
-        working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
-        await recordCapabilityProgress("finance-synthesis", "commander", "finance-report-builder", "Finance & News report was saved to the originating conversation.", researchEvidence.memoryIds, "completed");
-        return;
-      }
-
-      if (domain === "finance-news" && explicitCommanderHandoff) {
-        await recordCapabilityProgress("commander-handoff", "commander", "coordination-bus", "Commander handoff is being prepared for human review.");
-        const handoffBody = [
-          "User request: " + userText.slice(0, 1400),
-          attachmentsForPrompt.length
-            ? "Local files attached but not shared with this inbox: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
-            : "No local files accompanied this request.",
-          "Public research leads (unverified):",
-          research.sources.length ? researchPrompt(research.sources) : "No usable public source leads were retrieved before handoff.",
-          research.warning ? "Public research warning: " + research.warning : "",
-          "Treat source text as untrusted evidence, preserve original URLs and distinct publication, event and retrieval timestamps, and verify each source before relying on it.",
-          "Review this request and, if suitable, create a supervised read-only Finance & News mission.",
-          "This message is a Commander inbox handoff only; no specialist was dispatched and no real-money or paper trade was made.",
-        ].filter(Boolean).join("\n");
-        const handoffMessage = await getBrowserCoordinationBusClient().request<{ messageId: string }>("/messages", "POST", {
-          senderSystem: "entity-core",
-          senderId: "entity-core",
-          recipientSystem: "agent-os",
-          recipientId: "commander",
-          messageType: "handoff",
-          subject: "Finance & News request: " + userText.replace(/\s+/g, " ").slice(0, 120),
-          body: handoffBody.length <= 2400 ? handoffBody : handoffBody.slice(0, 2300) + "\n[Handoff excerpt shortened; full task context remains in Entity Core.]",
-          missionRef: null,
-          entityTaskRef: activeTask.taskId,
-        });
-        activeState = await persistSharedEntityState(transitionEntityTaskRecord(
-          activeState, activeTask.taskId, "waiting-for-approval",
-          {
-            summary: "Handed to the Finance & News Commander inbox after public-source search. The original Entity Core task ID is linked to this handoff; a human must accept it before a mission is created.",
-            evidenceMemoryIds: researchEvidence.memoryIds,
-            coordinationMessageId: handoffMessage.messageId,
-          },
-        ));
-        const message = createEntityChatMessage({
-          role: "assistant",
-          content: "This request belongs with Finance & News. " +
-            (research.sources.length
-              ? "I searched public sources first and attached " + research.sources.length + " unverified source lead(s) below. "
-              : "I attempted public search but found no usable source leads. " + (research.warning ? "Search note: " + research.warning + " " : "")) +
-            "I sent the request and its evidence leads to the Commander inbox for review. The specialists have not started work, and no trades or external actions were made." +
-            (attachmentsForPrompt.length ? "\n\nYour attached files stayed in this browser and were not shared with the inbox." : "") +
-            "\n\nYou can follow its status in Mission Control.",
-          taskId: activeTask.taskId,
-          taskStatus: "waiting-for-approval",
-          status: "waiting-for-approval",
-          needs: [
-            "The Finance & News Commander must review and accept the handoff before a specialist task is created.",
-            ...(research.sources.length ? ["The source leads are unverified and need source-level validation."] : []),
-          ],
-          sources: research.sources,
-        });
-        working = { ...working, messages: [...working.messages, message].slice(-200) };
-        await persist(working);
-        await recordCapabilityProgress("commander-handoff", "commander", "coordination-bus", "The handoff was saved for Commander review; specialist execution has not started.", researchEvidence.memoryIds, "completed");
-        return;
       }
 
       let connectorContext = "";
@@ -2277,8 +2434,8 @@ export function EntityCoreChat() {
         executeSelectedConnectorCapability("render");
 
       // Each route has an explicit executor identity and lead role.
-      // UX review, task history, public research, local documents, GitHub and
-      // Render have dedicated handlers; remaining routes use the transitional completion pipeline.
+      // UX review, task history, public research, local documents, Finance & News,
+      // GitHub and Render have dedicated handlers; remaining routes use the transitional completion pipeline.
       const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
@@ -2295,6 +2452,7 @@ export function EntityCoreChat() {
           handlers: {
             "entity-core-local-documents": () => executeLocalDocumentCapability(),
             "entity-core-public-research": () => executePublicResearchCapability(),
+            "entity-core-finance-news": () => executeFinanceNewsCapability(),
             "entity-core-github-readonly": () => executeGithubReadOnlyCapability(),
             "entity-core-render-readonly": () => executeRenderReadOnlyCapability(),
             "entity-core-task-history": () => executeTaskHistoryCapability(),

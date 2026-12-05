@@ -13,7 +13,7 @@ function fakeClient(content) {
     get request() { return request; },
   };
 }
-test("Finance & News chat searches first, including a bare ticker, then hands evidence to Commander", async () => {
+test("Finance & News chat researches first, then the dedicated handler hands evidence to Commander", async () => {
   const [chat, plannerSource] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-planner.mjs", import.meta.url), "utf8"),
@@ -25,25 +25,41 @@ test("Finance & News chat searches first, including a bare ticker, then hands ev
   assert.equal(tickerPlan.capabilityId, "finance-news.direct-research");
   assert.ok(plannerSource.includes('const tickerOnly = q => /^[A-Z][A-Z0-9.^-]{1,11}$/.test(q.trim()) && !TICKER_STOP_WORDS.has(q.trim());'));
   assert.ok(plannerSource.includes("const hasTickerToken = q => tickerOnly(q) ||"));
-  assert.ok(plannerSource.includes("const financeLookup = q => hasTickerToken(q) || ("));
+  assert.ok(plannerSource.includes("const financeLookup = q => hasTickerToken(q) ||"));
   assert.ok(chat.includes("const executionPlan = planEntityCoreRequest({"));
   assert.ok(chat.includes("const shouldResearch = executionPlan.shouldResearch;"));
-  const publicSearchPosition = chat.indexOf("if (shouldResearch && !connectorIntent && !instrumentQuery && !publicResearchResult)");
-  const instrumentSearchPosition = chat.indexOf("if (instrumentQuery)", publicSearchPosition);
-  const handoffPosition = chat.indexOf('if (domain === "finance-news" && explicitCommanderHandoff)', instrumentSearchPosition);
+
+  const financeStart = chat.indexOf("const executeFinanceNewsCapability = async");
+  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
+  assert.ok(financeStart >= 0 && pipelineStart > financeStart,
+    "Finance & News must execute in a dedicated handler before the generic completion pipeline.");
+  const financeHandler = chat.slice(financeStart, pipelineStart);
+  const publicSearchPosition = financeHandler.indexOf("if (shouldResearch && !instrumentQuery)");
+  const instrumentSearchPosition = financeHandler.indexOf("if (instrumentQuery)");
+  const macroSearchPosition = financeHandler.indexOf("if (isWorldBankMacroQuery(userText))");
+  const evidencePosition = financeHandler.indexOf('getSavedCheckpoint("evidence-ledger")');
+  const handoffPosition = financeHandler.indexOf("if (requestsCommanderHandoff(userText))");
   assert.ok(
-    publicSearchPosition >= 0 && instrumentSearchPosition > publicSearchPosition && handoffPosition > instrumentSearchPosition,
-    "public and instrument research must finish before Finance & News Commander handoff",
+    publicSearchPosition >= 0
+      && instrumentSearchPosition > publicSearchPosition
+      && macroSearchPosition > instrumentSearchPosition
+      && evidencePosition > macroSearchPosition
+      && handoffPosition > evidencePosition,
+    "Public and instrument research, macro data and evidence persistence must precede an explicit Commander handoff.",
   );
-  const handoffEnd = chat.indexOf("if (taskTraceReviewRequested)", handoffPosition);
-  const handoff = chat.slice(handoffPosition, handoffEnd);
+  assert.ok(chat.includes('"entity-core-finance-news": () => executeFinanceNewsCapability()'));
+  const handoffEnd = financeHandler.indexOf('await recordCapabilityProgress(\n            "finance-synthesis"', handoffPosition);
+  const handoff = financeHandler.slice(handoffPosition, handoffEnd);
   assert.ok(handoff.includes("researchPrompt(research.sources)"));
   assert.ok(handoff.includes("evidenceMemoryIds: researchEvidence.memoryIds"));
   assert.ok(handoff.includes("sources: research.sources"));
   assert.ok(handoff.includes("Public research leads (unverified):"));
   assert.ok(handoff.includes("no real-money or paper trade was made"));
+  const sharedPipeline = chat.slice(pipelineStart);
+  assert.ok(sharedPipeline.includes('taskCapability === "finance-news.direct-research"'),
+    "The shared completion pipeline must fail closed for Finance & News.");
+  assert.equal(sharedPipeline.includes("buildFinanceResearchAnswer(userText, research)"), false);
 });
-
 
 test("public research summary uses the shared local model and requires source-index citations", async () => {
   const client = fakeClient(JSON.stringify({

@@ -330,7 +330,79 @@ async function handleDataApi(route) {
 // GitHub or Render provider API is contacted by this test.
 let connectorScenario = null;
 const connectorRequests = [];
+const financeRequests = [];
 const connectorPrivateMarker = "PRIVATE_PROVIDER_RESPONSE_MUST_NOT_REACH_CHAT";
+
+async function handleFinanceResearch(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  financeRequests.push({ method: request.method(), path: url.pathname });
+  if (url.pathname === "/api/v1/research/search" && request.method() === "GET") {
+    await jsonReply(route, 200, {
+      retrievedAt: "2026-12-05T10:45:00.000Z",
+      warning: null,
+      results: [{
+        title: "Fixture macroeconomic briefing",
+        url: "https://research.example.test/fixture-macro-brief",
+        snippet: "Fixture public-source lead for the macroeconomic question.",
+        publishedDate: "2026-12-04T00:00:00.000Z",
+      }],
+    });
+    return;
+  }
+  if (url.pathname === "/api/v1/research/page" && request.method() === "POST") {
+    const body = requestJson(request);
+    await jsonReply(route, 200, {
+      title: "Fixture macroeconomic briefing",
+      publishedAt: "2026-12-04T00:00:00.000Z",
+      retrievedAt: "2026-12-05T10:46:00.000Z",
+      text: "Fixture page excerpt. These are discovery leads and must be independently verified.",
+    });
+    return;
+  }
+  if (url.pathname === "/api/v1/research/world-bank" && request.method() === "GET") {
+    await jsonReply(route, 200, {
+      retrievedAt: "2026-12-05T10:47:00.000Z",
+      note: null,
+      warnings: [],
+      series: [
+        {
+          country: { name: "India" },
+          indicator: { name: "GDP growth (annual %)" },
+          sourceUrl: "https://api.worldbank.org/v2/country/IND/indicator/NY.GDP.MKTP.KD.ZG",
+          observations: [{ year: "2024", value: 6.5, unit: "%" }, { year: "2023", value: 9.2, unit: "%" }],
+        },
+        {
+          country: { name: "United States" },
+          indicator: { name: "GDP growth (annual %)" },
+          sourceUrl: "https://api.worldbank.org/v2/country/USA/indicator/NY.GDP.MKTP.KD.ZG",
+          observations: [{ year: "2024", value: 2.8, unit: "%" }, { year: "2023", value: 2.9, unit: "%" }],
+        },
+      ],
+    });
+    return;
+  }
+  if (url.pathname === "/api/v1/intelligence/search" && request.method() === "GET") {
+    await jsonReply(route, 200, {
+      resolution: { status: "resolved", instrument: { symbol: "AAPL", name: "Fixture Incorporated", exchange: "NASDAQ", market: "US" } },
+      marketData: { status: "unavailable", provider: "fixture", message: "No current quote returned." },
+      research: {
+        retrievedAt: "2026-12-05T10:45:00.000Z",
+        results: [{
+          title: "Fixture issuer filing",
+          url: "https://filings.example.test/fixture-issuer",
+          snippet: "Fixture filing lead for instrument research.",
+          publishedDate: "2026-12-04",
+          engine: "fixture",
+        }],
+      },
+      fundamentals: { status: "unavailable" },
+      forecast: { status: "not-generated", generated: false, reason: "Fixture has no validated forecast." },
+    });
+    return;
+  }
+  await jsonReply(route, 405, { message: "Unexpected finance research method or route." });
+}
 
 async function handleConnector(route) {
   const request = route.request();
@@ -506,6 +578,50 @@ async function latestConnectorTask(page, capabilityId, requestText) {
   }, { expectedCapabilityId: capabilityId, expectedText: requestText });
 }
 
+async function submitFinanceChat(page, prompt) {
+  const priorRequestCount = financeRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.waitFor({ state: "visible" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const answer = page.locator(".entity-chat-message.is-assistant")
+    .filter({ hasText: "Finance & News research report" }).last();
+  await answer.waitFor({ state: "visible" });
+  const responseText = await answer.innerText();
+  assert.match(responseText, /Finance & News research report/);
+  assert.match(responseText, /No broker order, real-money trade or paper trade was placed/);
+  assert.match(responseText, /2024/);
+  assert.doesNotMatch(responseText, /load a local model|generative model is not loaded/i,
+    "Finance & News deterministic reporting must not be blocked by local model readiness.");
+
+  const task = await latestConnectorTask(page, "finance-news.direct-research", prompt);
+  assert.ok(task, "Finance & News must retain the original Entity Core task.");
+  assert.equal(task.status, "completed", "The dedicated Finance & News handler must complete its deterministic report.");
+  assert.ok(task.evidenceMemoryIds.length >= 2, "Public and structured macro sources must be linked to the same task.");
+  assert.ok(task.evidenceItems.some((item) => item.sourceUrl.includes("api.worldbank.org/v2/country/IND/")),
+    "The task evidence ledger must retain the India World Bank source URL.");
+  assert.ok(task.evidenceItems.some((item) => item.sourceUrl.includes("api.worldbank.org/v2/country/USA/")),
+    "The task evidence ledger must retain the United States World Bank source URL.");
+  assert.ok(task.evidenceItems.every((item) => /Search retrieved: \d{4}-\d{2}-\d{2}T/.test(item.content)),
+    "Every persisted source must retain a retrieval timestamp.");
+  assert.ok(task.traceEvents.some((event) =>
+    event.eventType === "step_started" && event.agentId === "data-scout"
+      && event.toolId === "entity-core-finance-news"),
+  "The originating task trace must identify the dedicated Finance & News Data Scout executor.");
+  assert.ok(task.traceSummaries.includes("Finance & News report was saved to the originating conversation."),
+    "The task trace must record the persisted direct report.");
+
+  const calls = financeRequests.slice(priorRequestCount);
+  assert.ok(calls.some((item) => item.path === "/api/v1/research/search" && item.method === "GET"));
+  assert.ok(calls.some((item) => item.path === "/api/v1/research/page" && item.method === "POST"));
+  assert.ok(calls.some((item) => item.path === "/api/v1/research/world-bank" && item.method === "GET"));
+  assert.equal(calls.some((item) => item.path === "/api/v1/intelligence/search"), false,
+    "A macro-only task must not be misrouted to instrument lookup.");
+  return { responseText, task, calls };
+}
+
 async function submitConnectorChat(page, {
   prompt,
   expectedText,
@@ -592,6 +708,15 @@ try {
     }
     if (url.origin === appOrigin && url.pathname.startsWith(dataApiPath + "/")) {
       await handleDataApi(route);
+      return;
+    }
+    if (url.origin === appOrigin && (
+      url.pathname === "/api/v1/research/search"
+      || url.pathname === "/api/v1/research/page"
+      || url.pathname === "/api/v1/research/world-bank"
+      || url.pathname === "/api/v1/intelligence/search"
+    )) {
+      await handleFinanceResearch(route);
       return;
     }
     if (url.origin === appOrigin && url.pathname.startsWith("/api/v1/connectors/")) {
@@ -826,6 +951,15 @@ try {
     "The dedicated Render handler must read selected service metadata.");
   assert.ok(renderSuccess.calls.some((item) => item.path.endsWith("/srv-fixture-web/logs")),
     "The dedicated Render handler must read selected service logs.");
+
+  const financeMacro = await submitFinanceChat(
+    page,
+    "Compare GDP growth and inflation across India and the United States",
+  );
+  assert.match(financeMacro.responseText, /World Bank/);
+  assert.match(financeMacro.responseText, /Fixture macroeconomic briefing/);
+  assert.ok(financeMacro.responseText.includes("https://api.worldbank.org/v2/country/IND/indicator/NY.GDP.MKTP.KD.ZG"));
+  assert.ok(financeMacro.responseText.includes("https://api.worldbank.org/v2/country/USA/indicator/NY.GDP.MKTP.KD.ZG"));
 
   assert.ok(connectorRequests.length > 0, "The authenticated connector scenarios must exercise the chat connector adapter.");
   assert.deepEqual(connectorRequests.filter((item) => item.method !== "GET"), [],
