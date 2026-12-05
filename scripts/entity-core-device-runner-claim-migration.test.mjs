@@ -15,7 +15,9 @@ test("Android queue tasks store a canonical claim generation and acquire the lea
   assert.match(claim, /v_task\.entity_core_task_id,p_device_id,180,'android_device'/);
   assert.match(claim, /entity_core_claim_generation=v_generation/);
   assert.match(claim, /'entityCoreClaimGeneration',v_generation/);
-  assert.ok(claim.indexOf("public.claim_entity_core_task_execution") < claim.indexOf("UPDATE public.device_runner_tasks"));
+  const canonicalClaimIndex = claim.indexOf("public.claim_entity_core_task_execution");
+  const leaseTransitionIndex = claim.indexOf("SET status='claimed'");
+  assert.ok(canonicalClaimIndex >= 0 && leaseTransitionIndex > canonicalClaimIndex);
 });
 
 test("Android start, checkpoint, completion and release are fenced by the canonical event/checkpoint mirrors", async () => {
