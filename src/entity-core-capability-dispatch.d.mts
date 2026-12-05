@@ -1,7 +1,8 @@
 import type {
   EntityCoreAgentId,
   UniversalEntityExecutionPlan,
-  UniversalEntityExecutorOutput,
+  UniversalEntityExecutor,
+  UniversalEntityExecutorInput,
 } from "./entity-core-orchestrator.mjs";
 
 export interface EntityCoreCapabilityDispatchInput {
@@ -16,12 +17,25 @@ export interface EntityCoreCapabilityTaskOutcome {
   evidenceMemoryIds?: string[];
 }
 
+export interface EntityCoreCapabilityExecutorOptions {
+  executorId: string;
+  capabilityId: string;
+  executeCapability: (input: UniversalEntityExecutorInput) => void | Promise<void>;
+  readOutcome: () => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
+}
+
+export function getEntityCoreCapabilityExecutorId(capabilityId: string, route: string): string;
+
 export function createEntityCoreCapabilityDispatchPlan(
   input: EntityCoreCapabilityDispatchInput,
   now?: Date,
 ): UniversalEntityExecutionPlan;
 
-export function createEntityCoreCapabilityExecutor(options: {
-  executeCapability: () => void | Promise<void>;
+export function createEntityCoreCapabilityExecutor(
+  options: EntityCoreCapabilityExecutorOptions,
+): UniversalEntityExecutor;
+
+export function createEntityCoreCapabilityExecutors(options: {
+  executeCapability: (input: UniversalEntityExecutorInput) => void | Promise<void>;
   readOutcome: () => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
-}): () => Promise<UniversalEntityExecutorOutput>;
+}): Record<string, UniversalEntityExecutor>;
