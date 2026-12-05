@@ -32,6 +32,8 @@ import {
   type NativeLocalAgentOSStatus,
 } from "./device-runner-native";
 import { BROWSER_WEBLLM_PROVIDER_ID, LOCAL_AGENT_OS_PROVIDER_ID } from "./entity-core-model-centre.mjs";
+import { listCanonicalEntityCoreTasks } from "./entity-core-task-ledger";
+import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import "./entity-core-home.css";
 
 function NativeCompanionStatus() {
@@ -49,7 +51,30 @@ function NativeCompanionStatus() {
   const [localAgentTargetAgentId, setLocalAgentTargetAgentId] = useState("commander");
   const [localAgentSelectedModelName, setLocalAgentSelectedModelName] = useState("");
   const [activeModelProviderId, setActiveModelProviderId] = useState(getEntityCoreModelProviderSelection);
+  const [canonicalTasks, setCanonicalTasks] = useState<EntityCoreTaskRecord[]>([]);
+  const [selectedEntityTaskClientId, setSelectedEntityTaskClientId] = useState("");
+  const [canonicalTaskNotice, setCanonicalTaskNotice] = useState("Load signed-in Entity Core tasks to link Android work.");
   const activeTaskIds = useRef(new Set<string>());
+
+  const refreshCanonicalTasks = async (): Promise<EntityCoreTaskRecord[]> => {
+    const result = await listCanonicalEntityCoreTasks(50);
+    if (result.status !== "listed") {
+      setCanonicalTasks([]);
+      setSelectedEntityTaskClientId("");
+      setCanonicalTaskNotice(result.reason === "signed_out"
+        ? "Sign in to load account-owned Entity Core tasks."
+        : "The shared task ledger is not available on this deployment yet.");
+      return [];
+    }
+    const tasks = result.tasks ?? [];
+    const linkableTasks = tasks.filter((task) => !["completed", "failed", "cancelled", "expired"].includes(task.status));
+    setCanonicalTasks(tasks);
+    setSelectedEntityTaskClientId((current) => current && linkableTasks.some((task) => task.clientTaskId === current) ? current : "");
+    setCanonicalTaskNotice(linkableTasks.length
+      ? linkableTasks.length + " active task(s) available for explicit Android linkage."
+      : "No active Entity Core tasks are available to link. A standalone Android task will create its own canonical parent.");
+    return tasks;
+  };
 
   const refresh = async () => {
     const [next, localAgent] = await Promise.all([
@@ -64,6 +89,7 @@ function NativeCompanionStatus() {
     setActiveModelProviderId(getEntityCoreModelProviderSelection());
     setRunnerRunning(next.runnerRunning === true);
     if (next.devicePaired === true && next.deviceOwnerMatches === true) {
+      await refreshCanonicalTasks();
       const tasks = await listNativeDeviceRunnerTasks();
       const paused = tasks.find((task) => task.status === "paused");
       setPausedTaskId(paused?.taskId ?? null);
@@ -73,6 +99,9 @@ function NativeCompanionStatus() {
     } else {
       setPausedTaskId(null);
       setPausedTaskType(null);
+      setCanonicalTasks([]);
+      setSelectedEntityTaskClientId("");
+      setCanonicalTaskNotice("Pair this Android device to an account to load its Entity Core tasks.");
     }
     return next;
   };
@@ -121,6 +150,13 @@ function NativeCompanionStatus() {
     const onVisibility = () => {
       if (document.visibilityState === "visible") void refresh().catch(() => undefined);
     };
+    const onAccountChanged = () => {
+      void refresh().catch((error) => {
+        if (active) setMessage(error instanceof Error ? error.message : "Account task history could not be refreshed.");
+      });
+    };
+    document.addEventListener("darkfinmo:account-signed-in", onAccountChanged);
+    document.addEventListener("darkfinmo:account-signed-out", onAccountChanged);
     window.addEventListener("darkfinmo:device-runner-task", onClaimedTask);
     window.addEventListener("darkfinmo:device-runner-status", onRunnerStatus);
     document.addEventListener("visibilitychange", onVisibility);
@@ -129,6 +165,8 @@ function NativeCompanionStatus() {
       window.removeEventListener("darkfinmo:device-runner-task", onClaimedTask);
       window.removeEventListener("darkfinmo:device-runner-status", onRunnerStatus);
       document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("darkfinmo:account-signed-in", onAccountChanged);
+      document.removeEventListener("darkfinmo:account-signed-out", onAccountChanged);
     };
   }, []);
 
@@ -263,13 +301,31 @@ function NativeCompanionStatus() {
       const modelReady = await isEntityCoreDeviceTaskModelReady(taskType);
       if (!modelReady) throw new Error("Load an approved local model in Model Centre before queueing an Android task.");
       if (!objective.trim()) throw new Error("Enter a task objective before approving the task.");
+      let linkedTask: EntityCoreTaskRecord | null = null;
+      if (selectedEntityTaskClientId) {
+        const latest = await listCanonicalEntityCoreTasks(50);
+        if (latest.status !== "listed") {
+          throw new Error("The signed-in Entity Core task list is unavailable. Refresh the account session and try again.");
+        }
+        linkedTask = (latest.tasks ?? []).find((task) => task.clientTaskId === selectedEntityTaskClientId) ?? null;
+        if (!linkedTask || ["completed", "failed", "cancelled", "expired"].includes(linkedTask.status)) {
+          throw new Error("The selected Entity Core task is no longer active. Refresh the task list and select an active task.");
+        }
+      }
       const created = await enqueueNativeDeviceRunnerTask({
         taskType,
         objective: objective.trim(),
         context: taskContext.trim() ? { context: taskContext.trim() } : {},
+        ...(linkedTask ? {
+          entityTaskId: linkedTask.clientTaskId,
+          entityConversationId: linkedTask.conversationId,
+        } : {}),
       });
+      await refreshCanonicalTasks();
       setRunnerRunning(true);
-      setMessage("Task " + created.taskId + " was explicitly approved and queued on this Android device.");
+      setMessage(linkedTask
+        ? "Android task " + created.taskId + " was approved and linked to Entity Core task " + linkedTask.clientTaskId + "."
+        : "Task " + created.taskId + " was explicitly approved. A new canonical Android task was created.");
       setObjective("");
       setTaskContext("");
     } catch (error) {
@@ -494,6 +550,28 @@ function NativeCompanionStatus() {
             </select>
           </label>
           <label>
+            Link to an existing Entity Core task (optional)
+            <select value={selectedEntityTaskClientId}
+              onChange={(event) => setSelectedEntityTaskClientId(event.target.value)}
+              disabled={busy || runnerRunning}>
+              <option value="">Create a new standalone Android task</option>
+              {canonicalTasks
+                .filter((task) => !["completed", "failed", "cancelled", "expired"].includes(task.status))
+                .map((task) => (
+                  <option key={task.taskId} value={task.clientTaskId}>
+                    {task.objective.slice(0, 96)} · {task.status}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <div className="entity-core-native-task-link-status">
+            <span>{canonicalTaskNotice}</span>
+            <button type="button" className="btn btn-secondary" onClick={() => void refreshCanonicalTasks()}
+              disabled={busy || runnerRunning}>
+              Refresh tasks
+            </button>
+          </div>
+          <label>
             Objective
             <textarea value={objective} onChange={(event) => setObjective(event.target.value)} maxLength={500}
               placeholder="Describe exactly what the local agent should analyze…" rows={2} disabled={busy || runnerRunning} />
@@ -511,7 +589,7 @@ function NativeCompanionStatus() {
             </button>
           </div>
           <p className="entity-core-native-footnote">
-            Queueing is explicit approval. Only the six allowlisted task types can run. Inputs and results are size-limited and checked by database safeguards. Sources must be supplied in the task context; this executor does not claim independent web access.
+            Queueing is explicit approval. Selecting an active Entity Core task links this Android work and its conversation to that canonical parent. Leaving the selector unchanged creates a new canonical Android task. Only the six allowlisted task types can run, using supplied context and the loaded local model.
           </p>
         </div>
       ) : null}
