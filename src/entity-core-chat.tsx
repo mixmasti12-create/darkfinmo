@@ -1230,6 +1230,20 @@ export function EntityCoreChat() {
       task.canonicalTaskId && ((task.canonicalPendingEvents?.length ?? 0) > 0
         || (task.canonicalPendingCheckpoints?.length ?? 0) > 0))) {
       const sync = canonicalTaskSyncQueueRef.current.then(async () => {
+        const acknowledgedByTask = new Map<string, {
+          eventIds: Set<string>;
+          checkpointIds: Set<string>;
+          version: number;
+          checkpointSequence: number;
+        }>();
+        const syncState = (taskId: string) => {
+          let item = acknowledgedByTask.get(taskId);
+          if (!item) {
+            item = { eventIds: new Set<string>(), checkpointIds: new Set<string>(), version: 0, checkpointSequence: 0 };
+            acknowledgedByTask.set(taskId, item);
+          }
+          return item;
+        };
         for (const originalTask of [...(persistedState.tasks ?? [])]) {
           if (!originalTask.canonicalTaskId || !originalTask.canonicalTaskVersion) continue;
           let canonicalVersion = canonicalTaskVersionsRef.current.get(originalTask.canonicalTaskId)
@@ -1257,6 +1271,9 @@ export function EntityCoreChat() {
                 canonicalVersion = eventResult.version;
                 canonicalTaskVersionsRef.current.set(originalTask.canonicalTaskId, canonicalVersion);
                 pendingEvents = pendingEvents.filter((item) => item.idempotencyKey !== pending.idempotencyKey);
+                const acknowledged = syncState(originalTask.taskId);
+                acknowledged.eventIds.add(pending.idempotencyKey);
+                acknowledged.version = canonicalVersion;
                 continue;
               }
               if (eventResult.reason === "migration_not_installed") {
@@ -1295,6 +1312,10 @@ export function EntityCoreChat() {
                   canonicalCheckpointSequence = checkpointResult.sequence;
                   canonicalTaskVersionsRef.current.set(originalTask.canonicalTaskId, canonicalVersion);
                   pendingCheckpoints = pendingCheckpoints.filter((item) => item.idempotencyKey !== pending.idempotencyKey);
+                  const acknowledged = syncState(originalTask.taskId);
+                  acknowledged.checkpointIds.add(pending.idempotencyKey);
+                  acknowledged.version = canonicalVersion;
+                  acknowledged.checkpointSequence = canonicalCheckpointSequence;
                   continue;
                 }
                 if (checkpointResult.reason === "migration_not_installed") {
@@ -1328,9 +1349,29 @@ export function EntityCoreChat() {
           };
           if (canonicalTaskSyncDisabledRef.current) break;
         }
-        entityStateRef.current = persistedState;
-        setEntityTasks(persistedState.tasks ?? []);
-        await saveEntityState(persistedState);
+        // Merge acknowledgement metadata into the newest local state. A later heartbeat,
+        // checkpoint or user interaction may have advanced IndexedDB while this sync ran.
+        const latestState = entityStateRef.current ?? persistedState;
+        const mergedState: EntityState = {
+          ...latestState,
+          tasks: (latestState.tasks ?? []).map((item) => {
+            const acknowledged = acknowledgedByTask.get(item.taskId);
+            if (!acknowledged) return item;
+            return {
+              ...item,
+              canonicalTaskVersion: acknowledged.version || item.canonicalTaskVersion,
+              canonicalCheckpointSequence: acknowledged.checkpointSequence || item.canonicalCheckpointSequence,
+              canonicalPendingEvents: (item.canonicalPendingEvents ?? [])
+                .filter((pending) => !acknowledged.eventIds.has(pending.idempotencyKey)),
+              canonicalPendingCheckpoints: (item.canonicalPendingCheckpoints ?? [])
+                .filter((pending) => !acknowledged.checkpointIds.has(pending.idempotencyKey)),
+            };
+          }),
+        };
+        persistedState = mergedState;
+        entityStateRef.current = mergedState;
+        setEntityTasks(mergedState.tasks ?? []);
+        await saveEntityState(mergedState);
       });
       canonicalTaskSyncQueueRef.current = sync.then(() => undefined, () => undefined);
       await sync;
