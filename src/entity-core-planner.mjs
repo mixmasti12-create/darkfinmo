@@ -30,12 +30,17 @@ export function planEntityCoreRequest(input, now = new Date()) {
   const hasAttachments = input.hasAttachments === true;
   const explicitExperienceIntent = experienceIntent(query) || input.pendingCapabilityId === C.experience;
   const codeIntent = codingIntent(query) || input.containsSourceCode === true;
+  const explicitResearchIntent = input.researchEnabled === true || searchIntent(query);
+  const explicitCodeChangeIntent = /\\b(?:write|create|generate|build|implement|debug|fix|refactor)\\b/i.test(query);
   const experience = !connector && explicitExperienceIntent && !codingIntent(query);
   const activity = !connector && !experience && activityIntent(query);
-  const coding = !connector && !experience && !activity && codeIntent;
+  // A technical topic is not a code-generation request. Explicit research
+  // wording takes precedence unless the user also asks to change or debug code.
+  const coding = !connector && !experience && !activity && codeIntent
+    && (!explicitResearchIntent || explicitCodeChangeIntent);
   const finance = !connector && !experience && !activity && !coding && (input.financeDomain === true || hasTickerToken(query));
   const domain = finance ? "finance-news" : "general";
-  const research = !connector && !experience && !activity && (input.researchEnabled === true || searchIntent(query) || (finance && financeLookup(query)));
+  const research = !connector && !experience && !activity && (explicitResearchIntent || (finance && financeLookup(query)));
   let route, capabilityId, approvalGate, planSteps;
   if (connector) {
     route = connector === "github" ? "github-readonly" : connector === "render" ? "render-readonly" : "connected-app-readonly";
