@@ -115,7 +115,57 @@ final class DeviceCredentialStore {
         );
     }
 
+    /**
+     * Returns credentials only to the native runner. This object is never serialized
+     * into a WebMessage or returned to JavaScript.
+     */
+    synchronized RunnerCredentials getRunnerCredentials(String activeAccountId)
+            throws GeneralSecurityException, IOException {
+        requireUuid(activeAccountId, "active account identifier");
+        String sessionUser = read(SESSION_USER_ID);
+        String deviceUser = read(DEVICE_USER_ID);
+        String deviceId = read(DEVICE_ID);
+        String sessionToken = read(SESSION_TOKEN);
+        String deviceToken = read(DEVICE_TOKEN);
+        if (!activeAccountId.equals(sessionUser) || !activeAccountId.equals(deviceUser)
+                || deviceId == null || deviceToken == null
+                || !isJwtCurrent(sessionToken) || !deviceToken.matches("^[0-9a-f]{64}$")) {
+            throw new SecurityException("The Android device is not paired to the current signed-in account.");
+        }
+        return new RunnerCredentials(activeAccountId, deviceId, sessionToken, deviceToken);
+    }
+
+    static final class RunnerCredentials {
+        final String userId;
+        final String deviceId;
+        final String sessionToken;
+        final String deviceToken;
+
+        RunnerCredentials(String userId, String deviceId, String sessionToken, String deviceToken) {
+            this.userId = userId;
+            this.deviceId = deviceId;
+            this.sessionToken = sessionToken;
+            this.deviceToken = deviceToken;
+        }
+
+        boolean isUsable() {
+            return isJwtCurrent(sessionToken)
+                    && deviceToken != null
+                    && deviceToken.matches("^[0-9a-f]{64}$")
+                    && deviceId != null;
+        }
+
+        boolean hasLeaseWindow() {
+            // A claim needs a fresh five-minute database lease plus clock/network margin.
+            return isJwtCurrent(sessionToken, 330L) && isUsable();
+        }
+    }
+
     private static boolean isJwtCurrent(String token) {
+        return isJwtCurrent(token, 30L);
+    }
+
+    private static boolean isJwtCurrent(String token, long minimumRemainingSeconds) {
         if (token == null) return false;
         String[] parts = token.split("\\.", -1);
         if (parts.length != 3 || parts[1].isEmpty()) return false;
@@ -128,7 +178,7 @@ final class DeviceCredentialStore {
             if (!(expiresClaim instanceof Number)) return false;
             long expiresAt = ((Number) expiresClaim).longValue();
             long now = System.currentTimeMillis() / 1000L;
-            return expiresAt > now + 30L;
+            return expiresAt > now + Math.max(30L, minimumRemainingSeconds);
         } catch (IllegalArgumentException | JSONException error) {
             return false;
         } finally {

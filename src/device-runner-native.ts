@@ -1,4 +1,5 @@
 import { authConfigured, neonClient } from "./auth-client";
+import { validateDeviceRunnerEnqueue } from "./device-runner-task-contract.mjs";
 
 export type NativeDeviceRunnerStatus = {
   bridgeAvailable?: boolean;
@@ -7,6 +8,8 @@ export type NativeDeviceRunnerStatus = {
   deviceOwnerMatches?: boolean;
   deviceId?: string | null;
   backgroundExecutionEnabled?: boolean;
+  foregroundTaskExecutionEnabled?: boolean;
+  runnerRunning?: boolean;
 };
 
 type NativeResponse = NativeDeviceRunnerStatus & {
@@ -39,7 +42,7 @@ export function isNativeDeviceRunnerAvailable(): boolean {
 
 async function sendNativeRequest(
   type: string,
-  payload: Record<string, string> = {},
+  payload: Record<string, unknown> = {},
 ): Promise<NativeResponse> {
   const bridge = nativeBridge();
   if (!bridge) throw new Error("The DarkFinMo Android companion bridge is not available.");
@@ -78,7 +81,7 @@ async function sendNativeRequest(
     };
     timeout = window.setTimeout(() => {
       finish(() => reject(new Error("The Android companion did not respond.")));
-    }, 8_000);
+    }, type === "runner.complete" || type === "runner.fail" ? 30_000 : 8_000);
 
     bridge.addEventListener("message", onMessage);
     try {
@@ -191,6 +194,143 @@ export async function revokeNativeDeviceRunner(): Promise<void> {
   if (response.error) throw registrationError(response.error);
   if (response.data !== true) throw new Error("The signed-in account did not confirm device revocation. Local credentials were retained.");
   await clearNativeDeviceCredentials();
+}
+
+/** Refresh the native JWT snapshot from the active Neon Auth session while the app is foregrounded. */
+export async function refreshNativeDeviceSession(): Promise<void> {
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+}
+
+export type DeviceRunnerTaskType =
+  | "research"
+  | "repository_inspection"
+  | "code_review"
+  | "document_processing"
+  | "data_processing"
+  | "patch_proposal";
+
+export type DeviceRunnerTaskSummary = {
+  taskId: string;
+  deviceId: string;
+  taskType: string;
+  objective: string;
+  status: string;
+  progress: number;
+  stage: string;
+  createdAt: string;
+  expiresAt: string;
+};
+
+export async function listNativeDeviceRunnerTasks(): Promise<DeviceRunnerTaskSummary[]> {
+  if (!neonClient) throw new Error("Account storage is not configured on this deployment.");
+  const status = await getNativeDeviceRunnerStatus();
+  if (status.devicePaired !== true || status.deviceOwnerMatches !== true || typeof status.deviceId !== "string") {
+    return [];
+  }
+  const result = await neonClient.rpc("list_device_runner_tasks", {
+    p_device_id: status.deviceId,
+    p_limit: 50,
+    p_before_created_at: null,
+    p_before_task_id: null,
+  });
+  if (result.error) throw registrationError(result.error);
+  if (!Array.isArray(result.data)) return [];
+  return result.data.slice(0, 50).flatMap((row: unknown) => {
+    if (!row || typeof row !== "object" || Array.isArray(row)) return [];
+    const item = row as Record<string, unknown>;
+    if (typeof item.task_id !== "string" || typeof item.device_id !== "string"
+      || typeof item.task_type !== "string" || typeof item.objective !== "string"
+      || typeof item.status !== "string") return [];
+    return [{
+      taskId: item.task_id,
+      deviceId: item.device_id,
+      taskType: item.task_type,
+      objective: item.objective,
+      status: item.status,
+      progress: typeof item.progress === "number" ? item.progress : 0,
+      stage: typeof item.stage === "string" ? item.stage : "",
+      createdAt: typeof item.created_at === "string" ? item.created_at : "",
+      expiresAt: typeof item.expires_at === "string" ? item.expires_at : "",
+    }];
+  });
+}
+
+export async function enqueueNativeDeviceRunnerTask(input: {
+  taskType: DeviceRunnerTaskType;
+  objective: string;
+  context?: Record<string, unknown>;
+  entityConversationId?: string | null;
+  entityTaskId?: string | null;
+}): Promise<{ taskId: string; status: string }> {
+  if (!neonClient) throw new Error("Account storage is not configured on this deployment.");
+  const nativeStatus = await getNativeDeviceRunnerStatus();
+  if (nativeStatus.devicePaired !== true || nativeStatus.deviceOwnerMatches !== true
+    || typeof nativeStatus.deviceId !== "string") {
+    throw new Error("Pair this Android device to the currently signed-in account before queueing work.");
+  }
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const task = validateDeviceRunnerEnqueue(input.taskType, input.objective, input.context ?? {});
+  const response = await neonClient.rpc("enqueue_device_runner_task", {
+    p_device_id: nativeStatus.deviceId,
+    p_idempotency_key: crypto.randomUUID(),
+    p_task_type: task.taskType,
+    p_objective: task.objective,
+    p_input_json: task.input,
+    p_entity_conversation_id: input.entityConversationId ?? null,
+    p_entity_task_id: input.entityTaskId ?? null,
+  });
+  if (response.error) throw registrationError(response.error);
+  const created = response.data as { taskId?: unknown; status?: unknown } | null;
+  if (!created || typeof created.taskId !== "string" || typeof created.status !== "string") {
+    throw new Error("The candidate database did not return a valid approved task record.");
+  }
+  await sendNativeRequest("runner.start", { accountId });
+  return { taskId: created.taskId, status: created.status };
+}
+
+export async function startNativeDeviceRunnerSession(): Promise<void> {
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const result = await sendNativeRequest("runner.start", { accountId });
+  if (result.runnerRunning !== true) throw new Error("The Android foreground task session did not start.");
+}
+
+export async function resumeNativeDeviceRunnerTask(taskId: string): Promise<void> {
+  if (!neonClient) throw new Error("Account storage is not configured on this deployment.");
+  const current = await getNativeDeviceRunnerStatus();
+  if (current.devicePaired !== true || current.deviceOwnerMatches !== true || typeof current.deviceId !== "string") {
+    throw new Error("This Android device is not paired to the current account.");
+  }
+  const { accountId, accessToken } = await currentAccountSession();
+  await sendNativeRequest("session.store", { accountId, accessToken });
+  const result = await neonClient.rpc("resume_device_runner_task", {
+    p_device_id: current.deviceId,
+    p_task_id: taskId,
+  });
+  if (result.error) throw registrationError(result.error);
+  if (result.data !== true) throw new Error("The paused task could not be resumed. It may have expired or been cancelled.");
+  const started = await sendNativeRequest("runner.start", { accountId });
+  if (started.runnerRunning !== true) throw new Error("The Android foreground task session did not restart.");
+}
+
+export async function stopNativeDeviceRunnerSession(): Promise<void> {
+  await sendNativeRequest("runner.stop");
+}
+
+export async function completeNativeDeviceRunnerTask(
+  taskId: string,
+  result: Record<string, unknown>,
+): Promise<void> {
+  await sendNativeRequest("runner.complete", { taskId, result });
+}
+
+export async function failNativeDeviceRunnerTask(
+  taskId: string,
+  failureCode: "task_error" | "output_invalid" = "task_error",
+): Promise<void> {
+  await sendNativeRequest("runner.fail", { taskId, failureCode });
 }
 
 export async function storeCurrentSessionOnDevice(): Promise<void> {

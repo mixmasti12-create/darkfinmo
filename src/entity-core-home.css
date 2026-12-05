@@ -75,3 +75,63 @@
     justify-content: space-between;
   }
 }
+
+
+/* Android companion foreground task queue */
+.entity-core-native-task-form {
+  flex: 1 0 100%;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border, #dedee8);
+}
+.entity-core-native-task-form label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-secondary, #5e6070);
+  font-size: 11px;
+  font-weight: 650;
+}
+.entity-core-native-task-form label:nth-of-type(2),
+.entity-core-native-task-form label:nth-of-type(3),
+.entity-core-native-task-form .entity-core-native-task-actions,
+.entity-core-native-task-form .entity-core-native-footnote {
+  grid-column: 1 / -1;
+}
+.entity-core-native-task-form select,
+.entity-core-native-task-form textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--border, #dedee8);
+  border-radius: 9px;
+  padding: 9px 10px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #242432);
+  font: inherit;
+  line-height: 1.45;
+}
+.entity-core-native-task-form textarea {
+  resize: vertical;
+  min-height: 54px;
+}
+.entity-core-native-task-form select:focus-visible,
+.entity-core-native-task-form textarea:focus-visible {
+  outline: 2px solid var(--accent, #8b6be8);
+  outline-offset: 2px;
+}
+.entity-core-native-task-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+.entity-core-native-footnote {
+  color: var(--text-secondary, #5e6070);
+  font-size: 10px;
+  line-height: 1.5;
+}
+@media (max-width: 520px) {
+  .entity-core-native-task-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

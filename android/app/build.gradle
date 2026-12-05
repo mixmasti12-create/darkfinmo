@@ -14,6 +14,7 @@ android {
         versionName "0.1.0"
 
         buildConfigField "String", "ENTITY_CORE_URL", '"https://darkfinmo-entity-core-release-candidate.onrender.com"'
+        buildConfigField "String", "DEVICE_RUNNER_DATA_API_URL", '"https://ep-wandering-star-aohabc9j.apirest.c-2.ap-southeast-1.aws.neon.tech/neondb/rest/v1"'
     }
 
     buildFeatures {
