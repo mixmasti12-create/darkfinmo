@@ -1,0 +1,378 @@
+/**
+ * Universal Entity Core agent adapters.
+ *
+ * This layer is deliberately separate from the Finance-only persistent Agent OS.
+ * It provides role-scoped executors for the universal task orchestrator while
+ * delegating persistence, permissions, skills, workspaces and model access to
+ * explicit host adapters. It has no implicit tool access or permissive fallback.
+ */
+
+export const ENTITY_CORE_AGENT_IDS = Object.freeze([
+  "commander",
+  "data-scout",
+  "quant-strategist",
+  "risk-auditor",
+  "ux-intelligence",
+  "evolution-agent",
+]);
+
+const PROFILE_ROWS = [
+  {
+    agentId: "commander",
+    displayName: "Commander",
+    role: "coordination-and-synthesis",
+    objective: "Coordinate task execution, resolve dependencies and synthesize verified specialist outputs.",
+    permissions: ["entity.task.coordinate", "entity.task.synthesize"],
+    autonomy: "Coordinates only through registered task executors; does not bypass permission gates.",
+  },
+  {
+    agentId: "data-scout",
+    displayName: "Data Scout",
+    role: "research-and-evidence",
+    objective: "Find, retrieve and organize relevant public or user-supplied evidence with provenance and timestamps.",
+    permissions: ["entity.research.read", "entity.document.read", "entity.evidence.record"],
+    autonomy: "Uses only explicitly registered research and document adapters.",
+  },
+  {
+    agentId: "quant-strategist",
+    displayName: "Quant Strategist",
+    role: "quantitative-analysis",
+    objective: "Produce reproducible calculations, statistical analysis and clearly labelled scenarios from supplied evidence.",
+    permissions: ["entity.analysis.calculate", "entity.scenario.model"],
+    autonomy: "Separates deterministic calculations from uncertain forecasts; cannot execute trades.",
+  },
+  {
+    agentId: "risk-auditor",
+    displayName: "Risk Auditor",
+    role: "independent-verification",
+    objective: "Independently verify evidence, calculations, assumptions, uncertainty and policy boundaries.",
+    permissions: ["entity.evidence.review", "entity.risk.veto"],
+    autonomy: "May block unsupported work; cannot silently override another agent or a human decision.",
+  },
+  {
+    agentId: "ux-intelligence",
+    displayName: "UX Intelligence",
+    role: "experience-and-communication-review",
+    objective: "Review usability, accessibility, clarity and user-facing communication against supplied evidence.",
+    permissions: ["entity.experience.review"],
+    autonomy: "Reviews supplied product and experience evidence; does not modify production interfaces.",
+  },
+  {
+    agentId: "evolution-agent",
+    displayName: "Evolution Agent",
+    role: "bounded-meta-improvement",
+    objective: "Identify recurring failures and propose measurable, reversible improvements for human review.",
+    permissions: ["entity.improvement.propose", "entity.agent.evaluate"],
+    autonomy: "Advisory only; cannot modify its own code, change permissions, deploy or alter model weights.",
+  },
+];
+
+export const ENTITY_CORE_AGENT_PROFILES = Object.freeze(Object.fromEntries(
+  PROFILE_ROWS.map((profile) => [profile.agentId, Object.freeze({
+    ...profile,
+    permissions: Object.freeze([...profile.permissions]),
+  })]),
+));
+
+const MAX_MEMORY_ITEMS = 16;
+const MAX_MEMORY_ENTRY_CHARS = 1_200;
+const MAX_SKILLS = 20;
+const MAX_OUTPUT_BYTES = 32_000;
+const MAX_CHECKPOINT_BYTES = 40_000;
+
+function cleanText(value, field, max = 2_000) {
+  if (typeof value !== "string") throw new TypeError(field + " must be text.");
+  const cleaned = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim();
+  if (!cleaned || cleaned.length > max) {
+    throw new Error(field + " must contain 1 to " + max + " characters.");
+  }
+  return cleaned;
+}
+
+function cloneJson(value, field, maxBytes) {
+  let encoded;
+  try {
+    encoded = JSON.stringify(value);
+  } catch {
+    throw new Error(field + " must be serialisable JSON.");
+  }
+  if (typeof encoded !== "string" || Buffer.byteLength(encoded, "utf8") > maxBytes) {
+    throw new Error(field + " exceeds the runtime size limit.");
+  }
+  try {
+    return JSON.parse(encoded);
+  } catch {
+    throw new Error(field + " must be valid JSON.");
+  }
+}
+
+function requireAgentId(value) {
+  if (typeof value !== "string" || !ENTITY_CORE_AGENT_IDS.includes(value)) {
+    throw new Error("Unknown Entity Core agent identity.");
+  }
+  return value;
+}
+
+function normalizeMemoryEntry(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Agent memory entries must be structured objects.");
+  }
+  const entry = {
+    title: cleanText(value.title, "Memory title", 160),
+    content: cleanText(value.content, "Memory content", MAX_MEMORY_ENTRY_CHARS),
+    source: cleanText(value.source ?? "agent-reflection", "Memory source", 120),
+    evidenceRefs: Array.isArray(value.evidenceRefs)
+      ? [...new Set(value.evidenceRefs.map((item) => cleanText(item, "Memory evidence reference", 180)))].slice(0, 20)
+      : [],
+  };
+  return entry;
+}
+
+function normalizeMemoryItems(value, limit) {
+  if (!Array.isArray(value) || value.length > limit) {
+    throw new Error("Private memory adapter returned an invalid number of records.");
+  }
+  return value.map((item, index) => cloneJson(item, "Private memory record " + (index + 1), 4_000));
+}
+
+function normalizeSkills(value) {
+  if (!Array.isArray(value) || value.length > MAX_SKILLS) {
+    throw new Error("Agent skills adapter returned an invalid skill list.");
+  }
+  return value.map((item, index) => cloneJson(item, "Agent skill " + (index + 1), 4_000));
+}
+
+export function createEntityCoreAgentRuntime(options = {}) {
+  const handlers = new Map(Object.entries(options.handlers ?? {}));
+  for (const [agentId, handler] of handlers) {
+    requireAgentId(agentId);
+    if (typeof handler !== "function") {
+      throw new Error("Agent handler for " + agentId + " must be a function.");
+    }
+  }
+
+  if (!options.memory || typeof options.memory.read !== "function" || typeof options.memory.append !== "function") {
+    throw new Error("Universal Agent Runtime requires isolated private-memory read and append adapters.");
+  }
+  if (!options.checkpoints || typeof options.checkpoints.load !== "function" || typeof options.checkpoints.save !== "function") {
+    throw new Error("Universal Agent Runtime requires checkpoint load and save adapters.");
+  }
+  if (typeof options.authorize !== "function") {
+    throw new Error("Universal Agent Runtime requires an explicit permission authorizer.");
+  }
+
+  const now = options.now ?? (() => new Date());
+  const maxMemoryItems = Number.isInteger(options.maxMemoryItems)
+    ? Math.max(1, Math.min(MAX_MEMORY_ITEMS, options.maxMemoryItems))
+    : 6;
+  const getAgentStatus = options.getAgentStatus ?? (() => "active");
+  const loadSkills = options.loadSkills ?? (async () => []);
+  const createWorkspace = options.createWorkspace ?? (async () => ({}));
+
+  async function permitted(request) {
+    try {
+      return await options.authorize(request) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function authorizeStep({ task, step, context = {} } = {}) {
+    const agentId = step?.agentId;
+    if (typeof agentId !== "string" || !ENTITY_CORE_AGENT_IDS.includes(agentId)) return false;
+    const profile = ENTITY_CORE_AGENT_PROFILES[agentId];
+    if (!handlers.has(agentId) || await getAgentStatus(agentId) !== "active") return false;
+    return permitted({
+      operation: "agent.execute",
+      agentId,
+      permissionKeys: [...profile.permissions],
+      task,
+      step,
+      context,
+    });
+  }
+
+  function makeExecutor(agentId) {
+    const profile = ENTITY_CORE_AGENT_PROFILES[agentId];
+    const expectedExecutorId = "entity-core-agent:" + agentId;
+    const handler = handlers.get(agentId);
+    if (!handler) return null;
+
+    return async function executeAgentStep(input = {}) {
+      const task = input.task;
+      const step = input.step;
+      const context = input.context ?? {};
+      if (!task || typeof task.taskId !== "string" || typeof task.traceId !== "string") {
+        throw new Error("Agent executor requires a task ID and trace ID.");
+      }
+      if (!step || step.agentId !== agentId || step.executorId !== expectedExecutorId) {
+        throw new Error("Agent executor refused a task step outside its registered identity.");
+      }
+      if (await getAgentStatus(agentId) !== "active") {
+        throw new Error("Paused or unregistered agents cannot execute tasks.");
+      }
+      const allowed = await permitted({
+        operation: "agent.execute",
+        agentId,
+        permissionKeys: [...profile.permissions],
+        task,
+        step,
+        context,
+      });
+      if (!allowed) throw new Error("The Core permission check denied " + agentId + " execution.");
+
+      const memoryAllowed = await permitted({
+        operation: "memory.read",
+        agentId,
+        permissionKeys: ["entity.memory.read"],
+        task,
+        step,
+        context,
+      });
+      if (!memoryAllowed) throw new Error("Private memory access was not authorized for " + agentId + ".");
+
+      const privateMemory = normalizeMemoryItems(await options.memory.read({
+        agentId,
+        taskId: task.taskId,
+        objective: task.objective,
+        limit: maxMemoryItems,
+      }), maxMemoryItems);
+      const resumeCheckpoint = await options.checkpoints.load({
+        agentId,
+        taskId: task.taskId,
+        traceId: task.traceId,
+        stepId: step.stepId,
+      });
+      const skills = normalizeSkills(await loadSkills({
+        agentId,
+        taskId: task.taskId,
+        capabilityId: task.capabilityId,
+      }));
+      const workspace = cloneJson(await createWorkspace({
+        agentId,
+        taskId: task.taskId,
+        traceId: task.traceId,
+      }), "Agent workspace", 8_000);
+
+      const attempt = Number.isInteger(step.attempt) && step.attempt > 0 ? step.attempt : 1;
+      await options.checkpoints.save({
+        agentId,
+        taskId: task.taskId,
+        traceId: task.traceId,
+        stepId: step.stepId,
+        phase: "started",
+        recordedAt: now().toISOString(),
+        state: { attempt, executorId: expectedExecutorId },
+      });
+
+      try {
+        const rawOutput = await handler({
+          identity: cloneJson(profile, "Agent identity", 4_000),
+          task: cloneJson(task, "Agent task", 12_000),
+          step: cloneJson(step, "Agent step", 4_000),
+          context,
+          priorOutputs: cloneJson(input.priorOutputs ?? [], "Prior task outputs", 20_000),
+          privateMemory,
+          resumeCheckpoint: resumeCheckpoint == null
+            ? null
+            : cloneJson(resumeCheckpoint, "Agent resume checkpoint", MAX_CHECKPOINT_BYTES),
+          skills,
+          workspace,
+          modelCentre: options.modelCentre ?? null,
+        });
+        const output = cloneJson(rawOutput, "Agent output", MAX_OUTPUT_BYTES);
+        if (!output || typeof output !== "object" || Array.isArray(output)) {
+          throw new Error("Agent handler must return one structured result object.");
+        }
+
+        const memoryEntries = output.memoryEntries === undefined ? [] : output.memoryEntries;
+        if (!Array.isArray(memoryEntries) || memoryEntries.length > 6) {
+          throw new Error("Agent memory proposals must contain no more than six entries.");
+        }
+        delete output.memoryEntries;
+
+        let memoryWriteStatus = "not-requested";
+        if (memoryEntries.length) {
+          const writeAllowed = await permitted({
+            operation: "memory.write",
+            agentId,
+            permissionKeys: ["entity.memory.write"],
+            task,
+            step,
+            context,
+          });
+          if (!writeAllowed) {
+            memoryWriteStatus = "denied";
+          } else {
+            const entries = memoryEntries.map(normalizeMemoryEntry);
+            await options.memory.append({
+              agentId,
+              taskId: task.taskId,
+              traceId: task.traceId,
+              entries,
+            });
+            memoryWriteStatus = "saved";
+          }
+        }
+
+        output.agentId = agentId;
+        output.memoryWriteStatus = memoryWriteStatus;
+        await options.checkpoints.save({
+          agentId,
+          taskId: task.taskId,
+          traceId: task.traceId,
+          stepId: step.stepId,
+          phase: "completed",
+          recordedAt: now().toISOString(),
+          state: {
+            attempt,
+            executorId: expectedExecutorId,
+            output: cloneJson(output, "Agent checkpoint output", MAX_CHECKPOINT_BYTES),
+          },
+        });
+        return output;
+      } catch (error) {
+        try {
+          await options.checkpoints.save({
+            agentId,
+            taskId: task.taskId,
+            traceId: task.traceId,
+            stepId: step.stepId,
+            phase: "failed",
+            recordedAt: now().toISOString(),
+            state: {
+              attempt,
+              executorId: expectedExecutorId,
+              error: error instanceof Error ? error.message.slice(0, 500) : "Agent execution failed.",
+            },
+          });
+        } catch {
+          // Preserve the original execution failure if checkpoint storage is unavailable.
+        }
+        throw error;
+      }
+    };
+  }
+
+  const executors = Object.fromEntries(ENTITY_CORE_AGENT_IDS
+    .map((agentId) => [agentId, makeExecutor(agentId)])
+    .filter(([, executor]) => typeof executor === "function")
+    .map(([agentId, executor]) => ["entity-core-agent:" + agentId, executor]));
+
+  return Object.freeze({
+    listAgents() {
+      return ENTITY_CORE_AGENT_IDS.map((agentId) => cloneJson(ENTITY_CORE_AGENT_PROFILES[agentId], "Agent profile", 4_000));
+    },
+    getAgentProfile(agentId) {
+      const id = requireAgentId(agentId);
+      return cloneJson(ENTITY_CORE_AGENT_PROFILES[id], "Agent profile", 4_000);
+    },
+    authorizeStep,
+    getExecutors() {
+      return { ...executors };
+    },
+    getExecutorIds() {
+      return Object.keys(executors).sort();
+    },
+  });
+}
