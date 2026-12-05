@@ -125,11 +125,11 @@ test("task event and checkpoint history RPC owner checks qualify PL/pgSQL output
     const start = migration.indexOf("CREATE OR REPLACE FUNCTION public." + name);
     const next = migration.indexOf("CREATE OR REPLACE FUNCTION public.", start + 40);
     const body = migration.slice(start, next < 0 ? migration.length : next);
-    assert.match(body, new RegExp(
-      "FROM public\\\\.entity_core_tasks " + alias
-      + "[\\\\s\\\\S]*?WHERE " + alias + "\\\\.task_id = p_task_id AND "
-      + alias + "\\\\.user_id = v_user_id",
-    ));
+    assert.ok(
+      body.includes(`FROM public.entity_core_tasks ${alias}
+    WHERE ${alias}.task_id = p_task_id AND ${alias}.user_id = v_user_id`),
+      name + " must qualify the ownership lookup columns",
+    );
     assert.doesNotMatch(body, /WHERE task_id = p_task_id AND user_id = v_user_id/);
   }
 });
