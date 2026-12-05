@@ -1950,9 +1950,9 @@ export function EntityCoreChat() {
         }
       };
 
-      // Route-scoped adapters give each registered capability its own
-      // executor ID and lead role. They still share the legacy implementation
-      // callback until the remaining handler extraction is completed.
+      // Each route has an explicit executor identity and lead role.
+      // UX review and task history have dedicated implementations; remaining
+      // routes temporarily use the bounded legacy handler until extracted.
       const dispatcherPlan = createEntityCoreCapabilityDispatchPlan({
         route: executionPlan.route,
         capabilityId: taskCapability,
