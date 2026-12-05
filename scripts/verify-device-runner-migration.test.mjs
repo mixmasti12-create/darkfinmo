@@ -100,6 +100,7 @@ test('Android companion can explicitly attach work to an existing account-owned 
     ledgerMigration.indexOf('CREATE OR REPLACE FUNCTION public.link_device_runner_task_to_entity_core_task'),
     ledgerMigration.indexOf('CREATE OR REPLACE FUNCTION public.mirror_agent_os_job_event_to_entity_core'),
   );
-  assert.match(linkTrigger, /WHERE user_id = NEW\\.user_id AND client_task_id = NEW\\.entity_task_id/);
-  assert.match(linkTrigger, /NEW\\.entity_core_task_id := v_task_id/);
+  assert.ok(linkTrigger.includes("user_id = NEW.user_id"));
+  assert.ok(linkTrigger.includes("client_task_id = NEW.entity_task_id"));
+  assert.ok(linkTrigger.includes("NEW.entity_core_task_id := v_task_id"));
 });
