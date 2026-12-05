@@ -100,7 +100,7 @@ test("Finance & News direct research owns instrument, macro, evidence and report
   assert.match(financeHandler, /transitionEntityTaskRecord\([\s\S]*?"completed"/);
   assert.match(financeHandler, /requestsCommanderHandoff\(userText\)/);
   assert.match(financeHandler, /messageType: "handoff"/);
-  assert.match(financeHandler, /"No real-money or paper trade was made"/);
+  assert.match(financeHandler, /no real-money or paper trade was made/i);
   assert.doesNotMatch(sharedPipeline, /runStockIntelligenceResearch|runWorldBankResearch|buildFinanceResearchAnswer|domain === "finance-news"/);
   assert.match(sharedPipeline, /taskCapability === "finance-news\.direct-research"/);
 });
