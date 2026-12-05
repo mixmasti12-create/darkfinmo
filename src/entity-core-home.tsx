@@ -50,12 +50,7 @@ function NativeCompanionStatus() {
   useEffect(() => {
     let active = true;
     if (!isNativeDeviceRunnerAvailable()) return () => { active = false; };
-    void getNativeDeviceRunnerStatus().then((next) => {
-      if (active) {
-        setStatus(next);
-        setRunnerRunning(next.runnerRunning === true);
-      }
-    }).catch((error) => {
+    void refresh().catch((error) => {
       if (active) setMessage(error instanceof Error ? error.message : "Android companion status is unavailable.");
     });
 
@@ -257,7 +252,7 @@ function NativeCompanionStatus() {
                 {busy ? "Starting…" : "Start queue"}
               </button>
             )}
-            <button type="button" className="btn btn-secondary" onClick={() => void revoke()} disabled={busy}>
+            <button type="button" className="btn btn-secondary" onClick={() => void revoke()} disabled={busy || runnerRunning}>
               {busy ? "Working…" : "Revoke device"}
             </button>
           </>
