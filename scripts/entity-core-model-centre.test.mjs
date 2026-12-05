@@ -102,6 +102,11 @@ test("explicitly paired local companion uses its assigned local Model Gateway an
       if (path === "/models/inspect") {
         return { connected: true, provider: "ollama", runtimeName: "Ollama", modelCount: 1, models: [{ name: "qwen2.5:0.5b" }], cloudFallbackEnabled: false };
       }
+      if (path === "/models/assignments") {
+        return {
+          assignments: [{ agentId: "data-scout", modelName: "qwen2.5:0.5b", modelAvailable: true }],
+        };
+      }
       if (path === "/models/chat") {
         return {
           runId: "run-local-001",
