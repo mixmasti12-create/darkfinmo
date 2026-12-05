@@ -124,7 +124,8 @@ test("canonical lifecycle rejects terminal resurrection and records ordered stat
 });
 
 test("safe payload guards reject credentials, privileged operation fields and unsafe objectives", () => {
-  assert.match(migration, /entity_core_task_json_is_safe/);
+  assert.match(migration, /entity_core_task_text_is_secret_free/);
+  assert.match(migration, /WHEN 'string' THEN RETURN public\.entity_core_task_text_is_secret_free/);
   assert.match(migration, /'password','secret','secrets','api_key','apikey','access_token'/);
   assert.match(migration, /'shell','command','cmd','run_command'/);
   assert.match(migration, /entity_core_task_objective_is_safe/);
