@@ -30,6 +30,19 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(taskCore, /Entity Core task ID already exists/);
 });
 
+test("Data Scout public research owns source retrieval and delegates only response completion after a saved checkpoint", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /const executePublicResearchCapability = async/);
+  assert.match(chat, /"entity-core-public-research": \(\) => executePublicResearchCapability\(\)/);
+  assert.match(chat, /publicResearchResult = research;\s*await executeConversationCompletionPipeline\(\)/);
+  assert.match(chat, /taskCapability === "general\.public-web-research" && !publicResearchResult/);
+  assert.match(chat, /getSavedCheckpoint\("public-search"\)/);
+  assert.match(chat, /Data Scout collected .* source lead\(s\)/);
+  assert.match(chat, /Reused .* source lead\(s\) from the completed checkpoint/);
+  assert.match(chat, /if \(shouldResearch && !connectorIntent && !instrumentQuery && !publicResearchResult\)/);
+  assert.match(chat, /savedEvidence\?\.status === "completed"/);
+});
+
 test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
