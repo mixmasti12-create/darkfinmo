@@ -42,3 +42,14 @@ These checks do not prove financial forecasting accuracy, profitability, trained
 Other Trading Intelligence v2 data, backtesting, portfolio-risk and compliance phases remain tracked in `docs/trading-intelligence-v2-plan.md`. A phase is complete only after its own implementation, verification and deployed acceptance gates pass.
 
 Last updated: 2 December 2026.
+
+
+## Entity Core post-task review integration
+
+Entity Core now exposes a user-triggered post-task review action for a task in the terminal `completed`, `failed` or `interrupted` state. This is an advisory review linked to the existing Entity Core `taskId` and `traceId`; it does not make Evolution Agent a queued or executable task role.
+
+The review requires the browser-local model to have already been loaded by the user in Model Centre. It does not load a model, use a hosted fallback, or run in the background. The review reads only the selected task's summary, matching trace events and its capability checkpoints. It does not read other agents' private workspaces or private memories.
+
+The local model is prompted in three role stages: Commander diagnoses the task outcome, Evolution Agent may suggest up to three bounded process improvements, and the Risk Auditor role reviews each proposal. These are role-separated prompts on the same loaded browser inference kernel, not independent neural models. Any output must cite source IDs from the selected task; unknown or cross-task references are discarded.
+
+The diagnosis, proposals and optional targeted re-research brief are saved only in the Evolution Agent's task-scoped browser-local workspace. Research briefs are suggestions for a future user-approved request; they do not create, enqueue or dispatch a Data Scout task. This Entity Core path does not write private agent memory or global doctrine, change permissions, edit code, update model weights, deploy, trade or enable background execution. Existing Agent OS Learning & Doctrine approval remains separately governed by its Commander and Risk Auditor evidence checks.

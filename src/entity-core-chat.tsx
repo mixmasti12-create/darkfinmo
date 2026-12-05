@@ -3,9 +3,9 @@ import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS, type EntityDocumentAnaly
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
   createInitialEntityState, getEntityTaskCapabilityCheckpoint, heartbeatEntityTaskExecution,
-  interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, resumeInterruptedEntityTask,
+  interruptUnfinishedEntityTasks, recordEntityTaskCapabilityCheckpoint, recordEntityAgentWorkspaceArtifacts, resumeInterruptedEntityTask,
   retrieveEntityRelevantMemories, transitionEntityTaskRecord, updateEntityTaskMissionProgress,
-  type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent,
+  type EntityState, type EntityTaskRecord, type EntityExecutionPlan, type EntityTaskTraceEvent, type EntityAgentWorkspace,
   type EntityCoreAgentId, type EntityCapabilityCheckpointStatus, type EntityCapabilityCheckpointOutput,
 } from "./autonomous-entity-core";
 import { loadEntityState, saveEntityState, ENTITY_STATE_CHANGED_EVENT } from "./autonomous-entity-store";
@@ -29,6 +29,7 @@ import {
   type EntityConnectorReadResult,
 } from "./entity-chat-connectors";
 import { planEntityCoreRequest } from "./entity-core-planner.mjs";
+import { runEntityCoreEvolutionReview } from "./entity-core-evolution-review.mjs";
 import { createUniversalEntityOrchestrator, createUniversalEntityTask } from "./entity-core-orchestrator.mjs";
 import type { UniversalEntityExecutionEvent, UniversalEntityExecutorInput } from "./entity-core-orchestrator.mjs";
 import { createEntityCoreCapabilityDispatchPlan, createEntityCoreCapabilityExecutors } from "./entity-core-capability-dispatch.mjs";
@@ -839,6 +840,9 @@ export function EntityCoreChat() {
   const [historyFilter, setHistoryFilter] = useState("");
   const [entityTasks, setEntityTasks] = useState<EntityTaskRecord[]>([]);
   const [entityTaskTrace, setEntityTaskTrace] = useState<EntityTaskTraceEvent[]>([]);
+  const [entityAgentWorkspaces, setEntityAgentWorkspaces] = useState<EntityAgentWorkspace[]>([]);
+  const [evolutionReviewingTaskId, setEvolutionReviewingTaskId] = useState<string | null>(null);
+  const evolutionReviewInFlightRef = useRef<string | null>(null);
   const [taskStorageNotice, setTaskStorageNotice] = useState("Loading shared task history…");
   const [accountTasks, setAccountTasks] = useState<EntityCoreTaskRecord[]>([]);
   const [accountTaskNotice, setAccountTaskNotice] = useState("Checking account-wide task history…");
@@ -1269,6 +1273,7 @@ export function EntityCoreChat() {
     entityStateRef.current = persistedState;
     setEntityTasks(persistedState.tasks ?? []);
     setEntityTaskTrace(next.taskTrace ?? []);
+    setEntityAgentWorkspaces(persistedState.agentWorkspaces ?? []);
     const result = await saveEntityState(persistedState);
     setTaskStorageNotice(result.message);
 
@@ -1709,6 +1714,7 @@ export function EntityCoreChat() {
       entityStateRef.current = state ?? null;
       setEntityTasks(state?.tasks ?? []);
       setEntityTaskTrace(state?.taskTrace ?? []);
+      setEntityAgentWorkspaces(state?.agentWorkspaces ?? []);
     };
     const onEntityStateChanged = (event: Event) => {
       const next = (event as CustomEvent<EntityState>).detail;
@@ -4036,6 +4042,7 @@ export function EntityCoreChat() {
           entityStateRef.current = nextState;
           setEntityTasks(nextState.tasks ?? []);
           setEntityTaskTrace(nextState.taskTrace ?? []);
+          setEntityAgentWorkspaces(nextState.agentWorkspaces ?? []);
           const persistence = await saveEntityState(nextState);
           setTaskStorageNotice(persistence.message);
           return persistence;
@@ -4188,6 +4195,63 @@ export function EntityCoreChat() {
       setResearchEnabled(false);
     }
   }, [busy, draft, executionSessionId, files, persist, persistSharedEntityState, researchEnabled]);
+
+  const reviewTaskWithEvolution = useCallback(async (taskId: string) => {
+    if (busy || evolutionReviewInFlightRef.current) return;
+    evolutionReviewInFlightRef.current = taskId;
+    setEvolutionReviewingTaskId(taskId);
+    setError("");
+    try {
+      const sourceState = entityStateRef.current ?? await loadEntityState();
+      const task = sourceState?.tasks?.find((item) => item.taskId === taskId);
+      if (!task || !["completed", "failed", "interrupted"].includes(task.status)) {
+        throw new Error("Evolution review requires a completed, failed or interrupted Entity Core task.");
+      }
+      if (getBrowserModelKernelStatus().loaded !== true) {
+        throw new Error("Load the browser-local model in Model Centre before running an Evolution review. The review will not load it automatically.");
+      }
+      const existingReview = sourceState?.agentWorkspaces?.find((workspace) =>
+        workspace.agentId === "evolution-agent"
+        && workspace.taskId === task.taskId
+        && workspace.traceId === task.traceId)?.artifacts.some((artifact) => artifact.stepId === "evolution-review");
+      if (existingReview) throw new Error("This task already has an Evolution review saved. The saved findings remain in its task workspace.");
+      const model = await loadEntityBrowserModelKernel();
+      if (model.getStatus().loaded !== true) {
+        throw new Error("The browser-local model is no longer loaded. No review was run.");
+      }
+      const traceEvents = (sourceState?.taskTrace ?? []).filter((event) =>
+        event.taskId === task.taskId && event.traceId === task.traceId);
+      const review = await runEntityCoreEvolutionReview({ task, traceEvents, model });
+      const latestState = entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState();
+      const latestTask = latestState.tasks?.find((item) => item.taskId === task.taskId);
+      if (!latestTask || latestTask.traceId !== task.traceId
+        || !["completed", "failed", "interrupted"].includes(latestTask.status)) {
+        throw new Error("The task changed while the review was running. Review output was not saved.");
+      }
+      const alreadySaved = latestState.agentWorkspaces?.some((workspace) =>
+        workspace.agentId === "evolution-agent"
+        && workspace.taskId === task.taskId
+        && workspace.traceId === task.traceId
+        && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"));
+      if (alreadySaved) throw new Error("An Evolution review for this task was saved in another tab. No duplicate was written.");
+      const nextState = recordEntityAgentWorkspaceArtifacts(latestState, {
+        agentId: "evolution-agent",
+        taskId: task.taskId,
+        traceId: task.traceId,
+        stepId: "evolution-review",
+        entries: review.artifacts,
+      });
+      const persisted = await persistSharedEntityState(nextState);
+      setEntityAgentWorkspaces(persisted.agentWorkspaces ?? []);
+      setError("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Evolution review could not be saved.");
+    } finally {
+      evolutionReviewInFlightRef.current = null;
+      setEvolutionReviewingTaskId(null);
+    }
+  }, [busy, persistSharedEntityState]);
+
   const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
@@ -4238,6 +4302,57 @@ export function EntityCoreChat() {
                   </small>
                 ) : null}
                 {task.linkedMissionProgress?.latestSummary ? <small>{task.linkedMissionProgress.latestSummary}</small> : null}
+                {["completed", "failed", "interrupted"].includes(task.status) ? (
+                  <button
+                    type="button"
+                    className="entity-chat-evolution-review"
+                    onClick={() => void reviewTaskWithEvolution(task.taskId)}
+                    disabled={busy || evolutionReviewingTaskId !== null || modelStatus.loaded !== true
+                      || entityAgentWorkspaces.some((workspace) =>
+                        workspace.agentId === "evolution-agent"
+                        && workspace.taskId === task.taskId
+                        && workspace.traceId === task.traceId
+                        && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"))}
+                    title={modelStatus.loaded === true
+                      ? "Run a local advisory review of this task's own trace and checkpoints"
+                      : "Load the browser-local model first"}
+                  >
+                    {evolutionReviewingTaskId === task.taskId
+                      ? "Evolution review running…"
+                      : entityAgentWorkspaces.some((workspace) =>
+                        workspace.agentId === "evolution-agent"
+                        && workspace.taskId === task.taskId
+                        && workspace.traceId === task.traceId
+                        && workspace.artifacts.some((artifact) => artifact.stepId === "evolution-review"))
+                          ? "Evolution review saved"
+                          : modelStatus.loaded !== true
+                            ? "Load local model to review"
+                            : "Review with Evolution Agent"}
+                  </button>
+                ) : null}
+                {entityAgentWorkspaces.find((workspace) =>
+                  workspace.agentId === "evolution-agent"
+                  && workspace.taskId === task.taskId
+                  && workspace.traceId === task.traceId)?.artifacts.length ? (
+                    <details className="entity-chat-evolution-artifacts">
+                      <summary>Evolution review · {
+                        entityAgentWorkspaces.find((workspace) =>
+                          workspace.agentId === "evolution-agent"
+                          && workspace.taskId === task.taskId
+                          && workspace.traceId === task.traceId)?.artifacts.length
+                      } notes</summary>
+                      {entityAgentWorkspaces.find((workspace) =>
+                        workspace.agentId === "evolution-agent"
+                        && workspace.taskId === task.taskId
+                        && workspace.traceId === task.traceId)?.artifacts.map((artifact) => (
+                          <div key={artifact.id}>
+                            <strong>{artifact.title}</strong>
+                            <pre>{artifact.content}</pre>
+                            {artifact.evidenceRefs.length ? <small>Task references: {artifact.evidenceRefs.join(", ")}</small> : null}
+                          </div>
+                        ))}
+                    </details>
+                  ) : null}
               </div>
             ))}
           </section>
