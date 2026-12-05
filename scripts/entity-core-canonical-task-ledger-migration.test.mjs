@@ -52,6 +52,10 @@ test("authenticated chat creation is foreground-only and cannot impersonate anot
   assert.match(create, /p_execution_policy NOT IN \('foreground_user_initiated','manual_only'\)/);
   assert.doesNotMatch(create, /'background_authorized'/);
   assert.match(create, /p_idempotency_key IS NULL/);
+  assert.match(create, /jsonb_typeof\(p_assigned_agent_ids\) IS DISTINCT FROM 'array'/);
+  assert.match(create, /jsonb_array_length\(p_assigned_agent_ids\) NOT BETWEEN 1 AND 6/);
+  assert.match(create, /count\(DISTINCT agents\.value\)/);
+  assert.doesNotMatch(create, /OR CASE WHEN jsonb_typeof\(p_assigned_agent_ids\)/);
   assert.match(create, /v_task\.plan_json IS DISTINCT FROM p_plan_json/);
   assert.match(create, /v_task\.assigned_agent_ids <> p_assigned_agent_ids/);
   assert.match(create, /v_agent IS NULL OR v_agent NOT IN/);

@@ -346,19 +346,26 @@ BEGIN
     OR NOT public.entity_core_task_objective_is_safe(p_objective)
     OR p_idempotency_key IS NULL
     OR p_execution_policy NOT IN ('foreground_user_initiated','manual_only')
-    OR CASE WHEN jsonb_typeof(p_assigned_agent_ids) = 'array' THEN
-      jsonb_array_length(p_assigned_agent_ids) NOT BETWEEN 1 AND 6
-      OR (SELECT count(DISTINCT agents.value)
-          FROM jsonb_array_elements_text(p_assigned_agent_ids) AS agents(value))
-         <> jsonb_array_length(p_assigned_agent_ids)
-      ELSE true
-    END
     OR (p_plan_json IS NOT NULL AND (
       jsonb_typeof(p_plan_json) <> 'object'
       OR pg_column_size(p_plan_json) > 32768
       OR NOT public.entity_core_task_json_is_safe(p_plan_json, 0)
     )) THEN
     RAISE EXCEPTION 'Entity Core task request is invalid or exceeds the supported limits.'
+      USING ERRCODE = '22023';
+  END IF;
+  IF jsonb_typeof(p_assigned_agent_ids) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Entity Core assigned agents must be a JSON array.'
+      USING ERRCODE = '22023';
+  END IF;
+  IF jsonb_array_length(p_assigned_agent_ids) NOT BETWEEN 1 AND 6 THEN
+    RAISE EXCEPTION 'Entity Core tasks must assign between one and six agents.'
+      USING ERRCODE = '22023';
+  END IF;
+  IF (SELECT count(DISTINCT agents.value)
+      FROM jsonb_array_elements_text(p_assigned_agent_ids) AS agents(value))
+     <> jsonb_array_length(p_assigned_agent_ids) THEN
+    RAISE EXCEPTION 'Entity Core task agent assignments must be unique.'
       USING ERRCODE = '22023';
   END IF;
   FOR v_agent IN SELECT jsonb_array_elements_text(p_assigned_agent_ids) LOOP
