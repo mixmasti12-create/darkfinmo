@@ -120,6 +120,7 @@ test("foreground runner API is pinned to the isolated Neon candidate and allowli
 
 test("native runner binds claimed work to the current account and device and keeps lease secrets native", () => {
   assert.match(runnerLoop, /expectedAccountId\.equals\(accountId\)/);
+  assert.match(runnerLoop, /expectedAccountId\.equals\(approvedByAccountId\)/);
   assert.match(runnerLoop, /expectedDeviceId\.equals\(deviceId\)/);
   assert.match(runnerLoop, /leaseOwner\.equals\(expectedDeviceId\)/);
   assert.match(runnerLoop, /ALLOWED_TASK_TYPES/);
