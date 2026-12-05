@@ -30,6 +30,19 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(taskCore, /Entity Core task ID already exists/);
 });
 
+test("Data Scout public research owns source retrieval and delegates only response completion after a saved checkpoint", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  assert.match(chat, /const executePublicResearchCapability = async/);
+  assert.match(chat, /"entity-core-public-research": \(\) => executePublicResearchCapability\(\)/);
+  assert.match(chat, /publicResearchResult = research;\s*await executeConversationCompletionPipeline\(\)/);
+  assert.match(chat, /taskCapability === "general\.public-web-research" && !publicResearchResult/);
+  assert.match(chat, /getSavedCheckpoint\("public-search"\)/);
+  assert.match(chat, /Data Scout collected .* source lead\(s\)/);
+  assert.match(chat, /Reused .* source lead\(s\) from the completed checkpoint/);
+  assert.match(chat, /if \(shouldResearch && !connectorIntent && !instrumentQuery && !publicResearchResult\)/);
+  assert.match(chat, /savedEvidence\?\.status === "completed"/);
+});
+
 test("UX review and local task history use dedicated capability implementations instead of the shared fallback", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   const dispatch = await readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8");
@@ -58,6 +71,7 @@ test("chat flushes orchestrator lifecycle events before capability checkpoints a
   assert.match(chat, /const flushOrchestrationEvents = async/);
   assert.match(chat, /if \(event\.type !== "task_planned"\) pendingOrchestrationEvents\.push\(event\)/);
   assert.match(chat, /if \(!activeState\) return;\s*taskState = activeState;\s*await flushOrchestrationEvents\(\);\s*if \(taskState\) activeState = taskState;/);
+  assert.match(chat, /type: "capability_progress",[\s\S]*?taskState = activeState;\s*setStreamingText\(summary\);/);
   assert.match(chat, /const dispatchResult = await orchestrator\.execute\(dispatchedTask\.task, \{ userInitiated: true \}\);\s*await flushOrchestrationEvents\(\);/);
 });
 

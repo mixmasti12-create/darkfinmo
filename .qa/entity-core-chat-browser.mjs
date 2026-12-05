@@ -86,6 +86,12 @@ try {
   await trace.waitFor({ state: "visible" });
   await trace.getByText(/This request is waiting for an explicitly loaded local model/i).waitFor({ state: "visible" });
   assert.equal(researchSearchCalls, 1, "The initial public research stage runs exactly once.");
+  const publicResearchDispatch = await readLatestTaskDispatch("general.public-web-research");
+  assert.ok(publicResearchDispatch?.events.some((event) =>
+    event.eventType === "step_started"
+      && event.toolId === "entity-core-public-research"
+      && event.agentId === "data-scout"),
+  "Public research is executed by Data Scout's dedicated registered handler.");
 
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
   assert.ok(eventTypes.some((value) => value.includes("task planned")), "Trace records the original plan event.");
