@@ -60,4 +60,12 @@ export interface EntityCoreTaskLink {
     };
   };
 }
-export function normalizeEntityCoreTaskLink(value: Record<string, unknown>): EntityCoreTaskLink;
+export function normalizeEntityCoreTaskLink(value: {
+  taskId?: unknown;
+  clientTaskId?: unknown;
+  conversationId?: unknown;
+  capabilityId?: unknown;
+  objective?: unknown;
+  status?: unknown;
+  summary?: unknown;
+}): EntityCoreTaskLink;
