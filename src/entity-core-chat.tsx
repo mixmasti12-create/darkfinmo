@@ -2941,6 +2941,9 @@ export function EntityCoreChat() {
               [],
               "waiting",
             );
+            // The saved task trace already records this wait state; do not render it
+            // in the assistant streaming slot, which is reserved for model output.
+            setStreamingText("");
             const message = createEntityChatMessage({
               role: "assistant",
               content: "I have your request, but a generative model is not loaded. I have not invented an answer. Use the local model control above, then send the request again.",
