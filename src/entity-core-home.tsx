@@ -215,7 +215,7 @@ function NativeCompanionStatus() {
     setMessage("");
     try {
       if (activeModelProviderId === LOCAL_AGENT_OS_PROVIDER_ID) {
-        await selectEntityCoreModelProvider(BROWSER_WEBLLM_PROVIDER_ID).catch(() => undefined);
+        await selectEntityCoreModelProvider(BROWSER_WEBLLM_PROVIDER_ID);
         setActiveModelProviderId(BROWSER_WEBLLM_PROVIDER_ID);
       }
       await clearNativeLocalAgentOSPairing();
@@ -248,7 +248,7 @@ function NativeCompanionStatus() {
     try {
       await selectEntityCoreModelProvider(BROWSER_WEBLLM_PROVIDER_ID);
       setActiveModelProviderId(BROWSER_WEBLLM_PROVIDER_ID);
-      setMessage("Entity Core is now using the loaded browser-local WebLLM model.");
+      setMessage("Browser-local WebLLM is selected. Load a model before submitting model-backed requests.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "The browser-local model could not be selected.");
     } finally {
