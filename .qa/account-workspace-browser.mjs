@@ -393,6 +393,31 @@ async function handleConnector(route) {
     });
     return;
   }
+  const githubBranches = path.match(/^\/api\/v1\/connectors\/github\/repositories\/(\d+)\/branches$/);
+  if (githubBranches && githubConnected) {
+    await jsonReply(route, 200, {
+      branches: [{
+        name: "main",
+        sha: "0123456789abcdef0123456789abcdef01234567",
+        protected: true,
+      }],
+    });
+    return;
+  }
+  const githubPulls = path.match(/^\/api\/v1\/connectors\/github\/repositories\/(\d+)\/pulls$/);
+  if (githubPulls && githubConnected) {
+    await jsonReply(route, 200, {
+      pullRequests: [{
+        number: 7,
+        title: "Fixture selected repository review",
+        state: "open",
+        draft: false,
+        updatedAt: "2026-12-05T00:00:00.000Z",
+        url: "https://github.com/fixture/success/pull/7",
+      }],
+    });
+    return;
+  }
 
   if (path === "/api/v1/connectors/render/services" && renderConnected) {
     await jsonReply(route, 200, {
@@ -448,15 +473,23 @@ async function latestConnectorTask(page, capabilityId, requestText) {
     const task = [...(state?.tasks ?? [])].reverse().find((item) =>
       item.capabilityId === expectedCapabilityId && String(item.query ?? "").includes(expectedText));
     if (!task) return null;
-    const traceSummaries = (state?.taskTrace ?? [])
-      .filter((event) => event.taskId === task.taskId)
-      .map((event) => String(event.summary ?? ""));
+    const taskEvents = (state?.taskTrace ?? [])
+      .filter((event) => event.taskId === task.taskId);
+    const traceSummaries = taskEvents.map((event) => String(event.summary ?? ""));
     return {
       taskId: task.taskId,
       capabilityId: task.capabilityId,
       status: task.status,
       summary: task.summary,
+      evidenceMemoryIds: task.evidenceMemoryIds ?? [],
       traceSummaries,
+      traceEvents: taskEvents.map((event) => ({
+        eventType: event.orchestrationEventType ?? event.eventType,
+        agentId: event.agentId,
+        stepId: event.stepId,
+        toolId: event.toolId,
+        summary: event.summary,
+      })),
     };
   }, { expectedCapabilityId: capabilityId, expectedText: requestText });
 }
@@ -467,6 +500,7 @@ async function submitConnectorChat(page, {
   capabilityId,
   scenario = null,
   authenticated = true,
+  expectEvidenceSuccess = false,
 }) {
   connectorScenario = scenario;
   const priorRequestCount = connectorRequests.length;
@@ -485,14 +519,33 @@ async function submitConnectorChat(page, {
   const task = await latestConnectorTask(page, capabilityId, prompt);
   assert.ok(task, "The connector request must remain linked to the originating task.");
   assert.equal(task.status, "waiting-for-input",
-    "A connector request without approved resource evidence must remain waiting for input.");
-  assert.ok(String(task.summary ?? "").includes(expectedText),
-    "The task ledger must retain the same connector blocker shown in the chat.");
-  assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected resource."), false,
-    "A denied or unselected connector read must never be logged as successful evidence retrieval.");
-  assert.ok(task.traceSummaries.some((summary) =>
-    summary === "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat."),
-  "The task trace must preserve the actual connector blocker as a waiting event.");
+    "Connector chat stays waiting while no local generative model is loaded.");
+  if (expectEvidenceSuccess) {
+    assert.match(String(task.summary ?? ""), /Waiting for the user to load the shared local model/,
+      "Successful evidence retrieval must remain distinct from the later model-unavailable disposition.");
+    assert.ok(task.evidenceMemoryIds.length > 0,
+      "Selected GitHub/Render sources must be linked to the original task evidence ledger.");
+    assert.ok(task.traceEvents.some((event) =>
+      event.summary === "Connector returned read-only evidence for the selected GitHub repository."
+        || event.summary === "Connector returned read-only evidence for the selected Render service."),
+    "A completed provider read must be visible as successful in the task trace.");
+    assert.ok(task.traceEvents.some((event) =>
+      event.eventType === "step_started"
+        && event.agentId === "data-scout"
+        && event.toolId === (capabilityId === "general.github-readonly"
+          ? "entity-core-github-readonly" : "entity-core-render-readonly")),
+    "The original task trace must identify the provider-specific Data Scout executor.");
+  } else {
+    assert.ok(String(task.summary ?? "").includes(expectedText),
+      "The task ledger must retain the same connector blocker shown in the chat.");
+    assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected GitHub repository."), false,
+      "A denied or unselected connector read must never be logged as successful evidence retrieval.");
+    assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected Render service."), false,
+      "A denied or unselected connector read must never be logged as successful evidence retrieval.");
+    assert.ok(task.traceSummaries.some((summary) =>
+      summary === "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat."),
+    "The task trace must preserve the actual connector blocker as a waiting event.");
+  }
 
   const calls = connectorRequests.slice(priorRequestCount);
   if (!authenticated) {
