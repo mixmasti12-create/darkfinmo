@@ -1384,6 +1384,8 @@ export function EntityCoreChat() {
         };
         for (const originalTask of [...(persistedState.tasks ?? [])]) {
           if (!originalTask.canonicalTaskId || !originalTask.canonicalTaskVersion) continue;
+          const executionClaim = canonicalExecutionClaimsRef.current.get(originalTask.canonicalTaskId);
+          if (!executionClaim || executionClaim.accountId !== originalTask.canonicalAccountId) continue;
           let canonicalVersion = canonicalTaskVersionsRef.current.get(originalTask.canonicalTaskId)
             ?? originalTask.canonicalTaskVersion;
           let canonicalCheckpointSequence = originalTask.canonicalCheckpointSequence ?? 0;
@@ -1397,6 +1399,8 @@ export function EntityCoreChat() {
                 taskId: originalTask.canonicalTaskId,
                 accountId: originalTask.canonicalAccountId,
                 expectedVersion: canonicalVersion,
+                claimantId: executionClaim.claimantId,
+                claimGeneration: executionClaim.generation,
                 idempotencyKey: pending.idempotencyKey,
                 eventType: pending.eventType,
                 status: pending.status,
@@ -1448,6 +1452,8 @@ export function EntityCoreChat() {
                   taskId: originalTask.canonicalTaskId,
                   accountId: originalTask.canonicalAccountId,
                   expectedVersion: canonicalVersion,
+                  claimantId: executionClaim.claimantId,
+                  claimGeneration: executionClaim.generation,
                   idempotencyKey: pending.idempotencyKey,
                   agentId: pending.agentId,
                   stepId: pending.stepId,
@@ -2234,27 +2240,28 @@ export function EntityCoreChat() {
           throw new Error("The interrupted task changed or no longer matches this conversation. Review its history and start a new request.");
         }
         trackedTask = interruptedTask;
-        taskState = await persistSharedEntityState(resumeInterruptedEntityTask(
+        taskState = resumeInterruptedEntityTask(
           initialState,
           interruptedTask.taskId,
           conversationId,
           new Date(),
           undefined,
           executionSessionId,
-        ));
+        );
         trackedTask = (taskState.tasks ?? []).find((task) => task.taskId === interruptedTask.taskId) ?? null;
         if (!trackedTask) throw new Error("The recovered task could not be loaded from the local ledger.");
       } else if (pendingTask) {
         // A new user turn satisfies the outstanding input request in this chat.
         // Reuse the task ID and original capability; do not fork a duplicate task.
         trackedTask = pendingTask;
-        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+        taskState = transitionEntityTaskRecord(
           initialState, pendingTask.taskId, "running",
           { summary: "Resumed after the user supplied additional input." },
-        ));
-        taskState = await persistSharedEntityState(heartbeatEntityTaskExecution(
+        );
+        taskState = heartbeatEntityTaskExecution(
           taskState, pendingTask.taskId, executionSessionId, new Date(), true,
-        ));
+        );
+        trackedTask = taskState.tasks?.find((task) => task.taskId === pendingTask.taskId) ?? trackedTask;
       } else {
         const universalTask = createUniversalEntityTask({
           query: userText,
@@ -2364,10 +2371,11 @@ export function EntityCoreChat() {
         trackedTask ??= created.task;
         if (createdState !== taskState) taskState = await persistSharedEntityState(createdState);
         if (ledgerNotice) setTaskStorageNotice(ledgerNotice);
-        taskState = await persistSharedEntityState(transitionEntityTaskRecord(
+        taskState = transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "running",
           { summary: "Entity Core is processing this user request." },
-        ));
+        );
+        trackedTask = taskState.tasks?.find((task) => task.taskId === trackedTask!.taskId) ?? trackedTask;
       }
       if (trackedTask?.canonicalTaskId && trackedTask.canonicalAccountId) {
         const claimantId = globalThis.crypto?.randomUUID?.();
@@ -2408,10 +2416,10 @@ export function EntityCoreChat() {
         canonicalTaskVersionsRef.current.set(claim.taskId, claim.version);
         trackedTask = { ...trackedTask, canonicalTaskVersion: claim.version };
         if (taskState) {
-          taskState = await persistSharedEntityState({
+          taskState = {
             ...taskState,
             tasks: (taskState.tasks ?? []).map((item) => item.taskId === trackedTask!.taskId ? trackedTask! : item),
-          });
+          };
         }
         setAccountTasks((current) => current.map((item) => item.taskId === claim.taskId
           ? { ...item, status: claim.taskStatus, version: claim.version }
@@ -2427,14 +2435,26 @@ export function EntityCoreChat() {
               generation: current.generation,
               leaseSeconds: 120,
             }).then((renewal) => {
-              if (renewal.status !== "renewed") canonicalExecutionLeaseLost = true;
+              if (renewal.status !== "renewed") {
+                canonicalExecutionLeaseLost = true;
+                canonicalExecutionClaimsRef.current.delete(current.taskId);
+              }
             }).catch(() => {
               // An unconfirmed renewal is treated as loss of ownership. The next
               // capability boundary stops rather than continuing on an expired lease.
               canonicalExecutionLeaseLost = true;
+              canonicalExecutionClaimsRef.current.delete(current.taskId);
             });
           }, 30_000);
         }
+      }
+
+      if (taskState) {
+        // Persist the running/resumed state only after an account-linked task
+        // has acquired its canonical lease. The resulting outbox writes are
+        // fenced with the claimant/generation stored above.
+        trackedTask = taskState.tasks?.find((item) => item.taskId === trackedTask?.taskId) ?? trackedTask;
+        taskState = await persistSharedEntityState(taskState);
       }
 
       heartbeatTimer = typeof window !== "undefined" ? window.setInterval(() => {
