@@ -106,6 +106,14 @@ function cloneJson(value, field, maxBytes) {
   }
 }
 
+function cloneJsonObject(value, field, maxBytes) {
+  const result = cloneJson(value, field, maxBytes);
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    throw new Error(field + " must be a structured object.");
+  }
+  return result;
+}
+
 function requireAgentId(value) {
   if (typeof value !== "string" || !ENTITY_CORE_AGENT_IDS.includes(value)) {
     throw new Error("Unknown Entity Core agent identity.");
@@ -122,7 +130,9 @@ function normalizeMemoryEntry(value) {
     content: cleanText(value.content, "Memory content", MAX_MEMORY_ENTRY_CHARS),
     source: cleanText(value.source ?? "agent-reflection", "Memory source", 120),
     evidenceRefs: Array.isArray(value.evidenceRefs)
-      ? [...new Set(value.evidenceRefs.map((item) => cleanText(item, "Memory evidence reference", 180)))].slice(0, 20)
+      ? value.evidenceRefs.length > 20
+        ? (() => { throw new Error("Memory entries may reference no more than twenty evidence records."); })()
+        : [...new Set(value.evidenceRefs.map((item) => cleanText(item, "Memory evidence reference", 180)))]
       : [],
   };
   return entry;
@@ -132,14 +142,14 @@ function normalizeMemoryItems(value, limit) {
   if (!Array.isArray(value) || value.length > limit) {
     throw new Error("Private memory adapter returned an invalid number of records.");
   }
-  return value.map((item, index) => cloneJson(item, "Private memory record " + (index + 1), 4_000));
+  return value.map((item, index) => cloneJsonObject(item, "Private memory record " + (index + 1), 4_000));
 }
 
 function normalizeSkills(value) {
   if (!Array.isArray(value) || value.length > MAX_SKILLS) {
     throw new Error("Agent skills adapter returned an invalid skill list.");
   }
-  return value.map((item, index) => cloneJson(item, "Agent skill " + (index + 1), 4_000));
+  return value.map((item, index) => cloneJsonObject(item, "Agent skill " + (index + 1), 4_000));
 }
 
 export function createEntityCoreAgentRuntime(options = {}) {
@@ -179,7 +189,8 @@ export function createEntityCoreAgentRuntime(options = {}) {
 
   async function authorizeStep({ task, step, context = {} } = {}) {
     const agentId = step?.agentId;
-    if (typeof agentId !== "string" || !ENTITY_CORE_AGENT_IDS.includes(agentId)) return false;
+    if (typeof agentId !== "string" || !ENTITY_CORE_AGENT_IDS.includes(agentId)
+      || step?.executorId !== "entity-core-agent:" + agentId) return false;
     const profile = ENTITY_CORE_AGENT_PROFILES[agentId];
     if (!handlers.has(agentId) || await getAgentStatus(agentId) !== "active") return false;
     return permitted({
@@ -248,7 +259,7 @@ export function createEntityCoreAgentRuntime(options = {}) {
         taskId: task.taskId,
         capabilityId: task.capabilityId,
       }));
-      const workspace = cloneJson(await createWorkspace({
+      const workspace = cloneJsonObject(await createWorkspace({
         agentId,
         taskId: task.taskId,
         traceId: task.traceId,
@@ -268,14 +279,14 @@ export function createEntityCoreAgentRuntime(options = {}) {
       try {
         const rawOutput = await handler({
           identity: cloneJson(profile, "Agent identity", 4_000),
-          task: cloneJson(task, "Agent task", 12_000),
-          step: cloneJson(step, "Agent step", 4_000),
+          task: cloneJsonObject(task, "Agent task", 12_000),
+          step: cloneJsonObject(step, "Agent step", 4_000),
           context,
           priorOutputs: cloneJson(input.priorOutputs ?? [], "Prior task outputs", 20_000),
           privateMemory,
           resumeCheckpoint: resumeCheckpoint == null
             ? null
-            : cloneJson(resumeCheckpoint, "Agent resume checkpoint", MAX_CHECKPOINT_BYTES),
+            : cloneJsonObject(resumeCheckpoint, "Agent resume checkpoint", MAX_CHECKPOINT_BYTES),
           skills,
           workspace,
           modelCentre: options.modelCentre ?? null,
@@ -305,13 +316,20 @@ export function createEntityCoreAgentRuntime(options = {}) {
             memoryWriteStatus = "denied";
           } else {
             const entries = memoryEntries.map(normalizeMemoryEntry);
-            await options.memory.append({
-              agentId,
-              taskId: task.taskId,
-              traceId: task.traceId,
-              entries,
-            });
-            memoryWriteStatus = "saved";
+            try {
+              await options.memory.append({
+                agentId,
+                taskId: task.taskId,
+                traceId: task.traceId,
+                entries,
+              });
+              memoryWriteStatus = "saved";
+            } catch (memoryError) {
+              memoryWriteStatus = "failed";
+              output.memoryWriteError = memoryError instanceof Error
+                ? memoryError.message.slice(0, 300)
+                : "Private memory persistence failed.";
+            }
           }
         }
 
