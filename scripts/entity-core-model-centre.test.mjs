@@ -350,7 +350,6 @@ test("local companion Model Centre exposes installed per-agent assignments from 
   assert.equal(status.assignments[1].agentId, "data-scout");
   assert.equal(status.assignments[1].modelAvailable, false);
   assert.deepEqual(calls, [
-    { path: "/models/status", method: "GET" },
     { path: "/models/inspect", method: "POST" },
     { path: "/models/assignments", method: "GET" },
   ]);
