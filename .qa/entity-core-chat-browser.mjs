@@ -42,6 +42,32 @@ async function assertNoHorizontalOverflow() {
   );
 }
 
+async function readLatestTaskDispatch(capabilityId) {
+  return page.evaluate(async (expectedCapabilityId) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const task = [...(state?.tasks ?? [])].reverse().find((item) => item.capabilityId === expectedCapabilityId);
+    if (!task) return null;
+    return {
+      taskId: task.taskId,
+      events: (state?.taskTrace ?? []).filter((event) => event.taskId === task.taskId).map((event) => ({
+        type: event.type,
+        agentId: event.agentId,
+        toolId: event.toolId,
+      })),
+    };
+  }, capabilityId);
+}
+
 try {
   const response = await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
   assert.equal(response?.status(), 200, "Entity Core test target must return HTTP 200.");
@@ -202,6 +228,10 @@ try {
   const financeAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
   assert.match(financeAnswer, /Finance & News research report/i, "Finance research returns its report in the same chat.");
   assert.equal(researchSearchCalls, 2, "Finance & News research uses the public search adapter once.");
+  const financeDispatch = await readLatestTaskDispatch("finance-news.direct-research");
+  assert.ok(financeDispatch?.events.some((event) =>
+    event.type === "step_started" && event.toolId === "entity-core-finance-news" && event.agentId === "data-scout"),
+  "Finance & News is dispatched through its scoped Data Scout adapter.");
 
   // UX Intelligence reviews explicit first-party observations without
   // claiming live-site inspection or accessibility conformance.
@@ -214,6 +244,10 @@ try {
   await uxTrace.getByText(/UX coverage review was added to the originating conversation/i).waitFor({ state: "visible" });
   const uxAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
   assert.match(uxAnswer, /UX|user experience|accessibility/i, "UX Intelligence returns its findings in the originating chat.");
+  const uxDispatch = await readLatestTaskDispatch("general.first-party-experience-review");
+  assert.ok(uxDispatch?.events.some((event) =>
+    event.type === "step_started" && event.toolId === "entity-core-ux-review" && event.agentId === "ux-intelligence"),
+  "UX review is dispatched through its scoped UX Intelligence adapter.");
 
   // Task history reads the local ledger and makes the device/profile boundary explicit.
   await page.getByRole("button", { name: "+ New chat", exact: true }).click();
@@ -226,6 +260,10 @@ try {
   const historyAnswer = await page.locator(".entity-chat-message.is-assistant").last().innerText();
   assert.match(historyAnswer, /Recent Entity Core activity/i);
   assert.match(historyAnswer, /local task records only/i);
+  const historyDispatch = await readLatestTaskDispatch("general.local-evidence-memory");
+  assert.ok(historyDispatch?.events.some((event) =>
+    event.type === "step_started" && event.toolId === "entity-core-task-history" && event.agentId === "commander"),
+  "Task history is dispatched through its scoped local-ledger adapter.");
 
   await assertNoHorizontalOverflow();
   assert.deepEqual(pageErrors, [], "Entity Core chat must not produce uncaught browser errors.");
