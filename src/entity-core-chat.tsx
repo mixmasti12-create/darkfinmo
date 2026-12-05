@@ -521,6 +521,7 @@ export function EntityCoreChat() {
   const [files, setFiles] = useState<EntityDocumentAnalysis[]>([]);
   const [researchEnabled, setResearchEnabled] = useState(false);
   const [busy, setBusy] = useState(false);
+  const submitInFlightRef = useRef(false);
   const [streamingText, setStreamingText] = useState("");
   const [loadingHistory, setLoadingHistory] = useState(true);
   const [loadingModel, setLoadingModel] = useState(false);
@@ -1178,7 +1179,7 @@ export function EntityCoreChat() {
     event?.preventDefault();
     const query = draft.trim();
     const existing = activeRef.current;
-    if (busy || !existing) return;
+    if (busy || submitInFlightRef.current || !existing) return;
     const resumeCandidate = resumeTaskId
       ? entityStateRef.current?.tasks?.find((task) => task.taskId === resumeTaskId)
       : undefined;
@@ -1245,34 +1246,36 @@ export function EntityCoreChat() {
     const codeAssistanceRequested = executionPlan.codeRelated;
     const taskCapability = executionPlan.capabilityId;
 
+    submitInFlightRef.current = true;
     setBusy(true);
     setStreamingText("");
     setError("");
-    const userContent = attachmentsForPrompt.length
-      ? userText + "\n\nAttached locally: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
-      : userText;
-    const userMessage = createEntityChatMessage({
-      role: "user",
-      content: userContent.slice(0, 16_000),
-      attachments: attachmentsForPrompt.map((file) => ({
-        fileName: file.fileName, kind: file.kind, fileSize: file.fileSize, preview: file.preview, warnings: file.warnings,
-      })),
-    });
-    let working: EntityChatConversation = {
-      ...existing,
-      title: existing.messages.length ? existing.title : titleFromQuery(userText),
-      messages: [...existing.messages, userMessage].slice(-200),
-      updatedAt: new Date().toISOString(),
-    };
-    await persist(working);
-    setDraft("");
-    setFiles([]);
-    if (fileInputRef.current) fileInputRef.current.value = "";
-
+    let working: EntityChatConversation = existing;
     let trackedTask: EntityTaskRecord | null = null;
     let taskState: EntityState | null = null;
     let heartbeatTimer: number | null = null;
     try {
+      const userContent = attachmentsForPrompt.length
+        ? userText + "\n\nAttached locally: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
+        : userText;
+      const userMessage = createEntityChatMessage({
+        role: "user",
+        content: userContent.slice(0, 16_000),
+        attachments: attachmentsForPrompt.map((file) => ({
+          fileName: file.fileName, kind: file.kind, fileSize: file.fileSize, preview: file.preview, warnings: file.warnings,
+        })),
+      });
+      working = {
+        ...existing,
+        title: existing.messages.length ? existing.title : titleFromQuery(userText),
+        messages: [...existing.messages, userMessage].slice(-200),
+        updatedAt: new Date().toISOString(),
+      };
+      await persist(working);
+      setDraft("");
+      setFiles([]);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+
       const loadedState = await loadEntityState();
       const initialState = loadedState ?? entityStateRef.current ?? createInitialEntityState();
       const pendingTaskId = [...existing.messages].reverse().find((message) =>
@@ -3239,6 +3242,7 @@ export function EntityCoreChat() {
       await persist(working);
     } finally {
       if (heartbeatTimer !== null && typeof window !== "undefined") window.clearInterval(heartbeatTimer);
+      submitInFlightRef.current = false;
       setStreamingText("");
       setBusy(false);
       setResearchEnabled(false);
