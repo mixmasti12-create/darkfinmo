@@ -84,6 +84,34 @@ test("UX review and local task history use dedicated capability implementations 
   assert.match(dispatch, /Capability handler references an unregistered executor/);
 });
 
+test("GitHub and Render are separately registered Data Scout handlers with task-linked source evidence", async () => {
+  const [chat, dispatch, connector] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-chat-connectors.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /const executeSelectedConnectorCapability = async \\(expectedKind: "github" \\| "render"\\)/);
+  assert.match(chat, /const executeGithubReadOnlyCapability = async \\(\\) =>\\s*executeSelectedConnectorCapability\\("github"\\)/);
+  assert.match(chat, /const executeRenderReadOnlyCapability = async \\(\\) =>\\s*executeSelectedConnectorCapability\\("render"\\)/);
+  assert.match(chat, /"entity-core-github-readonly": \\(\\) => executeGithubReadOnlyCapability\\(\\)/);
+  assert.match(chat, /"entity-core-render-readonly": \\(\\) => executeRenderReadOnlyCapability\\(\\)/);
+  assert.match(chat, /if \\(connectorIntent !== expectedKind\\)/);
+  assert.match(chat, /const connectorRead = await runEntityConnectorRead\\(connectorQuery, \\{ accessToken \\}\\)/);
+  assert.match(chat, /connectorReadResult = connectorRead/);
+  assert.match(chat, /connectorRead.needsInput\\?\\.length/);
+  assert.match(chat, /The selected-resource connector handler did not supply a completed read-only result/);
+  assert.match(chat, /const connectorEvidenceSources = connectorReadResult\\?\\.handled && !connectorReadResult\\.needsInput\\?\\.length/);
+  assert.match(chat, /const evidenceSources = \\[...research\\.sources, ...connectorEvidenceSources\\]/);
+  assert.match(chat, /connectorIntent !== "github" && connectorIntent !== "render"/);
+  assert.match(chat, /taskState = activeState;\\s*await executeConversationCompletionPipeline\\(\\)/);
+
+  assert.match(dispatch, /capabilityId: "general\\.github-readonly"[\\s\\S]*?executorId: "entity-core-github-readonly"[\\s\\S]*?agentId: "data-scout"/);
+  assert.match(dispatch, /capabilityId: "general\\.render-readonly"[\\s\\S]*?executorId: "entity-core-render-readonly"[\\s\\S]*?agentId: "data-scout"/);
+  assert.match(connector, /method: "GET"/);
+  assert.match(connector, /The selected resource is not authorized for this account/);
+  assert.match(connector, /The selected resource was not found or is no longer shared/);
+});
+
 test("the normal chat route still does not claim that planning alone has executed specialists", async () => {
   const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
   assert.match(chat, /createUniversalEntityTask/);
