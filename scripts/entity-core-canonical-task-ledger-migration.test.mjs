@@ -94,10 +94,8 @@ test("canonical lifecycle rejects terminal resurrection and records ordered stat
     migration.indexOf("CREATE OR REPLACE FUNCTION public.entity_core_task_transition_allowed"),
     migration.indexOf("REVOKE ALL ON FUNCTION public.entity_core_task_json_is_safe"),
   );
-  assert.match(transition, /WHEN 'completed' THEN false/);
-  assert.match(transition, /WHEN 'failed' THEN false/);
-  assert.match(transition, /WHEN 'cancelled' THEN false/);
-  assert.match(transition, /WHEN 'expired' THEN false/);
+  assert.match(transition, /ELSE false/);
+  assert.doesNotMatch(transition, /WHEN '(?:completed|failed|cancelled|expired)'/);
   assert.match(migration, /event_sequence = event_sequence \+ 1/);
   assert.match(migration, /version = version \+ 1/);
 });
