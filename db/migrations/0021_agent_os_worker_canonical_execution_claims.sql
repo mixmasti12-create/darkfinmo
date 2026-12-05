@@ -211,6 +211,84 @@ GRANT EXECUTE ON FUNCTION public.renew_entity_core_task_execution_claim_for_agen
 GRANT EXECUTE ON FUNCTION public.release_entity_core_task_execution_claim_for_agent_os(uuid,uuid,uuid,bigint)
   TO agent_os_execution_owner, neondb_owner;
 
+-- The worker execution role deliberately has no direct SELECT access to the
+-- canonical task or claim tables. These narrow SECURITY DEFINER helpers expose
+-- only queue-retirement and task-runnable decisions to that role.
+CREATE OR REPLACE FUNCTION public.retire_superseded_agent_os_jobs()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_retired integer := 0;
+BEGIN
+  UPDATE public.agent_os_job_queue q
+     SET status='failed_terminal',
+         execution_policy='manual_only',
+         completed_at=clock_timestamp(),
+         failure_code='lease_expired',
+         lease_token_hash=NULL,
+         lease_expires_at=NULL,
+         worker_id=NULL,
+         updated_at=clock_timestamp()
+    FROM public.entity_core_tasks t
+   WHERE t.task_id=q.entity_core_task_id AND t.user_id=q.user_id
+     AND q.status IN ('queued','failed_retryable')
+     AND q.execution_policy='background_authorized'
+     AND (
+       t.status IN ('completed','failed','cancelled','expired')
+       OR EXISTS (
+         SELECT 1 FROM public.entity_core_task_execution_claims c
+          WHERE c.task_id=t.task_id AND c.user_id=q.user_id
+            AND c.lease_expires_at>clock_timestamp()
+            AND (
+              q.entity_core_claimant_id IS DISTINCT FROM c.claimant_id
+              OR q.entity_core_claim_generation IS DISTINCT FROM c.claim_generation
+            )
+       )
+     );
+  GET DIAGNOSTICS v_retired = ROW_COUNT;
+  RETURN v_retired;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.agent_os_entity_core_task_is_claimable(
+  p_task_id uuid,
+  p_user_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.entity_core_tasks t
+     WHERE t.task_id=p_task_id
+       AND t.user_id=p_user_id
+       AND t.execution_policy IN ('foreground_user_initiated','manual_only')
+       AND t.status NOT IN ('waiting_for_approval','delegated','completed','failed','cancelled','expired')
+       AND NOT EXISTS (
+         SELECT 1
+           FROM public.entity_core_task_execution_claims c
+          WHERE c.task_id=t.task_id
+            AND c.user_id=t.user_id
+            AND c.lease_expires_at>clock_timestamp()
+       )
+  );
+$function$;
+
+REVOKE ALL ON FUNCTION public.retire_superseded_agent_os_jobs()
+  FROM PUBLIC, anonymous, authenticated, agent_os_worker;
+REVOKE ALL ON FUNCTION public.agent_os_entity_core_task_is_claimable(uuid,uuid)
+  FROM PUBLIC, anonymous, authenticated, agent_os_worker;
+GRANT EXECUTE ON FUNCTION public.retire_superseded_agent_os_jobs()
+  TO agent_os_execution_owner, neondb_owner;
+GRANT EXECUTE ON FUNCTION public.agent_os_entity_core_task_is_claimable(uuid,uuid)
+  TO agent_os_execution_owner, neondb_owner;
+
 CREATE OR REPLACE FUNCTION public.claim_agent_os_job(
   p_worker_id text,
   p_lease_seconds integer DEFAULT 120
@@ -311,34 +389,8 @@ BEGIN
          )
      );
 
-  -- Retire background queue rows whose canonical task is already terminal or
-  -- has been taken over by another live execution claimant. This releases the
-  -- queue quota and prevents an obsolete oldest row from blocking ready work.
-  UPDATE public.agent_os_job_queue q
-     SET status='failed_terminal',
-         execution_policy='manual_only',
-         completed_at=clock_timestamp(),
-         failure_code='lease_expired',
-         lease_token_hash=NULL,
-         lease_expires_at=NULL,
-         worker_id=NULL,
-         updated_at=clock_timestamp()
-    FROM public.entity_core_tasks t
-   WHERE t.task_id=q.entity_core_task_id AND t.user_id=q.user_id
-     AND q.status IN ('queued','failed_retryable')
-     AND q.execution_policy='background_authorized'
-     AND (
-       t.status IN ('completed','failed','cancelled','expired')
-       OR EXISTS (
-         SELECT 1 FROM public.entity_core_task_execution_claims c
-          WHERE c.task_id=t.task_id AND c.user_id=q.user_id
-            AND c.lease_expires_at>clock_timestamp()
-            AND (
-              q.entity_core_claimant_id IS DISTINCT FROM c.claimant_id
-              OR q.entity_core_claim_generation IS DISTINCT FROM c.claim_generation
-            )
-       )
-     );
+  -- SECURITY DEFINER helper keeps canonical task/claim table privileges closed to the worker role.
+  PERFORM public.retire_superseded_agent_os_jobs();
 
   SELECT q.job_id,q.user_id,q.task_type,q.requested_agent_id,q.objective,
          q.input_json,q.attempt_count,q.max_attempts,latest.policy_version,latest.provider_class,
@@ -351,8 +403,6 @@ BEGIN
        WHERE c.job_id=q.job_id AND c.user_id=q.user_id
        ORDER BY c.consent_event_id DESC LIMIT 1
     ) latest ON true
-    JOIN public.entity_core_tasks t
-      ON t.task_id=q.entity_core_task_id AND t.user_id=q.user_id
    WHERE q.status IN ('queued','failed_retryable')
      AND q.execution_policy='background_authorized'
      AND q.available_at<=clock_timestamp()
@@ -361,13 +411,7 @@ BEGIN
      AND latest.objective_hash=public.agent_os_job_objective_hash(
        q.task_type,q.requested_agent_id,q.objective,q.input_json
      )
-     AND t.execution_policy IN ('foreground_user_initiated','manual_only')
-     AND t.status NOT IN ('waiting_for_approval','delegated','completed','failed','cancelled','expired')
-     AND NOT EXISTS (
-       SELECT 1 FROM public.entity_core_task_execution_claims c
-        WHERE c.task_id=t.task_id AND c.user_id=q.user_id
-          AND c.lease_expires_at>clock_timestamp()
-     )
+     AND public.agent_os_entity_core_task_is_claimable(q.entity_core_task_id,q.user_id)
    ORDER BY q.available_at ASC,q.created_at ASC
    FOR UPDATE OF q SKIP LOCKED
    LIMIT 1;
