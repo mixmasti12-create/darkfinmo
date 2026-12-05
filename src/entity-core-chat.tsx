@@ -1736,8 +1736,50 @@ export function EntityCoreChat() {
           capabilityId: taskCapability,
           executionPlan: coordinatedPlan,
         });
-        trackedTask = created.task;
-        taskState = await persistSharedEntityState(created.state);
+        let createdState = created.state;
+        let ledgerNotice = "";
+        const ledgerIdempotencyKey = globalThis.crypto?.randomUUID?.();
+        if (ledgerIdempotencyKey) {
+          try {
+            const canonical = await createCanonicalEntityCoreTask({
+              clientTaskId: universalTask.taskId,
+              traceId: universalTask.traceId,
+              conversationId: existing.conversationId,
+              sourceSurface: "entity_core_web",
+              capabilityId: taskCapability,
+              objective: created.task.query,
+              idempotencyKey: ledgerIdempotencyKey,
+              executionPolicy: "foreground_user_initiated",
+              assignedAgentIds: universalTask.selectedAgentIds,
+              plan: coordinatedPlan as unknown as Record<string, unknown>,
+            });
+            if (canonical.status === "linked") {
+              trackedTask = {
+                ...created.task,
+                canonicalTaskId: canonical.task.taskId,
+                canonicalTaskVersion: canonical.task.version,
+              };
+              canonicalTaskVersionsRef.current.set(canonical.task.taskId, canonical.task.version);
+              createdState = {
+                ...created.state,
+                tasks: created.state.tasks.map((item) => item.taskId === created.task.taskId ? trackedTask! : item),
+              };
+              ledgerNotice = "Task linked to the signed-in account's canonical Entity Core ledger.";
+            } else if (canonical.reason === "migration_not_installed") {
+              ledgerNotice = "The shared account task ledger is not installed on this deployment. This task remains available in local browser history.";
+            } else {
+              ledgerNotice = "Sign in to link this task across DarkFinMo surfaces. The local task remains saved in this browser.";
+            }
+          } catch (ledgerError) {
+            ledgerNotice = "Task saved locally; account-wide task linking failed: "
+              + (ledgerError instanceof Error ? ledgerError.message.slice(0, 160) : "ledger unavailable");
+          }
+        } else {
+          ledgerNotice = "Secure task idempotency is unavailable here. The task remains saved in local browser history.";
+        }
+        trackedTask ??= created.task;
+        taskState = await persistSharedEntityState(createdState);
+        if (ledgerNotice) setTaskStorageNotice(ledgerNotice);
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "running",
           { summary: "Entity Core is processing this user request." },
