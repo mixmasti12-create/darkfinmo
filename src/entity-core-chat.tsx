@@ -1632,7 +1632,8 @@ export function EntityCoreChat() {
           if (taskTraceReviewRequested || experienceReviewRequested
             || (taskCapability === "general.public-web-research" && !publicResearchResult)
             || (taskCapability === "general.local-document-analysis" && !localDocumentResult)
-            || ((connectorIntent === "github" || connectorIntent === "render") && !connectorReadResult)) {
+            || ((connectorIntent === "github" || connectorIntent === "render")
+              && (!connectorReadResult?.handled || connectorReadResult.needsInput?.length))) {
             throw new Error("This capability requires its dedicated registered handler; the legacy fallback is not permitted.");
           }
           if (!capabilityStarted) {
@@ -1746,11 +1747,20 @@ export function EntityCoreChat() {
         }
       }
 
+      const connectorEvidenceSources = connectorReadResult?.handled && !connectorReadResult.needsInput?.length
+        ? connectorReadResult.sources
+        : [];
+      const evidenceSources = [...research.sources, ...connectorEvidenceSources].slice(0, MAX_RESEARCH_SOURCES);
       const savedEvidence = getSavedCheckpoint("evidence-ledger");
-      const researchEvidence = savedEvidence?.status === "completed"
-        ? { state: activeState, memoryIds: savedEvidence.evidenceMemoryIds }
-        : appendRetrievedSourceEvidence(activeState, research.sources);
-      if (savedEvidence?.status !== "completed") {
+      // Selected-resource reads are freshly re-authorized and re-fetched on
+      // every resume. Re-link their newly timestamped sources instead of
+      // reusing a possibly stale evidence-only checkpoint.
+      const canReuseEvidenceCheckpoint = savedEvidence?.status === "completed"
+        && connectorIntent !== "github" && connectorIntent !== "render";
+      const researchEvidence = canReuseEvidenceCheckpoint
+        ? { state: activeState, memoryIds: savedEvidence!.evidenceMemoryIds }
+        : appendRetrievedSourceEvidence(activeState, evidenceSources);
+      if (!canReuseEvidenceCheckpoint) {
         activeState = await persistSharedEntityState(researchEvidence.state);
         await recordCapabilityProgress(
           "evidence-ledger",
