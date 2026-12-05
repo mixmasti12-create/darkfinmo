@@ -1937,7 +1937,10 @@ export function EntityCoreChat() {
           capabilityId: taskCapability,
           executionPlan: coordinatedPlan,
         });
-        let createdState = created.state;
+        // Persist the browser task before calling the account ledger. A reload or
+        // network failure must not erase the user's request from local history.
+        taskState = await persistSharedEntityState(created.state);
+        let createdState = taskState;
         let ledgerNotice = "";
         const ledgerIdempotencyKey = globalThis.crypto?.randomUUID?.();
         if (ledgerIdempotencyKey) {
@@ -1962,9 +1965,14 @@ export function EntityCoreChat() {
               };
               canonicalTaskVersionsRef.current.set(canonical.task.taskId, canonical.task.version);
               createdState = {
-                ...created.state,
-                tasks: (created.state.tasks ?? []).map((item) => item.taskId === created.task.taskId ? trackedTask! : item),
+                ...taskState,
+                tasks: (taskState.tasks ?? []).map((item) => item.taskId === created.task.taskId ? trackedTask! : item),
               };
+              setAccountTasks((current) => [
+                canonical.task,
+                ...current.filter((item) => item.taskId !== canonical.task.taskId),
+              ].slice(0, 20));
+              setAccountTaskNotice("Task linked to the signed-in account's canonical ledger.");
               ledgerNotice = "Task linked to the signed-in account's canonical Entity Core ledger.";
             } else if (canonical.reason === "migration_not_installed") {
               ledgerNotice = "The shared account task ledger is not installed on this deployment. This task remains available in local browser history.";
@@ -1979,7 +1987,7 @@ export function EntityCoreChat() {
           ledgerNotice = "Secure task idempotency is unavailable here. The task remains saved in local browser history.";
         }
         trackedTask ??= created.task;
-        taskState = await persistSharedEntityState(createdState);
+        if (createdState !== taskState) taskState = await persistSharedEntityState(createdState);
         if (ledgerNotice) setTaskStorageNotice(ledgerNotice);
         taskState = await persistSharedEntityState(transitionEntityTaskRecord(
           taskState, trackedTask.taskId, "running",
