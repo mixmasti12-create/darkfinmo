@@ -60,6 +60,7 @@ const ENTITY_CAPABILITY_STAGE_INDEX: Record<string, number> = {
   "instrument-research": 20,
   "macro-data": 30,
   "selected-connector-read": 40,
+  "local-document-analysis": 45,
   "evidence-ledger": 50,
   "finance-synthesis": 60,
   "commander-handoff": 60,
@@ -1393,6 +1394,7 @@ export function EntityCoreChat() {
       let activeCapabilityLeadAgentId: EntityCoreAgentId = "commander";
       let capabilityStarted = false;
       let publicResearchResult: ResearchResponse | null = null;
+      let localDocumentResult: { prompt: string; summary: string; fileNames: string[] } | null = null;
       const flushOrchestrationEvents = async () => {
         if (!pendingOrchestrationEvents.length || !trackedTask) return;
         const batch = pendingOrchestrationEvents.splice(0, 100);
@@ -1601,7 +1603,8 @@ export function EntityCoreChat() {
         beginCapabilityExecution();
         try {
           if (taskTraceReviewRequested || experienceReviewRequested
-            || (taskCapability === "general.public-web-research" && !publicResearchResult)) {
+            || (taskCapability === "general.public-web-research" && !publicResearchResult)
+            || (taskCapability === "general.local-document-analysis" && !localDocumentResult)) {
             throw new Error("This capability requires its dedicated registered handler; the legacy fallback is not permitted.");
           }
           if (!capabilityStarted) {
@@ -1883,7 +1886,7 @@ export function EntityCoreChat() {
         const reasons = ["Load the shared local model before I can generate a conversational answer."];
         if (shouldResearch && research.sources.length) reasons.push("I retrieved and saved " + research.sources.length + " unverified public source lead(s) in this task; they are displayed below but have not been synthesized.");
         if (connectorSources.length) reasons.push("I retrieved " + connectorSources.length + " read-only records from the selected account connector; they have not been synthesized yet.");
-        if (attachmentsForPrompt.length) reasons.push("The attached file(s) were read locally for this request. Reattach them after a reload if you need another analysis; original files are not uploaded or saved by this chat.");
+        if (localDocumentResult) reasons.push("Data Scout validated " + localDocumentResult.fileNames.length + " supplied file(s) locally. Their contents remain in this browser session; reattach them after reload for another analysis.");
         const message = createEntityChatMessage({
           role: "assistant",
           content: "I have your request, but a generative model is not loaded. I have not invented an answer. Use the local model control above, then send the request again.",
@@ -1914,7 +1917,7 @@ export function EntityCoreChat() {
         : "";
       const context = [
         "User request:\n" + userText,
-        attachmentsForPrompt.length ? "Supplied local file context:\n" + attachmentPrompt(attachmentsForPrompt) : "",
+        localDocumentResult ? "Supplied local file context (browser-local, read-only):\n" + localDocumentResult.prompt : "",
         memoryContext,
         research.sources.length ? "Retrieved public source leads (unverified):\n" + researchPrompt(research.sources) : "",
         research.warning ? "Research warning: " + research.warning : "",
@@ -1956,6 +1959,144 @@ export function EntityCoreChat() {
       working = { ...working, messages: [...working.messages, assistantMessage].slice(-200) };
       await persist(working);
       await recordCapabilityProgress("chat-result-saved", "commander", "entity-chat-store", "The assistant result was saved to the originating conversation.", [], "completed");
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeLocalDocumentCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          if (!attachmentsForPrompt.length || attachmentsForPrompt.length > MAX_ATTACHMENTS) {
+            const reason = "Attach one to three supported local files before asking Entity Core to analyze documents or source code. Files stay in this browser and are not uploaded or executed.";
+            activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+              activeState, activeTask.taskId, "waiting-for-input",
+              { summary: reason },
+            ));
+            const message = createEntityChatMessage({
+              role: "assistant",
+              content: reason,
+              needs: [reason],
+              taskId: activeTask.taskId,
+              taskStatus: "waiting-for-input",
+              status: "needs-input",
+            });
+            working = { ...working, messages: [...working.messages, message].slice(-200) };
+            await persist(working);
+            await recordCapabilityProgress(
+              "local-document-analysis",
+              "data-scout",
+              activeCapabilityExecutorId,
+              "Local document analysis is waiting for supported files.",
+              [],
+              "waiting",
+            );
+            return;
+          }
+
+          const allowedKinds = new Set(["text", "markdown", "csv", "jsonl", "source-code", "word", "spreadsheet", "pdf"]);
+          const invalidFile = attachmentsForPrompt.find((file) => {
+            const sizeLimit = file.kind === "word" || file.kind === "spreadsheet"
+              ? ENTITY_DOCUMENT_LIMITS.maxOfficeFileBytes
+              : file.kind === "pdf"
+                ? ENTITY_DOCUMENT_LIMITS.maxPdfFileBytes
+                : ENTITY_DOCUMENT_LIMITS.maxFileBytes;
+            return !allowedKinds.has(file.kind)
+              || !file.fileName
+              || file.fileName.length > 120
+              || !Number.isInteger(file.fileSize)
+              || file.fileSize <= 0
+              || file.fileSize > sizeLimit
+              || !Array.isArray(file.chunks)
+              || file.chunks.length > ENTITY_DOCUMENT_LIMITS.maxChunks
+              || file.chunks.some((chunk) => typeof chunk.content !== "string"
+                || chunk.content.length > ENTITY_DOCUMENT_LIMITS.maxChunkChars);
+          });
+          if (invalidFile) {
+            const reason = "One selected file no longer matches Entity Core's supported local-file limits. Reattach a valid UTF-8 text/source, CSV/TSV, JSONL, DOCX, XLSX or selectable-text PDF file within the documented size limits.";
+            activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+              activeState, activeTask.taskId, "waiting-for-input",
+              { summary: reason },
+            ));
+            const message = createEntityChatMessage({
+              role: "assistant",
+              content: reason,
+              needs: [reason],
+              taskId: activeTask.taskId,
+              taskStatus: "waiting-for-input",
+              status: "needs-input",
+            });
+            working = { ...working, messages: [...working.messages, message].slice(-200) };
+            await persist(working);
+            await recordCapabilityProgress(
+              "local-document-analysis",
+              "data-scout",
+              activeCapabilityExecutorId,
+              "A local file failed the registered format or size validation.",
+              [],
+              "waiting",
+            );
+            return;
+          }
+
+          const usableFiles = attachmentsForPrompt.filter((file) => file.chunks.length > 0);
+          if (!usableFiles.length) {
+            const reason = "The selected file(s) contained no extractable text. For PDFs, use a selectable-text PDF; scanned image-only PDFs are not analyzed by this local document handler.";
+            activeState = await persistSharedEntityState(transitionEntityTaskRecord(
+              activeState, activeTask.taskId, "waiting-for-input",
+              { summary: reason },
+            ));
+            const message = createEntityChatMessage({
+              role: "assistant",
+              content: reason,
+              needs: [reason],
+              taskId: activeTask.taskId,
+              taskStatus: "waiting-for-input",
+              status: "needs-input",
+            });
+            working = { ...working, messages: [...working.messages, message].slice(-200) };
+            await persist(working);
+            await recordCapabilityProgress(
+              "local-document-analysis",
+              "data-scout",
+              activeCapabilityExecutorId,
+              "Local file intake is waiting for extractable text.",
+              [],
+              "waiting",
+            );
+            return;
+          }
+
+          const prompt = attachmentPrompt(usableFiles);
+          const fileSummaries = usableFiles.map((file) =>
+            file.fileName + " (" + file.kind + ", " + file.fileSize + " bytes, "
+              + file.chunks.reduce((total, chunk) => total + chunk.content.length, 0) + " extracted characters"
+              + (file.warnings.length ? ", " + file.warnings.length + " parser warning(s)" : "") + ")",
+          );
+          const summary = "Data Scout validated " + usableFiles.length + " local file(s): " + fileSummaries.join("; ")
+            + ". Source and configuration files remain untrusted text; no uploaded file was executed, imported or transmitted.";
+          localDocumentResult = {
+            prompt,
+            summary,
+            fileNames: usableFiles.map((file) => file.fileName),
+          };
+          await recordCapabilityProgress(
+            "capability-started",
+            "data-scout",
+            activeCapabilityExecutorId,
+            "Data Scout started the registered local-document capability.",
+          );
+          capabilityStarted = true;
+          await recordCapabilityProgress(
+            "local-document-analysis",
+            "data-scout",
+            activeCapabilityExecutorId,
+            summary,
+            [],
+            "completed",
+            { analysis: summary },
+          );
+          await executeConversationCompletionPipeline();
         } finally {
           taskState = activeState;
         }
@@ -2045,6 +2186,7 @@ export function EntityCoreChat() {
         executors: createEntityCoreCapabilityExecutors({
           executeCapability: () => executeConversationCompletionPipeline(),
           handlers: {
+            "entity-core-local-documents": () => executeLocalDocumentCapability(),
             "entity-core-public-research": () => executePublicResearchCapability(),
             "entity-core-task-history": () => executeTaskHistoryCapability(),
             "entity-core-ux-review": () => executeUxReviewCapability(),
