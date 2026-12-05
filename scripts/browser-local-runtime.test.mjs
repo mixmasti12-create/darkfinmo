@@ -289,7 +289,7 @@ test("Entity Core and Mission Control share one approved four-model catalogue", 
 });
 
 
-test("Entity Core uses the same shared browser kernel and has no separate Ollama or Termux path", async () => {
+test("Entity Core checks the shared provider contract before inference and keeps browser WebLLM on the shared kernel", async () => {
   const [entityConsole, entityCore, entityRuntime, kernel, packageJson] = await Promise.all([
     readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
@@ -311,10 +311,10 @@ test("Entity Core uses the same shared browser kernel and has no separate Ollama
   const codingHandlerStart = entityCore.indexOf("const executeCodingAssistanceCapability = async", generalHandlerStart);
   const generalHandler = entityCore.slice(generalHandlerStart, codingHandlerStart);
   const modelCentreStatusCheck = generalHandler.indexOf("const modelStatus = await sharedEntityCoreModelCentre.getStatus();");
-  const modelCentreLoadedCheck = generalHandler.indexOf("if (!modelStatus.loaded)", modelCentreStatusCheck);
+  const modelCentreLoadedCheck = generalHandler.indexOf("if (!isEntityCoreModelStatusReady(modelStatus))", modelCentreStatusCheck);
   const modelCentreInference = generalHandler.indexOf("sharedEntityCoreModelCentre.generateStreaming(", modelCentreLoadedCheck);
   assert.ok(modelCentreStatusCheck >= 0 && modelCentreLoadedCheck > modelCentreStatusCheck && modelCentreInference > modelCentreLoadedCheck,
-    "A fresh chat session must inspect the lightweight shared provider status before any inference can import WebLLM.");
+    "A fresh chat session must inspect shared provider status and selected-provider readiness before inference can start.");
   assert.ok(entityCore.includes("model.generateStreaming("), "The registered browser provider delegates to the same shared browser kernel.");
   assert.ok(kernel.includes("getBrowserModelKernel"));
   const scripts = JSON.parse(packageJson).scripts;
