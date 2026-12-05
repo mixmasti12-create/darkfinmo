@@ -115,6 +115,44 @@ final class DeviceCredentialStore {
         );
     }
 
+    /**
+     * Returns credentials only to the native runner. This object is never serialized
+     * into a WebMessage or returned to JavaScript.
+     */
+    synchronized RunnerCredentials getRunnerCredentials(String activeAccountId)
+            throws GeneralSecurityException, IOException {
+        requireUuid(activeAccountId, "active account identifier");
+        String sessionUser = read(SESSION_USER_ID);
+        String deviceUser = read(DEVICE_USER_ID);
+        String deviceId = read(DEVICE_ID);
+        String sessionToken = read(SESSION_TOKEN);
+        String deviceToken = read(DEVICE_TOKEN);
+        if (!activeAccountId.equals(sessionUser) || !activeAccountId.equals(deviceUser)
+                || deviceId == null || deviceToken == null
+                || !isJwtCurrent(sessionToken) || !deviceToken.matches("^[0-9a-f]{64}$")) {
+            throw new SecurityException("The Android device is not paired to the current signed-in account.");
+        }
+        return new RunnerCredentials(activeAccountId, deviceId, sessionToken, deviceToken);
+    }
+
+    static final class RunnerCredentials {
+        final String userId;
+        final String deviceId;
+        final String sessionToken;
+        final String deviceToken;
+
+        RunnerCredentials(String userId, String deviceId, String sessionToken, String deviceToken) {
+            this.userId = userId;
+            this.deviceId = deviceId;
+            this.sessionToken = sessionToken;
+            this.deviceToken = deviceToken;
+        }
+
+        boolean isUsable() {
+            return sessionToken != null && deviceToken != null;
+        }
+    }
+
     private static boolean isJwtCurrent(String token) {
         if (token == null) return false;
         String[] parts = token.split("\\.", -1);
