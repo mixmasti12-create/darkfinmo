@@ -157,6 +157,9 @@ export interface EntityTaskRecord {
   executionHeartbeatAt?: string | null;
   capabilityCheckpoints?: EntityCapabilityCheckpoint[];
   capabilityInputFingerprint?: string | null;
+  canonicalTaskId?: string | null;
+  canonicalTaskVersion?: number;
+  canonicalCheckpointSequence?: number;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
