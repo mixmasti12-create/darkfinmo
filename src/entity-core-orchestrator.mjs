@@ -231,7 +231,7 @@ export function createUniversalEntityOrchestrator(options = {}) {
     }
     const taskId = cleanText(taskInput.taskId, "Task ID", 120);
     const traceId = cleanText(taskInput.traceId, "Trace ID", 120);
-    const key = taskId + "\\u0000" + traceId;
+    const key = taskId + String.fromCharCode(0) + traceId;
     const existing = inFlightExecutions.get(key);
     if (existing) return existing.then((result) => structuredClone(result));
 
