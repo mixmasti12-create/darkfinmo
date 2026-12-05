@@ -393,7 +393,7 @@ test("chat submission synchronously prevents re-entrant duplicate requests and i
   assert.match(chat, /const submitInFlightRef = useRef\(false\)/);
   assert.match(chat, /if \(busy \|\| submitInFlightRef\.current \|\| !existing\) return/);
   assert.match(chat, /submitInFlightRef\.current = true;\s*setBusy\(true\);/);
-  assert.match(chat, /let working: EntityChatConversation = existing;[\s\S]*?try \{\s*const userContent = [\s\S]*?await persist\(working\);/);
+  assert.match(chat, /let working: EntityChatConversation = existing;[\s\S]*?try \{[\s\S]*?await acquireEntityTaskExecutionLock\(\{[\s\S]*?const latestConversation = await loadEntityChatConversation\(conversationId\);[\s\S]*?await persist\(working\);/);
   assert.match(chat, /finally \{[\s\S]*?submitInFlightRef\.current = false;[\s\S]*?setBusy\(false\);/);
 });
 
@@ -441,7 +441,7 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.match(chat, /setInterval\(checkStaleExecutionLeases, 30_000\)/);
   assert.match(chat, /executionSessionId,/);
   assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string\)/);
-  assert.match(chat, /resumeCandidate\.conversationId !== existing\.conversationId/);
+  assert.match(chat, /resumeCandidate\.conversationId !== conversationId/);
   assert.match(chat, /resumeCandidate\.status !== "interrupted"/);
   assert.match(chat, /Reattach the original local file\(s\) before resuming this task/);
   assert.match(chat, /The original user request is missing from this conversation/);
@@ -493,7 +493,7 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   const submitStart = chat.indexOf("const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string)");
   const submitTry = chat.indexOf("try {", submitStart);
   const profileLock = chat.indexOf("await acquireEntityTaskExecutionLock({", submitTry);
-  const latestConversationRead = chat.indexOf("await loadEntityChatConversation(existing.conversationId)", profileLock);
+  const latestConversationRead = chat.indexOf("await loadEntityChatConversation(conversationId)", profileLock);
   const firstTranscriptWrite = chat.indexOf("await persist(working);", submitTry);
   assert.ok(submitStart >= 0 && submitTry > submitStart && profileLock > submitTry
     && latestConversationRead > profileLock && firstTranscriptWrite > latestConversationRead,
@@ -529,11 +529,11 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.match(chat.slice(evolutionStart), /if \(reviewLock\)[\s\S]*?await reviewLock\.release\(\)/);
   assert.match(chat, /setLoadingEntityState\(false\)/);
   assert.match(chat, /loadingHistory \|\| loadingEntityState/);
-  assert.match(chat, /if \(executionLockError\)[\s\S]*?applyEntityState\(latestState\)[\s\S]*?return;/);
+  assert.match(chat, /if \(executionLockError\)[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)[\s\S]*?return;/);
   assert.match(chat, /if \(!persistence\.supported\)[\s\S]*?agent checkpoint or workspace could not be durably saved/);
   assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
   assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
-  assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?applyEntityState\(latestState\)/);
+  assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)/);
   assert.match(lock, /mode: "exclusive", ifAvailable: true/);
   assert.match(lock, /darkfinmo:entity-core:browser-profile-execution/);
   assert.match(lock, /if \(!lockManager[\s\S]*?no task execution was started/i);
