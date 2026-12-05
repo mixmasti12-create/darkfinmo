@@ -1303,6 +1303,7 @@ export function EntityCoreChat() {
             try {
               const eventResult = await recordCanonicalEntityCoreTaskEvent({
                 taskId: originalTask.canonicalTaskId,
+                accountId: originalTask.canonicalAccountId,
                 expectedVersion: canonicalVersion,
                 idempotencyKey: pending.idempotencyKey,
                 eventType: pending.eventType,
@@ -1353,6 +1354,7 @@ export function EntityCoreChat() {
               try {
                 const checkpointResult = await saveCanonicalEntityCoreTaskCheckpoint({
                   taskId: originalTask.canonicalTaskId,
+                  accountId: originalTask.canonicalAccountId,
                   expectedVersion: canonicalVersion,
                   idempotencyKey: pending.idempotencyKey,
                   agentId: pending.agentId,
@@ -1979,6 +1981,7 @@ export function EntityCoreChat() {
               trackedTask = {
                 ...created.task,
                 canonicalTaskId: canonical.task.taskId,
+                canonicalAccountId: canonical.accountId,
                 canonicalTaskVersion: canonical.task.version,
               };
               canonicalTaskVersionsRef.current.set(canonical.task.taskId, canonical.task.version);
