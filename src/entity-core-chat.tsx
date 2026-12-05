@@ -1876,7 +1876,7 @@ export function EntityCoreChat() {
               canonicalTaskVersionsRef.current.set(canonical.task.taskId, canonical.task.version);
               createdState = {
                 ...created.state,
-                tasks: created.state.tasks.map((item) => item.taskId === created.task.taskId ? trackedTask! : item),
+                tasks: (created.state.tasks ?? []).map((item) => item.taskId === created.task.taskId ? trackedTask! : item),
               };
               ledgerNotice = "Task linked to the signed-in account's canonical Entity Core ledger.";
             } else if (canonical.reason === "migration_not_installed") {
