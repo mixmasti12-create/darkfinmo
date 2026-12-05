@@ -59,6 +59,17 @@ test("canonical task drafts reject unknown execution surfaces, capabilities and 
   assert.throws(() => normalizeEntityCoreTaskDraft(draft({ assignedAgentIds: [] })), /assignedAgentIds/);
 });
 
+test("canonical objectives reject shell, privileged execution, deployment and paper/live trading requests", () => {
+  for (const objective of [
+    "Run a shell command on the server.",
+    "Execute arbitrary code on the user's device.",
+    "Deploy to production after the review.",
+    "Research paper trading signals.",
+    "Place a live buy order through a broker.",
+    "Read API secrets from the environment.",
+  ]) assert.throws(() => normalizeEntityCoreTaskDraft(draft({ objective })), /prohibited operation/);
+});
+
 test("canonical task policy does not allow background execution by implication", () => {
   assert.throws(() => normalizeEntityCoreTaskDraft(draft({ executionPolicy: "background_authorized" })), /background execution/);
   assert.throws(() => normalizeEntityCoreTaskDraft(draft({ executionPolicy: "automatic" })), /background execution/);
