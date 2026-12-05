@@ -32,7 +32,7 @@ import {
   type NativeLocalAgentOSStatus,
 } from "./device-runner-native";
 import { BROWSER_WEBLLM_PROVIDER_ID, LOCAL_AGENT_OS_PROVIDER_ID } from "./entity-core-model-centre.mjs";
-import { listCanonicalEntityCoreTasks } from "./entity-core-task-ledger";
+import { listCanonicalEntityCoreTasks } from "./entity-core-task-ledger.ts";
 import type { EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 import { normalizeEntityCoreTaskLink } from "./device-runner-task-contract.mjs";
 import "./entity-core-home.css";
