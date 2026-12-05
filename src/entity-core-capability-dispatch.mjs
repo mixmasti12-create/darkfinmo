@@ -72,8 +72,21 @@ const CAPABILITIES = Object.freeze([
     agentId: "data-scout",
   },
 ]);
+const AUXILIARY_EXECUTORS = Object.freeze([
+  {
+    capabilityId: "general.public-web-research",
+    executorId: "entity-core-public-research-risk-audit",
+    agentId: "risk-auditor",
+  },
+  {
+    capabilityId: "general.public-web-research",
+    executorId: "entity-core-public-research-synthesis",
+    agentId: "commander",
+  },
+]);
+const ALL_EXECUTORS = [...CAPABILITIES, ...AUXILIARY_EXECUTORS];
 const CAPABILITY_BY_ID = new Map(CAPABILITIES.map((item) => [item.capabilityId, item]));
-const CAPABILITY_BY_EXECUTOR = new Map(CAPABILITIES.map((item) => [item.executorId, item]));
+const CAPABILITY_BY_EXECUTOR = new Map(ALL_EXECUTORS.map((item) => [item.executorId, item]));
 
 function requiredText(value, field, max = 180) {
   if (typeof value !== "string" || !value.trim() || value.trim().length > max) {
@@ -104,11 +117,49 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   if (selected.length < 1 || selected.length > AGENT_IDS.size || selected.some((id) => !AGENT_IDS.has(id))) {
     throw new Error("Capability dispatch plan contains an invalid agent selection.");
   }
+  const isPublicResearch = capabilityId === "general.public-web-research";
+  const requiredAgentIds = isPublicResearch ? ["risk-auditor"] : [];
   const selectedAgentIds = [...new Set([
     "commander",
     definition.agentId,
+    ...requiredAgentIds,
     ...selected.filter((id) => id !== "commander" && id !== definition.agentId),
   ])];
+  const steps = isPublicResearch
+    ? [
+        {
+          stepId: "collect-public-evidence",
+          instruction: "Data Scout retrieves public source leads and preserves source URLs and retrieval timestamps.",
+          expectedOutcome: "A bounded set of timestamped public source records, or an explicit source-unavailable warning.",
+          agentId: "data-scout",
+          executorId,
+          dependsOn: [],
+        },
+        {
+          stepId: "audit-public-evidence",
+          instruction: "Risk Auditor checks source URL safety, retrieval timestamp integrity, duplicate URLs and evidence completeness before the evidence ledger is written.",
+          expectedOutcome: "A provenance review, an explicit accepted/rejected source count and linked evidence references.",
+          agentId: "risk-auditor",
+          executorId: "entity-core-public-research-risk-audit",
+          dependsOn: ["collect-public-evidence"],
+        },
+        {
+          stepId: "synthesize-public-evidence",
+          instruction: "Commander synthesizes only the Risk Auditor-reviewed evidence and reports the limits of unverified source content.",
+          expectedOutcome: "A cited answer or an explicit wait state when the local model is unavailable.",
+          agentId: "commander",
+          executorId: "entity-core-public-research-synthesis",
+          dependsOn: ["audit-public-evidence"],
+        },
+      ]
+    : [{
+        stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
+        instruction: "Execute the explicitly registered " + definition.agentId + " adapter for " + capabilityId + ".",
+        expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
+        agentId: definition.agentId,
+        executorId,
+        dependsOn: [],
+      }];
   return {
     version: 1,
     route,
@@ -116,14 +167,7 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
     approvalGate: "user-action",
     createdAt: now.toISOString(),
     selectedAgentIds,
-    steps: [{
-      stepId: "dispatch-" + executorId.replace(/^entity-core-/, ""),
-      instruction: "Execute the explicitly registered " + definition.agentId + " adapter for " + capabilityId + ".",
-      expectedOutcome: "A real capability result or an explicit waiting, blocked or failed state.",
-      agentId: definition.agentId,
-      executorId,
-      dependsOn: [],
-    }],
+    steps,
   };
 }
 
@@ -187,7 +231,7 @@ export function createEntityCoreCapabilityExecutor({ executorId, capabilityId, e
       throw new Error("Capability executor refused a task or step outside its registered scope.");
     }
     await executeCapability(input);
-    return capabilityOutput(await readOutcome());
+    return capabilityOutput(await readOutcome(input));
   };
 }
 
@@ -215,7 +259,7 @@ export function createEntityCoreCapabilityExecutors({ executeCapability, handler
       throw new Error("Capability handler for " + executorId + " must be a function.");
     }
   }
-  return Object.fromEntries(CAPABILITIES.map((definition) => [
+  return Object.fromEntries(ALL_EXECUTORS.map((definition) => [
     definition.executorId,
     createEntityCoreCapabilityExecutor({
       executorId: definition.executorId,
