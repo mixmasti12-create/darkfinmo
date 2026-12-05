@@ -91,6 +91,20 @@ test("result normalization whitelists safe output and marks evidence limitations
   assert.ok(result.completedAt);
 });
 
+test("result text sanitizer preserves ordinary characters and removes control characters only", () => {
+  const task = validateDeviceRunnerTask({
+    ...baseTask,
+    taskType: "patch_proposal",
+    input: { sourceText: "const conceptual = true;" },
+  });
+  const result = normalizeDeviceRunnerResult({
+    summary: "A conceptual model result.",
+    proposedPatch: "A conceptual patch only.\u0000\u0007",
+  }, task);
+  assert.equal(result.summary, "A conceptual model result.");
+  assert.equal(result.proposedPatch, "A conceptual patch only.");
+});
+
 test("non-patch tasks cannot return a proposed diff", () => {
   const task = validateDeviceRunnerTask(baseTask);
   const result = normalizeDeviceRunnerResult({
