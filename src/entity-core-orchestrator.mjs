@@ -188,6 +188,10 @@ export function createUniversalEntityOrchestrator(options = {}) {
   const now = options.now ?? (() => new Date());
   const makeId = options.makeId ?? defaultId;
   const executors = new Map(Object.entries(options.executors ?? {}));
+  const maxConcurrentSteps = options.maxConcurrentSteps ?? 4;
+  if (!Number.isInteger(maxConcurrentSteps) || maxConcurrentSteps < 1 || maxConcurrentSteps > 4) {
+    throw new Error("maxConcurrentSteps must be an integer between one and four.");
+  }
   // Tool execution is denied unless the caller supplies the Core permission check.
   const authorize = options.authorize ?? (() => false);
   const onEvent = options.onEvent ?? (() => undefined);
@@ -251,83 +255,154 @@ export function createUniversalEntityOrchestrator(options = {}) {
     task.status = "running";
     task.updatedAt = now().toISOString();
     addEvent("task_started", "Universal task execution started.");
-    const outputs = [];
-    for (const step of task.steps) {
-      if (step.status === "completed") {
-        outputs.push({ stepId: step.stepId, output: step.output });
-        continue;
-      }
-      const unmet = step.dependsOn.filter((dependencyId) =>
-        !task.steps.some((prior) => prior.stepId === dependencyId && prior.status === "completed"));
-      if (unmet.length) {
-        step.status = "blocked";
-        step.error = "Dependencies are incomplete: " + unmet.join(", ");
-        task.status = "blocked";
-        task.error = step.error;
-        task.updatedAt = now().toISOString();
-        addEvent("step_blocked", "Step was blocked by an incomplete dependency.", { stepId: step.stepId, agentId: step.agentId });
-        break;
-      }
-      const executor = executors.get(step.executorId) ?? executors.get(step.agentId);
-      if (typeof executor !== "function") {
-        step.status = "blocked";
-        step.error = "No executor is registered for " + step.executorId + ".";
-        task.status = "blocked";
-        task.error = step.error;
-        task.updatedAt = now().toISOString();
-        addEvent("executor_unavailable", "No real executor is registered; task was not marked complete.", {
-          stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+    const outputs = task.steps
+      .filter((step) => step.status === "completed" && step.output && typeof step.output === "object")
+      .map((step) => ({ stepId: step.stepId, agentId: step.agentId, output: step.output }));
+    const dependencyIdsFor = (step) => Array.isArray(step.dependsOn)
+      ? step.dependsOn
+      : (() => {
+          const index = task.steps.findIndex((item) => item.stepId === step.stepId);
+          return index <= 0 ? [] : [task.steps[index - 1].stepId];
+        })();
+
+    while (task.status === "running") {
+      const unfinished = task.steps.filter((step) => step.status !== "completed" && step.status !== "skipped");
+      if (unfinished.length === 0) break;
+
+      // Propagate a blocked or skipped dependency before considering new work.
+      const dependencyBlocked = unfinished.find((step) => dependencyIdsFor(step).some((dependencyId) => {
+        const dependency = task.steps.find((item) => item.stepId === dependencyId);
+        return !dependency || ["blocked", "failed", "skipped"].includes(dependency.status);
+      }));
+      if (dependencyBlocked) {
+        const unmet = dependencyIdsFor(dependencyBlocked).filter((dependencyId) => {
+          const dependency = task.steps.find((item) => item.stepId === dependencyId);
+          return !dependency || dependency.status !== "completed";
         });
-        break;
-      }
-      let permitted = false;
-      try {
-        permitted = await authorize({ task: structuredClone(task), step: structuredClone(step), context });
-      } catch {
-        permitted = false;
-      }
-      if (permitted !== true) {
-        step.status = "blocked";
-        step.error = "The required permission was not granted.";
+        dependencyBlocked.status = "blocked";
+        dependencyBlocked.error = "Dependencies did not complete: " + unmet.join(", ");
         task.status = "blocked";
-        task.error = step.error;
+        task.error = dependencyBlocked.error;
         task.updatedAt = now().toISOString();
-        addEvent("permission_denied", "Permission check denied this step.", {
-          stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+        addEvent("step_blocked", "Step was blocked by an incomplete dependency.", {
+          stepId: dependencyBlocked.stepId, agentId: dependencyBlocked.agentId,
         });
         break;
       }
 
-      step.status = "running";
-      step.attempt += 1;
-      step.startedAt = now().toISOString();
-      task.updatedAt = step.startedAt;
-      addEvent("step_started", "Assigned agent started its task step.", {
-        stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
-      });
-      try {
-        const output = await executor({
-          task: structuredClone(task),
-          step: structuredClone(step),
-          context,
-          priorOutputs: outputs.slice(),
-        });
-        if (!output || typeof output !== "object" || Array.isArray(output)) {
-          throw new Error("Executor returned no structured result.");
+      const ready = unfinished.filter((step) =>
+        ["pending", "blocked"].includes(step.status) &&
+        dependencyIdsFor(step).every((dependencyId) =>
+          task.steps.some((prior) => prior.stepId === dependencyId && prior.status === "completed")
+        )
+      );
+      if (ready.length === 0) {
+        task.status = "blocked";
+        task.error = "No pending step is ready; the task graph cannot make further progress.";
+        task.updatedAt = now().toISOString();
+        addEvent("task_blocked", "Task has no executable dependency-ready step.");
+        break;
+      }
+
+      const batch = ready.slice(0, maxConcurrentSteps);
+      // Preflight every step in the next wave before invoking any executor.
+      // A missing adapter or denied permission therefore cannot leave a
+      // partially-started wave of sibling operations.
+      const preflight = await Promise.all(batch.map(async (step) => {
+        const executor = executors.get(step.executorId) ?? executors.get(step.agentId);
+        if (typeof executor !== "function") {
+          return { step, executor: null, reason: "executor_unavailable" };
         }
+        let permitted = false;
+        try {
+          permitted = await authorize({ task: structuredClone(task), step: structuredClone(step), context });
+        } catch {
+          permitted = false;
+        }
+        return { step, executor, reason: permitted === true ? null : "permission_denied" };
+      }));
+      const rejected = preflight.filter((item) => item.reason !== null);
+      if (rejected.length) {
+        task.status = "blocked";
+        task.error = rejected.map((item) => item.reason === "executor_unavailable"
+          ? "No executor is registered for " + item.step.executorId + "."
+          : "The required permission was not granted for " + item.step.stepId + ".").join(" ");
+        task.updatedAt = now().toISOString();
+        for (const item of rejected) {
+          item.step.status = "blocked";
+          item.step.error = item.reason === "executor_unavailable"
+            ? "No executor is registered for " + item.step.executorId + "."
+            : "The required permission was not granted.";
+          addEvent(item.reason, item.reason === "executor_unavailable"
+            ? "No real executor is registered; task was not marked complete."
+            : "Permission check denied this step.", {
+            stepId: item.step.stepId, agentId: item.step.agentId, toolId: item.step.executorId,
+          });
+        }
+        break;
+      }
+
+      for (const item of preflight) {
+        item.step.status = "running";
+        item.step.attempt += 1;
+        item.step.startedAt = now().toISOString();
+        item.step.error = null;
+        task.updatedAt = item.step.startedAt;
+        addEvent("step_started", "Assigned agent started its task step.", {
+          stepId: item.step.stepId, agentId: item.step.agentId, toolId: item.step.executorId,
+        });
+      }
+
+      const waveOutputs = await Promise.all(preflight.map(async (item) => {
+        try {
+          const output = await item.executor({
+            task: structuredClone(task),
+            step: structuredClone(item.step),
+            context,
+            priorOutputs: outputs.slice(),
+          });
+          if (!output || typeof output !== "object" || Array.isArray(output)) {
+            throw new Error("Executor returned no structured result.");
+          }
+          return { step: item.step, output, error: null };
+        } catch (error) {
+          return {
+            step: item.step,
+            output: null,
+            error: error instanceof Error ? error.message.slice(0, 500) : "Executor failed.",
+          };
+        }
+      }));
+
+      const dispositions = [];
+      const failures = [];
+      for (const item of waveOutputs) {
+        const { step, output, error } = item;
+        if (error) {
+          step.status = "failed";
+          step.error = error;
+          task.updatedAt = now().toISOString();
+          failures.push({ step, error });
+          addEvent("step_failed", "Agent step failed; dependent work will not start.", {
+            stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+          });
+          continue;
+        }
+
         step.status = "completed";
         step.output = output;
         step.error = null;
+        step.completedAt = now().toISOString();
         if (Array.isArray(output.evidenceRefs)) {
           task.evidenceRefs = [...new Set([...(task.evidenceRefs ?? []), ...output.evidenceRefs.filter((item) => typeof item === "string")])].slice(0, 100);
         }
-        step.completedAt = now().toISOString();
         outputs.push({ stepId: step.stepId, agentId: step.agentId, output });
         task.updatedAt = step.completedAt;
         addEvent("step_completed", "Assigned executor completed its task step.", {
           stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
           evidenceRefs: Array.isArray(output.evidenceRefs) ? output.evidenceRefs : [],
         });
+
         const requestedDisposition = output.taskDisposition;
         const dispositionMap = {
           "waiting-for-input": "waiting_for_input",
@@ -337,35 +412,42 @@ export function createUniversalEntityOrchestrator(options = {}) {
           failed: "failed",
           completed: "completed",
         };
-        if (typeof requestedDisposition === "string" && dispositionMap[requestedDisposition]) {
-          const mapped = dispositionMap[requestedDisposition];
-          if (mapped !== "completed") {
-            task.status = mapped;
-            task.error = typeof output.error === "string" ? output.error.slice(0, 500) : null;
-            if (mapped === "waiting_for_input" || mapped === "blocked") {
-              step.status = "blocked";
-              step.error = task.error ?? (typeof output.summary === "string" ? output.summary : "Additional input or permission is required.");
-            } else if (mapped === "failed") {
-              step.status = "failed";
-              step.error = task.error ?? "The capability executor reported failure.";
-            }
-            task.updatedAt = now().toISOString();
-            const dispositionEvent = mapped === "failed" ? "task_failed" : mapped === "blocked" ? "task_blocked" : "task_waiting";
-            addEvent(dispositionEvent, typeof output.summary === "string" ? output.summary : "The capability handler returned a non-terminal task state.", {
-              stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
-              evidenceRefs: Array.isArray(output.evidenceRefs) ? output.evidenceRefs : [],
-            });
-            break;
+        const mapped = typeof requestedDisposition === "string" ? dispositionMap[requestedDisposition] : null;
+        if (mapped && mapped !== "completed") {
+          task.error = typeof output.error === "string" ? output.error.slice(0, 500) : null;
+          if (mapped === "waiting_for_input" || mapped === "blocked") {
+            step.status = "blocked";
+            step.error = task.error ?? (typeof output.summary === "string" ? output.summary : "Additional input or permission is required.");
+          } else if (mapped === "failed") {
+            step.status = "failed";
+            step.error = task.error ?? "The capability executor reported failure.";
           }
+          dispositions.push({ step, mapped, summary: typeof output.summary === "string"
+            ? output.summary
+            : "The capability handler returned a non-terminal task state." });
         }
-      } catch (error) {
-        step.status = "failed";
-        step.error = error instanceof Error ? error.message.slice(0, 500) : "Executor failed.";
+      }
+
+      if (failures.length) {
         task.status = "failed";
-        task.error = step.error;
+        task.error = failures[0].error;
         task.updatedAt = now().toISOString();
-        addEvent("step_failed", "Agent step failed; remaining dependent work was not started.", {
-          stepId: step.stepId, agentId: step.agentId, toolId: step.executorId,
+        addEvent("task_failed", "At least one concurrently executed step failed; dependent work was stopped.", {
+          stepId: failures[0].step.stepId, agentId: failures[0].step.agentId,
+          toolId: failures[0].step.executorId,
+        });
+        break;
+      }
+      if (dispositions.length) {
+        const priority = { failed: 0, blocked: 1, waiting_for_input: 2, waiting_for_approval: 3 };
+        dispositions.sort((a, b) => priority[a.mapped] - priority[b.mapped]);
+        const selected = dispositions[0];
+        task.status = selected.mapped;
+        task.updatedAt = now().toISOString();
+        const dispositionEvent = selected.mapped === "failed" ? "task_failed"
+          : selected.mapped === "blocked" ? "task_blocked" : "task_waiting";
+        addEvent(dispositionEvent, selected.summary, {
+          stepId: selected.step.stepId, agentId: selected.step.agentId, toolId: selected.step.executorId,
         });
         break;
       }
@@ -375,7 +457,9 @@ export function createUniversalEntityOrchestrator(options = {}) {
       task.status = "completed";
       task.completedAt = now().toISOString();
       task.updatedAt = task.completedAt;
-      task.result = { outputs };
+      task.result = { outputs: task.steps.map((step) => ({
+        stepId: step.stepId, agentId: step.agentId, output: step.output,
+      })) };
       addEvent("task_completed", "All planned steps completed with structured executor results.");
     } else if (task.status === "running") {
       task.status = "blocked";
