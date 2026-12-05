@@ -4,7 +4,7 @@ import test from "node:test";
 
 const read = (path) => readFile(new URL("../" + path, import.meta.url), "utf8");
 
-const [activity, vault, manifest, build, nativeApi, home, main, workflow, runnerApi, runnerLoop, chat] = await Promise.all([
+const [activity, vault, manifest, build, nativeApi, home, main, workflow, runnerApi, runnerLoop, chat, taskContract] = await Promise.all([
   read("android/app/src/main/java/com/darkfinmo/mobile/MainActivity.java"),
   read("android/app/src/main/java/com/darkfinmo/mobile/DeviceCredentialStore.java"),
   read("android/app/src/main/AndroidManifest.xml"),
@@ -16,6 +16,7 @@ const [activity, vault, manifest, build, nativeApi, home, main, workflow, runner
   read("android/app/src/main/java/com/darkfinmo/mobile/DeviceRunnerApi.java"),
   read("android/app/src/main/java/com/darkfinmo/mobile/DeviceRunnerLoop.java"),
   read("src/entity-core-chat.tsx"),
+  read("src/device-runner-task-contract.mjs"),
 ]);
 
 test("Android WebView is pinned to the isolated DarkFinMo candidate origin", () => {
@@ -79,7 +80,7 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(nativeApi, /revoke_device_runner_device/);
   assert.match(home, /Pair this Android device/);
   assert.match(home, /Revoke device/);
-  assert.match(home, /Background task execution is not enabled/);
+  assert.match(home, /Background execution is not enabled/);
   assert.match(vault, /activeAccountId\.equals\(sessionUser\)/);
   assert.match(vault, /deviceId/);
   assert.match(nativeApi, /registrationAttempted/);
@@ -89,7 +90,7 @@ test("native bridge does not return credentials or enable background execution",
   assert.match(home, /Account confirmation required/);
   assert.doesNotMatch(nativeApi, /storeCurrentSessionOnDevice\(\);/);
   assert.match(home, /getNativeDeviceRunnerStatus/);
-  assert.match(home, /Background task execution is not enabled in this build/);
+  assert.match(home, /Background execution is not enabled/);
   assert.match(main, /ViewCompat\.setOnApplyWindowInsetsListener/);
 });
 
@@ -146,7 +147,8 @@ test("Entity Core requires an explicitly loaded local model and user approval fo
   assert.match(nativeApi, /resume_device_runner_task/);
   assert.match(chat, /executeEntityCoreDeviceTask/);
   assert.match(chat, /sharedEntityCoreModelCentre\.generate/);
-  assert.match(chat, /cloudFallbackUsed: false/);
+  assert.match(chat, /normalizeDeviceRunnerResult/);
+  assert.match(taskContract, /cloudFallbackUsed: false/);
   assert.match(home, /Sources must be supplied in the task context/);
   assert.match(home, /Background execution is not enabled/);
   assert.doesNotMatch(home, /FOREGROUND_SERVICE|WorkManager/);
