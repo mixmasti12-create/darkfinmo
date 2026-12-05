@@ -70,6 +70,65 @@ test("account changes during a request fail closed even if the RPC returns a tas
   await assert.rejects(adapter.createTask(createInput()), /active account changed during/);
 });
 
+test("canonical history reads use bounded owner-scoped RPCs and normalize parent task rows", async () => {
+  const calls = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      return { data: [{
+        task_id: taskId, client_task_id: "task_client_123", trace_id: "trace_client_123",
+        conversation_id: "conversation_123", source_surface: "entity_core_web",
+        capability_id: "general.public-web-research",
+        objective: "Research public evidence.", status: "running", version: 3,
+        event_sequence: 4, checkpoint_sequence: 1,
+        execution_policy: "foreground_user_initiated", summary: "Collecting evidence.",
+        created_at: "2026-12-05T10:00:00.000Z", updated_at: "2026-12-05T10:01:00.000Z",
+      }] };
+    },
+  });
+  const result = await adapter.listTasks(500);
+  assert.equal(result.status, "listed");
+  assert.equal(result.tasks.length, 1);
+  assert.equal(result.tasks[0].taskId, taskId);
+  assert.equal(result.tasks[0].version, 3);
+  assert.equal(calls[0].name, "list_entity_core_tasks");
+  assert.equal(calls[0].args.p_limit, 100);
+  assert.equal("p_user_id" in calls[0].args, false);
+});
+
+test("canonical task event and checkpoint history use account-bound read RPCs", async () => {
+  const calls = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      if (name === "list_entity_core_task_events") return { data: [{
+        event_id: uuid(5), task_id: taskId, sequence: 2, event_type: "task_started",
+        from_status: "planned", to_status: "running", source_surface: "entity_core_web",
+        actor_type: "system", actor_id: "entity-core-web", summary: "Started.",
+        details_json: {}, created_at: "2026-12-05T10:02:00.000Z",
+      }] };
+      return { data: [{
+        checkpoint_id: uuid(6), task_id: taskId, sequence: 1,
+        source_surface: "entity_core_web", source_sequence: 1,
+        agent_id: "data-scout", step_id: "collect-sources", phase: "progress",
+        progress: 40, state_json: { acceptedSourceCount: 2 },
+        created_at: "2026-12-05T10:03:00.000Z",
+      }] };
+    },
+  });
+  const events = await adapter.listEvents(taskId, 1, 600);
+  const checkpoints = await adapter.listCheckpoints(taskId, 0, 600);
+  assert.equal(events.events[0].sequence, 2);
+  assert.equal(events.events[0].status, "running");
+  assert.equal(checkpoints.checkpoints[0].agentId, "data-scout");
+  assert.equal(checkpoints.checkpoints[0].progress, 40);
+  assert.equal(calls[0].args.p_after_sequence, 1);
+  assert.equal(calls[0].args.p_limit, 200);
+  assert.equal(calls[1].name, "list_entity_core_task_checkpoints");
+});
+
 test("event adapter sends expected version and idempotency key and validates acknowledgement", async () => {
   const calls = [];
   const adapter = createEntityCoreTaskLedgerAdapter({
