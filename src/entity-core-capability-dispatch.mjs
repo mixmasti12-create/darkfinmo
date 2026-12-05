@@ -104,11 +104,11 @@ export function createEntityCoreCapabilityDispatchPlan(input, now = new Date()) 
   if (selected.length < 1 || selected.length > AGENT_IDS.size || selected.some((id) => !AGENT_IDS.has(id))) {
     throw new Error("Capability dispatch plan contains an invalid agent selection.");
   }
-  const selectedAgentIds = [
+  const selectedAgentIds = [...new Set([
     "commander",
     definition.agentId,
     ...selected.filter((id) => id !== "commander" && id !== definition.agentId),
-  ];
+  ])];
   return {
     version: 1,
     route,
