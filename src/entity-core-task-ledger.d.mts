@@ -1,6 +1,38 @@
 import type { EntityCoreTaskDraftInput, EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 export type { EntityCoreTaskDraftInput, EntityCoreTaskRecord } from "./entity-core-task-contract.mjs";
 
+
+export interface EntityCoreTaskExecutionClaimed {
+  readonly status: "claimed";
+  readonly taskId: string;
+  readonly claimantId: string;
+  readonly generation: number;
+  readonly leaseExpiresAt: string;
+  readonly version: number;
+  readonly taskStatus: "running";
+  readonly accountId: string;
+}
+export interface EntityCoreTaskExecutionClaimDenied {
+  readonly status: "denied";
+  readonly reason: "already_claimed" | "not_runnable";
+  readonly taskId: string;
+  readonly accountId: string;
+}
+export interface EntityCoreTaskExecutionLeaseRenewed {
+  readonly status: "renewed" | "lost";
+  readonly taskId: string;
+  readonly generation: number;
+  readonly leaseExpiresAt: string | null;
+  readonly accountId: string;
+}
+export interface EntityCoreTaskExecutionLeaseReleased {
+  readonly status: "released";
+  readonly released: boolean;
+  readonly taskId: string;
+  readonly generation: number;
+  readonly accountId: string;
+}
+
 export interface EntityCoreTaskLedgerUnavailable {
   readonly status: "unavailable";
   readonly reason: "signed_out" | "migration_not_installed";
@@ -46,6 +78,18 @@ export function createEntityCoreTaskLedgerAdapter(options?: {
   listTasks(limit?: number, cursor?: { createdAt: string; taskId: string } | null): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
   listEvents(taskId: string, afterSequence?: number, limit?: number): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
   listCheckpoints(taskId: string, afterSequence?: number, limit?: number): Promise<EntityCoreTaskLedgerListed | EntityCoreTaskLedgerUnavailable>;
-  recordEvent(input: Record<string, unknown>): Promise<EntityCoreTaskLedgerRecorded | EntityCoreTaskLedgerUnavailable>;
-  saveCheckpoint(input: Record<string, unknown>): Promise<EntityCoreTaskLedgerCheckpointSaved | EntityCoreTaskLedgerUnavailable>;
+  recordEvent(input: Record<string, unknown> & { claimantId: string; claimGeneration: number }): Promise<EntityCoreTaskLedgerRecorded | EntityCoreTaskLedgerUnavailable>;
+  saveCheckpoint(input: Record<string, unknown> & { claimantId: string; claimGeneration: number }): Promise<EntityCoreTaskLedgerCheckpointSaved | EntityCoreTaskLedgerUnavailable>;
+
+  claimExecution(input: {
+    taskId: string; claimantId: string; accountId?: string;
+    leaseSeconds?: number;
+    sourceSurface?: "entity_core_web" | "android_device" | "local_agent_os" | "agent_os_cloud";
+  }): Promise<EntityCoreTaskExecutionClaimed | EntityCoreTaskExecutionClaimDenied | EntityCoreTaskLedgerUnavailable>;
+  renewExecutionClaim(input: {
+    taskId: string; claimantId: string; generation: number; accountId?: string; leaseSeconds?: number;
+  }): Promise<EntityCoreTaskExecutionLeaseRenewed | EntityCoreTaskLedgerUnavailable>;
+  releaseExecutionClaim(input: {
+    taskId: string; claimantId: string; generation: number; accountId?: string;
+  }): Promise<EntityCoreTaskExecutionLeaseReleased | EntityCoreTaskLedgerUnavailable>;
 };
