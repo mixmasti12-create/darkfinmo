@@ -325,6 +325,189 @@ async function handleDataApi(route) {
   await jsonReply(route, 404, { message: "Unexpected mock Data API table", code: "NOT_FOUND" });
 }
 
+
+// All connector responses in this browser test are disposable fixtures. No
+// GitHub or Render provider API is contacted by this test.
+let connectorScenario = null;
+const connectorRequests = [];
+const connectorPrivateMarker = "PRIVATE_PROVIDER_RESPONSE_MUST_NOT_REACH_CHAT";
+
+async function handleConnector(route) {
+  const request = route.request();
+  const url = new URL(request.url());
+  const path = url.pathname;
+  const authorization = request.headers().authorization ?? "";
+  connectorRequests.push({ method: request.method(), path, authorization });
+
+  if (request.method() !== "GET") {
+    await jsonReply(route, 405, { error: "read_only_only" });
+    return;
+  }
+  if (!currentUser || authorization !== "Bearer mock-jwt-" + currentUser.id) {
+    await jsonReply(route, 401, { error: "unauthenticated" });
+    return;
+  }
+
+  const scenario = connectorScenario;
+  const provider = scenario?.provider;
+  const githubConnected = provider === "github";
+  const renderConnected = provider === "render";
+  if (path === "/api/v1/connectors/status") {
+    await jsonReply(route, 200, {
+      authentication: "verified",
+      connectors: {
+        github: githubConnected
+          ? { state: "connected_read_only", access: "read_only" }
+          : { state: "not_connected", access: "none" },
+        render: renderConnected
+          ? { state: "connected_read_only", access: "read_only" }
+          : { state: "not_connected", access: "none" },
+      },
+    });
+    return;
+  }
+
+  if (path === "/api/v1/connectors/github/repositories" && githubConnected) {
+    await jsonReply(route, 200, {
+      repositories: scenario.repositories ?? [],
+      selected: scenario.selectedRepositories ?? [],
+    });
+    return;
+  }
+  const githubMetadata = path.match(/^\/api\/v1\/connectors\/github\/repositories\/(\d+)\/metadata$/);
+  if (githubMetadata && githubConnected) {
+    if (scenario.metadataStatus) {
+      await jsonReply(route, scenario.metadataStatus, {
+        error: scenario.metadataStatus === 403 ? "forbidden" : "not_found",
+        diagnostic: connectorPrivateMarker,
+      });
+      return;
+    }
+    await jsonReply(route, 200, {
+      id: Number(githubMetadata[1]),
+      fullName: scenario.selectedRepositories?.[0]?.fullName ?? "fixture/repository",
+      private: true,
+      defaultBranch: "main",
+      url: "https://github.com/fixture/repository",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    });
+    return;
+  }
+
+  if (path === "/api/v1/connectors/render/services" && renderConnected) {
+    await jsonReply(route, 200, {
+      services: scenario.services ?? [],
+      selected: scenario.selectedServiceIds ?? [],
+    });
+    return;
+  }
+  const renderMetadata = path.match(/^\/api\/v1\/connectors\/render\/services\/([A-Za-z0-9_-]+)\/metadata$/);
+  if (renderMetadata && renderConnected) {
+    if (scenario.metadataStatus) {
+      await jsonReply(route, scenario.metadataStatus, {
+        error: scenario.metadataStatus === 403 ? "forbidden" : "not_found",
+        diagnostic: connectorPrivateMarker,
+      });
+      return;
+    }
+    const service = (scenario.services ?? []).find((item) => item.id === renderMetadata[1]);
+    await jsonReply(route, 200, {
+      id: renderMetadata[1],
+      name: service?.name ?? "fixture-service",
+      type: "web_service",
+      region: "singapore",
+      branch: "main",
+      serviceUrl: "https://fixture.onrender.com",
+      dashboardUrl: "https://dashboard.render.com/web/fixture",
+      suspended: "not_suspended",
+      updatedAt: "2026-12-05T00:00:00.000Z",
+    });
+    return;
+  }
+  if (/^\/api\/v1\/connectors\/render\/services\/[A-Za-z0-9_-]+\/logs$/.test(path) && renderConnected) {
+    await jsonReply(route, 200, { logs: [], hasMore: false, retrievedAt: "2026-12-05T00:00:00.000Z" });
+    return;
+  }
+
+  await jsonReply(route, 404, { error: "fixture_route_not_found" });
+}
+
+async function latestConnectorTask(page, capabilityId, requestText) {
+  return page.evaluate(async ({ expectedCapabilityId, expectedText }) => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open("darkfinmo-entity-memory", 1);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    const state = await new Promise((resolve, reject) => {
+      const request = db.transaction("entity-state", "readonly").objectStore("entity-state").get("primary");
+      request.onsuccess = () => resolve(request.result?.state ?? null);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    const task = [...(state?.tasks ?? [])].reverse().find((item) =>
+      item.capabilityId === expectedCapabilityId && String(item.query ?? "").includes(expectedText));
+    if (!task) return null;
+    const traceSummaries = (state?.taskTrace ?? [])
+      .filter((event) => event.taskId === task.taskId)
+      .map((event) => String(event.summary ?? ""));
+    return {
+      taskId: task.taskId,
+      capabilityId: task.capabilityId,
+      status: task.status,
+      summary: task.summary,
+      traceSummaries,
+    };
+  }, { expectedCapabilityId: capabilityId, expectedText: requestText });
+}
+
+async function submitConnectorChat(page, {
+  prompt,
+  expectedText,
+  capabilityId,
+  scenario = null,
+  authenticated = true,
+}) {
+  connectorScenario = scenario;
+  const priorRequestCount = connectorRequests.length;
+  await page.getByRole("button", { name: "+ New chat", exact: true }).click();
+  const composer = page.getByRole("textbox", { name: "Message Entity Core" });
+  await composer.waitFor({ state: "visible" });
+  await composer.fill(prompt);
+  await page.getByRole("button", { name: "Send ↑", exact: true }).click();
+
+  const answer = page.locator(".entity-chat-message.is-assistant").filter({ hasText: expectedText }).last();
+  await answer.waitFor({ state: "visible" });
+  const responseText = await answer.innerText();
+  assert.doesNotMatch(responseText, new RegExp(connectorPrivateMarker),
+    "Provider error response bodies must never be disclosed in the chat.");
+
+  const task = await latestConnectorTask(page, capabilityId, prompt);
+  assert.ok(task, "The connector request must remain linked to the originating task.");
+  assert.equal(task.status, "waiting-for-input",
+    "A connector request without approved resource evidence must remain waiting for input.");
+  assert.ok(String(task.summary ?? "").includes(expectedText),
+    "The task ledger must retain the same connector blocker shown in the chat.");
+  assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected resource."), false,
+    "A denied or unselected connector read must never be logged as successful evidence retrieval.");
+  assert.ok(task.traceSummaries.some((summary) =>
+    summary === "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat."),
+  "The task trace must preserve the actual connector blocker as a waiting event.");
+
+  const calls = connectorRequests.slice(priorRequestCount);
+  if (!authenticated) {
+    assert.deepEqual(calls, [], "Unauthenticated chat requests must not call connector endpoints.");
+  } else {
+    assert.ok(calls.length >= 2, "Authenticated connector requests must check status and the selected-resource listing.");
+    assert.ok(calls.every((item) => item.method === "GET"), "Every connector request must remain GET-only.");
+    assert.ok(calls.every((item) => item.authorization === "Bearer mock-jwt-" + currentUser.id),
+      "Every connector request must carry the active account's token.");
+    assert.ok(calls.every((item) => !/secrets|environment|deploy|restart|rollback|config/i.test(item.path)),
+      "Connector chat must not access secrets, deployments or configuration endpoints.");
+  }
+  return { responseText, calls, task };
+}
+
 const browser = await chromium.launch({ headless: true });
 try {
   const context = await browser.newContext({
@@ -338,6 +521,10 @@ try {
     }
     if (url.origin === appOrigin && url.pathname.startsWith(dataApiPath + "/")) {
       await handleDataApi(route);
+      return;
+    }
+    if (url.origin === appOrigin && url.pathname.startsWith("/api/v1/connectors/")) {
+      await handleConnector(route);
       return;
     }
     if (url.origin === appOrigin) {
@@ -372,6 +559,13 @@ try {
   await page.goto(appUrl, { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle");
   await page.locator("#accountButton").waitFor();
+  await page.locator(".entity-chat").waitFor({ state: "visible" });
+  await submitConnectorChat(page, {
+    prompt: "Inspect my GitHub repository",
+    expectedText: "Sign in to DarkFinMo before using a private GitHub or Render connection.",
+    capabilityId: "general.github-readonly",
+    authenticated: false,
+  });
 
   // Account A: sign-up, profile creation, and account-owned watchlist save.
   await page.locator("#accountButton").click();
@@ -406,6 +600,112 @@ try {
   }
   await page.getByText("Private profile: Researcher One", { exact: true }).waitFor();
 
+  // Sign-up above provides a disposable mocked account session. Close the
+  // account popover before testing selected-resource connector prompts.
+  await page.locator("#accountButton").click();
+  const githubNoSelection = await submitConnectorChat(page, {
+    prompt: "Inspect my GitHub repository",
+    expectedText: "No GitHub repositories are selected",
+    capabilityId: "general.github-readonly",
+    scenario: {
+      provider: "github",
+      repositories: [{ id: 11, fullName: "fixture/available" }],
+      selectedRepositories: [],
+    },
+  });
+  assert.equal(githubNoSelection.calls.some((item) => item.path.includes("/metadata")), false,
+    "An unselected GitHub connection must not resolve repository metadata.");
+
+  const githubUnselected = await submitConnectorChat(page, {
+    prompt: "Inspect GitHub repository fixture/private-target",
+    expectedText: "not selected for DarkFinMo",
+    capabilityId: "general.github-readonly",
+    scenario: {
+      provider: "github",
+      repositories: [
+        { id: 11, fullName: "fixture/selected" },
+        { id: 12, fullName: "fixture/private-target" },
+      ],
+      selectedRepositories: [{ id: 11, fullName: "fixture/selected" }],
+    },
+  });
+  assert.equal(githubUnselected.calls.some((item) => item.path.endsWith("/12/metadata")), false,
+    "A named but unselected GitHub repository must never be substituted or opened.");
+
+  for (const [label, statusCode, expectedText] of [
+    ["forbidden", 403, "not authorized for this account"],
+    ["missing", 404, "not found or is no longer shared"],
+  ]) {
+    const outcome = await submitConnectorChat(page, {
+      prompt: "Inspect GitHub repository fixture/" + label,
+      expectedText,
+      capabilityId: "general.github-readonly",
+      scenario: {
+        provider: "github",
+        repositories: [{ id: statusCode, fullName: "fixture/" + label }],
+        selectedRepositories: [{ id: statusCode, fullName: "fixture/" + label }],
+        metadataStatus: statusCode,
+      },
+    });
+    assert.ok(outcome.calls.some((item) => item.path.endsWith("/" + statusCode + "/metadata")),
+      "The selected GitHub resource must be checked and the provider's permission/not-found result surfaced.");
+  }
+
+  const renderNoSelection = await submitConnectorChat(page, {
+    prompt: "Inspect my Render service",
+    expectedText: "No Render services are selected",
+    capabilityId: "general.render-readonly",
+    scenario: {
+      provider: "render",
+      services: [{ id: "srv-available", name: "available-service" }],
+      selectedServiceIds: [],
+    },
+  });
+  assert.equal(renderNoSelection.calls.some((item) => item.path.includes("/metadata")), false,
+    "An unselected Render connection must not resolve service metadata.");
+
+  const renderUnselected = await submitConnectorChat(page, {
+    prompt: "Inspect Render private-worker logs",
+    expectedText: "not selected for DarkFinMo",
+    capabilityId: "general.render-readonly",
+    scenario: {
+      provider: "render",
+      services: [
+        { id: "srv-selected", name: "selected-web" },
+        { id: "srv-private", name: "private-worker" },
+      ],
+      selectedServiceIds: ["srv-selected"],
+    },
+  });
+  assert.equal(renderUnselected.calls.some((item) => item.path.includes("/srv-private/metadata")), false,
+    "A named but unselected Render service must never be substituted or opened.");
+
+  for (const [label, statusCode, expectedText] of [
+    ["forbidden-service", 403, "not authorized for this account"],
+    ["missing-service", 404, "not found or is no longer shared"],
+  ]) {
+    const outcome = await submitConnectorChat(page, {
+      prompt: "Inspect Render " + label + " logs",
+      expectedText,
+      capabilityId: "general.render-readonly",
+      scenario: {
+        provider: "render",
+        services: [{ id: "srv-" + label, name: label }],
+        selectedServiceIds: ["srv-" + label],
+        metadataStatus: statusCode,
+      },
+    });
+    assert.ok(outcome.calls.some((item) => item.path.endsWith("/metadata")),
+      "The selected Render service must be checked and permission/not-found errors surfaced.");
+  }
+  assert.ok(connectorRequests.length > 0, "The authenticated connector scenarios must exercise the chat connector adapter.");
+  assert.deepEqual(connectorRequests.filter((item) => item.method !== "GET"), [],
+    "The chat connector browser suite must never issue writes.");
+  assert.deepEqual(tokenProblems, [], "Connector requests must use the active mock account's JWT.");
+  assert.deepEqual(unexpectedExternalRequests, [], "No real GitHub, Render or other external provider may be contacted.");
+
+  // Restore the account popover expected by the existing private-export flow.
+  await page.locator("#accountButton").click();
   await page.getByRole("button", { name: "More tools", exact: true }).click();
   await page.getByRole("button", { name: "Account Watchlist", exact: true }).click();
   await page.locator("#page-portfolio").waitFor({ state: "visible" });
