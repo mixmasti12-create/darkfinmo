@@ -3340,9 +3340,10 @@ export function EntityCoreChat() {
             githubReadOnlyAvailable: false,
             renderReadOnlyAvailable: false,
           };
-          if (capabilityId === "general.github-readonly"
-            || capabilityId === "general.render-readonly"
-            || capabilityId === "general.connected-app-review") {
+          if (connectorIntent !== "both"
+            && (capabilityId === "general.github-readonly"
+              || capabilityId === "general.render-readonly"
+              || capabilityId === "general.connected-app-review")) {
             connectorAvailabilityPromise ??= (async () => {
               let accessToken: string | null = null;
               try {
