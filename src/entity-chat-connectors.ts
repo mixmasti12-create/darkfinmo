@@ -362,6 +362,77 @@ async function runSelectedConnectorRead(
 }
 
 /**
+ * Resolve whether the authenticated account has at least one explicitly selected
+ * resource for each read-only connector. This is capability discovery only:
+ * it does not read repository/service content or grant access.
+ */
+export interface EntityConnectorAvailability {
+  githubReadOnlyAvailable: boolean;
+  renderReadOnlyAvailable: boolean;
+}
+
+export async function getEntityConnectorAvailability(
+  options: EntityConnectorReadOptions,
+): Promise<EntityConnectorAvailability> {
+  const unavailable = { githubReadOnlyAvailable: false, renderReadOnlyAvailable: false };
+  if (!options || typeof options.accessToken !== "string" || !options.accessToken.trim()) return unavailable;
+  const fetcher = options.fetchImpl ?? globalThis.fetch;
+  if (typeof fetcher !== "function") return unavailable;
+
+  try {
+    const status = await getJson(fetcher, options.accessToken, "/api/v1/connectors/status");
+    const connectors = object(status.connectors);
+    if (status.authentication !== "verified") return unavailable;
+
+    const github = object(connectors?.github);
+    const render = object(connectors?.render);
+    const githubConnected = github?.access === "read_only" && github.state === "connected_read_only";
+    const renderConnected = render?.access === "read_only" && render.state === "connected_read_only";
+
+    const [githubReadOnlyAvailable, renderReadOnlyAvailable] = await Promise.all([
+      (async () => {
+        if (!githubConnected) return false;
+        try {
+          const listing = await getJson(fetcher, options.accessToken!, "/api/v1/connectors/github/repositories");
+          return Array.isArray(listing.selected) && listing.selected.some((raw) => {
+            const item = object(raw);
+            const id = Number(item?.id);
+            const fullName = text(item?.fullName, 220);
+            return Number.isSafeInteger(id) && id > 0 && fullName.includes("/");
+          });
+        } catch {
+          return false;
+        }
+      })(),
+      (async () => {
+        if (!renderConnected) return false;
+        try {
+          const listing = await getJson(fetcher, options.accessToken!, "/api/v1/connectors/render/services");
+          const selectedIds = new Set(
+            Array.isArray(listing.selected)
+              ? listing.selected.filter((id): id is string => typeof id === "string" && Boolean(id.trim()))
+              : [],
+          );
+          const services = Array.isArray(listing.services)
+            ? listing.services.map(object).filter((item): item is JsonObject => Boolean(item))
+            : [];
+          return services.some((service) => {
+            const id = text(service.id, 80);
+            return Boolean(id && selectedIds.has(id));
+          });
+        } catch {
+          return false;
+        }
+      })(),
+    ]);
+
+    return { githubReadOnlyAvailable, renderReadOnlyAvailable };
+  } catch {
+    return unavailable;
+  }
+}
+
+/**
  * Provider-specific entry points for the registered Data Scout executors.
  * The orchestrator chooses the provider; these methods never infer or switch
  * the provider based on untrusted repository/service names in the request.
