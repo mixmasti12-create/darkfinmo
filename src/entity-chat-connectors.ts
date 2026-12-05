@@ -84,9 +84,9 @@ function needsInput(message: string): EntityConnectorReadResult {
   return { handled: true, context: "", sources: [], needsInput: [message] };
 }
 function explicitGithubRepositoryName(query: string): string | null {
-  const named = query.match(/\\b(?:github\\s+)?(?:repository|repo)\\s+([A-Za-z0-9_.-]+\\/[A-Za-z0-9_.-]+)\\b/i);
+  const named = query.match(/\b(?:github\s+)?(?:repository|repo)\s+([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\b/i);
   if (named?.[1]) return named[1];
-  const afterProvider = query.match(/\\bgithub\\s+([A-Za-z0-9_-]{1,39}\\/[A-Za-z0-9_.-]{1,100})\\b/i);
+  const afterProvider = query.match(/\bgithub\s+([A-Za-z0-9_-]{1,39}\/[A-Za-z0-9_.-]{1,100})\b/i);
   return afterProvider?.[1] ?? null;
 }
 
@@ -251,7 +251,7 @@ async function readRender(query: string, token: string, fetcher: typeof fetch, r
   const selected = services.filter((item) => typeof item.id === "string" && selectedIds.has(item.id));
   if (!selected.length) return needsInput("No Render services are selected for DarkFinMo. Open Connections and select a service with read-only access.");
   const lowered = query.toLowerCase();
-  const explicitServiceMatch = query.match(/\\brender\\s+(?:service\\s+)?([A-Za-z0-9][A-Za-z0-9_-]{1,159})\\b/i);
+  const explicitServiceMatch = query.match(/\brender\s+(?:service\s+)?([A-Za-z0-9][A-Za-z0-9_-]{1,159})\b/i);
   const explicitServiceName = explicitServiceMatch?.[1] ?? null;
   const genericRenderTerms = new Set([
     "service", "services", "log", "logs", "deploy", "deploys", "deployment", "deployments",
