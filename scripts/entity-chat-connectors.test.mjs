@@ -214,7 +214,7 @@ test("provider-scoped Render handler reads only the selected service when the re
     }],
   ]);
   const { fetchImpl, calls } = routesFetch(routes);
-  const result = await runEntityRenderReadOnly("Inspect the application output", {
+  const result = await runEntityRenderReadOnly("Inspect the application logs", {
     accessToken: "signed-in-token",
     fetchImpl,
     now: () => new Date("2026-12-05T11:00:00Z"),
