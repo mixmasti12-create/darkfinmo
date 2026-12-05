@@ -2804,10 +2804,12 @@ export function EntityCoreChat() {
             [],
             "completed",
             {
-              reviewedSourceCount,
-              acceptedSourceCount: acceptedSources.length,
-              rejectedSourceCount,
-              sourceClaimsIndependentlyVerified: false,
+              audit: {
+                reviewedSourceCount,
+                acceptedSourceCount: acceptedSources.length,
+                rejectedSourceCount,
+                sourceClaimsIndependentlyVerified: false,
+              },
             },
           );
 
@@ -2835,11 +2837,13 @@ export function EntityCoreChat() {
             evidenceMemoryIds,
             "completed",
             {
-              reviewedSourceCount,
-              acceptedSourceCount: acceptedSources.length,
-              rejectedSourceCount,
+              audit: {
+                reviewedSourceCount,
+                acceptedSourceCount: acceptedSources.length,
+                rejectedSourceCount,
+                sourceClaimsIndependentlyVerified: false,
+              },
               evidenceMemoryIds,
-              sourceClaimsIndependentlyVerified: false,
             },
           );
           taskState = activeState;
@@ -2940,6 +2944,15 @@ export function EntityCoreChat() {
       activeCapabilityExecutorId = dispatcherExecutorId;
       activeCapabilityLeadAgentId = dispatcherPlan.steps[0]?.agentId ?? "commander";
       const plannedCapabilitySteps = new Map(dispatcherPlan.steps.map((step) => [step.stepId, step]));
+      const setActiveCapabilityIdentity = (input: UniversalEntityExecutorInput) => {
+        const executorId = input.step.executorId;
+        const agentId = input.step.agentId;
+        if (typeof executorId !== "string" || !executorId || typeof agentId !== "string" || !agentId) {
+          throw new Error("The planned specialist step is missing its executor or agent identity.");
+        }
+        activeCapabilityExecutorId = executorId;
+        activeCapabilityLeadAgentId = agentId as EntityCoreAgentId;
+      };
       const orchestrator = createUniversalEntityOrchestrator({
         planner: () => dispatcherPlan,
         executors: createEntityCoreCapabilityExecutors({
@@ -2949,18 +2962,15 @@ export function EntityCoreChat() {
             "entity-core-general-assistance": () => executeGeneralAssistanceCapability(),
             "entity-core-coding-assistance": () => executeCodingAssistanceCapability(),
             "entity-core-public-research": (input) => {
-              activeCapabilityExecutorId = input.step.executorId;
-              activeCapabilityLeadAgentId = input.step.agentId;
+              setActiveCapabilityIdentity(input);
               return executePublicResearchCapability();
             },
             "entity-core-public-research-risk-audit": (input) => {
-              activeCapabilityExecutorId = input.step.executorId;
-              activeCapabilityLeadAgentId = input.step.agentId;
+              setActiveCapabilityIdentity(input);
               return executePublicResearchRiskAuditCapability();
             },
             "entity-core-public-research-synthesis": (input) => {
-              activeCapabilityExecutorId = input.step.executorId;
-              activeCapabilityLeadAgentId = input.step.agentId;
+              setActiveCapabilityIdentity(input);
               return executePublicResearchSynthesisCapability();
             },
             "entity-core-finance-news": () => executeFinanceNewsCapability(),
