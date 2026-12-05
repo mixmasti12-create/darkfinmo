@@ -17,7 +17,9 @@ test("Agent OS jobs store the canonical claimant and fencing generation separate
   assert.match(claim, /v_job\.entity_core_task_id,v_job\.user_id,v_claimant_id/);
   assert.match(claim, /entity_core_claimant_id=v_claimant_id/);
   assert.match(claim, /entity_core_claim_generation=v_claim_generation/);
-  assert.ok(claim.indexOf("public.claim_entity_core_task_execution_for_agent_os") < claim.indexOf("UPDATE public.agent_os_job_queue q"));
+  const canonicalClaimIndex = claim.indexOf("public.claim_entity_core_task_execution_for_agent_os");
+  const leaseTransitionIndex = claim.indexOf("SET status='leased'");
+  assert.ok(canonicalClaimIndex >= 0 && leaseTransitionIndex > canonicalClaimIndex);
 });
 
 test("Agent OS worker-only claim helpers enforce owner-scoped task locking and stay unavailable to API users", async () => {
