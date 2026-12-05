@@ -1842,7 +1842,7 @@ export function EntityCoreChat() {
           accessToken = null;
         }
         const connectorRead = await runEntityConnectorRead(connectorQuery, { accessToken });
-        if (connectorRead.handled) {
+        if (connectorRead.handled && !connectorRead.needsInput?.length) {
           await recordCapabilityProgress("selected-connector-read", "data-scout", "selected-connector", "Connector returned read-only evidence for the selected resource.");
         }
         if (connectorRead.needsInput?.length) {
@@ -1861,7 +1861,14 @@ export function EntityCoreChat() {
           });
           working = { ...working, messages: [...working.messages, message].slice(-200) };
           await persist(working);
-          await recordCapabilityProgress("selected-connector-read", "data-scout", "selected-connector", "The connector needs the missing account or resource selection before it can continue.", [], "waiting");
+          await recordCapabilityProgress(
+            "selected-connector-read",
+            "data-scout",
+            "selected-connector",
+            "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat.",
+            [],
+            "waiting",
+          );
           return;
         }
         if (connectorRead.handled) {
