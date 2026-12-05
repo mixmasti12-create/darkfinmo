@@ -154,6 +154,10 @@ test("Entity Core requires an explicitly loaded local model and user approval fo
   assert.match(nativeApi, /resume_device_runner_task/);
   assert.match(chat, /executeEntityCoreDeviceTask/);
   assert.match(chat, /sharedEntityCoreModelCentre\.generate/);
+  assert.match(chat, /status\.providerKind === "browser-local"/);
+  assert.match(chat, /status\.executionLocation === "browser"/);
+  assert.match(chat, /providerId: status\.providerId/);
+  assert.match(chat, /response\.providerKind !== "browser-local"/);
   assert.match(chat, /normalizeDeviceRunnerResult/);
   assert.match(taskContract, /cloudFallbackUsed: false/);
   assert.match(home, /Sources must be supplied in the task context/);
