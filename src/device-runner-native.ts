@@ -159,16 +159,17 @@ export async function pairNativeLocalAgentOS(bearerToken: string): Promise<Nativ
   const { accountId, accessToken } = await currentAccountSession();
   await sendNativeRequest("session.store", { accountId, accessToken });
   const response = await sendNativeRequest("local-agent.pair", { accountId, bearerToken });
-  const localStatus = response.result ?? {};
-  return {
-    paired: response.localAgentPaired === true,
-    connected: localStatus.connected === true,
-    provider: typeof localStatus.provider === "string" ? localStatus.provider : undefined,
-    runtimeName: typeof localStatus.runtimeName === "string" ? localStatus.runtimeName : undefined,
-    modelCount: typeof localStatus.modelCount === "number" ? localStatus.modelCount : undefined,
-    models: Array.isArray(localStatus.models) ? localStatus.models as Array<Record<string, unknown>> : undefined,
-    error: typeof localStatus.error === "string" ? localStatus.error : undefined,
-  };
+  if (response.localAgentPaired !== true) throw new Error("The native Android bridge did not confirm the local Agent OS pairing.");
+  try {
+    await requestNativeLocalAgentOS("/models/inspect", "POST", {});
+  } catch (error) {
+    return {
+      paired: true,
+      connected: false,
+      error: error instanceof Error ? error.message : "The local model inventory could not be inspected.",
+    };
+  }
+  return await getNativeLocalAgentOSStatus();
 }
 
 export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSStatus> {
@@ -190,7 +191,7 @@ export async function getNativeLocalAgentOSStatus(): Promise<NativeLocalAgentOSS
 }
 
 export async function requestNativeLocalAgentOS(
-  path: "/models/status" | "/models/chat",
+  path: "/models/status" | "/models/chat" | "/models/inspect",
   method: "GET" | "POST" = "GET",
   body?: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
