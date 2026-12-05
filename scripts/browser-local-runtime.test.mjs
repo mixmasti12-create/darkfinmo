@@ -28,7 +28,7 @@ test("Finance & News chat searches first, including a bare ticker, then hands ev
   assert.ok(plannerSource.includes("const financeLookup = q => hasTickerToken(q) || ("));
   assert.ok(chat.includes("const executionPlan = planEntityCoreRequest({"));
   assert.ok(chat.includes("const shouldResearch = executionPlan.shouldResearch;"));
-  const publicSearchPosition = chat.indexOf("if (shouldResearch && !connectorIntent && !instrumentQuery)");
+  const publicSearchPosition = chat.indexOf("if (shouldResearch && !connectorIntent && !instrumentQuery && !publicResearchResult)");
   const instrumentSearchPosition = chat.indexOf("if (instrumentQuery)", publicSearchPosition);
   const handoffPosition = chat.indexOf('if (domain === "finance-news" && explicitCommanderHandoff)', instrumentSearchPosition);
   assert.ok(
