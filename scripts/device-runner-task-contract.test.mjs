@@ -106,7 +106,7 @@ test("oversized or missing model summaries are rejected", () => {
   assert.throws(() => normalizeDeviceRunnerResult({
     summary: "x".repeat(1_300),
     findings: Array.from({ length: 6 }, () => ({
-      title: "Finding", detail: "x".repeat(480), evidence: "x".repeat(320),
+      title: "t".repeat(120), detail: "x".repeat(480), evidence: "x".repeat(320),
     })),
     risks: Array(6).fill("x".repeat(240)),
     recommendations: Array(6).fill("x".repeat(240)),
