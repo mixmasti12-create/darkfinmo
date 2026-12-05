@@ -2,7 +2,7 @@ import test from 'node:test';
 import { getEntityCoreCapabilities } from '../src/entity-core-capabilities.ts';
 import { analyzeEntityDocument, ENTITY_DOCUMENT_LIMITS } from '../src/entity-core-documents.ts';
 import { reviewFirstPartyExperience } from '../src/entity-core-experience-review.ts';
-import { getEntityCoreSkills } from '../src/entity-core-skills.ts';
+import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS, getEntityCoreSkills } from '../src/entity-core-skills.ts';
 import assert from 'node:assert/strict';
 import {
   appendEntityResearchMemories, appendEntityTaskExecutionEvents, classifyEntityTaskDomain, createEntityTaskRecord,
@@ -163,21 +163,9 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
     browserWorkerSupported: true,
     fileApiSupported: true,
   });
-  const handlers = {
-    chatWithLocalModel: true,
-    generateCodeWithLocalModel: true,
-    submitEntityTask: true,
-    analyzeLocalDocument: true,
-    buildLocalResearchBrief: true,
-    renderTaskLedger: true,
-    reviewFirstPartyUX: true,
-    readGithubRepository: true,
-    inspectRenderService: true,
-    readConnectedApps: true,
-  };
-  const skills = getEntityCoreSkills(capabilities, handlers);
+  const skills = getEntityCoreSkills(capabilities, ENTITY_CORE_APPLICATION_EXECUTOR_IDS);
   const byId = new Map(skills.map((skill) => [skill.skillId, skill]));
-  assert.equal(skills.length, 13);
+  assert.equal(skills.length, 13);\n  assert.equal(skills.filter((skill) => skill.registered).length, 11);
   assert.equal(byId.get('general.conversation-assistance').status, 'user-opt-in');
   assert.equal(byId.get('general.conversation-assistance').handlerId, 'chatWithLocalModel');
   assert.equal(byId.get('general.coding-assistance').status, 'user-opt-in');
@@ -185,7 +173,7 @@ test('Entity Core skill registry maps skills to registered handlers and honest c
   assert.equal(byId.get('general.coding-assistance').approvalGate, 'model-opt-in');
   assert.equal(byId.get('general.public-web-research').status, 'available');
   assert.equal(byId.get('general.local-document-analysis').status, 'available');
-  assert.equal(byId.get('general.source-linked-synthesis').status, 'user-opt-in');
+  assert.equal(byId.get('general.source-linked-synthesis').status, 'unavailable');\n  assert.equal(byId.get('general.source-linked-synthesis').registered, false);
   assert.equal(byId.get('general.task-trace-review').status, 'session-only');
   assert.equal(byId.get('general.first-party-experience-review').status, 'available');
   assert.equal(byId.get('general.first-party-experience-review').handlerId, 'reviewFirstPartyUX');
