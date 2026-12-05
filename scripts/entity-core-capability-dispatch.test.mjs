@@ -40,11 +40,20 @@ test("every supported chat capability resolves to its own executor and lead spec
     }, new Date("2026-12-05T12:00:00.000Z"));
     assert.equal(plan.version, 1);
     assert.equal(plan.approvalGate, "user-action");
-    assert.equal(plan.steps.length, 1);
-    assert.equal(plan.steps[0].executorId, executorId);
-    assert.equal(plan.steps[0].agentId, agentId);
+    if (capabilityId === "general.public-web-research") {
+      assert.deepEqual(plan.steps.map((step) => [step.stepId, step.agentId, step.executorId, step.dependsOn]), [
+        ["collect-public-evidence", "data-scout", "entity-core-public-research", []],
+        ["audit-public-evidence", "risk-auditor", "entity-core-public-research-risk-audit", ["collect-public-evidence"]],
+        ["synthesize-public-evidence", "commander", "entity-core-public-research-synthesis", ["audit-public-evidence"]],
+      ]);
+      assert.ok(plan.selectedAgentIds.includes("risk-auditor"));
+    } else {
+      assert.equal(plan.steps.length, 1);
+      assert.equal(plan.steps[0].executorId, executorId);
+      assert.equal(plan.steps[0].agentId, agentId);
+      assert.deepEqual(plan.steps[0].dependsOn, []);
+    }
     assert.deepEqual(plan.selectedAgentIds, ["commander", agentId, "risk-auditor"].filter((id, index, all) => all.indexOf(id) === index));
-    assert.deepEqual(plan.steps[0].dependsOn, []);
   }
 });
 
@@ -112,10 +121,12 @@ test("the registry registers separate executor identities for supported capabili
     executeCapability: async () => undefined,
     readOutcome: () => ({ status: "completed", summary: "Handled." }),
   });
-  assert.equal(Object.keys(registry).length, routes.length - 1);
+  assert.equal(Object.keys(registry).length, routes.length + 1);
   assert.equal(typeof registry["entity-core-general-assistance"], "function");
   assert.equal(typeof registry["entity-core-coding-assistance"], "function");
   assert.equal(typeof registry["entity-core-public-research"], "function");
+  assert.equal(typeof registry["entity-core-public-research-risk-audit"], "function");
+  assert.equal(typeof registry["entity-core-public-research-synthesis"], "function");
   assert.equal(typeof registry["entity-core-finance-news"], "function");
   assert.equal(typeof registry["entity-core-ux-review"], "function");
   const output = await registry["entity-core-public-research"](
@@ -160,6 +171,41 @@ test("the registry selects independent per-capability implementations and keeps 
     handlers: { "entity-core-ux-review": null },
     readOutcome: () => ({ status: "completed" }),
   }), /must be a function/);
+});
+
+
+test("auxiliary public-research executors stay capability-scoped and read their own step identity", async () => {
+  const observed = [];
+  const registry = createEntityCoreCapabilityExecutors({
+    executeCapability: async () => { throw new Error("The public-research flow must not use the generic fallback."); },
+    handlers: {
+      "entity-core-public-research-risk-audit": async (input) => {
+        observed.push(["risk-auditor", input.step.executorId, input.step.agentId]);
+      },
+      "entity-core-public-research-synthesis": async (input) => {
+        observed.push(["commander", input.step.executorId, input.step.agentId]);
+      },
+    },
+    readOutcome: (input) => ({
+      status: "completed",
+      summary: input.step.stepId + " completed.",
+      evidenceMemoryIds: [],
+    }),
+  });
+  const risk = await registry["entity-core-public-research-risk-audit"]({
+    ...invocation("general.public-web-research", "entity-core-public-research-risk-audit"),
+    step: { stepId: "audit-public-evidence", executorId: "entity-core-public-research-risk-audit", agentId: "risk-auditor" },
+  });
+  const commander = await registry["entity-core-public-research-synthesis"]({
+    ...invocation("general.public-web-research", "entity-core-public-research-synthesis"),
+    step: { stepId: "synthesize-public-evidence", executorId: "entity-core-public-research-synthesis", agentId: "commander" },
+  });
+  assert.equal(risk.taskDisposition, "completed");
+  assert.equal(commander.taskDisposition, "completed");
+  assert.deepEqual(observed, [
+    ["risk-auditor", "entity-core-public-research-risk-audit", "risk-auditor"],
+    ["commander", "entity-core-public-research-synthesis", "commander"],
+  ]);
 });
 
 test("capability executors preserve waiting and delegation states", async () => {
