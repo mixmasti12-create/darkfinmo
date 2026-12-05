@@ -19,8 +19,8 @@ test("every new Entity Core chat task is planned through the universal envelope 
   assert.match(chat, /activeCapabilityExecutorId = dispatcherExecutorId/);
   assert.match(chat, /appendEntityTaskExecutionEvents/);
   assert.match(chat, /orchestrator\.execute\(dispatchedTask\.task/);
-  assert.match(chat, /conversationId: existing\.conversationId/);
-  assert.match(chat, /taskId: universalTask\.taskId,\s*traceId: universalTask\.traceId,\s*conversationId: existing\.conversationId/);
+  assert.match(chat, /conversationId: conversationId/);
+  assert.match(chat, /taskId: universalTask\.taskId,\s*traceId: universalTask\.traceId,\s*conversationId: conversationId/);
   assert.match(chat, /selectedAgentIds: universalTask\.selectedAgentIds/);
   assert.match(chat, /taskId: universalTask\.taskId/);
   assert.match(chat, /traceId: universalTask\.traceId/);
@@ -393,7 +393,7 @@ test("chat submission synchronously prevents re-entrant duplicate requests and i
   assert.match(chat, /const submitInFlightRef = useRef\(false\)/);
   assert.match(chat, /if \(busy \|\| submitInFlightRef\.current \|\| !existing\) return/);
   assert.match(chat, /submitInFlightRef\.current = true;\s*setBusy\(true\);/);
-  assert.match(chat, /let working: EntityChatConversation = existing;[\s\S]*?try \{\s*const userContent = [\s\S]*?await persist\(working\);/);
+  assert.match(chat, /let working: EntityChatConversation = existing;[\s\S]*?try \{[\s\S]*?await acquireEntityTaskExecutionLock\(\{[\s\S]*?const latestConversation = await loadEntityChatConversation\(conversationId\);[\s\S]*?await persist\(working\);/);
   assert.match(chat, /finally \{[\s\S]*?submitInFlightRef\.current = false;[\s\S]*?setBusy\(false\);/);
 });
 
@@ -441,7 +441,7 @@ test("interrupted tasks can be resumed only from their originating chat and requ
   assert.match(chat, /setInterval\(checkStaleExecutionLeases, 30_000\)/);
   assert.match(chat, /executionSessionId,/);
   assert.match(chat, /submit = useCallback\(async \(event\?: FormEvent<HTMLFormElement>, resumeTaskId\?: string\)/);
-  assert.match(chat, /resumeCandidate\.conversationId !== existing\.conversationId/);
+  assert.match(chat, /resumeCandidate\.conversationId !== conversationId/);
   assert.match(chat, /resumeCandidate\.status !== "interrupted"/);
   assert.match(chat, /Reattach the original local file\(s\) before resuming this task/);
   assert.match(chat, /The original user request is missing from this conversation/);
@@ -482,4 +482,124 @@ test("Entity Core skills use the concrete executor map, not hard-coded handler a
   assert.doesNotMatch(chat, /chatWithLocalModel:\s*true|readConnectedApps:\s*false/);
   assert.match(skills, /requiredExecutorIds: readonly string\[\]/);
   assert.match(skills, /definition\.requiredExecutorIds\.every\(\(executorId\) => registeredExecutors\.has\(executorId\)\)/);
+});
+
+test("main chat acquires an origin-scoped cross-tab lock before task mutation and executor dispatch", async () => {
+  const [chat, lock] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-execution-lock.mjs", import.meta.url), "utf8"),
+  ]);
+  assert.match(chat, /acquireEntityTaskExecutionLock/);
+  const submitStart = chat.indexOf("const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string)");
+  const submitTry = chat.indexOf("try {", submitStart);
+  const profileLock = chat.indexOf("await acquireEntityTaskExecutionLock({", submitTry);
+  const latestConversationRead = chat.indexOf("await loadEntityChatConversation(conversationId)", profileLock);
+  const firstTranscriptWrite = chat.indexOf("await persist(working);", submitTry);
+  assert.ok(submitStart >= 0 && submitTry > submitStart && profileLock > submitTry
+    && latestConversationRead > profileLock && firstTranscriptWrite > latestConversationRead,
+    "The profile-wide execution lock must be acquired before reloading the latest transcript and writing the next message.");
+  assert.match(chat, /pendingRecord && \(!pendingTask \|\| pendingTask\.taskId !== pendingRecord\.taskId\)/);
+  const submitEnd = chat.indexOf("const reviewTaskWithEvolution = useCallback", submitStart);
+  const submitSegment = chat.slice(submitStart, submitEnd);
+  assert.equal((submitSegment.match(/await acquireEntityTaskExecutionLock\(/g) ?? []).length, 1,
+    "One browser-profile lock must cover the complete submit lifecycle.");
+
+  const startupLock = chat.indexOf('recoveryLock = await acquireEntityTaskExecutionLock({', chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT"));
+  const startupInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId)", startupLock);
+  assert.ok(startupLock >= 0 && startupInterrupt > startupLock,
+    "Startup interruption recovery must acquire the profile lock before examining or mutating task states.");
+
+  const staleWatcher = chat.indexOf("const checkStaleExecutionLeases =");
+  const staleLock = chat.indexOf("recoveryLock = await acquireEntityTaskExecutionLock({", staleWatcher);
+  const staleInterrupt = chat.indexOf("interruptUnfinishedEntityTasks(state, new Date(), undefined, executionSessionId, false)", staleLock);
+  assert.ok(staleWatcher >= 0 && staleLock > staleWatcher && staleInterrupt > staleLock,
+    "The periodic stale-task watcher must acquire the profile lock before interrupting stale leases.");
+
+  const missionRefresh = chat.indexOf("const refreshMissionProgress =");
+  const missionLock = chat.indexOf("refreshLock = await acquireEntityTaskExecutionLock({", missionRefresh);
+  const missionSync = chat.indexOf("synchronizeAcceptedFinanceHandoffs()", missionLock);
+  assert.ok(missionRefresh >= 0 && missionLock > missionRefresh && missionSync > missionLock,
+    "Finance mission reconciliation must acquire the profile lock before writing shared task state.");
+
+  const evolutionStart = chat.indexOf("const reviewTaskWithEvolution = useCallback");
+  const evolutionLock = chat.indexOf("reviewLock = await acquireEntityTaskExecutionLock({", evolutionStart);
+  const evolutionRead = chat.indexOf("const sourceState = entityStateRef.current ?? await loadEntityState()", evolutionLock);
+  assert.ok(evolutionStart >= 0 && evolutionLock > evolutionStart && evolutionRead > evolutionLock,
+    "Evolution workspace review must acquire the profile lock before reading and writing shared Entity Core state.");
+  assert.match(chat.slice(evolutionStart), /if \(reviewLock\)[\s\S]*?await reviewLock\.release\(\)/);
+  assert.match(chat, /setLoadingEntityState\(false\)/);
+  assert.match(chat, /loadingHistory \|\| loadingEntityState/);
+  assert.match(chat, /if \(executionLockError\)[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)[\s\S]*?return;/);
+  assert.match(chat, /if \(!persistence\.supported\)[\s\S]*?agent checkpoint or workspace could not be durably saved/);
+  assert.match(chat, /if \(!result\.supported\)\s*\{[\s\S]*?durable browser storage is unavailable/);
+  assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
+  assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?setEntityAgentWorkspaces\(latestState\.agentWorkspaces \?\? \[\]\)/);
+  assert.match(lock, /mode: "exclusive", ifAvailable: true/);
+  assert.match(lock, /darkfinmo:entity-core:browser-profile-execution/);
+  assert.match(lock, /if \(!lockManager[\s\S]*?no task execution was started/i);
+  assert.match(lock, /already_running/);
+});
+
+test("startup recovery, stale-task repair, mission sync and Evolution reviews share the profile lock", async () => {
+  const chat = await readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8");
+  const startup = chat.slice(
+    chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT"),
+    chat.indexOf("void listEntityChatConversations()", chat.indexOf("window.addEventListener(ENTITY_STATE_CHANGED_EVENT")),
+  );
+  const startupLock = startup.indexOf("await acquireEntityTaskExecutionLock");
+  const startupInterrupt = startup.indexOf("interruptUnfinishedEntityTasks(");
+  const startupMissionSync = startup.indexOf("synchronizeAcceptedFinanceHandoffs(");
+  assert.ok(startupLock >= 0 && startupInterrupt > startupLock && startupMissionSync > startupLock,
+    "Startup must claim the profile lock before interruption recovery and handoff reconciliation.");
+  assert.match(startup, /already_running[\s\S]*?applyEntityState\(state\)/);
+  assert.match(startup, /setLoadingEntityState\(false\)/);
+
+  const staleStart = chat.indexOf("const checkStaleExecutionLeases =");
+  const staleEnd = chat.indexOf("const timer = window.setInterval(checkStaleExecutionLeases", staleStart);
+  const staleWatcher = chat.slice(staleStart, staleEnd);
+  assert.ok(staleWatcher.indexOf("await acquireEntityTaskExecutionLock") >= 0);
+  assert.ok(staleWatcher.indexOf("await acquireEntityTaskExecutionLock") < staleWatcher.indexOf("interruptUnfinishedEntityTasks"));
+  assert.match(staleWatcher, /already_running/);
+
+  const refreshStart = chat.indexOf("const refreshMissionProgress =");
+  const refreshEnd = chat.indexOf("const client = getBrowserCoordinationBusClient()", refreshStart);
+  const missionRefresh = chat.slice(refreshStart, refreshEnd);
+  assert.ok(missionRefresh.indexOf("await acquireEntityTaskExecutionLock") >= 0);
+  assert.ok(missionRefresh.indexOf("await acquireEntityTaskExecutionLock") < missionRefresh.indexOf("synchronizeAcceptedFinanceHandoffs()"));
+
+  const evolutionStart = chat.indexOf("const reviewTaskWithEvolution = useCallback");
+  const evolutionEnd = chat.indexOf("const onDrop =", evolutionStart);
+  const evolution = chat.slice(evolutionStart, evolutionEnd);
+  assert.ok(evolution.indexOf("await acquireEntityTaskExecutionLock") >= 0);
+  assert.ok(evolution.indexOf("await acquireEntityTaskExecutionLock") < evolution.indexOf("const sourceState ="));
+  assert.match(evolution, /await reviewLock\.release\(\)/);
+});
+
+test("the legacy Autonomous Entity Console uses the same profile lock for all shared-state mutation paths", async () => {
+  const consoleSource = await readFile(new URL("../src/autonomous-entity-console.tsx", import.meta.url), "utf8");
+  assert.match(consoleSource, /acquireEntityTaskExecutionLock/);
+  assert.match(consoleSource, /if \(!saved\.supported\)/);
+  assert.doesNotMatch(consoleSource, /void saveEntityState\(next\)/);
+  for (const [startMarker, endMarker, label] of [
+    ["const submitEntityTask = useCallback", "const analyzeLocalDocument = useCallback", "public research task"],
+    ["const analyzeLocalDocument = useCallback", "const reviewFirstPartyUX = useCallback", "local document analysis"],
+    ["const reviewFirstPartyUX = useCallback", "const buildLocalResearchBrief = useCallback", "UX review"],
+    ["const buildLocalResearchBrief = useCallback", "useEffect(() => {\n    let active = true;", "local-model brief"],
+    ["const runCycle = useCallback", "useEffect(() => {\n    if (!state || state.status !== \"running\") return;", "autonomous cycle"],
+  ]) {
+    const start = consoleSource.indexOf(startMarker);
+    const end = consoleSource.indexOf(endMarker, start);
+    assert.ok(start >= 0 && end > start, "Expected " + label + " handler boundaries.");
+    const handler = consoleSource.slice(start, end);
+    assert.ok(handler.indexOf("await acquireEntityTaskExecutionLock") >= 0, label + " must acquire the profile lock.");
+    assert.ok(handler.indexOf("await acquireEntityTaskExecutionLock") < handler.indexOf("await persist("),
+      label + " must acquire the profile lock before the first shared-state write.");
+    assert.match(handler, /await executionLock\.release\(\)/, label + " must release the profile lock.");
+  }
+  assert.match(consoleSource, /const start = useCallback[\s\S]*?await acquireEntityTaskExecutionLock[\s\S]*?await persist\(setEntityStatus\(current, "running"\)\)/);
+  assert.match(consoleSource, /const pause = useCallback[\s\S]*?await acquireEntityTaskExecutionLock[\s\S]*?await persist\(setEntityStatus\(latest, "paused"\)\)/);
+  assert.match(consoleSource, /const runCycle = useCallback\(async \(\): Promise<boolean> =>/);
+  assert.match(consoleSource, /return error\.code === "already_running" \? false : true/);
+  assert.match(consoleSource, /shouldRetrySoon \? 1_000 : CYCLE_INTERVAL/,
+    "A transient profile-lock conflict must retry without waiting for the five-minute autonomy interval.");
 });

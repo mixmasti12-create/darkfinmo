@@ -9,6 +9,7 @@ import {
   type EntityModelUsage, type EntityObservation, type EntityState,
 } from "./autonomous-entity-core";
 import { ENTITY_STATE_CHANGED_EVENT, inspectEntityPersistence, loadEntityState, saveEntityState } from "./autonomous-entity-store";
+import { acquireEntityTaskExecutionLock, EntityTaskExecutionLockError } from "./entity-core-execution-lock.mjs";
 import { getEntityCoreCapabilities } from "./entity-core-capabilities";
 import { ENTITY_CORE_APPLICATION_EXECUTOR_IDS, getEntityCoreSkills } from "./entity-core-skills";
 import { authConfigured, neonClient } from "./auth-client";
@@ -238,6 +239,9 @@ export function AutonomousEntityConsole() {
     setState(next);
     const saved = await saveEntityState(next);
     setStorageMessage(saved.message);
+    if (!saved.supported) {
+      throw new Error("Entity Core could not durably save the shared browser state. This operation cannot be reported as complete.");
+    }
   }, []);
 
   const submitEntityTask = useCallback(async (event: FormEvent<HTMLFormElement>) => {
@@ -259,9 +263,18 @@ export function AutonomousEntityConsole() {
     setTaskFallbackQuery("");
     setTaskHandoffPending(false);
     let activeTaskId: string | null = null;
+    let executionLock: { release: () => Promise<void> } | null = null;
 
     try {
-      const current = stateRef.current;
+      executionLock = await acquireEntityTaskExecutionLock({
+        taskId: "autonomous-console-public-task",
+        traceId: globalThis.crypto?.randomUUID?.() ?? "console-task-" + Date.now().toString(36),
+      });
+      const current = await loadEntityState() ?? stateRef.current;
+      if (current) {
+        stateRef.current = current;
+        setState(current);
+      }
       if (!current) throw new Error("Entity Core memory is still loading. Retry after the workspace is ready.");
       const domain = classifyEntityTaskDomain(query);
       const capabilityId: EntityTaskCapabilityId = domain === "finance-news"
@@ -369,6 +382,9 @@ export function AutonomousEntityConsole() {
       setTaskError(message);
       setTaskFallbackQuery(query);
     } finally {
+      if (executionLock) {
+        try { await executionLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
       setTaskBusy(false);
     }
   }, [persist, taskQuery]);
@@ -397,8 +413,16 @@ export function AutonomousEntityConsole() {
     setTaskFallbackQuery("");
     setTaskHandoffPending(false);
     let activeTaskId: string | null = null;
+    let executionLock: { release: () => Promise<void> } | null = null;
     try {
-      const created = createEntityTaskRecord(current, {
+      executionLock = await acquireEntityTaskExecutionLock({
+        taskId: "autonomous-console-local-document",
+        traceId: globalThis.crypto?.randomUUID?.() ?? "console-document-" + Date.now().toString(36),
+      });
+      const latestState = await loadEntityState() ?? current;
+      stateRef.current = latestState;
+      setState(latestState);
+      const created = createEntityTaskRecord(latestState, {
         query: "Analyse the selected local document",
         domain: "general",
         capabilityId: "general.local-document-analysis",
@@ -465,6 +489,9 @@ export function AutonomousEntityConsole() {
       }
       setTaskError(message);
     } finally {
+      if (executionLock) {
+        try { await executionLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
       setDocumentBusy(false);
       setDocumentFile(null);
       if (documentInputRef.current) documentInputRef.current.value = "";
@@ -486,8 +513,16 @@ export function AutonomousEntityConsole() {
     setTaskResponse(null);
     setBriefError("");
     let activeTaskId: string | null = null;
+    let executionLock: { release: () => Promise<void> } | null = null;
     try {
-      const created = createEntityTaskRecord(current, {
+      executionLock = await acquireEntityTaskExecutionLock({
+        taskId: "autonomous-console-ux-review",
+        traceId: globalThis.crypto?.randomUUID?.() ?? "console-ux-" + Date.now().toString(36),
+      });
+      const latestState = await loadEntityState() ?? current;
+      stateRef.current = latestState;
+      setState(latestState);
+      const created = createEntityTaskRecord(latestState, {
         query: "Review first-party product experience observations",
         domain: "general",
         capabilityId: "general.first-party-experience-review",
@@ -522,6 +557,9 @@ export function AutonomousEntityConsole() {
       }
       setExperienceError(message);
     } finally {
+      if (executionLock) {
+        try { await executionLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
       setExperienceBusy(false);
     }
   }, [documentBusy, experienceBusy, experienceText, persist, taskBusy]);
@@ -577,8 +615,18 @@ export function AutonomousEntityConsole() {
     setTaskNotice("");
     let usageSample: BrowserUsage | null = null;
     let inferenceSucceeded = false;
+    let executionLock: { release: () => Promise<void> } | null = null;
     const modelId = modelState.modelId ?? browserModelId ?? DEFAULT_BROWSER_MODEL_ID;
     try {
+      executionLock = await acquireEntityTaskExecutionLock({
+        taskId,
+        traceId: "autonomous-console-research-brief",
+      });
+      const freshState = await loadEntityState() ?? stateRef.current;
+      if (freshState) {
+        stateRef.current = freshState;
+        setState(freshState);
+      }
       const brief = await summarizePublicResearchWithBrowserModel(
         client,
         typeof response.query === "string" ? response.query : taskQuery,
@@ -615,6 +663,10 @@ export function AutonomousEntityConsole() {
         : "A local model-assisted brief was saved to this task. Every key point is linked to source memories; the source leads remain unverified.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "The local model could not create a brief.";
+      if (error instanceof EntityTaskExecutionLockError) {
+        setBriefError(message);
+        return;
+      }
       const latest = stateRef.current;
       if (latest) {
         try {
@@ -628,6 +680,9 @@ export function AutonomousEntityConsole() {
       }
       setBriefError(message);
     } finally {
+      if (executionLock) {
+        try { await executionLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
       setBriefBusy(false);
     }
   }, [browserReady, browserModelId, persist, taskQuery, taskResponse]);
@@ -735,7 +790,7 @@ export function AutonomousEntityConsole() {
       if (!active) return;
       const next = saved ?? createInitialEntityState();
       apply(next);
-      void saveEntityState(next).then((result) => { if (active) setStorageMessage(result.message); });
+      setStorageMessage(inspectEntityPersistence().message);
     }).catch((caught) => {
       if (active) setStorageMessage(caught instanceof Error ? caught.message : "Shared Entity Core state could not be loaded.");
     });
@@ -848,9 +903,9 @@ export function AutonomousEntityConsole() {
     }
   }, []);
 
-  const runCycle = useCallback(async () => {
-    const current = stateRef.current;
-    if (!current || current.status !== "running" || runningRef.current) return;
+  const runCycle = useCallback(async (): Promise<boolean> => {
+    const initial = stateRef.current;
+    if (!initial || initial.status !== "running" || runningRef.current) return true;
     runningRef.current = true;
     setCycleBusy(true);
     setStatusMessage("Observing DarkFinMo and deciding what to investigate next…");
@@ -894,7 +949,17 @@ export function AutonomousEntityConsole() {
         throw error;
       }
     };
+    let executionLock: { release: () => Promise<void> } | null = null;
+    let current = initial;
     try {
+      executionLock = await acquireEntityTaskExecutionLock({
+        taskId: "autonomous-console-cycle",
+        traceId: globalThis.crypto?.randomUUID?.() ?? "console-cycle-" + Date.now().toString(36),
+      });
+      current = await loadEntityState() ?? initial;
+      stateRef.current = current;
+      setState(current);
+      if (current.status !== "running") return true;
       const result = await runAutonomousEntityCycle(current, {
         observe: observePlatform,
         proposeGoals: browserReady ? proposeGoals : undefined,
@@ -920,7 +985,15 @@ export function AutonomousEntityConsole() {
         ? "Completed: " + (result.goal?.title ?? "an autonomous objective")
         : result.outcome === "idle" ? "No useful new task is available; the entity is waiting." : "Entity is paused.");
       if (result.modelProposalError) setBrowserMessage("Browser model reasoning failed; deterministic fallback remains available: " + result.modelProposalError);
+      return true;
     } catch (error) {
+      if (error instanceof EntityTaskExecutionLockError) {
+        setStatusMessage(error.message);
+        // The start button or another foreground task may still be releasing
+        // the profile lock. Signal the scheduler to retry shortly, without
+        // recording an autonomous-cycle failure or waiting five minutes.
+        return error.code === "already_running" ? false : true;
+      }
       const failed: EntityState = {
         ...current,
         modelUsage: mergeModelUsage(current.modelUsage, cycleUsage, true, browserReady ? browserModelId ?? DEFAULT_BROWSER_MODEL_ID : "deterministic-fallback"),
@@ -931,7 +1004,11 @@ export function AutonomousEntityConsole() {
       };
       await persist(failed);
       setStatusMessage(failed.lastError ?? "Autonomous cycle failed.");
+      return true;
     } finally {
+      if (executionLock) {
+        try { await executionLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
       setCycleBusy(false);
       runningRef.current = false;
     }
@@ -943,22 +1020,53 @@ export function AutonomousEntityConsole() {
     let timer: number | undefined;
     const tick = async () => {
       if (cancelled) return;
-      if (document.visibilityState === "visible") await runCycle();
-      if (!cancelled) timer = window.setTimeout(() => { void tick(); }, CYCLE_INTERVAL);
+      const shouldRetrySoon = document.visibilityState === "visible" ? !(await runCycle()) : false;
+      if (!cancelled) timer = window.setTimeout(() => { void tick(); }, shouldRetrySoon ? 1_000 : CYCLE_INTERVAL);
     };
     void tick();
     return () => { cancelled = true; if (timer !== undefined) window.clearTimeout(timer); };
   }, [state?.status, runCycle]);
 
   const start = useCallback(async () => {
-    const current = stateRef.current ?? createInitialEntityState();
-    await persist(setEntityStatus(current, "running"));
-    setStatusMessage("Independent operation started. The entity now selects its own permitted research objectives.");
+    let executionLock: { release: () => Promise<void> } | null = null;
+    try {
+      executionLock = await acquireEntityTaskExecutionLock({
+        taskId: "autonomous-console-start",
+        traceId: globalThis.crypto?.randomUUID?.() ?? "console-start-" + Date.now().toString(36),
+      });
+      const current = await loadEntityState() ?? createInitialEntityState();
+      stateRef.current = current;
+      setState(current);
+      await persist(setEntityStatus(current, "running"));
+      setStatusMessage("Independent operation started. The entity now selects its own permitted research objectives.");
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : "Autonomy could not be started.");
+    } finally {
+      if (executionLock) {
+        try { await executionLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
+    }
   }, [persist]);
   const pause = useCallback(async () => {
-    if (!stateRef.current) return;
-    await persist(setEntityStatus(stateRef.current, "paused"));
-    setStatusMessage("Autonomy paused. Existing memory is retained.");
+    let executionLock: { release: () => Promise<void> } | null = null;
+    try {
+      executionLock = await acquireEntityTaskExecutionLock({
+        taskId: "autonomous-console-pause",
+        traceId: globalThis.crypto?.randomUUID?.() ?? "console-pause-" + Date.now().toString(36),
+      });
+      const latest = await loadEntityState();
+      if (!latest) return;
+      stateRef.current = latest;
+      setState(latest);
+      await persist(setEntityStatus(latest, "paused"));
+      setStatusMessage("Autonomy paused. Existing memory is retained.");
+    } catch (error) {
+      setStatusMessage(error instanceof Error ? error.message : "Autonomy could not be paused.");
+    } finally {
+      if (executionLock) {
+        try { await executionLock.release(); } catch { /* The browser releases Web Locks when a document closes. */ }
+      }
+    }
   }, [persist]);
   if (!state) return <section className="card entity-console"><p className="entity-muted" role="status">Loading the autonomous entity core…</p></section>;
   const complete = state.goals.filter((goal) => goal.status === "completed").length;

@@ -1,0 +1,27 @@
+export type EntityTaskExecutionLockErrorCode =
+  | "unsupported"
+  | "unavailable"
+  | "already_running"
+  | "release_failed";
+
+export class EntityTaskExecutionLockError extends Error {
+  readonly code: EntityTaskExecutionLockErrorCode;
+  constructor(code: EntityTaskExecutionLockErrorCode, message: string, options?: ErrorOptions);
+}
+
+export interface EntityTaskExecutionLockClaim {
+  readonly name: string;
+  release(): Promise<void>;
+}
+
+export function isEntityTaskExecutionLockError(value: unknown): value is EntityTaskExecutionLockError;
+
+export function entityTaskExecutionLockName(identity: {
+  taskId: string;
+  traceId: string;
+}): string;
+
+export function acquireEntityTaskExecutionLock(
+  identity: { taskId: string; traceId: string },
+  lockManager?: unknown,
+): Promise<EntityTaskExecutionLockClaim>;
