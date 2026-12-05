@@ -328,3 +328,32 @@ test("provider-neutral model references and capabilities remain location-aware a
   assert.equal(modelSupportsCapabilities(nodeModel, { streaming: true }), false);
   assert.equal(modelSupportsCapabilities(nodeModel, { toolCalling: true }), false);
 });
+
+
+test("changing the Node provider never relabels the inventory from the previous runtime", async (t) => {
+  const { core } = fixture(t);
+  const ollama = fakeOllama();
+  const ollamaCentre = createModelCentre({ core, fetcher: ollama.fetcher });
+  await ollamaCentre.inspect();
+  assert.equal(ollamaCentre.listCatalog()[0].providerId, "ollama-loopback");
+
+  const llamaCentre = createModelCentre({
+    core,
+    provider: "llama.cpp",
+    fetcher: async (url) => {
+      if (url === "http://127.0.0.1:8080/health") return response({ status: "ok" });
+      if (url === "http://127.0.0.1:8080/v1/models") {
+        return response({ data: [{ id: "qwen3.5-phone", object: "model", owned_by: "llamacpp" }] });
+      }
+      throw new Error("Unexpected llama.cpp endpoint: " + url);
+    },
+  });
+  await llamaCentre.inspect();
+
+  assert.deepEqual(ollamaCentre.listCatalog(), [], "The previous Ollama catalogue must not relabel the active llama.cpp inventory.");
+  assert.equal(ollamaCentre.catalogStatus().connected, false);
+  assert.match(ollamaCentre.catalogStatus().error, /different provider or loopback origin/);
+  assert.equal(llamaCentre.catalogStatus().connected, true);
+  assert.equal(llamaCentre.listCatalog()[0].providerId, "llama-cpp-loopback");
+  assert.equal(llamaCentre.listCatalog()[0].modelRef, "llama-cpp-loopback:qwen3.5-phone");
+});
