@@ -1,3 +1,5 @@
+import { createModelDescriptor } from "../model-centre-contract.mjs";
+
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
 export const BROWSER_AGENT_OS_SCHEMA_VERSION = 5;
@@ -1449,13 +1451,27 @@ export class BrowserAgentOSCore {
     if (!variant) throw new Error("Only approved Llama 3.2 1B and SmolLM2 360M WebLLM variants can be registered.");
     const existing = await this.getOne<Record<string, unknown>>("models", modelName);
     const timestamp = nowIso();
+    const descriptor = createModelDescriptor("webllm-browser", {
+      modelId: modelName,
+      displayName: modelName,
+      family: variant.family,
+      parameterSize: variant.parameterSize,
+      quantization: variant.quantizationLevel,
+      estimatedMemoryMb: variant.estimatedVramMb,
+      hardwareFeatures: variant.requiredFeatures,
+      registered: true,
+      installed: true,
+      // Model registration is durable; an active WebGPU session is not.
+      // The live loaded state remains exclusively in BrowserModelKernelStatus.
+      loaded: false,
+      compatible: true,
+    });
     const model = {
+      ...descriptor,
       modelName,
       sizeBytes: typeof input.sizeBytes === "number" && Number.isFinite(input.sizeBytes) ? Math.max(0, input.sizeBytes) : null,
       estimatedVramMb: variant.estimatedVramMb,
       digest: typeof input.digest === "string" ? input.digest.slice(0, 160) : null,
-      family: variant.family,
-      parameterSize: variant.parameterSize,
       quantizationLevel: variant.quantizationLevel,
       requiredFeatures: [...variant.requiredFeatures],
       provider: "webllm-browser",
