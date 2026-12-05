@@ -79,7 +79,7 @@ test("result normalization whitelists safe output and marks evidence limitations
   }, task, { providerId: "browser-webgpu", modelId: "local-test-model" });
   assert.equal(result.proposedPatch, "A conceptual patch only.");
   assert.equal(result.agentId, "commander");
-  assert.equal(result.executionLocation, "browser-webgpu");
+  assert.equal(result.runtimeLocation, "browser-webgpu");
   assert.equal(result.cloudFallbackUsed, false);
   assert.deepEqual(result.sources, [{
     title: "Supplied source",
