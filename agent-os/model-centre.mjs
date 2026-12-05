@@ -1,5 +1,6 @@
 import os from "node:os";
 import { createHash } from "node:crypto";
+import { createModelDescriptor, normalizeModelProviderStatus } from "../src/model-centre-contract.mjs";
 
 export const DEFAULT_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const DEFAULT_LLAMA_CPP_ORIGIN = "http://127.0.0.1:8080";
@@ -183,6 +184,7 @@ export function createModelCentre(options = {}) {
   if (!options.core) throw new Error("Model Centre requires the persistent Agent OS core.");
   const core = options.core;
   const provider = options.provider ?? "ollama";
+  const modelProviderId = provider === "llama.cpp" ? "llama-cpp-loopback" : "ollama-loopback";
   if (!["ollama", "llama.cpp"].includes(provider)) {
     throw fail("unsupported_model_provider", "Supported local model runtimes are Ollama and llama.cpp.");
   }
@@ -425,17 +427,45 @@ export function createModelCentre(options = {}) {
       };
     });
   }
+  function listCatalog() {
+    return core.listLocalModels().map(model => createModelDescriptor(modelProviderId, {
+      modelId: model.modelName,
+      displayName: model.modelName,
+      family: model.family,
+      parameterSize: model.parameterSize,
+      quantization: model.quantizationLevel,
+      installed: model.installed === true,
+      // Neither local registry proves a model is currently resident in memory.
+      loaded: false,
+      compatible: null,
+    }));
+  }
+
+  function catalogStatus() {
+    const current = core.getModelCentreStatus();
+    return normalizeModelProviderStatus(modelProviderId, {
+      connected: current.connected,
+      loaded: false,
+      checkedAt: current.checkedAt,
+      modelCount: listCatalog().filter(model => model.availability.installed).length,
+      error: current.error,
+    });
+  }
+
   return {
     provider,
+    providerId: modelProviderId,
     origin,
     inspect,
     runBenchmark,
     generate,
     listModels: () => core.listLocalModels(),
+    listCatalog,
+    catalogStatus,
     listAssignments: () => core.listModelAssignments(),
     assignModel: input => core.assignModel(input),
     listBenchmarks: input => core.listModelBenchmarks(input),
     listInvocations: input => core.listModelInvocations(input),
-    status: () => ({ ...core.getModelCentreStatus(), provider, runtimeName: provider === "llama.cpp" ? "llama.cpp" : "Ollama" }),
+    status: () => ({ ...core.getModelCentreStatus(), provider, providerId: modelProviderId, executionLocation: "node-loopback", locality: "node-local", runtimeName: provider === "llama.cpp" ? "llama.cpp" : "Ollama" }),
   };
 }
