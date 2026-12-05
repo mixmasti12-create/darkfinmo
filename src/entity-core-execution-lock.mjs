@@ -30,7 +30,10 @@ export function isEntityTaskExecutionLockError(value) {
 export function entityTaskExecutionLockName(identity) {
   const taskId = cleanIdentity(identity?.taskId, "Task ID");
   const traceId = cleanIdentity(identity?.traceId, "Trace ID");
-  return "darkfinmo:entity-core:task:" + encodeURIComponent(taskId) + ":" + encodeURIComponent(traceId);
+  // The Entity Core browser store currently commits one shared state snapshot.
+  // A profile-wide lock prevents two different tabs from overwriting each other's
+  // task/evidence/workspace updates while they run different requests.
+  return "darkfinmo:entity-core:browser-profile-execution";
 }
 
 /**
@@ -92,7 +95,7 @@ export async function acquireEntityTaskExecutionLock(identity, lockManager = glo
     }
     throw new EntityTaskExecutionLockError(
       "already_running",
-      "This task is already active in another DarkFinMo tab. I did not start a second execution. Switch to the active tab to follow its progress, or wait for it to finish before retrying.",
+      "Another tab in this browser profile is currently executing an Entity Core task. This profile runs one foreground task at a time to protect shared task memory. I did not start a second execution. Switch to the active tab or retry after it finishes.",
     );
   }
 
