@@ -1,4 +1,5 @@
-import { createModelDescriptor, getModelProviderDefinition, type ModelDescriptor } from "../model-centre-contract.mjs";
+import { createModelDescriptor, getModelProviderDefinition, normalizeModelProviderStatus, type ModelDescriptor } from "../model-centre-contract.mjs";
+import { getBrowserModelKernelStatus } from "../browser-model-kernel-status";
 
 export const BROWSER_AGENT_OS_DB_NAME = "darkfinmo-agent-os-browser";
 export const MAX_TASK_LEASE_ATTEMPTS = 3;
@@ -1463,6 +1464,36 @@ export class BrowserAgentOSCore {
     }));
   }
 
+  async getModelProviderStatus(): Promise<ReturnType<typeof normalizeModelProviderStatus>> {
+    const kernel = getBrowserModelKernelStatus();
+    const models = await this.listModelCatalog();
+    return normalizeModelProviderStatus("webllm-browser", {
+      connected: kernel.loaded,
+      loaded: kernel.loaded,
+      checkedAt: kernel.lastInferenceAt,
+      modelCount: models.filter((model) => model.availability.installed).length,
+      error: kernel.lastError,
+    });
+  }
+
+  async getModelCatalog(): Promise<{
+    schemaVersion: 1;
+    provider: ReturnType<typeof getModelProviderDefinition>;
+    status: Awaited<ReturnType<typeof this.getModelProviderStatus>>;
+    models: ModelDescriptor[];
+  }> {
+    const [status, models] = await Promise.all([
+      this.getModelProviderStatus(),
+      this.listModelCatalog(),
+    ]);
+    return {
+      schemaVersion: 1,
+      provider: getModelProviderDefinition("webllm-browser"),
+      status,
+      models,
+    };
+  }
+
   async registerModel(input: Record<string, unknown>): Promise<Record<string, unknown>> {
     const modelName = cleanText(input.modelName, "modelName", 160);
     const modelVariants: Record<string, { family: string; parameterSize: string; quantizationLevel: string; estimatedVramMb: number; requiredFeatures: string[] }> = {
@@ -2274,7 +2305,7 @@ export class BrowserAgentOSCore {
     if (method === "GET" && route === "/round-table") return { debates: await this.listStored("debates", { missionId: url.searchParams.get("missionId"), limit: limit(50) }) };
     if (method === "GET" && route === "/round-table/status") return { status: "browser_local_ready", enabled: true, maximumRounds: 2, specialistReviewsPerRound: 4, quantRevisions: 1, commanderDecisions: 1, approvalScope: "staging_only" };
     if (method === "POST" && route === "/round-table/debate") return this.recordRoundTableDebate(body);
-    if (method === "GET" && route === "/models/catalog") return { schemaVersion: 1, provider: getModelProviderDefinition("webllm-browser"), status: null, models: await this.listModelCatalog() };
+    if (method === "GET" && route === "/models/catalog") return this.getModelCatalog();
     if (method === "GET" && route === "/models") return { models: await this.listModels() };
     if (method === "GET" && route === "/models/status") return { connected: false, provider: "browser-local", runtimeName: "Shared Browser Model Centre", origin: "in-browser", ollamaVersion: null, checkedAt: null, hostProfile: {}, error: "Live WebGPU status is read directly from the shared page kernel." };
     if (method === "GET" && route === "/models/assignments") return { assignments: await this.listAssignments() };
