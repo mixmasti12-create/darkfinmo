@@ -22,7 +22,7 @@ const PROFILE_ROWS = [
     displayName: "Commander",
     role: "coordination-and-synthesis",
     objective: "Coordinate task execution, resolve dependencies and synthesize verified specialist outputs.",
-    permissions: ["entity.task.coordinate", "entity.task.synthesize"],
+    permissions: ["entity.task.coordinate", "entity.task.synthesize", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Coordinates only through registered task executors; does not bypass permission gates.",
   },
   {
@@ -30,7 +30,7 @@ const PROFILE_ROWS = [
     displayName: "Data Scout",
     role: "research-and-evidence",
     objective: "Find, retrieve and organize relevant public or user-supplied evidence with provenance and timestamps.",
-    permissions: ["entity.research.read", "entity.document.read", "entity.evidence.record"],
+    permissions: ["entity.research.read", "entity.document.read", "entity.evidence.record", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Uses only explicitly registered research and document adapters.",
   },
   {
@@ -38,7 +38,7 @@ const PROFILE_ROWS = [
     displayName: "Quant Strategist",
     role: "quantitative-analysis",
     objective: "Produce reproducible calculations, statistical analysis and clearly labelled scenarios from supplied evidence.",
-    permissions: ["entity.analysis.calculate", "entity.scenario.model"],
+    permissions: ["entity.analysis.calculate", "entity.scenario.model", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Separates deterministic calculations from uncertain forecasts; cannot execute trades.",
   },
   {
@@ -46,7 +46,7 @@ const PROFILE_ROWS = [
     displayName: "Risk Auditor",
     role: "independent-verification",
     objective: "Independently verify evidence, calculations, assumptions, uncertainty and policy boundaries.",
-    permissions: ["entity.evidence.review", "entity.risk.veto"],
+    permissions: ["entity.evidence.review", "entity.risk.veto", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "May block unsupported work; cannot silently override another agent or a human decision.",
   },
   {
@@ -54,7 +54,7 @@ const PROFILE_ROWS = [
     displayName: "UX Intelligence",
     role: "experience-and-communication-review",
     objective: "Review usability, accessibility, clarity and user-facing communication against supplied evidence.",
-    permissions: ["entity.experience.review"],
+    permissions: ["entity.experience.review", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Reviews supplied product and experience evidence; does not modify production interfaces.",
   },
   {
@@ -62,7 +62,7 @@ const PROFILE_ROWS = [
     displayName: "Evolution Agent",
     role: "bounded-meta-improvement",
     objective: "Identify recurring failures and propose measurable, reversible improvements for human review.",
-    permissions: ["entity.improvement.propose", "entity.agent.evaluate"],
+    permissions: ["entity.improvement.propose", "entity.agent.evaluate", "entity.workspace.read", "entity.workspace.write"],
     autonomy: "Advisory only; cannot modify its own code, change permissions, deploy or alter model weights.",
   },
 ];
