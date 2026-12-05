@@ -37,9 +37,9 @@ export function entityTaskExecutionLockName(identity) {
 }
 
 /**
- * Acquire a task lock and hold it until release() is called. A competing tab
- * receives an immediate "already_running" error instead of waiting and
- * launching a stale duplicate after the first tab finishes.
+ * Acquire the browser-profile execution lane and hold it until release() is
+ * called. A competing tab receives an immediate "already_running" error
+ * instead of waiting and mutating the shared state snapshot concurrently.
  */
 export async function acquireEntityTaskExecutionLock(identity, lockManager = globalThis.navigator?.locks) {
   const name = entityTaskExecutionLockName(identity);
