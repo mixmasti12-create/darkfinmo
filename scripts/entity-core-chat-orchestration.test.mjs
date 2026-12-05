@@ -96,7 +96,10 @@ test("GitHub and Render are separately registered Data Scout handlers with task-
   assert.match(chat, /"entity-core-github-readonly": \\(\\) => executeGithubReadOnlyCapability\\(\\)/);
   assert.match(chat, /"entity-core-render-readonly": \\(\\) => executeRenderReadOnlyCapability\\(\\)/);
   assert.match(chat, /if \\(connectorIntent !== expectedKind\\)/);
-  assert.match(chat, /const connectorRead = await runEntityConnectorRead\\(connectorQuery, \\{ accessToken \\}\\)/);
+  assert.match(chat, /runEntityGithubReadOnly\\(connectorQuery, \\{ accessToken \\}\\)/);
+  assert.match(chat, /runEntityRenderReadOnly\\(connectorQuery, \\{ accessToken \\}\\)/);
+  assert.match(connector, /export async function runEntityGithubReadOnly/);
+  assert.match(connector, /export async function runEntityRenderReadOnly/);
   assert.match(chat, /connectorReadResult = connectorRead/);
   assert.match(chat, /connectorRead.needsInput\\?\\.length/);
   assert.match(chat, /The selected-resource connector handler did not supply a completed read-only result/);
