@@ -4047,6 +4047,22 @@ export function EntityCoreChat() {
             ))}
           </section>
         )}
+        <section className="entity-chat-recent-tasks" aria-label="Account-wide task ledger">
+          <div className="entity-chat-sidebar-head">
+            <strong>Account-wide tasks</strong>
+            <button type="button" className="entity-chat-new" onClick={() => void refreshCanonicalTaskLedger()}
+              disabled={loadingAccountTasks}>
+              {loadingAccountTasks ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
+          {accountTasks.length ? accountTasks.slice(0, 6).map((task) => (
+            <div key={task.taskId}>
+              <span>{task.objective}</span>
+              <small>{task.status} · {task.sourceSurface.replace(/_/g, " ")} · v{task.version}</small>
+              <small>{formatTime(task.updatedAt)}</small>
+            </div>
+          )) : <p className="entity-chat-empty">{accountTaskNotice}</p>}
+        </section>
         <EntityChatCloud activeConversation={active} onRestored={onCloudRestored} />
         <div className="entity-chat-local-note">Local conversation history · this browser only</div>
         <div className="entity-chat-local-note">{taskStorageNotice}</div>
