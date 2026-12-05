@@ -1,0 +1,45 @@
+import {
+  createEntityCoreTaskLedgerAdapter,
+} from "./entity-core-task-ledger.mjs";
+import type {
+  EntityCoreTaskDraftInput,
+  EntityCoreTaskLedgerCheckpointSaved,
+  EntityCoreTaskLedgerLinked,
+  EntityCoreTaskLedgerRecorded,
+  EntityCoreTaskLedgerUnavailable,
+} from "./entity-core-task-ledger.mjs";
+import { authConfigured, neonClient } from "./auth-client";
+
+type LedgerResult<T> = T | EntityCoreTaskLedgerUnavailable;
+
+let adapter: ReturnType<typeof createEntityCoreTaskLedgerAdapter> | null = null;
+
+function getAdapter() {
+  if (!authConfigured || !neonClient) return null;
+  adapter ??= createEntityCoreTaskLedgerAdapter({ client: neonClient });
+  return adapter;
+}
+
+export async function createCanonicalEntityCoreTask(
+  input: EntityCoreTaskDraftInput,
+): Promise<LedgerResult<EntityCoreTaskLedgerLinked>> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.createTask(input);
+}
+
+export async function recordCanonicalEntityCoreTaskEvent(
+  input: Record<string, unknown>,
+): Promise<LedgerResult<EntityCoreTaskLedgerRecorded>> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.recordEvent(input);
+}
+
+export async function saveCanonicalEntityCoreTaskCheckpoint(
+  input: Record<string, unknown>,
+): Promise<LedgerResult<EntityCoreTaskLedgerCheckpointSaved>> {
+  const current = getAdapter();
+  if (!current) return { status: "unavailable", reason: "signed_out" };
+  return current.saveCheckpoint(input);
+}
