@@ -54,7 +54,7 @@ async function fetchText(url, label, timeoutMs = 30_000) {
 
 function findScriptAssets(html, baseUrl) {
   const assets = new Set();
-  const pattern = /(?:src|href)=["']([^"']+\\.m?js(?:\\?[^"']*)?)["']/gi;
+  const pattern = /(?:src|href)=["']([^"']+\.m?js(?:\?[^"']*)?)["']/gi;
   for (const match of html.matchAll(pattern)) {
     assets.add(new URL(match[1], baseUrl).toString());
   }
@@ -98,7 +98,7 @@ function captureRequests(page) {
     if (authorization.startsWith("Bearer ")) {
       capture.token = authorization.slice("Bearer ".length);
     }
-    const match = url.pathname.match(/\\/rpc\\/([^/]+)$/);
+    const match = url.pathname.match(/\/rpc\/([^/]+)$/);
     if (match) {
       capture.rpcNames.add(match[1]);
       capture.requests.push({ name: match[1], hasBearer: authorization.startsWith("Bearer ") });
