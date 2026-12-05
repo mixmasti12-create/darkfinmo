@@ -1320,6 +1320,16 @@ export function EntityCoreChat() {
                 const acknowledged = syncState(originalTask.taskId);
                 acknowledged.eventIds.add(pending.idempotencyKey);
                 acknowledged.version = canonicalVersion;
+                setAccountTasks((current) => current.map((item) => item.taskId === originalTask.canonicalTaskId
+                  ? {
+                      ...item,
+                      status: eventResult.taskStatus,
+                      version: eventResult.version,
+                      eventSequence: eventResult.sequence,
+                      summary: pending.summary ?? item.summary,
+                      updatedAt: new Date().toISOString(),
+                    }
+                  : item));
                 continue;
               }
               if (eventResult.reason === "migration_not_installed") {
@@ -1362,6 +1372,14 @@ export function EntityCoreChat() {
                   acknowledged.checkpointIds.add(pending.idempotencyKey);
                   acknowledged.version = canonicalVersion;
                   acknowledged.checkpointSequence = canonicalCheckpointSequence;
+                  setAccountTasks((current) => current.map((item) => item.taskId === originalTask.canonicalTaskId
+                    ? {
+                        ...item,
+                        version: checkpointResult.version,
+                        eventSequence: checkpointResult.eventSequence,
+                        updatedAt: new Date().toISOString(),
+                      }
+                    : item));
                   continue;
                 }
                 if (checkpointResult.reason === "migration_not_installed") {
