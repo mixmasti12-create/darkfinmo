@@ -447,7 +447,17 @@ async function latestConnectorTask(page, capabilityId, requestText) {
     db.close();
     const task = [...(state?.tasks ?? [])].reverse().find((item) =>
       item.capabilityId === expectedCapabilityId && String(item.query ?? "").includes(expectedText));
-    return task ? { taskId: task.taskId, capabilityId: task.capabilityId, status: task.status, summary: task.summary } : null;
+    if (!task) return null;
+    const traceSummaries = (state?.taskTrace ?? [])
+      .filter((event) => event.taskId === task.taskId)
+      .map((event) => String(event.summary ?? ""));
+    return {
+      taskId: task.taskId,
+      capabilityId: task.capabilityId,
+      status: task.status,
+      summary: task.summary,
+      traceSummaries,
+    };
   }, { expectedCapabilityId: capabilityId, expectedText: requestText });
 }
 
@@ -478,6 +488,11 @@ async function submitConnectorChat(page, {
     "A connector request without approved resource evidence must remain waiting for input.");
   assert.ok(String(task.summary ?? "").includes(expectedText),
     "The task ledger must retain the same connector blocker shown in the chat.");
+  assert.equal(task.traceSummaries.includes("Connector returned read-only evidence for the selected resource."), false,
+    "A denied or unselected connector read must never be logged as successful evidence retrieval.");
+  assert.ok(task.traceSummaries.some((summary) =>
+    summary === "The connector read did not complete; it is waiting for the account, permission, selected resource or provider recovery described in the chat."),
+  "The task trace must preserve the actual connector blocker as a waiting event.");
 
   const calls = connectorRequests.slice(priorRequestCount);
   if (!authenticated) {
