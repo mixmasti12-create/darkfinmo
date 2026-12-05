@@ -70,6 +70,51 @@ test("Data Scout public research owns source retrieval and delegates only respon
   assert.match(chat, /savedEvidence\?\.status === "completed"/);
 });
 
+test("coding assistance owns code generation and optional public technical research", async () => {
+  const [chat, dispatch] = await Promise.all([
+    readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/entity-core-capability-dispatch.mjs", import.meta.url), "utf8"),
+  ]);
+  const handlerStart = chat.indexOf("const executeCodingAssistanceCapability = async");
+  const pipelineStart = chat.indexOf("const executeConversationCompletionPipeline = async");
+  const publicResearchStart = chat.indexOf("const executePublicResearchCapability = async", pipelineStart);
+  assert.ok(handlerStart >= 0 && pipelineStart > handlerStart && publicResearchStart > pipelineStart,
+    "Coding assistance must be a dedicated handler outside the shared completion pipeline.");
+  const handler = chat.slice(handlerStart, pipelineStart);
+  const sharedPipeline = chat.slice(pipelineStart, publicResearchStart);
+
+  assert.match(chat, /"entity-core-coding-assistance": \(\) => executeCodingAssistanceCapability\(\)/);
+  assert.match(dispatch, /capabilityId: "general\.coding-assistance"[\s\S]*?executorId: "entity-core-coding-assistance"[\s\S]*?agentId: "commander"/);
+  assert.match(handler, /taskCapability !== "general\.coding-assistance"/);
+  assert.match(handler, /domain !== "general"/);
+  assert.match(handler, /!codeAssistanceRequested/);
+  assert.match(handler, /connectorIntent/);
+  assert.match(handler, /attachmentsForPrompt\.length/);
+  assert.match(handler, /shouldResearch/);
+  assert.match(handler, /getSavedCheckpoint\("public-search"\)/);
+  assert.match(handler, /runPublicResearch\(userText\)/);
+  assert.match(handler, /getSavedCheckpoint\("evidence-ledger"\)/);
+  assert.match(handler, /appendRetrievedSourceEvidence\(activeState, research\.sources\)/);
+  assert.match(handler, /getBrowserModelKernelStatus\(\)\.loaded \? await loadEntityBrowserModelKernel\(\) : null/);
+  assert.match(handler, /Waiting for the user to load the shared local model before generating or reviewing code/);
+  assert.match(handler, /No code was executed, no local file was changed and no repository write was made/);
+  assert.match(handler, /retrieveEntityRelevantMemories\(activeState, userText, 5\)/);
+  assert.match(handler, /working\.messages\.slice\(-10\)/);
+  assert.match(handler, /CHAT_SYSTEM_PROMPT \+ "\\n\\n" \+ CODE_ASSISTANCE_SYSTEM_PROMPT/);
+  assert.match(handler, /model\.generateStreaming/);
+  assert.match(handler, /maxTokens: 768/);
+  assert.match(handler, /const reply = parseModelReply\(generated\.content\)/);
+  assert.match(handler, /sources: responseSources/);
+  assert.match(handler, /taskId: activeTask\.taskId/);
+  assert.match(handler, /modelId: model\.getStatus\(\)\.modelId/);
+  assert.match(handler, /usage: generated/);
+  assert.match(handler, /coding-assistance result was saved to the originating conversation/);
+  assert.doesNotMatch(handler, /runStockIntelligenceResearch|runWorldBankResearch|runEntityConnectorRead|analyzeEntityDocument|CODE_EXECUTION|child_process|spawn\(/);
+  assert.match(sharedPipeline, /taskCapability === "general\.coding-assistance"/);
+  assert.doesNotMatch(sharedPipeline, /CODE_ASSISTANCE_SYSTEM_PROMPT/,
+    "Coding-specific synthesis must no longer be hidden in the generic completion path.");
+});
+
 test("general conversation assistance is an independent Commander handler with explicit local-model fallback", async () => {
   const [chat, dispatch] = await Promise.all([
     readFile(new URL("../src/entity-core-chat.tsx", import.meta.url), "utf8"),
