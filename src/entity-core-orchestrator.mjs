@@ -220,7 +220,31 @@ export function createUniversalEntityOrchestrator(options = {}) {
     return { task, executionPlan, events: [event] };
   }
 
-  async function execute(taskInput, context = {}) {
+  // Concurrent callers can race while both still hold the same planned envelope.
+  // Share one in-flight execution per stable task/trace identity so the executor
+  // graph, checkpoints and side effects are only started once in this runtime.
+  const inFlightExecutions = new Map();
+
+  function execute(taskInput, context = {}) {
+    if (!taskInput || typeof taskInput !== "object" || Array.isArray(taskInput)) {
+      return Promise.reject(new Error("Universal orchestrator requires a planned task envelope."));
+    }
+    const taskId = cleanText(taskInput.taskId, "Task ID", 120);
+    const traceId = cleanText(taskInput.traceId, "Trace ID", 120);
+    const key = taskId + String.fromCharCode(0) + traceId;
+    const existing = inFlightExecutions.get(key);
+    if (existing) return existing.then((result) => structuredClone(result));
+
+    let tracked;
+    const execution = executeOnce(taskInput, context).then((result) => structuredClone(result));
+    tracked = execution.finally(() => {
+      if (inFlightExecutions.get(key) === tracked) inFlightExecutions.delete(key);
+    });
+    inFlightExecutions.set(key, tracked);
+    return tracked.then((result) => structuredClone(result));
+  }
+
+  async function executeOnce(taskInput, context = {}) {
     if (!taskInput || typeof taskInput !== "object" || !Array.isArray(taskInput.steps)) {
       throw new Error("Universal orchestrator requires a planned task envelope.");
     }
