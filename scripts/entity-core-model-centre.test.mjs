@@ -305,3 +305,44 @@ test("default Model Centre provider changes only after explicit selection", asyn
     /not registered/,
   );
 });
+
+
+test("local companion Model Centre exposes installed per-agent assignments from the native bridge", async () => {
+  const calls = [];
+  const provider = createLocalAgentOSModelProvider({
+    origin: "http://127.0.0.1:8765",
+    isExplicitlyPaired: () => true,
+    api: async (path, method = "GET") => {
+      calls.push({ path, method });
+      if (path === "/models/status") {
+        return {
+          connected: true,
+          runtimeName: "llama.cpp",
+          modelCount: 2,
+          models: [{ name: "qwen2.5-0.5b-q4_k_m.gguf" }],
+          cloudFallbackEnabled: false,
+        };
+      }
+      if (path === "/models/assignments") {
+        return {
+          assignments: [
+            { agentId: "commander", modelName: "qwen2.5-0.5b-q4_k_m.gguf", modelAvailable: true },
+            { agentId: "data-scout", modelName: null, modelAvailable: false },
+          ],
+        };
+      }
+      throw new Error("Unexpected local route: " + path);
+    },
+  });
+  const status = await provider.getStatus();
+  assert.equal(status.connected, true);
+  assert.equal(status.modelCount, 2);
+  assert.equal(status.assignments[0].agentId, "commander");
+  assert.equal(status.assignments[0].modelAvailable, true);
+  assert.equal(status.assignments[1].agentId, "data-scout");
+  assert.equal(status.assignments[1].modelAvailable, false);
+  assert.deepEqual(calls, [
+    { path: "/models/status", method: "GET" },
+    { path: "/models/assignments", method: "GET" },
+  ]);
+});
