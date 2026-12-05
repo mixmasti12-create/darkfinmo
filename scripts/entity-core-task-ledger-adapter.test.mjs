@@ -194,3 +194,79 @@ test("adapter rejects malformed server acknowledgements and does not expose an u
   });
   await assert.rejects(adapter.createTask(createInput()), /did not confirm a valid task identity/);
 });
+
+
+test("canonical execution claim is account-bound and returns a server-confirmed fencing generation", async () => {
+  const calls = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      return { data: {
+        acquired: true, taskId, claimantId: uuid(9), generation: 4,
+        leaseExpiresAt: "2026-12-05T10:02:00.000Z", status: "running", version: 7,
+      } };
+    },
+  });
+  const result = await adapter.claimExecution({
+    taskId, claimantId: uuid(9), accountId: userId, leaseSeconds: 90,
+    sourceSurface: "entity_core_web",
+  });
+  assert.equal(result.status, "claimed");
+  assert.equal(result.generation, 4);
+  assert.equal(result.version, 7);
+  assert.equal(calls[0].name, "claim_entity_core_task_execution");
+  assert.equal(calls[0].args.p_task_id, taskId);
+  assert.equal(calls[0].args.p_claimant_id, uuid(9));
+  assert.equal(calls[0].args.p_lease_seconds, 90);
+  assert.equal("p_user_id" in calls[0].args, false);
+});
+
+test("canonical execution claims report competing owners and ineligible tasks without exposing the owner token", async () => {
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async () => ({ data: { acquired: false, reason: "already_claimed", taskId, status: "running", version: 5 } }),
+  });
+  const result = await adapter.claimExecution({ taskId, claimantId: uuid(10) });
+  assert.deepEqual(result, { status: "denied", reason: "already_claimed", taskId, accountId: userId });
+});
+
+test("execution lease renewal and release are fenced by claimant and generation", async () => {
+  const calls = [];
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async (name, args) => {
+      calls.push({ name, args });
+      if (name === "renew_entity_core_task_execution_claim") {
+        return { data: { renewed: false, taskId, generation: 4, leaseExpiresAt: null } };
+      }
+      return { data: { released: false, taskId, generation: 4 } };
+    },
+  });
+  const renewed = await adapter.renewExecutionClaim({ taskId, claimantId: uuid(9), generation: 4 });
+  const released = await adapter.releaseExecutionClaim({ taskId, claimantId: uuid(9), generation: 4 });
+  assert.equal(renewed.status, "lost");
+  assert.equal(released.status, "released");
+  assert.equal(released.released, false);
+  assert.equal(calls[0].name, "renew_entity_core_task_execution_claim");
+  assert.equal(calls[0].args.p_generation, 4);
+  assert.equal(calls[1].name, "release_entity_core_task_execution_claim");
+  assert.equal(calls[1].args.p_generation, 4);
+});
+
+test("execution lease adapter rejects malformed claims and out-of-range lease durations before RPC", async () => {
+  let calls = 0;
+  const adapter = createEntityCoreTaskLedgerAdapter({
+    getSession: async () => session(),
+    rpc: async () => { calls += 1; return { data: {} }; },
+  });
+  await assert.rejects(
+    adapter.claimExecution({ taskId, claimantId: uuid(11), leaseSeconds: 10 }),
+    /between 30 and 180/,
+  );
+  await assert.rejects(
+    adapter.renewExecutionClaim({ taskId, claimantId: uuid(11), generation: 0 }),
+    /positive integer/,
+  );
+  assert.equal(calls, 0);
+});
