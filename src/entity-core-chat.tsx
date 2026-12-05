@@ -2079,7 +2079,7 @@ export function EntityCoreChat() {
   const submit = useCallback(async (event?: FormEvent<HTMLFormElement>, resumeTaskId?: string) => {
     event?.preventDefault();
     const query = draft.trim();
-    const existing = activeRef.current;
+    let existing = activeRef.current;
     if (busy || submitInFlightRef.current || !existing) return;
     const resumeCandidate = resumeTaskId
       ? entityStateRef.current?.tasks?.find((task) => task.taskId === resumeTaskId)
@@ -2165,6 +2165,21 @@ export function EntityCoreChat() {
         traceId: "entity-core-chat-submit",
       });
       releaseExecutionLock = executionLock.release;
+      // The active tab may have advanced this conversation before this tab
+      // acquired the profile lock. Always append to the latest persisted row.
+      const latestConversation = await loadEntityChatConversation(existing.conversationId);
+      if (!latestConversation) throw new Error("This conversation no longer exists in browser history. Reopen it before sending another request.");
+      existing = latestConversation;
+      working = latestConversation;
+      setCurrent(latestConversation);
+      if (resumeCandidate) {
+        const latestOriginalMessage = [...latestConversation.messages].reverse().find((message) =>
+          message.role === "user" && message.taskId === resumeCandidate.taskId
+        );
+        if (!latestOriginalMessage || latestOriginalMessage.messageId !== resumeOriginalMessage?.messageId) {
+          throw new Error("The interrupted task transcript changed in another tab. Refresh this conversation and review its latest task history before resuming.");
+        }
+      }
       const userContent = attachmentsForPrompt.length
         ? userText + "\n\nAttached locally: " + attachmentsForPrompt.map((file) => file.fileName).join(", ")
         : userText;
@@ -2194,6 +2209,12 @@ export function EntityCoreChat() {
       const pendingTask = pendingTaskId
         ? initialState.tasks?.find((task) => task.taskId === pendingTaskId && task.status === "waiting-for-input")
         : undefined;
+      if (pendingRecord && (!pendingTask || pendingTask.taskId !== pendingRecord.taskId)) {
+        throw new Error("The pending task changed in another tab while this request was waiting. Refresh the conversation and review the latest task status before continuing.");
+      }
+      if (pendingTask && pendingTask.capabilityId !== taskCapability) {
+        throw new Error("The current capability no longer matches the pending task in the shared ledger. Refresh the conversation before continuing.");
+      }
       const interruptedTask = resumeTaskId
         ? initialState.tasks?.find((task) => task.taskId === resumeTaskId)
         : undefined;
