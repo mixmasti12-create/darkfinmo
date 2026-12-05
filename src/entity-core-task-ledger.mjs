@@ -72,6 +72,10 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
   }
 
   async function createTask(input) {
+    const expectedAccountId = input?.accountId ?? undefined;
+    if (expectedAccountId !== undefined && (typeof expectedAccountId !== "string" || !UUID.test(expectedAccountId))) {
+      throw new TypeError("accountId must be a UUID.");
+    }
     const draft = normalizeEntityCoreTaskDraft({
       ...input,
       idempotencyKey: input?.idempotencyKey ?? makeId(),
@@ -87,7 +91,7 @@ export function createEntityCoreTaskLedgerAdapter(options = {}) {
       p_plan_json: draft.plan,
       p_idempotency_key: draft.idempotencyKey,
       p_execution_policy: draft.executionPolicy,
-    });
+    }, expectedAccountId);
     if (response.status !== "ok") return response;
 
     const value = resultObject(response.data, "task");
