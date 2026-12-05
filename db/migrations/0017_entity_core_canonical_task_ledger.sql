@@ -645,11 +645,140 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION public.list_entity_core_tasks(
+  p_limit integer DEFAULT 30,
+  p_before_created_at timestamptz DEFAULT NULL,
+  p_before_task_id uuid DEFAULT NULL
+)
+RETURNS TABLE(
+  task_id uuid, client_task_id text, trace_id text, conversation_id text,
+  source_surface text, capability_id text, objective text, status text,
+  version bigint, event_sequence bigint, checkpoint_sequence integer,
+  execution_policy text, summary text, assigned_agent_ids jsonb,
+  plan_json jsonb, evidence_refs jsonb, created_at timestamptz,
+  updated_at timestamptz, completed_at timestamptz
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_user_id uuid := public.current_user_id();
+  v_limit integer := LEAST(GREATEST(COALESCE(p_limit,30),1),100);
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
+  END IF;
+  IF (p_before_created_at IS NULL) <> (p_before_task_id IS NULL) THEN
+    RAISE EXCEPTION 'Both task pagination cursor fields must be provided together.' USING ERRCODE = '22023';
+  END IF;
+  RETURN QUERY
+  SELECT t.task_id,t.client_task_id,t.trace_id,t.conversation_id,t.source_surface,
+    t.capability_id,t.objective,t.status,t.version,t.event_sequence,t.checkpoint_sequence,
+    t.execution_policy,t.summary,t.assigned_agent_ids,t.plan_json,t.evidence_refs,
+    t.created_at,t.updated_at,t.completed_at
+  FROM public.entity_core_tasks t
+  WHERE t.user_id = v_user_id
+    AND (p_before_created_at IS NULL OR (t.created_at,t.task_id) < (p_before_created_at,p_before_task_id))
+  ORDER BY t.created_at DESC,t.task_id DESC
+  LIMIT v_limit;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.list_entity_core_task_events(
+  p_task_id uuid,
+  p_after_sequence bigint DEFAULT 0,
+  p_limit integer DEFAULT 100
+)
+RETURNS TABLE(
+  event_id uuid, task_id uuid, sequence bigint, event_type text,
+  from_status text, to_status text, source_surface text, actor_type text,
+  actor_id text, summary text, details_json jsonb, created_at timestamptz
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_user_id uuid := public.current_user_id();
+  v_limit integer := LEAST(GREATEST(COALESCE(p_limit,100),1),200);
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
+  END IF;
+  IF p_task_id IS NULL OR p_after_sequence IS NULL OR p_after_sequence < 0 THEN
+    RAISE EXCEPTION 'The task event cursor is invalid.' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.entity_core_tasks
+    WHERE task_id = p_task_id AND user_id = v_user_id
+  ) THEN
+    RAISE EXCEPTION 'Entity Core task was not found for this account.' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT e.event_id,e.task_id,e.sequence,e.event_type,e.from_status,e.to_status,
+    e.source_surface,e.actor_type,e.actor_id,e.summary,e.details_json,e.created_at
+  FROM public.entity_core_task_events e
+  WHERE e.task_id = p_task_id AND e.user_id = v_user_id AND e.sequence > p_after_sequence
+  ORDER BY e.sequence ASC
+  LIMIT v_limit;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.list_entity_core_task_checkpoints(
+  p_task_id uuid,
+  p_after_sequence integer DEFAULT 0,
+  p_limit integer DEFAULT 100
+)
+RETURNS TABLE(
+  checkpoint_id uuid, task_id uuid, sequence integer, source_surface text,
+  source_sequence integer, agent_id text, step_id text, phase text,
+  progress smallint, state_json jsonb, created_at timestamptz
+)
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_user_id uuid := public.current_user_id();
+  v_limit integer := LEAST(GREATEST(COALESCE(p_limit,100),1),200);
+BEGIN
+  IF v_user_id IS NULL THEN
+    RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE = '28000';
+  END IF;
+  IF p_task_id IS NULL OR p_after_sequence IS NULL OR p_after_sequence < 0 THEN
+    RAISE EXCEPTION 'The task checkpoint cursor is invalid.' USING ERRCODE = '22023';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.entity_core_tasks
+    WHERE task_id = p_task_id AND user_id = v_user_id
+  ) THEN
+    RAISE EXCEPTION 'Entity Core task was not found for this account.' USING ERRCODE = '42501';
+  END IF;
+  RETURN QUERY
+  SELECT c.checkpoint_id,c.task_id,c.sequence,c.source_surface,c.source_sequence,
+    c.agent_id,c.step_id,c.phase,c.progress,c.state_json,c.created_at
+  FROM public.entity_core_task_checkpoints c
+  WHERE c.task_id = p_task_id AND c.user_id = v_user_id AND c.sequence > p_after_sequence
+  ORDER BY c.sequence ASC
+  LIMIT v_limit;
+END;
+$function$;
+
 REVOKE ALL ON FUNCTION public.create_entity_core_task(text,text,text,text,text,text,jsonb,jsonb,uuid,text)
   FROM PUBLIC, anonymous;
 REVOKE ALL ON FUNCTION public.record_entity_core_task_event(uuid,bigint,uuid,text,text,text,jsonb,text,text,text)
   FROM PUBLIC, anonymous;
 REVOKE ALL ON FUNCTION public.save_entity_core_task_checkpoint(uuid,bigint,uuid,text,text,text,integer,jsonb,text,integer)
+  FROM PUBLIC, anonymous;
+REVOKE ALL ON FUNCTION public.list_entity_core_tasks(integer,timestamptz,uuid)
+  FROM PUBLIC, anonymous;
+REVOKE ALL ON FUNCTION public.list_entity_core_task_events(uuid,bigint,integer)
+  FROM PUBLIC, anonymous;
+REVOKE ALL ON FUNCTION public.list_entity_core_task_checkpoints(uuid,integer,integer)
   FROM PUBLIC, anonymous;
 
 GRANT EXECUTE ON FUNCTION public.create_entity_core_task(text,text,text,text,text,text,jsonb,jsonb,uuid,text)
@@ -657,6 +786,12 @@ GRANT EXECUTE ON FUNCTION public.create_entity_core_task(text,text,text,text,tex
 GRANT EXECUTE ON FUNCTION public.record_entity_core_task_event(uuid,bigint,uuid,text,text,text,jsonb,text,text,text)
   TO authenticated;
 GRANT EXECUTE ON FUNCTION public.save_entity_core_task_checkpoint(uuid,bigint,uuid,text,text,text,integer,jsonb,text,integer)
+  TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_entity_core_tasks(integer,timestamptz,uuid)
+  TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_entity_core_task_events(uuid,bigint,integer)
+  TO authenticated;
+GRANT EXECUTE ON FUNCTION public.list_entity_core_task_checkpoints(uuid,integer,integer)
   TO authenticated;
 
 -- Attach the existing cloud and Android queues to the same account-owned parent task.
