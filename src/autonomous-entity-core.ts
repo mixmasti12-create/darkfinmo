@@ -113,6 +113,12 @@ export interface EntityCapabilityCheckpointOutput {
   sources?: EntityCapabilityCheckpointSource[];
   warning?: string | null;
   analysis?: string | null;
+  audit?: {
+    reviewedSourceCount: number;
+    acceptedSourceCount: number;
+    rejectedSourceCount: number;
+    sourceClaimsIndependentlyVerified: false;
+  };
 }
 
 export interface EntityCapabilityCheckpoint {
