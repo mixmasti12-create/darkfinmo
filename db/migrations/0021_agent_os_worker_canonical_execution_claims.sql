@@ -311,6 +311,35 @@ BEGIN
          )
      );
 
+  -- Retire background queue rows whose canonical task is already terminal or
+  -- has been taken over by another live execution claimant. This releases the
+  -- queue quota and prevents an obsolete oldest row from blocking ready work.
+  UPDATE public.agent_os_job_queue q
+     SET status='failed_terminal',
+         execution_policy='manual_only',
+         completed_at=clock_timestamp(),
+         failure_code='lease_expired',
+         lease_token_hash=NULL,
+         lease_expires_at=NULL,
+         worker_id=NULL,
+         updated_at=clock_timestamp()
+    FROM public.entity_core_tasks t
+   WHERE t.task_id=q.entity_core_task_id AND t.user_id=q.user_id
+     AND q.status IN ('queued','failed_retryable')
+     AND q.execution_policy='background_authorized'
+     AND (
+       t.status IN ('completed','failed','cancelled','expired')
+       OR EXISTS (
+         SELECT 1 FROM public.entity_core_task_execution_claims c
+          WHERE c.task_id=t.task_id AND c.user_id=q.user_id
+            AND c.lease_expires_at>clock_timestamp()
+            AND (
+              q.entity_core_claimant_id IS DISTINCT FROM c.claimant_id
+              OR q.entity_core_claim_generation IS DISTINCT FROM c.claim_generation
+            )
+       )
+     );
+
   SELECT q.job_id,q.user_id,q.task_type,q.requested_agent_id,q.objective,
          q.input_json,q.attempt_count,q.max_attempts,latest.policy_version,latest.provider_class,
          q.entity_core_task_id
@@ -322,6 +351,8 @@ BEGIN
        WHERE c.job_id=q.job_id AND c.user_id=q.user_id
        ORDER BY c.consent_event_id DESC LIMIT 1
     ) latest ON true
+    JOIN public.entity_core_tasks t
+      ON t.task_id=q.entity_core_task_id AND t.user_id=q.user_id
    WHERE q.status IN ('queued','failed_retryable')
      AND q.execution_policy='background_authorized'
      AND q.available_at<=clock_timestamp()
@@ -329,6 +360,13 @@ BEGIN
      AND latest.expires_at>clock_timestamp()
      AND latest.objective_hash=public.agent_os_job_objective_hash(
        q.task_type,q.requested_agent_id,q.objective,q.input_json
+     )
+     AND t.execution_policy IN ('foreground_user_initiated','manual_only')
+     AND t.status NOT IN ('waiting_for_approval','delegated','completed','failed','cancelled','expired')
+     AND NOT EXISTS (
+       SELECT 1 FROM public.entity_core_task_execution_claims c
+        WHERE c.task_id=t.task_id AND c.user_id=q.user_id
+          AND c.lease_expires_at>clock_timestamp()
      )
    ORDER BY q.available_at ASC,q.created_at ASC
    FOR UPDATE OF q SKIP LOCKED
@@ -560,6 +598,11 @@ BEGIN
     AND v_claim.claim_generation=v_job.entity_core_claim_generation;
   v_expiry_event:=v_job.status IN ('failed_retryable','failed_terminal','expired')
     AND v_failure_code IN ('lease_expired','consent_expired');
+  -- A queue record may outlive the canonical task after another surface completes it.
+  -- Its lease-expiry cleanup must not append a failure event to an already-terminal task.
+  IF v_expiry_event AND v_task.status IN ('completed','failed','cancelled','expired') THEN
+    RETURN NEW;
+  END IF;
   IF NOT v_claim_matches THEN
     -- A stale queue generation must not overwrite a newer web/device owner.
     IF v_expiry_event AND v_claim_found THEN RETURN NEW; END IF;
