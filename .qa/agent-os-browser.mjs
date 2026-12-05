@@ -193,6 +193,11 @@ try {
   await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).fill("Explain what a TypeScript interface does.");
   await page.getByRole("textbox", { name: "Message Entity Core", exact: true }).press("Enter");
   await page.getByText("I have your coding request, but a generative model is not loaded.", { exact: false }).waitFor({ state: "visible" });
+  assert.equal(
+    await page.locator("#entityCoreMount .entity-chat-message.is-assistant.is-streaming").count(),
+    0,
+    "A no-model wait state must not show task-progress text as if local generation were running.",
+  );
   const codingResponse = await page.locator("#entityCoreMount .entity-chat-message.is-assistant").last().innerText();
   assert.match(codingResponse, /I have not generated code, executed code or changed files/);
   const chatActivity = await page.locator("#entityCoreMount .entity-chat").innerText();
