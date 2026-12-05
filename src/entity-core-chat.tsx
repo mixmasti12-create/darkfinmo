@@ -1163,113 +1163,174 @@ export function EntityCoreChat() {
 
   const persistSharedEntityState = useCallback(async (next: EntityState): Promise<EntityState> => {
     const previous = entityStateRef.current;
-    let persistedState = next;
+    const previousById = new Map((previous?.tasks ?? []).map((task) => [task.taskId, task]));
+    let persistedState: EntityState = {
+      ...next,
+      tasks: (next.tasks ?? []).map((task) => {
+        if (!task.canonicalTaskId) return task;
+        const prior = previousById.get(task.taskId);
+        if (!prior) return task;
+        let pendingEvents = [...(task.canonicalPendingEvents ?? [])];
+        let pendingCheckpoints = [...(task.canonicalPendingCheckpoints ?? [])];
+        if (prior.status !== task.status) {
+          const status = ENTITY_TASK_CANONICAL_STATUS[task.status];
+          const eventType = ENTITY_TASK_CANONICAL_EVENT[task.status];
+          if (status && eventType && !pendingEvents.some((item) => item.status === status)) {
+            const idempotencyKey = globalThis.crypto?.randomUUID?.();
+            if (idempotencyKey) {
+              pendingEvents.push({
+                idempotencyKey,
+                eventType,
+                status,
+                summary: task.summary ?? "Entity Core task status changed.",
+                details: { clientTaskId: task.taskId, traceId: task.traceId },
+              });
+            }
+          }
+        }
+        const priorCheckpointCount = prior.capabilityCheckpoints?.length ?? 0;
+        const newCheckpoints = (task.capabilityCheckpoints ?? []).slice(priorCheckpointCount);
+        let nextSourceSequence = (task.canonicalCheckpointSequence ?? 0) + pendingCheckpoints.length;
+        const totalSteps = Math.max(1, task.executionPlan?.steps.length ?? 1);
+        for (const checkpoint of newCheckpoints) {
+          if (!checkpoint.agentId) continue;
+          const idempotencyKey = globalThis.crypto?.randomUUID?.();
+          if (!idempotencyKey) continue;
+          nextSourceSequence += 1;
+          const progress = checkpoint.status === "completed" || checkpoint.status === "failed"
+            ? 100
+            : Math.max(0, Math.min(99, Math.round(((checkpoint.stageIndex + 1) / totalSteps) * 100)));
+          pendingCheckpoints.push({
+            idempotencyKey,
+            sourceSequence: nextSourceSequence,
+            agentId: checkpoint.agentId,
+            stepId: checkpoint.stageId,
+            phase: checkpoint.status,
+            progress,
+            state: {
+              summary: checkpoint.summary.slice(0, 500),
+              executorId: checkpoint.executorId.slice(0, 120),
+              stageIndex: checkpoint.stageIndex,
+              attempt: checkpoint.attempt,
+              evidenceMemoryIds: checkpoint.evidenceMemoryIds.slice(0, 20),
+            },
+          });
+        }
+        return { ...task, canonicalPendingEvents: pendingEvents, canonicalPendingCheckpoints: pendingCheckpoints };
+      }),
+    };
+
     entityStateRef.current = persistedState;
     setEntityTasks(persistedState.tasks ?? []);
     setEntityTaskTrace(persistedState.taskTrace ?? []);
     const result = await saveEntityState(persistedState);
     setTaskStorageNotice(result.message);
 
-    if (!canonicalTaskSyncDisabledRef.current && previous) {
-      const previousById = new Map((previous.tasks ?? []).map((task) => [task.taskId, task]));
+    if (!canonicalTaskSyncDisabledRef.current && persistedState.tasks?.some((task) =>
+      task.canonicalTaskId && ((task.canonicalPendingEvents?.length ?? 0) > 0
+        || (task.canonicalPendingCheckpoints?.length ?? 0) > 0))) {
       const sync = canonicalTaskSyncQueueRef.current.then(async () => {
-        for (const task of persistedState.tasks ?? []) {
-          if (!task.canonicalTaskId || !task.canonicalTaskVersion) continue;
-          const prior = previousById.get(task.taskId);
-          if (!prior) continue;
-          let canonicalVersion = canonicalTaskVersionsRef.current.get(task.canonicalTaskId)
-            ?? task.canonicalTaskVersion;
-          const canonicalStatus = ENTITY_TASK_CANONICAL_STATUS[task.status];
-          const eventType = ENTITY_TASK_CANONICAL_EVENT[task.status];
-          try {
-            if (prior.status !== task.status && canonicalStatus && eventType) {
+        for (const originalTask of [...(persistedState.tasks ?? [])]) {
+          if (!originalTask.canonicalTaskId || !originalTask.canonicalTaskVersion) continue;
+          let canonicalVersion = canonicalTaskVersionsRef.current.get(originalTask.canonicalTaskId)
+            ?? originalTask.canonicalTaskVersion;
+          let canonicalCheckpointSequence = originalTask.canonicalCheckpointSequence ?? 0;
+          let pendingEvents = [...(originalTask.canonicalPendingEvents ?? [])];
+          let pendingCheckpoints = [...(originalTask.canonicalPendingCheckpoints ?? [])];
+          let stopTaskSync = false;
+
+          for (const pending of pendingEvents) {
+            try {
               const eventResult = await recordCanonicalEntityCoreTaskEvent({
-                taskId: task.canonicalTaskId,
+                taskId: originalTask.canonicalTaskId,
                 expectedVersion: canonicalVersion,
-                idempotencyKey: globalThis.crypto?.randomUUID?.(),
-                eventType,
-                status: canonicalStatus,
+                idempotencyKey: pending.idempotencyKey,
+                eventType: pending.eventType,
+                status: pending.status,
                 sourceSurface: "entity_core_web",
                 actorType: "system",
                 actorId: "entity-core-web",
-                summary: task.summary ?? "Entity Core task status changed.",
-                details: { clientTaskId: task.taskId, traceId: task.traceId },
+                summary: pending.summary,
+                details: pending.details,
               });
               if (eventResult.status === "recorded") {
                 canonicalVersion = eventResult.version;
-                canonicalTaskVersionsRef.current.set(task.canonicalTaskId, canonicalVersion);
-                persistedState = {
-                  ...persistedState,
-                  tasks: (persistedState.tasks ?? []).map((item) => item.taskId === task.taskId
-                    ? { ...item, canonicalTaskVersion: canonicalVersion }
-                    : item),
-                };
-              } else if (eventResult.reason === "migration_not_installed") {
+                canonicalTaskVersionsRef.current.set(originalTask.canonicalTaskId, canonicalVersion);
+                pendingEvents = pendingEvents.filter((item) => item.idempotencyKey !== pending.idempotencyKey);
+                continue;
+              }
+              if (eventResult.reason === "migration_not_installed") {
                 canonicalTaskSyncDisabledRef.current = true;
                 setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
-                break;
+              } else {
+                setTaskStorageNotice("Task history remains local while the canonical event waits for a signed-in account.");
               }
+              stopTaskSync = true;
+              break;
+            } catch (error) {
+              setTaskStorageNotice("Task history remains saved locally; a canonical status event is pending: "
+                + (error instanceof Error ? error.message.slice(0, 140) : "ledger unavailable"));
+              stopTaskSync = true;
+              break;
             }
-
-            const priorCheckpointCount = prior.capabilityCheckpoints?.length ?? 0;
-            const newCheckpoints = (task.capabilityCheckpoints ?? []).slice(priorCheckpointCount);
-            let canonicalCheckpointSequence = task.canonicalCheckpointSequence ?? 0;
-            for (const checkpoint of newCheckpoints) {
-              if (!checkpoint.agentId) continue;
-              const sourceSequence = canonicalCheckpointSequence + 1;
-              const totalSteps = Math.max(1, task.executionPlan?.steps.length ?? 1);
-              const progress = checkpoint.status === "completed" || checkpoint.status === "failed"
-                ? 100
-                : Math.max(0, Math.min(99, Math.round(((checkpoint.stageIndex + 1) / totalSteps) * 100)));
-              const checkpointResult = await saveCanonicalEntityCoreTaskCheckpoint({
-                taskId: task.canonicalTaskId,
-                expectedVersion: canonicalVersion,
-                idempotencyKey: globalThis.crypto?.randomUUID?.(),
-                agentId: checkpoint.agentId,
-                stepId: checkpoint.stageId,
-                phase: checkpoint.status,
-                progress,
-                sourceSurface: "entity_core_web",
-                sourceSequence,
-                state: {
-                  summary: checkpoint.summary.slice(0, 500),
-                  executorId: checkpoint.executorId.slice(0, 120),
-                  stageIndex: checkpoint.stageIndex,
-                  attempt: checkpoint.attempt,
-                  evidenceMemoryIds: checkpoint.evidenceMemoryIds.slice(0, 20),
-                },
-              });
-              if (checkpointResult.status === "saved") {
-                canonicalVersion = checkpointResult.version;
-                canonicalCheckpointSequence = checkpointResult.sequence;
-                canonicalTaskVersionsRef.current.set(task.canonicalTaskId, canonicalVersion);
-                persistedState = {
-                  ...persistedState,
-                  tasks: (persistedState.tasks ?? []).map((item) => item.taskId === task.taskId
-                    ? {
-                        ...item,
-                        canonicalTaskVersion: canonicalVersion,
-                        canonicalCheckpointSequence,
-                      }
-                    : item),
-                };
-              } else if (checkpointResult.reason === "migration_not_installed") {
-                canonicalTaskSyncDisabledRef.current = true;
-                setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
-                break;
-              }
-            }
-          } catch (error) {
-            setTaskStorageNotice("Task history remains saved locally; the canonical account ledger could not be updated: "
-              + (error instanceof Error ? error.message.slice(0, 160) : "unknown ledger error"));
           }
+
+          if (!stopTaskSync && !canonicalTaskSyncDisabledRef.current) {
+            for (const pending of pendingCheckpoints) {
+              try {
+                const checkpointResult = await saveCanonicalEntityCoreTaskCheckpoint({
+                  taskId: originalTask.canonicalTaskId,
+                  expectedVersion: canonicalVersion,
+                  idempotencyKey: pending.idempotencyKey,
+                  agentId: pending.agentId,
+                  stepId: pending.stepId,
+                  phase: pending.phase,
+                  progress: pending.progress,
+                  sourceSurface: "entity_core_web",
+                  sourceSequence: pending.sourceSequence,
+                  state: pending.state,
+                });
+                if (checkpointResult.status === "saved") {
+                  canonicalVersion = checkpointResult.version;
+                  canonicalCheckpointSequence = checkpointResult.sequence;
+                  canonicalTaskVersionsRef.current.set(originalTask.canonicalTaskId, canonicalVersion);
+                  pendingCheckpoints = pendingCheckpoints.filter((item) => item.idempotencyKey !== pending.idempotencyKey);
+                  continue;
+                }
+                if (checkpointResult.reason === "migration_not_installed") {
+                  canonicalTaskSyncDisabledRef.current = true;
+                  setTaskStorageNotice("Task history is saved in this browser. The deployment has not installed the shared account task ledger yet.");
+                } else {
+                  setTaskStorageNotice("Task history remains local while a canonical checkpoint waits for a signed-in account.");
+                }
+                stopTaskSync = true;
+                break;
+              } catch (error) {
+                setTaskStorageNotice("Task history remains saved locally; an agent checkpoint is pending: "
+                  + (error instanceof Error ? error.message.slice(0, 140) : "ledger unavailable"));
+                stopTaskSync = true;
+                break;
+              }
+            }
+          }
+
+          persistedState = {
+            ...persistedState,
+            tasks: (persistedState.tasks ?? []).map((item) => item.taskId === originalTask.taskId
+              ? {
+                  ...item,
+                  canonicalTaskVersion: canonicalVersion,
+                  canonicalCheckpointSequence,
+                  canonicalPendingEvents: pendingEvents,
+                  canonicalPendingCheckpoints: pendingCheckpoints,
+                }
+              : item),
+          };
           if (canonicalTaskSyncDisabledRef.current) break;
         }
-        if (persistedState !== next) {
-          entityStateRef.current = persistedState;
-          setEntityTasks(persistedState.tasks ?? []);
-          await saveEntityState(persistedState);
-        }
+        entityStateRef.current = persistedState;
+        setEntityTasks(persistedState.tasks ?? []);
+        await saveEntityState(persistedState);
       });
       canonicalTaskSyncQueueRef.current = sync.then(() => undefined, () => undefined);
       await sync;
