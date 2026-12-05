@@ -504,7 +504,7 @@ test("main chat acquires an origin-scoped cross-tab lock before task mutation an
   assert.match(chat, /if \(releaseExecutionLock\)[\s\S]*?await release\(\)/);
   assert.match(chat, /await loadEntityState\(\)[\s\S]*?latestTask = latestState\?\.tasks\?\.find[\s\S]*?applyEntityState\(latestState\)/);
   assert.match(lock, /mode: "exclusive", ifAvailable: true/);
-  assert.match(lock, /darkfinmo:entity-core:task:/);
+  assert.match(lock, /darkfinmo:entity-core:browser-profile-execution/);
   assert.match(lock, /if \(!lockManager[\s\S]*?no task execution was started/i);
   assert.match(lock, /already_running/);
 });
