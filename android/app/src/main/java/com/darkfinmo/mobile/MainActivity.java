@@ -278,7 +278,7 @@ public final class MainActivity extends Activity {
                 }
 
                 case "local-agent.clear":
-                    credentialStore.clearLocalAgentPairing();
+                    credentialStore.clearLocalAgentPairing(payload.optString("accountId", ""));
                     response.put("localAgentPaired", false);
                     break;
 
