@@ -3402,7 +3402,7 @@ export function EntityCoreChat() {
         activeCapabilityExecutorId = executorId;
         activeCapabilityLeadAgentId = agentId as EntityCoreAgentId;
       };
-      const capabilityHandlerImplementations = {
+      const capabilityHandlerImplementations: Record<string, (input: UniversalEntityExecutorInput) => Promise<unknown>> = {
             "entity-core-local-documents": (input) => {
               setActiveCapabilityIdentity(input);
               return executeLocalDocumentCapability();
