@@ -1477,7 +1477,19 @@ export function EntityCoreChat() {
             const pendingEvents = [...(task.canonicalPendingEvents ?? [])];
             const currentCanonicalStatus = ENTITY_TASK_CANONICAL_STATUS[task.status];
             const currentCanonicalEvent = ENTITY_TASK_CANONICAL_EVENT[task.status];
-            if (currentCanonicalStatus && currentCanonicalEvent) {
+            if (["completed", "failed", "interrupted", "delegated"].includes(task.status)
+              && !pendingEvents.some((item) => item.status === "running")) {
+              const startedIdempotencyKey = globalThis.crypto?.randomUUID?.();
+              if (startedIdempotencyKey) pendingEvents.push({
+                idempotencyKey: startedIdempotencyKey,
+                eventType: "task_started",
+                status: "running",
+                summary: "Recovered task execution history before its latest outcome.",
+                details: { clientTaskId: task.taskId, traceId: task.traceId, recovered: true },
+              });
+            }
+            if (currentCanonicalStatus && currentCanonicalEvent
+              && !pendingEvents.some((item) => item.status === currentCanonicalStatus)) {
               const idempotencyKey = globalThis.crypto?.randomUUID?.();
               if (idempotencyKey) pendingEvents.push({
                 idempotencyKey,
