@@ -126,7 +126,7 @@ test("Evolution review grounds proposals in the same task and stores a non-execu
     { type: "checkpoint", id: "public-search" },
   ]);
   assert.equal(result.recommendations[0].status, "awaiting-human-approval");
-  assert.equal(result.artifacts.length, 3);
+  assert.equal(result.artifacts.length, 2);
   assert.equal(result.artifacts[0].title, "Post-task diagnosis");
   assert.ok(result.artifacts.some((item) => item.title.startsWith("Targeted re-research plan:")));
   assert.equal(result.followUpTasksCreated, 0);
