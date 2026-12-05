@@ -451,12 +451,20 @@ export function createModelCentre(options = {}) {
 
   function catalogStatus() {
     const current = core.getModelCentreStatus();
+    const runtimeMatches = current.origin === origin && (
+      provider === "llama.cpp"
+        ? current.ollamaVersion === "llama.cpp"
+        : current.ollamaVersion !== "llama.cpp"
+    );
+    const inventory = runtimeMatches ? listCatalog() : [];
     return normalizeModelProviderStatus(modelProviderId, {
-      connected: current.connected,
+      connected: runtimeMatches && current.connected,
       loaded: false,
       checkedAt: current.checkedAt,
-      modelCount: listCatalog().filter(model => model.availability.installed).length,
-      error: current.error,
+      modelCount: inventory.filter(model => model.availability.installed).length,
+      error: runtimeMatches
+        ? current.error
+        : "The Node model registry was last inspected by a different provider or loopback origin.",
     });
   }
 
