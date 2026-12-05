@@ -51,6 +51,10 @@ final class DeviceRunnerLoop {
             throw new SecurityException("Sign in before starting the Android task session.");
         }
         if (running.get()) return false;
+        Thread previous = pollThread;
+        if (previous != null && previous.isAlive()) {
+            throw new IllegalStateException("The previous foreground session is still releasing its task lease. Try again once it has stopped.");
+        }
         DeviceCredentialStore.RunnerCredentials credentials =
                 credentialStore.getRunnerCredentials(ownerAccountId);
         if (credentials == null || !credentials.isUsable()) {
@@ -74,6 +78,11 @@ final class DeviceRunnerLoop {
 
     boolean isRunning() {
         return running.get();
+    }
+
+    synchronized void close() {
+        stop();
+        actionExecutor.shutdownNow();
     }
 
     void completeTask(String taskId, JSONObject result, Completion completion) {
