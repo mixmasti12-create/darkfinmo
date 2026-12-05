@@ -25,7 +25,7 @@ export interface EntityCoreCapabilityExecutorOptions {
   executorId: string;
   capabilityId: string;
   executeCapability: EntityCoreCapabilityHandler;
-  readOutcome: () => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
+  readOutcome: (input: UniversalEntityExecutorInput) => EntityCoreCapabilityTaskOutcome | null | undefined | Promise<EntityCoreCapabilityTaskOutcome | null | undefined>;
 }
 
 export function getEntityCoreCapabilityExecutorId(capabilityId: string, route: string): string;
