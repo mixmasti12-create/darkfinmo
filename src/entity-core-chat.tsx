@@ -2022,6 +2022,11 @@ export function EntityCoreChat() {
             }
           }
           publicResearchResult = research;
+          // The Data Scout checkpoint writes update activeState. Publish that
+          // exact snapshot before the shared completion pipeline re-enters
+          // beginCapabilityExecution, otherwise it can restore a stale task
+          // snapshot and discard the completed public-search checkpoint.
+          taskState = activeState;
           await executeConversationCompletionPipeline();
         } finally {
           taskState = activeState;
