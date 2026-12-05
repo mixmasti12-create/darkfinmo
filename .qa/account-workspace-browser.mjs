@@ -703,6 +703,19 @@ try {
   assert.equal(githubUnselected.calls.some((item) => item.path.endsWith("/12/metadata")), false,
     "A named but unselected GitHub repository must never be substituted or opened.");
 
+  const githubUnknownTarget = await submitConnectorChat(page, {
+    prompt: "Inspect GitHub repository fixture/not-connected",
+    expectedText: "not available in the connected account",
+    capabilityId: "general.github-readonly",
+    scenario: {
+      provider: "github",
+      repositories: [{ id: 11, fullName: "fixture/selected" }],
+      selectedRepositories: [{ id: 11, fullName: "fixture/selected" }],
+    },
+  });
+  assert.equal(githubUnknownTarget.calls.some((item) => item.path.endsWith("/11/metadata")), false,
+    "An unavailable explicit GitHub repository must not fall back to the sole selected repository.");
+
   for (const [label, statusCode, expectedText] of [
     ["forbidden", 403, "not authorized for this account"],
     ["missing", 404, "not found or is no longer shared"],
@@ -750,6 +763,19 @@ try {
   });
   assert.equal(renderUnselected.calls.some((item) => item.path.includes("/srv-private/metadata")), false,
     "A named but unselected Render service must never be substituted or opened.");
+
+  const renderUnknownTarget = await submitConnectorChat(page, {
+    prompt: "Inspect Render missing-worker logs",
+    expectedText: "not available in the connected workspace",
+    capabilityId: "general.render-readonly",
+    scenario: {
+      provider: "render",
+      services: [{ id: "srv-selected", name: "selected-web" }],
+      selectedServiceIds: ["srv-selected"],
+    },
+  });
+  assert.equal(renderUnknownTarget.calls.some((item) => item.path.includes("/metadata")), false,
+    "An unavailable explicit Render service must not fall back to the sole selected service.");
 
   for (const [label, statusCode, expectedText] of [
     ["forbidden-service", 403, "not authorized for this account"],
