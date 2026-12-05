@@ -155,6 +155,7 @@ AS $function$
 DECLARE
   v_user_id uuid:=public.current_user_id();
   v_task public.device_runner_tasks%ROWTYPE;
+  v_renewal jsonb;
 BEGIN
   IF v_user_id IS NULL THEN
     RAISE EXCEPTION 'An authenticated account is required.' USING ERRCODE='28000';
@@ -166,9 +167,10 @@ BEGIN
      AND public.device_runner_device_token_valid(p_device_id,v_user_id,p_device_token)
    FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
-  IF NOT public.renew_entity_core_task_execution_claim(
+  v_renewal := public.renew_entity_core_task_execution_claim(
     v_task.entity_core_task_id,p_device_id,v_task.entity_core_claim_generation,180
-  ) THEN
+  );
+  IF COALESCE((v_renewal->>'renewed')::boolean,false) IS NOT TRUE THEN
     RETURN false;
   END IF;
   UPDATE public.device_runner_tasks
