@@ -63,7 +63,7 @@ test("Agent OS queue mirror requires the current active generation and safely ha
   assert.match(body, /entity_core_claim_generation/);
   assert.match(body, /claim_generation=v_job\.entity_core_claim_generation/);
   assert.match(body, /lease_expires_at<=clock_timestamp\(\)/);
-  assert.match(body, /SQLSTATE/); // SQLSTATE is emitted by the exception branches below.
+  assert.match(body, /USING ERRCODE='42501'/);
   assert.match(body, /v_job\.status='cancel_requested'[\s\S]*?task_cancelled/);
   assert.match(body, /v_expiry_event[\s\S]*?RETURN NEW/);
   assert.match(body, /release_entity_core_task_execution_claim_for_agent_os/);
