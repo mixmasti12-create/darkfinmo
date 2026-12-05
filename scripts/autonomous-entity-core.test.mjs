@@ -1471,6 +1471,14 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
       ],
       warning: null,
       analysis: null,
+      evidenceMemoryIds: ['evidence-public-1', 'evidence-public-1'],
+      audit: {
+        reviewedSourceCount: 2,
+        acceptedSourceCount: 1,
+        rejectedSourceCount: 1,
+        sourceClaimsIndependentlyVerified: false,
+        hiddenNote: 'unrecognized audit fields are not persisted',
+      },
       secret: 'this field must be discarded',
     },
   }, new Date('2026-12-05T12:00:02.000Z'));
@@ -1480,6 +1488,14 @@ test('capability checkpoints are typed, bounded, idempotent and tied to one inpu
   assert.deepEqual(completed.evidenceMemoryIds, ['evidence-public-1']);
   assert.equal(completed.output.sources.length, 1, 'unsafe source URLs are discarded');
   assert.equal(completed.output.sources[0].url, 'https://example.org/research');
+  assert.deepEqual(completed.output.evidenceMemoryIds, ['evidence-public-1'],
+    'evidence references are deduplicated and bounded in the checkpoint output');
+  assert.deepEqual(completed.output.audit, {
+    reviewedSourceCount: 2,
+    acceptedSourceCount: 1,
+    rejectedSourceCount: 1,
+    sourceClaimsIndependentlyVerified: false,
+  }, 'bounded provenance metadata survives checkpoint sanitization without overstating verification');
   assert.equal(completed.output.secret, undefined, 'unrecognised output properties are not persisted');
   assert.equal(state.tasks[0].evidenceMemoryIds.includes('evidence-public-1'), true);
 
