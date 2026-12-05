@@ -2669,9 +2669,20 @@ export function EntityCoreChat() {
             "completed",
             { analysis: summary },
           );
-          // Preserve Data Scout's completed document checkpoint when the
-          // shared completion pipeline rehydrates the active task snapshot.
+          // Data Scout ends after the browser-local intake checkpoint. The
+          // dependent Commander step owns all model-backed synthesis.
           taskState = activeState;
+        } finally {
+          taskState = activeState;
+        }
+      };
+
+      const executeLocalDocumentSynthesisCapability = async () => {
+        beginCapabilityExecution();
+        try {
+          if (taskCapability !== "general.local-document-analysis" || !localDocumentResult) {
+            throw new Error("Commander synthesis requires a completed Data Scout local-document intake step.");
+          }
           await executeConversationCompletionPipeline();
         } finally {
           taskState = activeState;
@@ -2958,7 +2969,14 @@ export function EntityCoreChat() {
         executors: createEntityCoreCapabilityExecutors({
           executeCapability: () => executeConversationCompletionPipeline(),
           handlers: {
-            "entity-core-local-documents": () => executeLocalDocumentCapability(),
+            "entity-core-local-documents": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeLocalDocumentCapability();
+            },
+            "entity-core-local-documents-synthesis": (input) => {
+              setActiveCapabilityIdentity(input);
+              return executeLocalDocumentSynthesisCapability();
+            },
             "entity-core-general-assistance": () => executeGeneralAssistanceCapability(),
             "entity-core-coding-assistance": () => executeCodingAssistanceCapability(),
             "entity-core-public-research": (input) => {
@@ -2998,6 +3016,15 @@ export function EntityCoreChat() {
                     status: "completed",
                     summary: researchAuditResult.summary,
                     evidenceMemoryIds: researchAuditResult.evidenceMemoryIds,
+                  }
+                : currentTask;
+            }
+            if (taskCapability === "general.local-document-analysis"
+              && input.step.executorId === "entity-core-local-documents") {
+              return localDocumentResult
+                ? {
+                    status: "completed",
+                    summary: localDocumentResult.summary,
                   }
                 : currentTask;
             }
