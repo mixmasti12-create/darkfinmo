@@ -4309,12 +4309,13 @@ export function EntityCoreChat() {
       });
       const latestState = entityStateRef.current ?? await loadEntityState() ?? createInitialEntityState();
       const latestTask = latestState.tasks?.find((item) => item.taskId === task.taskId);
-      const taskUnchanged = latestTask?.traceId === task.traceId
+      const taskUnchanged = latestTask !== undefined
+        && latestTask.traceId === task.traceId
         && (delegatedMissionTask
           ? latestTask.status === "delegated"
             && latestTask.linkedMissionId === task.linkedMissionId
             && latestTask.coordinationMessageId === task.coordinationMessageId
-          : ["completed", "failed", "interrupted"].includes(latestTask?.status ?? ""));
+          : ["completed", "failed", "interrupted"].includes(latestTask.status));
       if (!latestTask || !taskUnchanged) {
         throw new Error("The task changed while the review was running. Review output was not saved.");
       }
