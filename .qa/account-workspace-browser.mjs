@@ -450,7 +450,15 @@ async function handleConnector(route) {
     return;
   }
   if (/^\/api\/v1\/connectors\/render\/services\/[A-Za-z0-9_-]+\/logs$/.test(path) && renderConnected) {
-    await jsonReply(route, 200, { logs: [], hasMore: false, retrievedAt: "2026-12-05T00:00:00.000Z" });
+    await jsonReply(route, 200, {
+      logs: [{
+        id: "fixture-log",
+        timestamp: "2026-12-05T10:30:00.000Z",
+        message: "Fixture boot completed.",
+      }],
+      hasMore: false,
+      retrievedAt: "2026-12-05T11:00:00.000Z",
+    });
     return;
   }
 
