@@ -115,7 +115,7 @@ try {
   assert.equal(riskCheckpoint?.agentId, "risk-auditor",
     "The persisted public-research evidence ledger must retain Risk Auditor ownership.");
   assert.equal(riskCheckpoint?.executorId, "entity-evidence-ledger");
-  assert.equal(riskCheckpoint?.output?.sourceClaimsIndependentlyVerified, false,
+  assert.equal(riskCheckpoint?.output?.audit?.sourceClaimsIndependentlyVerified, false,
     "Source metadata checks must not be represented as proof that external claims are true.");
 
   const eventTypes = await trace.locator("li .entity-chat-execution-trace-meta span").allTextContents();
