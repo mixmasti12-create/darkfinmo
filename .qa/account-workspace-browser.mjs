@@ -751,6 +751,38 @@ try {
     assert.ok(outcome.calls.some((item) => item.path.endsWith("/metadata")),
       "The selected Render service must be checked and permission/not-found errors surfaced.");
   }
+  const githubSuccess = await submitConnectorChat(page, {
+    prompt: "Inspect GitHub repository fixture/success",
+    expectedText: "I have your request, but a generative model is not loaded.",
+    capabilityId: "general.github-readonly",
+    scenario: {
+      provider: "github",
+      repositories: [{ id: 31, fullName: "fixture/success" }],
+      selectedRepositories: [{ id: 31, fullName: "fixture/success" }],
+    },
+    expectEvidenceSuccess: true,
+  });
+  assert.ok(githubSuccess.calls.some((item) => item.path.endsWith("/31/branches")),
+    "The dedicated GitHub handler must read the selected repository's branches.");
+  assert.ok(githubSuccess.calls.some((item) => item.path.endsWith("/31/pulls")),
+    "The dedicated GitHub handler must read the selected repository's open pull requests.");
+
+  const renderSuccess = await submitConnectorChat(page, {
+    prompt: "Inspect Render fixture-web logs",
+    expectedText: "I have your request, but a generative model is not loaded.",
+    capabilityId: "general.render-readonly",
+    scenario: {
+      provider: "render",
+      services: [{ id: "srv-fixture-web", name: "fixture-web" }],
+      selectedServiceIds: ["srv-fixture-web"],
+    },
+    expectEvidenceSuccess: true,
+  });
+  assert.ok(renderSuccess.calls.some((item) => item.path.endsWith("/srv-fixture-web/metadata")),
+    "The dedicated Render handler must read selected service metadata.");
+  assert.ok(renderSuccess.calls.some((item) => item.path.endsWith("/srv-fixture-web/logs")),
+    "The dedicated Render handler must read selected service logs.");
+
   assert.ok(connectorRequests.length > 0, "The authenticated connector scenarios must exercise the chat connector adapter.");
   assert.deepEqual(connectorRequests.filter((item) => item.method !== "GET"), [],
     "The chat connector browser suite must never issue writes.");
