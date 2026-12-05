@@ -4267,9 +4267,9 @@ export function EntityCoreChat() {
       const executionLockError = caught instanceof EntityTaskExecutionLockError;
       setError(message);
       setStreamingText("");
-      if (executionLockError && trackedTask) {
+      if (executionLockError) {
         // Another tab owns this exact task/trace pair. Refresh its durable status
-        // for display, but never downgrade or overwrite the active tab's task.
+        // for display, but do not write a stale conversation snapshot from this tab.
         try {
           const latestState = await loadEntityState();
           const latestTask = latestState?.tasks?.find((item) =>
@@ -4280,8 +4280,9 @@ export function EntityCoreChat() {
             applyEntityState(latestState);
           }
         } catch { /* The active tab remains the task owner; do not create a local failure. */ }
+        return;
       }
-      if (!executionLockError && trackedTask && taskState) {
+      if (trackedTask && taskState) {
         const currentTask = taskState.tasks?.find((item) => item.taskId === trackedTask?.taskId);
         if (currentTask && !["completed", "failed", "interrupted"].includes(currentTask.status)) {
           try {
@@ -4293,12 +4294,10 @@ export function EntityCoreChat() {
       }
       const failed = createEntityChatMessage({
         role: "assistant",
-        content: executionLockError ? message : "I could not complete this request: " + message,
-        status: executionLockError ? "needs-input" : "failed",
+        content: "I could not complete this request: " + message,
+        status: "failed",
         taskId: trackedTask?.taskId,
-        taskStatus: executionLockError
-          ? taskState?.tasks?.find((item) => item.taskId === trackedTask?.taskId)?.status
-          : trackedTask ? taskState?.tasks?.find((item) => item.taskId === trackedTask?.taskId)?.status : undefined,
+        taskStatus: trackedTask ? taskState?.tasks?.find((item) => item.taskId === trackedTask?.taskId)?.status : undefined,
       });
       working = { ...working, messages: [...working.messages, failed].slice(-200) };
       await persist(working);
